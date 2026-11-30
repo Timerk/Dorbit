@@ -974,6 +974,11 @@ outcomes.
 
 The interpolation delay, extrapolation cap, correction smoothing and the
 redundancy count are playtesting settings. Each PR bumps the network schema.
+On 30 November 2026 the user playtested the deployed build. They used a scripted
+second pilot, and the simulator at up to 255 ± 50 ms with 10% loss. Flight,
+remote ships and combat stayed smooth and responsive. The user judged that
+worse than real conditions, so the settings keep their current values. Raise
+the interpolation delay first if remote ships stutter on real links.
 
 ## Ship visual refinement
 

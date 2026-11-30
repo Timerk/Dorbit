@@ -251,6 +251,37 @@ than a desktop, and a test that fails under load teaches nothing. The test
 prints every metric as one `DEGRADED_NETWORK` JSON line, so a drift shows up in
 the logs long before it breaks a limit.
 
+## Playtest
+
+On 30 November 2026 the operator played build `e3e494a` on the live server
+over Tailscale, about 45 ms from it. A scripted pilot flew figure eights
+nearby as a second player (`tools/flight_bot.gd`). The session ran in four
+stages:
+
+| Stage | Operator's link | Bot's link | Result |
+| --- | --- | --- | --- |
+| Tutorial and Operation Groundwork | real link only | real link only | Smooth flight and combat; inventory unchanged after relogging |
+| Bot through the simulator | real link only | +150 ± 30 ms, 5% loss | Bot's ship smooth whether the operator stood still or flew |
+| Both through the simulator | +150 ± 30 ms, 5% loss | +150 ± 30 ms, 5% loss | Controls responsive with no visible corrections; combat felt normal |
+| Harsher operator link | +255 ± 50 ms, 10% loss | +150 ± 30 ms, 5% loss | Still smooth and responsive |
+
+The F8 overlay at the harshest setting showed a 299 ms round trip:
+
+- **Inputs:** the relay dropped 516 input packets, but the server lost no
+  inputs and none arrived late.
+- **Snapshots:** every snapshot after warm-up was a delta, with 23 full
+  snapshots needed to recover from losses, and the client downloaded
+  3.8 KiB/s.
+- **Corrections:** the worst simulation error was 4.25 m, but it was hidden
+  and the visual offset read 0.00 m.
+- **Interpolation:** the buffer occasionally ran dry (minimum depth −5 ms),
+  so remote entities extrapolated 3.5% of the time without visible
+  stutter.
+- **Input buffer:** the server held 7 inputs (117 ms) to absorb the jitter.
+
+The operator judged 255 ms with 10% loss to be worse than real conditions,
+so the playtesting settings keep their current values.
+
 ## Timeline
 
 | Date | PR | Phase | Change |
@@ -262,6 +293,7 @@ the logs long before it breaks a limit.
 | 26 Nov 2026 | [#147](https://github.com/Timerk/Dorbit/pull/147) | 4. Encode | Quantized, delta-encoded, MTU-split snapshots (schema 26) |
 | 27 Nov 2026 | [#148](https://github.com/Timerk/Dorbit/pull/148) | 5. Verify | Degraded-network playthrough in both CI jobs |
 | 27 Nov 2026 | this document | 6. Write up | Architecture, results and tradeoffs |
+| 30 Nov 2026 | — | Playtest | Live server, up to 255 ms with 10% loss; settings kept |
 
 Measuring first changed the plan twice. The baseline showed that ENet's
 throttle, not the link, was dropping most traffic at 200 ms, which became a
@@ -293,10 +325,11 @@ phase covered only quantization, deltas and bandwidth reporting.
 
 ## Limitations and next steps
 
-- **Not yet playtested on real links.** Every number here comes from the
-  simulator. The interpolation delay, extrapolation cap, correction smoothing
-  time and input redundancy are marked as playtesting settings in the game
-  plan.
+- **One player's playtest.** The playtest above was a single player with a
+  scripted second pilot. The simulator stood in for bad links, and no other
+  player has flown on a genuinely bad connection yet. At 255 ms with 10% loss
+  the interpolation buffer was the first measure near its limit, so if
+  remote ships stutter on real links, raise the interpolation delay first.
 - **Client frame stalls.** A client that drops frames samples fewer than 60
   inputs per second, so the server's buffer starves and the ship corrects
   slightly. In the slowest local run, alongside the full test suite at
