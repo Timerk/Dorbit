@@ -777,6 +777,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 run
 
 Setup is needed only once. To produce `build/windows/Dorbit.exe`, replace `run` with `build`. To run the automated checks, replace it with `check`. Running from source does not need export templates or a separate build.
 
+### Playtest bot
+
+To watch another ship move without a second player, run a scripted pilot alongside your own client. The bot joins the server like a real client with its own pilot credential, launches from the station and flies figure eights with boosts and strafes. It stays within 250 m of where it launched, relaunches after a respawn and reconnects if the connection drops. Provision a separate pilot for it (see [Provision the private group](#provision-the-private-group)). Use a checkout of the commit the server runs, so the protocols match, and run `setup` there first:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 bot --address=SERVER --pilot-file=C:\path\to\bot.json
+```
+
+Add `--netsim-rtt=150 --netsim-jitter=30 --netsim-loss=5` to send the bot through the network simulator, so its ship reaches you over a bad link while your own connection stays normal. `--leash=METRES`, `--port=PORT` and `--seconds=N` are also accepted; see the header of `tools/flight_bot.gd`. Stop the bot with Ctrl+C. Its status line every 10 seconds shows its position, speed and round-trip time.
+
 The project uses Godot Compatibility rendering with 4x MSAA by default.
 Committed ship, alien and sector assets are included; Blender is only needed to
 regenerate art, not to run or build the game.

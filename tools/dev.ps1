@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('setup', 'check', 'build', 'run', 'editor')]
+    [ValidateSet('setup', 'check', 'build', 'run', 'editor', 'bot')]
     [string]$Task = 'run'
 )
 
@@ -137,4 +137,6 @@ switch ($Task) {
     }
     'run' { & $engine --path $projectRoot }
     'editor' { & $engine --path $projectRoot --editor }
+    # Playtest bot; pass its options after the task, e.g. --address=HOST --pilot-file=PATH.
+    'bot' { & $engine --headless --max-fps 60 --path $projectRoot --script res://tools/flight_bot.gd -- @args }
 }
