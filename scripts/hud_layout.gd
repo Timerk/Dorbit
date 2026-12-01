@@ -59,6 +59,9 @@ func _ready() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 	for id: String in ITEMS:
+		# The netcode overlay measures server connections the browser build never makes.
+		if id == "netcode" and Sector.browser:
+			continue
 		var button := StationUi.button(list, ITEMS[id][0], func(): reopen(id))
 		button.icon = load("res://assets/ui/menu/%s.svg" % ITEMS[id][1])
 		button.expand_icon = true

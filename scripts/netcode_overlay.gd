@@ -158,7 +158,7 @@ func wanted() -> bool:
 		return false
 	if hud.navigation.overview.visible:
 		return false
-	return (sector.show_netcode or hud.layout.editing) and hud.layout.shown("netcode")
+	return (sector.show_netcode or hud.layout.editing) and hud.layout.shown("netcode") and not Sector.browser
 
 
 func _process(delta: float) -> void:

@@ -118,6 +118,8 @@ func _ready() -> void:
 	exit_buttons.append(rail_button("Disconnect", "disconnect", func(): sector.session.disconnect_session("Disconnected. You can connect again when ready.")))
 	exit_buttons.append(rail_button("Quit to desktop", "quit", func(): get_tree().quit()))
 	for button in exit_buttons:
+		# A page can neither disconnect from a server nor quit to a desktop.
+		button.visible = not Sector.browser
 		button.add_theme_font_size_override("font_size", 14)
 		button.add_theme_constant_override("icon_max_width", 16)
 		button.add_theme_constant_override("h_separation", 12)
@@ -248,7 +250,8 @@ func rail_button(text: String, icon_name: String, action: Callable) -> Button:
 func build_navigation() -> void:
 	for entry: Array in [["overview", "OVERVIEW"], ["hangar", "HANGAR"], ["quests", "QUESTS"], ["shop", "SHOP"], ["cargo", "CARGO TRADE"], ["refining", "REFINING"], ["skylab", "SKYLAB"], ["research", "RESEARCH"], ["gates", "GALAXY GATES"], ["settings", "SETTINGS"], ["connection", "CONNECTION"]]:
 		var page: String = entry[0]
-		if page == "connection" and not sector.networking:
+		# The browser build only plays offline and cannot reach a server.
+		if page == "connection" and Sector.browser:
 			continue
 		var button := rail_button(entry[1], page, func(): select_page(page))
 		button.toggle_mode = true
@@ -481,7 +484,7 @@ func select_page(page: String) -> void:
 		"connection": sector.session.open_menu()
 		"gates": sector.gate_menu.open()
 	opening_page = false
-	if not home.visible:
+	if not home.visible and navigation.has(page):
 		navigation[page].grab_focus()
 
 
@@ -529,11 +532,13 @@ func layout() -> void:
 	sidebar.position = Vector2(0, HEADER_HEIGHT)
 	sidebar.size = Vector2(SIDEBAR_WIDTH, canvas.size.y - HEADER_HEIGHT)
 	resume_button.visible = not sector.preflight
-	resume_button.position = Vector2(18, sidebar.size.y - 124)
-	sidebar_rule.position = Vector2(18, sidebar.size.y - (134 if resume_button.visible else 102))
+	# The browser has no exit buttons, so the rail reclaims their two rows.
+	var exit_space := 0.0 if Sector.browser else 64.0
+	resume_button.position = Vector2(18, sidebar.size.y - 60 - exit_space)
+	sidebar_rule.position = Vector2(18, sidebar.size.y - (70 if resume_button.visible else 38) - exit_space)
 	sidebar_rule.size = Vector2(SIDEBAR_WIDTH - 36, 1)
 	resume_button.size = Vector2(SIDEBAR_WIDTH - 36, 32)
-	var row_height := (sidebar.size.y - (145 if sector.preflight else 177)) / navigation.size()
+	var row_height := (sidebar.size.y - (81 if sector.preflight else 113) - exit_space) / navigation.size()
 	var index := 0
 	for page: String in navigation:
 		navigation[page].position = Vector2(1, 30 + index * row_height)

@@ -42,7 +42,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = menu_theme()
-	pause_panel = make_panel(Vector2(540, 400))
+	pause_panel = make_panel(pause_size())
 	var pause_rows := content(pause_panel)
 	pause_rows.get_parent().add_theme_constant_override("margin_left", 32)
 	pause_rows.get_parent().add_theme_constant_override("margin_right", 32)
@@ -53,9 +53,9 @@ func _ready() -> void:
 	resume_button = entry(pause_rows, "Resume flight", func(): sector.set_paused(false))
 	ship_menus_button = entry(pause_rows, "Ship menus", func(): sector.main_menu.show_home())
 	entry(pause_rows, "Settings", func(): open())
-	entry(pause_rows, "Multiplayer session", sector.session.open_menu)
+	entry(pause_rows, "Multiplayer session", sector.session.open_menu).visible = not Sector.browser
 	main_menu_button = entry(pause_rows, "Quit to main menu", sector.session.quit_to_menu, true)
-	entry(pause_rows, "Quit to desktop", func(): get_tree().quit(), true)
+	entry(pause_rows, "Quit to desktop", func(): get_tree().quit(), true).visible = not Sector.browser
 	pause_panel.tooltip_text = "In multiplayer, the world keeps running while menus are open."
 	pause_panel.hide()
 	panel = make_panel(Vector2(1050, 640))
@@ -87,6 +87,15 @@ func _ready() -> void:
 
 
 
+## The browser pause menu drops Multiplayer session and Quit to desktop.
+static func pause_size() -> Vector2:
+	return Vector2(540, 316 if Sector.browser else 400)
+
+
+static func frame_rate_note() -> String:
+	return "0 = unlimited. The browser also limits FPS to the display refresh rate." if Sector.browser else "0 = unlimited. VSync may limit FPS further."
+
+
 static func menu_theme() -> Theme:
 	return StationUi.page_theme()
 
@@ -96,7 +105,7 @@ func layout() -> void:
 		if entry == panel and is_instance_valid(sector.main_menu) and sector.main_menu.visible:
 			sector.main_menu.fit_panel(entry, Vector2(1050, 640))
 			continue
-		var preferred := Vector2(1050, 640) if entry == panel else Vector2(540, 400)
+		var preferred := Vector2(1050, 640) if entry == panel else pause_size()
 		StationUi.centered(entry, preferred)
 
 
@@ -288,6 +297,11 @@ func build_graphics(rows: VBoxContainer) -> void:
 		sector.apply_graphics(false)
 		sector.settings.save())
 	vsync.tooltip_text = "Sync frames to the screen to reduce tearing."
+	# Browsers size the canvas to the page, own fullscreen (F11) and always sync
+	# frames to the display.
+	fullscreen.visible = not Sector.browser
+	resolution_row.visible = not Sector.browser
+	vsync.visible = not Sector.browser
 	var frame_rate_row := HBoxContainer.new()
 	rows.add_child(frame_rate_row)
 	var frame_rate_label := label(frame_rate_row, "Frame rate limit (FPS)")
@@ -298,7 +312,7 @@ func build_graphics(rows: VBoxContainer) -> void:
 	frame_rate_limit.select_all_on_focus = true
 	frame_rate_limit.tooltip_text = "Type a whole number from 0 to %d. Press Enter or leave the field to apply." % GameSettings.MAX_FRAME_RATE
 	frame_rate_row.add_child(frame_rate_limit)
-	frame_rate_help = label(rows, "0 = unlimited. VSync may limit FPS further.", 14)
+	frame_rate_help = label(rows, frame_rate_note(), 14)
 	frame_rate_limit.text_submitted.connect(func(_text: String): apply_frame_rate_limit())
 	frame_rate_limit.focus_exited.connect(apply_frame_rate_limit)
 	graphics_choice(rows, "msaa_3d", "Antialiasing", ["Off", "2x MSAA", "4x MSAA", "8x MSAA"],
@@ -310,7 +324,10 @@ func build_graphics(rows: VBoxContainer) -> void:
 		sector.settings.save())
 	net_simulator = checkbox(rows, "Route connections through the network simulator (debug)", func(value: bool):
 		sector.session.use_net_simulator = value)
-	label(rows, "Applies on the next connection and is not saved. F8 shows the netcode overlay with the simulator controls.", 14)
+	var simulator_help := label(rows, "Applies on the next connection and is not saved. F8 shows the netcode overlay with the simulator controls.", 14)
+	# The browser build only plays offline, so it has no connection to route.
+	net_simulator.visible = not Sector.browser
+	simulator_help.visible = not Sector.browser
 	rows = section(page_rows, "IMAGE QUALITY")
 	rows.add_theme_constant_override("separation", 4)
 	graphics_choice(rows, "render_scale", "3D render scale", ["Off / Native (100%)", "85%", "75%", "50%"],
@@ -341,7 +358,7 @@ func apply_frame_rate_limit() -> void:
 		return
 	var value := int(text)
 	frame_rate_limit.text = str(value)
-	frame_rate_help.text = "0 = unlimited. VSync may limit FPS further."
+	frame_rate_help.text = frame_rate_note()
 	frame_rate_help.add_theme_color_override("font_color", FlightHud.MUTED)
 	if value != sector.settings.frame_rate_limit:
 		sector.settings.frame_rate_limit = value
@@ -443,7 +460,7 @@ func sync_controls() -> void:
 	fullscreen.set_pressed_no_signal(sector.settings.fullscreen)
 	vsync.set_pressed_no_signal(sector.settings.vsync)
 	frame_rate_limit.text = str(sector.settings.frame_rate_limit)
-	frame_rate_help.text = "0 = unlimited. VSync may limit FPS further."
+	frame_rate_help.text = frame_rate_note()
 	frame_rate_help.add_theme_color_override("font_color", FlightHud.MUTED)
 	for setting: String in graphics_options:
 		graphics_options[setting].select(GameSettings.GRAPHICS_LEVELS[setting].find(sector.settings.get(setting)))
@@ -458,6 +475,8 @@ func sync_controls() -> void:
 
 
 func sync_resolution() -> void:
+	if Sector.browser:
+		return
 	resolutions = sector.available_resolutions()
 	var current := DisplayServer.window_get_size()
 	if current not in resolutions:
@@ -521,7 +540,7 @@ func _process(_delta: float) -> void:
 	pause_panel.visible = show_pause
 	if show_pause:
 		# Container minimum sizes settle after _ready and after button visibility changes.
-		StationUi.centered(pause_panel, Vector2(540, 400))
+		StationUi.centered(pause_panel, pause_size())
 	if panel.visible:
 		layout()
 		master_label.text = "Master volume  /  %d%%" % master.value
