@@ -30,7 +30,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | PvP | Planned after cooperative gameplay works |
 | Monetization | No paid gameplay advantages; no monetization needed for the private version |
 
-Browser support is not an initial requirement. It remains a possible future investigation, without a commitment to compatibility. The game will use full 3D movement from the first prototype.
+Browser support is limited to a showcase build of offline mode for desktop browsers, published on GitHub Pages. It always starts offline; online play stays on the desktop client, and browser compatibility beyond that build is not a commitment. The game will use full 3D movement from the first prototype.
 
 ## Flight and controls
 

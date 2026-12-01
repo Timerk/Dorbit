@@ -790,6 +790,34 @@ Add `--netsim-rtt=150 --netsim-jitter=30 --netsim-loss=5` to send the bot throug
 
 Add `--wingman=1` to make the bot fly with you instead, for example to record a two-ship hunt. It escorts the nearest other launched pilot off their right wing, matches their heading and pace, and attacks the alien nearest them within 400 m (`--engage=METRES`), or one within its own laser range. It keeps one target until it is destroyed or strays away, closes to laser range, circles the target while firing and returns to formation when no alien is near. Until another pilot launches it flies figure eights. The server treats its fire like any player's, so an alien you both damage splits its reward between you.
 
+### Browser build
+
+The `Web` export preset builds the offline mode for browsers. The web build
+always starts offline, because browsers pass no command line and cannot open
+ENet's UDP sockets. Build it after `setup`:
+
+```powershell
+rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 web
+```
+
+The `web` task extracts the no-threads Web templates from the export-template
+archive when they are missing, imports assets and exports
+`build/web/index.html` with its `.js`, `.wasm` and `.pck` files. The no-threads
+templates run without the cross-origin isolation headers that GitHub Pages
+cannot send. Browsers will not start the build from `file://`, so serve the
+folder over HTTP and open <http://localhost:8060/>:
+
+```powershell
+python -m http.server 8060 --directory build/web
+```
+
+To keep the download small, the editor plugin in `tools/web_export/` changes the
+Web export only: it re-encodes model textures at 512 px, drops imported shadow
+meshes and stores lossless UI images as lossy WebP. The preset also leaves out
+the hulls that offline play never loads. Windows and server exports are
+unchanged. The browser needs WebGL 2; a desktop browser with keyboard and mouse
+is expected.
+
 The project uses Godot Compatibility rendering with 4x MSAA by default.
 Committed ship, alien and sector assets are included; Blender is only needed to
 regenerate art, not to run or build the game.
