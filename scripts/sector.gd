@@ -67,11 +67,17 @@ var preflight: bool = false
 var autopilot := FlightAutopilot.new()
 
 
+## Browsers pass no command line and cannot open ENet's UDP sockets, so the web
+## build always plays the in-process offline encounter.
+static func starts_offline(user_args: PackedStringArray, web: bool) -> bool:
+	return web or "--offline" in user_args
+
+
 func _ready() -> void:
 	autopilot.sector = self
 	spawn_rng.randomize()
 	dedicated_server = dedicated_server or OS.has_feature("dedicated_server") or "--server" in OS.get_cmdline_user_args()
-	offline = offline or "--offline" in OS.get_cmdline_user_args()
+	offline = offline or starts_offline(OS.get_cmdline_user_args(), OS.has_feature("web"))
 	client_only = client_only and not offline
 	if not dedicated_server:
 		settings.load_from()
