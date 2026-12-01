@@ -193,18 +193,22 @@ func check_networking() -> void:
 
 ## The browser build draws the flight view once behind the opening menu so
 ## START does not stall on first-use shader compilation; desktop never does.
+## Headless runs never draw, so the test emits the draw signal itself.
 func check_flight_view_warmup() -> void:
 	var incoming := Sector.browser
 	for web in [false, true]:
+		var label := "browser" if web else "desktop"
 		Sector.browser = web
 		var sector: Sector = preload("res://scenes/sector.tscn").instantiate()
 		sector.offline = true
 		root.add_child(sector)
 		var viewport := sector.get_viewport()
-		check(sector.main_menu.visible and viewport.disable_3d != web, "The %s opening menu %s the flight view on its first frame" % ["browser" if web else "desktop", "draws" if web else "skips"])
+		check(sector.main_menu.visible and viewport.disable_3d != web, "The %s opening menu %s the flight view" % [label, "draws" if web else "skips"])
 		await process_frame
 		await process_frame
-		check(sector.main_menu.visible and viewport.disable_3d and not sector.warming_flight_view, "The %s opening menu then skips the flight view" % ["browser" if web else "desktop"])
+		check(viewport.disable_3d != web and sector.warming_flight_view == web, "The %s warm-up waits for a drawn frame, not processed ones" % label)
+		RenderingServer.frame_post_draw.emit()
+		check(sector.main_menu.visible and viewport.disable_3d and not sector.warming_flight_view, "After a drawn frame the %s opening menu skips the flight view" % label)
 		sector.queue_free()
 		await process_frame
 	Sector.browser = incoming
