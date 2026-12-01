@@ -1,13 +1,32 @@
 # Dorbit
 
-A space game inspired by DarkOrbit, built with Godot. Windows players connect to a dedicated Linux server to fly, hunt aliens, earn rewards and repair together. Playing alone uses the same server encounter.
+An original space shooter built with Godot 4. Windows clients connect to a dedicated Linux server that runs combat and saves pilot progression as players hunt aliens together.
+
+[**Play in browser**](https://timerk.github.io/Dorbit/) (offline solo mode, about 55 MB; desktop browser with keyboard and mouse) · Gameplay video coming soon
+
+<!-- VIDEO: add YouTube link -->
+
+![A pilot's laser hits an alien's shield among the asteroids near Outpost 01](docs/feedback/combat-laser-shield-1440.png)
+
+## Engineering highlights
+
+- **Server authority and persistence.** The server resolves combat and rewards, and stores pilot progress in a snapshot backed by a combat journal. [Combat](scripts/session_combat.gd) · [Pilot saves](scripts/pilot_store.gd)
+- **Responsive multiplayer flight.** Clients predict their own ship's movement, reconcile with the server, and interpolate remote ships and aliens from buffered snapshots. [Prediction](docs/NETCODE.md#prediction-and-reconciliation-the-local-ship) · [Interpolation](docs/NETCODE.md#interpolation-everyone-else)
+- **Snapshot compression.** Quantization and delta encoding cut measured server traffic from 14.4 to 5.2 KB/s per client in a four-pilot test with simulated latency and packet loss. [Codec](scripts/snapshot_codec.gd) · [Benchmark](docs/netcode-baseline.md)
+- **Network regression tests.** A UDP relay simulates latency, jitter and packet loss. An end-to-end test checks combat, rewards and state agreement across clients under those conditions. [Simulator](scripts/net_simulator.gd) · [Playthrough](tests/degraded_network_playthrough.gd)
+- **Release pipeline.** GitHub Actions validates Windows clients and Linux servers, publishes tested releases, and supports VPS deployment and on-demand PR previews. [Workflows](.github/workflows) · [Deployment guide](DEPLOYMENT.md)
+- **Browser export.** A web-only export plugin reduces model texture sizes and converts UI images to WebP for the offline build. [Export plugin](tools/web_export)
+- **Playtest bot.** A headless client uses the normal multiplayer path and can fly in formation and engage aliens in wingman mode. [Flight bot](tools/flight_bot.gd)
+
+**Tech** · Godot 4.7 / GDScript · ENet · Linux / systemd · GitHub Actions · Python tooling
+
+[Game plan](GAME_PLAN.md) · [Netcode](docs/NETCODE.md) · [Deployment](DEPLOYMENT.md)
+
+## Project status
 
 Milestones 1 and 2 have passed user playtesting. Milestone 3 has a dedicated server with provisioned pilot identities, persistent credits, hunting contracts, and station equipment purchases and fitting. The sector supports independent Scout, Sentinel and Heavy hunts. Outpost 01 has an original nebula/starfield background, a shaded planet, textured asteroid models and an industrial station. Combat uses procedural glowing lasers, shield ripples and hull sparks.
 
-- [Game requirements and development plan](GAME_PLAN.md)
 - [Development workflow](AGENTS.md)
-- [Linux deployment, systemd, updates and rollback](DEPLOYMENT.md)
-- [Netcode: prediction, interpolation and snapshot encoding, with measurements](docs/NETCODE.md)
 - Blender sources, model reviews and concept art are kept outside the repository; see [Art sources](AGENTS.md#art-sources)
 
 Scout, Sentinel and Heavy use the approved detailed textured models in flight
