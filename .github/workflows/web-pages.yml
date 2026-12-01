@@ -99,6 +99,9 @@ jobs:
           mkdir -p build/web
           checked_godot --export-release Web build/web/index.html
           test -s build/web/index.html
+          # The bundled fonts' open font licences must ship with the page.
+          checked_godot --script res://tools/export_notices.gd -- res://build/web/THIRD_PARTY_NOTICES.txt
+          test -s build/web/THIRD_PARTY_NOTICES.txt
       - name: Capture successful imports
         run: python3 tools/import-cache.py capture
       - name: Report exported file sizes
