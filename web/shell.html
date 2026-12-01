@@ -36,7 +36,6 @@ Keep the controls list in step with GameSettings.DEFAULT_BINDINGS and SHORTCUTS.
 	--keycap-edge: #3d4d57;
 	--ink: #e0e5ec;
 	--muted: #93a5b5;
-	--dim: #60717e;
 	--amber: #ff880b;
 	--amber-deep: #4a2b0c;
 	--red: #ff5a4f;
@@ -284,7 +283,7 @@ h1 {
 	font-weight: 700;
 	letter-spacing: 0.22em;
 	text-transform: uppercase;
-	color: var(--dim);
+	color: var(--muted);
 }
 
 .bindings {
@@ -330,7 +329,7 @@ kbd {
 .hint {
 	margin: 14px 0 0;
 	font-size: 15px;
-	color: var(--dim);
+	color: var(--muted);
 }
 
 /* About */
@@ -521,18 +520,30 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		started = true;
 		desktopNotice.hidden = true;
 		progress.hidden = false;
-		const engine = new Engine(GODOT_CONFIG);
-		engine.startGame({ onProgress: onProgress }).then(function () {
-			shell.classList.add('leaving');
-			setTimeout(function () { shell.remove(); }, 450);
-			document.getElementById('canvas').focus();
-		}, function (err) {
+		let failed = false;
+		function fail(err) {
+			if (failed) {
+				return;
+			}
+			failed = true;
 			console.error(err);
 			showError('The game could not start', [
 				err instanceof Error ? err.message : String(err || 'An unknown error occurred.'),
 				'Reload the page to try again. A current desktop Chrome, Edge or Firefox works best.',
 			]);
-		});
+		}
+		const engine = new Engine(GODOT_CONFIG);
+		engine.startGame({ onProgress: onProgress }).then(function () {
+			if (failed) {
+				return;
+			}
+			shell.classList.add('leaving');
+			setTimeout(function () { shell.remove(); }, 450);
+			document.getElementById('canvas').focus();
+		}, fail);
+		// A failed WebAssembly download leaves startGame() pending in Godot 4.7, so
+		// watch the engine's shared load promise as well.
+		Engine.load(GODOT_CONFIG.executable).catch(fail);
 	}
 
 	if (typeof Engine === 'undefined') {
