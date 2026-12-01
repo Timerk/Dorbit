@@ -9,8 +9,9 @@ const AMBER := Color("ff880b")
 const INK := Color("e0e5ec")
 const MUTED := Color("93a5b5")
 const LINE := Color("34434b")
-const BOLD = preload("res://assets/ui/fonts/Rajdhani-Bold.ttf")
-const REGULAR = preload("res://assets/ui/fonts/Rajdhani-SemiBold.ttf")
+# Shared with StationUi, which gives them their symbol fallback.
+const BOLD = StationUi.BOLD
+const REGULAR = StationUi.FONT
 
 var sector: Sector
 var start_button: Button
