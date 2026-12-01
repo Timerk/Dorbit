@@ -1,6 +1,9 @@
 extends SceneTree
 ## Every character in UI string literals must come from Rajdhani or its bundled
-## symbol fallback: browsers have no system fonts to fill the gaps.
+## symbol fallback: browsers have no system fonts to fill the gaps. The scan
+## covers literal and escaped characters in script and scene strings, including
+## multiline ones. Text built from character codes at runtime is outside it;
+## the project has no translations.
 
 const SOURCES := ["res://scripts", "res://scenes"]
 
@@ -36,6 +39,10 @@ func run() -> void:
 	# Guards the scan itself: these appear in the main menu, radar and Skylab.
 	for expected: String in ["→", "↑", "↓", "●", "○"]:
 		check(glyphs.has(expected.unicode_at(0)), "The scan finds UI glyph %s" % expected)
+	var sample := "var a := \"\\u2603\" # skipped ☂\nvar b := \"\"\"first\nsecond ★\"\"\"\nvar c := 'it\\'s ✓'\n"
+	var found := string_glyphs(sample)
+	check(found.get(0x2603) == 1 and found.get(0x2605) == 3 and found.get(0x2713) == 4 and not found.has(0x2602),
+		"The scan decodes escapes, follows multiline strings and skips comments: %s" % [found])
 	for code: int in glyphs:
 		for font: FontFile in [StationUi.FONT, StationUi.BOLD]:
 			check(font.has_char(code) or StationUi.SYMBOLS.has_char(code), "U+%04X %s (%s) renders without system fonts in %s" % [code, String.chr(code), glyphs[code], font.resource_path.get_file()])
@@ -49,29 +56,53 @@ func collect(directory: String, glyphs: Dictionary) -> void:
 		collect(directory.path_join(child), glyphs)
 	for file: String in DirAccess.get_files_at(directory):
 		if file.get_extension() in ["gd", "tscn"]:
-			var lines := FileAccess.get_file_as_string(directory.path_join(file)).split("\n")
-			for number in lines.size():
-				for code: int in string_glyphs(lines[number]):
-					glyphs[code] = "%s:%d" % [file, number + 1]
+			var found := string_glyphs(FileAccess.get_file_as_string(directory.path_join(file)))
+			for code: int in found:
+				glyphs[code] = "%s:%d" % [file, found[code]]
 
 
-## Non-ASCII characters inside string literals, skipping comments.
-static func string_glyphs(line: String) -> Array[int]:
-	var result: Array[int] = []
+## Non-ASCII characters inside string literals, mapped to the line they first
+## appear on. Comments are skipped, triple-quoted strings may span lines, and
+## \uXXXX or \UXXXXXX escapes count as the characters they encode.
+static func string_glyphs(text: String) -> Dictionary:
+	var result := {}
 	var quote := ""
+	var line := 1
 	var index := 0
-	while index < line.length():
-		var character := line[index]
-		if quote.is_empty():
-			if character == "#":
-				break
-			if character == "\"" or character == "'":
-				quote = character
-		elif character == "\\":
+	while index < text.length():
+		var character := text[index]
+		if character == "\n":
+			line += 1
+			# A single-quoted string cannot continue past its line.
+			if quote.length() == 1:
+				quote = ""
 			index += 1
-		elif character == quote:
+		elif quote.is_empty():
+			if character == "#":
+				var end := text.find("\n", index)
+				index = text.length() if end < 0 else end
+			elif character == "\"" or character == "'":
+				quote = character.repeat(3) if text.substr(index, 3) == character.repeat(3) else character
+				index += quote.length()
+			else:
+				index += 1
+		elif character == "\\":
+			var marker := text.substr(index + 1, 1)
+			var digits := 4 if marker == "u" else (6 if marker == "U" else 0)
+			var hex := text.substr(index + 2, digits)
+			if digits > 0 and hex.length() == digits and hex.is_valid_hex_number():
+				var code := hex.hex_to_int()
+				if code > 127 and not result.has(code):
+					result[code] = line
+				index += 2 + digits
+			else:
+				index += 2
+		elif text.substr(index, quote.length()) == quote:
+			index += quote.length()
 			quote = ""
-		elif character.unicode_at(0) > 127:
-			result.append(character.unicode_at(0))
-		index += 1
+		else:
+			var code := character.unicode_at(0)
+			if code > 127 and not result.has(code):
+				result[code] = line
+			index += 1
 	return result

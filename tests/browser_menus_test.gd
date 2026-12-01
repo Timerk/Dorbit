@@ -14,6 +14,7 @@ func visible_entries(panel: Control) -> Array[String]:
 
 
 func run() -> void:
+	var incoming := Sector.browser
 	# A saved fullscreen preference must not request fullscreen on page load.
 	var saved := GameSettings.new()
 	saved.fullscreen = true
@@ -38,11 +39,14 @@ func run() -> void:
 	check(not settings.net_simulator.is_visible_in_tree(), "Browser Graphics hides the network simulator")
 	check(settings.frame_rate_limit.is_visible_in_tree() and settings.bloom.is_visible_in_tree(), "Browser Graphics keeps renderer settings")
 	await capture(browser, "browser-settings-graphics")
+	# Desktop menus read the flag live, so check them with it off.
+	Sector.browser = false
 	desktop.settings_menu.tabs.current_tab = 2
 	desktop.settings_menu.open()
 	await settle()
 	check(desktop.settings_menu.fullscreen.is_visible_in_tree() and desktop.settings_menu.resolution.is_visible_in_tree() and desktop.settings_menu.vsync.is_visible_in_tree() and desktop.settings_menu.net_simulator.is_visible_in_tree(), "Desktop Graphics keeps fullscreen, resolution, VSync and the simulator")
 	desktop.settings_menu.close()
+	Sector.browser = true
 	settings.close()
 	await settle()
 	await click(browser, browser.main_menu.start_button)
@@ -68,6 +72,6 @@ func run() -> void:
 	check("QUIT TO DESKTOP" in entries and "MULTIPLAYER SESSION" in entries, "The desktop pause menu keeps Quit to desktop and Multiplayer session")
 	Sector.browser = false
 	check(StationUi.offline_blocker() == StationUi.OFFLINE_BLOCKER, "Desktop offline station actions still point to a server")
-	Sector.browser = OS.has_feature("web")
+	Sector.browser = incoming
 	print("Browser menus: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

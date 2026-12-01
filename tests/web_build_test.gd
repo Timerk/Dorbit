@@ -125,6 +125,7 @@ func check_reducer() -> void:
 func check_networking() -> void:
 	var sector: Sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.offline = true
+	var incoming := Sector.browser
 	Sector.browser = true
 	root.add_child(sector)
 	await process_frame
@@ -139,4 +140,4 @@ func check_networking() -> void:
 		"Refused networking leaves the offline peer in place")
 	sector.queue_free()
 	await process_frame
-	Sector.browser = OS.has_feature("web")
+	Sector.browser = incoming
