@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('setup', 'check', 'build', 'run', 'editor', 'bot')]
+    [ValidateSet('setup', 'check', 'build', 'web', 'run', 'editor', 'bot')]
     [string]$Task = 'run'
 )
 
@@ -26,6 +26,22 @@ function Get-VerifiedAsset([string]$Name, [string]$Sha256) {
         throw "Checksum mismatch for $archivePath. Remove the invalid download and retry."
     }
     return $archivePath
+}
+
+function Get-ExportTemplates([string]$Required, [string]$Pattern) {
+    $templateDir = Join-Path $toolRoot 'templates'
+    if (Test-Path -LiteralPath (Join-Path $templateDir $Required)) { return }
+    $archive = Get-VerifiedAsset "Godot_v${version}_export_templates.tpz" 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011'
+    New-Item -ItemType Directory -Force -Path $templateDir | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+        foreach ($entry in $zip.Entries) {
+            if ($entry.Name -match $Pattern) {
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $templateDir $entry.Name), $true)
+            }
+        }
+    } finally { $zip.Dispose() }
 }
 
 function Invoke-Godot([string[]]$EngineArgs) {
@@ -94,20 +110,7 @@ switch ($Task) {
         if ($LASTEXITCODE -ne 0) { throw 'Game validation failed.' }
     }
     'build' {
-        $templateDir = Join-Path $toolRoot 'templates'
-        if (-not (Test-Path -LiteralPath (Join-Path $templateDir 'windows_release_x86_64.exe'))) {
-            $archive = Get-VerifiedAsset "Godot_v${version}_export_templates.tpz" 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011'
-            New-Item -ItemType Directory -Force -Path $templateDir | Out-Null
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
-            try {
-                foreach ($entry in $zip.Entries) {
-                    if ($entry.Name -match '^windows_(release|debug)_x86_64.exe$') {
-                        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $templateDir $entry.Name), $true)
-                    }
-                }
-            } finally { $zip.Dispose() }
-        }
+        Get-ExportTemplates 'windows_release_x86_64.exe' '^windows_(release|debug)_x86_64.exe$'
         New-Item -ItemType Directory -Force -Path (Join-Path $projectRoot 'build/windows') | Out-Null
         Invoke-Godot @('--headless', '--path', $projectRoot, '--editor', '--import')
         Invoke-Godot @('--headless', '--path', $projectRoot, '--export-release', 'Windows Desktop')
@@ -134,6 +137,19 @@ switch ($Task) {
             '--main-pack', (Join-Path $projectRoot 'build/windows/Dorbit.exe'),
             '--script', (Join-Path $projectRoot 'tests/hud_shortcut_export_test.gd'), '--quit-after', '300', '--', '--offline')
         Invoke-Godot @('--headless', '--path', $projectRoot, '--script', 'res://tools/export_notices.gd')
+    }
+    'web' {
+        # No-threads templates run without the COOP/COEP headers GitHub Pages cannot send.
+        Get-ExportTemplates 'web_nothreads_release.zip' '^web_nothreads_(release|debug).zip$'
+        $webDir = Join-Path $projectRoot 'build/web'
+        if (Test-Path -LiteralPath $webDir) { Remove-Item -LiteralPath $webDir -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $webDir | Out-Null
+        Invoke-Godot @('--headless', '--path', $projectRoot, '--editor', '--import')
+        Invoke-Godot @('--headless', '--path', $projectRoot, '--export-release', 'Web', (Join-Path $webDir 'index.html'))
+        Get-ChildItem -LiteralPath $webDir -File | Sort-Object Name | ForEach-Object {
+            Write-Host ('{0,-34} {1,12:N0} bytes' -f $_.Name, $_.Length)
+        }
+        Write-Host 'Serve it with: python -m http.server 8060 --directory build/web'
     }
     'run' { & $engine --path $projectRoot }
     'editor' { & $engine --path $projectRoot --editor }
