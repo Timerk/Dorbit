@@ -1,7 +1,7 @@
 extends "res://tests/shop_test.gd"
 ## The browser build hides controls a web page cannot honour (quitting, window
 ## sizes, VSync, server connections and the network simulator) while desktop
-## menus keep them.
+## menus keep them. Browser fullscreen follows the page and is never saved.
 
 
 ## Entries shown when the panel itself is open.
@@ -11,6 +11,26 @@ func visible_entries(panel: Control) -> Array[String]:
 		if button.visible:
 			result.append(button.text)
 	return result
+
+
+## Godot reports the page's fullscreen state; headless tests feed it directly.
+func check_fullscreen(browser: Sector) -> void:
+	await press(browser, KEY_F11)
+	check(not browser.settings.fullscreen and not browser.leaving_fullscreen, "F11 in the browser keeps no fullscreen preference")
+	browser.watch_browser_fullscreen(true)
+	check(browser.fullscreen_enabled() and browser.settings_menu.fullscreen.button_pressed, "The Fullscreen setting follows the page entering fullscreen")
+	browser.set_fullscreen(false)
+	browser.watch_browser_fullscreen(false)
+	check(not browser.paused and not browser.leaving_fullscreen and not browser.settings_menu.fullscreen.button_pressed, "Leaving fullscreen from the game keeps the flight running")
+	# Firefox and Safari spend Escape on leaving fullscreen and never pass it on.
+	browser.watch_browser_fullscreen(true)
+	browser.watch_browser_fullscreen(false)
+	check(browser.paused, "Leaving fullscreen any other way pauses the flight")
+	await settle()
+	check(browser.settings_menu.pause_panel.visible, "Leaving fullscreen with Escape shows the pause menu")
+	await press(browser, KEY_ESCAPE)
+	await settle()
+	check(not browser.paused, "Escape then resumes the flight")
 
 
 func run() -> void:
@@ -35,7 +55,8 @@ func run() -> void:
 	settings.tabs.current_tab = 2
 	await settle()
 	check(settings.panel.is_visible_in_tree(), "Browser settings open from the main menu")
-	check(not settings.fullscreen.is_visible_in_tree() and not settings.resolution.is_visible_in_tree() and not settings.vsync.is_visible_in_tree(), "Browser Graphics hides Fullscreen, Window resolution and VSync")
+	check(not settings.resolution.is_visible_in_tree() and not settings.vsync.is_visible_in_tree(), "Browser Graphics hides Window resolution and VSync")
+	check(settings.fullscreen.is_visible_in_tree() and settings.fullscreen_help.is_visible_in_tree() and settings.fullscreen_help.text.contains("Esc"), "Browser Graphics offers Fullscreen and explains Escape")
 	check(not settings.net_simulator.is_visible_in_tree(), "Browser Graphics hides the network simulator")
 	check(settings.frame_rate_limit.is_visible_in_tree() and settings.bloom.is_visible_in_tree(), "Browser Graphics keeps renderer settings")
 	await capture(browser, "browser-settings-graphics")
@@ -45,12 +66,14 @@ func run() -> void:
 	desktop.settings_menu.open()
 	await settle()
 	check(desktop.settings_menu.fullscreen.is_visible_in_tree() and desktop.settings_menu.resolution.is_visible_in_tree() and desktop.settings_menu.vsync.is_visible_in_tree() and desktop.settings_menu.net_simulator.is_visible_in_tree(), "Desktop Graphics keeps fullscreen, resolution, VSync and the simulator")
+	check(not desktop.settings_menu.fullscreen_help.is_visible_in_tree(), "Desktop Graphics needs no browser fullscreen note")
 	desktop.settings_menu.close()
 	Sector.browser = true
 	settings.close()
 	await settle()
 	await click(browser, browser.main_menu.start_button)
 	check(not browser.preflight and not browser.paused, "The browser starts the solo encounter")
+	await check_fullscreen(browser)
 	await press(browser, KEY_F8)
 	await settle()
 	check(not browser.show_netcode and not browser.hud.netcode.visible, "F8 opens no netcode overlay in the browser")

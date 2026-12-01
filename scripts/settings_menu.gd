@@ -17,6 +17,7 @@ var fullscreen: CheckButton
 var vsync: CheckButton
 var frame_rate_limit: LineEdit
 var frame_rate_help: Label
+var fullscreen_help: Label
 var quality: OptionButton
 var graphics_options: Dictionary[String, OptionButton] = {}
 var filtering_status: Label
@@ -90,6 +91,15 @@ func _ready() -> void:
 ## The browser pause menu drops Multiplayer session and Quit to desktop.
 static func pause_size() -> Vector2:
 	return Vector2(540, 316 if Sector.browser else 400)
+
+
+## How to leave browser fullscreen. Chromium passes a short Escape press to the
+## game once the page locks the key (web/shell.html); other browsers keep it.
+static func fullscreen_note() -> String:
+	var keyboard_lock := Sector.browser and OS.has_feature("web") and bool(JavaScriptBridge.eval("Boolean(navigator.keyboard && navigator.keyboard.lock)", true))
+	if keyboard_lock:
+		return "%s toggles fullscreen. Hold Esc to leave it; a short press opens the menu." % GameSettings.binding_text("fullscreen")
+	return "%s toggles fullscreen. Esc leaves it and pauses the game." % GameSettings.binding_text("fullscreen")
 
 
 static func frame_rate_note() -> String:
@@ -274,9 +284,13 @@ func build_graphics(rows: VBoxContainer) -> void:
 	var page_rows := rows
 	rows = section(rows, "DISPLAY & PERFORMANCE")
 	fullscreen = checkbox(rows, "Fullscreen", func(value: bool):
-		sector.settings.fullscreen = value
-		sector.apply_graphics(false)
-		sector.settings.save())
+		sector.set_fullscreen(value)
+		if Sector.browser:
+			# A browser may refuse; show the page's state once it has answered.
+			get_tree().create_timer(1.0).timeout.connect(func(): fullscreen.set_pressed_no_signal(sector.fullscreen_enabled())))
+	fullscreen_help = label(rows, fullscreen_note(), 14)
+	fullscreen_help.add_theme_color_override("font_color", FlightHud.MUTED)
+	fullscreen_help.visible = Sector.browser
 	var resolution_row := HBoxContainer.new()
 	rows.add_child(resolution_row)
 	var resolution_label := label(resolution_row, "Window resolution")
@@ -297,9 +311,7 @@ func build_graphics(rows: VBoxContainer) -> void:
 		sector.apply_graphics(false)
 		sector.settings.save())
 	vsync.tooltip_text = "Sync frames to the screen to reduce tearing."
-	# Browsers size the canvas to the page, own fullscreen (F11) and always sync
-	# frames to the display.
-	fullscreen.visible = not Sector.browser
+	# Browsers size the canvas to the page and always sync frames to the display.
 	resolution_row.visible = not Sector.browser
 	vsync.visible = not Sector.browser
 	var frame_rate_row := HBoxContainer.new()
@@ -457,7 +469,7 @@ func sync_controls() -> void:
 	master.set_value_no_signal(sector.audio.master * 100.0)
 	effects.set_value_no_signal(sector.audio.effects * 100.0)
 	mute.set_pressed_no_signal(sector.audio.muted)
-	fullscreen.set_pressed_no_signal(sector.settings.fullscreen)
+	fullscreen.set_pressed_no_signal(sector.fullscreen_enabled())
 	vsync.set_pressed_no_signal(sector.settings.vsync)
 	frame_rate_limit.text = str(sector.settings.frame_rate_limit)
 	frame_rate_help.text = frame_rate_note()
