@@ -847,11 +847,30 @@ it loads nothing from other sites. Keep its controls list in step with
 task also writes `build/web/THIRD_PARTY_NOTICES.txt`, which a deployment should
 publish next to the game.
 
+Once the game has loaded, the page waits for a click on **Play fullscreen** or
+**Play in window**, because browsers enter fullscreen only from a click or key
+press. While playing in a window, a small button in the bottom-right corner
+enters fullscreen. In the game, F11 and the Fullscreen setting under Graphics
+toggle it too: Godot handles input a frame after the browser event, while the
+browser still counts it as a user gesture. Fullscreen always takes the canvas,
+as Godot's `DisplayServer` does, so the page and the game agree on the state.
+The page keeps no fullscreen preference and never enters fullscreen on load.
+
+Escape is the game's pause and station menu key, and browsers also use it to
+leave fullscreen. On Chrome and Edge the page locks Escape with the Keyboard
+Lock API while fullscreen: a short press reaches the game and opens the menu,
+and holding Escape leaves fullscreen, as the browser's notice says. Firefox and
+Safari have no Keyboard Lock and spend Escape on leaving fullscreen without
+passing it on. Whenever fullscreen ends without the game asking for it, the
+game pauses and shows its menu, so the first Escape behaves the same in every
+browser. Leaving fullscreen also releases the mouse; right-drag steering
+captures it again.
+
 In the browser, the menus leave out what a page cannot do: Quit to desktop,
-Disconnect, the Connection page and Multiplayer session, Fullscreen (F11 is the
-browser's own), Window resolution, VSync and the network simulator. F7, F8, F10,
-F5 and F6 do nothing there. `Sector.browser` holds the check, so
-`tests/browser_menus_test.gd` can exercise the browser menus on desktop.
+Disconnect, the Connection page and Multiplayer session, Window resolution,
+VSync and the network simulator. F7, F8, F10, F5 and F6 do nothing there.
+`Sector.browser` holds the check, so `tests/browser_menus_test.gd` can exercise
+the browser menus and fullscreen handling on desktop.
 
 Rajdhani has no arrows or circles, and browsers have no system fonts to fall
 back on, so `StationUi` gives both Rajdhani fonts a fallback:
