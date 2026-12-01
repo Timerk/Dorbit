@@ -102,7 +102,7 @@ func default_rect(id: String) -> Rect2:
 		"radar": return hud.navigation.radar_rect()
 		"guidance": return hud.navigation.guidance_rect()
 		"ammo": return hud.ammo_bar.default_rect()
-		"speed": return Rect2(hud.ship_rect().end.x + 20, size.y - (236 if size.x < 1200 else 124), 130, 50)
+		"speed": return speed_rect()
 		"controls": return Rect2(FlightHud.SIDE_MARGIN, size.y - 46, size.x - 2 * FlightHud.SIDE_MARGIN, 32)
 		"context": return Rect2(FlightHud.SIDE_MARGIN, hud.objectives_rect().end.y + 12, minf(440, size.x - 2 * FlightHud.SIDE_MARGIN - 322), 170)
 		"station": return Rect2(hud.target_rect().position - Vector2(0, 88 if hud.sector.session.active else 66), Vector2(290, 78 if hud.sector.session.active else 56))
@@ -113,6 +113,15 @@ func default_rect(id: String) -> Rect2:
 		"tutorial": return hud.tutorial_rect()
 		"netcode": return Rect2(Vector2(size.x - FlightHud.SIDE_MARGIN - NetcodeOverlay.SIZE.x, hud.navigation.radar_rect().end.y + 14), NetcodeOverlay.SIZE)
 	return Rect2()
+
+
+## Beside the ship card, or above that row when the quickslot bar needs the room.
+func speed_rect() -> Rect2:
+	var low := Rect2(hud.ship_rect().end.x + 20, size.y - 124, 130, 50)
+	var bar := hud.ammo_bar.default_rect()
+	if size.x >= 1200 and (hud.ammo_bar.config.vertical or not low.grow(12).intersects(bar)):
+		return low
+	return Rect2(low.position.x, size.y - 236, 130, 50)
 
 
 func shown(id: String) -> bool:

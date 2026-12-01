@@ -171,7 +171,8 @@ func run() -> void:
 	var previous_tile := Rect2()
 	for kind: String in Ammunition.TYPES:
 		var tile := ammo.buttons[kind].get_global_rect()
-		check(ammo.get_global_rect().encloses(tile) and (previous_tile == Rect2() or tile.position.x > previous_tile.position.x and is_equal_approx(tile.position.y, previous_tile.position.y)), "The %s tile stays in the ordered horizontal bar" % kind)
+		# Allow float rounding of the scaled bar's edges.
+		check(ammo.get_global_rect().grow(0.01).encloses(tile) and (previous_tile == Rect2() or tile.position.x > previous_tile.position.x and is_equal_approx(tile.position.y, previous_tile.position.y)), "The %s tile stays in the ordered horizontal bar" % kind)
 		previous_tile = tile
 	var ammo_rect := layout.rect_for("ammo")
 	await click(Vector2(ammo_rect.end.x - 12, ammo_rect.position.y - 12))

@@ -340,7 +340,11 @@ Changes apply immediately except anisotropic strength changes, which require res
 
 For netcode debugging, the Graphics tab's **Route connections through the network simulator (debug)** option, or launching with `--netsim`, sends the next connection through a local relay that adds latency, jitter, loss and duplication in both directions. `--netsim-rtt=MS`, `--netsim-jitter=MS` (± round trip), `--netsim-loss=PERCENT` and `--netsim-duplicate=PERCENT` set starting conditions. The F8 overlay shows round-trip time, traffic, snapshot jitter, unacknowledged and replayed inputs, the server's input buffer and lost, late and duplicate input counts, the simulation error at each reconciliation and the smoothed visual offset that hides it, has sliders that change the simulator's conditions live, and can draw a translucent ghost at the server's position for your ship. Normal connections never use the relay, and the option is not saved.
 
-The flight quickslot bar has ten mixed, rebindable slots (`1–0` by default). Its
+The flight quickslot bar has ten mixed, rebindable slots (`1–0` by default). By
+default it sits centered on the bottom edge between the ship and target cards,
+just above the control hints; the speed readout moves above the ship card to
+make room. Only a HUD narrower than the 1440 x 900 stretch base stacks the bar
+above the cards. Its
 `+` button opens item categories and allows assigning, swapping or clearing items
 and changing orientation during flight. Ctrl + Alt separately edits HUD placement.
 Layout and slot assignments persist independently.
