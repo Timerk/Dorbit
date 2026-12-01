@@ -28,20 +28,26 @@ function Get-VerifiedAsset([string]$Name, [string]$Sha256) {
     return $archivePath
 }
 
-function Get-ExportTemplates([string]$Required, [string]$Pattern) {
+function Get-ExportTemplates([string[]]$Required) {
     $templateDir = Join-Path $toolRoot 'templates'
-    if (Test-Path -LiteralPath (Join-Path $templateDir $Required)) { return }
+    $missing = @($Required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $templateDir $_)) })
+    if ($missing.Count -eq 0) { return }
     $archive = Get-VerifiedAsset "Godot_v${version}_export_templates.tpz" 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011'
     New-Item -ItemType Directory -Force -Path $templateDir | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
     try {
         foreach ($entry in $zip.Entries) {
-            if ($entry.Name -match $Pattern) {
+            if ($entry.Name -in $missing) {
                 [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $templateDir $entry.Name), $true)
             }
         }
     } finally { $zip.Dispose() }
+    foreach ($name in $Required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $templateDir $name))) {
+            throw "Export template $name is missing from the template archive."
+        }
+    }
 }
 
 function Invoke-Godot([string[]]$EngineArgs) {
@@ -110,7 +116,7 @@ switch ($Task) {
         if ($LASTEXITCODE -ne 0) { throw 'Game validation failed.' }
     }
     'build' {
-        Get-ExportTemplates 'windows_release_x86_64.exe' '^windows_(release|debug)_x86_64.exe$'
+        Get-ExportTemplates @('windows_release_x86_64.exe', 'windows_debug_x86_64.exe')
         New-Item -ItemType Directory -Force -Path (Join-Path $projectRoot 'build/windows') | Out-Null
         Invoke-Godot @('--headless', '--path', $projectRoot, '--editor', '--import')
         Invoke-Godot @('--headless', '--path', $projectRoot, '--export-release', 'Windows Desktop')
@@ -140,7 +146,7 @@ switch ($Task) {
     }
     'web' {
         # No-threads templates run without the COOP/COEP headers GitHub Pages cannot send.
-        Get-ExportTemplates 'web_nothreads_release.zip' '^web_nothreads_(release|debug).zip$'
+        Get-ExportTemplates @('web_nothreads_release.zip', 'web_nothreads_debug.zip')
         $webDir = Join-Path $projectRoot 'build/web'
         if (Test-Path -LiteralPath $webDir) { Remove-Item -LiteralPath $webDir -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $webDir | Out-Null
