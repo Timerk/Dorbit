@@ -56,6 +56,8 @@ var story_sites: StorySites
 var dedicated_server: bool = false
 var client_only: bool = true
 var offline: bool = false
+## False in the browser build, which cannot open ENet's UDP sockets.
+var networking: bool = not OS.has_feature("web")
 var server_port: int = FlightSession.PORT
 var audio: FeedbackAudio
 var settings := GameSettings.new()

@@ -70,6 +70,7 @@
     {"name": "player_trading_test", "checks": [["player_trading_test.gd"]]},
     {"name": "checkpoint_trace", "checks": [["checkpoint_trace_test.gd"], ["tests/checkpoint_report_test.py"]]},
     {"name": "asset_budgets_test", "checks": [["asset_budgets_test.gd"]]},
+    {"name": "web_build_test", "checks": [["web_build_test.gd"]]},
     {"name": "benchmark_packet_accounting", "checks": [["tests/benchmark_server_test.py"]]},
     {"name": "dedicated_server_test", "checks": [["dedicated_server_test.gd"]]},
     {"name": "net_simulator", "checks": [["net_simulator_test.gd"], ["netsim_network_test.gd"]]},

@@ -197,6 +197,8 @@ func add_button(parent: Node, title: String, action: Callable) -> Button:
 
 
 func open_menu() -> void:
+	if not sector.networking:
+		return
 	if is_instance_valid(sector.main_menu) and sector.main_menu.route_page("connection"):
 		return
 	sector.set_paused(true)
@@ -250,6 +252,9 @@ func connect_from_menu() -> void:
 func host(port: int = PORT) -> Error:
 	if active or connecting:
 		return ERR_ALREADY_IN_USE
+	if not sector.networking:
+		status = "The browser build plays the offline solo encounter only. Download the Windows client to play online."
+		return ERR_UNAVAILABLE
 	if sector.dedicated_server:
 		# Read only server configuration. Client environment variables grant no permissions.
 		preview_tools_enabled = OS.get_environment("DORBIT_PREVIEW_TOOLS") == "1"
@@ -286,6 +291,9 @@ func can_grant_test_credits(id: int) -> bool:
 func join(host_address: String, port: int = PORT) -> Error:
 	if active or connecting:
 		return ERR_ALREADY_IN_USE
+	if not sector.networking:
+		status = "The browser build plays the offline solo encounter only. Download the Windows client to play online."
+		return ERR_UNAVAILABLE
 	host_address = host_address.strip_edges()
 	attempted_address = host_address
 	attempted_port = port

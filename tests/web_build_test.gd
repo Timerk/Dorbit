@@ -1,6 +1,7 @@
 extends SceneTree
 ## Browser build contract: the web feature forces offline play, the Web preset
-## matches the Pages deployment, and the export reducer shrinks model data once.
+## matches the Pages deployment, the browser build offers no networking, and the
+## export reducer shrinks model data once.
 
 const Reducer := preload("res://tools/web_export/web_export_reducer.gd")
 
@@ -9,7 +10,7 @@ var checks: int = 0
 
 
 func _initialize() -> void:
-	run()
+	run.call_deferred()
 
 
 func check(condition: bool, description: String) -> void:
@@ -25,6 +26,7 @@ func run() -> void:
 	check(not Sector.starts_offline(PackedStringArray(["--server"]), false), "Desktop clients without --offline stay online")
 	check_preset()
 	check_reducer()
+	await check_networking()
 	print("Web build: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -87,3 +89,24 @@ func check_reducer() -> void:
 	check(web_mesh != null and web_mesh.get_surface_count() == mesh.get_surface_count(), "Web meshes keep every surface")
 	check(mesh.shadow_mesh != null, "The cached source mesh is left unchanged")
 	source.free()
+
+
+## The browser cannot open ENet's UDP sockets, so it hides the Connection page
+## and refuses to host or join instead of failing inside the transport.
+func check_networking() -> void:
+	var sector: Sector = preload("res://scenes/sector.tscn").instantiate()
+	sector.offline = true
+	sector.networking = false
+	root.add_child(sector)
+	await process_frame
+	await process_frame
+	check(not sector.main_menu.navigation.has("connection"), "The browser build has no Connection page")
+	check(sector.main_menu.navigation.has("settings"), "Other menu pages remain")
+	sector.session.open_menu()
+	check(not sector.session.menu.visible, "The connection shortcut opens nothing in the browser build")
+	check(sector.session.host() == ERR_UNAVAILABLE, "The browser build refuses to host")
+	check(sector.session.join("127.0.0.1") == ERR_UNAVAILABLE, "The browser build refuses to join")
+	check(sector.multiplayer.multiplayer_peer is OfflineMultiplayerPeer and not sector.session.active and not sector.session.connecting,
+		"Refused networking leaves the offline peer in place")
+	sector.queue_free()
+	await process_frame
