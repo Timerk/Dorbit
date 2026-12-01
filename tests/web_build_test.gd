@@ -88,20 +88,51 @@ func check_shell() -> void:
 	check(shell.contains("<kbd>%s</kbd>" % OS.get_keycode_string(GameSettings.SHORTCUTS["sector_map"])), "The controls card shows the sector map key")
 	check(GameSettings.DEFAULT_BINDINGS["steer"] == -MOUSE_BUTTON_RIGHT and shell.contains("<kbd>Right mouse</kbd>"), "The controls card shows right-mouse steering")
 	check(GameSettings.SHORTCUTS["pause_game"] == KEY_ESCAPE and shell.contains("<kbd>Esc</kbd>"), "The controls card shows Esc for the menu")
-	# Godot's eager default shader variants compile without area lights or other lighting.
-	check(shell.contains("context.prototype.shaderSource = function") and shell.contains("'DISABLE_LIGHT_AREA', 'DISABLE_LIGHT_DIRECTIONAL'"),
-		"The page compiles unused area-light shader variants without lighting")
+	# tests/web_shader_hook_test.py checks what the hook rewrites.
+	check(shell.contains("<script id=\"shader-variant-hook\">") and shell.contains("context.prototype.shaderSource = function"),
+		"The page compiles Godot's unused default scene variant without lighting")
+	var version := Engine.get_version_info()
+	check(version["major"] == 4 and version["minor"] == 7 and version["patch"] == 2,
+		"web/shell.html's shader hook matches Godot 4.7.2's scene shader; verify it against the new engine's shaders before upgrading")
 
 
-## The page shell compiles area-lit shader variants without lighting, which is
-## only correct while nothing in the game is an area light.
+## The page shell compiles Godot's area-lit default scene variant without
+## lighting, which is only correct while nothing in the game is an area light.
+## Scripts must not create one, and no scene or model may contain one.
 func check_no_area_lights() -> void:
 	check(ClassDB.class_exists("AreaLight3D"), "The engine still names its area light AreaLight3D")
-	for directory in ["res://scripts", "res://scenes"]:
-		for file in DirAccess.get_files_at(directory):
-			if file.get_extension() in ["gd", "tscn", "tres"]:
-				var text := FileAccess.get_file_as_string(directory.path_join(file))
-				check(not text.contains("AreaLight3D"), "%s uses no area light; web/shell.html assumes none exist" % file)
+	var scenes := 0
+	for path in project_files("res://"):
+		var extension := path.get_extension()
+		if extension in ["gd", "tscn", "tres", "gdshader"]:
+			var text := FileAccess.get_file_as_string(path)
+			for name in ["AreaLight3D", "area_light_create", "LIGHT_AREA"]:
+				check(not text.contains(name), "%s uses no area light (%s); web/shell.html assumes none exist" % [path, name])
+		if extension in ["tscn", "scn", "glb", "gltf"]:
+			var packed := load(path) as PackedScene
+			check(packed != null, "%s loads as a scene" % path)
+			if packed == null:
+				continue
+			scenes += 1
+			var state := packed.get_state()
+			for index in state.get_node_count():
+				var type := state.get_node_type(index)
+				check(type.is_empty() or not ClassDB.is_parent_class(type, "AreaLight3D"),
+					"%s contains no area light; web/shell.html assumes none exist" % path)
+	check(scenes > 30, "The area-light guard inspected every scene and model (%d)" % scenes)
+
+
+## Game files under res://, skipping tooling, tests and directories Godot ignores.
+func project_files(directory: String) -> Array[String]:
+	var result: Array[String] = []
+	if FileAccess.file_exists(directory.path_join(".gdignore")):
+		return result
+	for file in DirAccess.get_files_at(directory):
+		result.append(directory.path_join(file))
+	for child in DirAccess.get_directories_at(directory):
+		if not child.begins_with(".") and not (directory == "res://" and child in ["tests", "tools", "build", "art"]):
+			result.append_array(project_files(directory.path_join(child)))
+	return result
 
 
 func check_reducer() -> void:
