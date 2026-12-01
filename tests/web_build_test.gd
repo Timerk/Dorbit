@@ -1,7 +1,7 @@
 extends SceneTree
 ## Browser build contract: the web feature forces offline play, the Web preset
-## matches the Pages deployment, the browser build offers no networking, and the
-## export reducer shrinks model data once.
+## matches the Pages deployment, the browser build offers no networking, the
+## export reducer shrinks model data once, and the page compiles shaders quickly.
 
 const Reducer := preload("res://tools/web_export/web_export_reducer.gd")
 
@@ -27,6 +27,7 @@ func run() -> void:
 	check_preset()
 	check_shell()
 	check_reducer()
+	check_no_area_lights()
 	await check_networking()
 	print("Web build: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
@@ -86,6 +87,20 @@ func check_shell() -> void:
 	check(shell.contains("<kbd>%s</kbd>" % OS.get_keycode_string(GameSettings.SHORTCUTS["sector_map"])), "The controls card shows the sector map key")
 	check(GameSettings.DEFAULT_BINDINGS["steer"] == -MOUSE_BUTTON_RIGHT and shell.contains("<kbd>Right mouse</kbd>"), "The controls card shows right-mouse steering")
 	check(GameSettings.SHORTCUTS["pause_game"] == KEY_ESCAPE and shell.contains("<kbd>Esc</kbd>"), "The controls card shows Esc for the menu")
+	# Godot's eager default shader variants compile without area lights or other lighting.
+	check(shell.contains("context.prototype.shaderSource = function") and shell.contains("'DISABLE_LIGHT_AREA', 'DISABLE_LIGHT_DIRECTIONAL'"),
+		"The page compiles unused area-light shader variants without lighting")
+
+
+## The page shell compiles area-lit shader variants without lighting, which is
+## only correct while nothing in the game is an area light.
+func check_no_area_lights() -> void:
+	check(ClassDB.class_exists("AreaLight3D"), "The engine still names its area light AreaLight3D")
+	for directory in ["res://scripts", "res://scenes"]:
+		for file in DirAccess.get_files_at(directory):
+			if file.get_extension() in ["gd", "tscn", "tres"]:
+				var text := FileAccess.get_file_as_string(directory.path_join(file))
+				check(not text.contains("AreaLight3D"), "%s uses no area light; web/shell.html assumes none exist" % file)
 
 
 func check_reducer() -> void:
@@ -138,6 +153,7 @@ func check_networking() -> void:
 	check(sector.session.join("127.0.0.1") == ERR_UNAVAILABLE, "The browser build refuses to join")
 	check(sector.multiplayer.multiplayer_peer is OfflineMultiplayerPeer and not sector.session.active and not sector.session.connecting,
 		"Refused networking leaves the offline peer in place")
+	check(sector.find_children("*", "AreaLight3D", true, false).is_empty(), "The browser sector contains no area light")
 	sector.queue_free()
 	await process_frame
 	Sector.browser = incoming

@@ -457,6 +457,34 @@ $GODOT_HEAD_INCLUDE
 const GODOT_CONFIG = $GODOT_CONFIG;
 const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 
+// Godot 4.7's Compatibility renderer links every material shader's default
+// variant on first use. That variant enables every light type, including area
+// lights, and the Direct3D shader compiler behind Chrome and Edge on Windows
+// needs seconds per shader for it: the page froze for minutes on first load.
+// Godot draws an object with that variant only while an area light reaches it,
+// and Dorbit has no area lights (tests/web_build_test.gd checks this), so the
+// variant is compiled without lighting. Every variant Dorbit draws is unchanged.
+(function () {
+	'use strict';
+	const unusedLighting = ['DISABLE_LIGHT_AREA', 'DISABLE_LIGHT_DIRECTIONAL', 'DISABLE_LIGHT_OMNI', 'DISABLE_LIGHT_SPOT', 'DISABLE_LIGHTMAP', 'DISABLE_FOG'];
+	const context = window.WebGL2RenderingContext;
+	if (!context) {
+		return;
+	}
+	const shaderSource = context.prototype.shaderSource;
+	context.prototype.shaderSource = function (shader, source) {
+		const defined = function (name) {
+			return source.indexOf('\n#define ' + name + '\n') !== -1;
+		};
+		if (typeof source === 'string' && source.startsWith('#version') && source.indexOf('DISABLE_LIGHT_AREA') !== -1 && !defined('DISABLE_LIGHT_AREA')) {
+			const body = source.indexOf('\n') + 1;
+			const defines = unusedLighting.filter(function (name) { return !defined(name); });
+			source = source.slice(0, body) + defines.map(function (name) { return '#define ' + name + '\n'; }).join('') + source.slice(body);
+		}
+		return shaderSource.call(this, shader, source);
+	};
+}());
+
 (function () {
 	'use strict';
 	const shell = document.getElementById('shell');
