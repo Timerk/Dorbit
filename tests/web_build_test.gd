@@ -1,7 +1,7 @@
 extends SceneTree
 ## Browser build contract: the web feature forces offline play, the Web preset
 ## matches the Pages deployment, the browser build offers no networking, the
-## export reducer shrinks model data once, and the page compiles shaders quickly.
+## export reducer shrinks model data once, and the page compiles shaders up front.
 
 const Reducer := preload("res://tools/web_export/web_export_reducer.gd")
 
@@ -29,6 +29,7 @@ func run() -> void:
 	check_reducer()
 	check_no_area_lights()
 	await check_networking()
+	await check_flight_view_warmup()
 	print("Web build: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -156,4 +157,23 @@ func check_networking() -> void:
 	check(sector.find_children("*", "AreaLight3D", true, false).is_empty(), "The browser sector contains no area light")
 	sector.queue_free()
 	await process_frame
+	Sector.browser = incoming
+
+
+## The browser build draws the flight view once behind the opening menu so
+## START does not stall on first-use shader compilation; desktop never does.
+func check_flight_view_warmup() -> void:
+	var incoming := Sector.browser
+	for web in [false, true]:
+		Sector.browser = web
+		var sector: Sector = preload("res://scenes/sector.tscn").instantiate()
+		sector.offline = true
+		root.add_child(sector)
+		var viewport := sector.get_viewport()
+		check(sector.main_menu.visible and viewport.disable_3d != web, "The %s opening menu %s the flight view on its first frame" % ["browser" if web else "desktop", "draws" if web else "skips"])
+		await process_frame
+		await process_frame
+		check(sector.main_menu.visible and viewport.disable_3d and not sector.warming_flight_view, "The %s opening menu then skips the flight view" % ["browser" if web else "desktop"])
+		sector.queue_free()
+		await process_frame
 	Sector.browser = incoming
