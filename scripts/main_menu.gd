@@ -247,6 +247,8 @@ func rail_button(text: String, icon_name: String, action: Callable) -> Button:
 func build_navigation() -> void:
 	for entry: Array in [["overview", "OVERVIEW"], ["hangar", "HANGAR"], ["quests", "QUESTS"], ["shop", "SHOP"], ["cargo", "CARGO TRADE"], ["refining", "REFINING"], ["skylab", "SKYLAB"], ["research", "RESEARCH"], ["gates", "GALAXY GATES"], ["settings", "SETTINGS"], ["connection", "CONNECTION"]]:
 		var page: String = entry[0]
+		if page == "connection" and not sector.networking:
+			continue
 		var button := rail_button(entry[1], page, func(): select_page(page))
 		button.toggle_mode = true
 		navigation[page] = button

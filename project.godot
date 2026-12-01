@@ -14,6 +14,10 @@ config/description="A first playable space encounter."
 ; Godot 4.7.2 can crash importing fonts from worker threads in clean CI builds.
 import/use_multiple_threads=false
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://tools/web_export/plugin.cfg")
+
 [display]
 window/vsync/vsync_mode=0
 window/size/viewport_width=1440
