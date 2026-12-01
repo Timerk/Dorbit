@@ -10,6 +10,13 @@ the VPS starts the finished pack without importing assets. Use matching client a
 revisions. The current server requires provisioned pilot credentials and a save
 directory. The first VPS is a netcup nano G11s in Nuremberg.
 
+## Browser build on GitHub Pages
+
+Set **Settings > Pages > Source** to **GitHub Actions**. The **Deploy browser
+build** workflow publishes on every push to `main`. To deploy manually, choose
+**Actions > Deploy browser build > Run workflow** and select `main`.
+After the first successful deployment, open [Dorbit in your browser](https://timerk.github.io/Dorbit/).
+
 ## GitHub releases and manual deployment
 
 Merges to `main` run the existing Linux and Windows checks. When both pass,
