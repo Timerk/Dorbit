@@ -786,7 +786,9 @@ To watch another ship move without a second player, run a scripted pilot alongsi
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 bot --address=SERVER --pilot-file=C:\path\to\bot.json
 ```
 
-Add `--netsim-rtt=150 --netsim-jitter=30 --netsim-loss=5` to send the bot through the network simulator, so its ship reaches you over a bad link while your own connection stays normal. `--leash=METRES`, `--port=PORT` and `--seconds=N` are also accepted; see the header of `tools/flight_bot.gd`. Stop the bot with Ctrl+C. Its status line every 10 seconds shows its position, speed and round-trip time.
+Add `--netsim-rtt=150 --netsim-jitter=30 --netsim-loss=5` to send the bot through the network simulator, so its ship reaches you over a bad link while your own connection stays normal. `--leash=METRES`, `--port=PORT` and `--seconds=N` are also accepted; see the header of `tools/flight_bot.gd`. Stop the bot with Ctrl+C. Its status line every 10 seconds shows its position, speed, round-trip time and what it is doing.
+
+Add `--wingman=1` to make the bot fly with you instead, for example to record a two-ship hunt. It escorts the nearest other launched pilot off their right wing, matches their heading and pace, and attacks the alien nearest them within 400 m (`--engage=METRES`), or one within its own laser range. It keeps one target until it is destroyed or strays away, closes to laser range, circles the target while firing and returns to formation when no alien is near. Until another pilot launches it flies figure eights. The server treats its fire like any player's, so an alien you both damage splits its reward between you.
 
 The project uses Godot Compatibility rendering with 4x MSAA by default.
 Committed ship, alien and sector assets are included; Blender is only needed to
