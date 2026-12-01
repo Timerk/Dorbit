@@ -1,0 +1,133 @@
+name: Deploy browser build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dorbit-web-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: 4.7.2-stable
+  # SHA-256 digests from the official godot-builds release assets.
+  GODOT_EDITOR_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+  GODOT_TEMPLATES_SHA256: f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Require the Web export preset
+        run: |
+          if ! grep -Eq '^name[[:blank:]]*=[[:blank:]]*"Web"[[:space:]]*$' export_presets.cfg; then
+            echo "::error::The Web export preset is missing from export_presets.cfg. Merge the Web preset change before deploying."
+            exit 1
+          fi
+      - name: Cache pinned Linux editor archive
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .tools/godot-linux/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64.zip
+          key: web-godot-linux-editor-${{ env.GODOT_EDITOR_SHA256 }}
+      - name: Cache pinned export templates archive
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .tools/Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz
+          key: web-godot-export-templates-${{ env.GODOT_TEMPLATES_SHA256 }}
+      - name: Set up Godot and Web export templates
+        run: |
+          release_url="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION"
+          editor="Godot_v${GODOT_VERSION}_linux.x86_64"
+          editor_archive=".tools/godot-linux/$editor.zip"
+          templates_archive=".tools/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p .tools/godot-linux .tools/templates
+
+          download_and_verify() {
+            local archive="$1" checksum="$2"
+            if [[ ! -f "$archive" ]]; then
+              curl --fail --location --retry 3 "$release_url/${archive##*/}" --output "$archive"
+            fi
+            printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check
+          }
+
+          download_and_verify "$editor_archive" "$GODOT_EDITOR_SHA256"
+          unzip -o "$editor_archive" "$editor" -d .tools/godot-linux
+          chmod +x ".tools/godot-linux/$editor"
+          ".tools/godot-linux/$editor" --headless --version
+
+          download_and_verify "$templates_archive" "$GODOT_TEMPLATES_SHA256"
+          unzip -jo "$templates_archive" templates/web_nothreads_release.zip \
+            templates/web_nothreads_debug.zip -d .tools/templates
+      - name: Compute import inputs
+        id: import-key
+        run: echo "key=$(python3 tools/import-cache.py key)" >> "$GITHUB_OUTPUT"
+      - name: Cache imported Linux assets
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ci/import-cache
+          key: web-imports-v2-${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-${{ steps.import-key.outputs.key }}
+          restore-keys: web-imports-v2-${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-
+      - name: Seed validated imports
+        run: python3 tools/import-cache.py prepare
+      - name: Import and export the browser build
+        run: |
+          editor=".tools/godot-linux/Godot_v${GODOT_VERSION}_linux.x86_64"
+          checked_godot() {
+            local log
+            log=$(mktemp)
+            "$editor" --headless --path . "$@" 2>&1 | tee "$log"
+            if grep -Eq 'ERROR:|Parse Error:' "$log"; then
+              echo "::error::Godot reported errors during $*."
+              return 1
+            fi
+          }
+          checked_godot --editor --import
+          mkdir -p build/web
+          checked_godot --export-release Web build/web/index.html
+          test -s build/web/index.html
+          # The bundled fonts' open font licences must ship with the page.
+          checked_godot --script res://tools/export_notices.gd -- res://build/web/THIRD_PARTY_NOTICES.txt
+          test -s build/web/THIRD_PARTY_NOTICES.txt
+      - name: Capture successful imports
+        run: python3 tools/import-cache.py capture
+      - name: Report exported file sizes
+        run: |
+          {
+            printf '### Browser build files\n\n| File | Size (bytes) |\n| --- | ---: |\n'
+            find build/web -type f -printf '| `%P` | %s |\n' | sort
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Upload the browser build
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
