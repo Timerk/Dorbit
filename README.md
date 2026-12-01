@@ -2,7 +2,7 @@
 
 An original space shooter built with Godot 4. Windows clients connect to a dedicated Linux server that runs combat and saves pilot progression as players hunt aliens together.
 
-[**Play in browser**](https://timerk.github.io/Dorbit/) (offline solo mode, coming soon) · Gameplay video coming soon
+[**Play in browser**](https://timerk.github.io/Dorbit/) (offline solo mode, about 55 MB; desktop browser with keyboard and mouse) · Gameplay video coming soon
 
 <!-- VIDEO: add YouTube link -->
 
