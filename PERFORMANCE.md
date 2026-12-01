@@ -98,6 +98,25 @@ Each frame of the benchmark loop itself creates one object for its `await`; the 
 
 Run it with a visible window: `--path . --script res://tests/hud_redraw_benchmark.gd`.
 
+## Browser shader compilation, 1 December 2026
+
+On first load, the browser build froze for about 35 s on "Starting the engine" and again for over a minute after START. Nearly all of that was WebGL program linking. Chrome and Edge on Windows translate WebGL through ANGLE to Direct3D 11, whose shader compiler handles Godot 4.7's scene shader slowly. Godot's Compatibility renderer links every material shader's default specialization on its first use. That variant enables every light type, including the new area lights, and linking its colour pass took 2–7 s per program. Disabling only the area-light code cut one such program from 5.3 s to 0.44 s, and disabling all lighting cut it to 0.07 s. Godot draws with that variant only for objects an area light reaches. Dorbit has none, so every variant Dorbit draws already disables area lights and linked in 40–360 ms.
+
+`web/shell.html` therefore compiles exactly that default colour variant of Godot 4.7.2's scene shader without lighting. It recognises the variant by the header `ShaderGLES3::_build_variant_code` writes for the default specializations and by a line of the 4.7.2 scene template in each stage. Every other shader reaches WebGL unchanged. `tests/web_shader_hook_test.py` runs the shipped hook against variants modelled on the engine's output, including drawn colour, depth, shadow and motion-vector variants and valued defines. `tests/web_build_test.gd` pins the engine to 4.7.2, and checks that no script, scene or model creates an area light.
+
+The browser build also draws the flight view once behind the opening menu, while the loading screen is still up. It returns to the menu-only draw after `RenderingServer.frame_post_draw` confirms a drawn frame. This covers the opening graphics settings: changing, for example, shadows in the menu can still compile new variants at START.
+
+Measurements used Chrome 158 with a fresh profile for each run (no cached shaders), on the Ryzen 7 5700U laptop with integrated Radeon graphics. Chrome ran headless on the real GPU (ANGLE Direct3D 11), at 1600 × 900, with release exports served locally. Frame gaps come from `requestAnimationFrame`, and link time is the blocking `getProgramParameter(LINK_STATUS)` wait. The steady-frame check samples once a second.
+
+| Build | Navigation to steady menu | Programs and link time before START | START to steady flight | Programs and link time after START |
+|---|---:|---:|---:|---:|
+| `main` at `c860ca2` | 35.8 s | 49 programs, 28.4 s | 81.5 s (79.6 s frame) | 136 programs, 77.7 s |
+| This change | 19.0 s | 184 programs, 10.3 s | 1.7 s (no frame over 0.2 s) | 1 program, 0.01 s |
+
+Navigation to flight fell from about 117 s to about 21 s. An earlier windowed run of a first version measured the same pattern, about 108 s before and 18 s after. The live site adds its download time; it took 48 s to reach the menu before this change.
+
+The opening frame still blocks for about 16 s. About 10 s of that is linking: 54 rewritten default colour variants (3.4 s), 54 unchanged default depth variants (2.0 s), 52 drawn variants (4.5 s) and 25 others (0.5 s). Engine startup and shader compile status checks make up most of the rest. Flight runs at 60 fps. Screenshots match `main`: the menu is pixel-identical, and the flight view differs only where asteroids tumble and aliens spawn at random. Not measured: first visits to other maps and hangar previews of other ships, which still compile their new materials on first use.
+
 ## Current-content results, 14 October 2026
 
 The qualifying runs both completed with exit 0 at `9ece26e1738324ca8bc504fb99b670be13dfb1dd`. [Spread raw data](docs/performance-spread-2026-10-14.json) and [single-map raw data](docs/performance-single-map-2026-10-14.json) retain source SHA-256 hashes, exact invocation, process samples, persistence events, industry inventories and every over-budget callback. The captured dirty status consists of documentation/result archival work. No gameplay source changed between the two measurements.

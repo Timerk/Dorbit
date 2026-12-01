@@ -1,7 +1,7 @@
 extends SceneTree
 ## Browser build contract: the web feature forces offline play, the Web preset
-## matches the Pages deployment, the browser build offers no networking, and the
-## export reducer shrinks model data once.
+## matches the Pages deployment, the browser build offers no networking, the
+## export reducer shrinks model data once, and the page compiles shaders up front.
 
 const Reducer := preload("res://tools/web_export/web_export_reducer.gd")
 
@@ -27,7 +27,9 @@ func run() -> void:
 	check_preset()
 	check_shell()
 	check_reducer()
+	check_no_area_lights()
 	await check_networking()
+	await check_flight_view_warmup()
 	print("Web build: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -86,6 +88,51 @@ func check_shell() -> void:
 	check(shell.contains("<kbd>%s</kbd>" % OS.get_keycode_string(GameSettings.SHORTCUTS["sector_map"])), "The controls card shows the sector map key")
 	check(GameSettings.DEFAULT_BINDINGS["steer"] == -MOUSE_BUTTON_RIGHT and shell.contains("<kbd>Right mouse</kbd>"), "The controls card shows right-mouse steering")
 	check(GameSettings.SHORTCUTS["pause_game"] == KEY_ESCAPE and shell.contains("<kbd>Esc</kbd>"), "The controls card shows Esc for the menu")
+	# tests/web_shader_hook_test.py checks what the hook rewrites.
+	check(shell.contains("<script id=\"shader-variant-hook\">") and shell.contains("context.prototype.shaderSource = function"),
+		"The page compiles Godot's unused default scene variant without lighting")
+	var version := Engine.get_version_info()
+	check(version["major"] == 4 and version["minor"] == 7 and version["patch"] == 2,
+		"web/shell.html's shader hook matches Godot 4.7.2's scene shader; verify it against the new engine's shaders before upgrading")
+
+
+## The page shell compiles Godot's area-lit default scene variant without
+## lighting, which is only correct while nothing in the game is an area light.
+## Scripts must not create one, and no scene or model may contain one.
+func check_no_area_lights() -> void:
+	check(ClassDB.class_exists("AreaLight3D"), "The engine still names its area light AreaLight3D")
+	var scenes := 0
+	for path in project_files("res://"):
+		var extension := path.get_extension()
+		if extension in ["gd", "tscn", "tres", "gdshader"]:
+			var text := FileAccess.get_file_as_string(path)
+			for name in ["AreaLight3D", "area_light_create", "LIGHT_AREA"]:
+				check(not text.contains(name), "%s uses no area light (%s); web/shell.html assumes none exist" % [path, name])
+		if extension in ["tscn", "scn", "glb", "gltf"]:
+			var packed := load(path) as PackedScene
+			check(packed != null, "%s loads as a scene" % path)
+			if packed == null:
+				continue
+			scenes += 1
+			var state := packed.get_state()
+			for index in state.get_node_count():
+				var type := state.get_node_type(index)
+				check(type.is_empty() or not ClassDB.is_parent_class(type, "AreaLight3D"),
+					"%s contains no area light; web/shell.html assumes none exist" % path)
+	check(scenes > 30, "The area-light guard inspected every scene and model (%d)" % scenes)
+
+
+## Game files under res://, skipping tooling, tests and directories Godot ignores.
+func project_files(directory: String) -> Array[String]:
+	var result: Array[String] = []
+	if FileAccess.file_exists(directory.path_join(".gdignore")):
+		return result
+	for file in DirAccess.get_files_at(directory):
+		result.append(directory.path_join(file))
+	for child in DirAccess.get_directories_at(directory):
+		if not child.begins_with(".") and not (directory == "res://" and child in ["tests", "tools", "build", "art"]):
+			result.append_array(project_files(directory.path_join(child)))
+	return result
 
 
 func check_reducer() -> void:
@@ -138,6 +185,30 @@ func check_networking() -> void:
 	check(sector.session.join("127.0.0.1") == ERR_UNAVAILABLE, "The browser build refuses to join")
 	check(sector.multiplayer.multiplayer_peer is OfflineMultiplayerPeer and not sector.session.active and not sector.session.connecting,
 		"Refused networking leaves the offline peer in place")
+	check(sector.find_children("*", "AreaLight3D", true, false).is_empty(), "The browser sector contains no area light")
 	sector.queue_free()
 	await process_frame
+	Sector.browser = incoming
+
+
+## The browser build draws the flight view once behind the opening menu so
+## START does not stall on first-use shader compilation; desktop never does.
+## Headless runs never draw, so the test emits the draw signal itself.
+func check_flight_view_warmup() -> void:
+	var incoming := Sector.browser
+	for web in [false, true]:
+		var label := "browser" if web else "desktop"
+		Sector.browser = web
+		var sector: Sector = preload("res://scenes/sector.tscn").instantiate()
+		sector.offline = true
+		root.add_child(sector)
+		var viewport := sector.get_viewport()
+		check(sector.main_menu.visible and viewport.disable_3d != web, "The %s opening menu %s the flight view" % [label, "draws" if web else "skips"])
+		await process_frame
+		await process_frame
+		check(viewport.disable_3d != web and sector.warming_flight_view == web, "The %s warm-up waits for a drawn frame, not processed ones" % label)
+		RenderingServer.frame_post_draw.emit()
+		check(sector.main_menu.visible and viewport.disable_3d and not sector.warming_flight_view, "After a drawn frame the %s opening menu skips the flight view" % label)
+		sector.queue_free()
+		await process_frame
 	Sector.browser = incoming

@@ -65,6 +65,8 @@ var main_menu: MainMenu
 var skylab_menu: SkylabMenu
 var preflight: bool = false
 var autopilot := FlightAutopilot.new()
+## True until the browser build has drawn the flight view behind the opening menu once.
+var warming_flight_view: bool = false
 
 
 ## Browser build. A page cannot quit, resize its window, open ENet connections
@@ -193,6 +195,8 @@ func _ready() -> void:
 		menu_layer.add_child(main_menu)
 		main_menu.visibility_changed.connect(update_sector_rendering)
 		update_sector_rendering()
+		if browser:
+			warm_flight_view()
 	if dedicated_server:
 		var port := server_port
 		for argument in OS.get_cmdline_user_args():
@@ -483,7 +487,24 @@ func update_sector_rendering() -> void:
 	# Every console page shares an opaque full-screen backdrop. Skip only this
 	# viewport's 3D pass; simulation, networking and menu preview viewports continue.
 	# Visibility signals restore the sector before the next draw, without switching cameras.
-	get_viewport().disable_3d = main_menu.is_visible_in_tree()
+	get_viewport().disable_3d = main_menu.is_visible_in_tree() and not warming_flight_view
+
+
+## WebGL compiles shaders synchronously on their first draw, which froze the
+## page on START. The browser build therefore draws the flight view once behind
+## the opaque opening menu, while the page still shows its loading screen. This
+## covers the opening graphics settings; changing, for example, shadows in the
+## menu can still compile new variants at START.
+func warm_flight_view() -> void:
+	warming_flight_view = true
+	update_sector_rendering()
+	# Emitted only after a frame was actually drawn, with the 3D pass enabled.
+	RenderingServer.frame_post_draw.connect(finish_flight_view_warmup, CONNECT_ONE_SHOT)
+
+
+func finish_flight_view_warmup() -> void:
+	warming_flight_view = false
+	update_sector_rendering()
 
 
 func set_paused(value: bool) -> void:

@@ -452,6 +452,51 @@ $GODOT_HEAD_INCLUDE
 	</main>
 </div>
 
+<script id="shader-variant-hook">
+// Godot 4.7.2's Compatibility renderer links every material shader's default
+// variant on first use. That variant enables every light type, including area
+// lights, and the Direct3D shader compiler behind Chrome and Edge on Windows
+// needs seconds per shader for it: the page froze for minutes on first load.
+// Godot draws an object with that variant only while an area light reaches it.
+// Dorbit has no area lights (tests/web_build_test.gd checks this), so only that
+// default colour variant of the scene shader is compiled without lighting.
+// Every other shader passes through unchanged (tests/web_shader_hook_test.py).
+(function (root) {
+	'use strict';
+	const context = root.WebGL2RenderingContext;
+	if (!context) {
+		return;
+	}
+	// ShaderGLES3::_build_variant_code writes the enabled specializations first,
+	// in declaration order; these four are scene.glsl's defaults.
+	const defaultVariant = /^#version 300 es\n(?:#define USE_HALF2FLOAT\n)?#define DISABLE_REFLECTION_PROBE\n#define USE_RADIANCE_MAP\n#define BASE_PASS\n#define APPLY_TONEMAPPING\n(?:#define (?:MATERIAL_UNIFORMS|[A-Z0-9_]+_CODE)_USED\n)*\n/;
+	// Lines of Godot 4.7.2's scene shader template, from its vertex and fragment stages.
+	const sceneTemplate = [
+		'\n#endif // !defined(DISABLE_LIGHT_OMNI) || !defined(DISABLE_LIGHT_SPOT) || (!defined(DISABLE_LIGHT_AREA) || defined(ADDITIVE_OMNI) || defined(ADDITIVE_SPOT) && defined(USE_ADDITIVE_LIGHTING))\n',
+		'\n// implementation of area lights with Linearly Transformed Cosines (LTC): https://eheitzresearch.wordpress.com/415-2/\n',
+	];
+	const unlit = ['DISABLE_LIGHTMAP', 'DISABLE_LIGHT_DIRECTIONAL', 'DISABLE_LIGHT_OMNI', 'DISABLE_LIGHT_SPOT', 'DISABLE_LIGHT_AREA', 'DISABLE_FOG'];
+	const version = '#version 300 es\n';
+
+	function compileUnlit(source) {
+		if (typeof source !== 'string' || !defaultVariant.test(source) || !sceneTemplate.some(function (line) { return source.indexOf(line) !== -1; })) {
+			return source;
+		}
+		// The generated defines end where the multiview block begins.
+		const defines = source.slice(0, source.indexOf('\n#ifdef USE_MULTIVIEW\n') + 1);
+		const taken = new RegExp('^#define (?:MODE_RENDER_DEPTH|' + unlit.join('|') + ')\\b', 'm');
+		if (defines.length === 0 || taken.test(defines)) {
+			return source;
+		}
+		return version + unlit.map(function (name) { return '#define ' + name + '\n'; }).join('') + source.slice(version.length);
+	}
+
+	const shaderSource = context.prototype.shaderSource;
+	context.prototype.shaderSource = function (shader, source) {
+		return shaderSource.call(this, shader, compileUnlit(source));
+	};
+}(window));
+</script>
 <script src="$GODOT_URL"></script>
 <script>
 const GODOT_CONFIG = $GODOT_CONFIG;
