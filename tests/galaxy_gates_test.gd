@@ -86,11 +86,23 @@ func move_to(server: Sector, client: Sector, map: int) -> void:
 		await settle(0.08)
 
 
+## Sends a station request and waits for the server's reply. The client drops
+## a request while its previous one is pending, so wait for that first; a slow
+## CI runner gets up to two seconds for each.
 func request(server: Sector, client: Sector, action: String, gate_id: String = VASHAR) -> void:
 	await move_to(server, client, 0)
 	station(server, client)
+	await station_idle(client)
 	client.session.combat.request_station(action, gate_id)
 	await settle(0.12)
+	await station_idle(client)
+
+
+func station_idle(client: Sector) -> void:
+	for attempt in 40:
+		if not client.session.combat.station_pending:
+			return
+		await settle(0.05)
 
 
 # Kill one alien on `map` with the listed pilots contributing; returns its loot box ID.
