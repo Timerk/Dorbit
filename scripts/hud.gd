@@ -296,7 +296,7 @@ func update_contract_panel() -> void:
 	contract_back.visible = not sector.main_menu.visible
 	if not sector.main_menu.visible:
 		StationUi.centered(contract_panel, Vector2(1150, 690))
-	var blocker := StationUi.OFFLINE_BLOCKER if StationUi.offline_preview(sector) else sector.repair_blocker()
+	var blocker := StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.repair_blocker()
 	contract_status.text = blocker.replace("to repair.", "to manage contracts.").replace("Repairs available", "Contract actions available")
 	contract_status.visible = not blocker.is_empty()
 	contract_slots.text = "%d / %d active" % [sector.active_contracts.size(), HuntingContracts.OFFERS.size()]

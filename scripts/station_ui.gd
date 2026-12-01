@@ -9,12 +9,26 @@ const LINE := Color("34434b")
 const SURFACE := Color("0c1217")
 const FONT = preload("res://assets/ui/fonts/Rajdhani-SemiBold.ttf")
 const BOLD = preload("res://assets/ui/fonts/Rajdhani-Bold.ttf")
+## Arrows and circles Rajdhani lacks. Browsers have no system font to fall back on.
+const SYMBOLS = preload("res://assets/ui/fonts/NotoSansMath-UiSymbols.ttf")
 const DEEP := Color("070b0e")
 const CARD := Color(0.043, 0.067, 0.082, 0.9)
 const OFFLINE_BLOCKER := "Connect to a server to use station actions."
+## The browser build cannot connect, so it names the server instead.
+const BROWSER_BLOCKER := "Station actions run on the multiplayer server. This browser build is a solo preview."
 static var offline_inventory: Dictionary = Equipment.starter()
 static var cached_page_theme: Theme
 static var cached: Dictionary = {}
+
+
+static func _static_init() -> void:
+	# Every UI font is Rajdhani, reached through these shared resources.
+	for font: FontFile in [FONT, BOLD]:
+		font.fallbacks = [SYMBOLS]
+
+
+static func offline_blocker() -> String:
+	return BROWSER_BLOCKER if Sector.browser else OFFLINE_BLOCKER
 
 
 static func offline_preview(sector: Sector) -> bool:
@@ -522,7 +536,7 @@ static func can_open(sector: Sector, station_required: bool = true) -> bool:
 
 static func blocker(sector: Sector, station_required: bool = true) -> String:
 	if offline_preview(sector):
-		return OFFLINE_BLOCKER
+		return offline_blocker()
 	if sector.session.combat.station_pending:
 		return "Waiting for server..."
 	return sector.repair_blocker() if station_required else ("" if sector.player.alive else "Wait for rescue.")

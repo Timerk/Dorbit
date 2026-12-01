@@ -472,7 +472,7 @@ func purchase_blocker(model: String) -> String:
 	if model.is_empty():
 		return "Select a product to preview it."
 	if StationUi.offline_preview(sector):
-		return StationUi.OFFLINE_BLOCKER
+		return StationUi.offline_blocker()
 	var supply := supply_blocker(model)
 	if not supply.is_empty():
 		return supply

@@ -171,7 +171,7 @@ func build_menu() -> void:
 	rows.add_child(footer)
 	back_button = add_button(footer, "Back", func(): menu.hide(); sector.set_paused(false))
 	add_button(footer, "Settings", func(): sector.settings_menu.open(true))
-	add_button(footer, "Quit to desktop", func(): get_tree().quit())
+	add_button(footer, "Quit to desktop", func(): get_tree().quit()).visible = not Sector.browser
 	menu.hide()
 
 
@@ -197,7 +197,7 @@ func add_button(parent: Node, title: String, action: Callable) -> Button:
 
 
 func open_menu() -> void:
-	if not sector.networking:
+	if Sector.browser:
 		return
 	if is_instance_valid(sector.main_menu) and sector.main_menu.route_page("connection"):
 		return
@@ -252,7 +252,7 @@ func connect_from_menu() -> void:
 func host(port: int = PORT) -> Error:
 	if active or connecting:
 		return ERR_ALREADY_IN_USE
-	if not sector.networking:
+	if Sector.browser:
 		status = "The browser build plays the offline solo encounter only. Download the Windows client to play online."
 		return ERR_UNAVAILABLE
 	if sector.dedicated_server:
@@ -291,7 +291,7 @@ func can_grant_test_credits(id: int) -> bool:
 func join(host_address: String, port: int = PORT) -> Error:
 	if active or connecting:
 		return ERR_ALREADY_IN_USE
-	if not sector.networking:
+	if Sector.browser:
 		status = "The browser build plays the offline solo encounter only. Download the Windows client to play online."
 		return ERR_UNAVAILABLE
 	host_address = host_address.strip_edges()

@@ -13,6 +13,13 @@ smaller existing shop/fitting thumbnails stay in `assets/ui/ships/`.
 The SVG icons are original project-native geometric drawings. Rajdhani Bold and
 SemiBold are bundled unchanged in `assets/ui/fonts/`, with their SIL Open Font
 License in `OFL.txt`. Source: [Google Fonts' Rajdhani directory](https://github.com/google/fonts/tree/main/ofl/rajdhani).
+Symbols Rajdhani lacks (arrows, circles and a few shapes) fall back to
+`NotoSansMath-UiSymbols.ttf`, a subset of Noto Sans Math made with fontTools'
+`pyftsubset` (U+2190-2199, U+21C4, U+25A0-25A1, U+25B2, U+25B6, U+25BC, U+25C0,
+U+25C6-25C7, U+25CB, U+25CF, U+2605-2606, U+2713). Its vertical metrics
+(ascent 930, descent 346, no line gap) are set to Rajdhani's, because Godot
+sizes lines by the tallest font in a fallback chain. It keeps its SIL Open Font
+License in `NotoSansMath-OFL.txt`. Source: [Google Fonts' Noto Sans Math directory](https://github.com/google/fonts/tree/main/ofl/notosansmath).
 
 ## Background generation prompt
 

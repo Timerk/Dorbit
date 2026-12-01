@@ -25,6 +25,7 @@ func run() -> void:
 	check(Sector.starts_offline(PackedStringArray(["--offline"]), false), "Desktop --offline still starts offline")
 	check(not Sector.starts_offline(PackedStringArray(["--server"]), false), "Desktop clients without --offline stay online")
 	check_preset()
+	check_shell()
 	check_reducer()
 	await check_networking()
 	print("Web build: %d checks, %d failures" % [checks, failures])
@@ -57,6 +58,34 @@ func check_preset() -> void:
 	for pattern in excluded:
 		if pattern.begins_with("assets/"):
 			check(FileAccess.file_exists("res://" + pattern), "Excluded web asset still exists: " + pattern)
+
+
+func check_shell() -> void:
+	var presets := ConfigFile.new()
+	presets.load("res://export_presets.cfg")
+	var shell_path := ""
+	for section in presets.get_sections():
+		if presets.get_value(section, "name", "") == "Web":
+			shell_path = presets.get_value(section + ".options", "html/custom_html_shell", "")
+	check(shell_path == "res://web/shell.html", "The Web preset uses the Dorbit page shell")
+	var shell := FileAccess.get_file_as_string(shell_path)
+	check(not shell.is_empty(), "The page shell exists")
+	for placeholder in ["$GODOT_URL", "$GODOT_CONFIG", "$GODOT_THREADS_ENABLED", "$GODOT_HEAD_INCLUDE"]:
+		check(shell.contains(placeholder), "The page shell keeps " + placeholder)
+	check(shell.contains("<title>Dorbit</title>"), "The page is titled Dorbit")
+	check(shell.contains("webgl2") and shell.contains("WebGL 2 is not available"), "The page explains a missing WebGL 2")
+	check(shell.contains("https://github.com/Timerk/Dorbit"), "The page links the repository")
+	# Self-contained: the only external address is the repository link.
+	var external := RegEx.create_from_string(r"(?:src|href)\s*=\s*[\"']?(?:https?:)?//")
+	check(external.search_all(shell).size() == 1, "The page loads no external scripts, styles or fonts")
+	check(not shell.contains("@import") and not shell.contains("url(http"), "The page styles load nothing external")
+	# The controls card lists the default keys.
+	for action: String in ["forward", "backward", "strafe_left", "strafe_right", "move_down", "move_up", "boost", "cycle_target", "fire", "rocket", "launcher"]:
+		var key := OS.get_keycode_string(GameSettings.DEFAULT_BINDINGS[action])
+		check(shell.contains("<kbd>%s</kbd>" % key), "The controls card shows %s for %s" % [key, action])
+	check(shell.contains("<kbd>%s</kbd>" % OS.get_keycode_string(GameSettings.SHORTCUTS["sector_map"])), "The controls card shows the sector map key")
+	check(GameSettings.DEFAULT_BINDINGS["steer"] == -MOUSE_BUTTON_RIGHT and shell.contains("<kbd>Right mouse</kbd>"), "The controls card shows right-mouse steering")
+	check(GameSettings.SHORTCUTS["pause_game"] == KEY_ESCAPE and shell.contains("<kbd>Esc</kbd>"), "The controls card shows Esc for the menu")
 
 
 func check_reducer() -> void:
@@ -96,7 +125,8 @@ func check_reducer() -> void:
 func check_networking() -> void:
 	var sector: Sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.offline = true
-	sector.networking = false
+	var incoming := Sector.browser
+	Sector.browser = true
 	root.add_child(sector)
 	await process_frame
 	await process_frame
@@ -110,3 +140,4 @@ func check_networking() -> void:
 		"Refused networking leaves the offline peer in place")
 	sector.queue_free()
 	await process_frame
+	Sector.browser = incoming

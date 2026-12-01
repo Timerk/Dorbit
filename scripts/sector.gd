@@ -56,8 +56,6 @@ var story_sites: StorySites
 var dedicated_server: bool = false
 var client_only: bool = true
 var offline: bool = false
-## False in the browser build, which cannot open ENet's UDP sockets.
-var networking: bool = not OS.has_feature("web")
 var server_port: int = FlightSession.PORT
 var audio: FeedbackAudio
 var settings := GameSettings.new()
@@ -67,6 +65,12 @@ var main_menu: MainMenu
 var skylab_menu: SkylabMenu
 var preflight: bool = false
 var autopilot := FlightAutopilot.new()
+
+
+## Browser build. A page cannot quit, resize its window, open ENet connections
+## or enter fullscreen outside a user gesture, so menus hide those controls.
+## Tests may set it to exercise the browser menus on desktop.
+static var browser: bool = OS.has_feature("web")
 
 
 ## Browsers pass no command line and cannot open ENet's UDP sockets, so the web
@@ -79,10 +83,12 @@ func _ready() -> void:
 	autopilot.sector = self
 	spawn_rng.randomize()
 	dedicated_server = dedicated_server or OS.has_feature("dedicated_server") or "--server" in OS.get_cmdline_user_args()
-	offline = offline or starts_offline(OS.get_cmdline_user_args(), OS.has_feature("web"))
+	offline = offline or starts_offline(OS.get_cmdline_user_args(), browser)
 	client_only = client_only and not offline
 	if not dedicated_server:
 		settings.load_from()
+		# Older browser profiles may hold fullscreen, which a page cannot enter on load.
+		settings.fullscreen = settings.fullscreen and not browser
 	settings.configure_input()
 	SectorVisuals.environment(self, not dedicated_server)
 	SectorVisuals.station(self, STATION_POSITION, not dedicated_server)
@@ -218,7 +224,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if settings_menu.panel.visible:
 		return
-	if event.is_action_pressed("fullscreen"):
+	# The browser owns F11 there.
+	if event.is_action_pressed("fullscreen") and not browser:
 		settings.fullscreen = DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN
 		apply_graphics(false)
 		settings.save()
@@ -226,18 +233,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		settings.show_performance = not show_performance
 		apply_graphics(false)
 		settings.save()
-	if event.is_action_pressed("netcode"):
+	if event.is_action_pressed("netcode") and not browser:
 		show_netcode = not show_netcode
 	if event.is_action_pressed("quality"):
 		settings.low_quality = not low_quality
 		apply_graphics(false)
 		settings.save()
-	if paused and event.is_action_pressed("resolution_down"):
+	if paused and not browser and event.is_action_pressed("resolution_down"):
 		cycle_resolution(-1)
-	if paused and event.is_action_pressed("resolution_up"):
+	if paused and not browser and event.is_action_pressed("resolution_up"):
 		cycle_resolution(1)
 	if client_only and not session.active:
-		if event.is_action_pressed("quit_game"):
+		if event.is_action_pressed("quit_game") and not browser:
 			get_tree().quit()
 		return
 	if hud.navigation.overview.visible:
@@ -249,7 +256,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_paused(false)
 		hud.navigation.open_overview()
 		return
-	if event.is_action_pressed("multiplayer_menu"):
+	if event.is_action_pressed("multiplayer_menu") and not browser:
 		hud.contract_panel.hide()
 		shop.hide()
 		equipment_menu.hide()
@@ -293,7 +300,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		session.menu.hide()
 		set_paused(not paused)
 		return
-	if event.is_action_pressed("quit_game") and paused:
+	if event.is_action_pressed("quit_game") and paused and not browser:
 		get_tree().quit()
 	if paused or not player.alive:
 		return
@@ -364,6 +371,10 @@ func apply_graphics(resize_window: bool = true) -> void:
 		get_viewport().anisotropic_filtering_level = settings.anisotropic_filtering as Viewport.AnisotropicFiltering
 		SectorVisuals.apply_graphics(self, settings)
 	if DisplayServer.get_name() == "headless":
+		return
+	if browser:
+		# The canvas follows the page, F11 is the browser's fullscreen and frames
+		# always sync to the display.
 		return
 	if settings.fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)

@@ -488,7 +488,7 @@ func _process(delta: float) -> void:
 	preview_reset.disabled = sector.session.combat.station_pending
 	power_label.text = "POWER %d / %d" % [snapshot["power"]["demand"], snapshot["power"]["capacity"]]
 	power_label.tooltip_text = "Power is instantaneous capacity. All Skylab purchases use credits."
-	status.text = StationUi.OFFLINE_BLOCKER if StationUi.offline_preview(sector) else sector.session.combat.station_message
+	status.text = StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.session.combat.station_message
 	if status.text.is_empty(): status.text = "Ore settles each minute · Rates show the last completed minute"
 	if detail.visible: update_detail()
 

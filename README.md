@@ -818,6 +818,29 @@ the hulls that offline play never loads. Windows and server exports are
 unchanged. The browser needs WebGL 2; a desktop browser with keyboard and mouse
 is expected.
 
+The page itself comes from `web/shell.html`, the preset's custom HTML shell. It
+shows a loading bar, the default controls and a link to this repository while
+the game downloads, and explains a missing WebGL 2. Touch-only devices are asked
+to switch to a desktop browser before the download starts, with an option to
+load anyway. The shell is self-contained: its Rajdhani subsets are inlined and
+it loads nothing from other sites. Keep its controls list in step with
+`GameSettings`; `tests/web_build_test.gd` checks the default keys. The `web`
+task also writes `build/web/THIRD_PARTY_NOTICES.txt`, which a deployment should
+publish next to the game.
+
+In the browser, the menus leave out what a page cannot do: Quit to desktop,
+Disconnect, the Connection page and Multiplayer session, Fullscreen (F11 is the
+browser's own), Window resolution, VSync and the network simulator. F7, F8, F10,
+F5 and F6 do nothing there. `Sector.browser` holds the check, so
+`tests/browser_menus_test.gd` can exercise the browser menus on desktop.
+
+Rajdhani has no arrows or circles, and browsers have no system fonts to fall
+back on, so `StationUi` gives both Rajdhani fonts a fallback:
+`assets/ui/fonts/NotoSansMath-UiSymbols.ttf`, a 4 KB subset of Noto Sans Math
+(SIL Open Font License, `NotoSansMath-OFL.txt`) with the arrows, circles and
+shapes the UI uses. `tests/ui_glyphs_test.gd` fails when UI text uses a
+character neither font has.
+
 The project uses Godot Compatibility rendering with 4x MSAA by default.
 Committed ship, alien and sector assets are included; Blender is only needed to
 regenerate art, not to run or build the game.
