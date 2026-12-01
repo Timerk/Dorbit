@@ -849,8 +849,8 @@ publish next to the game.
 
 Once the game has loaded, the page waits for a click on **Play fullscreen** or
 **Play in window**, because browsers enter fullscreen only from a click or key
-press. While playing in a window, a small button in the bottom-right corner
-enters fullscreen. In the game, F11 and the Fullscreen setting under Graphics
+press. While playing in a window, a small button at the middle of the right
+edge enters fullscreen; it hides while right-drag steering captures the mouse. In the game, F11 and the Fullscreen setting under Graphics
 toggle it too: Godot handles input a frame after the browser event, while the
 browser still counts it as a user gesture. Fullscreen always takes the canvas,
 as Godot's `DisplayServer` does, so the page and the game agree on the state.

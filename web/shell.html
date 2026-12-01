@@ -311,11 +311,12 @@ h1 {
 }
 
 /* Shown over the canvas while playing in a window. Fullscreen shows only the
-   canvas, which hides it there. */
+   canvas, which hides it there. The middle of the right edge is clear of the
+   HUD cards and of every menu's corner controls. */
 #fullscreen-toggle {
 	position: fixed;
-	right: 10px;
-	bottom: 10px;
+	right: 4px;
+	top: calc(50% - 17px);
 	z-index: 2;
 	display: flex;
 	align-items: center;
@@ -330,6 +331,9 @@ h1 {
 	cursor: pointer;
 	transition: opacity 0.15s ease;
 }
+
+/* Steering captures the mouse; the button would only sit in the view. */
+.pointer-locked #fullscreen-toggle { display: none; }
 
 #fullscreen-toggle:hover, #fullscreen-toggle:focus-visible {
 	opacity: 1;
@@ -647,6 +651,9 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		}
 	}
 
+	document.addEventListener('pointerlockchange', function () {
+		document.body.classList.toggle('pointer-locked', document.pointerLockElement !== null);
+	});
 	document.addEventListener('fullscreenchange', onFullscreenChange);
 	document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
