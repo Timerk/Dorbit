@@ -86,18 +86,23 @@ func move_to(server: Sector, client: Sector, map: int) -> void:
 		await settle(0.08)
 
 
-## Sends a station request. With `done`, waits until it returns true, giving a
-## slow CI runner up to two seconds to deliver and apply the request.
-func request(server: Sector, client: Sector, action: String, gate_id: String = VASHAR, done := Callable()) -> void:
+## Sends a station request and waits for the server's reply. The client drops
+## a request while its previous one is pending, so wait for that first; a slow
+## CI runner gets up to two seconds for each.
+func request(server: Sector, client: Sector, action: String, gate_id: String = VASHAR) -> void:
 	await move_to(server, client, 0)
 	station(server, client)
+	await station_idle(client)
 	client.session.combat.request_station(action, gate_id)
 	await settle(0.12)
-	if done.is_valid():
-		for attempt in 40:
-			if done.call():
-				return
-			await settle(0.05)
+	await station_idle(client)
+
+
+func station_idle(client: Sector) -> void:
+	for attempt in 40:
+		if not client.session.combat.station_pending:
+			return
+		await settle(0.05)
 
 
 # Kill one alien on `map` with the listed pilots contributing; returns its loot box ID.
@@ -457,7 +462,7 @@ func run_gate(server: Sector, pilot: Sector, gate_id: String) -> void:
 	var arena: int = definition["map"]
 	var label: String = definition["name"]
 	var operation_map: int = definition["signal"]["map"]
-	await request(server, pilot, "gate_signal", gate_id, func() -> bool: return saved(server, pilot, gate_id)["signal"] == "active")
+	await request(server, pilot, "gate_signal", gate_id)
 	check(saved(server, pilot, gate_id)["signal"] == "active" and saved(server, pilot)["signal"] == "available", "%s operation is tracked separately from the Vashar one" % label)
 	var drop: int = await kill_on_map(server, operation_map, [pilot])
 	check(drop >= 0 and int(server.loot.drops[drop].get("parts", {}).get(gate_id, 0)) >= 1, "%s kills during the %s operation carry its parts" % [SectorMaps.code(operation_map), label])
