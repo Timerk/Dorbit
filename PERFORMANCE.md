@@ -98,6 +98,22 @@ Each frame of the benchmark loop itself creates one object for its `await`; the 
 
 Run it with a visible window: `--path . --script res://tests/hud_redraw_benchmark.gd`.
 
+## Browser shader compilation, 1 December 2026
+
+On first load, the browser build froze for about 35 s on "Starting the engine" and again for over a minute after START. Nearly all of that was WebGL program linking. Chrome and Edge on Windows translate WebGL through ANGLE to Direct3D 11, whose shader compiler handles Godot 4.7's scene shader slowly. Godot's Compatibility renderer links every material shader's default specialization on its first use. That variant enables every light type, including the new area lights, and linking it took 2–7 s per program. Disabling only the area-light code cut one such program from 5.3 s to 0.44 s, and disabling all lighting cut it to 0.07 s. Godot draws with that variant only for objects an area light reaches. Dorbit has none, so every variant Dorbit draws already disables area lights and linked in 40–300 ms.
+
+`web/shell.html` therefore compiles those never-drawn variants without lighting. The browser build also draws the flight view once behind the opening menu, so START needs no new shaders. `tests/web_build_test.gd` checks the shim, the warm-up and that the game has no `AreaLight3D`.
+
+Measurements used Chrome 158 with a fresh profile for each run (no cached shaders), on the Ryzen 7 5700U laptop with integrated Radeon graphics (ANGLE Direct3D 11), at a 1600 × 900 viewport, with a release export served locally. Frame gaps come from `requestAnimationFrame`, and link time is the blocking `getProgramParameter(LINK_STATUS)` wait.
+
+| Build | Navigation to steady menu | Programs and link time before START | START to steady flight | Programs and link time after START |
+|---|---:|---:|---:|---:|
+| `main` at `c860ca2` | 38.5 s | 49 programs, 30.9 s | 69.9 s | 128 programs, 67.0 s |
+| Prototype: area lights disabled, no warm-up | 11.9 s | 49 programs, 4.3 s | 15.1 s | 136 programs, 12.4 s |
+| Shim and warm-up | 16.8 s | 176 programs, 8.6 s | 1.1 s | 1 program, 0.01 s |
+
+Navigation to flight fell from about 108 s to about 18 s. The live site adds its download time; it measured 48 s to the menu before this change. After the change, the opening frame still blocks for about 14 s: about 10 s of shader compile and link (104 cheap default variants and 48 drawn variants) plus about 3 s of engine startup. Flight runs at 60 fps. Screenshots match `main`: the menu is pixel-identical, and the flight view differs only where asteroids tumble and exhaust flickers between capture times. Not measured: first visits to other maps and hangar previews of other ships, which still compile their new materials on first use.
+
 ## Current-content results, 14 October 2026
 
 The qualifying runs both completed with exit 0 at `9ece26e1738324ca8bc504fb99b670be13dfb1dd`. [Spread raw data](docs/performance-spread-2026-10-14.json) and [single-map raw data](docs/performance-single-map-2026-10-14.json) retain source SHA-256 hashes, exact invocation, process samples, persistence events, industry inventories and every over-budget callback. The captured dirty status consists of documentation/result archival work. No gameplay source changed between the two measurements.
