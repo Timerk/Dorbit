@@ -851,11 +851,39 @@ it loads nothing from other sites. Keep its controls list in step with
 task also writes `build/web/THIRD_PARTY_NOTICES.txt`, which a deployment should
 publish next to the game.
 
+Once the game has loaded, the page waits for a click on **Play fullscreen** or
+**Play in window**, because browsers enter fullscreen only from a click or key
+press. While playing in a window, a small button at the middle of the right
+edge enters fullscreen; it hides while right-drag steering captures the mouse.
+In the game, F11 and the Fullscreen setting under Graphics toggle it too: Godot
+handles input a frame after the browser event, while the browser still counts
+it as a user gesture. Some browsers keep F11 for their own full-screen window,
+which only enlarges the page, so the button is the dependable way in. The game
+enters and leaves fullscreen through `window.dorbitFullscreen` in the shell,
+which always fullscreens the canvas (as Godot's `DisplayServer` does), pairs
+standard and prefixed Fullscreen API calls and reports the confirmed state.
+The page keeps no fullscreen preference and never enters fullscreen on load.
+
+Escape is the game's pause and station menu key, and browsers also use it to
+leave fullscreen. On Chrome and Edge the page locks Escape and F11 with the
+Keyboard Lock API while fullscreen: a short Escape reaches the game and opens
+the menu, and holding Escape leaves fullscreen, as the browser's notice says.
+Chrome still keeps F11 for itself in fullscreen and leaves without passing the
+key on, so the game keeps flying when a locked fullscreen ends without its
+asking. The lock ends when fullscreen ends or the tab is hidden, and the
+Graphics help follows whether it currently holds. Firefox and Safari have no
+Keyboard Lock and spend Escape on leaving fullscreen without passing it on.
+There, fullscreen ending without the game asking pauses the game and shows its
+menu, so the first Escape opens the menu in every browser; an exit within a
+second of the game seeing F11 counts as requested.
+Every exit from fullscreen releases right-drag steering; pressing the right
+mouse button captures the mouse again.
+
 In the browser, the menus leave out what a page cannot do: Quit to desktop,
-Disconnect, the Connection page and Multiplayer session, Fullscreen (F11 is the
-browser's own), Window resolution, VSync and the network simulator. F7, F8, F10,
-F5 and F6 do nothing there. `Sector.browser` holds the check, so
-`tests/browser_menus_test.gd` can exercise the browser menus on desktop.
+Disconnect, the Connection page and Multiplayer session, Window resolution,
+VSync and the network simulator. F7, F8, F10, F5 and F6 do nothing there.
+`Sector.browser` holds the check, so `tests/browser_menus_test.gd` can exercise
+the browser menus and fullscreen handling on desktop.
 
 Rajdhani has no arrows or circles, and browsers have no system fonts to fall
 back on, so `StationUi` gives both Rajdhani fonts a fallback:
@@ -871,6 +899,20 @@ regenerate art, not to run or build the game.
 ## Validation
 
 ### Existing gameplay checks
+
+Tests save settings, HUD layouts and pilot files under `user://`, so they refuse
+to run against your real profile (`tests/test_profile.gd`). Run them through
+`tools/dev.ps1 check` or `python tools/check-game.py <godot> --suite windows`,
+which give every group a temporary profile. To run one test directly, point
+`APPDATA` (Windows) or `XDG_DATA_HOME` (Linux) at a temporary directory first,
+for example in Git Bash:
+
+```sh
+APPDATA="$(mktemp -d)" .tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tests/browser_menus_test.gd
+```
+
+A runner that isolates the profile somewhere other than the temporary directory
+sets `DORBIT_TEST_PROFILE=isolated`.
 
 For a connection diagnostic, launch the source runtime or exported client with
 `--headless -- --print-protocol`. It prints `DORBIT_PROTOCOL=<hash>` and exits

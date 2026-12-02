@@ -1,11 +1,16 @@
 extends SceneTree
 ## External export smoke test: the actual --offline launch and Windows key events.
+## These run against the exported pack, which leaves out tests/, so load the
+## profile guard from beside this script instead of from res://.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
 
 var failures := 0
 var checks := 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 

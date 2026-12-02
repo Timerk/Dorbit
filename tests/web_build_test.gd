@@ -88,6 +88,14 @@ func check_shell() -> void:
 	check(shell.contains("<kbd>%s</kbd>" % OS.get_keycode_string(GameSettings.SHORTCUTS["sector_map"])), "The controls card shows the sector map key")
 	check(GameSettings.DEFAULT_BINDINGS["steer"] == -MOUSE_BUTTON_RIGHT and shell.contains("<kbd>Right mouse</kbd>"), "The controls card shows right-mouse steering")
 	check(GameSettings.SHORTCUTS["pause_game"] == KEY_ESCAPE and shell.contains("<kbd>Esc</kbd>"), "The controls card shows Esc for the menu")
+	check(shell.contains("<kbd>%s</kbd>" % OS.get_keycode_string(GameSettings.SHORTCUTS["fullscreen"])) and shell.contains("or F11 switches fullscreen"), "The page names the fullscreen key")
+	# Fullscreen needs a click, so the ready page starts play with one. It takes
+	# the canvas, as Godot does, and locks Escape for the game where it can.
+	check(shell.contains("id=\"play-fullscreen\"") and shell.contains("id=\"play-window\"") and shell.contains("id=\"fullscreen-toggle\""), "The page offers fullscreen play and a corner toggle")
+	check(shell.contains("canvas.requestFullscreen") and shell.contains("lockedKeys = ['Escape']") and shell.contains("navigator.keyboard.unlock()"), "The page fullscreens the canvas and locks Escape while fullscreen")
+	# Sector reads and drives fullscreen through this page API.
+	for name: String in ["window.dorbitFullscreen", "state: function", "request: function", "exit: exitFullscreen", "document.webkitExitFullscreen", "visibilitychange"]:
+		check(shell.contains(name), "The page fullscreen API provides %s" % name)
 	# tests/web_shader_hook_test.py checks what the hook rewrites.
 	check(shell.contains("<script id=\"shader-variant-hook\">") and shell.contains("context.prototype.shaderSource = function"),
 		"The page compiles Godot's unused default scene variant without lighting")

@@ -126,7 +126,13 @@ switch ($Task) {
             throw "Source and exported client protocols differ: $sourceProtocol versus $releaseProtocol"
         }
         Write-Host 'Source and exported client protocol fingerprints match.'
-        # Exercise dynamic hull/preview loads from the pack, isolated from source assets.
+        # Exercise dynamic hull/preview loads from the pack, isolated from source
+        # assets, in a temporary profile so the tests never touch your own settings.
+        $profileDir = Join-Path ([IO.Path]::GetTempPath()) "dorbit-build-checks-$PID"
+        New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+        $savedProfile = @($env:APPDATA, $env:XDG_DATA_HOME, $env:DORBIT_TEST_PROFILE)
+        $env:APPDATA = $profileDir; $env:XDG_DATA_HOME = $profileDir; $env:DORBIT_TEST_PROFILE = 'isolated'
+        try {
         Invoke-Godot @('--headless', '--path', (Join-Path $projectRoot 'build/windows'),
             '--main-pack', (Join-Path $projectRoot 'build/windows/Dorbit.exe'),
             '--script', (Join-Path $projectRoot 'tests/ship_assets_test.gd'), '--quit-after', '10')
@@ -142,6 +148,10 @@ switch ($Task) {
         Invoke-Godot @('--headless', '--path', (Join-Path $projectRoot 'build/windows'),
             '--main-pack', (Join-Path $projectRoot 'build/windows/Dorbit.exe'),
             '--script', (Join-Path $projectRoot 'tests/hud_shortcut_export_test.gd'), '--quit-after', '300', '--', '--offline')
+        } finally {
+            $env:APPDATA, $env:XDG_DATA_HOME, $env:DORBIT_TEST_PROFILE = $savedProfile
+            Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
         Invoke-Godot @('--headless', '--path', $projectRoot, '--script', 'res://tools/export_notices.gd')
     }
     'web' {

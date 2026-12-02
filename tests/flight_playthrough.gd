@@ -1,6 +1,7 @@
 extends SceneTree
 ## Replays the hunt-and-repair loop with real input and simulation time.
 ## Run with a renderer for screenshots and local frame-time measurements.
+const TestProfile := preload("res://tests/test_profile.gd")
 
 var sector: Sector
 var frame_times: Array[float] = []
@@ -13,6 +14,8 @@ var flight_replay_running: bool = false
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	rendered = DisplayServer.get_name() != "headless"
 	run.call_deferred()
 

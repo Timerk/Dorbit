@@ -145,6 +145,7 @@ def main():
         environment = os.environ.copy()
         # Keep all test credentials, saves and client settings inside the owned run directory.
         environment["XDG_DATA_HOME"] = str(output / f"user-{role}-{index}")
+        environment["DORBIT_TEST_PROFILE"] = "isolated"
         environment.pop("DORBIT_TEST_CLOCK", None)
         child = subprocess.Popen(command + ["--script", "res://tests/server_workload.gd", "--",
             f"--role={role}", f"--index={index}", f"--seconds={args.seconds}",

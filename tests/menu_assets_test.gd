@@ -1,5 +1,8 @@
 extends SceneTree
 ## Run outside the exported pack to check menus and their dynamically loaded art.
+## These run against the exported pack, which leaves out tests/, so load the
+## profile guard from beside this script instead of from res://.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
 
 const ITEM_ART_SIZE := Vector2i(512, 512)
 
@@ -15,6 +18,8 @@ func valid_item_art(texture: Texture2D) -> bool:
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	call_deferred("run")
 
 

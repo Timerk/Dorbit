@@ -259,6 +259,89 @@ h1 {
 
 [hidden] { display: none !important; }
 
+/* Ready: the click that starts play can also enter fullscreen. */
+
+.ready {
+	margin-top: 26px;
+}
+
+.ready-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.play {
+	padding: 12px 26px;
+	font: inherit;
+	font-weight: 700;
+	font-size: 18px;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	color: var(--ink);
+	background: var(--raised);
+	border: 1px solid var(--line);
+	cursor: pointer;
+}
+
+.play.primary {
+	color: #120a02;
+	background: var(--amber);
+	border-color: var(--amber);
+	box-shadow: 0 0 18px rgba(255, 136, 11, 0.35);
+}
+
+.play:hover, .play:focus-visible {
+	border-color: var(--amber);
+	color: var(--amber);
+	outline: none;
+}
+
+.play.primary:hover, .play.primary:focus-visible {
+	color: #120a02;
+	background: #ffa040;
+	outline: 2px solid rgba(255, 136, 11, 0.5);
+	outline-offset: 2px;
+}
+
+.ready-note {
+	margin: 12px 0 0;
+	font-size: 15px;
+	color: var(--muted);
+}
+
+/* Shown over the canvas while playing in a window. Fullscreen shows only the
+   canvas, which hides it there. The middle of the right edge is clear of the
+   HUD cards and of every menu's corner controls. */
+#fullscreen-toggle {
+	position: fixed;
+	right: 4px;
+	top: calc(50% - 17px);
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	color: var(--ink);
+	background: rgba(12, 18, 23, 0.72);
+	border: 1px solid var(--line);
+	opacity: 0.55;
+	cursor: pointer;
+	transition: opacity 0.15s ease;
+}
+
+/* Steering captures the mouse; the button would only sit in the view. */
+.pointer-locked #fullscreen-toggle { display: none; }
+
+#fullscreen-toggle:hover, #fullscreen-toggle:focus-visible {
+	opacity: 1;
+	color: var(--amber);
+	border-color: var(--amber);
+	outline: none;
+}
+
 .narrow-note {
 	display: none;
 	margin: 12px 0 0;
@@ -414,6 +497,14 @@ $GODOT_HEAD_INCLUDE
 			</div>
 		</section>
 
+		<section class="ready" id="ready" hidden>
+			<div class="ready-actions">
+				<button type="button" class="play primary" id="play-fullscreen">Play fullscreen</button>
+				<button type="button" class="play" id="play-window">Play in window</button>
+			</div>
+			<p class="ready-note" id="ready-note">While you play, the button at the right edge switches fullscreen.</p>
+		</section>
+
 		<div class="notice" id="desktop-notice" hidden>
 			<h2>Desktop browser needed</h2>
 			<p>Dorbit is played with a keyboard and mouse. Open this page in a desktop browser such as Chrome, Edge or Firefox to fly.</p>
@@ -442,7 +533,7 @@ $GODOT_HEAD_INCLUDE
 				<li><span class="keys"><kbd>Esc</kbd></span>Pause and station menu</li>
 				<li><span class="keys"><kbd>1–0</kbd></span>Quickslots</li>
 			</ul>
-			<p class="hint">Press Start in the station menu to launch. Every binding can be changed under Settings, Controls.</p>
+			<p class="hint">Press Start in the station menu to launch. <kbd>F11</kbd> or the button at the right edge toggles fullscreen. Every binding can be changed under Settings, Controls.</p>
 		</section>
 
 		<footer class="about">
@@ -451,6 +542,10 @@ $GODOT_HEAD_INCLUDE
 		</footer>
 	</main>
 </div>
+
+<button type="button" id="fullscreen-toggle" title="Fullscreen (F11)" aria-label="Enter fullscreen" hidden>
+	<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5"/></svg>
+</button>
 
 <script id="shader-variant-hook">
 // Godot 4.7.2's Compatibility renderer links every material shader's default
@@ -512,10 +607,144 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	const fill = document.getElementById('fill');
 	const desktopNotice = document.getElementById('desktop-notice');
 	const errorNotice = document.getElementById('error-notice');
+	const ready = document.getElementById('ready');
+	const canvas = document.getElementById('canvas');
+	const fullscreenToggle = document.getElementById('fullscreen-toggle');
 	let started = false;
+	let playing = false;
+
+	// Fullscreen takes the canvas itself, as Godot's DisplayServer does. The game
+	// enters and leaves it through window.dorbitFullscreen below, so standard and
+	// prefixed calls stay paired and the game reads the confirmed state.
+	const fullscreenEnabled = Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+	// Chromium can pass Escape to the game in fullscreen: a short press opens
+	// the menu and holding it still leaves. Chrome keeps F11 for itself there
+	// even when locked, so only Escape is asked for.
+	const keyboardLock = Boolean(navigator.keyboard && navigator.keyboard.lock);
+	const lockedKeys = ['Escape'];
+	// True only while a lock granted for the current fullscreen session holds.
+	let keysLocked = false;
+	let lockSession = 0;
+
+	function fullscreenElement() {
+		return document.fullscreenElement || document.webkitFullscreenElement || null;
+	}
+
+	function exitFullscreen() {
+		if (fullscreenElement() === null) {
+			return;
+		}
+		const exit = document.exitFullscreen || document.webkitExitFullscreen;
+		try {
+			const promise = exit.call(document);
+			if (promise) {
+				promise.catch(function (err) { console.warn('Leaving fullscreen failed:', err); });
+			}
+		} catch (err) {
+			console.warn('Leaving fullscreen failed:', err);
+		}
+	}
+
+	function lockKeys() {
+		if (!keyboardLock || keysLocked || fullscreenElement() === null || document.hidden) {
+			return;
+		}
+		const session = ++lockSession;
+		navigator.keyboard.lock(lockedKeys).then(function () {
+			// Fullscreen may have ended while the request was pending.
+			keysLocked = session === lockSession && fullscreenElement() !== null;
+			if (!keysLocked) {
+				navigator.keyboard.unlock();
+			}
+		}, function (err) {
+			console.warn('Keyboard lock was refused:', err);
+		});
+	}
+
+	function unlockKeys() {
+		lockSession++;
+		keysLocked = false;
+		if (keyboardLock) {
+			navigator.keyboard.unlock();
+		}
+	}
+
+	// Read by Sector every frame: 0 windowed, 1 canvas fullscreen, 2 canvas
+	// fullscreen with Escape locked for the game.
+	window.dorbitFullscreen = {
+		state: function () {
+			if (fullscreenElement() !== canvas) {
+				return 0;
+			}
+			return keysLocked ? 2 : 1;
+		},
+		request: function () { requestFullscreen(); },
+		exit: exitFullscreen,
+	};
+
+	function requestFullscreen() {
+		const request = canvas.requestFullscreen || canvas.webkitRequestFullscreen;
+		if (!request) {
+			return;
+		}
+		try {
+			const promise = request.call(canvas);
+			if (promise) {
+				promise.catch(function (err) { console.warn('Fullscreen was refused:', err); });
+			}
+		} catch (err) {
+			console.warn('Fullscreen was refused:', err);
+		}
+	}
+
+	function onFullscreenChange() {
+		const active = fullscreenElement() !== null;
+		fullscreenToggle.hidden = active || !playing || !fullscreenEnabled;
+		if (active) {
+			lockKeys();
+		} else {
+			unlockKeys();
+		}
+	}
+
+	// A hidden page loses the lock; take it again on return if still fullscreen.
+	document.addEventListener('visibilitychange', function () {
+		if (document.hidden) {
+			unlockKeys();
+		} else {
+			lockKeys();
+		}
+	});
+
+	document.addEventListener('pointerlockchange', function () {
+		document.body.classList.toggle('pointer-locked', document.pointerLockElement !== null);
+	});
+	document.addEventListener('fullscreenchange', onFullscreenChange);
+	document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+
+	function play(fullscreen) {
+		if (playing) {
+			return;
+		}
+		playing = true;
+		if (fullscreen) {
+			requestFullscreen();
+		}
+		shell.classList.add('leaving');
+		setTimeout(function () { shell.remove(); }, 450);
+		onFullscreenChange();
+		canvas.focus();
+	}
+
+	fullscreenToggle.addEventListener('click', function () {
+		requestFullscreen();
+		// Keys go to the focused element, and the game listens on the canvas.
+		canvas.focus();
+	});
 
 	function showError(title, lines) {
 		progress.hidden = true;
+		ready.hidden = true;
 		desktopNotice.hidden = true;
 		document.getElementById('error-title').textContent = title;
 		const text = document.getElementById('error-text');
@@ -582,13 +811,32 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 			if (failed) {
 				return;
 			}
-			shell.classList.add('leaving');
-			setTimeout(function () { shell.remove(); }, 450);
-			document.getElementById('canvas').focus();
+			// Wait for a click: it starts play and can enter fullscreen, which a
+			// page may only request from a user gesture.
+			progress.hidden = true;
+			ready.hidden = false;
+			const primary = document.getElementById(fullscreenEnabled ? 'play-fullscreen' : 'play-window');
+			primary.focus();
 		}, fail);
 		// A failed WebAssembly download leaves startGame() pending in Godot 4.7, so
 		// watch the engine's shared load promise as well.
 		Engine.load(GODOT_CONFIG.executable).catch(fail);
+	}
+
+	const playFullscreen = document.getElementById('play-fullscreen');
+	const playWindow = document.getElementById('play-window');
+	playFullscreen.addEventListener('click', function () { play(true); });
+	playWindow.addEventListener('click', function () { play(false); });
+	if (!fullscreenEnabled) {
+		// Embedded without permission, or a browser without the Fullscreen API.
+		playFullscreen.hidden = true;
+		playWindow.textContent = 'Play';
+		playWindow.classList.add('primary');
+		document.getElementById('ready-note').hidden = true;
+	} else {
+		document.getElementById('ready-note').textContent = keyboardLock
+			? 'While you play, the button at the right edge or F11 switches fullscreen. In fullscreen, Esc opens the menu; hold Esc to leave fullscreen.'
+			: 'While you play, the button at the right edge switches fullscreen; F11 may switch the browser itself to full screen instead. In fullscreen, Esc leaves fullscreen and pauses the game.';
 	}
 
 	if (typeof Engine === 'undefined') {

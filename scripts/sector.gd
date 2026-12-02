@@ -67,10 +67,25 @@ var preflight: bool = false
 var autopilot := FlightAutopilot.new()
 ## True until the browser build has drawn the flight view behind the opening menu once.
 var warming_flight_view: bool = false
+## Browser fullscreen as web/shell.html last confirmed it, whether the page has
+## locked Escape for the game, and whether the game itself asked to leave, so
+## fullscreen ending any other way (Escape) pauses the flight.
+var browser_fullscreen: bool = false
+var escape_locked: bool = false
+var leaving_fullscreen: bool = false
+## When the fullscreen key last reached the game. A browser that handles F11
+## itself may leave fullscreen just after; that exit counts as requested.
+var fullscreen_key_msec: int = -FULLSCREEN_KEY_GRACE_MSEC
 
 
-## Browser build. A page cannot quit, resize its window, open ENet connections
-## or enter fullscreen outside a user gesture, so menus hide those controls.
+const FULLSCREEN_KEY_GRACE_MSEC := 1000
+## web/shell.html's window.dorbitFullscreen.state() values.
+enum PageFullscreen { WINDOWED, FULLSCREEN, ESCAPE_LOCKED }
+
+
+## Browser build. A page cannot quit, resize its window or open ENet
+## connections, so menus hide those controls. It enters fullscreen only from a
+## fresh click or key press and keeps no fullscreen preference.
 ## Tests may set it to exercise the browser menus on desktop.
 static var browser: bool = OS.has_feature("web")
 
@@ -228,11 +243,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if settings_menu.panel.visible:
 		return
-	# The browser owns F11 there.
-	if event.is_action_pressed("fullscreen") and not browser:
-		settings.fullscreen = DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN
-		apply_graphics(false)
-		settings.save()
+	if event.is_action_pressed("fullscreen"):
+		fullscreen_key_msec = Time.get_ticks_msec()
+		if browser:
+			set_fullscreen(not browser_fullscreen)
+		else:
+			set_fullscreen(DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN)
 	if event.is_action_pressed("performance"):
 		settings.show_performance = not show_performance
 		apply_graphics(false)
@@ -365,6 +381,63 @@ func cycle_resolution(direction: int) -> void:
 	settings.save()
 
 
+## Desktop saves the choice. Browsers allow fullscreen only while a click or key
+## press is fresh; Godot handles input a frame after the browser event, well
+## inside that window, so the request goes straight to the page.
+func set_fullscreen(value: bool) -> void:
+	if not browser:
+		settings.fullscreen = value
+		apply_graphics(false)
+		settings.save()
+		return
+	leaving_fullscreen = not value and browser_fullscreen
+	if OS.has_feature("web"):
+		# The page pairs standard and prefixed calls and fullscreens the canvas.
+		JavaScriptBridge.eval("window.dorbitFullscreen && window.dorbitFullscreen.%s()" % ("request" if value else "exit"), true)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if value else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+## The page's confirmed fullscreen element rather than Godot's cached window
+## mode, which turns windowed as soon as an exit is requested.
+func page_fullscreen() -> PageFullscreen:
+	if OS.has_feature("web"):
+		var state: Variant = JavaScriptBridge.eval("window.dorbitFullscreen ? window.dorbitFullscreen.state() : 0", true)
+		return clampi(int(state) if state is float or state is int else 0, 0, 2) as PageFullscreen
+	return PageFullscreen.FULLSCREEN if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else PageFullscreen.WINDOWED
+
+
+func fullscreen_enabled() -> bool:
+	return browser_fullscreen if browser else settings.fullscreen
+
+
+## Firefox and Safari spend Escape on leaving fullscreen, so the game never sees
+## that key press. Pause the flight as Escape would have, unless the game left
+## fullscreen itself or the page held Escape for the game.
+func watch_browser_fullscreen(state: PageFullscreen) -> void:
+	var fullscreen := state != PageFullscreen.WINDOWED
+	var locked := state == PageFullscreen.ESCAPE_LOCKED
+	if fullscreen == browser_fullscreen and locked == escape_locked:
+		return
+	# While Escape was locked, a short Escape reached the game, so an exit the
+	# game did not ask for came from F11, which Chromium keeps for itself in
+	# fullscreen, or from the browser's own controls: keep flying.
+	var escape_reached_game := escape_locked
+	escape_locked = locked
+	if fullscreen != browser_fullscreen:
+		browser_fullscreen = fullscreen
+		if not fullscreen:
+			var requested := leaving_fullscreen or escape_reached_game or Time.get_ticks_msec() - fullscreen_key_msec < FULLSCREEN_KEY_GRACE_MSEC
+			# Steering's pointer capture ends with fullscreen in any case.
+			if is_instance_valid(player):
+				player.release_mouse()
+			if not requested and not preflight and not paused and is_instance_valid(player):
+				set_paused(true)
+		leaving_fullscreen = false
+	if is_instance_valid(settings_menu):
+		settings_menu.sync_fullscreen()
+
+
 func apply_graphics(resize_window: bool = true) -> void:
 	low_quality = settings.low_quality
 	show_performance = settings.show_performance
@@ -377,8 +450,8 @@ func apply_graphics(resize_window: bool = true) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	if browser:
-		# The canvas follows the page, F11 is the browser's fullscreen and frames
-		# always sync to the display.
+		# The canvas follows the page, set_fullscreen() handles fullscreen and
+		# frames always sync to the display.
 		return
 	if settings.fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -435,6 +508,8 @@ func _physics_process(delta: float) -> void:
 func _process(_delta: float) -> void:
 	if is_instance_valid(hud):
 		hud.queue_redraw()
+	if browser and not dedicated_server:
+		watch_browser_fullscreen(page_fullscreen())
 
 
 func tick_radiation(ship: Pilot, delta: float) -> void:
