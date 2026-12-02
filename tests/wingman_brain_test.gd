@@ -101,6 +101,19 @@ func run() -> void:
 	brain.think(wingman, [leader, wingman], [stray], 0.1, null)
 	check(brain.enemy == stray, "It defends itself against an alien within laser range")
 
+	# Arrival easing (offline wingman): coast in fast, thrust when slow.
+	var easing := WingmanBrain.new()
+	easing.arrive = true
+	easing.boost_distance = 80.0
+	var escort := pilot(WingmanBrain.wing_position(leader.position, 0.0) + Vector3(0, 0, 100))
+	escort.velocity = Vector3(0, 0, -90)
+	check(easing.think(escort, [leader, escort], [], 0.1, null).is_empty(), "Arriving faster than it needs, the wingman eases off instead of overshooting")
+	escort.velocity = Vector3.ZERO
+	escort.position = WingmanBrain.wing_position(leader.position, 0.0) + Vector3(0, 0, 200)
+	check(easing.think(escort, [leader, escort], [], 0.1, null) == ["forward", "boost"], "Slow and far from its slot, it boosts in")
+	escort.position = WingmanBrain.wing_position(leader.position, 0.0) + Vector3(0, 0, 70)
+	check(easing.think(escort, [leader, escort], [], 0.1, null) == ["forward"], "Near its slot it closes without boost")
+
 	print("Wingman brain checks: %d assertions, %d failures" % [checks, failures])
 	for node in made:
 		node.free()
