@@ -478,16 +478,43 @@ func choose_target(alien: Alien) -> Pilot:
 		if distance < nearest:
 			target = ship
 			nearest = distance
+	# Offline only: the in-process server's AI wingman is a target like a pilot.
+	var wingman := session.sector.wingman
+	if wingman != null and wingman.server() and wingman.targetable():
+		var bot := wingman.ship
+		if bot.map_id == alien.map_id and not SectorMaps.protected(bot) and bot.position.distance_to(alien.position) < nearest:
+			target = bot
 	return target
 
 
-func destroyed(ship: SpaceShip) -> void:
+func destroyed(ship: SpaceShip, attacker: SpaceShip = null) -> void:
 	if not multiplayer.is_server():
+		return
+	var wingman := session.sector.wingman
+	if ship is Pilot and session.ships.find_key(ship) == null:
+		# Not a session pilot: the offline AI wingman, which has no ledger.
+		if wingman != null and ship == wingman.ship:
+			session.map_event("show_explosion", [ship.position, SectorVisuals.destruction_size(ship)], ship.map_id)
+			wingman.lost()
 		return
 	session.map_event("show_explosion", [ship.position, SectorVisuals.destruction_size(ship)], ship.map_id)
 	if ship is Alien:
 		var alien := ship as Alien
 		var contributors := alien.contributors
+		# The offline AI wingman never contributes. Its kills pay only pilots who
+		# damaged the alien, in full when that is the offline pilot alone, and an
+		# alien it destroys alone pays and drops nothing.
+		var by_wingman := wingman != null and attacker == wingman.ship
+		if by_wingman and contributors.is_empty():
+			if wingman.leader_id != 0:
+				message(wingman.leader_id, "Your AI wingman destroyed an alien alone. Damage aliens yourself to earn their credits and loot.")
+			alien.respawn = alien.tuning()["respawn"]
+			if session.sector.target == alien:
+				session.sector.select_target(null)
+			for id: int in session.commands:
+				if session.commands[id].get("target", -1) == alien.alien_id:
+					session.commands[id]["fire"] = false
+			return
 		var pool: int = alien.tuning()["reward"]
 		# Conserve each pool; distribute integer remainders in peer-ID order.
 		contributors.sort()
@@ -530,7 +557,7 @@ func destroyed(ship: SpaceShip) -> void:
 			records[id]["contracts"] = contracts[id]
 			records[id]["kills"] += 1
 			records[id]["stage"] = maxi(records[id]["stage"], 3)
-			var notice := "Alien destroyed. Your share: +%d credits." % reward
+			var notice := ("Alien destroyed with your AI wingman. Your share: +%d credits." if by_wingman else "Alien destroyed. Your share: +%d credits.") % reward
 			if payouts[id]["reward"] > 0:
 				notice += " " + HuntingContracts.paid_notice(payouts[id])
 			message(id, notice)

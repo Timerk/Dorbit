@@ -37,6 +37,9 @@ var specifications: Panel
 var stat_values: Dictionary[String, Label] = {}
 var stat_cells: Array[Control] = []
 var start_caption: Label
+## Offline only: brings the AI wingman bot along when the pilot launches.
+var wingman_toggle: Button
+var wingman_caption: Label
 var exit_buttons: Array[Button] = []
 var resume_button: Button
 var opening_page := false
@@ -407,6 +410,7 @@ func build_home() -> void:
 	start_caption = label(start_button, "LAUNCH FROM OUTPOST 01", 14, Color("14120b"), true)
 	start_caption.add_theme_font_override("font", StationUi.tracked(true, 3))
 	start_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	build_wingman_toggle()
 	notice = label(home, "", 16, Color("ffcf89"))
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notice.add_theme_constant_override("outline_size", 4)
@@ -512,6 +516,38 @@ func fit_panel(panel: Control, _preferred: Vector2) -> void:
 	panel.position = area.position
 
 
+func build_wingman_toggle() -> void:
+	wingman_toggle = Button.new()
+	wingman_toggle.toggle_mode = true
+	wingman_toggle.add_theme_font_override("font", StationUi.tracked(true, 3))
+	wingman_toggle.add_theme_font_size_override("font_size", 18)
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var on := state in ["pressed", "hover_pressed"]
+		var style := StationUi.chamfer(Color(OfflineWingman.COLOR, 0.2) if on else Color(0.035, 0.055, 0.065, 0.94), Color.TRANSPARENT if state == "focus" else (OfflineWingman.COLOR if on or state == "hover" else LINE), 0, 12)
+		if state == "focus":
+			style.bg_color = Color.TRANSPARENT
+			style.border_color = Color("ffe1a3")
+		style.set_border_width_all(2 if state == "focus" else 1)
+		style.content_margin_bottom = 18
+		wingman_toggle.add_theme_stylebox_override(state, style)
+	for state: String in ["font_color", "font_hover_color", "font_focus_color"]:
+		wingman_toggle.add_theme_color_override(state, INK)
+	for state: String in ["font_pressed_color", "font_hover_pressed_color"]:
+		wingman_toggle.add_theme_color_override(state, Color.WHITE)
+	wingman_toggle.tooltip_text = "Fly with an AI-controlled wingman. It is a bot, not another player: the full game is multiplayer, with other pilots on a dedicated server."
+	wingman_toggle.toggled.connect(set_wingman)
+	home.add_child(wingman_toggle)
+	wingman_caption = label(wingman_toggle, "A BOT / THE FULL GAME IS MULTIPLAYER", 11, MUTED, true)
+	wingman_caption.add_theme_font_override("font", StationUi.tracked(true, 2))
+	wingman_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+## Saves the switch; the wingman tells the offline server on its next frame.
+func set_wingman(on: bool) -> void:
+	sector.settings.offline_wingman = on
+	sector.settings.save()
+
+
 func layout() -> void:
 	var factor := minf(size.x / DESIGN_SIZE.x, size.y / DESIGN_SIZE.y)
 	canvas.scale = Vector2.ONE * factor
@@ -588,6 +624,11 @@ func layout() -> void:
 	start_button.visible = sector.preflight
 	start_caption.position = Vector2(0, 83)
 	start_caption.size = Vector2(start_button.size.x, 26)
+	wingman_toggle.visible = sector.preflight and sector.wingman != null and sector.wingman.available()
+	wingman_toggle.position = start_button.position - Vector2(0, 66)
+	wingman_toggle.size = Vector2(start_button.size.x, 56)
+	wingman_caption.position = Vector2(0, 31)
+	wingman_caption.size = Vector2(wingman_toggle.size.x, 18)
 	notice.position = Vector2(24, home.size.y - 38)
 	notice.size = Vector2(home.size.x - 48, 36)
 
@@ -623,6 +664,12 @@ func _process(_delta: float) -> void:
 	# The offline pilot stays connected to its own server.
 	exit_buttons[0].visible = not Sector.browser and not sector.session.local
 	StationUi.set_text(start_caption, "SOLO ENCOUNTER" if offline else "LAUNCH FROM OUTPOST 01")
+	if wingman_toggle.visible:
+		if wingman_toggle.button_pressed != sector.settings.offline_wingman:
+			wingman_toggle.set_pressed_no_signal(sector.settings.offline_wingman)
+		var caption := "AI WINGMAN: ON" if sector.settings.offline_wingman else "AI WINGMAN: OFF"
+		if wingman_toggle.text != caption:
+			wingman_toggle.text = caption
 	start_button.disabled = not ready or not sector.player.alive or sector.session.combat.station_pending
 	start_button.tooltip_text = "Wait for rescue before launching." if not sector.player.alive else ("Waiting for server confirmation." if start_button.disabled else ("Fly the starter ship without saving progress." if offline else "Launch your active ship at Outpost 01."))
 	for page: String in navigation:
