@@ -15,7 +15,7 @@ An original space shooter built with Godot 4. Windows clients connect to a dedic
 - **Snapshot compression.** Quantization and delta encoding cut measured server traffic from 14.4 to 5.2 KB/s per client in a four-pilot test with simulated latency and packet loss. [Codec](scripts/snapshot_codec.gd) · [Benchmark](docs/netcode-baseline.md)
 - **Network regression tests.** A UDP relay simulates latency, jitter and packet loss. An end-to-end test checks combat, rewards and state agreement across clients under those conditions. [Simulator](scripts/net_simulator.gd) · [Playthrough](tests/degraded_network_playthrough.gd)
 - **Release pipeline.** GitHub Actions validates Windows clients and Linux servers, publishes tested releases, and supports VPS deployment and on-demand PR previews. [Workflows](.github/workflows) · [Deployment guide](DEPLOYMENT.md)
-- **Offline play on the server's rules.** Offline mode and the browser build run the unchanged dedicated server in-process, linked to the client by an in-memory multiplayer peer, so single-player progress uses the same authoritative handlers and save format. [Offline authority](scripts/offline_authority.gd) · [Loopback peer](scripts/loopback_peer.gd)
+- **Offline play on the server's rules.** Offline mode and the browser build run the unchanged dedicated server in-process, linked to the client by an in-memory multiplayer peer, so single-player progress uses the same authoritative handlers and pilot rules. The offline save is one simpler file without the server's combat journal and backup. [Offline authority](scripts/offline_authority.gd) · [Loopback peer](scripts/loopback_peer.gd)
 - **Browser export.** A web-only export plugin reduces model texture sizes and converts UI images to WebP for the offline build. [Export plugin](tools/web_export)
 - **Playtest bot.** A headless client uses the normal multiplayer path and can fly in formation and engage aliens in wingman mode. [Flight bot](tools/flight_bot.gd)
 
@@ -861,22 +861,27 @@ that gets the Web Lock `dorbit-offline-pilot` at once reloads the save from
 IndexedDB under the lock and writes it
 ([web_storage.gd](scripts/web_storage.gd)). Every other tab, and every tab in a
 browser without Web Locks, plays the saved pilot in memory and says "Progress is
-not saved in this tab". On desktop, the first copy creates `owner.lock` in the
-save folder with its process ID, and other copies play without saving. A lock
-whose process is no longer running, as after a crash, is cleared on the next
-start.
+not saved in this tab". The owner's copies to IndexedDB always include the
+offline save folder, even when a file's timestamp has not changed. On desktop,
+the first copy creates `owner.lock` in the save folder, and other copies play
+without saving. A lock left by a crash looks the same as a running copy's, so
+it is never cleared automatically: Settings shows **Recover save lock**, which,
+after a second press confirming that no other copy is running, clears it and
+reloads the saved pilot in that window.
 
 **Settings > Reset progress** deletes the save file after a second press within
 five seconds and docks a new pilot; only the copy that writes the save can reset
-it. Automatic offline logins stop after three failures in a row, with a message
-to reload or reset. Player trading needs a second pilot, so it has no partner
+it. In the browser it says so only once the new save has reached IndexedDB.
+Automatic offline reconnects stop after three sessions in a row fail to log in
+or to receive the first sector, with a message to reload or reset. Player trading needs a second pilot, so it has no partner
 offline. On desktop, Connection can still join a dedicated server; leaving it
 returns to the offline pilot. `tests/offline_economy_test.gd` buys, fits, takes
 a contract and earns credits through the real handlers, reloads, checks the
 one-file save and once-a-second combat writes, sets damaged and foreign saves
 aside, plays an unreadable save without saving, reports write and reset
-failures, bounds login retries, keeps a second copy from writing, clears a
-crashed copy's lock, checks loopback delivery and disconnects and per-sector
+failures and short reads, bounds login retries and sessions without a sector,
+keeps a second copy from writing, recovers a lock only when asked, checks
+loopback delivery and disconnects and per-sector
 gate state, and checks that the dedicated server keeps ENet, its data
 directory, ledger lock and combat journal.
 

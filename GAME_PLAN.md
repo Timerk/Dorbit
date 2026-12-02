@@ -952,15 +952,20 @@ steps, collect and refine cargo, run Skylab and research, and open galaxy gates.
 - **One writer, no takeover.** Only one copy writes the save. The browser tab
   that gets the Web Lock at once reloads the save from IndexedDB under the lock
   and writes it. Other tabs, and every tab in a browser without Web Locks, play
-  the saved pilot in memory with "Progress is not saved in this tab". On desktop
-  the first copy creates `owner.lock` with its process ID; another copy plays
-  without saving. A lock whose process is gone, as after a crash, is cleared on
-  the next start. A running copy's lock is never taken over.
+  the saved pilot in memory with "Progress is not saved in this tab". The
+  owner's IndexedDB copies always include the offline save folder, whatever the
+  file timestamps. On desktop the first copy creates `owner.lock`; another copy
+  plays without saving. The user decided (December 2026) that a desktop lock is
+  never cleared automatically, since a crashed copy's lock looks like a running
+  one: **Recover save lock** in Settings clears it after the player confirms no
+  other copy is running.
 - **Reset.** Settings has **Reset progress**, which needs a second press within
   five seconds, deletes the save file and docks a new pilot at Outpost 01. Only
-  the copy that writes the save can reset it.
+  the copy that writes the save can reset it. In the browser, success is shown
+  only after the new save reaches IndexedDB.
 - **Login.** The in-process login has no wall-clock timeout. Automatic offline
-  logins stop after three failures in a row, with a message to reload or reset.
+  reconnects stop after three sessions in a row fail to log in or to receive the
+  first sector, with a message to reload or reset.
 - **Limits.** Player trading needs a second pilot, so it has no partner offline.
   Desktop `--offline` can still join a dedicated server from Connection; the
   offline pilot returns afterwards.
