@@ -17,6 +17,12 @@ const ACTIONS := ["forward", "backward", "strafe_left", "strafe_right", "boost"]
 var engage_radius: float = 400.0
 ## Formation offset in the leader's frame; see wing_position().
 var wing_offset := WING_OFFSET
+## Beyond this distance from its wing position the wingman boosts to catch up.
+var boost_distance: float = 150.0
+## When true, the wingman eases off as it nears its wing position instead of
+## arriving at full thrust, so it does not overshoot a slot ahead of the leader.
+## The playtest bot keeps its original full-thrust approach.
+var arrive: bool = false
 var leader: Pilot
 var leader_last := Vector3.ZERO
 var leader_speed: float = 0.0
@@ -47,7 +53,9 @@ func think(ship: Pilot, ships: Array, aliens: Array, delta: float, current: Alie
 		# Defend itself against an alien that followed it away from the leader.
 		enemy = choose_enemy(ship.position, aliens, ship.laser_range)
 	if enemy == null:
-		return follow(ship, leader, leader_speed, wing_offset)
+		if arrive:
+			return approach(ship, leader, leader_speed, wing_offset, boost_distance)
+		return follow(ship, leader, leader_speed, wing_offset, boost_distance)
 	return attack(ship, enemy)
 
 
@@ -97,17 +105,33 @@ static func wing_position(leader_position: Vector3, leader_yaw: float, offset: V
 
 
 ## Flies to the wing position, then turns with the leader and keeps pace with it.
-static func follow(ship: Pilot, ahead: Pilot, ahead_speed: float, formation: Vector3 = WING_OFFSET) -> Array:
+static func follow(ship: Pilot, ahead: Pilot, ahead_speed: float, formation: Vector3 = WING_OFFSET, boost_beyond: float = 150.0) -> Array:
 	var offset := wing_position(ahead.position, ahead.rotation.y, formation) - ship.position
 	var distance := offset.length()
 	if distance > 60.0:
 		face(ship, offset)
-		return ["forward", "boost"] if distance > 150.0 else ["forward"]
+		return ["forward", "boost"] if distance > boost_beyond else ["forward"]
 	face_yaw(ship, ahead.rotation.y)
 	ship.pending_look.y = -ship.rotation.x
 	if ahead_speed > 3.0 and ship.velocity.length() < ahead_speed + 4.0:
 		return ["forward"]
 	return []
+
+
+## Like follow(), but the approach speed falls toward the leader's as the
+## wingman nears its slot: thrust only while slower than the closing speed it
+## wants, otherwise let flight assist brake.
+static func approach(ship: Pilot, ahead: Pilot, ahead_speed: float, formation: Vector3, boost_beyond: float) -> Array:
+	var offset := wing_position(ahead.position, ahead.rotation.y, formation) - ship.position
+	var distance := offset.length()
+	if distance <= 60.0:
+		return follow(ship, ahead, ahead_speed, formation, boost_beyond)
+	face(ship, offset)
+	var wanted := ahead_speed + (distance - 20.0) * 0.5
+	var speed := ship.velocity.length()
+	if speed >= wanted:
+		return []
+	return ["forward", "boost"] if distance > boost_beyond and wanted > ship.cruise_speed else ["forward"]
 
 
 ## Faces the target and closes in, backs off or circles it, as a player keeping

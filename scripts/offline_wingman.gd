@@ -15,6 +15,19 @@ const COLOR := Color("9d8cff")
 const NOTICE := "AI wingman launched. It is a bot: the full game is multiplayer, with other pilots on a dedicated server."
 const NOTICE_SECONDS := 10.0
 const RELAUNCH_DELAY := 8.0
+## The starter Liberator cruises at 41 m/s, the same as the player's. A little
+## more lets the escort win back formation behind a cruising leader.
+const ESCORT_CRUISE := 47.0
+## Commanding thrust but held below this speed for STUCK_SECONDS means a rock or
+## the outpost blocks the way; it then climbs and backs away for ESCAPE_SECONDS.
+const STUCK_SPEED := 4.0
+const STUCK_SECONDS := 1.0
+const ESCAPE_SECONDS := 1.5
+## It has no path finding, so if, while escorting rather than fighting, it stays
+## this far from the player for REGROUP_SECONDS (for example held up behind the
+## outpost), it regroups at the player's wing, as after a gate jump.
+const REGROUP_DISTANCE := 400.0
+const REGROUP_SECONDS := 6.0
 ## Ahead of the player's right wing and a little above, so it stays in the
 ## chase camera's view while in formation.
 const FORMATION := Vector3(35.0, 3.0, -25.0)
@@ -31,11 +44,17 @@ var brain := WingmanBrain.new()
 var relaunch: float = 0.0
 ## Seconds the HUD still shows NOTICE.
 var notice_time: float = 0.0
+var stuck_time: float = 0.0
+var escape_time: float = 0.0
+var behind_time: float = 0.0
 
 
 func _ready() -> void:
 	brain.wing_offset = FORMATION
+	brain.boost_distance = 80.0
+	brain.arrive = true
 	ship = Pilot.new()
+	ship.cruise_speed = ESCORT_CRUISE
 	ship.name = "WingmanBot"
 	ship.set_meta("bot", true)
 	ship.position = PARKED
@@ -82,6 +101,9 @@ func park() -> void:
 	ship.ammo = Ammunition.starter()
 	brain.enemy = null
 	relaunch = 0.0
+	stuck_time = 0.0
+	escape_time = 0.0
+	behind_time = 0.0
 	refresh()
 
 
@@ -104,7 +126,22 @@ func tick(delta: float) -> void:
 		join_player()
 	ship.tick_combat(delta)
 	var actions := brain.think(ship, [player], sector.aliens.values() if ship.map_id == sector.map_id else [], delta, brain.enemy)
-	ship.fly_command(delta, WingmanBrain.movement(actions), "boost" in actions)
+	var movement := WingmanBrain.movement(actions)
+	if escape_time > 0.0:
+		escape_time -= delta
+		movement = Vector3(0.0, 1.0, 1.0).normalized() # Up and back, in the ship's frame.
+	elif movement.z < 0.0 and ship.velocity.length() < STUCK_SPEED:
+		stuck_time += delta
+		if stuck_time >= STUCK_SECONDS:
+			stuck_time = 0.0
+			escape_time = ESCAPE_SECONDS
+	else:
+		stuck_time = 0.0
+	ship.fly_command(delta, movement, "boost" in actions and escape_time <= 0.0)
+	var straggling := brain.leader != null and brain.enemy == null and ship.position.distance_to(player.position) > REGROUP_DISTANCE
+	behind_time = behind_time + delta if straggling else 0.0
+	if behind_time >= REGROUP_SECONDS:
+		join_player()
 	sector.tick_radiation(ship, delta)
 	if is_instance_valid(brain.enemy):
 		ship.try_fire(brain.enemy)
@@ -119,6 +156,7 @@ func join_player() -> void:
 	ship.rotation = Vector3(0.0, player.rotation.y, 0.0)
 	ship.velocity = Vector3.ZERO
 	brain.enemy = null
+	behind_time = 0.0
 	refresh()
 
 

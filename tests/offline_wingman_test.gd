@@ -69,6 +69,12 @@ func run() -> void:
 	check(wingman.brain.leader == sector.player and wingman.ship.position.distance_to(slot) < 60.0, "The wingman flies into formation beside the player (%.0f m from its slot)" % wingman.ship.position.distance_to(slot))
 	check(wingman.ship.is_visible_in_tree() and wingman.ship.collision_layer == 2, "The wingman is visible and solid in flight")
 
+	# Regroup: held far behind while escorting, it rejoins the player's wing.
+	wingman.ship.position = sector.player.position + Vector3(0, 0, 650)
+	wingman.ship.velocity = Vector3.ZERO
+	simulate(sector, OfflineWingman.REGROUP_SECONDS + 0.5)
+	check(wingman.ship.position.distance_to(sector.player.position) < 150.0, "A wingman left far behind while escorting regroups at the player's wing")
+
 	# Combat: an alien near the player is attacked with the normal lasers.
 	var enemy: Alien = sector.aliens.values()[0]
 	enemy.home_position = sector.player.position + Vector3(0, 0, -200)
@@ -84,7 +90,8 @@ func run() -> void:
 	check(enemy.hull + enemy.shield < health or not enemy.alive, "Wingman lasers damage the alien")
 	check(wingman.ship.ammo["x1"] < ammo, "The wingman fires through the normal ammunition path")
 	check(OfflineWingman.alien_target(enemy, sector.player, wingman.ship) != null, "Aliens can choose the wingman as a target")
-	enemy.position = wingman.ship.position + Vector3(0, 0, -100)
+	var away := (wingman.ship.position - sector.player.position).normalized()
+	enemy.position = wingman.ship.position + (away if away.length() > 0.5 else Vector3.RIGHT) * 100.0
 	check(OfflineWingman.alien_target(enemy, sector.player, wingman.ship) == wingman.ship, "Aliens attack the nearer of the player and the wingman (wingman alive %s, %.0f m from the outpost)" % [wingman.ship.alive, wingman.ship.position.distance_to(Sector.STATION_POSITION)])
 	check(OfflineWingman.alien_target(enemy, sector.player, null) != wingman.ship, "Without the wingman aliens consider only the player")
 
