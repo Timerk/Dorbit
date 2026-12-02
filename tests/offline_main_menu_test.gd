@@ -8,7 +8,7 @@ func run() -> void:
 	await settle()
 	check(client.offline and client.preflight and client.paused and menu.home.visible, "--offline opens the main menu before flight")
 	check(not client.session.active and not client.session.connecting and not menu.start_button.disabled, "Offline Start needs no server or snapshot")
-	check(menu.ship_status.text == "OFFLINE PREVIEW" and menu.start_caption.text == "SOLO ENCOUNTER", "Offline overview identifies the preview and solo launch")
+	check(menu.ship_status.text == "OFFLINE PREVIEW" and menu.start_caption.text == "SOLO ENCOUNTER + AI WINGMAN", "Offline overview identifies the preview and solo launch with the default AI wingman")
 	check(menu.ship_title.text == "LIBERATOR" and menu.stat_values["damage"].text == "65", "Offline overview displays the starter ship and fitting")
 	var offline_inventory := StationUi.inventory(client)
 	var offline_base: Dictionary = menu.fitting_stats.ships["starter"]

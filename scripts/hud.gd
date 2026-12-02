@@ -657,6 +657,8 @@ func draw_context() -> void:
 		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
 	if sector.toast_time > 0:
 		messages.append(sector.toast)
+	if sector.wingman != null and sector.wingman.notice_time > 0.0:
+		messages.append(OfflineWingman.NOTICE)
 	if sector.client_only and not sector.session.active:
 		messages.append("DISCONNECTED / " + sector.session.status)
 	if layout.editing and messages.is_empty():
@@ -812,6 +814,9 @@ func _draw() -> void:
 			var ship := sector.session.ships[id]
 			if ship != player and ship.alive and ship.map_id == sector.map_id and not ship.get_meta("docked", false):
 				marker(ship.global_position, "FRIEND %s" % id, CYAN, false, ship)
+	if sector.wingman != null and sector.wingman.ship.visible:
+		# Labelled as a bot wherever it appears; off screen, an edge arrow points to it.
+		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false)
 	if not player.alive:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.015, 0.025, 0.04, 0.65))
 		text_at(center + Vector2(-150, -20), "RESCUE INBOUND", 30, RED)

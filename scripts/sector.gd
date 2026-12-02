@@ -65,6 +65,8 @@ var main_menu: MainMenu
 var skylab_menu: SkylabMenu
 var preflight: bool = false
 var autopilot := FlightAutopilot.new()
+## Offline-only AI wingman; null on the dedicated server and online-only clients.
+var wingman: OfflineWingman
 ## True until the browser build has drawn the flight view behind the opening menu once.
 var warming_flight_view: bool = false
 ## Browser fullscreen as web/shell.html last confirmed it, whether the page has
@@ -170,6 +172,11 @@ func _ready() -> void:
 	loot.sector = self
 	loot.name = "ResourceLoot"
 	add_child(loot)
+	if offline and not dedicated_server:
+		wingman = OfflineWingman.new()
+		wingman.name = "OfflineWingman"
+		wingman.sector = self
+		add_child(wingman)
 	if "--print-protocol" in OS.get_cmdline_user_args():
 		return
 	if not dedicated_server:
@@ -491,10 +498,14 @@ func _physics_process(delta: float) -> void:
 		player_respawn -= delta
 		if player_respawn <= 0.0:
 			respawn_player()
+	var bot: Pilot = null
+	if wingman != null and wingman.enabled():
+		wingman.tick(delta)
+		bot = wingman.ship
 	for enemy: Alien in world_aliens.values():
 		enemy.tick_combat(delta)
 		if enemy.alive:
-			enemy.fly(delta, player if player.alive and player.map_id == enemy.map_id and not SectorMaps.protected(player) and player.position.distance_to(enemy.position) < float(enemy.tuning()["detection"]) else null, STATION_POSITION)
+			enemy.fly(delta, OfflineWingman.alien_target(enemy, player, bot), STATION_POSITION)
 		elif not GalaxyGates.is_arena(enemy.map_id):
 			enemy.respawn = maxf(0.0, enemy.respawn - delta)
 			if enemy.respawn <= 0.0:
@@ -681,14 +692,20 @@ func on_destroyed(ship: SpaceShip, attacker: SpaceShip) -> void:
 		var enemy := ship as Alien
 		loot.spawn_drop(enemy)
 		var reward: int = enemy.tuning()["reward"]
-		if attacker == player:
+		# Offline, a wingman kill pays the player only for aliens they damaged too.
+		var assisted := wingman != null and attacker == wingman.ship and OfflineWingman.player_assisted(enemy)
+		if attacker == player or assisted:
 			credits += reward
 			kills += 1
 			objective_stage = maxi(objective_stage, 3)
-			notify("Alien destroyed. +%d credits. Return to Outpost 01 to repair." % reward)
+			notify(("Alien destroyed with your AI wingman. +%d credits." if assisted else "Alien destroyed. +%d credits. Return to Outpost 01 to repair.") % reward)
+		elif wingman != null and attacker == wingman.ship:
+			notify("Your AI wingman destroyed an alien alone. Damage aliens yourself to earn their credits.")
 		if target == enemy:
 			select_target(null)
 		enemy.respawn = enemy.tuning()["respawn"]
+	elif wingman != null and ship == wingman.ship:
+		wingman.lost()
 	else:
 		var fee := mini(credits, RESPAWN_FEE)
 		credits -= fee
@@ -710,6 +727,8 @@ func respawn_player() -> void:
 	player.reset_health()
 	player_respawn = 0.0
 	select_target(null)
+	if wingman != null:
+		wingman.park()
 
 
 func read_flight_movement(delta: float) -> Vector3:

@@ -640,6 +640,8 @@ func open_offline_main_menu() -> void:
 		sector.player.radiation_exposure = 0.0
 		sector.player.rockets.unload()
 		sector.activate_map(0)
+	if sector.wingman != null:
+		sector.wingman.park()
 	sector.preflight = true
 	sector.select_target(null)
 	sector.set_paused(true)
