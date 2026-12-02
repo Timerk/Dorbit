@@ -39,16 +39,12 @@ const PATTERN := [
 	[TAU / LOOP_RATE, ["forward"], -LOOP_RATE],
 	[0.8, ["forward", "strafe_left"], 0.0],
 ]
-const ACTIONS := ["forward", "backward", "strafe_left", "strafe_right", "boost"]
+const ACTIONS := WingmanBrain.ACTIONS
 const RECONNECT_DELAY := 5.0
 const STATUS_INTERVAL := 10.0
 
-# Wingman formation: off the leader's right wing and slightly behind it.
-const WING_OFFSET := Vector3(45.0, 0.0, 30.0)
-# Engagement band: close in beyond the outer distance, back off inside the inner
-# one, and circle the target in between. Both sit inside the starter laser range.
-const ENGAGE_OUTER := 230.0
-const ENGAGE_INNER := 120.0
+# Wingman formation and engagement band; see WingmanBrain.
+const WING_OFFSET := WingmanBrain.WING_OFFSET
 
 var options := {"address": "", "port": 24567, "pilot-file": "", "leash": 250.0, "seconds": 0.0, "wingman": 0, "engage": 400.0}
 var sector: Sector
@@ -59,9 +55,7 @@ var flying := false
 var offline_since := -1.0
 var next_status := 0.0
 var started := 0.0
-var leader: Pilot
-var leader_last := Vector3.ZERO
-var leader_speed := 0.0
+var brain := WingmanBrain.new()
 var activity := ""
 
 
@@ -155,109 +149,37 @@ func _process(delta: float) -> bool:
 	return false
 
 
-## Wingman behaviour: escorts a leader and attacks aliens near it.
+## Wingman behaviour: escorts a leader and attacks aliens near it. The
+## decisions are WingmanBrain's, shared with the offline AI wingman.
 func fly_wing(player: Pilot, delta: float) -> String:
-	var next := choose_leader(player, sector.session.ships.values(), leader)
-	if next != leader:
-		leader = next
-		if leader != null:
-			leader_last = leader.position
-			leader_speed = 0.0
-	if leader == null:
+	brain.engage_radius = options["engage"]
+	var actions := brain.think(player, sector.session.ships.values(), sector.aliens.values(), delta, sector.target as Alien)
+	if brain.leader == null:
 		stop_attack()
 		return steer(player, delta)
-	# Remote ships are interpolated, so estimate the leader's speed from positions.
-	if delta > 0.0:
-		leader_speed = lerpf(leader_speed, leader.position.distance_to(leader_last) / delta, 1.0 - exp(-delta * 4.0))
-	leader_last = leader.position
-	var aliens := sector.aliens.values()
-	var enemy := choose_enemy(leader.position, aliens, options["engage"], sector.target as Alien)
-	if enemy == null:
-		# Defend itself against an alien that followed it away from the leader.
-		enemy = choose_enemy(player.position, aliens, player.laser_range)
+	press(actions)
+	var enemy := brain.enemy
 	if enemy == null:
 		stop_attack()
-		follow(player, leader)
 		return "escorting its leader"
-	attack(player, enemy)
-	return "attacking alien %d" % enemy.alien_id
-
-
-## The nearest launched, living pilot on the bot's map. The current leader is
-## kept while it stays eligible, so the bot does not switch between pilots.
-static func choose_leader(player: Pilot, ships: Array, current: Pilot) -> Pilot:
-	if eligible_leader(player, current):
-		return current
-	var nearest: Pilot = null
-	for ship: Variant in ships:
-		if eligible_leader(player, ship) and (nearest == null or player.position.distance_squared_to(ship.position) < player.position.distance_squared_to(nearest.position)):
-			nearest = ship
-	return nearest
-
-
-static func eligible_leader(player: Pilot, ship: Variant) -> bool:
-	return is_instance_valid(ship) and ship is Pilot and ship != player and ship.alive \
-		and ship.map_id == player.map_id and not ship.get_meta("docked", false)
-
-
-## The available alien nearest the leader, within the given radius of it. The
-## current target is kept until it dies, returns or strays a quarter beyond the
-## radius, so the bot finishes one alien instead of switching as they move.
-static func choose_enemy(around: Vector3, aliens: Array, radius: float, current: Alien = null) -> Alien:
-	if available_enemy(current) and around.distance_to(current.position) <= radius * 1.25:
-		return current
-	var nearest: Alien = null
-	var best := radius * radius
-	for enemy: Variant in aliens:
-		if not available_enemy(enemy):
-			continue
-		var distance: float = around.distance_squared_to(enemy.position)
-		if distance <= best:
-			nearest = enemy
-			best = distance
-	return nearest
-
-
-static func available_enemy(enemy: Variant) -> bool:
-	return is_instance_valid(enemy) and enemy is Alien and enemy.alive and enemy.available()
-
-
-## Where the bot holds formation: off the leader's right wing, a little behind.
-static func wing_position(leader_position: Vector3, leader_yaw: float) -> Vector3:
-	return leader_position + WING_OFFSET.rotated(Vector3.UP, leader_yaw)
-
-
-func follow(player: Pilot, ship: Pilot) -> void:
-	var offset := wing_position(ship.position, ship.rotation.y) - player.position
-	var distance := offset.length()
-	var actions: Array = []
-	if distance > 60.0:
-		face(player, offset)
-		actions = ["forward", "boost"] if distance > 150.0 else ["forward"]
-	else:
-		# In formation: turn with the leader and keep pace with it.
-		face_yaw(player, ship.rotation.y)
-		player.pending_look.y = -player.rotation.x
-		if leader_speed > 3.0 and player.velocity.length() < leader_speed + 4.0:
-			actions = ["forward"]
-	press(actions)
-
-
-func attack(player: Pilot, enemy: Alien) -> void:
-	var offset := enemy.position - player.position
-	var distance := offset.length()
-	face(player, offset)
-	# Close in, back off, or circle the target, as a player keeping it in range would.
-	var actions: Array = ["strafe_right"]
-	if distance > ENGAGE_OUTER:
-		actions = ["forward", "boost"] if distance > ENGAGE_OUTER * 2.0 else ["forward"]
-	elif distance < ENGAGE_INNER:
-		actions = ["backward"]
-	press(actions)
 	if sector.target != enemy:
 		sector.select_target(enemy)
 	# Fire stays toggled on, as after a player's fire key; the session sends it as intent.
 	sector.auto_fire = true
+	return "attacking alien %d" % enemy.alien_id
+
+
+## The shared wingman choices, kept here for the bot's tests and callers.
+static func choose_leader(player: Pilot, ships: Array, current: Pilot) -> Pilot:
+	return WingmanBrain.choose_leader(player, ships, current)
+
+
+static func choose_enemy(around: Vector3, aliens: Array, radius: float, current: Alien = null) -> Alien:
+	return WingmanBrain.choose_enemy(around, aliens, radius, current)
+
+
+static func wing_position(leader_position: Vector3, leader_yaw: float) -> Vector3:
+	return WingmanBrain.wing_position(leader_position, leader_yaw)
 
 
 func stop_attack() -> void:
@@ -266,16 +188,8 @@ func stop_attack() -> void:
 	sector.auto_fire = false
 
 
-## Turns the view toward a world-space offset, as the mouse would.
-func face(player: Pilot, offset: Vector3) -> void:
-	# Forward is -Z: yaw θ faces (-sin θ, 0, -cos θ).
-	face_yaw(player, atan2(-offset.x, -offset.z))
-	var pitch := atan2(offset.y, Vector2(offset.x, offset.z).length())
-	player.pending_look.y = clampf(pitch, -1.2, 1.2) - player.rotation.x
-
-
 func face_yaw(player: Pilot, yaw: float) -> void:
-	player.pending_look.x = clampf(wrapf(yaw - player.rotation.y, -PI, PI), -1.0, 1.0)
+	WingmanBrain.face_yaw(player, yaw)
 
 
 func press(actions: Array) -> void:
