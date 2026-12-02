@@ -593,6 +593,8 @@ Each alien kill splits its credit pool among connected pilots who damaged that a
 
 Credits survive disconnects and server restarts. Ship position, health, kills and encounter objectives reset on a new connection. The former solo/listen-host modes are development fixtures with temporary wallets, accessible by launching with `--offline` after Godot's `--` separator or `Dorbit.exe -- --offline`. Offline mode opens the main menu: START enters the solo encounter, and the Esc menu's Quit to main menu returns to it. Every page can be browsed offline before and after launch, including all three Settings tabs. During flight, use **Esc > Ship menus**, or **B** (Shop), **I** (Hangar), **C** (Quests) and **F7** (Connection). These open the same header and sidebar without docking. **Resume flight** or **Esc** closes the menus; START is shown only on the preflight Overview. Hangar shows the solo starter fitting; catalog and quest selections are local previews. Buying, selling, fitting, hull activation and accepting or abandoning quests stay disabled until connected to a dedicated server. Offline fixtures cannot read or transfer the dedicated server's wallets.
 
+Offline play also brings an **AI wingman** by default: a bot labelled WINGMAN-BOT / AI on the HUD and radar that flies in formation, attacks aliens near you and relaunches from the outpost after it is destroyed. The **AI WINGMAN** switch above START turns it off, and the choice is remembered. Its kills pay you only for aliens you damaged too. It is a stand-in for the multiplayer game, where your wingmen are other pilots, and never appears online.
+
 ### Story prologue: Operation Foothold
 
 Every pilot, including existing ones, starts a personal ten-step prologue that teaches the game through Outpost 01's first operations. Commander Vance, Chief Engineer Brell and Dr. Sato brief each step in an incoming-transmission box below the flight card, with each speaker's portrait beside their lines, which shows the current step, objective and a hint using your bindings. Positional steps show a holographic objective in space: waypoints and the recorder use a camera-facing gate that fades as you fly through it, scans use a gridded field that fills as the scan progresses, and every site has a tall locator beam. A short burst marks each completed site. Each step also opens a **Controls** pop-up below the destination card with two or three key caps for that step, such as steering and thrust, map and autopilot, targeting and lasers, rockets, or the station shortcuts. Rows tick off as you press them, and the pop-up closes shortly after you have tried each one. Move or hide it like any other panel in the HUD editor (Ctrl + Alt). Each site is also a selectable contact on the sector map, so **M** and **P** fly you there.
@@ -812,12 +814,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 bot --address=
 Add `--netsim-rtt=150 --netsim-jitter=30 --netsim-loss=5` to send the bot through the network simulator, so its ship reaches you over a bad link while your own connection stays normal. `--leash=METRES`, `--port=PORT` and `--seconds=N` are also accepted; see the header of `tools/flight_bot.gd`. Stop the bot with Ctrl+C. Its status line every 10 seconds shows its position, speed, round-trip time and what it is doing.
 
 Add `--wingman=1` to make the bot fly with you instead, for example to record a two-ship hunt. It escorts the nearest other launched pilot off their right wing, matches their heading and pace, and attacks the alien nearest them within 400 m (`--engage=METRES`), or one within its own laser range. It keeps one target until it is destroyed or strays away, closes to laser range, circles the target while firing and returns to formation when no alien is near. Until another pilot launches it flies figure eights. The server treats its fire like any player's, so an alien you both damage splits its reward between you.
+Its escort and targeting decisions live in `scripts/wingman_brain.gd`, which also flies the offline AI wingman.
 
 ### Browser build
 
 The `Web` export preset builds the offline mode for browsers. The web build
 always starts offline, because browsers pass no command line and cannot open
-ENet's UDP sockets. Build it after `setup`:
+ENet's UDP sockets. Like desktop offline play, it brings the AI wingman bot unless it is
+switched off above START; the page shell says it is a bot and that the full game
+is multiplayer. Build it after `setup`:
 
 ```powershell
 rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 web
