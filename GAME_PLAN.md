@@ -385,8 +385,9 @@ statistics without Start. Station service checks and the running multiplayer
 world remain unchanged.
 
 Offline mode uses the same docked flow against its in-process server, described
-under [offline mode](#offline-mode). Only when that server cannot store progress
-does offline flight fall back to a preview: every page can be browsed with the
+under [offline mode](#offline-mode). Only when that server cannot start, as
+when not even a new save can be written, does offline flight fall back to a
+preview: every page can be browsed with the
 starter fitting, station actions are disabled with a message, and the temporary
 wallet, health and position last until the session ends.
 
@@ -929,31 +930,37 @@ steps, collect and refine cargo, run Skylab and research, and open galaxy gates.
   branch, and connects the normal client to it through an in-memory
   `LoopbackPeer`. Every reward, charge and station action runs through the
   dedicated server's handlers and `PilotStore`; no rule is duplicated in UI code.
-- **One guest pilot.** The offline ledger holds one pilot, `guest`, in the
+- **One guest pilot.** The offline save holds one pilot, `guest`, in the
   standard `pilots.json` format under `user://offline-pilot/`: browser storage on
   the web, and a folder separate from any server data or credentials on desktop.
   It starts like a newly provisioned pilot. Server preview tools stay off.
-- **Saving.** Saves happen when the server would save (rewards, purchases,
-  station actions, Skylab events and combat checkpoints), never per frame. Each
-  is an atomic replacement with a backup. A stale lock or unfinished temporary
-  file from a closed tab or crash is cleared on start. In the browser, a
-  checkpoint reaches IndexedDB at once and combat journal records within about
-  a second, and again when the page is hidden; a failed IndexedDB write ends the
-  offline session with a message instead of being reported as saved.
-- **Recovery.** A damaged save is replaced by its last backup, with the combat
-  journal when it continues that backup, and the damaged file is kept as
-  `pilots.json.corrupt`. Only when the backup is damaged too does a new pilot
-  start. Save files that cannot be read or moved (a storage error rather than
-  damage) are left unchanged and reported. If saving fails while playing, the
-  offline session ends with a message and the preview remains.
-- **One copy at a time.** Only one tab or desktop copy uses the offline save.
-  Browser tabs share a Web Lock; desktop copies take an owner lock that a copy
-  refreshes every two seconds and others may take over after 15 seconds. A
-  second copy says so, offers the preview without saving and loads the pilot
-  once the first copy closes.
+- **One small save file.** The user chose (December 2026) simple offline saves
+  over the dedicated server's crash protection. `OfflineStore` keeps the
+  `PilotStore` rules but writes only `pilots.json`, rewritten whole through a
+  temporary file and a rename: no combat journal, backup, ledger lock or
+  multi-file recovery. Rewards, purchases, fitting, contracts and other station
+  results are written at once. Ammo and boost use in combat is written at most
+  about once a second, so a crash or closed tab can lose up to about a second of
+  it; in the browser the IndexedDB copy follows each write by about a frame. A
+  write or IndexedDB failure ends the offline session with a message and is
+  never shown as saved. The dedicated server's `PilotStore`, journal and lock
+  are unchanged.
+- **Damaged and unreadable saves.** A save that is invalid, or not this game's
+  guest pilot, is kept as `pilots.json.corrupt` and a new pilot starts with a
+  notice. A save that cannot be read is left alone, and that session plays
+  without saving, with a notice.
+- **One writer, no takeover.** Only one copy writes the save. The browser tab
+  that gets the Web Lock at once reloads the save from IndexedDB under the lock
+  and writes it. Other tabs, and every tab in a browser without Web Locks, play
+  the saved pilot in memory with "Progress is not saved in this tab". On desktop
+  the first copy creates `owner.lock` with its process ID; another copy plays
+  without saving. A lock whose process is gone, as after a crash, is cleared on
+  the next start. A running copy's lock is never taken over.
 - **Reset.** Settings has **Reset progress**, which needs a second press within
-  five seconds and replaces the pilot with a new one docked at Outpost 01. Reset
-  moves the old files aside first and puts them back if any cannot be moved.
+  five seconds, deletes the save file and docks a new pilot at Outpost 01. Only
+  the copy that writes the save can reset it.
+- **Login.** The in-process login has no wall-clock timeout. Automatic offline
+  logins stop after three failures in a row, with a message to reload or reset.
 - **Limits.** Player trading needs a second pilot, so it has no partner offline.
   Desktop `--offline` can still join a dedicated server from Connection; the
   offline pilot returns afterwards.

@@ -830,44 +830,55 @@ dedicated server itself, not a copy of its rules:
   `MultiplayerPeerExtension`. The server listens on it instead of ENet, and the
   client joins it as it would join a server: same handshake, snapshots and
   station RPCs. More clients can join the same server peer.
-- The server opens a `PilotStore` ledger in `user://offline-pilot/` with one
-  pilot, `guest`. On desktop that folder is in the Godot user folder, apart from
-  any server's data directory and pilot credentials; in the browser, `user://`
-  is the page's persistent storage. Saves are the server's own atomic snapshot
-  and combat journal writes, on rewards and actions rather than every frame.
+- The server opens an `OfflineStore` ([offline_store.gd](scripts/offline_store.gd)),
+  which keeps the `PilotStore` rules for one pilot, `guest`, in
+  `user://offline-pilot/pilots.json`. On desktop that folder is in the Godot
+  user folder, apart from any server's data directory and pilot credentials; in
+  the browser, `user://` is the page's persistent storage.
 
 The offline server ignores `DORBIT_PREVIEW_TOOLS` and the network environment,
 leaves the client's key bindings alone, and ends only the offline session, not
-the game, if saving fails. Starting it clears a lock or unfinished temporary
-file left by a closed tab or crash. A damaged save is replaced by its last
-backup and kept as `pilots.json.corrupt`, with a notice in the menu; a new pilot
-starts only when the backup is damaged too. Files that cannot be read or moved
-are left as they are and reported. If storage fails altogether, offline mode
-falls back to browsing the station pages with the starter fitting, without
-saving.
+the game, if saving fails.
 
-Only one copy uses the offline save at a time
-([offline_ownership.gd](scripts/offline_ownership.gd)). Browser tabs share the
-Web Lock `dorbit-offline-pilot`; desktop copies take `owner.lock` in the save
-folder and refresh it every two seconds, and another copy takes it over once it
-is 15 seconds old. A second tab or copy says that the game is open elsewhere,
-offers the preview without saving, and loads the pilot when the first closes.
-In the browser, [web_storage.gd](scripts/web_storage.gd) copies each checkpoint
-to IndexedDB at once and combat journal records within a second, and again when
-the page is hidden. An IndexedDB failure ends the offline session with a
-message rather than leaving progress that only looks saved.
+Offline saves are deliberately simple. The save is one small file, rewritten
+whole through a temporary file and a rename after each change: rewards,
+purchases, fitting, contracts and other station results at once, and ammo and
+boost use in combat at most about once a second. There is no combat journal,
+backup or ledger lock, unlike the dedicated server. **A crash or a closed tab
+can lose changes from about the last second.** A failed write, or a failed
+IndexedDB copy in the browser, ends the offline session with a message and is
+never shown as saved.
 
-**Settings > Reset progress** deletes the offline pilot after a second press
-within five seconds and docks a new one. It moves the save files aside first and
-puts them back, keeping the pilot, if any of them cannot be moved. Player trading needs a second pilot,
-so it has no partner offline. On desktop, Connection can still join a
-dedicated server; leaving it returns to the offline pilot.
-`tests/offline_economy_test.gd` buys, fits, takes a contract and earns credits
-through the real handlers, reloads, restores a damaged save from its backup,
-tells storage errors from damage, recovers from a failed reset, keeps a second
-copy off the save, checks loopback disconnects with queued packets and per-sector
-gate state, and checks that the dedicated server still uses ENet and its data
-directory.
+A save that is invalid, or not this game's guest pilot, is kept as
+`pilots.json.corrupt` and a new pilot starts with a notice. A save that cannot
+be read is left alone, and the session plays without saving. If not even a new
+save can be written, offline mode falls back to browsing the station pages with
+the starter fitting.
+
+Only one copy writes the save, and none takes over from another
+([offline_ownership.gd](scripts/offline_ownership.gd)). In the browser, the tab
+that gets the Web Lock `dorbit-offline-pilot` at once reloads the save from
+IndexedDB under the lock and writes it
+([web_storage.gd](scripts/web_storage.gd)). Every other tab, and every tab in a
+browser without Web Locks, plays the saved pilot in memory and says "Progress is
+not saved in this tab". On desktop, the first copy creates `owner.lock` in the
+save folder with its process ID, and other copies play without saving. A lock
+whose process is no longer running, as after a crash, is cleared on the next
+start.
+
+**Settings > Reset progress** deletes the save file after a second press within
+five seconds and docks a new pilot; only the copy that writes the save can reset
+it. Automatic offline logins stop after three failures in a row, with a message
+to reload or reset. Player trading needs a second pilot, so it has no partner
+offline. On desktop, Connection can still join a dedicated server; leaving it
+returns to the offline pilot. `tests/offline_economy_test.gd` buys, fits, takes
+a contract and earns credits through the real handlers, reloads, checks the
+one-file save and once-a-second combat writes, sets damaged and foreign saves
+aside, plays an unreadable save without saving, reports write and reset
+failures, bounds login retries, keeps a second copy from writing, clears a
+crashed copy's lock, checks loopback delivery and disconnects and per-sector
+gate state, and checks that the dedicated server keeps ENet, its data
+directory, ledger lock and combat journal.
 
 ### Browser build
 
