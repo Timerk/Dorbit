@@ -58,7 +58,7 @@ func isolate(server: Sector, map: int, near: Vector3) -> Alien:
 
 
 func run() -> void:
-	OfflineAuthority.erase_save()
+	check(OfflineAuthority.discard_save().is_empty(), "Start from a new offline pilot")
 	var client := make_offline("WingmanPilot")
 	check(await wait_until(docked.bind(client)), "Offline mode docks the guest pilot on its own server")
 	if failures:
@@ -264,6 +264,13 @@ func run() -> void:
 	RenderingServer.frame_post_draw.emit()
 	await process_frame
 	check(not narrow.warming_flight_view and not narrow.wingman.ship.visible, "After the warm-up it is hidden until it launches")
+	# The first offline snapshot draws the flight view again; the wingman is in it.
+	check(await wait_until(func(): return narrow.session.received_snapshot and narrow.warming_flight_view), "The first offline snapshot warms the flight view again")
+	check(narrow.wingman.ship.visible and narrow.player.camera.is_position_in_frustum(narrow.wingman.ship.global_position),
+		"The second warm-up also draws the wingman in view")
+	RenderingServer.frame_post_draw.emit()
+	await settle(0.1) # The wingman updates its visibility in _process().
+	check(not narrow.warming_flight_view and not narrow.wingman.ship.visible, "After the second warm-up it is hidden again")
 	Sector.browser = incoming
 	await close_offline(narrow)
 
@@ -278,5 +285,5 @@ func run() -> void:
 	var player := make_sector("WingmanOnlineClient", false, 24795)
 	check(player.wingman == null, "An online client has no wingman")
 	online.session.disconnect_session("Test finished")
-	OfflineAuthority.erase_save()
+	OfflineAuthority.discard_save()
 	finish()
