@@ -46,15 +46,15 @@ func open_pilot(directory: String, id: String, verifier: String) -> bool:
 		# before its rename; the save it was meant to replace is still whole.
 		DirAccess.remove_absolute(path + ".tmp")
 	if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
-		var file := FileAccess.open(path, FileAccess.READ)
-		if file == null:
-			var reason := error_string(FileAccess.get_open_error())
+		var read := read_save()
+		var problem: String = read["error"]
+		if not problem.is_empty():
+			# Not the same as damage: leave the file alone and play in memory.
 			saving = false
-			notice = "Offline progress cannot be read (%s), so this session is not saved and the save file is left unchanged." % reason
+			notice = "Offline progress cannot be read (%s), so this session is not saved and the save file is left unchanged." % problem
 			push_warning(notice)
 		else:
-			var saved := file.get_as_text()
-			file.close()
+			var saved: String = read["text"]
 			var reason := invalid_reason(saved, id, verifier)
 			if reason.is_empty():
 				text = saved
@@ -79,6 +79,26 @@ func open_pilot(directory: String, id: String, verifier: String) -> bool:
 		schedule_labs(Skylab.now())
 		return true
 	return advance_labs(Skylab.now())
+
+
+## Reads the whole save: {"text": String, "error": String}. A file that cannot
+## be opened, or a read that stops short or reports an error, sets "error".
+func read_save() -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {"text": "", "error": error_string(FileAccess.get_open_error())}
+	var length := file.get_length()
+	var bytes := read_bytes(file, length)
+	var status := file.get_error()
+	file.close()
+	if bytes.size() != length or (status != OK and status != ERR_FILE_EOF):
+		return {"text": "", "error": "read %d of %d bytes: %s" % [bytes.size(), length, error_string(status)]}
+	return {"text": bytes.get_string_from_utf8(), "error": ""}
+
+
+## The read itself, separate so tests can make it fail.
+func read_bytes(file: FileAccess, length: int) -> PackedByteArray:
+	return file.get_buffer(length)
 
 
 ## Why `text` is not a save for this guest pilot, or an empty string.
