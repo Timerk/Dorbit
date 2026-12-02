@@ -58,11 +58,14 @@ func _poll() -> void:
 	for id in connects:
 		peer_connected.emit(id)
 	connects.clear()
-	for id in disconnects:
-		links.erase(id)
-		peer_disconnected.emit(id)
-	disconnects.clear()
-	if unique_id != 1 and status == CONNECTION_CONNECTED and linked(1) == null:
+	# A peer that closed is announced once SceneMultiplayer has read what it sent.
+	for id in disconnects.duplicate():
+		if not sent_by(id):
+			disconnects.erase(id)
+			links.erase(id)
+			peer_disconnected.emit(id)
+	# Likewise, a client whose server closed first reads the server's last packets.
+	if unique_id != 1 and status == CONNECTION_CONNECTED and linked(1) == null and incoming.is_empty():
 		_close()
 
 
@@ -151,8 +154,11 @@ func _is_refusing_new_connections() -> bool:
 func _disconnect_peer(id: int, force: bool) -> void:
 	var peer := linked(id)
 	links.erase(id)
-	# SceneMultiplayer forgets the peer now, so its queued packets must go too.
+	# SceneMultiplayer forgets the peer now: drop its queued packets, and any
+	# connection or disconnection this end has yet to announce for it.
 	forget(id)
+	connects.erase(id)
+	disconnects.erase(id)
 	if peer != null:
 		if force:
 			peer.forget(unique_id)
@@ -173,18 +179,24 @@ func _close() -> void:
 
 func lost(id: int) -> void:
 	if id == 1:
-		# A client whose server went away closes on its next poll.
+		# A client whose server went away closes once it has read its packets.
 		links.erase(1)
 		return
-	# SceneMultiplayer rejects packets from a peer it has been told has left, so
-	# drop them before the disconnection is signalled.
-	forget(id)
 	if id in connects:
-		# Never announced, so it leaves without a disconnection either.
+		# Never announced, so SceneMultiplayer would reject its packets: it
+		# leaves without a disconnection, and what it sent is dropped.
+		forget(id)
 		connects.erase(id)
 		links.erase(id)
 	elif links.has(id) and not id in disconnects:
 		disconnects.append(id)
+
+
+func sent_by(sender: int) -> bool:
+	for packet in incoming:
+		if packet[0] == sender:
+			return true
+	return false
 
 
 ## Drops every queued packet from one sender.
