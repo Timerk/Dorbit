@@ -969,6 +969,21 @@ steps, collect and refine cargo, run Skylab and research, and open galaxy gates.
 - **Limits.** Player trading needs a second pilot, so it has no partner offline.
   Desktop `--offline` can still join a dedicated server from Connection; the
   offline pilot returns afterwards.
+- **AI wingman.** Offline play brings an AI wingman, on by default and switched
+  on the Overview above START; the choice is saved with the device settings. The
+  offline server flies it as an NPC `Pilot` with `WingmanBrain`
+  (`scripts/wingman_brain.gd`, shared with the `--wingman=1` playtest bot),
+  through the normal flight, weapon and damage code, and streams its state to
+  the client. It is never a session pilot: it has no credential, ledger entry or
+  reward share, and only the offline in-process server may create it. Aliens
+  target it like a pilot. Its kills pay the player the full reward only when the
+  player damaged that alien life; its solo kills pay and drop nothing. It
+  launches and docks with the player at collision-checked slots, follows them
+  through gates but not into galaxy gate arenas, regroups when left 400 m behind,
+  and relaunches eight seconds after destruction, unaffected by the player's
+  rescue. It is always labelled WINGMAN-BOT / AI in its own colour, and its first
+  launch notes that the full game is multiplayer with other pilots. Formation
+  and escort tuning need playtesting.
 
 ### PR playtesting on the existing VPS
 
