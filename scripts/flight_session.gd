@@ -490,6 +490,8 @@ func stop_for_save_failure() -> void:
 func start_flight() -> void:
 	active = true
 	connecting = false
+	if sector.wingman != null:
+		sector.wingman.stand_down()
 	sector.select_target(null)
 	combat.begin()
 	if sector.dedicated_server:
@@ -1315,6 +1317,8 @@ func disconnect_session(message: String) -> void:
 		return
 	sector.player.collision_mask = 3
 	sector.respawn_player()
+	if sector.wingman != null:
+		sector.wingman.stand_down()
 	status = message
 	join_button.disabled = false
 	if sector.offline:

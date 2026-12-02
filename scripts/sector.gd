@@ -690,17 +690,18 @@ func on_destroyed(ship: SpaceShip, attacker: SpaceShip) -> void:
 	SectorVisuals.explosion(self, ship.global_position, SectorVisuals.destruction_size(ship))
 	if ship is Alien:
 		var enemy := ship as Alien
-		loot.spawn_drop(enemy)
 		var reward: int = enemy.tuning()["reward"]
-		# Offline, a wingman kill pays the player only for aliens they damaged too.
-		var assisted := wingman != null and attacker == wingman.ship and OfflineWingman.player_assisted(enemy)
+		# Offline, a wingman kill pays and drops loot only for aliens the player damaged too.
+		var assisted := wingman != null and attacker == wingman.ship and wingman.player_assisted(enemy)
+		if not (wingman != null and attacker == wingman.ship and not assisted):
+			loot.spawn_drop(enemy)
 		if attacker == player or assisted:
 			credits += reward
 			kills += 1
 			objective_stage = maxi(objective_stage, 3)
 			notify(("Alien destroyed with your AI wingman. +%d credits." if assisted else "Alien destroyed. +%d credits. Return to Outpost 01 to repair.") % reward)
 		elif wingman != null and attacker == wingman.ship:
-			notify("Your AI wingman destroyed an alien alone. Damage aliens yourself to earn their credits.")
+			notify("Your AI wingman destroyed an alien alone. Damage aliens yourself to earn their credits and loot.")
 		if target == enemy:
 			select_target(null)
 		enemy.respawn = enemy.tuning()["respawn"]
@@ -727,8 +728,8 @@ func respawn_player() -> void:
 	player.reset_health()
 	player_respawn = 0.0
 	select_target(null)
-	if wingman != null:
-		wingman.park()
+	# The wingman keeps its own state and relaunch countdown across a rescue;
+	# it regroups with the player or follows them back to M1 by itself.
 
 
 func read_flight_movement(delta: float) -> Vector3:

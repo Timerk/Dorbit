@@ -72,8 +72,23 @@ func run() -> void:
 	# Regroup: held far behind while escorting, it rejoins the player's wing.
 	wingman.ship.position = sector.player.position + Vector3(0, 0, 650)
 	wingman.ship.velocity = Vector3.ZERO
-	simulate(sector, OfflineWingman.REGROUP_SECONDS + 0.5)
+	wingman.behind_time = OfflineWingman.REGROUP_SECONDS
+	simulate(sector, STEP * 2)
 	check(wingman.ship.position.distance_to(sector.player.position) < 150.0, "A wingman left far behind while escorting regroups at the player's wing")
+	# A regroup slot inside the outpost is skipped for the next clear one.
+	var outpost_player := sector.player.position
+	sector.player.position = Vector3(-50, -20, 25)
+	sector.player.rotation = Vector3.ZERO
+	await physics_frame
+	var blocked := WingmanBrain.wing_position(sector.player.position, 0.0, OfflineWingman.FORMATION)
+	check(not wingman.slot_clear(blocked), "The formation slot beside this outpost position is blocked")
+	wingman.ship.position = sector.player.position + Vector3(0, 0, 650)
+	wingman.behind_time = OfflineWingman.REGROUP_SECONDS
+	wingman.tick(STEP)
+	check(wingman.ship.position.distance_to(sector.player.position) < 150.0 and not wingman.ship.position.is_equal_approx(blocked) and wingman.slot_clear(wingman.ship.position),
+		"A blocked regroup lands at a clear slot instead of inside the outpost")
+	sector.player.position = outpost_player
+	wingman.join_player()
 
 	# Combat: an alien near the player is attacked with the normal lasers.
 	var enemy: Alien = sector.aliens.values()[0]
@@ -98,9 +113,11 @@ func run() -> void:
 	# Rewards: a solo bot kill pays nothing; with the player's damage it pays in full.
 	enemy.returning = false
 	enemy.home_position = enemy.position
+	var drops := sector.loot.next_id
 	enemy.take_damage(1.0e9, wingman.ship)
 	check(not enemy.alive, "The wingman can finish an alien")
 	check(sector.credits == credits and sector.kills == 0, "A kill by the wingman alone earns the player nothing")
+	check(sector.loot.next_id == drops, "A kill by the wingman alone drops no loot")
 	var second: Alien = sector.aliens.values()[1]
 	second.home_position = sector.player.position + Vector3(60, 0, -150)
 	second.position = second.home_position
@@ -108,6 +125,7 @@ func run() -> void:
 	second.take_damage(1.0e9, wingman.ship)
 	var reward: int = second.tuning()["reward"]
 	check(sector.credits == credits + reward and sector.kills == 1, "A wingman kill of an alien the player damaged pays the player in full")
+	check(sector.loot.next_id == drops + 1, "A wingman kill of an alien the player damaged drops loot")
 
 	# Destruction and relaunch.
 	isolate_aliens(sector)
@@ -120,6 +138,20 @@ func run() -> void:
 	check(wingman.ship.alive and wingman.ship.hull == wingman.ship.max_hull and wingman.ship.is_visible_in_tree(), "The wingman relaunches with full health")
 	simulate(sector, 1.0)
 	check(wingman.brain.leader == sector.player, "The relaunched wingman rejoins the player")
+
+	# A player rescue leaves the wingman's own state alone.
+	wingman.ship.take_damage(20000.0, enemy)
+	var damaged_hull := wingman.ship.hull
+	sector.player.take_damage(1.0e9, enemy)
+	simulate(sector, 3.5)
+	check(sector.player.alive and wingman.ship.alive and wingman.ship.hull < wingman.ship.max_hull and wingman.ship.hull <= damaged_hull + 1.0,
+		"A player rescue does not repair or refill a surviving wingman")
+	wingman.ship.take_damage(1.0e9, enemy)
+	sector.player.take_damage(1.0e9, enemy)
+	simulate(sector, 3.5)
+	check(sector.player.alive and not wingman.ship.alive, "A player rescue does not cut the wingman's relaunch countdown short")
+	simulate(sector, OfflineWingman.RELAUNCH_DELAY - 3.0)
+	check(wingman.ship.alive, "The wingman still relaunches on its own timer")
 
 	# Disabled: the main menu toggle hides it, keeps it out of combat and is saved.
 	sector.session.quit_to_menu()
@@ -140,6 +172,60 @@ func run() -> void:
 	sector.main_menu.set_wingman(true)
 	saved.load_from()
 	check(saved.offline_wingman, "Turning it back on is saved too")
+
+	# Listen hosting with existing bot aggro and a player assist from offline play.
+	sector.session.launch()
+	var aggro: Alien = sector.map_rosters[0].values()[2]
+	aggro.returning = false
+	aggro.life = 0
+	sector.player.position = Vector3(0, 0, -450)
+	aggro.home_position = sector.player.position + Vector3(0, 0, -100)
+	aggro.position = aggro.home_position
+	aggro.take_damage(10.0, sector.player)
+	aggro.last_attacker = wingman.ship
+	check(wingman.player_assisted(aggro), "Offline player damage counts as an assist")
+	check(host_session(sector, 24796) == OK, "The offline client can start a listen host")
+	check(not wingman.enabled() and not wingman.ship.visible and wingman.ship.collision_layer == 0, "Starting a session takes the wingman out of play at once")
+	var remembered := false
+	for alien: Alien in sector.world_aliens.values():
+		remembered = remembered or alien.last_attacker == wingman.ship
+	check(not remembered, "No alien remembers the wingman as an attacker once a session starts")
+	check(not wingman.player_assisted(aggro), "Offline assists lapse when a session starts")
+	for frame in range(120):
+		sector._physics_process(STEP)
+	check(wingman.ship.alive and wingman.ship.hull == wingman.ship.max_hull, "Session aliens never attack the hidden wingman")
+	sector.session.combat.destroyed(wingman.ship)
+	check(sector.session.active, "Session death handling ignores ships outside the roster")
+	sector.session.disconnect_session("Listen host stopped.")
+	check(not sector.session.active and sector.preflight, "Stopping the host returns to the offline menu")
+	sector.session.launch()
+	aggro.life = 0
+	aggro.returning = false
+	aggro.alive = true
+	sector.player.position = Vector3(0, 0, -450)
+	wingman.ship.position = sector.player.position + Vector3(40, 0, 0)
+	aggro.home_position = sector.player.position + Vector3(0, 0, -100)
+	aggro.position = aggro.home_position
+	credits = sector.credits
+	drops = sector.loot.next_id
+	check(not wingman.player_assisted(aggro), "Damage from before the session does not count for the reset alien")
+	aggro.take_damage(1.0e9, wingman.ship)
+	check(not aggro.alive and sector.credits == credits and sector.loot.next_id == drops, "A wingman kill after the session pays and drops nothing without fresh player damage")
+	sector.session.quit_to_menu()
+
+	# Browser warm-up: the waiting ship sits in the camera's view at a narrow size.
+	var incoming := Sector.browser
+	Sector.browser = true
+	var narrow := make_offline("WingmanWarmUp")
+	(narrow.get_viewport() as SubViewport).size = Vector2i(600, 900)
+	await process_frame
+	await process_frame
+	check(narrow.warming_flight_view and narrow.wingman.ship.visible and narrow.player.camera.is_position_in_frustum(narrow.wingman.ship.global_position),
+		"During the browser warm-up the wingman is drawn inside a 600x900 view")
+	RenderingServer.frame_post_draw.emit()
+	await process_frame
+	check(not narrow.warming_flight_view and narrow.wingman.ship.position.is_equal_approx(OfflineWingman.PARKED), "After the warm-up the wingman returns to its parking spot")
+	Sector.browser = incoming
 
 	# Never online: no wingman on the dedicated server or an online client, and
 	# an offline client that joins a server hides its own.

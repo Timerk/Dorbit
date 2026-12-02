@@ -484,6 +484,8 @@ func choose_target(alien: Alien) -> Pilot:
 func destroyed(ship: SpaceShip) -> void:
 	if not multiplayer.is_server():
 		return
+	if ship is Pilot and session.ships.find_key(ship) == null:
+		return # Not a session pilot, such as the hidden offline wingman.
 	session.map_event("show_explosion", [ship.position, SectorVisuals.destruction_size(ship)], ship.map_id)
 	if ship is Alien:
 		var alien := ship as Alien
