@@ -154,16 +154,7 @@ func targetable() -> bool:
 ## Returns the wingman to the outpost and out of the fight: aliens forget it as
 ## an attacker. Keeps a destroyed ship's relaunch countdown.
 func dock() -> void:
-	flying = false
-	ship.set_meta("docked", true)
-	ship.collision_layer = 0
-	brain.enemy = null
-	stuck_time = 0.0
-	escape_time = 0.0
-	behind_time = 0.0
-	for enemy: Alien in sector.world_aliens.values():
-		if enemy.last_attacker == ship:
-			enemy.last_attacker = null
+	withdraw()
 	if ship.map_id != 0:
 		ship.map_id = 0
 		ship.map_visit += 1
@@ -171,6 +162,22 @@ func dock() -> void:
 	ship.rotation = Vector3.ZERO
 	ship.velocity = Vector3.ZERO
 	ship.radiation_exposure = 0.0
+
+
+## Takes the ship out of the fight where it is, keeping its health and ammo:
+## hidden from aliens, out of collisions, its leader and target forgotten.
+func withdraw() -> void:
+	flying = false
+	ship.set_meta("docked", true)
+	ship.collision_layer = 0
+	ship.velocity = Vector3.ZERO
+	brain.forget()
+	stuck_time = 0.0
+	escape_time = 0.0
+	behind_time = 0.0
+	for enemy: Alien in sector.world_aliens.values():
+		if enemy.last_attacker == ship:
+			enemy.last_attacker = null
 
 
 ## Repairs and rearms the ship. reset_health() restores collision, so dock() follows.
@@ -218,8 +225,8 @@ func join(player: Pilot) -> bool:
 	var point := arrival_point(player)
 	if point == Vector3.INF:
 		return false
-	if ship.map_id != player.map_id or not flying:
-		ship.map_visit += 1
+	# Every teleport starts a new visit, so the client never blends across it.
+	ship.map_visit += 1
 	ship.map_id = player.map_id
 	ship.position = point
 	ship.rotation = Vector3(0.0, player.rotation.y, 0.0)
@@ -263,9 +270,10 @@ func tick(delta: float) -> void:
 			dock()
 	elif not flying or ship.map_id != player.map_id:
 		# Launching or following through a gate waits for a clear slot, and for
-		# the player's rescue, which returns them to the outpost first.
-		if player.alive:
-			join(player)
+		# the player's rescue, which returns them to the outpost first. A ship
+		# left behind on another map waits in transit, out of the fight.
+		if (not player.alive or not join(player)) and flying:
+			withdraw()
 	else:
 		fly(player, delta)
 	send_clock += delta
@@ -303,7 +311,7 @@ func lost() -> void:
 	relaunch = RELAUNCH_DELAY
 	flying = false
 	ship.collision_layer = 0
-	brain.enemy = null
+	brain.forget()
 	for enemy: Alien in sector.world_aliens.values():
 		if enemy.last_attacker == ship:
 			enemy.last_attacker = null

@@ -157,8 +157,52 @@ func run() -> void:
 	check(wingman.join(leader) and not wingman.ship.position.is_equal_approx(blocked) and wingman.slot_clear(wingman.ship.position)
 		and wingman.ship.position.distance_to(leader.position) < 100.0, "A blocked regroup lands at a clear slot instead of inside the outpost")
 
-	# Gate: it follows the pilot to another map.
+	# Regroup teleports start a new visit, so the client snaps instead of blending.
+	leader.position = Vector3(0, 0, -450)
+	leader.rotation = Vector3.ZERO
+	wingman.ship.position = leader.position + Vector3(0, 0, 650)
+	await wait_until(func(): return view.ship.position.distance_to(wingman.ship.position) < 30.0)
+	var visit := wingman.ship.map_visit
+	check(wingman.join(leader) and wingman.ship.map_visit == visit + 1, "A same-map regroup starts a new replicated visit")
+	var slot := wingman.ship.position
+	check(await wait_until(func(): return view.remote.get("position", Vector3.INF).distance_to(slot) < 5.0), "The client receives the regrouped position")
+	check(int(view.remote["visit"]) == visit + 1, "It arrives as a new visit")
+	await physics_frame
+	check(view.ship.position.distance_to(wingman.ship.position) < 30.0, "The client draws the regrouped wingman at its new slot, not blended along the way: %d m" % view.ship.position.distance_to(wingman.ship.position))
+
+	# Gate with every arrival slot blocked: it waits in transit, out of the fight.
+	var left_behind := wingman.ship.position
+	wingman.ship.take_damage(20000.0, null)
+	var stray := isolate(server, 0, left_behind + Vector3(0, 0, -100))
+	stray.last_attacker = wingman.ship
+	# A rock filling the gate arrival blocks every slot around the pilot.
+	var blocker := StaticBody3D.new()
+	var rock := CollisionShape3D.new()
+	rock.shape = SphereShape3D.new()
+	(rock.shape as SphereShape3D).radius = 150.0
+	blocker.add_child(rock)
+	blocker.position = SectorMaps.arrival(1, 0, int(leader.get_meta("spawn_slot", 0)))
+	server.add_child(blocker)
+	# Keep the pilot inside the rock rather than pushed out of it.
+	var pilot_mask := leader.collision_mask
+	leader.collision_mask = 0
+	await physics_frame
+	await physics_frame
 	server.session.transfer(id, 1)
+	await settle(0.3)
+	check(wingman.ship.map_id == 0 and not wingman.targetable() and wingman.ship.get_meta("docked", false) and wingman.ship.collision_layer == 0,
+		"With every arrival slot blocked, the wingman waits in transit, not targetable")
+	check(server.session.combat.choose_target(stray) != wingman.ship and stray.last_attacker == null, "Aliens on the map it left ignore it")
+	var hull_before := wingman.ship.hull
+	var ammo_before: Dictionary = wingman.ship.ammo.duplicate()
+	await settle(0.5)
+	check(wingman.ship.alive and wingman.ship.hull == hull_before and hull_before < wingman.ship.max_hull and wingman.ship.ammo == ammo_before,
+		"Transit keeps its health and ammunition, without a refit")
+	check(await wait_until(func(): return not view.ship.visible), "The client hides it while in transit")
+	blocker.queue_free()
+	leader.collision_mask = pilot_mask
+
+	# Gate: it follows the pilot to another map once a slot is clear.
 	check(await wait_until(func(): return wingman.ship.map_id == 1), "It follows the pilot through a gate")
 	check(wingman.ship.position.distance_to(leader.position) < 100.0 and wingman.slot_clear(wingman.ship.position), "It arrives at a clear slot beside the pilot")
 	check(await wait_until(func(): return view.ship.visible and view.ship.map_id == client.map_id), "The client draws it on the new map")
@@ -189,6 +233,23 @@ func run() -> void:
 	session.disconnect_session("Test leaves the offline pilot.", false)
 	check(await wait_until(func(): return wingman.leader_id == 0 and not wingman.flying), "When the pilot leaves, the wingman stands down")
 	check(not view.available() and not view.ship.visible, "The client stops drawing it")
+	check(wingman.brain.leader == null and wingman.brain.leader_speed == 0.0, "Standing down forgets the old pilot")
+
+	# Reconnecting to the same server: the wingman flies with the new pilot ship.
+	check(session.start_local() == OK and await wait_until(docked.bind(client)), "The offline pilot reconnects to the same server")
+	check(session.local_authority.server == server and server.wingman == wingman, "The same offline server and wingman remain")
+	check(await wait_until(func(): return wingman.leader_id != 0), "The reconnected pilot asks for the wingman again")
+	session.launch()
+	check(await wait_until(func(): return not client.preflight and wingman.flying), "The wingman launches with the reconnected pilot")
+	var rejoined: Pilot = server.session.ships[wingman.leader_id]
+	rejoined.position = Vector3(0, 0, -450)
+	wingman.ship.position = rejoined.position + Vector3(0, 0, 200)
+	isolate(server, 0, Vector3(0, 0, -4000))
+	var start := wingman.ship.position
+	check(await wait_until(func(): return wingman.brain.leader == rejoined and wingman.ship.position.distance_to(start) > 20.0, 4.0),
+		"It acquires the new pilot ship and resumes steering")
+	session.disconnect_session("Test leaves the offline pilot again.", false)
+	await wait_until(func(): return wingman.leader_id == 0)
 	await close_offline(client)
 
 	# Browser warm-up draws the client's ship inside a narrow view.

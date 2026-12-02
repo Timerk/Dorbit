@@ -30,11 +30,23 @@ var leader_speed: float = 0.0
 var enemy: Alien
 
 
+## Drops the chosen leader, its motion history and the target, as when the
+## leader leaves the game.
+func forget() -> void:
+	leader = null
+	leader_last = Vector3.ZERO
+	leader_speed = 0.0
+	enemy = null
+
+
 ## One decision for `ship`. Steers through `ship.pending_look`, as the mouse
 ## would, and returns the movement actions to hold this frame. `current` is the
 ## ship's present target. Without a leader it returns an empty list and leaves
 ## `leader` null, so the caller chooses what to do alone.
 func think(ship: Pilot, ships: Array, aliens: Array, delta: float, current: Alien) -> Array:
+	if not is_instance_valid(leader):
+		# A leader that left the game is freed; typed calls reject freed objects.
+		forget()
 	var next := choose_leader(ship, ships, leader)
 	if next != leader:
 		leader = next
