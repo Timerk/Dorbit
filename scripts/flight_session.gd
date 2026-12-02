@@ -405,7 +405,7 @@ func reset_local_progress() -> Error:
 	OfflineAuthority.erase_save()
 	var result := start_local()
 	if result == OK:
-		sector.notify("Offline progress reset. A new pilot is docked at Outpost 01.")
+		local_notice = "Offline progress reset. A new pilot is docked at Outpost 01."
 	return result
 
 
@@ -1404,13 +1404,16 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 		credential_token = ""
 	if sector.offline:
 		open_offline_main_menu()
-		if reconnect_local and (not was_local or local_authority.failure().is_empty()):
-			start_local.call_deferred()
-			return
-		if was_local and not local_authority.failure().is_empty():
-			sector.notify(message + " Offline station actions are unavailable until progress is reset.")
+		var failure := local_authority.failure() if is_instance_valid(local_authority) else ""
+		if was_local and not failure.is_empty():
+			sector.notify(failure + " Offline station actions are unavailable until progress is reset.")
 			sector.toast_time = 20.0
 			return
+		if reconnect_local:
+			start_local.call_deferred()
+			return
+		if was_local:
+			return # The caller joins, hosts or resets next.
 	open_menu()
 
 
