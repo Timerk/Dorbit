@@ -146,11 +146,16 @@ func _is_refusing_new_connections() -> bool:
 	return refusing
 
 
-## Like ENet, the other end learns of the disconnection on its next poll.
-func _disconnect_peer(id: int, _force: bool) -> void:
+## Like ENet, the other end learns of the disconnection on its next poll. Packets
+## this end already sent stay deliverable unless `force` discards them too.
+func _disconnect_peer(id: int, force: bool) -> void:
 	var peer := linked(id)
 	links.erase(id)
+	# SceneMultiplayer forgets the peer now, so its queued packets must go too.
+	forget(id)
 	if peer != null:
+		if force:
+			peer.forget(unique_id)
 		peer.lost(unique_id)
 
 
@@ -170,5 +175,20 @@ func lost(id: int) -> void:
 	if id == 1:
 		# A client whose server went away closes on its next poll.
 		links.erase(1)
+		return
+	# SceneMultiplayer rejects packets from a peer it has been told has left, so
+	# drop them before the disconnection is signalled.
+	forget(id)
+	if id in connects:
+		# Never announced, so it leaves without a disconnection either.
+		connects.erase(id)
+		links.erase(id)
 	elif links.has(id) and not id in disconnects:
 		disconnects.append(id)
+
+
+## Drops every queued packet from one sender.
+func forget(sender: int) -> void:
+	for index in range(incoming.size() - 1, -1, -1):
+		if incoming[index][0] == sender:
+			incoming.remove_at(index)
