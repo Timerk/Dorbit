@@ -1452,7 +1452,7 @@ func request_jump() -> void:
 		return
 	var destination := -1
 	var nearest := SectorMaps.JUMP_RADIUS
-	for map: int in SectorMaps.links(sector.map_id):
+	for map: int in SectorMaps.links(sector.map_id, sector.open_rift):
 		var distance := sector.player.position.distance_to(SectorMaps.gate_position(sector.map_id, map))
 		if distance <= nearest:
 			nearest = distance
@@ -1549,7 +1549,7 @@ func jump(id: int, life: int, destination: int) -> String:
 	var ship := ships[id]
 	if life != combat.records[id]["life"] or not ship.alive or ship.get_meta("docked", false):
 		return "Jump unavailable for this flight."
-	if not SectorMaps.links(ship.map_id).has(destination):
+	if not SectorMaps.links(ship.map_id, sector.open_rift).has(destination):
 		return "No gate connects these maps."
 	if ship.position.distance_to(SectorMaps.gate_position(ship.map_id, destination)) > SectorMaps.JUMP_RADIUS:
 		return "Fly within 50 m of the gate to jump."

@@ -22,6 +22,9 @@ var player: Pilot
 var aliens: Dictionary[int, Alien] = {}
 var world_aliens: Dictionary[int, Alien] = {}
 var map_id: int = 0
+## The gate arena whose Outpost 01 portal is open in this sector, or -1. The
+## server's gate run sets it; clients take it from the replicated run state.
+var open_rift: int = -1
 var map_rosters: Dictionary[int, Dictionary] = {}
 var map_scenery: Dictionary[int, Array] = {}
 var map_terrain: Dictionary[int, Node3D] = {}
@@ -869,7 +872,7 @@ func activate_map(map: int) -> void:
 			if int(loot.drops[id].get("map", 0)) == map:
 				loot.apply_drop(id, loot.drops[id])
 	if is_instance_valid(hud):
-		hud.navigation.waypoint_key = "station" if map == 0 else "gate%d" % SectorMaps.links(map).keys()[0]
+		hud.navigation.waypoint_key = "station" if map == 0 else "gate%d" % SectorMaps.links(map, open_rift).keys()[0]
 		hud.navigation.reset_view()
 		hud.navigation.close_overview(false)
 	SectorBackdrop.activate(self, map)
@@ -881,4 +884,4 @@ func refresh_rift() -> void:
 		var arena: int = GalaxyGates.info(gate_id)["map"]
 		var gate := get_node_or_null("Map1Gates/GateToM%d" % (arena + 1)) as Node3D
 		if gate != null:
-			gate.visible = SectorMaps.open_rift == arena
+			gate.visible = open_rift == arena

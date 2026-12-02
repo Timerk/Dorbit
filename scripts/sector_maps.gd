@@ -37,13 +37,11 @@ const SPECIAL_GATES := {
 	5: {0: Vector3(0, 0, 700)},
 	6: {0: Vector3(0, 0, 700)},
 }
-# Replicated from the server's gate run: the arena map whose Outpost 01 portal is
-# open, or -1. Only one gate run is open at a time.
-static var open_rift := -1
-# Read-only link tables per map, rebuilt when the open portal changes. Hot paths
-# (protection, contacts, HUD) look links up every tick without allocating.
-static var link_cache := {}
-static var link_cache_open := -1
+# Read-only link tables, keyed by the open portal (Sector.open_rift) and then by
+# map. Hot paths (protection, contacts, HUD) look links up every tick without
+# allocating. Each Sector keeps its own open portal: offline mode runs a client
+# and its server in one process.
+static var link_cache: Dictionary[int, Dictionary] = {}
 
 # Maps in the connected network, excluding gate arenas.
 static func network_maps() -> Array[int]:
@@ -54,18 +52,19 @@ static func network_maps() -> Array[int]:
 	return result
 
 
-# Every usable gate on a map, keyed by destination. Callers must not modify it.
-static func links(map: int) -> Dictionary:
-	if link_cache_open != open_rift:
-		link_cache.clear()
-		link_cache_open = open_rift
-	if not link_cache.has(map):
+# Every usable gate on a map, keyed by destination, while the galaxy gate portal
+# to `open_rift` is open (-1: none). Callers must not modify it.
+static func links(map: int, open_rift: int) -> Dictionary:
+	if not link_cache.has(open_rift):
+		link_cache[open_rift] = {}
+	var tables: Dictionary = link_cache[open_rift]
+	if not tables.has(map):
 		var result: Dictionary = GATES.get(map, {}).duplicate()
 		for destination: int in SPECIAL_GATES.get(map, {}):
 			if map != 0 or destination == open_rift:
 				result[destination] = SPECIAL_GATES[map][destination]
-		link_cache[map] = result
-	return link_cache[map]
+		tables[map] = result
+	return tables[map]
 
 
 # Every gate endpoint on a map, open or closed; used to keep alien homes clear.
@@ -104,8 +103,9 @@ static func protected(ship: SpaceShip) -> bool:
 		return false
 	if ship.map_id == 0 and ship.position.distance_to(Sector.STATION_POSITION) <= Sector.PROTECTION_RADIUS:
 		return true
-	if ship.get_parent() is Sector:
-		for destination: int in links(ship.map_id):
+	var sector := ship.get_parent() as Sector
+	if sector != null:
+		for destination: int in links(ship.map_id, sector.open_rift):
 			if ship.position.distance_to(gate_position(ship.map_id, destination)) <= PROTECTION_RADIUS:
 				return true
 	return false

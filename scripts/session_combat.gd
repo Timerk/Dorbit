@@ -1297,7 +1297,7 @@ func gate_state(data: Dictionary) -> void:
 	gate_summary = data
 	gate_summary["received"] = Time.get_ticks_msec()
 	if not multiplayer.is_server():
-		SectorMaps.open_rift = int(data.get("map", -1)) if data.get("open", false) else -1
+		session.sector.open_rift = int(data.get("map", -1)) if data.get("open", false) else -1
 	if not session.sector.dedicated_server:
 		session.sector.refresh_rift()
 
