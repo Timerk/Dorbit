@@ -98,10 +98,16 @@ var net_stats := NetStats.new()
 var net_simulator := NetSimulator.new()
 ## Route the next join() through net_simulator. Off for normal play.
 var use_net_simulator := false
+## Offline mode's in-process server, which `local` sessions connect to.
+var local_authority: OfflineAuthority
+## True while this client's session runs against local_authority.
+var local := false
+## A notice about the offline save, shown once the offline pilot has docked.
+var local_notice: String = ""
 
 
 func _ready() -> void:
-	if sector.dedicated_server:
+	if sector.dedicated_server and sector.local_peer == null:
 		shutdown_file = OS.get_environment("DORBIT_SHUTDOWN_FILE")
 	combat = SessionCombat.new()
 	combat.name = "Combat"
@@ -236,11 +242,13 @@ func _process(_delta: float) -> void:
 	host_button.visible = not sector.client_only
 	join_button.text = "Connect again" if not attempted_address.is_empty() else "Connect"
 	leave_button.text = "Cancel connection" if connecting else "Disconnect"
-	host_button.disabled = active or connecting
-	join_button.disabled = active or connecting
-	address.editable = not active and not connecting
-	leave_button.disabled = not active and not connecting
-	port_field.editable = not active and not connecting
+	var busy := (active or connecting) and not local
+	host_button.disabled = busy
+	join_button.disabled = busy
+	address.editable = not busy
+	# The offline pilot reconnects by itself; Connect or Host leaves it instead.
+	leave_button.disabled = local or (not active and not connecting)
+	port_field.editable = not busy
 	back_button.disabled = sector.client_only and not active
 
 
@@ -250,27 +258,36 @@ func connect_from_menu() -> void:
 
 
 func host(port: int = PORT) -> Error:
+	# The offline server listens on its loopback peer, not on a UDP port.
+	var peer: MultiplayerPeer = sector.local_peer
+	if Sector.browser and peer == null:
+		status = "The browser build plays offline only. Download the Windows client to play online."
+		return ERR_UNAVAILABLE
+	if local:
+		# Development hosting from --offline leaves the offline pilot until it returns.
+		disconnect_session("Offline pilot saved.", false)
 	if active or connecting:
 		return ERR_ALREADY_IN_USE
-	if Sector.browser:
-		status = "The browser build plays the offline solo encounter only. Download the Windows client to play online."
-		return ERR_UNAVAILABLE
 	if sector.dedicated_server:
 		# Read only server configuration. Client environment variables grant no permissions.
-		preview_tools_enabled = OS.get_environment("DORBIT_PREVIEW_TOOLS") == "1"
-		preview_pilots = OS.get_environment("DORBIT_PREVIEW_PILOTS").split(",", false)
-		store = PilotStore.new()
-		if not store.open(OS.get_environment("DORBIT_DATA_DIR")):
-			status = store.error
-			store.close()
-			return ERR_FILE_CANT_OPEN
-	var peer := ENetMultiplayerPeer.new()
-	var error := peer.create_server(port, MAX_PLAYERS if sector.dedicated_server else MAX_PLAYERS - 1)
-	if error != OK:
-		if store != null:
-			store.close()
-		status = "Cannot host: UDP port %d may already be in use." % port
-		return error
+		preview_tools_enabled = peer == null and OS.get_environment("DORBIT_PREVIEW_TOOLS") == "1"
+		preview_pilots = OS.get_environment("DORBIT_PREVIEW_PILOTS").split(",", false) if peer == null else PackedStringArray()
+		store = sector.local_store
+		if store == null:
+			store = PilotStore.new()
+			if not store.open(OS.get_environment("DORBIT_DATA_DIR")):
+				status = store.error
+				store.close()
+				return ERR_FILE_CANT_OPEN
+	if peer == null:
+		var enet := ENetMultiplayerPeer.new()
+		var error := enet.create_server(port, MAX_PLAYERS if sector.dedicated_server else MAX_PLAYERS - 1)
+		if error != OK:
+			if store != null:
+				store.close()
+			status = "Cannot host: UDP port %d may already be in use." % port
+			return error
+		peer = enet
 	multiplayer.server_relay = false
 	multiplayer.multiplayer_peer = peer
 	host_port = port
@@ -279,7 +296,7 @@ func host(port: int = PORT) -> Error:
 	if not sector.dedicated_server:
 		spawn(1, Sector.SPAWN_POSITION)
 	status = "Server listening on UDP %d. Players: %d/%d" % [port, ships.size(), MAX_PLAYERS]
-	if sector.dedicated_server:
+	if sector.dedicated_server and sector.local_peer == null:
 		print(status)
 	return OK
 
@@ -289,11 +306,14 @@ func can_grant_test_credits(id: int) -> bool:
 
 
 func join(host_address: String, port: int = PORT) -> Error:
+	if Sector.browser:
+		status = "The browser build plays offline only. Download the Windows client to play online."
+		return ERR_UNAVAILABLE
+	if local:
+		# Joining a server from --offline leaves the offline pilot until it returns.
+		disconnect_session("Offline pilot saved.", false)
 	if active or connecting:
 		return ERR_ALREADY_IN_USE
-	if Sector.browser:
-		status = "The browser build plays the offline solo encounter only. Download the Windows client to play online."
-		return ERR_UNAVAILABLE
 	host_address = host_address.strip_edges()
 	attempted_address = host_address
 	attempted_port = port
@@ -340,6 +360,53 @@ func join(host_address: String, port: int = PORT) -> Error:
 	leave_button.disabled = false
 	leave_button.grab_focus()
 	return OK
+
+
+## Connects offline mode to its in-process server, starting it when needed. The
+## client then behaves as on a dedicated server; nothing else changes online.
+func start_local() -> Error:
+	if not sector.offline or sector.dedicated_server:
+		return ERR_UNAVAILABLE
+	if active or connecting:
+		return ERR_ALREADY_IN_USE
+	if not is_instance_valid(local_authority) or local_authority.is_queued_for_deletion():
+		local_authority = OfflineAuthority.new(sector.name)
+		get_tree().root.add_child(local_authority)
+		local_notice = local_authority.notice
+	var peer := local_authority.connect_client()
+	if peer == null:
+		status = local_authority.failure()
+		sector.notify(status + " Offline station actions are unavailable.")
+		sector.toast_time = 20.0
+		return ERR_CANT_CREATE
+	credential_id = OfflineAuthority.PILOT
+	credential_token = OfflineAuthority.token()
+	net_stats.reset()
+	multiplayer.multiplayer_peer = peer
+	local = true
+	connecting = true
+	auth_proof_sent = false
+	incompatible_build = false
+	connect_clock = 0.0
+	sector.set_paused(true)
+	status = "Loading the offline pilot..."
+	return OK
+
+
+## Deletes the offline pilot and starts a new one at the station.
+func reset_local_progress() -> Error:
+	if not sector.offline:
+		return ERR_UNAVAILABLE
+	if local:
+		disconnect_session("Offline progress reset.", false)
+	if is_instance_valid(local_authority):
+		local_authority.stop()
+		local_authority = null
+	OfflineAuthority.erase_save()
+	var result := start_local()
+	if result == OK:
+		sector.notify("Offline progress reset. A new pilot is docked at Outpost 01.")
+	return result
 
 
 func rpc_signature(node: Node) -> Array:
@@ -484,6 +551,10 @@ func stop_for_save_failure() -> void:
 	printerr("Persistence stopped the server: " + store.error)
 	# Stop simulation immediately; close peers outside any active combat callback.
 	sector.set_physics_process(false)
+	if sector.local_peer != null:
+		# Offline, a failed save ends the offline session, not the game.
+		sector.local_peer.close.call_deferred()
+		return
 	get_tree().quit(1)
 
 
@@ -526,9 +597,15 @@ func connected() -> void:
 	configure_throttle(1)
 	if sector.client_only:
 		preferences.remember(attempted_address, attempted_port)
-	sector.preflight = sector.client_only
+	# Offline pilots start docked at the station, like dedicated-server pilots.
+	sector.preflight = sector.client_only or local
 	start_flight()
-	if sector.preflight:
+	if not local_notice.is_empty():
+		sector.notify(local_notice)
+		sector.toast_time = 20.0
+		local_notice = ""
+	# The offline menu is already open; keep the page the player chose.
+	if sector.preflight and not (local and sector.main_menu.visible):
 		sector.main_menu.show_home()
 	status = "Connected. Waiting for the server's sector..."
 	ready_for_flight.rpc_id(1, sector.preflight)
@@ -566,7 +643,7 @@ func ready_for_flight(docked: bool = false) -> void:
 	combat.gate_state.rpc_id(id, combat.gate.state_for(id))
 	combat.loot_state.rpc_id(id, loot_for_map(0), ships[id].map_visit)
 	status = "Server on UDP %d. Players: %d/%d" % [host_port, ships.size(), MAX_PLAYERS]
-	if sector.dedicated_server:
+	if sector.dedicated_server and sector.local_peer == null:
 		print(status)
 
 
@@ -747,7 +824,7 @@ func peer_left(id: int) -> void:
 		despawn(id)
 		announce_departure.call_deferred(id)
 		status = "Server on UDP %d. Players: %d/%d" % [host_port, ships.size(), MAX_PLAYERS]
-		if sector.dedicated_server:
+		if sector.dedicated_server and sector.local_peer == null:
 			print(status)
 
 
@@ -755,9 +832,10 @@ func announce_departure(id: int) -> void:
 	# Let ENet finish processing simultaneous disconnects before notifying remaining clients.
 	if not active or not multiplayer.is_server():
 		return
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	for peer_id in multiplayer.get_peers():
-		var peer: ENetPacketPeer = multiplayer.multiplayer_peer.get_peer(peer_id)
-		if peer.get_state() == ENetPacketPeer.STATE_CONNECTED:
+		var peer: ENetPacketPeer = enet.get_peer(peer_id) if enet != null else null
+		if peer == null or peer.get_state() == ENetPacketPeer.STATE_CONNECTED:
 			despawn.rpc_id(peer_id, id)
 
 
@@ -1264,8 +1342,11 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 	status = "Connected. Players: %d/%d" % [ships.size(), MAX_PLAYERS]
 
 
-func disconnect_session(message: String) -> void:
+## Offline mode reconnects to its own server afterwards unless reconnect_local is false.
+func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 	clear_jump_cover()
+	if local and is_instance_valid(local_authority) and not local_authority.failure().is_empty():
+		message = local_authority.failure()
 	if active and sector.dedicated_server and not combat.flush_boosts():
 		stop_for_save_failure()
 	sector.preflight = false
@@ -1315,17 +1396,32 @@ func disconnect_session(message: String) -> void:
 	sector.respawn_player()
 	status = message
 	join_button.disabled = false
+	var was_local := local
+	if local:
+		# The guest credential belongs to the offline server only.
+		local = false
+		credential_id = ""
+		credential_token = ""
 	if sector.offline:
 		open_offline_main_menu()
+		if reconnect_local and (not was_local or local_authority.failure().is_empty()):
+			start_local.call_deferred()
+			return
+		if was_local and not local_authority.failure().is_empty():
+			sector.notify(message + " Offline station actions are unavailable until progress is reset.")
+			sector.toast_time = 20.0
+			return
 	open_menu()
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(local_authority):
+		local_authority.stop()
 	if store != null:
 		var already_failed := store.failed
 		if active and sector.dedicated_server and not store.failed:
 			combat.flush_boosts()
-		if not store.close() and not already_failed: get_tree().quit(1)
+		if not store.close() and not already_failed and sector.local_peer == null: get_tree().quit(1)
 	if active or connecting:
 		multiplayer.multiplayer_peer.close()
 	net_simulator.stop()

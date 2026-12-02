@@ -57,6 +57,9 @@ var dedicated_server: bool = false
 var client_only: bool = true
 var offline: bool = false
 var server_port: int = FlightSession.PORT
+## Set on the offline mode's in-process server: its loopback peer and its ledger.
+var local_peer: MultiplayerPeer
+var local_store: PilotStore
 var audio: FeedbackAudio
 var settings := GameSettings.new()
 var settings_menu: SettingsMenu
@@ -91,7 +94,7 @@ static var browser: bool = OS.has_feature("web")
 
 
 ## Browsers pass no command line and cannot open ENet's UDP sockets, so the web
-## build always plays the in-process offline encounter.
+## build always plays offline, against its in-process OfflineAuthority.
 static func starts_offline(user_args: PackedStringArray, web: bool) -> bool:
 	return web or "--offline" in user_args
 
@@ -106,7 +109,9 @@ func _ready() -> void:
 		settings.load_from()
 		# Older browser profiles may hold fullscreen, which a page cannot enter on load.
 		settings.fullscreen = settings.fullscreen and not browser
-	settings.configure_input()
+	# The offline server shares the client's InputMap; it must keep the player's bindings.
+	if local_peer == null:
+		settings.configure_input()
 	SectorVisuals.environment(self, not dedicated_server)
 	SectorVisuals.station(self, STATION_POSITION, not dedicated_server)
 	if not dedicated_server:
@@ -229,6 +234,8 @@ func _ready() -> void:
 		session.open_menu()
 	elif offline:
 		session.open_offline_main_menu()
+		# The tree is still adding this scene, so the server joins it next frame.
+		session.start_local.call_deferred()
 
 
 func _notification(what: int) -> void:
