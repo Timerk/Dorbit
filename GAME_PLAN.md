@@ -936,16 +936,27 @@ steps, collect and refine cargo, run Skylab and research, and open galaxy gates.
 - **Saving.** Saves happen when the server would save (rewards, purchases,
   station actions, Skylab events and combat checkpoints), never per frame. Each
   is an atomic replacement with a backup. A stale lock or unfinished temporary
-  file from a closed tab or crash is cleared on start. A save that cannot be read
-  is kept as `pilots.json.corrupt` and replaced by a new pilot, with a notice. If
-  saving fails while playing, the offline session ends with a message and the
-  preview remains.
+  file from a closed tab or crash is cleared on start. In the browser, a
+  checkpoint reaches IndexedDB at once and combat journal records within about
+  a second, and again when the page is hidden; a failed IndexedDB write ends the
+  offline session with a message instead of being reported as saved.
+- **Recovery.** A damaged save is replaced by its last backup, with the combat
+  journal when it continues that backup, and the damaged file is kept as
+  `pilots.json.corrupt`. Only when the backup is damaged too does a new pilot
+  start. Save files that cannot be read or moved (a storage error rather than
+  damage) are left unchanged and reported. If saving fails while playing, the
+  offline session ends with a message and the preview remains.
+- **One copy at a time.** Only one tab or desktop copy uses the offline save.
+  Browser tabs share a Web Lock; desktop copies take an owner lock that a copy
+  refreshes every two seconds and others may take over after 15 seconds. A
+  second copy says so, offers the preview without saving and loads the pilot
+  once the first copy closes.
 - **Reset.** Settings has **Reset progress**, which needs a second press within
-  five seconds and replaces the pilot with a new one docked at Outpost 01.
+  five seconds and replaces the pilot with a new one docked at Outpost 01. Reset
+  moves the old files aside first and puts them back if any cannot be moved.
 - **Limits.** Player trading needs a second pilot, so it has no partner offline.
-  Two tabs or two desktop copies sharing one profile are not supported; the
-  copy whose save checks fail stops saving. Desktop `--offline` can still join a
-  dedicated server from Connection; the offline pilot returns afterwards.
+  Desktop `--offline` can still join a dedicated server from Connection; the
+  offline pilot returns afterwards.
 
 ### PR playtesting on the existing VPS
 

@@ -839,18 +839,35 @@ dedicated server itself, not a copy of its rules:
 The offline server ignores `DORBIT_PREVIEW_TOOLS` and the network environment,
 leaves the client's key bindings alone, and ends only the offline session, not
 the game, if saving fails. Starting it clears a lock or unfinished temporary
-file left by a closed tab or crash. A save it cannot read is kept as
-`pilots.json.corrupt` and replaced by a new pilot, with a notice in the menu.
-If storage fails altogether, offline mode falls back to browsing the station
-pages with the starter fitting, without saving.
+file left by a closed tab or crash. A damaged save is replaced by its last
+backup and kept as `pilots.json.corrupt`, with a notice in the menu; a new pilot
+starts only when the backup is damaged too. Files that cannot be read or moved
+are left as they are and reported. If storage fails altogether, offline mode
+falls back to browsing the station pages with the starter fitting, without
+saving.
+
+Only one copy uses the offline save at a time
+([offline_ownership.gd](scripts/offline_ownership.gd)). Browser tabs share the
+Web Lock `dorbit-offline-pilot`; desktop copies take `owner.lock` in the save
+folder and refresh it every two seconds, and another copy takes it over once it
+is 15 seconds old. A second tab or copy says that the game is open elsewhere,
+offers the preview without saving, and loads the pilot when the first closes.
+In the browser, [web_storage.gd](scripts/web_storage.gd) copies each checkpoint
+to IndexedDB at once and combat journal records within a second, and again when
+the page is hidden. An IndexedDB failure ends the offline session with a
+message rather than leaving progress that only looks saved.
 
 **Settings > Reset progress** deletes the offline pilot after a second press
-within five seconds and docks a new one. Player trading needs a second pilot,
+within five seconds and docks a new one. It moves the save files aside first and
+puts them back, keeping the pilot, if any of them cannot be moved. Player trading needs a second pilot,
 so it has no partner offline. On desktop, Connection can still join a
 dedicated server; leaving it returns to the offline pilot.
 `tests/offline_economy_test.gd` buys, fits, takes a contract and earns credits
-through the real handlers, reloads, recovers from a corrupted save, resets and
-checks that the dedicated server still uses ENet and its data directory.
+through the real handlers, reloads, restores a damaged save from its backup,
+tells storage errors from damage, recovers from a failed reset, keeps a second
+copy off the save, checks loopback disconnects with queued packets and per-sector
+gate state, and checks that the dedicated server still uses ENet and its data
+directory.
 
 ### Browser build
 
