@@ -292,6 +292,7 @@ func check_gate_switch(client: Sector) -> void:
 	gate.start(gate_id, OfflineAuthority.PILOT)
 	check(await wait_until(func(): return client.open_rift == arena), "The open galaxy gate reaches the offline client")
 	client.session.disconnect_session("Switching sessions.")
+	check(client.session.multiplayer.auth_timeout == FlightSession.AUTH_TIMEOUT, "Leaving the offline session restores the normal login timeout")
 	check(client.open_rift == -1 and server.open_rift == arena and gate.active, "Leaving the session closes the client's portal, not the server's run")
 	check(SectorMaps.links(0, server.open_rift).has(arena) and not SectorMaps.links(0, client.open_rift).has(arena), "Each sector's gate links follow its own portal")
 	check(await wait_until(docked.bind(client)), "The offline pilot reconnects after the switch")

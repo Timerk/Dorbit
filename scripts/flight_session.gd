@@ -304,7 +304,6 @@ func host(port: int = PORT) -> Error:
 			return error
 		peer = enet
 	multiplayer.server_relay = false
-	multiplayer.auth_timeout = 0.0 if sector.local_peer != null else AUTH_TIMEOUT
 	multiplayer.multiplayer_peer = peer
 	host_port = port
 	sector.preflight = false
@@ -366,7 +365,6 @@ func join(host_address: String, port: int = PORT) -> Error:
 		status = "Could not start the connection: %s. Check the address and UDP port." % error_string(error)
 		return error
 	net_stats.reset()
-	multiplayer.auth_timeout = AUTH_TIMEOUT
 	multiplayer.multiplayer_peer = peer
 	connecting = true
 	auth_proof_sent = false
@@ -1453,10 +1451,12 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 	join_button.disabled = false
 	var was_local := local
 	if local:
-		# The guest credential belongs to the offline server only.
+		# The guest credential and the unlimited login wait belong to the
+		# offline server only; joining a server afterwards uses the normal timeout.
 		local = false
 		credential_id = ""
 		credential_token = ""
+		multiplayer.auth_timeout = AUTH_TIMEOUT
 	if sector.offline:
 		open_offline_main_menu()
 		var failure := local_authority.failure() if is_instance_valid(local_authority) else ""

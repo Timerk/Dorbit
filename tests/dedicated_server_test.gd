@@ -68,7 +68,7 @@ func run() -> void:
 	# synchronous scene creation must not stall the first peers' handshakes.
 	for index in range(clients.size()):
 		var client := clients[index]
-		check(client.session.join("127.0.0.1", test_port(24683)) == OK, "Client %d begins joining" % index)
+		check(client.session.join("127.0.0.1", test_port(24683)) == OK and client.multiplayer.auth_timeout == 15.0, "Client %d begins joining within its own login budget" % index)
 	# Admission spans several ENet/authentication frames. Wait for the actual roster,
 	# rather than assuming all ten peers finish within 500 ms on a busy CI runner.
 	var deadline := Time.get_ticks_msec() + 20000
