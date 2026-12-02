@@ -104,17 +104,15 @@ var local_authority: OfflineAuthority
 var local := false
 ## A notice about the offline save, shown once the offline pilot has docked.
 var local_notice: String = ""
-## Keeps other tabs or copies sharing this profile off the offline save.
+## Decides whether this copy writes the offline save or plays it in memory.
 var ownership: OfflineOwnership
-## Set while another copy owns the offline save; start_local retries.
+## Set while the browser has not answered the lock request; start_local retries.
 var waiting_for_ownership := false
-## Whether the current local session reached the server. One that did not, such
-## as a refused login, is not retried automatically.
-var local_established := false
-## Set once the offline server refused the saved pilot; only a reset retries.
-var local_refused := false
-## Server: set when a pilot's credentials failed verification.
-var refused_login := false
+## Offline logins tried since the last one that reached the server.
+var local_attempts := 0
+## Automatic offline logins stop after this many in a row fail.
+const MAX_LOCAL_ATTEMPTS := 3
+const LOCAL_LOGIN_FAILED := "Offline mode could not log in to its own server. Reload the page or restart Dorbit to try again; Settings > Reset progress starts a new pilot."
 ## Peers on another machine must finish logging in within this many seconds.
 ## The in-process offline server waits indefinitely instead: the web build runs
 ## on one thread, so a long loading frame would otherwise time the login out.
@@ -241,7 +239,7 @@ func _process(_delta: float) -> void:
 			print("Server shutdown requested; closing pilot store.")
 			get_tree().quit()
 		return
-	if ownership != null:
+	if waiting_for_ownership:
 		poll_ownership()
 	if active and not multiplayer.is_server():
 		net_stats.sample_transport(multiplayer.multiplayer_peer)
@@ -381,20 +379,10 @@ func join(host_address: String, port: int = PORT) -> Error:
 	return OK
 
 
-## Waits for another copy to release the offline save, and ends the offline
-## session if one takes it over.
+## Starts offline play once the browser has answered the lock request.
 func poll_ownership() -> void:
-	var state := ownership.poll()
-	if waiting_for_ownership and not active and not connecting:
-		if state == OfflineOwnership.State.HELD:
-			open_offline_main_menu()
-			start_local()
-		elif state == OfflineOwnership.State.BUSY and StationUi.offline_reason == OfflineOwnership.CHECKING:
-			# The browser answered the lock request: say why this tab is waiting.
-			start_local()
-	elif ownership.lost and local and is_instance_valid(local_authority) and local_authority.running():
-		local_authority.server.session.store.fail(OfflineOwnership.LOST)
-		local_authority.server.session.stop_for_save_failure()
+	if ownership.poll() != OfflineOwnership.State.CHECKING and not active and not connecting:
+		start_local()
 
 
 ## Connects offline mode to its in-process server, starting it when needed. The
@@ -406,23 +394,18 @@ func start_local() -> Error:
 		return ERR_ALREADY_IN_USE
 	if ownership == null:
 		ownership = OfflineOwnership.new()
-	if ownership.poll() != OfflineOwnership.State.HELD:
-		var message := OfflineOwnership.LOST if ownership.lost else OfflineOwnership.busy_message()
-		if ownership.state == OfflineOwnership.State.CHECKING:
-			message = OfflineOwnership.CHECKING
-		elif StationUi.offline_reason != message:
-			sector.notify(message)
-			sector.toast_time = 20.0
-		waiting_for_ownership = not ownership.lost
-		StationUi.offline_reason = message
-		status = message
+	if ownership.poll() == OfflineOwnership.State.CHECKING:
+		waiting_for_ownership = true
+		StationUi.offline_reason = OfflineOwnership.CHECKING
+		status = OfflineOwnership.CHECKING
 		return ERR_BUSY
 	waiting_for_ownership = false
 	StationUi.offline_reason = ""
 	if not is_instance_valid(local_authority) or local_authority.is_queued_for_deletion():
-		local_authority = OfflineAuthority.new(sector.name)
+		# A copy that does not own the save plays the same rules in memory.
+		local_authority = OfflineAuthority.new(sector.name, ownership.saving())
 		get_tree().root.add_child(local_authority)
-		local_notice = local_authority.notice
+		local_notice = (ownership.message + " " + local_authority.notice).strip_edges()
 	var peer := local_authority.connect_client()
 	if peer == null:
 		status = local_authority.failure()
@@ -435,7 +418,7 @@ func start_local() -> Error:
 	multiplayer.auth_timeout = 0.0
 	multiplayer.multiplayer_peer = peer
 	local = true
-	local_established = false
+	local_attempts += 1
 	connecting = true
 	auth_proof_sent = false
 	incompatible_build = false
@@ -450,8 +433,10 @@ func start_local() -> Error:
 func reset_local_progress() -> Error:
 	if not sector.offline:
 		return ERR_UNAVAILABLE
-	if ownership == null or ownership.state != OfflineOwnership.State.HELD:
-		sector.notify(StationUi.offline_reason if not StationUi.offline_reason.is_empty() else OfflineOwnership.busy_message())
+	# Only the copy that writes the save may delete it.
+	if ownership == null or not ownership.saving():
+		var reason := ownership.message if ownership != null and not ownership.message.is_empty() else OfflineOwnership.CHECKING
+		sector.notify(reason + " Reset progress is unavailable here.")
 		sector.toast_time = 20.0
 		return ERR_BUSY
 	if local:
@@ -459,7 +444,7 @@ func reset_local_progress() -> Error:
 	if is_instance_valid(local_authority):
 		local_authority.stop()
 		local_authority = null
-	local_refused = false
+	local_attempts = 0
 	var failure := OfflineAuthority.discard_save()
 	var result := start_local()
 	if not failure.is_empty():
@@ -563,7 +548,6 @@ func authenticate(id: int, data: PackedByteArray) -> void:
 		var pilot: String = response["id"]
 		var proof: String = response["proof"]
 		if pilot in pilot_ids.values() or not PilotStore.valid_hex(proof) or not store.verifies(pilot, nonce, proof.hex_decode()):
-			refused_login = true
 			multiplayer.disconnect_peer(id)
 			return
 		pilot_ids[id] = pilot
@@ -664,7 +648,8 @@ func connected() -> void:
 		preferences.remember(attempted_address, attempted_port)
 	# Offline pilots start docked at the station, like dedicated-server pilots.
 	sector.preflight = sector.client_only or local
-	local_established = local
+	if local:
+		local_attempts = 0
 	start_flight()
 	if not local_notice.is_empty():
 		sector.notify(local_notice)
@@ -1479,11 +1464,10 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 			sector.notify(failure + " Offline station actions are unavailable until progress is reset.")
 			sector.toast_time = 20.0
 			return
-		if was_local and not local_established and is_instance_valid(local_authority) and is_instance_valid(local_authority.server) and local_authority.server.session.refused_login:
-			# A login the offline server refused would be refused again.
-			local_refused = true
-		if local_refused:
-			sector.notify("The offline server did not accept the saved pilot. Reset progress in Settings to start a new pilot.")
+		if reconnect_local and local_attempts >= MAX_LOCAL_ATTEMPTS:
+			# An offline server that refuses or never answers would do so again.
+			status = LOCAL_LOGIN_FAILED
+			sector.notify(LOCAL_LOGIN_FAILED)
 			sector.toast_time = 20.0
 			return
 		if reconnect_local:

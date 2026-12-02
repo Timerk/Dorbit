@@ -1,113 +1,141 @@
 class_name WebStorage
 extends RefCounted
 ## Browser storage for the offline save. Godot keeps `user://` in an in-memory
-## filesystem and copies it to IndexedDB only after a file closes, without
-## reporting failures to the game. This bridge schedules those copies itself,
-## including for the combat journal, which stays open, and records failures.
+## filesystem and copies it to IndexedDB at the next frame after a written file
+## closes, without reporting failures to the game. This bridge runs those copies
+## in order, records failures for OfflineAuthority, and bounds every step.
 ##
 ## It also claims an origin-wide Web Lock: browser tabs share IndexedDB but not
-## their in-memory files, so only one tab may run the offline save at a time.
+## their in-memory files, so only the tab that gets the lock at once saves. Its
+## copy of the save is reloaded from IndexedDB under the lock first. Other tabs
+## never copy the offline save folder to IndexedDB.
+##
+## The copy follows a write by about a frame, so closing the tab or a crash can
+## lose the last change. OfflineStore writes combat use about once a second.
 
-## Combat journal appends reach IndexedDB within this many milliseconds.
-const JOURNAL_SYNC_MSEC := 1000
 const LOCK_NAME := "dorbit-offline-pilot"
+## The browser must answer the lock request within this time.
+const CLAIM_MSEC := 5000
+## Each IndexedDB copy or reload must finish within this time.
+const TASK_MSEC := 10000
 
 # Runs inside Godot's module scope (JavaScriptBridge.eval without the global
 # context), where Emscripten's FS and IDBFS and Godot's GodotFS are visible.
 const SCRIPT := """(function () {
 	if (window.dorbitStorage) { return "installed"; }
-	var s = { requested: 0, durable: 0, error: "", lock: "none" };
+	var FOLDER = /\\/%s(\\/|$)/;
+	var s = { error: "", lock: "none", detail: "" };
 	window.dorbitStorage = s;
-	var running = false;
-	var waiters = [];
-	var timer = null;
+	function text(error) { return String((error && (error.message || error.name)) || error); }
 	function mounts() {
 		return FS.getMounts(FS.root.mount).filter(function (mount) { return mount.type === IDBFS; });
 	}
-	// A tab waiting for the lock still saves its settings, but its copy of the
-	// offline save is stale: IndexedDB would take it over the owner's newer save.
-	function owned(set) {
-		if (s.lock === "held" || s.lock === "unsupported") { return set; }
+	function only(set, inside) {
 		var entries = {};
 		Object.keys(set.entries).forEach(function (path) {
-			if (!/\\/%s(\\/|$)/.test(path)) { entries[path] = set.entries[path]; }
+			if (FOLDER.test(path) === inside) { entries[path] = set.entries[path]; }
 		});
 		set.entries = entries;
 		return set;
 	}
+	// Only the lock owner copies the offline save folder. Another tab's copy is
+	// stale, and IndexedDB would take it over the owner's newer save.
+	function owned(set) { return s.lock === "held" ? set : only(set, false); }
 	// Emscripten lists changed files before reading the database and reads them
-	// after. Listing and reading in one task stores a single moment of the save.
-	function syncMount(mount) {
+	// after. Reading the database first and then listing and reading local files
+	// in one task stores a single moment of the save. `load` copies the other way,
+	// for the offline save folder only.
+	function copy(mount, load) {
 		return new Promise(function (resolve) {
-			IDBFS.getRemoteSet(mount, function (error, remote) {
-				if (error) { resolve(error); return; }
-				IDBFS.getLocalSet(mount, function (localError, local) {
-					if (localError) { resolve(localError); return; }
-					IDBFS.reconcile(owned(local), owned(remote), function (saveError) { resolve(saveError || null); });
+			function done(error) { resolve(error ? text(error) : ""); }
+			try {
+				IDBFS.getRemoteSet(mount, function (error, remote) {
+					if (error) { done(error); return; }
+					try {
+						IDBFS.getLocalSet(mount, function (localError, local) {
+							if (localError) { done(localError); return; }
+							try {
+								if (load) { IDBFS.reconcile(only(remote, true), only(local, true), done); }
+								else { IDBFS.reconcile(owned(local), owned(remote), done); }
+							} catch (e) { done(e); }
+						});
+					} catch (e) { done(e); }
 				});
-			});
+			} catch (e) { done(e); }
 		});
 	}
-	function run() {
-		running = true;
-		var target = s.requested;
-		var batch = waiters;
-		waiters = [];
-		var chain = Promise.resolve(null);
-		mounts().forEach(function (mount) {
-			chain = chain.then(function (error) { return error ? error : syncMount(mount); });
+	function bounded(promise) {
+		return new Promise(function (resolve) {
+			var timer = setTimeout(function () { resolve("browser storage did not answer"); }, %d);
+			promise.then(function (error) { clearTimeout(timer); resolve(error); });
 		});
-		chain.then(function (error) {
-			if (error) { s.error = String(error.message || error.name || error); }
-			else if (target > s.durable) { s.durable = target; }
-			running = false;
-			batch.forEach(function (resolve) { resolve(error); });
-			if (waiters.length) { run(); }
-		});
+	}
+	var tail = Promise.resolve("");
+	var pending = null;
+	// Runs storage tasks one at a time, each bounded, resolving with an error text.
+	function enqueue(load) {
+		var task = tail.then(function () {
+			if (!load) { pending = null; }
+			var chain = Promise.resolve("");
+			mounts().forEach(function (mount) {
+				chain = chain.then(function (error) { return error || copy(mount, load); });
+			});
+			return bounded(chain);
+		}).catch(function (e) { return text(e); });
+		tail = task;
+		return task;
 	}
 	s.sync = function () {
-		return new Promise(function (resolve) {
-			waiters.push(resolve);
-			if (!running) { run(); }
-		});
-	};
-	// Godot syncs after closing files; queue those with the save's own syncs.
-	GodotFS.sync = s.sync;
-	s.mark = function (checkpoint) {
-		s.requested += 1;
-		if (timer !== null) {
-			if (!checkpoint) { return; }
-			clearTimeout(timer);
+		if (!pending) {
+			pending = enqueue(false).then(function (error) {
+				if (error && !s.error) { s.error = error; }
+				return error || null;
+			});
 		}
-		timer = setTimeout(function () { timer = null; s.sync(); }, checkpoint ? 0 : %d);
+		return pending;
 	};
-	function flush() {
-		if (s.requested > s.durable) { s.sync(); }
-	}
-	document.addEventListener("visibilitychange", function () {
-		if (document.visibilityState === "hidden") { flush(); }
-	});
-	window.addEventListener("pagehide", flush);
+	// Godot copies after closing written files; run those copies through the queue.
+	GodotFS.sync = s.sync;
 	s.claim = function () {
 		if (s.lock !== "none") { return s.lock; }
-		if (!navigator.locks) { s.lock = "unsupported"; return s.lock; }
+		if (!navigator.locks || !navigator.locks.request) {
+			s.lock = "unsupported";
+			s.detail = "no Web Locks";
+			return s.lock;
+		}
 		s.lock = "checking";
-		navigator.locks.request("%s", { ifAvailable: true }, function (lock) {
-			if (lock) {
-				s.lock = "held";
-				return new Promise(function () {});
-			}
-			s.lock = "busy";
-			navigator.locks.request("%s", function () {
+		function unsupported(reason) {
+			if (s.lock === "checking") { s.lock = "unsupported"; s.detail = reason; }
+		}
+		var timer = setTimeout(function () { unsupported("the lock request did not finish"); }, %d);
+		var request;
+		try {
+			request = navigator.locks.request("%s", { ifAvailable: true }, function (lock) {
+				clearTimeout(timer);
+				if (s.lock !== "checking") { return null; }
+				if (!lock) { s.lock = "busy"; return null; }
 				s.lock = "loading";
-				// The other tab saved while this one waited: load its save first.
-				FS.syncfs(true, function (error) {
-					if (error) { console.error("Dorbit could not reload the offline save: " + error); }
-					s.lock = "held";
+				var release;
+				var held = new Promise(function (resolve) { release = resolve; });
+				// Another tab may have saved since this page loaded its files.
+				enqueue(true).then(function (error) {
+					if (error) {
+						s.lock = "failed";
+						s.detail = error;
+						release();
+					} else {
+						s.lock = "held";
+					}
 				});
-				return new Promise(function () {});
+				// Held until the page closes, unless the reload failed.
+				return held;
 			});
-			return null;
+		} catch (e) {
+			request = Promise.reject(e);
+		}
+		Promise.resolve(request).catch(function (e) {
+			clearTimeout(timer);
+			unsupported(text(e));
 		});
 		return s.lock;
 	};
@@ -124,21 +152,23 @@ static func persistent() -> bool:
 
 static func install() -> bool:
 	if not installed and OS.has_feature("web"):
-		installed = str(JavaScriptBridge.eval(SCRIPT % [OfflineAuthority.DIRECTORY.trim_prefix("user://"), JOURNAL_SYNC_MSEC, LOCK_NAME, LOCK_NAME], false)) == "installed"
+		var folder := OfflineAuthority.DIRECTORY.trim_prefix("user://")
+		installed = str(JavaScriptBridge.eval(SCRIPT % [folder, TASK_MSEC, CLAIM_MSEC, LOCK_NAME], false)) == "installed"
 	return installed
 
 
-## Starts or reads the tab's claim on the offline save: "checking", "held",
-## "busy" (another tab has it; this one waits for it), "loading" or
-## "unsupported" (no Web Locks, so tabs are not coordinated).
+## Starts or reads the tab's claim on the offline save: "checking", "loading"
+## (reloading the save under the lock), "held", "busy" (another tab has it),
+## "unsupported" (tabs cannot be coordinated) or "failed" (the reload failed).
 static func claim() -> String:
-	return str(JavaScriptBridge.eval("dorbitStorage.claim()", true)) if install() else "unsupported"
+	if not install():
+		return "unsupported"
+	return str(JavaScriptBridge.eval("dorbitStorage.claim()", true))
 
 
-## Schedules an IndexedDB copy: now after a checkpoint, soon after a journal append.
-static func mark(checkpoint: bool) -> void:
-	if persistent() and install():
-		JavaScriptBridge.eval("dorbitStorage.mark(%s)" % ("true" if checkpoint else "false"), true)
+## Why the claim is "unsupported" or "failed".
+static func detail() -> String:
+	return str(JavaScriptBridge.eval("dorbitStorage.detail", true)) if installed else "storage bridge unavailable"
 
 
 ## The first IndexedDB failure since the last call, or an empty string.
@@ -147,8 +177,3 @@ static func take_error() -> String:
 		return ""
 	var error := str(JavaScriptBridge.eval("(function () { var e = dorbitStorage.error; dorbitStorage.error = ''; return e; })()", true))
 	return "" if error == "<null>" else error
-
-
-## True when every scheduled copy has reached IndexedDB.
-static func synced() -> bool:
-	return not installed or bool(JavaScriptBridge.eval("dorbitStorage.durable >= dorbitStorage.requested", true))
