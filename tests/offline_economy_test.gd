@@ -141,6 +141,18 @@ func run() -> void:
 	reset.pressed.emit()
 	check(await wait_until(func(): return docked(client) and client.credits == 0), "Confirming resets to a new docked pilot")
 	check(not FileAccess.file_exists(OfflineAuthority.directory().path_join("pilots.json.corrupt")), "Reset also clears the kept copy")
+	check(client.main_menu.home.visible and client.toast.contains("progress reset"), "Reset returns to the Overview and says so")
+
+	# A failed save ends the offline session, not the game; a reset recovers.
+	var store: PilotStore = client.session.local_authority.server.session.store
+	store.fail("Simulated storage failure.")
+	client.session.local_authority.server.session.stop_for_save_failure()
+	check(await wait_until(func(): return not client.session.local and not client.session.connecting), "A failed offline save ends the offline session")
+	check(StationUi.offline_preview(client) and client.toast.contains("could not be saved") and client.toast.contains("Simulated storage failure"), "The player is told progress could not be saved")
+	await settle(0.3)
+	check(not client.session.local and not client.session.connecting, "A failed offline server is not reconnected in a loop")
+	client.session.reset_local_progress()
+	check(await wait_until(docked.bind(client)), "Reset progress recovers from a failed offline save")
 	await close_offline(client)
 
 	# Online play keeps its dedicated server and ENet transport.
