@@ -5,12 +5,14 @@ extends "res://tests/shop_test.gd"
 
 
 func run() -> void:
-	# A file where the save folder belongs makes offline storage fail.
+	# A folder where the save's temporary file belongs makes the new pilot's
+	# first write fail, which stops the offline server.
 	OfflineAuthority.discard_save()
-	DirAccess.remove_absolute(OfflineAuthority.directory())
-	var blocker := FileAccess.open(OfflineAuthority.directory(), FileAccess.WRITE)
-	blocker.store_string("not a folder")
-	blocker.close()
+	var blocker := OfflineAuthority.directory().path_join("pilots.json.tmp")
+	DirAccess.make_dir_recursive_absolute(blocker)
+	var keep := FileAccess.open(blocker.path_join("keep"), FileAccess.WRITE)
+	keep.store_string("not a save")
+	keep.close()
 	var client := make_sector("OfflinePilot")
 	var menu := client.main_menu
 	await settle(0.4)
@@ -154,7 +156,8 @@ func run() -> void:
 	check(not menu.start_button.disabled and client.session.combat.inventory.is_empty(), "Development return allows solo relaunch without retaining a host inventory")
 	await click(client, menu.start_button)
 	check(not client.preflight and not client.paused and not menu.visible, "Solo flight can restart after leaving development hosting")
-	DirAccess.remove_absolute(OfflineAuthority.directory())
+	DirAccess.remove_absolute(blocker.path_join("keep"))
+	DirAccess.remove_absolute(blocker)
 	finish()
 
 
