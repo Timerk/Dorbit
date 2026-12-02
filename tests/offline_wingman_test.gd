@@ -59,6 +59,7 @@ func isolate(server: Sector, map: int, near: Vector3) -> Alien:
 
 func run() -> void:
 	check(OfflineAuthority.discard_save().is_empty(), "Start from a new offline pilot")
+	OfflineOwnership.remove_lock()
 	var client := make_offline("WingmanPilot")
 	check(await wait_until(docked.bind(client)), "Offline mode docks the guest pilot on its own server")
 	if failures:
@@ -251,6 +252,32 @@ func run() -> void:
 	session.disconnect_session("Test leaves the offline pilot again.", false)
 	await wait_until(func(): return wingman.leader_id == 0)
 	await close_offline(client)
+
+	# A second copy that does not save: the wingman plays there in memory too.
+	var save_path := OfflineAuthority.directory().path_join("pilots.json")
+	var saved := FileAccess.get_file_as_string(save_path)
+	check(not saved.is_empty() and not saved.to_lower().contains("wingman"), "The saved pilot holds nothing about the wingman")
+	DirAccess.make_dir_recursive_absolute(OfflineOwnership.lock_path())
+	var record := FileAccess.open(OfflineOwnership.lock_path().path_join(OfflineOwnership.RECORD), FileAccess.WRITE)
+	record.store_string(JSON.stringify({"token": "another-copy", "pid": OS.get_process_id(), "exe": OS.get_executable_path().get_file()}))
+	record.close()
+	var unsaved := make_offline("WingmanUnsaved")
+	check(await wait_until(docked.bind(unsaved)) and not unsaved.session.local_authority.saving(), "A second copy plays without saving")
+	var memory := unsaved.session.local_authority.server
+	check(memory.wingman != null and await wait_until(func(): return memory.wingman.leader_id != 0), "Its offline server runs the wingman too")
+	unsaved.session.launch()
+	check(await wait_until(func(): return memory.wingman.flying and unsaved.wingman.ship.visible), "The wingman launches and is drawn in the unsaved copy")
+	var unsaved_leader: Pilot = memory.session.ships[memory.wingman.leader_id]
+	var prey := isolate(memory, 0, memory.wingman.ship.position + Vector3(0, 0, -150))
+	unsaved_leader.position = memory.wingman.ship.position + Vector3(-45, 0, 30)
+	var prey_shield := prey.shield
+	check(await wait_until(func(): return prey.shield < prey_shield, 4.0), "It fights in the unsaved copy")
+	prey.take_damage(1.0e9, memory.wingman.ship)
+	await settle(1.5) # Past the once-a-second combat write.
+	check(FileAccess.get_file_as_string(save_path) == saved, "Nothing the wingman does in an unsaved copy reaches the save file")
+	check(memory.session.store.pilots.size() == 1, "The unsaved copy's ledger holds only the guest pilot")
+	await close_offline(unsaved)
+	OfflineOwnership.remove_lock()
 
 	# Browser warm-up draws the client's ship inside a narrow view.
 	var incoming := Sector.browser
