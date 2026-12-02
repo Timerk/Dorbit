@@ -266,12 +266,21 @@ func toggle_orientation() -> void:
 	update_geometry()
 
 
+## Clearance from the status cards when the bar sits between them.
+const BOTTOM_GAP := 16.0
+
+
 func default_rect() -> Rect2:
 	var hud_size: Vector2 = get_parent().size
 	if config.vertical:
 		return Rect2(Vector2(hud_size.x - 122, 24), Vector2(90, 548))
 	var dimensions := Vector2(745, 80)
-	return Rect2(Vector2((hud_size.x - dimensions.x) * 0.5, hud_size.y - FlightHud.BOTTOM_MARGIN - 182 - dimensions.y), dimensions)
+	var x := (hud_size.x - dimensions.x) * 0.5
+	# Sit on the status cards' bottom edge, just above the control hints, when
+	# the bar fits between the cards; narrower HUDs stack it above them.
+	var low := x - BOTTOM_GAP >= FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH
+	var lift := 0.0 if low else FlightHud.CARD_HEIGHT + 8
+	return Rect2(Vector2(x, hud_size.y - FlightHud.BOTTOM_MARGIN - lift - dimensions.y), dimensions)
 
 
 func update_geometry() -> void:

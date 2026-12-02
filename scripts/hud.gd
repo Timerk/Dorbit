@@ -14,6 +14,9 @@ const PANEL := Color(0.047, 0.071, 0.090, 0.92)
 const TOP_MARGIN := 24.0
 const SIDE_MARGIN := 32.0
 const BOTTOM_MARGIN := 71.0
+## Ship and target status cards in the bottom corners.
+const CARD_WIDTH := 290.0
+const CARD_HEIGHT := 174.0
 const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["repair", "Repair"], ["sector_map", "Map"], ["pause_game", "Menu"]]
@@ -475,11 +478,11 @@ static func number(value: float) -> String:
 
 
 func ship_rect() -> Rect2:
-	return Rect2(SIDE_MARGIN, size.y - BOTTOM_MARGIN - 174, 290, 174)
+	return Rect2(SIDE_MARGIN, size.y - BOTTOM_MARGIN - CARD_HEIGHT, CARD_WIDTH, CARD_HEIGHT)
 
 
 func target_rect() -> Rect2:
-	return Rect2(size.x - SIDE_MARGIN - 290, size.y - BOTTOM_MARGIN - 174, 290, 174)
+	return Rect2(size.x - SIDE_MARGIN - CARD_WIDTH, size.y - BOTTOM_MARGIN - CARD_HEIGHT, CARD_WIDTH, CARD_HEIGHT)
 
 
 func objectives_rect() -> Rect2:
