@@ -54,10 +54,23 @@ func ledger(sector: Sector) -> Dictionary:
 	return sector.session.local_authority.server.session.store.pilots[OfflineAuthority.PILOT]
 
 
-## Another copy's owner record, for process `pid` running `exe`.
-func write_owner(token: String, pid: int, exe: String) -> void:
+## Another copy's owner record, for process `pid`.
+func write_owner(token: String, pid: int) -> void:
 	DirAccess.make_dir_recursive_absolute(OfflineOwnership.lock_path())
-	write_file(OfflineOwnership.lock_path().path_join(OfflineOwnership.RECORD), JSON.stringify({"token": token, "pid": pid, "exe": exe}))
+	write_file(OfflineOwnership.lock_path().path_join(OfflineOwnership.RECORD), JSON.stringify({"token": token, "pid": pid, "exe": OS.get_executable_path().get_file()}))
+
+
+func lock_token() -> String:
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(OfflineOwnership.lock_path().path_join(OfflineOwnership.RECORD))) != OK or not json.data is Dictionary:
+		return ""
+	return str(json.data.get("token", ""))
+
+
+## A read that stops halfway, as a failing disk or browser storage might.
+class ShortRead extends OfflineStore:
+	func read_bytes(file: FileAccess, length: int) -> PackedByteArray:
+		return file.get_buffer(length / 2)
 
 
 func saved_pilot() -> Dictionary:
@@ -229,6 +242,8 @@ func run() -> void:
 	check(tried == FlightSession.MAX_LOCAL_ATTEMPTS and authority.peer.next_client_id - first_peer == tried and not client.session.connecting, "Offline login is tried %d times, then stops" % tried)
 	await close_offline(client)
 	OfflineAuthority.discard_save()
+	await check_silent_server()
+	check_short_read()
 	await check_ownership()
 
 	# Online play keeps its dedicated server and ENet transport.
@@ -300,16 +315,61 @@ func check_gate_switch(client: Sector) -> void:
 	check(await wait_until(func(): return not gate.active and server.open_rift == -1), "The test closes the gate run")
 
 
-## A copy that finds another running copy's lock plays without saving, and a
-## lock whose process is gone is cleared.
+## An offline server that logs the pilot in but never sends the sector is
+## reconnected only a few times, then reported.
+func check_silent_server() -> void:
+	var client := make_offline("SilentServer")
+	check(await wait_until(docked.bind(client)), "The offline pilot docks before its server goes quiet")
+	var authority := client.session.local_authority
+	var first_peer := authority.peer.next_client_id
+	# Logins still complete, but the server's sector stops simulating and sending.
+	authority.server.process_mode = Node.PROCESS_MODE_DISABLED
+	client.session.disconnect_session("Switching sessions.")
+	var deadline := Time.get_ticks_msec() + 20000
+	while client.toast != FlightSession.LOCAL_LOGIN_FAILED and Time.get_ticks_msec() < deadline:
+		# Skip the watchdog's wait for the first sector, which is 10 s per session.
+		if client.session.active and not client.session.received_snapshot:
+			client.session.connect_clock = FlightSession.CONNECT_TIMEOUT
+		await physics_frame
+	var tried := authority.peer.next_client_id - first_peer
+	check(client.toast == FlightSession.LOCAL_LOGIN_FAILED, "Sessions that never receive a sector end with the offline message")
+	await settle(0.5)
+	check(tried == FlightSession.MAX_LOCAL_ATTEMPTS and authority.peer.next_client_id - first_peer == tried and not client.session.connecting and not client.session.active, "A logged-in session without a sector is retried %d times, then stops" % tried)
+	await close_offline(client)
+	OfflineAuthority.discard_save()
+
+
+## A save whose read stops short is left alone and the session does not save,
+## instead of being called damaged and replaced.
+func check_short_read() -> void:
+	var folder := OfflineAuthority.directory().path_join("short-read")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var text := JSON.stringify({"version": 1, "pilots": {OfflineAuthority.PILOT: {"verifier": OfflineAuthority.token().sha256_text(), "credits": 4321}}})
+	write_file(folder.path_join(OfflineStore.FILE), text)
+	var store := ShortRead.new()
+	check(store.open_pilot(folder, OfflineAuthority.PILOT, OfflineAuthority.token().sha256_text()) and not store.saving, "A short read plays without saving")
+	check(store.notice.contains("cannot be read") and store.notice.contains("read") and int(store.pilots[OfflineAuthority.PILOT]["credits"]) == 0, "A short read is reported as unreadable, not damaged")
+	check(store.persist(store.pilots) and FileAccess.get_file_as_string(folder.path_join(OfflineStore.FILE)) == text and not FileAccess.file_exists(folder.path_join(OfflineStore.FILE + OfflineStore.CORRUPT_SUFFIX)), "A short read leaves the save file alone")
+	store.close()
+	var whole := OfflineStore.new()
+	check(whole.open_pilot(folder, OfflineAuthority.PILOT, OfflineAuthority.token().sha256_text()) and whole.saving and int(whole.pilots[OfflineAuthority.PILOT]["credits"]) == 4321, "A full read of the same file loads the pilot")
+	whole.close()
+	for file: String in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(file))
+	DirAccess.remove_absolute(folder)
+
+
+## A copy that finds the desktop lock plays without saving and never clears the
+## lock by itself, even when its owner crashed. Recover save lock clears it
+## after the player confirms.
 func check_ownership() -> void:
-	var exe := OS.get_executable_path().get_file()
 	var client := make_offline("FirstCopy")
 	check(await wait_until(docked.bind(client)), "The first copy docks")
 	check(client.session.local_authority.server.session.store.commit({OfflineAuthority.PILOT: 900}), "The first copy saves credits")
+	check(not client.settings_menu.recover_lock_button.visible, "A copy that owns the save offers no lock recovery")
 	await close_offline(client)
 	var saved := FileAccess.get_file_as_string(save_path())
-	write_owner("another-copy", OS.get_process_id(), exe)
+	write_owner("another-copy", OS.get_process_id())
 	client = make_offline("SecondCopy")
 	check(await wait_until(docked.bind(client)) and client.credits == 900, "A second copy plays the saved pilot")
 	check(not client.session.ownership.saving() and not client.session.local_authority.saving() and client.toast.contains(OfflineOwnership.DESKTOP_BUSY), "A second copy says its progress is not saved")
@@ -317,15 +377,34 @@ func check_ownership() -> void:
 	client.session.reset_local_progress()
 	check(FileAccess.get_file_as_string(save_path()) == saved and client.toast.contains("Reset progress is unavailable"), "A second copy cannot reset the other copy's save")
 	await close_offline(client)
-	check(JSON.parse_string(FileAccess.get_file_as_string(OfflineOwnership.lock_path().path_join(OfflineOwnership.RECORD)))["token"] == "another-copy", "A second copy leaves the other copy's lock alone")
+	check(lock_token() == "another-copy", "A second copy leaves the other copy's lock alone")
 
-	# A crashed copy's lock: its process is no longer running.
-	write_owner("crashed-copy", 2147483000, exe)
-	client = make_offline("AfterCrash")
-	check(await wait_until(docked.bind(client)) and client.session.ownership.saving() and client.credits == 900, "A lock left by a process that is gone is cleared")
-	check(JSON.parse_string(FileAccess.get_file_as_string(OfflineOwnership.lock_path().path_join(OfflineOwnership.RECORD)))["token"] == client.session.ownership.token, "The new copy takes the lock")
-	await close_offline(client)
-	check(not OfflineOwnership.running(2147483000, exe) and OfflineOwnership.running(OS.get_process_id(), exe), "Process checks tell a running copy from a gone one")
+	# A crashed copy's lock (its process is gone) is not cleared automatically,
+	# so two copies starting after a crash both play without saving.
+	write_owner("crashed-copy", 2147483000)
+	var first := make_offline("AfterCrashA")
+	var second := make_offline("AfterCrashB")
+	check(await wait_until(func(): return docked(first) and docked(second)), "Both copies dock after a crash")
+	check(not first.session.ownership.saving() and not second.session.ownership.saving() and lock_token() == "crashed-copy", "Neither copy takes over a crashed copy's lock by itself")
+	check(first.session.local_authority.server.session.store.commit({OfflineAuthority.PILOT: 1}) and second.session.local_authority.server.session.store.commit({OfflineAuthority.PILOT: 2}) and FileAccess.get_file_as_string(save_path()) == saved, "Neither copy writes the save")
+	await close_offline(second)
+
+	# Recover save lock, confirmed with a second press, makes this copy the writer.
+	first.settings_menu.open()
+	await settle(0.1)
+	var recover := first.settings_menu.recover_lock_button
+	check(recover.visible, "Settings offers Recover save lock while a lock blocks saving")
+	recover.pressed.emit()
+	check(recover.text == SettingsMenu.RECOVER_CONFIRM and lock_token() == "crashed-copy", "The first press only asks for confirmation")
+	recover.pressed.emit()
+	check(await wait_until(func(): return docked(first) and first.session.ownership.saving() and first.session.local_authority.saving()), "Confirming takes the lock and reloads the pilot in a saving session")
+	check(first.credits == 900 and lock_token() == first.session.ownership.token and first.toast == FlightSession.LOCAL_LOCK_RECOVERED, "The saved pilot is reloaded and the player is told this window now saves")
+	check(first.session.local_authority.server.session.store.commit({OfflineAuthority.PILOT: 950}) and int(saved_pilot()["credits"]) == 950, "The recovered copy writes the save")
+	first.settings_menu.open()
+	await settle(0.2)
+	check(first.settings_menu.panel.visible and not recover.visible, "Recover save lock is hidden once this copy owns the save")
+	await close_offline(first)
+	check(not DirAccess.dir_exists_absolute(OfflineOwnership.lock_path()), "The recovered copy releases the lock on close")
 	OfflineAuthority.discard_save()
 	OfflineOwnership.remove_lock()
 
@@ -362,6 +441,17 @@ func check_loopback() -> void:
 	client.close()
 	await settle(0.1)
 	check(events == ["connected %d" % client.unique_id, "packet %d" % client.unique_id, "disconnected %d" % client.unique_id], "A closing client's last packets arrive before its disconnection: %s" % [events])
+
+	# Leaving before either side polled: no announcement, and nothing left over.
+	for server_side: bool in [false, true]:
+		events.clear()
+		var early := server.connect_client()
+		if server_side:
+			server.disconnect_peer(early.unique_id)
+		else:
+			early.close()
+		await settle(0.1)
+		check(events.is_empty() and not server.links.has(early.unique_id) and server.connects.is_empty() and server.disconnects.is_empty(), "A client the %s cancels before either side polls is never announced" % ["server" if server_side else "client"])
 
 	# Leaving before the server polled the connection: never announced either way.
 	for server_side: bool in [false, true]:
