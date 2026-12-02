@@ -15,6 +15,8 @@ var links: Dictionary[int, WeakRef] = {}
 var incoming: Array[Array] = []
 var connects: Array[int] = []
 var disconnects: Array[int] = []
+## Server: clients whose peer_connected has been emitted.
+var announced: Dictionary[int, bool] = {}
 var target: int = 0
 var channel: int = 0
 var mode := TRANSFER_MODE_RELIABLE
@@ -56,6 +58,7 @@ func _poll() -> void:
 		peer_connected.emit(1)
 		return
 	for id in connects:
+		announced[id] = true
 		peer_connected.emit(id)
 	connects.clear()
 	# A peer that closed is announced once SceneMultiplayer has read what it sent.
@@ -63,6 +66,7 @@ func _poll() -> void:
 		if not sent_by(id):
 			disconnects.erase(id)
 			links.erase(id)
+			announced.erase(id)
 			peer_disconnected.emit(id)
 	# Likewise, a client whose server closed first reads the server's last packets.
 	if unique_id != 1 and status == CONNECTION_CONNECTED and linked(1) == null and incoming.is_empty():
@@ -159,6 +163,7 @@ func _disconnect_peer(id: int, force: bool) -> void:
 	forget(id)
 	connects.erase(id)
 	disconnects.erase(id)
+	announced.erase(id)
 	if peer != null:
 		if force:
 			peer.forget(unique_id)
@@ -174,6 +179,7 @@ func _close() -> void:
 	incoming.clear()
 	connects.clear()
 	disconnects.clear()
+	announced.clear()
 	status = CONNECTION_DISCONNECTED
 
 
@@ -182,9 +188,9 @@ func lost(id: int) -> void:
 		# A client whose server went away closes once it has read its packets.
 		links.erase(1)
 		return
-	if id in connects:
-		# Never announced, so SceneMultiplayer would reject its packets: it
-		# leaves without a disconnection, and what it sent is dropped.
+	if not announced.has(id):
+		# Never announced, whether or not either side polled: SceneMultiplayer
+		# would reject its packets, so it leaves silently and they are dropped.
 		forget(id)
 		connects.erase(id)
 		links.erase(id)
