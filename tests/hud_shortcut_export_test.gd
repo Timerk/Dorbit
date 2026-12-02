@@ -1,11 +1,14 @@
 extends SceneTree
 ## External export smoke test: the actual --offline launch and Windows key events.
+const TestProfile := preload("res://tests/test_profile.gd")
 
 var failures := 0
 var checks := 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 

@@ -1,5 +1,6 @@
 extends SceneTree
 ## Headless integration checks against the actual encounter and physics world.
+const TestProfile := preload("res://tests/test_profile.gd")
 
 var sector: Sector
 var failures: int = 0
@@ -7,6 +8,8 @@ var checks: int = 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 

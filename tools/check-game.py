@@ -42,7 +42,8 @@ def port_offset(index: int) -> int:
 def run_group(name: str, checks: list[list[str]], profile: Path, offset: int) -> list[dict]:
     profile.mkdir(parents=True)
     env = dict(os.environ, APPDATA=str(profile), XDG_DATA_HOME=str(profile),
-               XDG_CONFIG_HOME=str(profile / 'config'), DORBIT_TEST_PORT_OFFSET=str(offset))
+               XDG_CONFIG_HOME=str(profile / 'config'), DORBIT_TEST_PORT_OFFSET=str(offset),
+               DORBIT_TEST_PROFILE='isolated')
     # Never inherit an operator's pilot ledger into a validation process.
     for variable in ('DORBIT_DATA_DIR', 'DORBIT_PILOT_FILE'):
         env.pop(variable, None)

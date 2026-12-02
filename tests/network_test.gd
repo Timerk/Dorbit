@@ -1,5 +1,6 @@
 extends SceneTree
 ## Real ENet peers with separate multiplayer APIs and physics worlds.
+const TestProfile := preload("res://tests/test_profile.gd")
 
 var failures: int = 0
 var checks: int = 0
@@ -9,6 +10,8 @@ var bound_ports: Dictionary[int, int] = {}
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	OS.unset_environment("DORBIT_PILOT_FILE")
 	run.call_deferred()
 

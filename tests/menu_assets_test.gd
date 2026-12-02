@@ -1,5 +1,6 @@
 extends SceneTree
 ## Run outside the exported pack to check menus and their dynamically loaded art.
+const TestProfile := preload("res://tests/test_profile.gd")
 
 const ITEM_ART_SIZE := Vector2i(512, 512)
 
@@ -15,6 +16,8 @@ func valid_item_art(texture: Texture2D) -> bool:
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	call_deferred("run")
 
 
