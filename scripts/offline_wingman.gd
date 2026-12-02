@@ -321,8 +321,10 @@ func pack() -> Dictionary:
 # --- Client half -------------------------------------------------------------
 
 ## True while the offline client plays against its own in-process server.
+## The first snapshot shows the server has finished connecting this client,
+## so RPCs sent from then on are never dropped as from an unknown peer.
 func available() -> bool:
-	return not server() and sector.session.local and sector.session.active
+	return not server() and sector.session.local and sector.session.active and sector.session.received_snapshot
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
