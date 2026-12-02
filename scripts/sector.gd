@@ -581,6 +581,8 @@ func update_sector_rendering() -> void:
 ## covers the opening graphics settings; changing, for example, shadows in the
 ## menu can still compile new variants at START.
 func warm_flight_view() -> void:
+	if warming_flight_view:
+		return
 	warming_flight_view = true
 	update_sector_rendering()
 	# Emitted only after a frame was actually drawn, with the 3D pass enabled.

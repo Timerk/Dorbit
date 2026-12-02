@@ -1404,6 +1404,10 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 			net_stats.record_server_state(data["position"], data["rotation"])
 			if data.has("inputs"):
 				net_stats.server_inputs = data["inputs"]
+			if local and not received_snapshot and Sector.browser:
+				# The offline server's ships and aliens arrived after the loading
+				# screen's warm-up: draw them once behind the menu, not at START.
+				sector.warm_flight_view.call_deferred()
 			received_snapshot = true
 	status = "Connected. Players: %d/%d" % [ships.size(), MAX_PLAYERS]
 
