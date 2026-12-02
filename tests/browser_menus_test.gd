@@ -4,6 +4,15 @@ extends "res://tests/shop_test.gd"
 ## menus keep them. Browser fullscreen follows the page and is never saved.
 
 
+## Waits up to about five seconds for the offline pilot to dock.
+func docked(sector: Sector) -> bool:
+	for frame in 300:
+		if sector.session.local and sector.session.received_snapshot and not sector.session.combat.inventory.is_empty():
+			return true
+		await process_frame
+	return false
+
+
 ## Entries shown when the panel itself is open.
 func visible_entries(panel: Control) -> Array[String]:
 	var result: Array[String] = []
@@ -69,7 +78,8 @@ func run() -> void:
 	await settle()
 	check(desktop.settings.fullscreen and not browser.settings.fullscreen, "Only the browser ignores a saved fullscreen preference")
 	check(browser.offline and browser.preflight, "The browser opens the offline main menu")
-	check(StationUi.offline_blocker() == StationUi.BROWSER_BLOCKER, "Browser station actions explain the solo preview instead of asking for a server")
+	check(await docked(browser), "The browser docks its offline pilot at the in-process server")
+	check(StationUi.offline_blocker() == StationUi.BROWSER_BLOCKER, "Without offline storage, browser station actions offer a reset instead of a server")
 	check(desktop.main_menu.navigation.has("connection") and not browser.main_menu.navigation.has("connection"), "Only desktop lists the Connection page")
 	for index in desktop.main_menu.exit_buttons.size():
 		check(desktop.main_menu.exit_buttons[index].visible and not browser.main_menu.exit_buttons[index].visible, "Only desktop shows %s in the sidebar" % desktop.main_menu.exit_buttons[index].text)
@@ -95,7 +105,11 @@ func run() -> void:
 	settings.close()
 	await settle()
 	await click(browser, browser.main_menu.start_button)
-	check(not browser.preflight and not browser.paused, "The browser starts the solo encounter")
+	for frame in 300:
+		if not browser.preflight:
+			break
+		await process_frame
+	check(not browser.preflight and not browser.paused, "The browser launches the offline pilot")
 	await check_fullscreen(browser)
 	await press(browser, KEY_F8)
 	await settle()
@@ -117,7 +131,7 @@ func run() -> void:
 	entries = visible_entries(desktop.settings_menu.pause_panel)
 	check("QUIT TO DESKTOP" in entries and "MULTIPLAYER SESSION" in entries, "The desktop pause menu keeps Quit to desktop and Multiplayer session")
 	Sector.browser = false
-	check(StationUi.offline_blocker() == StationUi.OFFLINE_BLOCKER, "Desktop offline station actions still point to a server")
+	check(StationUi.offline_blocker() == StationUi.OFFLINE_BLOCKER, "Without offline storage, desktop station actions also mention connecting")
 	Sector.browser = incoming
 	print("Browser menus: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
