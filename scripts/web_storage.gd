@@ -24,7 +24,7 @@ const TASK_MSEC := 10000
 const SCRIPT := """(function () {
 	if (window.dorbitStorage) { return "installed"; }
 	var FOLDER = /\\/%s(\\/|$)/;
-	var s = { error: "", lock: "none", detail: "" };
+	var s = { error: "", lock: "none", detail: "", requested: 0, committed: 0 };
 	window.dorbitStorage = s;
 	function text(error) { return String((error && (error.message || error.name)) || error); }
 	function mounts() {
@@ -41,6 +41,15 @@ const SCRIPT := """(function () {
 	// Only the lock owner copies the offline save folder. Another tab's copy is
 	// stale, and IndexedDB would take it over the owner's newer save.
 	function owned(set) { return s.lock === "held" ? set : only(set, false); }
+	// IDBFS copies an entry only when its timestamp differs, so a replacement
+	// with the same timestamp would be skipped while the copy still succeeds.
+	// The offline save folder is copied in the lock owner's direction every time.
+	function stale(set) {
+		Object.keys(set.entries).forEach(function (path) {
+			if (FOLDER.test(path)) { set.entries[path] = Object.assign({}, set.entries[path], { timestamp: new Date(NaN) }); }
+		});
+		return set;
+	}
 	// Emscripten lists changed files before reading the database and reads them
 	// after. Reading the database first and then listing and reading local files
 	// in one task stores a single moment of the save. `load` copies the other way,
@@ -55,7 +64,8 @@ const SCRIPT := """(function () {
 						IDBFS.getLocalSet(mount, function (localError, local) {
 							if (localError) { done(localError); return; }
 							try {
-								if (load) { IDBFS.reconcile(only(remote, true), only(local, true), done); }
+								if (load) { IDBFS.reconcile(only(remote, true), stale(only(local, true)), done); }
+								else if (s.lock === "held") { IDBFS.reconcile(local, stale(remote), done); }
 								else { IDBFS.reconcile(owned(local), owned(remote), done); }
 							} catch (e) { done(e); }
 						});
@@ -72,10 +82,11 @@ const SCRIPT := """(function () {
 	}
 	var tail = Promise.resolve("");
 	var pending = null;
-	// Runs storage tasks one at a time, each bounded, resolving with an error text.
-	function enqueue(load) {
+	// Runs storage tasks one at a time, each bounded, resolving with an error
+	// text. `started` receives the request count when the task begins.
+	function enqueue(load, started) {
 		var task = tail.then(function () {
-			if (!load) { pending = null; }
+			if (started) { started(s.requested); }
 			var chain = Promise.resolve("");
 			mounts().forEach(function (mount) {
 				chain = chain.then(function (error) { return error || copy(mount, load); });
@@ -85,15 +96,21 @@ const SCRIPT := """(function () {
 		tail = task;
 		return task;
 	}
+	// Each request gets a number; `committed` is the highest one whose copy,
+	// started after the request, reached IndexedDB.
 	s.sync = function () {
+		s.requested += 1;
 		if (!pending) {
-			pending = enqueue(false).then(function (error) {
-				if (error && !s.error) { s.error = error; }
+			var covered = 0;
+			pending = enqueue(false, function (count) { pending = null; covered = count; }).then(function (error) {
+				if (error) { if (!s.error) { s.error = error; } }
+				else if (covered > s.committed) { s.committed = covered; }
 				return error || null;
 			});
 		}
 		return pending;
 	};
+	s.request = function () { s.sync(); return s.requested; };
 	// Godot copies after closing written files; run those copies through the queue.
 	GodotFS.sync = s.sync;
 	s.claim = function () {
@@ -145,11 +162,6 @@ const SCRIPT := """(function () {
 static var installed := false
 
 
-## True when this page stores `user://` in IndexedDB.
-static func persistent() -> bool:
-	return OS.has_feature("web") and OS.is_userfs_persistent()
-
-
 static func install() -> bool:
 	if not installed and OS.has_feature("web"):
 		var folder := OfflineAuthority.DIRECTORY.trim_prefix("user://")
@@ -169,6 +181,18 @@ static func claim() -> String:
 ## Why the claim is "unsupported" or "failed".
 static func detail() -> String:
 	return str(JavaScriptBridge.eval("dorbitStorage.detail", true)) if installed else "storage bridge unavailable"
+
+
+## Copies `user://` to IndexedDB now. Returns a ticket for committed(), or 0
+## when this page has no bridge.
+static func request_sync() -> int:
+	return int(JavaScriptBridge.eval("dorbitStorage.request()", true)) if installed else 0
+
+
+## True once a copy started after request_sync() returned `ticket` has reached
+## IndexedDB. A failed copy is reported by take_error() instead.
+static func committed(ticket: int) -> bool:
+	return not installed or int(JavaScriptBridge.eval("dorbitStorage.committed", true)) >= ticket
 
 
 ## The first IndexedDB failure since the last call, or an empty string.
