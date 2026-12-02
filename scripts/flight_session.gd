@@ -108,11 +108,16 @@ var local_notice: String = ""
 var ownership: OfflineOwnership
 ## Set while the browser has not answered the lock request; start_local retries.
 var waiting_for_ownership := false
-## Offline logins tried since the last one that reached the server.
+## Offline sessions started since the last one that received its sector.
 var local_attempts := 0
-## Automatic offline logins stop after this many in a row fail.
+## Automatic offline reconnects stop after this many in a row fail to log in
+## or to receive the first sector.
 const MAX_LOCAL_ATTEMPTS := 3
-const LOCAL_LOGIN_FAILED := "Offline mode could not log in to its own server. Reload the page or restart Dorbit to try again; Settings > Reset progress starts a new pilot."
+const LOCAL_LOGIN_FAILED := "Offline mode could not start a session with its own server. Reload the page or restart Dorbit to try again; Settings > Reset progress starts a new pilot."
+const LOCAL_RESET_DONE := "Offline progress reset. A new pilot is docked at Outpost 01."
+const LOCAL_LOCK_RECOVERED := "Save lock recovered. This window now saves your offline pilot."
+## In the browser, the IndexedDB copy a reset waits for before it says it is done.
+var reset_ticket := 0
 ## Peers on another machine must finish logging in within this many seconds.
 ## The in-process offline server waits indefinitely instead: the web build runs
 ## on one thread, so a long loading frame would otherwise time the login out.
@@ -241,6 +246,8 @@ func _process(_delta: float) -> void:
 		return
 	if waiting_for_ownership:
 		poll_ownership()
+	if reset_ticket > 0:
+		poll_reset_commit()
 	if active and not multiplayer.is_server():
 		net_stats.sample_transport(multiplayer.multiplayer_peer)
 	if menu.visible:
@@ -452,7 +459,43 @@ func reset_local_progress() -> Error:
 			sector.toast_time = 20.0
 		return ERR_CANT_CREATE
 	if result == OK:
-		local_notice = "Offline progress reset. A new pilot is docked at Outpost 01."
+		if WebStorage.installed:
+			# Say so only once the new pilot has reached IndexedDB.
+			reset_ticket = WebStorage.request_sync()
+		else:
+			local_notice = LOCAL_RESET_DONE
+	return result
+
+
+func poll_reset_commit() -> void:
+	if not is_instance_valid(local_authority) or not local_authority.failure().is_empty():
+		reset_ticket = 0 # The failed save ends the session with its own message.
+	elif WebStorage.committed(reset_ticket):
+		reset_ticket = 0
+		sector.notify(LOCAL_RESET_DONE)
+		sector.toast_time = 20.0
+
+
+## Clears a desktop save lock after the player confirmed that no other copy of
+## Dorbit is running, then reloads the saved pilot in a saving session. Changes
+## made while this window played without saving are dropped.
+func recover_save_lock() -> Error:
+	if not sector.offline or ownership == null or not ownership.lock_blocked:
+		return ERR_UNAVAILABLE
+	if local:
+		disconnect_session("Recovering the offline save lock.", false)
+	if is_instance_valid(local_authority):
+		local_authority.stop()
+		local_authority = null
+	if ownership.recover() != OfflineOwnership.State.SAVING:
+		start_local()
+		sector.notify(ownership.message)
+		sector.toast_time = 20.0
+		return ERR_BUSY
+	local_attempts = 0
+	var result := start_local()
+	if result == OK:
+		local_notice = LOCAL_LOCK_RECOVERED
 	return result
 
 
@@ -646,8 +689,6 @@ func connected() -> void:
 		preferences.remember(attempted_address, attempted_port)
 	# Offline pilots start docked at the station, like dedicated-server pilots.
 	sector.preflight = sector.client_only or local
-	if local:
-		local_attempts = 0
 	start_flight()
 	if not local_notice.is_empty():
 		sector.notify(local_notice)
@@ -1387,10 +1428,13 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 			net_stats.record_server_state(data["position"], data["rotation"])
 			if data.has("inputs"):
 				net_stats.server_inputs = data["inputs"]
-			if local and not received_snapshot and Sector.browser:
-				# The offline server's ships and aliens arrived after the loading
-				# screen's warm-up: draw them once behind the menu, not at START.
-				sector.warm_flight_view.call_deferred()
+			if local and not received_snapshot:
+				# This offline session works; later failures may reconnect again.
+				local_attempts = 0
+				if Sector.browser:
+					# The offline server's ships and aliens arrived after the loading
+					# screen's warm-up: draw them once behind the menu, not at START.
+					sector.warm_flight_view.call_deferred()
 			received_snapshot = true
 	status = "Connected. Players: %d/%d" % [ships.size(), MAX_PLAYERS]
 

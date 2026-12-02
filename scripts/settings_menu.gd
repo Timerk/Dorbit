@@ -38,6 +38,10 @@ var reset_button: Button
 ## Offline only: deletes the saved offline pilot after a second press.
 var reset_progress_button: Button
 var reset_progress_armed_msec: int = -1
+## Desktop offline only, while another copy's lock keeps this one from saving:
+## clears that lock after a second press.
+var recover_lock_button: Button
+var recover_lock_armed_msec: int = -1
 var pending_action: String = ""
 var from_connection: bool = false
 
@@ -83,6 +87,10 @@ func _ready() -> void:
 	reset_progress_button = button(footer, RESET_PROGRESS, reset_progress)
 	reset_progress_button.custom_minimum_size.x = 220
 	reset_progress_button.tooltip_text = "Deletes the offline pilot saved on this device: credits, ships, equipment, cargo, contracts, story, Skylab and research. Online pilots are not affected."
+	recover_lock_button = button(footer, RECOVER_LOCK, recover_lock)
+	recover_lock_button.custom_minimum_size.x = 260
+	recover_lock_button.tooltip_text = "Use only when no other copy of Dorbit is running, for example after a crash. This window then saves the offline pilot; changes made here without saving are replaced by the saved pilot."
+	recover_lock_button.hide()
 	back_button = button(footer, "Back  /  Esc", close)
 	back_button.custom_minimum_size.x = 180
 	panel.hide()
@@ -97,6 +105,8 @@ func _ready() -> void:
 const RESET_PROGRESS := "Reset progress"
 const RESET_CONFIRM := "Confirm: delete pilot"
 const RESET_CONFIRM_MSEC := 5000
+const RECOVER_LOCK := "Recover save lock"
+const RECOVER_CONFIRM := "Confirm: no other copy runs"
 
 
 ## The first press arms the reset; a second press within five seconds deletes
@@ -109,6 +119,17 @@ func reset_progress() -> void:
 	reset_progress_armed_msec = -1
 	reset_progress_button.text = RESET_PROGRESS
 	sector.session.reset_local_progress()
+
+
+## Like reset_progress(): the second press within five seconds clears the lock.
+func recover_lock() -> void:
+	if recover_lock_armed_msec < 0 or Time.get_ticks_msec() - recover_lock_armed_msec > RESET_CONFIRM_MSEC:
+		recover_lock_armed_msec = Time.get_ticks_msec()
+		recover_lock_button.text = RECOVER_CONFIRM
+		return
+	recover_lock_armed_msec = -1
+	recover_lock_button.text = RECOVER_LOCK
+	sector.session.recover_save_lock()
 
 
 ## The browser pause menu drops Multiplayer session and Quit to desktop.
@@ -487,6 +508,8 @@ func dismiss() -> void:
 	pending_action = ""
 	reset_progress_armed_msec = -1
 	reset_progress_button.text = RESET_PROGRESS
+	recover_lock_armed_msec = -1
+	recover_lock_button.text = RECOVER_LOCK
 	panel.hide()
 	pause_panel.hide()
 
@@ -592,6 +615,11 @@ func _process(_delta: float) -> void:
 		save_status.visible = sector.settings.save_failed or sector.audio.save_failed
 		back_button.visible = not sector.main_menu.visible or from_connection
 		reset_progress_button.visible = sector.offline
+		var ownership := sector.session.ownership
+		recover_lock_button.visible = sector.offline and ownership != null and ownership.lock_blocked
+		if recover_lock_armed_msec >= 0 and Time.get_ticks_msec() - recover_lock_armed_msec > RESET_CONFIRM_MSEC:
+			recover_lock_armed_msec = -1
+			recover_lock_button.text = RECOVER_LOCK
 		if reset_progress_armed_msec >= 0 and Time.get_ticks_msec() - reset_progress_armed_msec > RESET_CONFIRM_MSEC:
 			reset_progress_armed_msec = -1
 			reset_progress_button.text = RESET_PROGRESS
