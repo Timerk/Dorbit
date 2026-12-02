@@ -411,19 +411,23 @@ func fullscreen_enabled() -> bool:
 	return browser_fullscreen if browser else settings.fullscreen
 
 
-## Firefox and Safari spend Escape on leaving fullscreen, and Chromium does when
-## Escape is held, so the game never sees that key press. Pause the flight as
-## Escape would have, unless the game left fullscreen itself.
+## Firefox and Safari spend Escape on leaving fullscreen, so the game never sees
+## that key press. Pause the flight as Escape would have, unless the game left
+## fullscreen itself or the page held Escape for the game.
 func watch_browser_fullscreen(state: PageFullscreen) -> void:
 	var fullscreen := state != PageFullscreen.WINDOWED
 	var locked := state == PageFullscreen.ESCAPE_LOCKED
 	if fullscreen == browser_fullscreen and locked == escape_locked:
 		return
+	# While Escape was locked, a short Escape reached the game, so an exit the
+	# game did not ask for came from F11, which Chromium keeps for itself in
+	# fullscreen, or from the browser's own controls: keep flying.
+	var escape_reached_game := escape_locked
 	escape_locked = locked
 	if fullscreen != browser_fullscreen:
 		browser_fullscreen = fullscreen
 		if not fullscreen:
-			var requested := leaving_fullscreen or Time.get_ticks_msec() - fullscreen_key_msec < FULLSCREEN_KEY_GRACE_MSEC
+			var requested := leaving_fullscreen or escape_reached_game or Time.get_ticks_msec() - fullscreen_key_msec < FULLSCREEN_KEY_GRACE_MSEC
 			# Steering's pointer capture ends with fullscreen in any case.
 			if is_instance_valid(player):
 				player.release_mouse()

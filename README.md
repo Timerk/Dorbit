@@ -863,13 +863,15 @@ The page keeps no fullscreen preference and never enters fullscreen on load.
 Escape is the game's pause and station menu key, and browsers also use it to
 leave fullscreen. On Chrome and Edge the page locks Escape and F11 with the
 Keyboard Lock API while fullscreen: a short Escape reaches the game and opens
-the menu, holding Escape leaves fullscreen, as the browser's notice says, and
-F11 stays the game's toggle. The lock ends when fullscreen ends or the tab is
-hidden, and the Graphics help follows whether it currently holds. Firefox and
-Safari have no Keyboard Lock and spend Escape on leaving fullscreen without
-passing it on. Whenever fullscreen ends without the game asking for it, the
-game pauses and shows its menu, so the first Escape behaves the same in every
-browser; an exit within a second of the game seeing F11 counts as requested.
+the menu, and holding Escape leaves fullscreen, as the browser's notice says.
+Chrome still keeps F11 for itself in fullscreen and leaves without passing the
+key on, so the game keeps flying when a locked fullscreen ends without its
+asking. The lock ends when fullscreen ends or the tab is hidden, and the
+Graphics help follows whether it currently holds. Firefox and Safari have no
+Keyboard Lock and spend Escape on leaving fullscreen without passing it on.
+There, fullscreen ending without the game asking pauses the game and shows its
+menu, so the first Escape opens the menu in every browser; an exit within a
+second of the game seeing F11 counts as requested.
 Every exit from fullscreen releases right-drag steering; pressing the right
 mouse button captures the mouse again.
 

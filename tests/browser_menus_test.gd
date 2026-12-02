@@ -26,8 +26,13 @@ func check_fullscreen(browser: Sector) -> void:
 	browser.watch_browser_fullscreen(LOCKED)
 	check(browser.fullscreen_enabled() and browser.settings_menu.fullscreen.button_pressed, "The Fullscreen setting follows the page entering fullscreen")
 	check(help.text.contains("hold Esc"), "With Escape locked, the help says a held Esc leaves fullscreen: %s" % help.text)
+	# Chromium keeps F11 for itself in fullscreen; with Escape locked, an exit
+	# the game did not ask for cannot have been Escape.
+	browser.player.steering = true
+	browser.watch_browser_fullscreen(WINDOWED)
+	check(not browser.paused and not browser.player.steering, "Leaving a locked fullscreen through the browser keeps flying and releases steering")
 	browser.watch_browser_fullscreen(FULLSCREEN)
-	check(browser.fullscreen_enabled() and not browser.escape_locked and help.text.contains("Esc leaves fullscreen"), "Once the lock ends, the help says Esc leaves fullscreen: %s" % help.text)
+	check(browser.fullscreen_enabled() and not browser.escape_locked and help.text.contains("Esc leaves fullscreen"), "Without the lock, the help says Esc leaves fullscreen: %s" % help.text)
 	browser.set_fullscreen(false)
 	browser.player.steering = true
 	browser.watch_browser_fullscreen(WINDOWED)

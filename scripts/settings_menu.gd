@@ -99,7 +99,7 @@ func fullscreen_note() -> String:
 	if not sector.browser_fullscreen:
 		return "%s or the button at the page's right edge enters fullscreen. Some browsers use F11 for their own full screen instead." % GameSettings.binding_text("fullscreen")
 	if sector.escape_locked:
-		return "Esc opens the menu; hold Esc to leave fullscreen. %s also leaves it." % GameSettings.binding_text("fullscreen")
+		return "Esc opens the menu; hold Esc or press F11 to leave fullscreen."
 	return "Esc leaves fullscreen and pauses the game."
 
 
