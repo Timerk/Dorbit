@@ -104,6 +104,21 @@ var local_authority: OfflineAuthority
 var local := false
 ## A notice about the offline save, shown once the offline pilot has docked.
 var local_notice: String = ""
+## Keeps other tabs or copies sharing this profile off the offline save.
+var ownership: OfflineOwnership
+## Set while another copy owns the offline save; start_local retries.
+var waiting_for_ownership := false
+## Whether the current local session reached the server. One that did not, such
+## as a refused login, is not retried automatically.
+var local_established := false
+## Set once the offline server refused the saved pilot; only a reset retries.
+var local_refused := false
+## Server: set when a pilot's credentials failed verification.
+var refused_login := false
+## Peers on another machine must finish logging in within this many seconds.
+## The in-process offline server waits indefinitely instead: the web build runs
+## on one thread, so a long loading frame would otherwise time the login out.
+const AUTH_TIMEOUT := 5.0
 
 
 func _ready() -> void:
@@ -114,7 +129,7 @@ func _ready() -> void:
 	combat.session = self
 	add_child(combat)
 	multiplayer.auth_callback = authenticate
-	multiplayer.auth_timeout = 5.0
+	multiplayer.auth_timeout = 0.0 if sector.local_peer != null else AUTH_TIMEOUT
 	multiplayer.peer_authenticating.connect(begin_authentication)
 	multiplayer.peer_authentication_failed.connect(authentication_failed)
 	multiplayer.peer_disconnected.connect(peer_left)
@@ -226,6 +241,8 @@ func _process(_delta: float) -> void:
 			print("Server shutdown requested; closing pilot store.")
 			get_tree().quit()
 		return
+	if ownership != null:
+		poll_ownership()
 	if active and not multiplayer.is_server():
 		net_stats.sample_transport(multiplayer.multiplayer_peer)
 	if menu.visible:
@@ -289,6 +306,7 @@ func host(port: int = PORT) -> Error:
 			return error
 		peer = enet
 	multiplayer.server_relay = false
+	multiplayer.auth_timeout = 0.0 if sector.local_peer != null else AUTH_TIMEOUT
 	multiplayer.multiplayer_peer = peer
 	host_port = port
 	sector.preflight = false
@@ -350,6 +368,7 @@ func join(host_address: String, port: int = PORT) -> Error:
 		status = "Could not start the connection: %s. Check the address and UDP port." % error_string(error)
 		return error
 	net_stats.reset()
+	multiplayer.auth_timeout = AUTH_TIMEOUT
 	multiplayer.multiplayer_peer = peer
 	connecting = true
 	auth_proof_sent = false
@@ -362,6 +381,22 @@ func join(host_address: String, port: int = PORT) -> Error:
 	return OK
 
 
+## Waits for another copy to release the offline save, and ends the offline
+## session if one takes it over.
+func poll_ownership() -> void:
+	var state := ownership.poll()
+	if waiting_for_ownership and not active and not connecting:
+		if state == OfflineOwnership.State.HELD:
+			open_offline_main_menu()
+			start_local()
+		elif state == OfflineOwnership.State.BUSY and StationUi.offline_reason == OfflineOwnership.CHECKING:
+			# The browser answered the lock request: say why this tab is waiting.
+			start_local()
+	elif ownership.lost and local and is_instance_valid(local_authority) and local_authority.running():
+		local_authority.server.session.store.fail(OfflineOwnership.LOST)
+		local_authority.server.session.stop_for_save_failure()
+
+
 ## Connects offline mode to its in-process server, starting it when needed. The
 ## client then behaves as on a dedicated server; nothing else changes online.
 func start_local() -> Error:
@@ -369,6 +404,21 @@ func start_local() -> Error:
 		return ERR_UNAVAILABLE
 	if active or connecting:
 		return ERR_ALREADY_IN_USE
+	if ownership == null:
+		ownership = OfflineOwnership.new()
+	if ownership.poll() != OfflineOwnership.State.HELD:
+		var message := OfflineOwnership.LOST if ownership.lost else OfflineOwnership.busy_message()
+		if ownership.state == OfflineOwnership.State.CHECKING:
+			message = OfflineOwnership.CHECKING
+		elif StationUi.offline_reason != message:
+			sector.notify(message)
+			sector.toast_time = 20.0
+		waiting_for_ownership = not ownership.lost
+		StationUi.offline_reason = message
+		status = message
+		return ERR_BUSY
+	waiting_for_ownership = false
+	StationUi.offline_reason = ""
 	if not is_instance_valid(local_authority) or local_authority.is_queued_for_deletion():
 		local_authority = OfflineAuthority.new(sector.name)
 		get_tree().root.add_child(local_authority)
@@ -382,8 +432,10 @@ func start_local() -> Error:
 	credential_id = OfflineAuthority.PILOT
 	credential_token = OfflineAuthority.token()
 	net_stats.reset()
+	multiplayer.auth_timeout = 0.0
 	multiplayer.multiplayer_peer = peer
 	local = true
+	local_established = false
 	connecting = true
 	auth_proof_sent = false
 	incompatible_build = false
@@ -393,17 +445,29 @@ func start_local() -> Error:
 	return OK
 
 
-## Deletes the offline pilot and starts a new one at the station.
+## Deletes the offline pilot and starts a new one at the station. If the save
+## cannot be moved aside, the old pilot is kept and reconnected.
 func reset_local_progress() -> Error:
 	if not sector.offline:
 		return ERR_UNAVAILABLE
+	if ownership == null or ownership.state != OfflineOwnership.State.HELD:
+		sector.notify(StationUi.offline_reason if not StationUi.offline_reason.is_empty() else OfflineOwnership.busy_message())
+		sector.toast_time = 20.0
+		return ERR_BUSY
 	if local:
 		disconnect_session("Offline progress reset.", false)
 	if is_instance_valid(local_authority):
 		local_authority.stop()
 		local_authority = null
-	OfflineAuthority.erase_save()
+	local_refused = false
+	var failure := OfflineAuthority.discard_save()
 	var result := start_local()
+	if not failure.is_empty():
+		local_notice = failure
+		if result != OK:
+			sector.notify(failure)
+			sector.toast_time = 20.0
+		return ERR_CANT_CREATE
 	if result == OK:
 		local_notice = "Offline progress reset. A new pilot is docked at Outpost 01."
 	return result
@@ -499,6 +563,7 @@ func authenticate(id: int, data: PackedByteArray) -> void:
 		var pilot: String = response["id"]
 		var proof: String = response["proof"]
 		if pilot in pilot_ids.values() or not PilotStore.valid_hex(proof) or not store.verifies(pilot, nonce, proof.hex_decode()):
+			refused_login = true
 			multiplayer.disconnect_peer(id)
 			return
 		pilot_ids[id] = pilot
@@ -599,6 +664,7 @@ func connected() -> void:
 		preferences.remember(attempted_address, attempted_port)
 	# Offline pilots start docked at the station, like dedicated-server pilots.
 	sector.preflight = sector.client_only or local
+	local_established = local
 	start_flight()
 	if not local_notice.is_empty():
 		sector.notify(local_notice)
@@ -1409,6 +1475,13 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 			sector.notify(failure + " Offline station actions are unavailable until progress is reset.")
 			sector.toast_time = 20.0
 			return
+		if was_local and not local_established and is_instance_valid(local_authority) and is_instance_valid(local_authority.server) and local_authority.server.session.refused_login:
+			# A login the offline server refused would be refused again.
+			local_refused = true
+		if local_refused:
+			sector.notify("The offline server did not accept the saved pilot. Reset progress in Settings to start a new pilot.")
+			sector.toast_time = 20.0
+			return
 		if reconnect_local:
 			start_local.call_deferred()
 			return
@@ -1420,6 +1493,8 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(local_authority):
 		local_authority.stop()
+	if ownership != null:
+		ownership.release()
 	if store != null:
 		var already_failed := store.failed
 		if active and sector.dedicated_server and not store.failed:

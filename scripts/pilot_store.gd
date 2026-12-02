@@ -17,6 +17,9 @@ var saved_modified_time: int = 0
 var saved_bytes: int = -1
 var locked: bool = false
 var failed: bool = false
+## Set with `failed` when a file could not be read, written or replaced, as
+## opposed to a file that was read and found invalid.
+var io_failed: bool = false
 var next_lab_due: int = 0
 var journal_metadata: Dictionary = {}
 var journal_header: PackedByteArray
@@ -30,6 +33,9 @@ var combat_tick_active: bool = false
 var combat_tick_verified: bool = false
 # Optional benchmark observer. Normal sessions take no clocks or timing samples.
 var replacement_trace: Callable
+# Optional: called with true after each snapshot checkpoint and false after each
+# combat journal append. The browser build uses it to schedule IndexedDB syncs.
+var write_observer: Callable
 
 
 static func valid_id(value: String) -> bool:
@@ -64,14 +70,14 @@ func open(directory: String) -> bool:
 		return fail("DORBIT_DATA_DIR must be an absolute path to a provisioned directory.")
 	path = directory.path_join("pilots.json")
 	if DirAccess.make_dir_absolute(path + ".lock") != OK:
-		return fail("Cannot acquire pilots.json.lock. Check permissions or recover a stale lock while the server is stopped.")
+		return fail_io("Cannot acquire pilots.json.lock. Check permissions or recover a stale lock while the server is stopped.")
 	locked = true
 	for temporary in [path + ".tmp", path + ".bak.tmp", path + ".combat.tmp"]:
 		if FileAccess.file_exists(temporary) or DirAccess.dir_exists_absolute(temporary):
 			return fail("Interrupted save found: " + temporary + ". Preserve and recover it before starting.")
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		return fail("Cannot read pilots.json. Provision or recover it before starting.")
+		return fail_io("Cannot read pilots.json. Provision or recover it before starting.")
 	saved_text = file.get_as_text()
 	file.close()
 	remember_snapshot()
@@ -225,6 +231,7 @@ func commit_combat(ammo: Dictionary, boosts: Dictionary = {}) -> bool:
 	journal_bytes += entry_bytes.size()
 	journal_sequence += 1
 	CombatJournal.apply_updates(pilots, ammo, boosts)
+	if write_observer.is_valid(): write_observer.call(false)
 	return true
 
 
@@ -504,9 +511,10 @@ func persist(next: Dictionary) -> bool:
 	# Replace only after the snapshot is safe. Old records are harmless on replay
 	# if a process stops between these two replacements.
 	var compacted_bytes := compacted.to_utf8_buffer()
-	if journal_bytes == journal_header.size() and journal_header == compacted_bytes: return true
-	if not replace_file(path + ".combat", compacted): return false
-	remember_journal(compacted_bytes, FileAccess.get_modified_time(path + ".combat"))
+	if journal_bytes != journal_header.size() or journal_header != compacted_bytes:
+		if not replace_file(path + ".combat", compacted): return false
+		remember_journal(compacted_bytes, FileAccess.get_modified_time(path + ".combat"))
+	if write_observer.is_valid(): write_observer.call(true)
 	return true
 
 
@@ -572,7 +580,7 @@ func replace_file(destination: String, text: String) -> bool:
 	var file := FileAccess.open(temporary, FileAccess.WRITE_READ)
 	if tracing: marks.append(Time.get_ticks_usec())
 	if file == null:
-		return fail("Cannot write save temporary file: " + temporary)
+		return fail_io("Cannot write save temporary file: " + temporary)
 	var bytes := text.to_utf8_buffer()
 	if tracing: marks.append(Time.get_ticks_usec())
 	file.store_buffer(bytes)
@@ -589,13 +597,13 @@ func replace_file(destination: String, text: String) -> bool:
 	if tracing: marks.append(Time.get_ticks_usec())
 	if result != OK or not verified:
 		if tracing: replacement_trace.call(destination, marks, false)
-		return fail("Save write failed. Original and temporary files preserved.")
+		return fail_io("Save write failed. Original and temporary files preserved.")
 	var renamed := DirAccess.rename_absolute(temporary, destination)
 	if tracing:
 		marks.append(Time.get_ticks_usec())
 		replacement_trace.call(destination, marks, renamed == OK)
 	if renamed != OK:
-		return fail("Save replacement failed. Original and temporary files preserved.")
+		return fail_io("Save replacement failed. Original and temporary files preserved.")
 	return true
 
 
@@ -604,6 +612,11 @@ func fail(message: String) -> bool:
 	error = message
 	failed = true
 	return false
+
+
+func fail_io(message: String) -> bool:
+	io_failed = true
+	return fail(message)
 
 
 func close() -> bool:

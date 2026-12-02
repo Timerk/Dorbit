@@ -6,7 +6,7 @@ extends "res://tests/shop_test.gd"
 
 func run() -> void:
 	# A file where the save folder belongs makes offline storage fail.
-	OfflineAuthority.erase_save()
+	OfflineAuthority.discard_save()
 	DirAccess.remove_absolute(OfflineAuthority.directory())
 	var blocker := FileAccess.open(OfflineAuthority.directory(), FileAccess.WRITE)
 	blocker.store_string("not a folder")

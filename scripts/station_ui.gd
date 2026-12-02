@@ -18,6 +18,8 @@ const CARD := Color(0.043, 0.067, 0.082, 0.9)
 const OFFLINE_BLOCKER := "Offline progress is unavailable. Reset progress in Settings, or connect to a server."
 ## The browser build cannot connect, so it names only the reset.
 const BROWSER_BLOCKER := "Offline progress is unavailable in this browser. Reset progress in Settings, or reload the page."
+## Set while another copy of the game owns the offline save.
+static var offline_reason := ""
 static var offline_inventory: Dictionary = Equipment.starter()
 static var cached_page_theme: Theme
 static var cached: Dictionary = {}
@@ -30,6 +32,8 @@ static func _static_init() -> void:
 
 
 static func offline_blocker() -> String:
+	if not offline_reason.is_empty():
+		return offline_reason
 	return BROWSER_BLOCKER if Sector.browser else OFFLINE_BLOCKER
 
 
