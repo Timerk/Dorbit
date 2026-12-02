@@ -93,13 +93,19 @@ static func pause_size() -> Vector2:
 	return Vector2(540, 316 if Sector.browser else 400)
 
 
-## How to leave browser fullscreen. Chromium passes a short Escape press to the
-## game once the page locks the key (web/shell.html); other browsers keep it.
-static func fullscreen_note() -> String:
-	var keyboard_lock := Sector.browser and OS.has_feature("web") and bool(JavaScriptBridge.eval("Boolean(navigator.keyboard && navigator.keyboard.lock)", true))
-	if keyboard_lock:
-		return "%s toggles fullscreen. Hold Esc to leave it; a short press opens the menu." % GameSettings.binding_text("fullscreen")
-	return "%s toggles fullscreen. Esc leaves it and pauses the game." % GameSettings.binding_text("fullscreen")
+## How browser fullscreen behaves right now. Escape reaches the game only while
+## web/shell.html holds a Keyboard Lock for this fullscreen session.
+func fullscreen_note() -> String:
+	if not sector.browser_fullscreen:
+		return "%s or the button at the page's right edge enters fullscreen. Some browsers use F11 for their own full screen instead." % GameSettings.binding_text("fullscreen")
+	if sector.escape_locked:
+		return "Esc opens the menu; hold Esc to leave fullscreen. %s also leaves it." % GameSettings.binding_text("fullscreen")
+	return "Esc leaves fullscreen and pauses the game."
+
+
+func sync_fullscreen() -> void:
+	fullscreen.set_pressed_no_signal(sector.fullscreen_enabled())
+	fullscreen_help.text = fullscreen_note()
 
 
 static func frame_rate_note() -> String:
@@ -469,7 +475,7 @@ func sync_controls() -> void:
 	master.set_value_no_signal(sector.audio.master * 100.0)
 	effects.set_value_no_signal(sector.audio.effects * 100.0)
 	mute.set_pressed_no_signal(sector.audio.muted)
-	fullscreen.set_pressed_no_signal(sector.fullscreen_enabled())
+	sync_fullscreen()
 	vsync.set_pressed_no_signal(sector.settings.vsync)
 	frame_rate_limit.text = str(sector.settings.frame_rate_limit)
 	frame_rate_help.text = frame_rate_note()

@@ -850,21 +850,28 @@ publish next to the game.
 Once the game has loaded, the page waits for a click on **Play fullscreen** or
 **Play in window**, because browsers enter fullscreen only from a click or key
 press. While playing in a window, a small button at the middle of the right
-edge enters fullscreen; it hides while right-drag steering captures the mouse. In the game, F11 and the Fullscreen setting under Graphics
-toggle it too: Godot handles input a frame after the browser event, while the
-browser still counts it as a user gesture. Fullscreen always takes the canvas,
-as Godot's `DisplayServer` does, so the page and the game agree on the state.
+edge enters fullscreen; it hides while right-drag steering captures the mouse.
+In the game, F11 and the Fullscreen setting under Graphics toggle it too: Godot
+handles input a frame after the browser event, while the browser still counts
+it as a user gesture. Some browsers keep F11 for their own full-screen window,
+which only enlarges the page, so the button is the dependable way in. The game
+enters and leaves fullscreen through `window.dorbitFullscreen` in the shell,
+which always fullscreens the canvas (as Godot's `DisplayServer` does), pairs
+standard and prefixed Fullscreen API calls and reports the confirmed state.
 The page keeps no fullscreen preference and never enters fullscreen on load.
 
 Escape is the game's pause and station menu key, and browsers also use it to
-leave fullscreen. On Chrome and Edge the page locks Escape with the Keyboard
-Lock API while fullscreen: a short press reaches the game and opens the menu,
-and holding Escape leaves fullscreen, as the browser's notice says. Firefox and
+leave fullscreen. On Chrome and Edge the page locks Escape and F11 with the
+Keyboard Lock API while fullscreen: a short Escape reaches the game and opens
+the menu, holding Escape leaves fullscreen, as the browser's notice says, and
+F11 stays the game's toggle. The lock ends when fullscreen ends or the tab is
+hidden, and the Graphics help follows whether it currently holds. Firefox and
 Safari have no Keyboard Lock and spend Escape on leaving fullscreen without
 passing it on. Whenever fullscreen ends without the game asking for it, the
 game pauses and shows its menu, so the first Escape behaves the same in every
-browser. Leaving fullscreen also releases the mouse; right-drag steering
-captures it again.
+browser; an exit within a second of the game seeing F11 counts as requested.
+Every exit from fullscreen releases right-drag steering; pressing the right
+mouse button captures the mouse again.
 
 In the browser, the menus leave out what a page cannot do: Quit to desktop,
 Disconnect, the Connection page and Multiplayer session, Window resolution,
@@ -886,6 +893,20 @@ regenerate art, not to run or build the game.
 ## Validation
 
 ### Existing gameplay checks
+
+Tests save settings, HUD layouts and pilot files under `user://`, so they refuse
+to run against your real profile (`tests/test_profile.gd`). Run them through
+`tools/dev.ps1 check` or `python tools/check-game.py <godot> --suite windows`,
+which give every group a temporary profile. To run one test directly, point
+`APPDATA` (Windows) or `XDG_DATA_HOME` (Linux) at a temporary directory first,
+for example in Git Bash:
+
+```sh
+APPDATA="$(mktemp -d)" .tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tests/browser_menus_test.gd
+```
+
+A runner that isolates the profile somewhere other than the temporary directory
+sets `DORBIT_TEST_PROFILE=isolated`.
 
 For a connection diagnostic, launch the source runtime or exported client with
 `--headless -- --print-protocol`. It prints `DORBIT_PROTOCOL=<hash>` and exits

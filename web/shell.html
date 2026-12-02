@@ -502,7 +502,7 @@ $GODOT_HEAD_INCLUDE
 				<button type="button" class="play primary" id="play-fullscreen">Play fullscreen</button>
 				<button type="button" class="play" id="play-window">Play in window</button>
 			</div>
-			<p class="ready-note" id="ready-note">F11 switches fullscreen while you play.</p>
+			<p class="ready-note" id="ready-note">While you play, the button at the right edge switches fullscreen.</p>
 		</section>
 
 		<div class="notice" id="desktop-notice" hidden>
@@ -533,7 +533,7 @@ $GODOT_HEAD_INCLUDE
 				<li><span class="keys"><kbd>Esc</kbd></span>Pause and station menu</li>
 				<li><span class="keys"><kbd>1–0</kbd></span>Quickslots</li>
 			</ul>
-			<p class="hint">Press Start in the station menu to launch. <kbd>F11</kbd> toggles fullscreen. Every binding can be changed under Settings, Controls.</p>
+			<p class="hint">Press Start in the station menu to launch. <kbd>F11</kbd> or the button at the right edge toggles fullscreen. Every binding can be changed under Settings, Controls.</p>
 		</section>
 
 		<footer class="about">
@@ -613,15 +613,74 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	let started = false;
 	let playing = false;
 
-	// Fullscreen takes the canvas itself, as Godot's DisplayServer does, so the
-	// game's Fullscreen setting and F11 see the same state as this page.
+	// Fullscreen takes the canvas itself, as Godot's DisplayServer does. The game
+	// enters and leaves it through window.dorbitFullscreen below, so standard and
+	// prefixed calls stay paired and the game reads the confirmed state.
 	const fullscreenEnabled = Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
-	// Chromium can pass Escape to the game in fullscreen; holding it still leaves.
+	// Chromium can pass Escape and F11 to the game in fullscreen: a short Escape
+	// opens the menu, holding it still leaves, and F11 stays the game's toggle
+	// instead of Chromium's own fullscreen key.
 	const keyboardLock = Boolean(navigator.keyboard && navigator.keyboard.lock);
+	const lockedKeys = ['Escape', 'F11'];
+	// True only while a lock granted for the current fullscreen session holds.
+	let keysLocked = false;
+	let lockSession = 0;
 
 	function fullscreenElement() {
 		return document.fullscreenElement || document.webkitFullscreenElement || null;
 	}
+
+	function exitFullscreen() {
+		if (fullscreenElement() === null) {
+			return;
+		}
+		const exit = document.exitFullscreen || document.webkitExitFullscreen;
+		try {
+			const promise = exit.call(document);
+			if (promise) {
+				promise.catch(function (err) { console.warn('Leaving fullscreen failed:', err); });
+			}
+		} catch (err) {
+			console.warn('Leaving fullscreen failed:', err);
+		}
+	}
+
+	function lockKeys() {
+		if (!keyboardLock || keysLocked || fullscreenElement() === null || document.hidden) {
+			return;
+		}
+		const session = ++lockSession;
+		navigator.keyboard.lock(lockedKeys).then(function () {
+			// Fullscreen may have ended while the request was pending.
+			keysLocked = session === lockSession && fullscreenElement() !== null;
+			if (!keysLocked) {
+				navigator.keyboard.unlock();
+			}
+		}, function (err) {
+			console.warn('Keyboard lock was refused:', err);
+		});
+	}
+
+	function unlockKeys() {
+		lockSession++;
+		keysLocked = false;
+		if (keyboardLock) {
+			navigator.keyboard.unlock();
+		}
+	}
+
+	// Read by Sector every frame: 0 windowed, 1 canvas fullscreen, 2 canvas
+	// fullscreen with Escape locked for the game.
+	window.dorbitFullscreen = {
+		state: function () {
+			if (fullscreenElement() !== canvas) {
+				return 0;
+			}
+			return keysLocked ? 2 : 1;
+		},
+		request: function () { requestFullscreen(); },
+		exit: exitFullscreen,
+	};
 
 	function requestFullscreen() {
 		const request = canvas.requestFullscreen || canvas.webkitRequestFullscreen;
@@ -641,15 +700,21 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	function onFullscreenChange() {
 		const active = fullscreenElement() !== null;
 		fullscreenToggle.hidden = active || !playing || !fullscreenEnabled;
-		if (!keyboardLock) {
-			return;
-		}
 		if (active) {
-			navigator.keyboard.lock(['Escape']).catch(function (err) { console.warn('Keyboard lock was refused:', err); });
+			lockKeys();
 		} else {
-			navigator.keyboard.unlock();
+			unlockKeys();
 		}
 	}
+
+	// A hidden page loses the lock; take it again on return if still fullscreen.
+	document.addEventListener('visibilitychange', function () {
+		if (document.hidden) {
+			unlockKeys();
+		} else {
+			lockKeys();
+		}
+	});
 
 	document.addEventListener('pointerlockchange', function () {
 		document.body.classList.toggle('pointer-locked', document.pointerLockElement !== null);
@@ -770,8 +835,8 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		document.getElementById('ready-note').hidden = true;
 	} else {
 		document.getElementById('ready-note').textContent = keyboardLock
-			? 'F11 switches fullscreen while you play. In fullscreen, Esc opens the menu; hold Esc to leave fullscreen.'
-			: 'F11 switches fullscreen while you play. In fullscreen, Esc leaves fullscreen and pauses the game.';
+			? 'While you play, the button at the right edge or F11 switches fullscreen. In fullscreen, Esc opens the menu; hold Esc to leave fullscreen.'
+			: 'While you play, the button at the right edge switches fullscreen; F11 may switch the browser's own full screen instead. In fullscreen, Esc leaves fullscreen and pauses the game.';
 	}
 
 	if (typeof Engine === 'undefined') {

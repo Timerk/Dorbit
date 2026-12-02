@@ -13,19 +13,37 @@ func visible_entries(panel: Control) -> Array[String]:
 	return result
 
 
-## Godot reports the page's fullscreen state; headless tests feed it directly.
+## The page reports its fullscreen state each frame; headless tests feed it
+## directly, between frames.
 func check_fullscreen(browser: Sector) -> void:
+	const WINDOWED := Sector.PageFullscreen.WINDOWED
+	const FULLSCREEN := Sector.PageFullscreen.FULLSCREEN
+	const LOCKED := Sector.PageFullscreen.ESCAPE_LOCKED
+	var help := browser.settings_menu.fullscreen_help
+	check(help.text.contains("F11") and help.text.contains("right edge") and help.text.contains("own full screen"), "Windowed help names F11 as browser-dependent and the page button")
 	await press(browser, KEY_F11)
-	check(not browser.settings.fullscreen and not browser.leaving_fullscreen, "F11 in the browser keeps no fullscreen preference")
-	browser.watch_browser_fullscreen(true)
+	check(not browser.settings.fullscreen, "F11 in the browser keeps no fullscreen preference")
+	browser.watch_browser_fullscreen(LOCKED)
 	check(browser.fullscreen_enabled() and browser.settings_menu.fullscreen.button_pressed, "The Fullscreen setting follows the page entering fullscreen")
+	check(help.text.contains("hold Esc"), "With Escape locked, the help says a held Esc leaves fullscreen: %s" % help.text)
+	browser.watch_browser_fullscreen(FULLSCREEN)
+	check(browser.fullscreen_enabled() and not browser.escape_locked and help.text.contains("Esc leaves fullscreen"), "Once the lock ends, the help says Esc leaves fullscreen: %s" % help.text)
 	browser.set_fullscreen(false)
-	browser.watch_browser_fullscreen(false)
+	browser.player.steering = true
+	browser.watch_browser_fullscreen(WINDOWED)
 	check(not browser.paused and not browser.leaving_fullscreen and not browser.settings_menu.fullscreen.button_pressed, "Leaving fullscreen from the game keeps the flight running")
+	check(not browser.player.steering, "Leaving fullscreen releases right-drag steering")
+	# A browser that handles F11 itself may leave fullscreen right after the key.
+	browser.watch_browser_fullscreen(FULLSCREEN)
+	browser.fullscreen_key_msec = Time.get_ticks_msec()
+	browser.watch_browser_fullscreen(WINDOWED)
+	check(not browser.paused, "An exit just after the fullscreen key counts as requested")
+	browser.fullscreen_key_msec = Time.get_ticks_msec() - Sector.FULLSCREEN_KEY_GRACE_MSEC
 	# Firefox and Safari spend Escape on leaving fullscreen and never pass it on.
-	browser.watch_browser_fullscreen(true)
-	browser.watch_browser_fullscreen(false)
-	check(browser.paused, "Leaving fullscreen any other way pauses the flight")
+	browser.watch_browser_fullscreen(FULLSCREEN)
+	browser.player.steering = true
+	browser.watch_browser_fullscreen(WINDOWED)
+	check(browser.paused and not browser.player.steering, "Leaving fullscreen any other way pauses the flight and releases steering")
 	await settle()
 	check(browser.settings_menu.pause_panel.visible, "Leaving fullscreen with Escape shows the pause menu")
 	await press(browser, KEY_ESCAPE)
@@ -56,7 +74,7 @@ func run() -> void:
 	await settle()
 	check(settings.panel.is_visible_in_tree(), "Browser settings open from the main menu")
 	check(not settings.resolution.is_visible_in_tree() and not settings.vsync.is_visible_in_tree(), "Browser Graphics hides Window resolution and VSync")
-	check(settings.fullscreen.is_visible_in_tree() and settings.fullscreen_help.is_visible_in_tree() and settings.fullscreen_help.text.contains("Esc"), "Browser Graphics offers Fullscreen and explains Escape")
+	check(settings.fullscreen.is_visible_in_tree() and settings.fullscreen_help.is_visible_in_tree() and settings.fullscreen_help.text.contains("F11"), "Browser Graphics offers Fullscreen with its help")
 	check(not settings.net_simulator.is_visible_in_tree(), "Browser Graphics hides the network simulator")
 	check(settings.frame_rate_limit.is_visible_in_tree() and settings.bloom.is_visible_in_tree(), "Browser Graphics keeps renderer settings")
 	await capture(browser, "browser-settings-graphics")
