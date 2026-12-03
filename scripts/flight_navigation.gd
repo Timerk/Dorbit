@@ -293,6 +293,11 @@ func contacts_current() -> bool:
 					return false
 				contact_cache[index]["position"] = ship.position
 				index += 1
+	if sector.wingman != null and sector.wingman.ship.visible:
+		if index >= contact_cache.size() or contact_cache[index]["ship"] != sector.wingman.ship:
+			return false
+		contact_cache[index]["position"] = sector.wingman.ship.position
+		index += 1
 	return index == contact_cache.size()
 
 
@@ -320,6 +325,8 @@ func build_contacts() -> Array[Dictionary]:
 			var ship := sector.session.ships[id]
 			if ship != sector.player and ship.alive and ship.map_id == sector.map_id and not ship.get_meta("docked", false):
 				result.append({"key": "friend%d" % id, "name": "Pilot %d" % id, "position": ship.position, "color": FlightHud.CYAN, "ship": ship})
+	if sector.wingman != null and sector.wingman.ship.visible:
+		result.append({"key": "wingman", "name": OfflineWingman.RADAR_NAME, "position": sector.wingman.ship.position, "color": OfflineWingman.COLOR, "ship": sector.wingman.ship, "bot": true})
 	return result
 
 
@@ -465,7 +472,7 @@ func update_contacts() -> void:
 		overview_state = state
 		overview_title.text = ("STAR SYSTEM / " if tabs.current_tab == 1 else "SECTOR OVERVIEW / ") + SectorMaps.MAPS[sector.map_id]["name"]
 		reset_button.visible = tabs.current_tab == 0
-		overview_legend.text = "Hover to preview a route / Click a sector to navigate / Arrow keys + Enter also select" if tabs.current_tab == 1 else "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots"
+		overview_legend.text = "Hover to preview a route / Click a sector to navigate / Arrow keys + Enter also select" if tabs.current_tab == 1 else "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots" + (" / Violet: AI wingman bot" if sector.wingman != null else "")
 		overview_hint.text = "Click a map to set the next gate on its route. Fly to the gate and press %s to jump." % GameSettings.binding_text("jump_gate") if tabs.current_tab == 1 else "Click a contact to navigate. Drag to rotate / Scroll to zoom"
 	network_plot.queue_redraw()
 	var current := contacts()
@@ -601,6 +608,9 @@ func draw_radar() -> void:
 		var point := center + Vector2(local.x, local.z) / RANGES[range_index] * 58
 		var color: Color = contact["color"]
 		draw_circle(point, 3, color)
+		if contact.get("bot", false):
+			# A square frame sets the AI wingman apart from human pilots.
+			draw_rect(Rect2(point - Vector2(5, 5), Vector2(10, 10)), color, false, 1.5)
 		if absf(local.y) > 15:
 			var sign_y := -1.0 if local.y > 0 else 1.0
 			var tip := point + Vector2(0, sign_y * 10)

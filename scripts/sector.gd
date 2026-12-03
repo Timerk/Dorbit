@@ -63,6 +63,8 @@ var server_port: int = FlightSession.PORT
 ## Set on the offline mode's in-process server: its loopback peer and its ledger.
 var local_peer: MultiplayerPeer
 var local_store: PilotStore
+## Offline mode's AI wingman; null on dedicated servers and online clients.
+var wingman: OfflineWingman
 var audio: FeedbackAudio
 var settings := GameSettings.new()
 var settings_menu: SettingsMenu
@@ -174,6 +176,13 @@ func _ready() -> void:
 		story_sites.name = "StorySites"
 		story_sites.sector = self
 		add_child(story_sites)
+	# Offline only: the in-process server flies the AI wingman and the offline
+	# client draws it. Real dedicated servers and online clients have none.
+	if OfflineWingman.allowed(self) or OfflineWingman.wanted(self):
+		wingman = OfflineWingman.new()
+		wingman.name = "Wingman"
+		wingman.sector = self
+		add_child(wingman)
 	loot = ResourceLoot.new()
 	loot.sector = self
 	loot.name = "ResourceLoot"
@@ -686,7 +695,7 @@ func on_laser(start: Vector3, finish: Vector3, hostile: bool, shooter: SpaceShip
 
 func on_destroyed(ship: SpaceShip, attacker: SpaceShip) -> void:
 	if session.active:
-		session.combat.destroyed(ship)
+		session.combat.destroyed(ship, attacker)
 		return
 	SectorVisuals.explosion(self, ship.global_position, SectorVisuals.destruction_size(ship))
 	if ship is Alien:

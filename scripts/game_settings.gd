@@ -71,6 +71,9 @@ var bloom: bool = false
 var ssao: bool = false
 var shadow_quality: int = 0
 var effects_quality: int = 2
+## Offline solo encounter: fly with the AI wingman bot. On by default so the
+## browser showcase shows cooperative combat; it is always labelled as a bot.
+var offline_wingman: bool = true
 var save_failed: bool = false
 # Displayed binding labels, cleared whenever any action binding is installed.
 static var binding_labels: Dictionary[String, String] = {}
@@ -108,6 +111,9 @@ func load_from(path: String = PATH) -> void:
 	value = config.get_value("graphics", "frame_rate_limit", frame_rate_limit)
 	if value is int and value >= 0 and value <= MAX_FRAME_RATE:
 		frame_rate_limit = value
+	value = config.get_value("offline", "wingman", offline_wingman)
+	if value is bool:
+		offline_wingman = value
 
 
 func save(path: String = PATH) -> void:
@@ -117,6 +123,7 @@ func save(path: String = PATH) -> void:
 		config.set_value("bindings", action, bindings[action])
 	for setting in GRAPHICS_BOOLEANS + GRAPHICS_LEVELS.keys() + ["resolution", "frame_rate_limit"]:
 		config.set_value("graphics", setting, get(setting))
+	config.set_value("offline", "wingman", offline_wingman)
 	save_failed = config.save(path) != OK
 	if path == PATH:
 		# GLES3 captures the hardware sampler maximum before scripts run. The

@@ -989,6 +989,8 @@ func tick(delta: float) -> void:
 		if benchmark_timing:
 			benchmark_phases["flight_us"] = Time.get_ticks_usec() - phase_started
 			phase_started = Time.get_ticks_usec()
+		if sector.wingman != null and sector.wingman.server():
+			sector.wingman.tick(delta)
 		combat.tick(delta)
 		if benchmark_timing:
 			benchmark_phases["combat_us"] = Time.get_ticks_usec() - phase_started
@@ -1021,6 +1023,8 @@ func render_remote(delta: float) -> void:
 		if ship == null or ship == sector.player or ship.map_id != sector.map_id:
 			continue
 		draw_sample(ship, remote_buffers[id], render_tick, counts, false)
+	if sector.wingman != null:
+		sector.wingman.render(render_tick)
 	combat.interpolate(render_tick, counts)
 	net_stats.record_interpolation(clock, counts[0], counts[1], counts[2], counts[3])
 
@@ -1071,6 +1075,11 @@ func drawn_point(point: Vector3) -> Vector3:
 		if distance < best:
 			best = distance
 			shift = ship.position - buffer.newest_position()
+	if sector.wingman != null and sector.wingman.shown() and not sector.wingman.buffer.is_empty():
+		var distance := point.distance_to(sector.wingman.buffer.newest_position())
+		if distance < best:
+			best = distance
+			shift = sector.wingman.ship.position - sector.wingman.buffer.newest_position()
 	for alien: Alien in sector.aliens.values():
 		if not alien.visible or alien.snapshot_buffer.is_empty():
 			continue

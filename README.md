@@ -812,7 +812,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 bot --address=
 
 Add `--netsim-rtt=150 --netsim-jitter=30 --netsim-loss=5` to send the bot through the network simulator, so its ship reaches you over a bad link while your own connection stays normal. `--leash=METRES`, `--port=PORT` and `--seconds=N` are also accepted; see the header of `tools/flight_bot.gd`. Stop the bot with Ctrl+C. Its status line every 10 seconds shows its position, speed, round-trip time and what it is doing.
 
-Add `--wingman=1` to make the bot fly with you instead, for example to record a two-ship hunt. It escorts the nearest other launched pilot off their right wing, matches their heading and pace, and attacks the alien nearest them within 400 m (`--engage=METRES`), or one within its own laser range. It keeps one target until it is destroyed or strays away, closes to laser range, circles the target while firing and returns to formation when no alien is near. Until another pilot launches it flies figure eights. The server treats its fire like any player's, so an alien you both damage splits its reward between you.
+Add `--wingman=1` to make the bot fly with you instead, for example to record a two-ship hunt. It escorts the nearest other launched pilot off their right wing, matches their heading and pace, and attacks the alien nearest them within 400 m (`--engage=METRES`), or one within its own laser range. It keeps one target until it is destroyed or strays away, closes to laser range, circles the target while firing and returns to formation when no alien is near. Until another pilot launches it flies figure eights. The server treats its fire like any player's, so an alien you both damage splits its reward between you. Its escort and targeting decisions live in `scripts/wingman_brain.gd`, which also flies the offline AI wingman.
 
 ### Offline mode
 
@@ -868,6 +868,20 @@ without saving. A lock left by a crash looks the same as a running copy's, so
 it is never cleared automatically: Settings shows **Recover save lock**, which,
 after a second press confirming that no other copy is running, clears it and
 reloads the saved pilot in that window.
+
+Offline play also brings an **AI wingman** by default: a bot labelled
+WINGMAN-BOT / AI on the HUD and radar, with a square radar marker, that launches
+and docks with you, flies in formation, follows you through gates and attacks
+aliens near you. The **AI WINGMAN** switch above START turns it off, and the
+choice is remembered. It is an NPC ship on the offline server
+([offline_wingman.gd](scripts/offline_wingman.gd)): aliens target it like a
+pilot, but it has no credential, ledger entry or share of rewards. Its kills pay
+you, in full, only for aliens you damaged too, and an alien it destroys alone
+pays and drops nothing. Destroyed, it relaunches from Outpost 01 after eight
+seconds; it stays out of galaxy gate arenas. It is a stand-in for the multiplayer
+game, where your wingmen are other pilots: it never exists on a dedicated
+server, and the storage-failure preview has none. Nothing about it is saved, so
+it plays the same in a tab or copy that does not save progress.
 
 **Settings > Reset progress** deletes the save file after a second press within
 five seconds and docks a new pilot; only the copy that writes the save can reset
