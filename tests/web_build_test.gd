@@ -191,8 +191,8 @@ func check_networking() -> void:
 	check(not sector.session.menu.visible, "The connection shortcut opens nothing in the browser build")
 	check(sector.session.host() == ERR_UNAVAILABLE, "The browser build refuses to host")
 	check(sector.session.join("127.0.0.1") == ERR_UNAVAILABLE, "The browser build refuses to join")
-	check(sector.multiplayer.multiplayer_peer is OfflineMultiplayerPeer and not sector.session.active and not sector.session.connecting,
-		"Refused networking leaves the offline peer in place")
+	check(sector.multiplayer.multiplayer_peer is LoopbackPeer and sector.session.local and (sector.session.active or sector.session.connecting),
+		"Refused networking keeps the offline pilot on its in-process server")
 	check(sector.find_children("*", "AreaLight3D", true, false).is_empty(), "The browser sector contains no area light")
 	sector.queue_free()
 	await process_frame

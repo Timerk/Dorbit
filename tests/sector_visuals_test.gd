@@ -92,7 +92,7 @@ func check_campaign_backdrops() -> void:
 		else:
 			check(authority.alien_home_clear(enemy.home_position, enemy), "Alien relocation uses complete startup collision and gate data")
 		flight.player.map_id = map
-		for destination: int in SectorMaps.links(map):
+		for destination: int in SectorMaps.links(map, -1):
 			flight.player.position = SectorMaps.gate_position(map, destination)
 			# Gate arenas deliberately have no safe zone; every other gate protects pilots.
 			check(SectorMaps.protected(flight.player) != GalaxyGates.is_arena(map), "Unvisited gate protection is available at startup")
@@ -112,7 +112,7 @@ func check_campaign_backdrops() -> void:
 				var body := flight.map_terrain[map].get_child(index) as StaticBody3D
 				var model := rocks.get_child(index) as Node3D
 				check(model.global_position.is_equal_approx(body.global_position) and is_equal_approx(model.scale.x, body.get_child(0).shape.radius), "Lazy asteroid visuals align with their existing collider")
-		for destination: int in SectorMaps.links(map):
+		for destination: int in SectorMaps.links(map, -1):
 			var gate := flight.get_node("Map%dGates/GateToM%d" % [map+1,destination+1]) as Node3D
 			check(gate.global_position.is_equal_approx(SectorMaps.gate_position(map,destination)), "Detailed gate retains its authoritative travel position")
 			check(gate.find_children("*","CollisionObject3D",true,false).is_empty(), "Transit armor and portal add no collision bodies")

@@ -620,9 +620,11 @@ func _process(_delta: float) -> void:
 	var offline := StationUi.offline_preview(sector)
 	var ready := offline or (sector.session.received_snapshot and not sector.session.combat.inventory.is_empty())
 	exit_buttons[0].disabled = not sector.session.active
+	# The offline pilot stays connected to its own server.
+	exit_buttons[0].visible = not Sector.browser and not sector.session.local
 	StationUi.set_text(start_caption, "SOLO ENCOUNTER" if offline else "LAUNCH FROM OUTPOST 01")
 	start_button.disabled = not ready or not sector.player.alive or sector.session.combat.station_pending
-	start_button.tooltip_text = "Wait for rescue before launching." if not sector.player.alive else ("Waiting for server confirmation." if start_button.disabled else ("Enter the solo development encounter." if offline else "Launch your active ship at Outpost 01."))
+	start_button.tooltip_text = "Wait for rescue before launching." if not sector.player.alive else ("Waiting for server confirmation." if start_button.disabled else ("Fly the starter ship without saving progress." if offline else "Launch your active ship at Outpost 01."))
 	for page: String in navigation:
 		if navigation[page].button_pressed != (selected_page == page):
 			navigation[page].set_pressed_no_signal(selected_page == page)
@@ -631,7 +633,7 @@ func _process(_delta: float) -> void:
 	StationUi.set_text(wallet, StationShop.credits_text(sector.credits) + " CR")
 	var current := navigation.get(selected_page) as Button
 	StationUi.set_text(page_name, current.text if current else "")
-	StationUi.set_text(ship_status, ("OFFLINE PREVIEW" if offline else "ACTIVE SHIP") if ready and sector.player.alive else ("RESCUE IN %d s" % ceili(sector.player_respawn) if ready else "WAITING FOR SERVER"))
+	StationUi.set_text(ship_status, ("OFFLINE PREVIEW" if offline else "ACTIVE SHIP") if ready and sector.player.alive else ("RESCUE IN %d s" % ceili(sector.player_respawn) if ready else ("LOADING PILOT" if sector.session.local else "WAITING FOR SERVER")))
 	ship_ready.visible = ready and sector.player.alive
 	StationUi.set_text(notice, sector.toast if sector.toast_time > 0 else sector.session.combat.station_message)
 	notice.visible = not notice.text.is_empty()

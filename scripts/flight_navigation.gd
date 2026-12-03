@@ -270,7 +270,7 @@ func contacts_current() -> bool:
 	# Allocation-free check of the cached membership; refreshes moving positions.
 	if contact_cache_map != sector.map_id:
 		return false
-	var index: int = SectorMaps.links(sector.map_id).size() + (1 if sector.map_id == 0 else 0)
+	var index: int = SectorMaps.links(sector.map_id, sector.open_rift).size() + (1 if sector.map_id == 0 else 0)
 	var site := Story.site(sector.story_state(), sector.map_id)
 	if not site.is_empty():
 		if index >= contact_cache.size() or contact_cache[index]["key"] != "story_" + site["id"]:
@@ -307,7 +307,7 @@ func build_contacts() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if sector.map_id == 0:
 		result.append({"key": "station", "name": "Outpost 01", "position": Sector.STATION_POSITION, "color": FlightHud.GREEN, "ship": null})
-	for map: int in SectorMaps.links(sector.map_id):
+	for map: int in SectorMaps.links(sector.map_id, sector.open_rift):
 		result.append({"key": "gate%d" % map, "name": SectorMaps.gate_label(map).capitalize() if GalaxyGates.is_arena(map) else "Gate to " + SectorMaps.code(map), "position": SectorMaps.gate_position(sector.map_id, map), "color": SectorMaps.MAPS[map]["color"], "ship": null})
 	var site := Story.site(sector.story_state(), sector.map_id)
 	if not site.is_empty():

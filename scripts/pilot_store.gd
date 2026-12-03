@@ -75,13 +75,44 @@ func open(directory: String) -> bool:
 	saved_text = file.get_as_text()
 	file.close()
 	remember_snapshot()
+	var data: Variant = load_ledger(saved_text)
+	if not data is Dictionary:
+		return false
+	pilots = data["pilots"]
+	if data["version"] == 8:
+		journal_metadata = data["combat_journal"]
+		checkpoint_sequence = int(journal_metadata["sequence"])
+		# Take the time before reading, so a concurrent edit fails the first check.
+		var modified_time := FileAccess.get_modified_time(path + ".combat")
+		var journal := FileAccess.get_file_as_bytes(path + ".combat")
+		journal_sequence = CombatJournal.replay(journal.get_string_from_utf8(), journal_metadata, pilots)
+		if journal_sequence < 0: return fail("Missing, mismatched or damaged combat journal. Preserve and recover both files.")
+		remember_journal(journal, modified_time)
+	else:
+		journal_metadata = {"id": Crypto.new().generate_random_bytes(16).hex_encode(), "sequence": 0}
+		var header := CombatJournal.header(journal_metadata)
+		if not replace_file(path + ".combat", header): return false
+		remember_journal(header.to_utf8_buffer(), FileAccess.get_modified_time(path + ".combat"))
+		if data["version"] == 7:
+			for pilot: Dictionary in pilots.values(): Skylab.advance(pilot, Skylab.now())
+		if not persist(pilots): return false
+		# Newly bootstrapped labs have no earlier industry to catch up. Keep the
+		# migration backup intact until the first normal command or scheduled tick.
+		schedule_labs(Skylab.now())
+		return true
+	return advance_labs(Skylab.now())
+
+
+## Validates and migrates one ledger's text in memory. Returns its data, or false
+## after fail(). Offline saves (OfflineStore) have no combat journal beside them.
+func load_ledger(text: String, offline: bool = false) -> Variant:
 	var json := JSON.new()
-	var data: Variant = json.data if json.parse(saved_text) == OK else null
+	var data: Variant = json.data if json.parse(text) == OK else null
 	if not data is Dictionary or not Skylab.integer(data.get("version"), 1, 8) or not data.get("pilots") is Dictionary or data["pilots"].is_empty():
 		return fail("Invalid pilots.json schema. Original file preserved.")
-	if data["version"] < 8 and (FileAccess.file_exists(path + ".combat") or DirAccess.dir_exists_absolute(path + ".combat")):
+	if not offline and data["version"] < 8 and (FileAccess.file_exists(path + ".combat") or DirAccess.dir_exists_absolute(path + ".combat")):
 		return fail("Unexpected combat journal beside a legacy ledger. Preserve and recover both files.")
-	if data["version"] == 8 and not CombatJournal.valid_metadata(data.get("combat_journal")):
+	if not offline and data["version"] == 8 and not CombatJournal.valid_metadata(data.get("combat_journal")):
 		return fail("Invalid combat journal metadata. Original file preserved.")
 	for id: Variant in data["pilots"]:
 		var pilot: Variant = data["pilots"][id]
@@ -165,29 +196,7 @@ func open(directory: String) -> bool:
 		if pilot.has("uridium") or not pilot.get("premium") is bool or not Skylab.valid(pilot.get("skylab"), pilot["equipment"]):
 			return fail("Invalid pilot Skylab state. Original file preserved.")
 		Skylab.normalize(pilot["skylab"])
-	pilots = data["pilots"]
-	if data["version"] == 8:
-		journal_metadata = data["combat_journal"]
-		checkpoint_sequence = int(journal_metadata["sequence"])
-		# Take the time before reading, so a concurrent edit fails the first check.
-		var modified_time := FileAccess.get_modified_time(path + ".combat")
-		var journal := FileAccess.get_file_as_bytes(path + ".combat")
-		journal_sequence = CombatJournal.replay(journal.get_string_from_utf8(), journal_metadata, pilots)
-		if journal_sequence < 0: return fail("Missing, mismatched or damaged combat journal. Preserve and recover both files.")
-		remember_journal(journal, modified_time)
-	else:
-		journal_metadata = {"id": Crypto.new().generate_random_bytes(16).hex_encode(), "sequence": 0}
-		var header := CombatJournal.header(journal_metadata)
-		if not replace_file(path + ".combat", header): return false
-		remember_journal(header.to_utf8_buffer(), FileAccess.get_modified_time(path + ".combat"))
-		if data["version"] == 7:
-			for pilot: Dictionary in pilots.values(): Skylab.advance(pilot, Skylab.now())
-		if not persist(pilots): return false
-		# Newly bootstrapped labs have no earlier industry to catch up. Keep the
-		# migration backup intact until the first normal command or scheduled tick.
-		schedule_labs(Skylab.now())
-		return true
-	return advance_labs(Skylab.now())
+	return data
 
 
 # Flush and verify one small transaction before the caller changes ammo or damage.

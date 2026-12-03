@@ -1,12 +1,23 @@
 extends "res://tests/shop_test.gd"
-## Exercise actual --offline startup, local launch/return and development hosting.
+## Exercise actual --offline startup when offline progress cannot be stored: the
+## preview fallback, local launch/return and development hosting.
+## tests/offline_economy_test.gd covers the offline server itself.
 
 
 func run() -> void:
+	# A folder where the save's temporary file belongs makes the new pilot's
+	# first write fail, which stops the offline server.
+	OfflineAuthority.discard_save()
+	var blocker := OfflineAuthority.directory().path_join("pilots.json.tmp")
+	DirAccess.make_dir_recursive_absolute(blocker)
+	var keep := FileAccess.open(blocker.path_join("keep"), FileAccess.WRITE)
+	keep.store_string("not a save")
+	keep.close()
 	var client := make_sector("OfflinePilot")
 	var menu := client.main_menu
-	await settle()
+	await settle(0.4)
 	check(client.offline and client.preflight and client.paused and menu.home.visible, "--offline opens the main menu before flight")
+	check(client.session.local_authority != null and client.session.local_authority.failure().contains("cannot be stored") and client.toast.contains("Offline station actions are unavailable"), "Unavailable offline storage is reported")
 	check(not client.session.active and not client.session.connecting and not menu.start_button.disabled, "Offline Start needs no server or snapshot")
 	check(menu.ship_status.text == "OFFLINE PREVIEW" and menu.start_caption.text == "SOLO ENCOUNTER", "Offline overview identifies the preview and solo launch")
 	check(menu.ship_title.text == "LIBERATOR" and menu.stat_values["damage"].text == "65", "Offline overview displays the starter ship and fitting")
@@ -145,6 +156,8 @@ func run() -> void:
 	check(not menu.start_button.disabled and client.session.combat.inventory.is_empty(), "Development return allows solo relaunch without retaining a host inventory")
 	await click(client, menu.start_button)
 	check(not client.preflight and not client.paused and not menu.visible, "Solo flight can restart after leaving development hosting")
+	DirAccess.remove_absolute(blocker.path_join("keep"))
+	DirAccess.remove_absolute(blocker)
 	finish()
 
 

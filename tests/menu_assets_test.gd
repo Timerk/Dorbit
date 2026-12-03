@@ -17,6 +17,15 @@ func valid_item_art(texture: Texture2D) -> bool:
 		and image.get_pixel(0, 0).a == 0.0
 
 
+## Waits up to about ten seconds for the offline server to answer.
+func wait_for(condition: Callable) -> bool:
+	for frame in 600:
+		if condition.call():
+			return true
+		await physics_frame
+	return condition.call()
+
+
 func _initialize() -> void:
 	if not TestProfile.guard(self):
 		return
@@ -31,11 +40,12 @@ func run() -> void:
 			return
 	var sector := (load("res://scenes/sector.tscn") as PackedScene).instantiate() as Sector
 	root.add_child(sector)
-	await process_frame
-	await process_frame
 	var menu := sector.main_menu
-	if not sector.offline or not menu.home.is_visible_in_tree() or menu.start_button.disabled or menu.ship_art.texture == null:
-		push_error("Exported offline Overview did not load its starter ship and Start.")
+	# The offline pilot docks once the in-process server has answered.
+	await wait_for(func(): return sector.session.local and sector.session.received_snapshot and not sector.session.combat.inventory.is_empty() and not menu.start_button.disabled)
+	await process_frame
+	if not sector.offline or not sector.session.local or not menu.home.is_visible_in_tree() or menu.start_button.disabled or menu.ship_art.texture == null:
+		push_error("Exported offline Overview did not dock the offline pilot with its starter ship and Start.")
 		quit(1)
 		return
 	for page: String in ["hangar", "shop", "cargo", "refining", "quests", "settings", "connection", "skylab", "gates"]:
@@ -88,8 +98,9 @@ func run() -> void:
 			quit(1)
 			return
 	sector.session.launch()
-	if sector.preflight or menu.visible or sector.session.active:
-		push_error("Exported offline Start did not enter solo flight.")
+	await wait_for(func(): return not sector.preflight)
+	if sector.preflight or menu.visible or not sector.session.local:
+		push_error("Exported offline Start did not launch through the offline server.")
 		quit(1)
 		return
 	for page: String in ["hangar", "shop", "cargo", "refining", "quests", "settings", "connection", "skylab", "gates", "overview"]:
@@ -111,9 +122,10 @@ func run() -> void:
 		quit(1)
 		return
 	sector.settings_menu.main_menu_button.pressed.emit()
+	await wait_for(func(): return sector.preflight and menu.home.is_visible_in_tree())
 	if not sector.preflight or not menu.home.is_visible_in_tree():
-		push_error("Exported solo flight could not return to Overview.")
+		push_error("Exported offline flight could not dock and return to Overview.")
 		quit(1)
 		return
-	print("Packaged menus: every destination, eight transparent resources, eight transparent rocket/launcher icons, three Settings tabs and solo launch/return loaded")
+	print("Packaged menus: every destination, eight transparent resources, eight transparent rocket/launcher icons, three Settings tabs and offline launch/return loaded")
 	quit(0)

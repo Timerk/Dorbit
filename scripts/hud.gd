@@ -641,7 +641,7 @@ func draw_context() -> void:
 		marker_labels.append(layout.transform_rect("context", comm_rect))
 		point.y = comm_rect.end.y + 8
 	var messages: Array[String] = []
-	for destination: int in SectorMaps.links(sector.map_id):
+	for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
 		if sector.player.position.distance_to(SectorMaps.gate_position(sector.map_id, destination)) <= SectorMaps.JUMP_RADIUS:
 			var target_gate := GalaxyGates.for_map(destination)
 			var place: String = "THE " + GalaxyGates.info(target_gate)["arena"].to_upper() if not target_gate.is_empty() else SectorMaps.code(destination)
@@ -799,7 +799,7 @@ func _draw() -> void:
 	var site := Story.site(sector.story_state(), sector.map_id)
 	if not site.is_empty():
 		marker(Story.site_position(site), "OBJECTIVE / " + str(site["site"]).to_upper(), GOLD, false)
-	for destination: int in SectorMaps.links(sector.map_id):
+	for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
 		marker(SectorMaps.gate_position(sector.map_id, destination), SectorMaps.gate_label(destination), SectorMaps.MAPS[destination]["color"], false, null, false)
 	if is_instance_valid(sector.target):
 		alien_marker(sector.target as Alien)

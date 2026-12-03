@@ -30,7 +30,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | PvP | Planned after cooperative gameplay works |
 | Monetization | No paid gameplay advantages; no monetization needed for the private version |
 
-Browser support is limited to a showcase build of offline mode for desktop browsers, published on GitHub Pages. It always starts offline; online play stays on the desktop client, and browser compatibility beyond that build is not a commitment. The game will use full 3D movement from the first prototype.
+Browser support is limited to a showcase build of offline mode for desktop browsers, published on GitHub Pages. It always starts offline; online play stays on the desktop client, and browser compatibility beyond that build is not a commitment. The user decided against a public online server for the browser. Instead, offline mode offers the full single-player economy by running the dedicated server's rules in-process (see [offline mode](#offline-mode)), and the browser keeps that progress between visits. The game will use full 3D movement from the first prototype.
 
 ## Flight and controls
 
@@ -384,10 +384,12 @@ Start appears only on the preflight Overview. Flight Overview retains its ship
 statistics without Start. Station service checks and the running multiplayer
 world remain unchanged.
 
-Offline solo flight can also browse every page, including away from the station.
-It displays the local starter fitting without creating an authoritative inventory.
-Purchasing, selling, fitting, activation and contract actions remain disabled;
-browsing and resuming preserve the temporary wallet, health and position.
+Offline mode uses the same docked flow against its in-process server, described
+under [offline mode](#offline-mode). Only when that server cannot start, as
+when not even a new save can be written, does offline flight fall back to a
+preview: every page can be browsed with the
+starter fitting, station actions are disabled with a message, and the temporary
+wallet, health and position last until the session ends.
 
 After launch, Esc > Quit to main menu leaves the map from any position without
 disconnecting. The server returns the internal ship to its station spawn, removes
@@ -708,7 +710,7 @@ The same resource adds rounds or duration without changing its percentage. A dif
 
 The user chose timers that count only while online. They count with that hull active, including station menus and rescue; inactive hulls and disconnected pilots retain their time. The server checkpoints durations every five seconds and flushes them on disconnect, shutdown and successful station actions. Abrupt termination can restore up to five seconds of unused duration. Weapon-round consumption saves before damage, so consumed rounds cannot return after restart.
 
-The user requested ship refining anywhere because its ingredients come from the active ship's cargo. Refining is available outside outpost range, while moving and immediately after damage. It still requires a connected living ship, the current ship life, sufficient ingredients, successful persistence and sequence protection. The Update tab retains station service checks for equipment boosts. Save schema 5 adds validated per-ship boost reserves and migrates schemas 1–4 while preserving progression; provisioning and credential rotation preserve boosts. Rollback needs a pre-migration backup. These resource actions were introduced in network schema 10; current schema 21 requires matching clients and servers. Offline preview exposes both tabs with resource actions disabled. Balance and timer feel need human playtesting; Rocket weapons and Skylab are implemented below.
+The user requested ship refining anywhere because its ingredients come from the active ship's cargo. Refining is available outside outpost range, while moving and immediately after damage. It still requires a connected living ship, the current ship life, sufficient ingredients, successful persistence and sequence protection. The Update tab retains station service checks for equipment boosts. Save schema 5 adds validated per-ship boost reserves and migrates schemas 1–4 while preserving progression; provisioning and credential rotation preserve boosts. Rollback needs a pre-migration backup. These resource actions were introduced in network schema 10; current schema 21 requires matching clients and servers. Offline mode refines and boosts through its in-process server; only the storage-failure preview disables these actions. Balance and timer feel need human playtesting; Rocket weapons and Skylab are implemented below.
 
 ### Persistent Skylab industry
 
@@ -905,16 +907,68 @@ Clients predict their own facing and send it with each flight command. The serve
 
 World snapshots (introduced in network schema 18; current is 19) send each viewer one batched, unreliable binary packet per 20 Hz tick, containing every pilot and alien on its map. Each entity is packed once per tick. Owner-only velocity, progress, ammunition, rocket and boost state ride in the owner's own entry. Model, stats, fitting, contracts, alien kind and home position travel reliably only when they change, and are resent when a viewer starts a new map visit. Each entry names the profile revision it was packed with, and clients skip an entity until that revision arrives, so fresh state is never combined with an outdated model or fitting. With ten pilots and five aliens on one map this cut measured traffic from about 6.9 KB and 16 datagrams to 0.9 KB and one datagram per client per tick. Interpolation, reconciliation, per-entity sequence checks and map-visit rejection are unchanged.
 
-The first implementation runs headlessly from source with Godot 4.7.2 on Linux x86-64, initially in Ubuntu on WSL2. It supports ten client pilots without a host ship and keeps simulating when everyone disconnects. The original solo/listen-host modes remain development fixtures behind `--offline`, not a separate progression path for normal play. Offline startup includes the main menu with explicit START and return from the Esc flight menu. All menu pages are viewable offline for visual review, using the solo starter fitting without creating a server inventory. Catalog and quest selection remain available; purchases, sales, fitting, hull activation and contract actions are disabled until connected to the dedicated server.
+The first implementation runs headlessly from source with Godot 4.7.2 on Linux x86-64, initially in Ubuntu on WSL2. It supports ten client pilots without a host ship and keeps simulating when everyone disconnects. Offline mode (`--offline` and the browser build) is a separate single-player progression path, never mixed with dedicated-server credentials or saves; see [offline mode](#offline-mode). The listen-host mode remains a development fixture.
 
 The flight menu stays centered and readable across supported window sizes.
-Quit to main menu also stops a temporary development host and opens the offline
-Overview directly. Connected clients retain their session and use server docking,
+Quit to main menu also stops a temporary development host and returns to the
+offline pilot. Connected clients retain their session and use server docking,
 including clients launched with `--offline` that subsequently joined a server.
 
 The persistence slice adds operator-provisioned stable pilot IDs and private credentials, with one login per pilot. The server saves credits after each reward or charge and restores them on reconnect or restart. Invalid saves and write failures stop progression for operator recovery; each successful write retains the previous ledger as a backup. Save ownership belongs to the server; there is no client-owned wallet to transfer between worlds. Position, health and encounter objectives remain session state. Equipment purchases were implemented after this slice, as described above.
 
 A netcup Linux VPS has passed initial two-client internet testing. The graceful shutdown fix is deployed and has passed a live stop/start and full VPS reboot with unchanged saved credits. A separate VPS systemd service passed a two-release update/rollback rehearsal. Abrupt crashes and power loss still require operator recovery. Repository-owned periodic off-machine recovery tooling now provides encrypted stopped-server copies, bounded retention, failure status and a disposable restore rehearsal; see [periodic recovery](docs/periodic-recovery.md). Destination, RPO, alert delivery and production schedule installation remain hosting work; this does not establish whether an external routine already exists. Pilot provisioning, token rotation and save recovery are documented in README.md. ENet traffic remains unencrypted; the user chose Tailscale for private friend-group access. The VPS and both operator PCs are enrolled, with key-only OpenSSH and game access over Tailscale; restricted friend-group grants remain to be configured as described in DEPLOYMENT.md. No public account service or automatic matchmaking is included in the initial server.
+
+### Offline mode
+
+The user decided (December 2026) that the browser build gets no public online
+server. Offline mode instead plays the full single-player economy, so a visitor
+can earn credits, buy and fit equipment and ships, take contracts and story
+steps, collect and refine cargo, run Skylab and research, and open galaxy gates.
+
+- **Same rules.** Offline mode starts an unchanged dedicated-server `Sector` in
+  the same process (`OfflineAuthority`), in its own 3D world and multiplayer
+  branch, and connects the normal client to it through an in-memory
+  `LoopbackPeer`. Every reward, charge and station action runs through the
+  dedicated server's handlers and `PilotStore`; no rule is duplicated in UI code.
+- **One guest pilot.** The offline save holds one pilot, `guest`, in the
+  standard `pilots.json` format under `user://offline-pilot/`: browser storage on
+  the web, and a folder separate from any server data or credentials on desktop.
+  It starts like a newly provisioned pilot. Server preview tools stay off.
+- **One small save file.** The user chose (December 2026) simple offline saves
+  over the dedicated server's crash protection. `OfflineStore` keeps the
+  `PilotStore` rules but writes only `pilots.json`, rewritten whole through a
+  temporary file and a rename: no combat journal, backup, ledger lock or
+  multi-file recovery. Rewards, purchases, fitting, contracts and other station
+  results are written at once. Ammo and boost use in combat is written at most
+  about once a second, so a crash or closed tab can lose up to about a second of
+  it; in the browser the IndexedDB copy follows each write by about a frame. A
+  write or IndexedDB failure ends the offline session with a message and is
+  never shown as saved. The dedicated server's `PilotStore`, journal and lock
+  are unchanged.
+- **Damaged and unreadable saves.** A save that is invalid, or not this game's
+  guest pilot, is kept as `pilots.json.corrupt` and a new pilot starts with a
+  notice. A save that cannot be read is left alone, and that session plays
+  without saving, with a notice.
+- **One writer, no takeover.** Only one copy writes the save. The browser tab
+  that gets the Web Lock at once reloads the save from IndexedDB under the lock
+  and writes it. Other tabs, and every tab in a browser without Web Locks, play
+  the saved pilot in memory with "Progress is not saved in this tab". The
+  owner's IndexedDB copies always include the offline save folder, whatever the
+  file timestamps. On desktop the first copy creates `owner.lock`; another copy
+  plays without saving. The user decided (December 2026) that a desktop lock is
+  never cleared automatically, since a crashed copy's lock looks like a running
+  one: **Recover save lock** in Settings clears it after the player confirms no
+  other copy is running.
+- **Reset.** Settings has **Reset progress**, which needs a second press within
+  five seconds, deletes the save file and docks a new pilot at Outpost 01. Only
+  the copy that writes the save can reset it. In the browser, success is shown
+  only after the new save reaches IndexedDB.
+- **Login.** The in-process login has no wall-clock timeout. Automatic offline
+  reconnects stop after three sessions in a row fail to log in or to receive the
+  first sector, with a message to reload or reset.
+- **Limits.** Player trading needs a second pilot, so it has no partner offline.
+  Desktop `--offline` can still join a dedicated server from Connection; the
+  offline pilot returns afterwards.
 
 ### PR playtesting on the existing VPS
 

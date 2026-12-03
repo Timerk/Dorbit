@@ -34,6 +34,15 @@ func modifier(code: Key, pressed: bool, other_held: bool = false) -> void:
 	await process_frame
 
 
+## Waits up to about ten seconds for the offline server to answer.
+func wait_for(condition: Callable) -> bool:
+	for frame in 600:
+		if condition.call():
+			return true
+		await process_frame
+	return condition.call()
+
+
 func run() -> void:
 	var sector: Sector = load("res://scenes/sector.tscn").instantiate()
 	root.add_child(sector)
@@ -42,8 +51,9 @@ func run() -> void:
 	await process_frame
 	sector.hud.layout.save_path = "user://hud-shortcut-export-test.cfg"
 	check(sector.offline and sector.preflight, "The exported client starts in the offline main menu")
+	check(await wait_for(func(): return sector.session.local and not sector.main_menu.start_button.disabled), "The exported offline pilot docks at its in-process server")
 	sector.main_menu.start_button.pressed.emit()
-	await process_frame
+	await wait_for(func(): return not sector.preflight)
 	check(not sector.preflight and not sector.paused, "Offline Start launches flight")
 	await modifier(KEY_CTRL, true)
 	check(not sector.hud.layout.editing, "Control alone cannot open the editor")

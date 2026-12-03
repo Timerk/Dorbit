@@ -22,6 +22,9 @@ var player: Pilot
 var aliens: Dictionary[int, Alien] = {}
 var world_aliens: Dictionary[int, Alien] = {}
 var map_id: int = 0
+## The gate arena whose Outpost 01 portal is open in this sector, or -1. The
+## server's gate run sets it; clients take it from the replicated run state.
+var open_rift: int = -1
 var map_rosters: Dictionary[int, Dictionary] = {}
 var map_scenery: Dictionary[int, Array] = {}
 var map_terrain: Dictionary[int, Node3D] = {}
@@ -57,6 +60,9 @@ var dedicated_server: bool = false
 var client_only: bool = true
 var offline: bool = false
 var server_port: int = FlightSession.PORT
+## Set on the offline mode's in-process server: its loopback peer and its ledger.
+var local_peer: MultiplayerPeer
+var local_store: PilotStore
 var audio: FeedbackAudio
 var settings := GameSettings.new()
 var settings_menu: SettingsMenu
@@ -91,7 +97,7 @@ static var browser: bool = OS.has_feature("web")
 
 
 ## Browsers pass no command line and cannot open ENet's UDP sockets, so the web
-## build always plays the in-process offline encounter.
+## build always plays offline, against its in-process OfflineAuthority.
 static func starts_offline(user_args: PackedStringArray, web: bool) -> bool:
 	return web or "--offline" in user_args
 
@@ -106,7 +112,9 @@ func _ready() -> void:
 		settings.load_from()
 		# Older browser profiles may hold fullscreen, which a page cannot enter on load.
 		settings.fullscreen = settings.fullscreen and not browser
-	settings.configure_input()
+	# The offline server shares the client's InputMap; it must keep the player's bindings.
+	if local_peer == null:
+		settings.configure_input()
 	SectorVisuals.environment(self, not dedicated_server)
 	SectorVisuals.station(self, STATION_POSITION, not dedicated_server)
 	if not dedicated_server:
@@ -229,6 +237,8 @@ func _ready() -> void:
 		session.open_menu()
 	elif offline:
 		session.open_offline_main_menu()
+		# The tree is still adding this scene, so the server joins it next frame.
+		session.start_local.call_deferred()
 
 
 func _notification(what: int) -> void:
@@ -571,6 +581,8 @@ func update_sector_rendering() -> void:
 ## covers the opening graphics settings; changing, for example, shadows in the
 ## menu can still compile new variants at START.
 func warm_flight_view() -> void:
+	if warming_flight_view:
+		return
 	warming_flight_view = true
 	update_sector_rendering()
 	# Emitted only after a frame was actually drawn, with the 3D pass enabled.
@@ -862,7 +874,7 @@ func activate_map(map: int) -> void:
 			if int(loot.drops[id].get("map", 0)) == map:
 				loot.apply_drop(id, loot.drops[id])
 	if is_instance_valid(hud):
-		hud.navigation.waypoint_key = "station" if map == 0 else "gate%d" % SectorMaps.links(map).keys()[0]
+		hud.navigation.waypoint_key = "station" if map == 0 else "gate%d" % SectorMaps.links(map, open_rift).keys()[0]
 		hud.navigation.reset_view()
 		hud.navigation.close_overview(false)
 	SectorBackdrop.activate(self, map)
@@ -874,4 +886,4 @@ func refresh_rift() -> void:
 		var arena: int = GalaxyGates.info(gate_id)["map"]
 		var gate := get_node_or_null("Map1Gates/GateToM%d" % (arena + 1)) as Node3D
 		if gate != null:
-			gate.visible = SectorMaps.open_rift == arena
+			gate.visible = open_rift == arena

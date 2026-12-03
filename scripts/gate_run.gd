@@ -91,7 +91,7 @@ func reset() -> void:
 	wave = -1
 	lives.clear()
 	wave_aliens.clear()
-	SectorMaps.open_rift = -1
+	sector().open_rift = -1
 	for gate_id: String in GalaxyGates.ORDER:
 		for alien: Alien in sector().map_rosters[int(GalaxyGates.info(gate_id)["map"])].values():
 			dormant(alien)
@@ -110,7 +110,7 @@ func start(gate_id: String, label: String) -> void:
 	builder = label
 	clock = GalaxyGates.FIRST_WAVE_DELAY
 	empty_clock = 0.0
-	SectorMaps.open_rift = map()
+	sector().open_rift = map()
 	publish()
 	broadcast("%s opened near Outpost 01 by %s. Fly through it to join the run." % [gate_name(), label])
 
@@ -277,7 +277,7 @@ func tick_escorts(delta: float) -> void:
 func victory() -> void:
 	phase = "victory"
 	clock = GalaxyGates.VICTORY_TIME
-	SectorMaps.open_rift = -1
+	sector().open_rift = -1
 	var reward: Dictionary = definition()["reward"]
 	var session: FlightSession = combat.session
 	var winners: Array[int] = []
@@ -342,7 +342,7 @@ func state_for(id: int, pilots: int = -1) -> Dictionary:
 	# Seconds until the next wave; clients count down locally from receipt and
 	# stop while the arena is empty, matching the paused server clock.
 	var countdown := clock if phase in ["waiting", "interval"] else -1.0
-	return {"active": true, "gate": gate, "map": map(), "open": SectorMaps.open_rift == map(), "phase": phase,
+	return {"active": true, "gate": gate, "map": map(), "open": sector().open_rift == map(), "phase": phase,
 		"wave": wave + 1, "waves": definition()["waves"].size(), "lives": lives.get(key(id), int(definition()["lives"])),
 		"entered": lives.has(key(id)), "builder": builder, "pilots": pilots,
 		"countdown": countdown, "paused": pilots == 0}

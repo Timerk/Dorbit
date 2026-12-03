@@ -2,7 +2,7 @@
 
 An original space shooter built with Godot 4. Windows clients connect to a dedicated Linux server that runs combat and saves pilot progression as players hunt aliens together.
 
-[**Play in browser**](https://timerk.github.io/Dorbit/) (offline solo mode, about 55 MB; desktop browser with keyboard and mouse) · Gameplay video coming soon
+[**Play in browser**](https://timerk.github.io/Dorbit/) (single-player; your browser keeps your progress; about 55 MB; desktop browser with keyboard and mouse) · Gameplay video coming soon
 
 <!-- VIDEO: add YouTube link -->
 
@@ -15,6 +15,7 @@ An original space shooter built with Godot 4. Windows clients connect to a dedic
 - **Snapshot compression.** Quantization and delta encoding cut measured server traffic from 14.4 to 5.2 KB/s per client in a four-pilot test with simulated latency and packet loss. [Codec](scripts/snapshot_codec.gd) · [Benchmark](docs/netcode-baseline.md)
 - **Network regression tests.** A UDP relay simulates latency, jitter and packet loss. An end-to-end test checks combat, rewards and state agreement across clients under those conditions. [Simulator](scripts/net_simulator.gd) · [Playthrough](tests/degraded_network_playthrough.gd)
 - **Release pipeline.** GitHub Actions validates Windows clients and Linux servers, publishes tested releases, and supports VPS deployment and on-demand PR previews. [Workflows](.github/workflows) · [Deployment guide](DEPLOYMENT.md)
+- **Offline play on the server's rules.** Offline mode and the browser build run the unchanged dedicated server in-process, linked to the client by an in-memory multiplayer peer, so single-player progress uses the same authoritative handlers and pilot rules. The offline save is one simpler file without the server's combat journal and backup. [Offline authority](scripts/offline_authority.gd) · [Loopback peer](scripts/loopback_peer.gd)
 - **Browser export.** A web-only export plugin reduces model texture sizes and converts UI images to WebP for the offline build. [Export plugin](tools/web_export)
 - **Playtest bot.** A headless client uses the normal multiplayer path and can fly in formation and engage aliens in wingman mode. [Flight bot](tools/flight_bot.gd)
 
@@ -591,7 +592,7 @@ Other living pilots have cyan markers with shield and hull bars and current/maxi
 
 Each alien kill splits its credit pool among connected pilots who damaged that alien in its current life; integer shares differ by at most one credit. Dead contributors remain eligible while connected. Spectators receive no reward. Each contributor receives one kill. Leash returns reset contribution eligibility while preserving hull damage and shield charge; returning aliens cannot be damaged. Hull resets after 30 continuous seconds without engagement, a provisional playtesting delay. Shields follow the pilot regeneration rules: six seconds without a hit, then one twelfth of maximum capacity per second. Returning home does not refill either pool. Station protection blocks combat in both directions. Repairs and the up-to-10-credit rescue fee are charged to the requesting pilot's saved server balance. Credits are capped at 2 billion.
 
-Credits survive disconnects and server restarts. Ship position, health, kills and encounter objectives reset on a new connection. The former solo/listen-host modes are development fixtures with temporary wallets, accessible by launching with `--offline` after Godot's `--` separator or `Dorbit.exe -- --offline`. Offline mode opens the main menu: START enters the solo encounter, and the Esc menu's Quit to main menu returns to it. Every page can be browsed offline before and after launch, including all three Settings tabs. During flight, use **Esc > Ship menus**, or **B** (Shop), **I** (Hangar), **C** (Quests) and **F7** (Connection). These open the same header and sidebar without docking. **Resume flight** or **Esc** closes the menus; START is shown only on the preflight Overview. Hangar shows the solo starter fitting; catalog and quest selections are local previews. Buying, selling, fitting, hull activation and accepting or abandoning quests stay disabled until connected to a dedicated server. Offline fixtures cannot read or transfer the dedicated server's wallets.
+Credits survive disconnects and server restarts. Ship position, health, kills and encounter objectives reset on a new connection. Offline mode, started with `--offline` after Godot's `--` separator or `Dorbit.exe -- --offline`, and the browser build play single-player with saved progress; see [offline mode](#offline-mode). It opens the main menu docked at Outpost 01: START launches, and the Esc menu's Quit to main menu docks again. During flight, use **Esc > Ship menus**, or **B** (Shop), **I** (Hangar), **C** (Quests) and **F7** (Connection). These open the same header and sidebar without docking. **Resume flight** or **Esc** closes the menus; START is shown only on the preflight Overview. The offline pilot is separate from every dedicated server's wallets and credentials. The listen-host mode remains a development fixture with temporary wallets.
 
 ### Story prologue: Operation Foothold
 
@@ -687,7 +688,7 @@ The equipment test drives Godot's mouse drag routing through authenticated RPCs 
 
 The regular Liberator has 116,000 hull. New pilots start with LF-1, SG3N-A01 and the original Ion engine installed: 65 laser damage, 1,000 shield capacity at 40% absorption, and +8 m/s cruise and boost speed. The Liberator has 33 m/s base cruise, 75 m/s base boost and 400 cargo units, giving 41/83 m/s with its starter engine. Existing starter items and purchased Ion engines retain their fitting and bonuses; Ion engines are no longer sold. LF-1 costs 10,000 CR and SG3N-A01 costs 8,000 CR. New G3N engines add +2/+3/+4/+5/+7/+10 m/s. Uridium-priced items cost their reference price times **100 credits**: LF-2 is 500,000 CR, LF-3 and SG3N-B02 are 1,000,000 CR each, SG3N-B01 is 250,000 CR, and G3N-6900/G3N-7900 are 100,000/200,000 CR. See the complete [item table and sources](GAME_PLAN.md#darkorbit-reference-equipment-catalog).
 
-LF-3 adds 175 base damage and 15% more for that laser against aliens (201.25 total) per installed copy. Its bonus never multiplies other lasers. FS-01 adds 3,200 shield, 70% absorption and +6.25% regeneration; its regeneration bonuses add together and multiply normal shield recovery after the existing six-second delay. Shield capacity adds, while absorption is weighted by each generator's capacity. Current fitting and installation previews show these special bonuses. Fitting changes do not repair or refill your ship. Inventory and fittings survive rescue, reconnects and restart. Equipment purchases require the persistent dedicated server; the offline development fixture uses the same starter combat and flight values. Reference prices need human progression playtesting with the existing rewards.
+LF-3 adds 175 base damage and 15% more for that laser against aliens (201.25 total) per installed copy. Its bonus never multiplies other lasers. FS-01 adds 3,200 shield, 70% absorption and +6.25% regeneration; its regeneration bonuses add together and multiply normal shield recovery after the existing six-second delay. Shield capacity adds, while absorption is weighted by each generator's capacity. Current fitting and installation previews show these special bonuses. Fitting changes do not repair or refill your ship. Inventory and fittings survive rescue, reconnects and restart. Equipment purchases need a persistent server: the dedicated server, or offline mode's in-process one. Reference prices need human progression playtesting with the existing rewards.
 
 Client and server must use matching network-schema-19 builds; the compatibility handshake rejects older builds before gameplay. Save schema 8 adds the combat journal to schema 7's persistent industry, ammunition and combat boosts; Skylab uses credits exclusively. Update the operator provisioning tool with the server so credential rotation preserves pending combat debits, every equipment model and industry jobs.
 
@@ -776,9 +777,9 @@ each new worktree gets its own tools on the first run. Setup or build errors
 stop the script before launch. The script also works from another directory
 when invoked by its full path.
 
-Offline play uses temporary progression and previews of the station menus;
-purchases, fitting and quests require the dedicated server. Use the deployment
-workflow and matching client/server builds for online play.
+Offline play keeps a single-player pilot on this PC, separate from online
+pilots; see [offline mode](#offline-mode). Use the deployment workflow and
+matching client/server builds for online play.
 
 The helper downloads the official Godot 4.7.2 editor and verifies its SHA-256 checksum. Building also downloads the matching export-template archive, about 1.3 GB, and extracts only the Windows templates. Tools and generated builds stay out of Git.
 
@@ -813,11 +814,84 @@ Add `--netsim-rtt=150 --netsim-jitter=30 --netsim-loss=5` to send the bot throug
 
 Add `--wingman=1` to make the bot fly with you instead, for example to record a two-ship hunt. It escorts the nearest other launched pilot off their right wing, matches their heading and pace, and attacks the alien nearest them within 400 m (`--engage=METRES`), or one within its own laser range. It keeps one target until it is destroyed or strays away, closes to laser range, circles the target while firing and returns to formation when no alien is near. Until another pilot launches it flies figure eights. The server treats its fire like any player's, so an alien you both damage splits its reward between you.
 
+### Offline mode
+
+Offline mode plays the whole single-player game: earn credits from kills,
+contracts and story steps, buy and fit equipment and ships, collect and refine
+cargo, and run Skylab, research and galaxy gates. It does so by running the
+dedicated server itself, not a copy of its rules:
+
+- `FlightSession.start_local()` adds an `OfflineAuthority`
+  ([offline_authority.gd](scripts/offline_authority.gd)) to the tree root. It is
+  a `SubViewport` with its own 3D world and `SceneMultiplayer`, holding an
+  unchanged `Sector` with `dedicated_server = true`, as the in-process server
+  tests already do.
+- `LoopbackPeer` ([loopback_peer.gd](scripts/loopback_peer.gd)) is an in-memory
+  `MultiplayerPeerExtension`. The server listens on it instead of ENet, and the
+  client joins it as it would join a server: same handshake, snapshots and
+  station RPCs. More clients can join the same server peer.
+- The server opens an `OfflineStore` ([offline_store.gd](scripts/offline_store.gd)),
+  which keeps the `PilotStore` rules for one pilot, `guest`, in
+  `user://offline-pilot/pilots.json`. On desktop that folder is in the Godot
+  user folder, apart from any server's data directory and pilot credentials; in
+  the browser, `user://` is the page's persistent storage.
+
+The offline server ignores `DORBIT_PREVIEW_TOOLS` and the network environment,
+leaves the client's key bindings alone, and ends only the offline session, not
+the game, if saving fails.
+
+Offline saves are deliberately simple. The save is one small file, rewritten
+whole through a temporary file and a rename after each change: rewards,
+purchases, fitting, contracts and other station results at once, and ammo and
+boost use in combat at most about once a second. There is no combat journal,
+backup or ledger lock, unlike the dedicated server. **A crash or a closed tab
+can lose changes from about the last second.** A failed write, or a failed
+IndexedDB copy in the browser, ends the offline session with a message and is
+never shown as saved.
+
+A save that is invalid, or not this game's guest pilot, is kept as
+`pilots.json.corrupt` and a new pilot starts with a notice. A save that cannot
+be read is left alone, and the session plays without saving. If not even a new
+save can be written, offline mode falls back to browsing the station pages with
+the starter fitting.
+
+Only one copy writes the save, and none takes over from another
+([offline_ownership.gd](scripts/offline_ownership.gd)). In the browser, the tab
+that gets the Web Lock `dorbit-offline-pilot` at once reloads the save from
+IndexedDB under the lock and writes it
+([web_storage.gd](scripts/web_storage.gd)). Every other tab, and every tab in a
+browser without Web Locks, plays the saved pilot in memory and says "Progress is
+not saved in this tab". The owner's copies to IndexedDB always include the
+offline save folder, even when a file's timestamp has not changed. On desktop,
+the first copy creates `owner.lock` in the save folder, and other copies play
+without saving. A lock left by a crash looks the same as a running copy's, so
+it is never cleared automatically: Settings shows **Recover save lock**, which,
+after a second press confirming that no other copy is running, clears it and
+reloads the saved pilot in that window.
+
+**Settings > Reset progress** deletes the save file after a second press within
+five seconds and docks a new pilot; only the copy that writes the save can reset
+it. In the browser it says so only once the new save has reached IndexedDB.
+Automatic offline reconnects stop after three sessions in a row fail to log in
+or to receive the first sector, with a message to reload or reset. Player trading needs a second pilot, so it has no partner
+offline. On desktop, Connection can still join a dedicated server; leaving it
+returns to the offline pilot. `tests/offline_economy_test.gd` buys, fits, takes
+a contract and earns credits through the real handlers, reloads, checks the
+one-file save and once-a-second combat writes, sets damaged and foreign saves
+aside, plays an unreadable save without saving, reports write and reset
+failures and short reads, bounds login retries and sessions without a sector,
+keeps a second copy from writing, recovers a lock only when asked, checks
+loopback delivery and disconnects and per-sector
+gate state, and checks that the dedicated server keeps ENet, its data
+directory, ledger lock and combat journal.
+
 ### Browser build
 
 The `Web` export preset builds the offline mode for browsers. The web build
 always starts offline, because browsers pass no command line and cannot open
-ENet's UDP sockets. Build it after `setup`:
+ENet's UDP sockets. Progress stays in the browser between visits; private
+windows, or a browser set to clear site data, keep it only until the page
+closes. Build it after `setup`:
 
 ```powershell
 rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 web

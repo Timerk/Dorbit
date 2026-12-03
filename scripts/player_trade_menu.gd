@@ -203,7 +203,7 @@ func refresh() -> void:
 		for pilot: Dictionary in combat.trade_candidates:
 			pilots.add_item(pilot["name"], pilot["peer"])
 			if pilot["peer"] == chosen: pilots.select(pilots.item_count - 1)
-		if pilots.item_count == 0: pilots.text = "No available pilots. Refresh to check again."
+		if pilots.item_count == 0: pilots.text = "Trading needs another pilot. Offline play has only yours." if sector.session.local else "No available pilots. Refresh to check again."
 		last_candidates = combat.trade_candidates
 	var changed := not is_same(last_state, state) or revision != last_revision
 	if changed:
