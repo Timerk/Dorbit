@@ -98,7 +98,7 @@ func request(server: Sector, client: Sector, action: String, gate_id: String = V
 	var deadline := Time.get_ticks_msec() + 8000
 	while (combat.station_pending or combat.inventory.get("revision", -1) != revision) and Time.get_ticks_msec() < deadline:
 		await process_frame
-	var ready := client.session.active and not combat.station_pending and combat.inventory.get("revision", -1) == revision
+	var ready: bool = client.session.active and not combat.station_pending and combat.inventory.get("revision", -1) == revision
 	check(ready, "Station inventory is ready for %s / %s (status=%s, revision=%s, expected=%d, pending=%s)" % [
 		action, gate_id, client.session.status, combat.inventory.get("revision", -1), revision, combat.station_pending])
 	if not ready:
