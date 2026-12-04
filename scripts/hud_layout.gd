@@ -30,6 +30,8 @@ var editing := false
 var entries: Dictionary = {}
 var sidebar: PanelContainer
 var buttons: Dictionary[String, Button] = {}
+# The panels this build can edit, in drawing order; the sidebar lists the same ones.
+var panels: Array[String] = []
 var drag_id := ""
 var resizing := false
 var drag_start := Vector2.ZERO
@@ -69,6 +71,7 @@ func _ready() -> void:
 		# The netcode overlay measures server connections the browser build never makes.
 		if id == "netcode" and Sector.browser:
 			continue
+		panels.append(id)
 		var button := StationUi.button(list, ITEMS[id][0], func(): reopen(id))
 		button.icon = load("res://assets/ui/menu/%s.svg" % ITEMS[id][1])
 		button.expand_icon = true
@@ -311,7 +314,7 @@ func _input(event: InputEvent) -> void:
 		if not event.pressed:
 			drag_id = ""
 		elif not over_rail(event.position):
-			var order: Array = ITEMS.keys()
+			var order: Array[String] = panels.duplicate()
 			if not selected_id.is_empty():
 				order.erase(selected_id)
 				order.append(selected_id)
@@ -385,7 +388,7 @@ func _draw() -> void:
 		draw_line(Vector2(x, 0), Vector2(x, size.y), Color(FlightHud.CYAN, 0.12))
 	for y in range(0, int(size.y), int(GRID)):
 		draw_line(Vector2(0, y), Vector2(size.x, y), Color(FlightHud.CYAN, 0.12))
-	var order: Array = ITEMS.keys()
+	var order: Array[String] = panels.duplicate()
 	if not selected_id.is_empty():
 		order.erase(selected_id)
 		order.append(selected_id)
