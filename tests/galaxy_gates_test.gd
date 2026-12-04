@@ -86,23 +86,33 @@ func move_to(server: Sector, client: Sector, map: int) -> void:
 		await settle(0.08)
 
 
-## Sends a station request and waits for the server's reply. The client drops
-## a request while its previous one is pending, so wait for that first; a slow
-## CI runner gets up to two seconds for each.
+## Wait for the client to have the current fitting before sending, then keep
+## the ship at the station until the action has a reply.
 func request(server: Sector, client: Sector, action: String, gate_id: String = VASHAR) -> void:
 	await move_to(server, client, 0)
 	station(server, client)
-	await station_idle(client)
-	client.session.combat.request_station(action, gate_id)
-	await settle(0.12)
-	await station_idle(client)
-
-
-func station_idle(client: Sector) -> void:
-	for attempt in 40:
-		if not client.session.combat.station_pending:
-			return
-		await settle(0.05)
+	var combat := client.session.combat
+	var id := client.multiplayer.get_unique_id()
+	var pilot_id := server.session.pilot_ids[id]
+	var revision: int = server.session.store.pilots[pilot_id]["equipment"]["revision"]
+	var deadline := Time.get_ticks_msec() + 8000
+	while (combat.station_pending or combat.inventory.get("revision", -1) != revision) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	var ready: bool = client.session.active and not combat.station_pending and combat.inventory.get("revision", -1) == revision
+	check(ready, "Station inventory is ready for %s / %s (status=%s, revision=%s, expected=%d, pending=%s)" % [
+		action, gate_id, client.session.status, combat.inventory.get("revision", -1), revision, combat.station_pending])
+	if not ready:
+		return
+	combat.request_station(action, gate_id)
+	if gate_id == SYLITH and action == "gate_signal":
+		# A previous gate's reward can arrive while a different gate's action is pending.
+		combat.station_result(combat.inventory, "")
+		check(combat.station_pending, "An unsolicited inventory update leaves Relay Intercept pending")
+	deadline = Time.get_ticks_msec() + 8000
+	while client.session.active and (combat.station_pending or combat.station_message.is_empty()) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(client.session.active and not combat.station_pending and not combat.station_message.is_empty(),
+		"Station reply for %s / %s (status=%s, reply=%s)" % [action, gate_id, client.session.status, combat.station_message])
 
 
 # Kill one alien on `map` with the listed pilots contributing; returns its loot box ID.

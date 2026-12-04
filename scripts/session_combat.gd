@@ -1104,11 +1104,15 @@ func station_result(data: Dictionary, result: String, test_credits_allowed: bool
 			session.sector.credits = credits
 			wallet_sequence = sequence
 		preview_tools_available = test_credits_allowed
-		if station_action == "configure_extra" and not result.is_empty():
-			session.sector.notify(result)
-		station_action = ""
-		station_pending = false
-		station_message = result
+		# Loot, rewards and Skylab ticks can publish inventory while the station
+		# is still processing an action. A station action always has a reply message.
+		# A solicited Skylab snapshot can still complete with an empty message.
+		if not result.is_empty() or (station_pending and station_action.is_empty()):
+			if station_action == "configure_extra":
+				session.sector.notify(result)
+			station_action = ""
+			station_pending = false
+			station_message = result
 		if not lab.is_empty():
 			lab_snapshot = lab
 			if is_instance_valid(session.sector.skylab_menu):
