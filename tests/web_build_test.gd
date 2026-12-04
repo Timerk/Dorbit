@@ -183,6 +183,7 @@ func check_networking() -> void:
 	var incoming := Sector.browser
 	Sector.browser = true
 	root.add_child(sector)
+	RenderingServer.frame_post_draw.emit()
 	await process_frame
 	await process_frame
 	check(not sector.main_menu.navigation.has("connection"), "The browser build has no Connection page")
@@ -215,8 +216,11 @@ func check_flight_view_warmup() -> void:
 		await process_frame
 		await process_frame
 		check(viewport.disable_3d != web and sector.warming_flight_view == web, "The %s warm-up waits for a drawn frame, not processed ones" % label)
+		check((sector.session.ownership == null) == web, "Only the browser waits for the first draw before claiming the save")
 		RenderingServer.frame_post_draw.emit()
 		check(sector.main_menu.visible and viewport.disable_3d and not sector.warming_flight_view, "After a drawn frame the %s opening menu skips the flight view" % label)
+		await process_frame
+		check(sector.session.ownership != null, "The %s offline session claims the save after a draw" % label)
 		sector.queue_free()
 		await process_frame
 	Sector.browser = incoming
