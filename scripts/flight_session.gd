@@ -513,9 +513,12 @@ func rpc_signature(node: Node) -> Array:
 		names.append(str(method_name))
 	names.sort()
 	var signature: Array = []
+	# Reflection builds a fresh method list. Reuse it across the RPC table so
+	# concurrent logins do not repeatedly allocate method metadata while polling.
+	var methods := node.get_method_list()
 	for method_name in names:
 		var settings: Dictionary = config[method_name]
-		for method in node.get_method_list():
+		for method in methods:
 			if method["name"] != method_name:
 				continue
 			var args: Array = []
@@ -561,7 +564,8 @@ func authenticate(id: int, data: PackedByteArray) -> void:
 			return
 		var json := JSON.new()
 		var challenge: Variant = json.data if data.size() <= 512 and json.parse(data.get_string_from_utf8()) == OK else null
-		if not challenge is Dictionary or challenge.get("protocol", "") != protocol_fingerprint():
+		var protocol := protocol_fingerprint() if challenge is Dictionary else ""
+		if not challenge is Dictionary or challenge.get("protocol", "") != protocol:
 			incompatible_build = true
 			disconnect_session.call_deferred(BUILD_MISMATCH)
 			return
@@ -570,7 +574,7 @@ func authenticate(id: int, data: PackedByteArray) -> void:
 			multiplayer.disconnect_peer(id)
 			return
 		var proof := Crypto.new().hmac_digest(HashingContext.HASH_SHA256, credential_token.sha256_buffer(), nonce_hex.hex_decode())
-		multiplayer.send_auth(id, JSON.stringify({"id": credential_id, "proof": proof.hex_encode(), "protocol": protocol_fingerprint()}).to_utf8_buffer())
+		multiplayer.send_auth(id, JSON.stringify({"id": credential_id, "proof": proof.hex_encode(), "protocol": protocol}).to_utf8_buffer())
 		auth_proof_sent = true
 		return
 	if not challenges.has(id):
