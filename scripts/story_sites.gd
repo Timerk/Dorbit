@@ -248,6 +248,10 @@ func _input(event: InputEvent) -> void:
 
 ## Tick a row for a control that is not an input action, such as the HUD editor.
 func use_tip(action: String) -> void:
+	# The step may have changed since the last frame; teach the current lesson.
+	var story := sector.story_state()
+	if not story.is_empty():
+		observe(story)
 	if tips.is_empty() or tips_linger >= 0.0:
 		return
 	for index in tips.size():
