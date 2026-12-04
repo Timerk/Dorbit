@@ -200,6 +200,8 @@ static func binding_text(action: String) -> String:
 
 
 static func binding_label(action: String) -> String:
+	if action == HudLayout.ACTION:
+		return HudLayout.CHORD
 	var events := InputMap.action_get_events(action)
 	if events.is_empty():
 		return "?"

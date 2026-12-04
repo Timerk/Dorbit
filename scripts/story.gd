@@ -24,6 +24,7 @@ const CONTACTS := {
 # `lab` rewards add refined stock to Skylab, up to its storage capacity; only
 # station and Skylab steps pay them, inside the same transaction.
 # Hints name input actions in braces; clients substitute the current bindings.
+# {hud_editor} is the fixed HUD editor chord rather than a rebindable action.
 const STEPS: Array[Dictionary] = [
 	{
 		"id": "comms_check", "title": "Comms Check", "contact": "vance", "type": "reach",
@@ -48,7 +49,7 @@ const STEPS: Array[Dictionary] = [
 		"map": 0, "position": Vector3(520, -60, 300), "radius": 45.0, "required": 5, "site": "Defense ring wreck",
 		"credits": 800, "research": 0,
 		"objective": "Hold position inside the scan field",
-		"hint": "Stay inside the ring until the scan completes. Leaving restarts it.",
+		"hint": "Stay inside the ring until the scan completes. Leaving restarts it. While you hold, {hud_editor} moves, resizes or hides HUD panels.",
 		"briefing": "Dr. Imani Sato, xenobiology. A section of the old orbital defense ring drifted into the sector. I need a close scan, so stay inside the scanning field until my instruments finish.",
 		"done": "Look at these marks. The ring was not just destroyed. Something cut it apart and hauled the pieces away.",
 	},
@@ -186,6 +187,7 @@ const CONTROLS := {
 	"ring_scan": [
 		[["move_up", "move_down"], "Climb / descend"],
 		[["backward"], "Reverse to stop in the field"],
+		[[HudLayout.ACTION], "Arrange HUD panels"],
 	],
 	"first_contact": [
 		[["cycle_target"], "Lock the alien nearest your aim"],
@@ -246,8 +248,14 @@ const CONTROLS := {
 		[["repair"], "Repair between fights"],
 	],
 }
+# Rows may also name HudLayout.ACTION, ticked when the pilot opens the HUD editor.
 const POSITIONAL := ["reach", "scan", "recover"]
 const BEACON_STEP := 8
+
+
+## The position of a step id in STEPS, or -1 for an unknown id.
+static func index(id: String) -> int:
+	return STEPS.find_custom(func(step: Dictionary) -> bool: return step["id"] == id)
 
 
 static func empty() -> Dictionary:
