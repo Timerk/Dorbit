@@ -47,11 +47,28 @@ func capture(client: Sector, label: String) -> void:
 	check(client.get_viewport().get_texture().get_image().save_png(directory.path_join(label + ".png")) == OK, "Save rendered " + label)
 
 
-## Presentation only: the HUD reads the step from the synchronized inventory.
-func at_step(client: Sector, step: int) -> void:
-	client.session.combat.inventory["story"] = {"step": step, "progress": 0}
+## Save a story step on the offline server and publish it through the normal
+## inventory path. `observe` false returns once the inventory arrives, before
+## StorySites has run for it; otherwise wait until StorySites has seen the step.
+func at_step(client: Sector, step: int, observe: bool = true) -> void:
+	var server := client.session.local_authority.server
+	var id: int = server.session.ships.keys()[0]
+	var combat := server.session.combat
+	check(server.session.save_balances({id: int(combat.records[id]["credits"])}, {}, {}, {id: {"step": step, "progress": 0}}), "The offline server saves story step %d" % step)
+	combat.announce_story(id)
+	check(await wait_until(func(): return int(client.story_state().get("step", -1)) == step), "The client receives story step %d" % step)
+	if observe:
+		check(await wait_until(func(): return client.story_sites.seen_step == step), "StorySites shows story step %d" % step)
 	client.hud.queue_redraw()
 	await process_frame
+
+
+## Whether the station panel was drawn this frame, as its caption-avoidance rect.
+func station_drawn(client: Sector) -> bool:
+	client.hud.queue_redraw()
+	await process_frame
+	await process_frame
+	return client.hud.marker_labels.has(client.hud.layout.rect_for("station"))
 
 
 func run() -> void:
@@ -99,12 +116,35 @@ func run() -> void:
 	var ship: Pilot = server.session.ships[server.session.ships.keys()[0]]
 	ship.position = Story.site_position(Story.STEPS[0])
 	check(await wait_until(func(): return int(client.story_state().get("step", 0)) == 1), "Reaching the rendezvous advances the offline story")
+	# Leave the rendezvous, so returning to the first step does not complete it again.
+	ship.position = Sector.STATION_POSITION + Vector3(0, 0, 60)
 	await settle(0.3)
 	check(layout.shown("radar") and layout.shown("guidance") and not layout.shown("station"), "Survey Run brings back the radar and destination card")
 	check(navigation.map_button.visible, "The revealed radar's buttons work again")
 	check(hud.tutorial_rect().position.y > navigation.guidance_rect().end.y, "Controls tips return below the destination card")
-	await at_step(client, 2)
-	await settle(0.2)
+	# An idle repair robot away from the outpost waits for the station shortcuts.
+	var player := client.player
+	var away := Sector.STATION_POSITION + Vector3(0, 0, Sector.REPAIR_RADIUS + 300)
+	ship.position = away
+	check(await wait_until(func(): return player.global_position.distance_to(Sector.STATION_POSITION) > Sector.REPAIR_RADIUS), "The client ship follows the server beyond the repair radius")
+	player.repair_seconds = 30.0
+	player.robot_repairing = true
+	check(await station_drawn(client), "A working repair robot reports its status before Beacon Parts")
+	player.robot_repairing = false
+	check(not await station_drawn(client), "An idle repair robot keeps the station panel hidden before Beacon Parts")
+	player.repair_seconds = 0.0
+	ship.position = Sector.STATION_POSITION + Vector3(0, 0, 60)
+	# Opening the editor before StorySites refreshes still ticks the new lesson.
+	client.story_sites.set_process(false)
+	await at_step(client, Story.index("ring_scan"), false)
+	check(client.story_sites.seen_step != Story.index("ring_scan"), "The editor opens before StorySites refreshes its rows")
+	var early := Story.CONTROLS["ring_scan"].find_custom(func(tip: Array) -> bool: return tip[0] == [HudLayout.ACTION])
+	layout.set_editing(true)
+	check(client.story_sites.tips == Story.CONTROLS["ring_scan"] and client.story_sites.tips_used[early], "Opening the editor as Ring Scan arrives ticks its row")
+	layout.set_editing(false)
+	client.story_sites.set_process(true)
+	await at_step(client, Story.index("survey_run"))
+	await at_step(client, Story.index("ring_scan"))
 	check(client.story_sites.tips == Story.CONTROLS["ring_scan"] and Story.CONTROLS["ring_scan"].any(func(row: Array) -> bool: return row[0] == [HudLayout.ACTION]), "Ring Scan's controls pop-up teaches the HUD editor")
 	check(Story.hint(Story.current(client.story_state())).contains(GameSettings.binding_text(HudLayout.ACTION)), "The Ring Scan hint names the HUD editor chord")
 	var row := Story.CONTROLS["ring_scan"].find_custom(func(tip: Array) -> bool: return tip[0] == [HudLayout.ACTION])
