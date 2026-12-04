@@ -190,13 +190,15 @@ func run() -> void:
 		check(picture != null and maxi(picture.get_width(), picture.get_height()) <= 512, "%s has a portrait within the UI budget" % contact)
 	await process_frame
 	check(pilot.story_sites.site.visible and pilot.hud.story_height() > 0.0, "The first site and flight card section are shown")
+	pilot.hud.layout.entries.clear()
+	check(not pilot.hud.layout.shown("radar") and not pilot.hud.layout.shown("guidance") and not pilot.hud.layout.shown("station"), "An online first flight holds back the radar, destination and station shortcuts")
 	await capture(pilot, "story-comms-check")
 	for step: Dictionary in Story.STEPS:
 		var rows: Array = Story.CONTROLS.get(step["id"], [])
 		check(rows.size() >= 2 and rows.size() <= 3, "%s teaches two or three controls" % step["title"])
 		for row: Array in rows:
 			for input: String in row[0]:
-				check(InputMap.has_action(input), "%s control %s is a bound input action" % [step["title"], input])
+				check(InputMap.has_action(input) or input == HudLayout.ACTION, "%s control %s is a bound input action or the HUD editor" % [step["title"], input])
 	var sites := pilot.story_sites
 	check(sites.tips == Story.CONTROLS["comms_check"] and not sites.tips_used.has(true), "The first step opens its controls pop-up")
 	press(pilot, "backward")
@@ -226,6 +228,7 @@ func run() -> void:
 	await process_frame
 	check(pilot.story_state()["step"] == 1 and pilot.story_sites.comm.begins_with("VANCE: Clean flying."), "The owner receives progress and the contact's closing line")
 	check(sites.tips == Story.CONTROLS["survey_run"], "The next step opens its own controls pop-up")
+	check(pilot.hud.layout.shown("radar") and pilot.hud.layout.shown("guidance") and not pilot.hud.layout.shown("station"), "The server's Survey Run step brings back the radar and destination online")
 	check(sites.comm_lines.size() == 1 and sites.comm_lines[0][0] == "vance" and sites.comm_lines[0][1].ends_with(Story.STEPS[1]["briefing"]), "One speaker's closing line and next briefing share a portrait")
 	var handover := Story.completion_lines(Story.STEPS[1], {"step": 2, "progress": 0})
 	check(handover.size() == 2 and handover[0][0] == "vance" and handover[1] == ["sato", Story.STEPS[2]["briefing"]], "A new speaker gets their own portrait line")
