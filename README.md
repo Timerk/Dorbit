@@ -66,6 +66,18 @@ is removed, and credits/cargo quantities remain in the station menus. Cargo
 FULL, pending rewards, notifications, station prompts, radiation and rescue
 remain visible when relevant. Control keycaps use your current bindings.
 
+A new pilot's first flight starts with fewer panels. The radar and destination
+card appear when the Operations prologue reaches **Survey Run**, its first
+waypoint beyond the outpost, and the station shortcuts card (shop, equipment,
+repair and contracts) appears at **Beacon Parts**, the first step that sends you
+back to dock. Until the destination card appears, the Controls pop-up takes its
+place at the top centre. The repair robot's status still shows whenever you
+start a field repair. Pilots past those steps, or who skip the prologue, see the
+full HUD. A panel you show, hide or move in the HUD editor keeps that choice
+whatever the tutorial step, and **Reset layout** returns to these defaults.
+The **Ring Scan** step teaches the editor: its hint and Controls pop-up name
+Ctrl + Alt, and the row ticks when you open the editor.
+
 Press **Ctrl + Alt** together during flight to customize the HUD. Drag a panel
 or its title bar to move it, drag the lower-right corner to resize it, and use
 its **×** to hide it. The editor's icon sidebar reopens or selects any instrument.
@@ -87,6 +99,12 @@ and rescue/radiation effects still signal their gameplay states.
 
 Review the [HUD editor](docs/feedback/hud-editor-1440.png) and a
 [customized flight layout](docs/feedback/hud-customized-1440.png).
+
+`tests/first_flight_test.gd` launches a new offline pilot and checks which
+panels the first flight shows, each reveal step, the HUD editor lesson and that
+saved layouts keep their panels. Run it with a renderer and
+`DORBIT_CAPTURE_LABEL=<name>` to save `build/validation/first-flight-<name>-*.png`
+at 1920×1080 and 1920×870 instead.
 
 `tests/hud_customization_test.gd` checks real editor input, moving/resizing,
 minimum sizes, closing/reopening, saved layouts, screen bounds and moved radar
@@ -596,7 +614,7 @@ Credits survive disconnects and server restarts. Ship position, health, kills an
 
 ### Story prologue: Operation Foothold
 
-Every pilot, including existing ones, starts a personal ten-step prologue that teaches the game through Outpost 01's first operations. Commander Vance, Chief Engineer Brell and Dr. Sato brief each step in an incoming-transmission box below the flight card, with each speaker's portrait beside their lines, which shows the current step, objective and a hint using your bindings. Positional steps show a holographic objective in space: waypoints and the recorder use a camera-facing gate that fades as you fly through it, scans use a gridded field that fills as the scan progresses, and every site has a tall locator beam. A short burst marks each completed site. Each step also opens a **Controls** pop-up below the destination card with two or three key caps for that step, such as steering and thrust, map and autopilot, targeting and lasers, rockets, or the station shortcuts. Rows tick off as you press them, and the pop-up closes shortly after you have tried each one. Move or hide it like any other panel in the HUD editor (Ctrl + Alt). Each site is also a selectable contact on the sector map, so **M** and **P** fly you there.
+Every pilot, including existing ones, starts a personal ten-step prologue that teaches the game through Outpost 01's first operations. Commander Vance, Chief Engineer Brell and Dr. Sato brief each step in an incoming-transmission box below the flight card, with each speaker's portrait beside their lines, which shows the current step, objective and a hint using your bindings. Positional steps show a holographic objective in space: waypoints and the recorder use a camera-facing gate that fades as you fly through it, scans use a gridded field that fills as the scan progresses, and every site has a tall locator beam. A short burst marks each completed site. Each step also opens a **Controls** pop-up below the destination card with two or three key caps for that step, such as steering and thrust, map and autopilot, targeting and lasers, rockets, the station shortcuts or, at Ring Scan, the Ctrl + Alt HUD editor. Rows tick off as you press them, and the pop-up closes shortly after you have tried each one. Move or hide it like any other panel in the HUD editor (Ctrl + Alt). Each site is also a selectable contact on the sector map, so **M** and **P** fly you there.
 
 | Step | Objective | Reward |
 | --- | --- | --- |
