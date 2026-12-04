@@ -57,18 +57,30 @@ func run() -> void:
 	var time := server.alien.patrol_time
 	server.session.tick(0.1)
 	check(server.alien.patrol_time > time, "Empty server continues simulating without a host pilot")
+	var challenges: Dictionary[int, int] = {}
+	var proofs: Dictionary[int, String] = {}
+	server.multiplayer.peer_authenticating.connect(func(id: int): challenges[id] = Time.get_ticks_msec())
+	server.multiplayer.auth_callback = func(id: int, data: PackedByteArray):
+		server.session.authenticate(id, data)
+		proofs[id] = "verified" if server.session.pilot_ids.has(id) else "rejected"
 	var clients: Array[Sector] = []
+	var peer_ids: Array[int] = []
+	var failed_at: Dictionary[int, int] = {}
 	for index in range(10):
 		var client := make_sector("Client%d" % index)
 		client.session.credential_id = "pilot%d" % index
 		client.session.credential_token = test_token(index)
 		client.multiplayer.auth_timeout = 15.0
+		client.multiplayer.peer_authentication_failed.connect(func(_id: int): failed_at[index] = Time.get_ticks_msec())
 		clients.append(client)
 	# Build all viewport worlds before starting authentication deadlines. Heavy
 	# synchronous scene creation must not stall the first peers' handshakes.
+	var started := Time.get_ticks_msec()
 	for index in range(clients.size()):
 		var client := clients[index]
-		check(client.session.join("127.0.0.1", test_port(24683)) == OK and client.multiplayer.auth_timeout == 15.0, "Client %d begins joining within its own login budget" % index)
+		var result := client.session.join("127.0.0.1", test_port(24683))
+		check(result == OK and client.multiplayer.auth_timeout == 15.0, "Client %d begins joining within its own login budget" % index)
+		peer_ids.append(client.multiplayer.multiplayer_peer.get_unique_id() if result == OK else 0)
 	# Admission spans several ENet/authentication frames. Wait for the actual roster,
 	# rather than assuming all ten peers finish within 500 ms on a busy CI runner.
 	var deadline := Time.get_ticks_msec() + 20000
@@ -76,8 +88,14 @@ func run() -> void:
 		await process_frame
 	check(server.session.ships.size() == 10 and not server.session.ships.has(1), "All ten slots belong to clients, with no ghost host ship")
 	if server.session.ships.size() != 10:
-		for client in clients:
-			print("Admission diagnostic: ", client.name, " active=", client.session.active, " status=", client.session.status)
+		for index in range(clients.size()):
+			var client := clients[index]
+			var peer_id := peer_ids[index]
+			var challenge_ms := challenges[peer_id] - started if challenges.has(peer_id) else -1
+			var failed_ms := failed_at[index] - started if failed_at.has(index) else -1
+			print("Admission diagnostic: pilot%d peer=%d challenge_ms=%d proof=%s client_sent_proof=%s failed_ms=%d active=%s status=%s" % [
+				index, peer_id, challenge_ms, proofs.get(peer_id, "not received"), client.session.auth_proof_sent, failed_ms,
+				client.session.active, client.session.status])
 		finish()
 		return
 	deadline = Time.get_ticks_msec() + 8000
