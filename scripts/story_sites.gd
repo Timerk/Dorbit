@@ -240,8 +240,19 @@ func _input(event: InputEvent) -> void:
 		return
 	for index in tips.size():
 		for action: String in tips[index][0]:
-			if not tips_used[index] and event.is_action_pressed(action):
+			if not tips_used[index] and InputMap.has_action(action) and event.is_action_pressed(action):
 				tips_used[index] = true
+	if not tips_used.has(false):
+		tips_linger = TIPS_LINGER
+
+
+## Tick a row for a control that is not an input action, such as the HUD editor.
+func use_tip(action: String) -> void:
+	if tips.is_empty() or tips_linger >= 0.0:
+		return
+	for index in tips.size():
+		if action in tips[index][0]:
+			tips_used[index] = true
 	if not tips_used.has(false):
 		tips_linger = TIPS_LINGER
 

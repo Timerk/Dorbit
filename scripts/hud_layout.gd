@@ -17,6 +17,13 @@ const ITEMS := {
 }
 # Read-only default, so per-frame layout lookups do not allocate a Dictionary.
 const NO_ENTRY := {}
+# A new pilot's first flight starts calm: these panels appear at the first
+# Operations step that uses them. A saved editor entry for a panel overrides this.
+const REVEAL := {"radar": "survey_run", "guidance": "survey_run", "station": "beacon_parts"}
+static var reveal_steps: Dictionary[String, int] = {}
+# The editor chord, as a story controls row and hint token; it is not rebindable.
+const ACTION := "hud_editor"
+const CHORD := "Ctrl + Alt"
 
 var hud: FlightHud
 var editing := false
@@ -125,7 +132,20 @@ func speed_rect() -> Rect2:
 
 
 func shown(id: String) -> bool:
-	return entries.get(id, NO_ENTRY).get("visible", true)
+	var entry: Dictionary = entries.get(id, NO_ENTRY)
+	if entry.has("visible"):
+		return entry["visible"]
+	return not REVEAL.has(id) or revealed(id)
+
+
+## Whether the pilot has reached the step that introduces a panel. Without a
+## synchronized inventory, such as while disconnected, every panel shows as before.
+func revealed(id: String) -> bool:
+	if reveal_steps.is_empty():
+		for panel: String in REVEAL:
+			reveal_steps[panel] = Story.index(REVEAL[panel])
+	var story := hud.sector.story_state() if hud != null else NO_ENTRY
+	return story.is_empty() or int(story["step"]) >= reveal_steps[id]
 
 
 func rect_for(id: String) -> Rect2:
@@ -162,8 +182,9 @@ func header_rect(rect: Rect2) -> Rect2:
 	return Rect2(Vector2(rect.position.x, maxf(0, rect.position.y - 24)), Vector2(rect.size.x, 24))
 
 
-func begin_draw(canvas: Control, id: String) -> bool:
-	if not shown(id):
+## `always` draws a panel the tutorial still holds back, for gameplay feedback.
+func begin_draw(canvas: Control, id: String, always: bool = false) -> bool:
+	if not shown(id) and not (always and not entries.has(id)):
 		return false
 	var base := default_rect(id)
 	var actual := rect_for(id)
@@ -189,6 +210,8 @@ func set_editing(value: bool, resume: bool = true) -> void:
 	if value and (hud.sector.preflight or hud.sector.paused or not hud.sector.player.alive or (hud.sector.client_only and not hud.sector.session.active)):
 		return
 	editing = value
+	if value and is_instance_valid(hud.sector.story_sites):
+		hud.sector.story_sites.use_tip(ACTION)
 	hud.ammo_bar.close_picker()
 	drag_id = ""
 	sidebar.visible = value
