@@ -28,8 +28,10 @@ func run() -> void:
 
 	relay.configure(NetSimulator.UP, 60.0)
 	relay.configure(NetSimulator.DOWN, 25.0)
-	var up := delays(client, server, 8)
-	var down := delays(server, client, 8)
+	# With 20 samples p90 can discard two scheduler stalls. Eight samples made
+	# it the maximum, so a single late wake on Windows failed the test.
+	var up := delays(client, server, 20)
+	var down := delays(server, client, 20)
 	print("Relay delays: up %s ms, down %s ms" % [up, down])
 	check(within(up, 59.0, 75.0), "Upstream latency is applied within tolerance")
 	check(within(down, 24.0, 40.0), "Downstream latency is applied independently")
@@ -63,7 +65,10 @@ func run() -> void:
 	# Stopping delivers queued datagrams at once, so disconnect notices are not lost.
 	relay.configure(NetSimulator.UP, 2000.0)
 	client.put_packet(PackedByteArray([7]))
-	OS.delay_msec(20)
+	var deadline := Time.get_ticks_msec() + 1000
+	while relay.stats()["up"]["queued_packets"] == 0 and Time.get_ticks_msec() < deadline:
+		OS.delay_usec(500)
+	check(relay.stats()["up"]["queued_packets"] == 1, "The delayed datagram is queued before stopping")
 	var stopped_at := Time.get_ticks_msec()
 	relay.stop()
 	check(receive(server, 300) == PackedByteArray([7]) and Time.get_ticks_msec() - stopped_at < 300, "Stopping flushes queued datagrams")
@@ -111,8 +116,12 @@ func delays(sender: PacketPeerUDP, receiver: PacketPeerUDP, count: int) -> Packe
 	var result := PackedFloat32Array()
 	for index in count:
 		var sent := Time.get_ticks_usec()
-		sender.put_packet(PackedByteArray([index]))
-		result.append((Time.get_ticks_usec() - sent) / 1000.0 if not receive(receiver, 1000).is_empty() else INF)
+		var packet := PackedByteArray([index])
+		sender.put_packet(packet)
+		var arrived := receive(receiver, 1000)
+		var elapsed := (Time.get_ticks_usec() - sent) / 1000.0
+		check(arrived == packet, "Timing probe %d reaches its receiver" % index)
+		result.append(elapsed)
 	result.sort()
 	return result
 
