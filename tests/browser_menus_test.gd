@@ -75,6 +75,7 @@ func run() -> void:
 	var desktop := make_sector("DesktopPilot")
 	Sector.browser = true
 	var browser := make_sector("BrowserPilot")
+	RenderingServer.frame_post_draw.emit()
 	await settle()
 	check(desktop.settings.fullscreen and not browser.settings.fullscreen, "Only the browser ignores a saved fullscreen preference")
 	check(browser.offline and browser.preflight, "The browser opens the offline main menu")

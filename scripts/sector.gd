@@ -246,8 +246,13 @@ func _ready() -> void:
 		session.open_menu()
 	elif offline:
 		session.open_offline_main_menu()
-		# The tree is still adding this scene, so the server joins it next frame.
-		session.start_local.call_deferred()
+		if browser:
+			# The first draw can block longer than the browser's save-lock timeout.
+			# Claim the save only after that draw completes.
+			RenderingServer.frame_post_draw.connect(session.start_local, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
+		else:
+			# The tree is still adding this scene, so defer adding the server.
+			session.start_local.call_deferred()
 
 
 func _notification(what: int) -> void:
