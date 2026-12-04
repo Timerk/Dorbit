@@ -732,9 +732,9 @@ func draw_station_actions() -> void:
 	var away := player.map_id != 0 or player.global_position.distance_to(Sector.STATION_POSITION) > Sector.REPAIR_RADIUS
 	if not layout.editing and (not player.alive or (away and player.repair_seconds <= 0.0)):
 		return
-	# The repair robot's status is feedback for a key the pilot pressed, so it
-	# shows even before the tutorial introduces the station shortcuts.
-	if not layout.begin_draw(self, "station", away and not layout.editing):
+	# A working repair robot reports its status even before the tutorial
+	# introduces the station shortcuts; an idle one waits for that step.
+	if not layout.begin_draw(self, "station", away and player.robot_repairing and not layout.editing):
 		return
 	var rect := Rect2(target_rect().position - Vector2(0, 88 if sector.session.active else 66), Vector2(290, 78 if sector.session.active else 56))
 	draw_style_box(background, rect)
