@@ -71,8 +71,8 @@ card appear when the Operations prologue reaches **Survey Run**, its first
 waypoint beyond the outpost, and the station shortcuts card (shop, equipment,
 repair and contracts) appears at **Beacon Parts**, the first step that sends you
 back to dock. Until the destination card appears, the Controls pop-up takes its
-place at the top centre. The repair robot's status still shows whenever you
-start a field repair. Pilots past those steps, or who skip the prologue, see the
+place at the top centre. The repair robot's status still shows while it is
+repairing away from the outpost. Pilots past those steps, or who skip the prologue, see the
 full HUD. A panel you show, hide or move in the HUD editor keeps that choice
 whatever the tutorial step, and **Reset layout** returns to these defaults.
 The **Ring Scan** step teaches the editor: its hint and Controls pop-up name

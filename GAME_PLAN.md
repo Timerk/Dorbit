@@ -304,8 +304,8 @@ station shortcuts card. Each returns at the first Operations step that needs it:
 the radar and destination at Survey Run (step 2), the first waypoint beyond the
 outpost, plotted with the map and autopilot; the station shortcuts at Beacon
 Parts (step 8), the first step that sends the pilot back to dock, repair and
-deliver. The repair robot's status still appears when the pilot starts a field
-repair. While the destination card is hidden, the Controls pop-up moves up to
+deliver. The repair robot's status still appears while the robot is repairing
+away from the outpost; an idle robot waits for Beacon Parts. While the destination card is hidden, the Controls pop-up moves up to
 the top centre. Reveals follow the synchronized story step, so the dedicated
 server and offline mode behave alike, and pilots past those steps, including
 those who skipped the prologue, see the full HUD. Without a synchronized
