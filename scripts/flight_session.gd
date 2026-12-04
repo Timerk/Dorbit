@@ -1467,9 +1467,8 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 		var already_failed := store.failed
 		if not store.close() and not already_failed: stop_for_save_failure()
 	combat.finish()
-	multiplayer.multiplayer_peer.close()
+	close_transport()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
-	net_simulator.stop()
 	net_stats.has_server_state = false
 	for ship: Pilot in ships.values():
 		if ship != sector.player:
@@ -1542,8 +1541,14 @@ func _exit_tree() -> void:
 			combat.flush_boosts()
 		if not store.close() and not already_failed and sector.local_peer == null: get_tree().quit(1)
 	if active or connecting:
+		close_transport()
+
+
+func close_transport() -> void:
+	if net_simulator.is_running():
+		net_simulator.stop(multiplayer.multiplayer_peer.close)
+	else:
 		multiplayer.multiplayer_peer.close()
-	net_simulator.stop()
 
 
 func receives_map(visit: int) -> bool:
