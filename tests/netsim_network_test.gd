@@ -71,8 +71,9 @@ func run() -> void:
 	overlay.ghost_toggle.button_pressed = false
 	await process_frame
 	check(not overlay.ghost.visible, "The ghost can be hidden")
-	client.session.net_simulator.set_round_trip(80.0, 10.0, 5.0, 5.0)
-	# The relay flushes ENet's disconnect notice before it stops.
+	# ENet close sends one notice. Local teardown must forward it even when
+	# all upstream traffic was being dropped by the simulator.
+	client.session.net_simulator.configure(NetSimulator.UP, 40.0, 5.0, 100.0)
 	client.session.disconnect_session("Test leave")
 	check(not client.session.net_simulator.is_running(), "Disconnecting stops the relay")
 	deadline = Time.get_ticks_msec() + 3000
@@ -81,10 +82,10 @@ func run() -> void:
 	check(not server.session.ships.has(id), "The server sees the relayed pilot leave promptly")
 	client.session.use_net_simulator = false
 	check(client.session.join("127.0.0.1", test_port(24901)) == OK and not client.session.net_simulator.is_running(), "Normal joins bypass the relay")
-	deadline = Time.get_ticks_msec() + 5000
-	while not client.session.active and Time.get_ticks_msec() < deadline:
+	deadline = Time.get_ticks_msec() + 10000
+	while not client.session.received_snapshot and Time.get_ticks_msec() < deadline:
 		await process_frame
-	check(client.session.active, "The client reconnects directly")
+	check(client.session.active and client.session.received_snapshot, "The client reconnects directly (%s)" % client.session.status)
 	await process_frame
 	check(overlay.note.visible, "The overlay asks to reconnect when the relay is not in the path")
 	finish()
