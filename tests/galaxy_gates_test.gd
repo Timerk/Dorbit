@@ -86,8 +86,8 @@ func move_to(server: Sector, client: Sector, map: int) -> void:
 		await settle(0.08)
 
 
-## Wait for the client to have the current fitting before sending, then keep
-## the ship at the station until the action has a reply.
+## Wait for the authoritative visit, life and fitting before sending. Keep the
+## ship at the station until the action has a reply.
 func request(server: Sector, client: Sector, action: String, gate_id: String = VASHAR) -> void:
 	await move_to(server, client, 0)
 	station(server, client)
@@ -95,12 +95,20 @@ func request(server: Sector, client: Sector, action: String, gate_id: String = V
 	var id := client.multiplayer.get_unique_id()
 	var pilot_id := server.session.pilot_ids[id]
 	var revision: int = server.session.store.pilots[pilot_id]["equipment"]["revision"]
+	# A gate closing can return the server ship to M1 before the client sees
+	# the transfer. Each transfer increments the life sent with station actions.
+	var visit := server.session.ships[id].map_visit
+	var life: int = server.session.combat.records[id]["life"]
+	var station_ready := func() -> bool:
+		return (not combat.station_pending and combat.inventory.get("revision", -1) == revision
+			and client.player.map_visit == visit and int(client.player.get_meta("life", 0)) == life)
 	var deadline := Time.get_ticks_msec() + 8000
-	while (combat.station_pending or combat.inventory.get("revision", -1) != revision) and Time.get_ticks_msec() < deadline:
+	while client.session.active and not station_ready.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
-	var ready: bool = client.session.active and not combat.station_pending and combat.inventory.get("revision", -1) == revision
-	check(ready, "Station inventory is ready for %s / %s (status=%s, revision=%s, expected=%d, pending=%s)" % [
-		action, gate_id, client.session.status, combat.inventory.get("revision", -1), revision, combat.station_pending])
+	var ready: bool = client.session.active and station_ready.call()
+	check(ready, "Station is ready for %s / %s (status=%s, revision=%s/%d, visit=%d/%d, life=%s/%d, pending=%s)" % [
+		action, gate_id, client.session.status, combat.inventory.get("revision", -1), revision,
+		client.player.map_visit, visit, client.player.get_meta("life", 0), life, combat.station_pending])
 	if not ready:
 		return
 	combat.request_station(action, gate_id)
@@ -473,7 +481,11 @@ func run_gate(server: Sector, pilot: Sector, gate_id: String) -> void:
 	var label: String = definition["name"]
 	var operation_map: int = definition["signal"]["map"]
 	await request(server, pilot, "gate_signal", gate_id)
-	check(saved(server, pilot, gate_id)["signal"] == "active" and saved(server, pilot)["signal"] == "available", "%s operation is tracked separately from the Vashar one" % label)
+	var gate_signal: String = saved(server, pilot, gate_id)["signal"]
+	var vashar_signal: String = saved(server, pilot)["signal"]
+	check(gate_signal == "active" and vashar_signal == "available",
+		"%s operation is tracked separately from the Vashar one (gate=%s, Vashar=%s, reply=%s)" % [
+			label, gate_signal, vashar_signal, pilot.session.combat.station_message])
 	var drop: int = await kill_on_map(server, operation_map, [pilot])
 	check(drop >= 0 and int(server.loot.drops[drop].get("parts", {}).get(gate_id, 0)) >= 1, "%s kills during the %s operation carry its parts" % [SectorMaps.code(operation_map), label])
 	await pick_up(server, pilot, drop)
@@ -519,5 +531,4 @@ func run_gate(server: Sector, pilot: Sector, gate_id: String) -> void:
 	check(gate.phase == "victory" and store.pilots[pilot_id]["credits"] >= credits + int(definition["reward"]["credits"]), "Destroying the %s pays the %s reward" % [definition["boss"], label])
 	check(items.call() == items_before + 1, "A won roll places an %s in storage" % GalaxyGates.item_name(gate_id))
 	gate.tick(GalaxyGates.VICTORY_TIME + 0.1)
-	await settle(0.1)
 	check(not gate.active and server.session.ships[id].map_id == 0, "The %s closes and returns pilots home" % definition["arena"])
