@@ -71,8 +71,13 @@ func run() -> void:
 	overlay.sliders["loss_percent"].value = 10.0
 	check(client.session.net_simulator.conditions(NetSimulator.DOWN)["loss_percent"] == 10.0 and client.session.net_simulator.conditions(NetSimulator.UP)["loss_percent"] == 5.0, "Per-direction sliders change one direction")
 	check(not overlay.note.visible, "No reconnect note while the relay is in the path")
-	await process_frame
-	check(is_instance_valid(overlay.ghost) and overlay.ghost.visible and overlay.ghost.position.is_equal_approx(net.server_position), "The server ghost marks the authoritative position")
+	var ghost_matches := func() -> bool:
+		return is_instance_valid(overlay.ghost) and overlay.ghost.visible and overlay.ghost.position.is_equal_approx(net.server_position)
+	# Network polling can deliver a new position before the overlay's process turn.
+	deadline = Time.get_ticks_msec() + 2000
+	while not ghost_matches.call() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(ghost_matches.call(), "The server ghost marks the authoritative position")
 	overlay.ghost_toggle.button_pressed = false
 	await process_frame
 	check(not overlay.ghost.visible, "The ghost can be hidden")
