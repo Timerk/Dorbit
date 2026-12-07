@@ -2,6 +2,10 @@ extends "res://tests/network_test.gd"
 ## NetSimulator relay with raw UDP sockets: delay, jitter, loss, duplication,
 ## live reconfiguration and flushing on stop, in both directions.
 
+# The wall-clock sample includes both relay and receiver scheduling. Allow one
+# Windows timer tick (15.6 ms) plus poll overhead under CPU contention.
+const SCHEDULER_SLACK_MS := 25.0
+
 var server := PacketPeerUDP.new()
 var client := PacketPeerUDP.new()
 var relay := NetSimulator.new()
@@ -33,15 +37,15 @@ func run() -> void:
 	var up := delays(client, server, 20)
 	var down := delays(server, client, 20)
 	print("Relay delays: up %s ms, down %s ms" % [up, down])
-	check(within(up, 59.0, 75.0), "Upstream latency is applied within tolerance")
-	check(within(down, 24.0, 40.0), "Downstream latency is applied independently")
+	check(within(up, 59.0, 60.0 + SCHEDULER_SLACK_MS), "Upstream latency is applied within tolerance")
+	check(within(down, 24.0, 25.0 + SCHEDULER_SLACK_MS), "Downstream latency is applied independently")
 
 	check_live_latency_change()
 	relay.set_round_trip(100.0, 40.0)
 	check(relay.symmetric() and is_equal_approx(relay.conditions(NetSimulator.DOWN)["latency_ms"], 50.0), "Round-trip settings split evenly per direction")
 	var jittered := delays(client, server, 30)
 	print("Jittered delays: %s ms" % jittered)
-	check(within(jittered, 29.0, 80.0) and NetStats.percentile(jittered, 0.9) - jittered[0] > 15.0, "Jitter spreads delays within its bound")
+	check(within(jittered, 29.0, 70.0 + SCHEDULER_SLACK_MS) and NetStats.percentile(jittered, 0.9) - jittered[0] > 15.0, "Jitter spreads delays within its bound")
 
 	relay.configure(NetSimulator.BOTH, 0.0)
 	relay.reset_stats()
