@@ -44,6 +44,7 @@ var _mutex := Mutex.new()
 var _listeners: Array[Thread] = []
 var _pump: Thread
 var _closing := false
+var _stopping := false
 var _pumping := false
 var _rng := RandomNumberGenerator.new()
 var _client := PacketPeerUDP.new()
@@ -102,6 +103,7 @@ func start(address: String, port: int, bind_port: int = 0) -> Error:
 	_packets = [[], []]
 	_stats = [blank_stats(), blank_stats()]
 	_closing = false
+	_stopping = false
 	_pumping = true
 	_mutex.unlock()
 	_listeners = [Thread.new(), Thread.new()]
@@ -122,8 +124,11 @@ func stop(close_peer: Callable = Callable()) -> void:
 	_mutex.unlock()
 	if close_peer.is_valid():
 		close_peer.call()
-	# The upstream listener drains the local socket through this wake datagram,
-	# which is sent after closing ENet has handed its disconnect to the OS.
+	# ENet has handed its disconnect to the local socket. Tell both listeners
+	# to drain once more, and wake them in case they are blocked on an empty socket.
+	_mutex.lock()
+	_stopping = true
+	_mutex.unlock()
 	_waker.set_dest_address("127.0.0.1", listen_port)
 	_waker.put_packet(PackedByteArray([0]))
 	_waker.set_dest_address("127.0.0.1", _upstream.get_local_port())
@@ -227,7 +232,10 @@ func _listen(direction: int) -> void:
 	var socket := _client if direction == UP else _upstream
 	var waker_port := _waker.get_local_port()
 	while true:
-		if socket.wait() != OK:
+		_mutex.lock()
+		var stopping := _stopping
+		_mutex.unlock()
+		if not stopping and socket.wait() != OK:
 			OS.delay_usec(1000)
 		var now := Time.get_ticks_usec()
 		while socket.get_available_packet_count() > 0:
@@ -235,7 +243,7 @@ func _listen(direction: int) -> void:
 			if socket.get_packet_error() != OK:
 				continue
 			if socket.get_packet_port() == waker_port and socket.get_packet_ip() in ["127.0.0.1", "::ffff:127.0.0.1"]:
-				return
+				continue
 			if direction == UP and socket.get_packet_port() != _client_port:
 				# Follow the client's socket, including after it reconnects.
 				_mutex.lock()
@@ -243,6 +251,8 @@ func _listen(direction: int) -> void:
 				_client.set_dest_address(socket.get_packet_ip(), _client_port)
 				_mutex.unlock()
 			_schedule(direction, now, packet)
+		if stopping:
+			return
 
 
 func _schedule(direction: int, now: int, packet: PackedByteArray) -> void:
