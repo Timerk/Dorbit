@@ -9,6 +9,8 @@ const SCENE = preload("res://assets/ui/skylab/station.png")
 ## never its height, so wide browser windows keep the solar wings and spire.
 const SIDE_CROP := 0.03
 const FEATHER := 64.0
+## Clicks this close to a module's region still select it.
+const PADDING := 4.0
 ## Matches the starfield at the image edges, so the side bars read as space.
 const BACKDROP := Color("08121f")
 const REGIONS := {
@@ -70,12 +72,21 @@ func region(id: String) -> Rect2:
 	return Rect2(start, to_local_point(area.end) - start)
 
 
-## The module whose drawn machinery lies under a local position, if any.
+## The module whose drawn machinery lies under a local position, if any. Exact
+## regions win; a near miss within the padding goes to the closest region, so
+## touching regions such as Solar and Prometium Collector never steal clicks.
 func module_at(position: Vector2) -> String:
+	var chosen := ""
+	var nearest := PADDING
 	for id: String in REGIONS:
-		if region(id).grow(4).has_point(position):
+		var area := region(id)
+		if area.has_point(position):
 			return id
-	return ""
+		var distance := position.distance_to(position.clamp(area.position, area.end))
+		if distance <= nearest:
+			nearest = distance
+			chosen = id
+	return chosen
 
 
 ## A label of the given size beside its module, kept inside this control.

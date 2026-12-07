@@ -89,7 +89,7 @@ func _ready() -> void:
 	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			var chosen := art.module_at(canvas.get_local_mouse_position())
+			var chosen := art.module_at(event.position)
 			if not chosen.is_empty(): select_module(chosen))
 	for id: String in Skylab.MODULES:
 		var button := Button.new()
