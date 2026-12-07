@@ -11,12 +11,6 @@ class OreAmount extends LineEdit:
 	func apply() -> void:
 		if not valid_amount(): text = "0"
 
-const CAPTIONS := {
-	"solar": Vector2(.63, .018), "basic": Vector2(.54, .90), "storage": Vector2(.03, .66), "transport": Vector2(.08, .92),
-	"prometiumCollector": Vector2(.03, .22), "enduriumCollector": Vector2(.03, .39), "terbiumCollector": Vector2(.03, .55),
-	"prometidRefinery": Vector2(.80, .27), "duraniumRefinery": Vector2(.80, .43), "promeriumRefinery": Vector2(.80, .51),
-	"xeno": Vector2(.82, .65), "sepromRefinery": Vector2(.80, .82),
-}
 var sector: Sector
 var art: SkylabPreview
 var canvas: Control
@@ -95,13 +89,7 @@ func _ready() -> void:
 	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			var nearest := 48.0
-			var chosen := ""
-			for id: String in Skylab.MODULES:
-				var distance := canvas.get_local_mouse_position().distance_to(art.point(id))
-				if distance < nearest:
-					nearest = distance
-					chosen = id
+			var chosen := art.module_at(event.position)
 			if not chosen.is_empty(): select_module(chosen))
 	for id: String in Skylab.MODULES:
 		var button := Button.new()
@@ -454,10 +442,12 @@ func layout() -> void:
 	var connectors := {}
 	for id: String in buttons:
 		var button: Button = buttons[id]
-		button.size = Vector2(174, 42)
-		button.position = (CAPTIONS[id] * canvas.size).clamp(Vector2(3, 3), canvas.size - button.size - Vector2(3, 3))
-		var anchor := button.position + Vector2(button.size.x if button.position.x < art.point(id).x else 0, 30)
-		connectors[id] = anchor
+		# Labels follow the drawn image, not the canvas shape, so they stay beside
+		# their modules in wide browser windows and tall desktop windows alike.
+		var label := art.caption_rect(id, Vector2(174, 42).max(button.get_combined_minimum_size()))
+		button.size = label.size
+		button.position = label.position
+		connectors[id] = Vector2(label.end.x if label.get_center().x < art.point(id).x else label.position.x, label.get_center().y)
 	art.set_connectors(connectors, selected if detail.visible else "")
 	detail.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	detail.size = Vector2(488, minf(610, canvas.size.y - 16))
