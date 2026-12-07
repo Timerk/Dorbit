@@ -28,10 +28,17 @@ func close_offline(sector: Sector) -> void:
 	await settle(0.1)
 
 
-func wait_until(condition: Callable, seconds: float = 6.0) -> bool:
+## Polls once per physics frame, or once per process frame with `each_frame`.
+## Use `each_frame` for states that last only a few frames: the uncapped game
+## can run several process frames, and a whole in-process login, between two
+## physics frames.
+func wait_until(condition: Callable, seconds: float = 6.0, each_frame: bool = false) -> bool:
 	var deadline := Time.get_ticks_msec() + int(seconds * 1000)
 	while not condition.call() and Time.get_ticks_msec() < deadline:
-		await physics_frame
+		if each_frame:
+			await process_frame
+		else:
+			await physics_frame
 	return condition.call()
 
 
@@ -204,13 +211,16 @@ func run() -> void:
 	check(reset.visible, "Settings offers Reset progress offline")
 	reset.pressed.emit()
 	check(client.credits == credits and reset.text.contains("Confirm"), "The first press only asks for confirmation")
+	var replaced := client.session.local_authority.store
 	reset.pressed.emit()
 	check(await wait_until(func(): return docked(client) and client.credits == 0), "Confirming resets to a new docked pilot")
+	check(not replaced.locked and client.session.local_authority.store != replaced, "Reset closes the old offline save before the new pilot writes it")
 	check(saved_pilot().get("credits") == 0 and not saved_pilot()["equipment"]["items"].has("purchase-1") and not FileAccess.file_exists(save_path("pilots.json.corrupt")), "Reset replaces the save and deletes the kept copy")
 	check(client.main_menu.home.visible and client.toast.contains("progress reset"), "Reset returns to the Overview and says so")
 
 	# A failed write ends the offline session, not the game; a reset recovers.
 	var store: OfflineStore = client.session.local_authority.server.session.store
+	print("Expected below: \"Save temporary path already exists\", from the directory this test puts at pilots.json.tmp.")
 	DirAccess.make_dir_absolute(save_path("pilots.json.tmp"))
 	var ammo: Dictionary = store.pilots[OfflineAuthority.PILOT]["ammo"].duplicate()
 	ammo["x1"] -= 1
@@ -227,10 +237,13 @@ func run() -> void:
 	# interrupted login is retried.
 	var authority := client.session.local_authority
 	check(client.session.multiplayer.auth_timeout == 0.0 and authority.server.multiplayer.auth_timeout == 0.0, "The in-process login has no wall-clock timeout")
+	var switch_peer := authority.peer.next_client_id
 	client.session.disconnect_session("Switching sessions.")
-	check(await wait_until(func(): return client.session.connecting), "Offline mode reconnects after switching sessions")
+	# The in-process login finishes within a few process frames, often before
+	# the next physics frame, so look for it on every process frame.
+	check(await wait_until(func(): return client.session.connecting, 6.0, true), "Offline mode reconnects after switching sessions")
 	client.session.multiplayer.multiplayer_peer.close()
-	check(await wait_until(docked.bind(client)), "An interrupted offline login is retried")
+	check(await wait_until(docked.bind(client)) and authority.peer.next_client_id - switch_peer == 2 and client.session.local_authority == authority, "An interrupted offline login is retried on the same offline server")
 
 	# Logins the offline server keeps refusing are retried only a few times.
 	var first_peer := authority.peer.next_client_id
