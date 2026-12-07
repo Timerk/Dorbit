@@ -305,6 +305,27 @@ func run() -> void:
 	sector.preflight = true
 	layout.set_editing(true)
 	check(not layout.editing, "The customization shortcut is unavailable in the docked menu")
+	# The browser build cannot edit the netcode overlay its sidebar omits:
+	# drawing and hit tests use the sidebar's panel list.
+	for web: bool in [false, true]:
+		Sector.browser = web
+		var probe := HudLayout.new()
+		probe.hud = hud
+		probe.save_path = "user://hud-customization-probe.cfg"
+		hud.add_child(probe)
+		check(probe.panels.size() == probe.buttons.size() and probe.panels.all(func(id: String) -> bool: return probe.buttons.has(id)), "Editor panels match the sidebar (browser %s)" % web)
+		check(probe.panels.has("netcode") != web, "Only the desktop editor lists the netcode overlay (browser %s)" % web)
+		probe.editing = true
+		probe.sidebar.hide()
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.position = probe.rect_for("netcode").end - Vector2(40, 40)
+		probe._input(press)
+		check((probe.selected_id == "netcode") != web, "Clicking the netcode area selects it only where the sidebar lists it (browser %s)" % web)
+		probe.editing = false
+		probe.free()
+	Sector.browser = false
 	sector.settings.show_performance = initial_performance
 	sector.settings.save()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(layout.save_path))

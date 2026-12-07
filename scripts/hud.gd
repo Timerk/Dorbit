@@ -673,9 +673,11 @@ func draw_context() -> void:
 	layout.end_draw(self)
 
 
-# Centered under the destination card, clear of the side cards and the reticle.
+# Centered under the destination card, clear of the side cards and the reticle,
+# or at the top while the first flight still holds that card back.
 func tutorial_rect() -> Rect2:
-	return Rect2((size.x - 300) * 0.5, navigation.guidance_rect().end.y + 12, 300, 130)
+	var top := navigation.guidance_rect().end.y + 12 if layout.shown("guidance") else TOP_MARGIN
+	return Rect2((size.x - 300) * 0.5, top, 300, 130)
 
 
 func draw_tutorial() -> void:
@@ -730,7 +732,9 @@ func draw_station_actions() -> void:
 	var away := player.map_id != 0 or player.global_position.distance_to(Sector.STATION_POSITION) > Sector.REPAIR_RADIUS
 	if not layout.editing and (not player.alive or (away and player.repair_seconds <= 0.0)):
 		return
-	if not layout.begin_draw(self, "station"):
+	# A working repair robot reports its status even before the tutorial
+	# introduces the station shortcuts; an idle one waits for that step.
+	if not layout.begin_draw(self, "station", away and player.robot_repairing and not layout.editing):
 		return
 	var rect := Rect2(target_rect().position - Vector2(0, 88 if sector.session.active else 66), Vector2(290, 78 if sector.session.active else 56))
 	draw_style_box(background, rect)

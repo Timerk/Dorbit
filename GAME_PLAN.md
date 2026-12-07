@@ -298,6 +298,32 @@ status retain their gameplay triggers after editing. Contact markers track their
 world positions, and rescue/radiation screen effects retain their gameplay role.
 Minimum sizes, grid spacing and editor comfort remain playtesting settings.
 
+On 2026-12-04 the user found the first flight too busy and asked for a calmer
+start. A new pilot's first flight hides the destination card, the radar and the
+station shortcuts card. Each returns at the first Operations step that needs it:
+the radar and destination at Survey Run (step 2), the first waypoint beyond the
+outpost, plotted with the map and autopilot; the station shortcuts at Beacon
+Parts (step 8), the first step that sends the pilot back to dock, repair and
+deliver. The repair robot's status still appears while the robot is repairing
+away from the outpost; an idle robot waits for Beacon Parts. While the destination card is hidden, the Controls pop-up moves up to
+the top centre. Reveals follow the synchronized story step, so the dedicated
+server and offline mode behave alike, and pilots past those steps, including
+those who skipped the prologue, see the full HUD. Without a synchronized
+inventory every panel shows. A saved HUD editor entry outranks the tutorial:
+panels shown, hidden or moved keep their saved state, and the sidebar can reopen
+any instrument. Reset layout returns to the tutorial defaults. Existing layout
+files are unchanged.
+
+The same request asked for the tutorial to teach HUD customization. Ring Scan,
+where the pilot holds still for the scan, carries the lesson: its hint and
+Controls pop-up name the Ctrl + Alt chord through `GameSettings.binding_text`,
+and the row ticks when the pilot opens the editor. This adds no story step, so
+step indices, save schema 8 and the network protocol are unchanged. A separate
+"open the HUD editor" step remains possible; it would need a save migration that
+shifts stored step indices and a client-reported completion event. Further
+first-flight reductions, such as holding back the target card or unused
+quickslots, remain proposals for playtesting.
+
 The native flight HUD follows the [approved shared UI design](docs/hud-design/README.md).
 Contracts and radar share a small top margin; ship, destination and target cards
 align along the bottom. Contextual objectives, pending rewards, cargo FULL,
