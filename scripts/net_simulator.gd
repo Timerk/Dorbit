@@ -43,7 +43,8 @@ var server_port: int = 0
 var _mutex := Mutex.new()
 var _listeners: Array[Thread] = []
 var _pump: Thread
-var _running := false
+var _closing := false
+var _stopping := false
 var _pumping := false
 var _rng := RandomNumberGenerator.new()
 var _client := PacketPeerUDP.new()
@@ -101,7 +102,8 @@ func start(address: String, port: int, bind_port: int = 0) -> Error:
 	_due = [[], []]
 	_packets = [[], []]
 	_stats = [blank_stats(), blank_stats()]
-	_running = true
+	_closing = false
+	_stopping = false
 	_pumping = true
 	_mutex.unlock()
 	_listeners = [Thread.new(), Thread.new()]
@@ -112,16 +114,21 @@ func start(address: String, port: int, bind_port: int = 0) -> Error:
 	return OK
 
 
-## Stops the relay. Datagrams already received, including ones still delayed,
-## are delivered immediately first, so a disconnect notice sent just before
-## stopping still reaches the server.
-func stop() -> void:
+## Stops the relay and delivers pending datagrams. If closing an ENet peer,
+## capture its one-shot disconnect datagram without applying simulated loss.
+func stop(close_peer: Callable = Callable()) -> void:
 	if _pump == null:
 		return
 	_mutex.lock()
-	_running = false
+	_closing = close_peer.is_valid()
 	_mutex.unlock()
-	# Wake the blocked receivers; they skip these datagrams.
+	if close_peer.is_valid():
+		close_peer.call()
+	# ENet has handed its disconnect to the local socket. Tell both listeners
+	# to drain once more, and wake them in case they are blocked on an empty socket.
+	_mutex.lock()
+	_stopping = true
+	_mutex.unlock()
 	_waker.set_dest_address("127.0.0.1", listen_port)
 	_waker.put_packet(PackedByteArray([0]))
 	_waker.set_dest_address("127.0.0.1", _upstream.get_local_port())
@@ -225,7 +232,10 @@ func _listen(direction: int) -> void:
 	var socket := _client if direction == UP else _upstream
 	var waker_port := _waker.get_local_port()
 	while true:
-		if socket.wait() != OK:
+		_mutex.lock()
+		var stopping := _stopping
+		_mutex.unlock()
+		if not stopping and socket.wait() != OK:
 			OS.delay_usec(1000)
 		var now := Time.get_ticks_usec()
 		while socket.get_available_packet_count() > 0:
@@ -241,10 +251,7 @@ func _listen(direction: int) -> void:
 				_client.set_dest_address(socket.get_packet_ip(), _client_port)
 				_mutex.unlock()
 			_schedule(direction, now, packet)
-		_mutex.lock()
-		var running := _running
-		_mutex.unlock()
-		if not running:
+		if stopping:
 			return
 
 
@@ -254,6 +261,12 @@ func _schedule(direction: int, now: int, packet: PackedByteArray) -> void:
 	var counters := _stats[direction]
 	counters["received_packets"] += 1
 	counters["received_bytes"] += packet.size()
+	if _closing:
+		_due[direction].append(FLUSH)
+		_packets[direction].append(packet)
+		counters["queued_packets"] = _due[direction].size()
+		_mutex.unlock()
+		return
 	var copies := 1
 	if _rng.randf() * 100.0 < settings["loss_percent"]:
 		copies = 0
