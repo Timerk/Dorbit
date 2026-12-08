@@ -72,7 +72,15 @@ waypoint beyond the outpost, and the station shortcuts card (shop, equipment,
 repair and contracts) appears at **Beacon Parts**, the first step that sends you
 back to dock. Until the destination card appears, the Controls pop-up takes its
 place at the top centre. The repair robot's status still shows while it is
-repairing away from the outpost. Pilots past those steps, or who skip the prologue, see the
+repairing away from the outpost. The control-hints row also returns at Survey
+Run; during Comms Check the Operations card and Controls pop-up teach steering,
+and the launch notice leaves the steering reminder to an open Controls pop-up.
+The target card appears at **First Contact**, the first step that targets an
+alien, or as soon as you lock a target. Until **Heavier Resistance** teaches
+rockets and ammunition switching, the quickslot bar shows only the slots that
+can act (on a starter ship x1, R-310 and rocket fire), packed and centred. Open
+**+**, the HUD editor, or change an assignment, orientation or the bar's position
+to see all ten slots; assignments never change. Pilots past those steps, or who skip the prologue, see the
 full HUD. A panel you show, hide or move in the HUD editor keeps that choice
 whatever the tutorial step, and **Reset layout** returns to these defaults.
 The **Ring Scan** step teaches the editor: its hint and Controls pop-up name
@@ -101,8 +109,9 @@ Review the [HUD editor](docs/feedback/hud-editor-1440.png) and a
 [customized flight layout](docs/feedback/hud-customized-1440.png).
 
 `tests/first_flight_test.gd` launches a new offline pilot and checks which
-panels the first flight shows, each reveal step, the HUD editor lesson and that
-saved layouts keep their panels. Run it with a renderer and
+panels the first flight shows, each reveal step, the early-lock target card,
+the shorter quickslot bar, the HUD editor lesson and that saved layouts and
+quickslot choices keep their panels and slots. Run it with a renderer and
 `DORBIT_CAPTURE_LABEL=<name>` to save `build/validation/first-flight-<name>-*.png`
 at 1920×1080 and 1920×870 instead.
 
@@ -413,6 +422,9 @@ a picker item uses it directly. **Clear slot** removes an assignment; **Reset
 slots** restores defaults. Choose horizontal or vertical orientation. Closing
 the picker finishes customization. Ctrl + Alt separately edits HUD placement
 and stops local input while open.
+
+A new pilot's untouched bar shows only its usable slots until the Heavier
+Resistance step; see [Flight HUD](#flight-hud).
 
 Assignments and orientation persist on this device in `user://quickslots.cfg`.
 HUD layout reset does not clear assignments. Empty or unavailable actions remain
