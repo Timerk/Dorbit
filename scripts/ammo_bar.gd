@@ -268,6 +268,10 @@ func toggle_orientation() -> void:
 
 ## Clearance from the status cards when the bar sits between them.
 const BOTTOM_GAP := 16.0
+## Until this step teaches rockets and ammunition switching, a new pilot's
+## untouched bar shows only the slots that can act now. See tutorial_bar().
+const REVEAL_STEP := "heavier_resistance"
+static var reveal_step := -1
 
 
 func default_rect() -> Rect2:
@@ -283,6 +287,43 @@ func default_rect() -> Rect2:
 	return Rect2(Vector2(x, hud_size.y - FlightHud.BOTTOM_MARGIN - lift - dimensions.y), dimensions)
 
 
+## Whether the bar shows only its useful slots, centred where the full bar sits.
+## It applies to a new pilot before Heavier Resistance with the default
+## assignments, orientation and placement. Quickslot editing (+), the HUD editor,
+## changed assignments or a saved bar position show every slot, as does a
+## pilot without synchronized story progress.
+func tutorial_bar() -> bool:
+	var layout := sector.hud.layout
+	if slot_editing or layout.editing or config.vertical or layout.entries.has("ammo") or config.slots != Quickslots.DEFAULT_SLOTS:
+		return false
+	var story := sector.story_state()
+	if reveal_step < 0:
+		reveal_step = Story.index(REVEAL_STEP)
+	return not story.is_empty() and int(story["step"]) < reveal_step
+
+
+## A slot the tutorial bar keeps: laser and rocket ammunition the ship holds or
+## has selected, rocket fire, and launcher, unload or extras only when usable.
+func useful(action: String) -> bool:
+	var ship := sector.player
+	var rockets := ship.rockets
+	if action.begins_with("ammo:"):
+		var kind := action.trim_prefix("ammo:")
+		if Ammunition.TYPES.has(kind):
+			return kind == ship.ammo_type or int(ship.ammo.get(kind, 0)) > 0
+		if Ammunition.ROCKETS.has(kind):
+			if Ammunition.ROCKETS[kind]["launcher"]:
+				return rockets.capacity > 0 and rockets.available(kind) > 0
+			return kind == rockets.single_type or rockets.available(kind) > 0
+		return false
+	match action:
+		"": return false
+		"rocket:single": return true
+		"rocket:launcher": return rockets.capacity > 0
+		"rocket:unload": return rockets.loaded > 0 or rockets.loading
+	return state_for(action).get("available", false)
+
+
 func update_geometry() -> void:
 	if not is_instance_valid(sector.hud) or not is_instance_valid(sector.hud.layout):
 		return
@@ -290,10 +331,23 @@ func update_geometry() -> void:
 	size = default_rect().size
 	position = rect.position
 	scale = Vector2.ONE * (rect.size.x / size.x)
+	var compact := not config.vertical and tutorial_bar()
+	var count := 0
 	for index in tiles.size():
-		tiles[index].position = Vector2(0, index * 51) if config.vertical else Vector2(index * 71, 0)
-		tiles[index].size = Vector2(90, 48) if config.vertical else Vector2(66, 80)
+		var tile := tiles[index]
+		tile.visible = not compact or useful(config.slots[index])
+		var place := count if compact else index
+		tile.position = Vector2(0, place * 51) if config.vertical else Vector2(place * 71, 0)
+		tile.size = Vector2(90, 48) if config.vertical else Vector2(66, 80)
+		if tile.visible:
+			count += 1
 	toolbar.position = Vector2(0, 510) if config.vertical else Vector2(710, 0)
+	if compact:
+		# Shrink to the kept slots and the + button, centred on the full bar.
+		var width := count * 71 + 35.0
+		position.x += (size.x - width) * 0.5 * scale.x
+		size.x = width
+		toolbar.position.x = count * 71
 	toolbar.size = Vector2(90, 38) if config.vertical else Vector2(35, 80)
 	var area: Vector2 = get_parent().size
 	var above := rect.position.y - 24
