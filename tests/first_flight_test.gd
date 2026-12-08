@@ -82,12 +82,31 @@ func station_drawn(client: Sector) -> bool:
 ## The quickslot actions the bar shows, in screen order.
 func bar_slots(client: Sector) -> Array[String]:
 	await process_frame
+	# process_frame resumes before the bar's own _process; lay it out now.
 	var bar := client.hud.ammo_bar
+	bar.update_geometry()
 	var result: Array[String] = []
 	for index in bar.tiles.size():
 		if bar.tiles[index].visible:
 			result.append(bar.config.slots[index])
 	return result
+
+
+## Press a quickslot key through the flight input handler.
+func press_quickslot(client: Sector, slot: int) -> void:
+	var event := InputEventAction.new()
+	event.action = "quickslot_%d" % slot
+	event.pressed = true
+	client._unhandled_input(event)
+	await process_frame
+
+
+## The on-screen centre of the tile showing an action, or a far point if hidden.
+func tile_point(client: Sector, action: String) -> Vector2:
+	var bar := client.hud.ammo_bar
+	bar.update_geometry()
+	var index := bar.config.slots.find(action)
+	return bar.tiles[index].get_global_rect().get_center() if index >= 0 and bar.tiles[index].visible else Vector2(-1, -1)
 
 
 ## Whether the shown tiles sit side by side with the + button, centred on the
@@ -160,18 +179,56 @@ func run() -> void:
 	layout.set_editing(true)
 	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "The HUD editor shows the whole quickslot bar")
 	layout.set_editing(false)
-	client.player.ammo["x2"] = 100
-	check(await bar_slots(client) == ["ammo:x1", "ammo:x2", "ammo:r-310", "rocket:single"], "Ammunition the pilot holds joins the bar")
-	client.player.ammo["x2"] = 0
-	# Changed assignments or orientation keep the whole bar.
+	# A hidden slot's key cannot select ammunition the ship does not carry.
+	await press_quickslot(client, 2)
+	check(client.player.ammo_type == "x1" and client.toast == "No x2 ammunition.", "A hidden empty ammunition key keeps x1 selected")
+	check(await bar_slots(client) == starter_bar, "A hidden slot's key does not reveal its tile")
+	await press_quickslot(client, 9)
+	check(await bar_slots(client) == starter_bar, "A hidden unload key does nothing")
+	# Ammunition granted by the server joins the bar, in slot order.
+	var server := client.session.local_authority.server
+	var ship: Pilot = server.session.ships[server.session.ships.keys()[0]]
+	ship.ammo["x2"] = 100
+	check(await wait_until(func(): return int(client.player.ammo.get("x2", 0)) == 100), "The client receives x2 ammunition from the offline server")
+	check(await bar_slots(client) == ["ammo:x1", "ammo:x2", "ammo:r-310", "rocket:single"] and bar_packed(client), "Ammunition the pilot holds joins the bar")
+	ship.ammo["x2"] = 0
+	check(await wait_until(func(): return int(client.player.ammo.get("x2", 0)) == 0), "The client receives the empty x2 count")
+	# Loading the last launcher rounds keeps the launcher tile where Fire was.
+	var rockets := client.player.rockets
+	var saved := [rockets.capacity, rockets.loaded, int(client.player.ammo["eco-10"])]
+	rockets.capacity = 3
+	client.player.ammo["eco-10"] = 3
+	rockets.loaded = 0
+	var load_point := tile_point(client, "rocket:launcher")
+	var ammo_point := tile_point(client, "ammo:eco-10")
+	rockets.loaded = 3
+	check(load_point.x > 0 and tile_point(client, "rocket:launcher") == load_point and tile_point(client, "ammo:eco-10") == ammo_point, "Loading every launcher round keeps Load and Fire on one spot")
+	rockets.capacity = saved[0]
+	rockets.loaded = saved[1]
+	client.player.ammo["eco-10"] = saved[2]
+	# Customizing the quickslots keeps the whole bar until Reset slots.
 	bar.config.save_path = "user://first-flight-quickslots.cfg"
 	bar.config.assign(9, "ammo:x3")
 	check(await bar_slots(client) == bar.config.slots and bar.config.slots[9] == "ammo:x3", "A changed assignment shows every slot")
+	bar.config.assign(9, "")
+	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "Clearing a changed slot back to the defaults keeps every slot")
+	bar.config.load_from()
+	check(bar.config.customized and await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "The customization survives a reload")
 	bar.config.reset_slots()
 	check(await bar_slots(client) == starter_bar, "Reset slots returns to the first-flight bar")
-	bar.config.vertical = true
+	bar.begin_editing()
+	bar.toggle_orientation()
 	check((await bar_slots(client)).size() == Quickslots.DEFAULT_SLOTS.size(), "A vertical bar shows every slot")
-	bar.config.vertical = false
+	bar.toggle_orientation()
+	bar.close_picker()
+	check(layout.entries.has("ammo") and await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "Turning the bar back horizontal keeps every slot")
+	bar.config.reset_slots()
+	check(await bar_slots(client) == starter_bar and bar_packed(client), "Reset slots after an orientation change returns to the first-flight bar")
+	layout.entries.clear()
+	layout.load_layout()
+	check(layout.entries.has("ammo") and await bar_slots(client) == starter_bar, "The orientation placement reloads without hiding the first-flight bar")
+	layout.entries.clear()
+	layout.save_layout()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(bar.config.save_path))
 	# Locking a target before First Contact shows the card for that lock.
 	var alien: Alien = null
@@ -189,8 +246,6 @@ func run() -> void:
 	check(is_equal_approx(hud.tutorial_rect().position.y, FlightHud.TOP_MARGIN), "Controls tips move up into the free top centre")
 	check(layout.entries.is_empty(), "Tutorial reveals are not written to the saved layout")
 	# Complete the first step for real: the server sees the ship at the rendezvous.
-	var server := client.session.local_authority.server
-	var ship: Pilot = server.session.ships[server.session.ships.keys()[0]]
 	ship.position = Story.site_position(Story.STEPS[0])
 	check(await wait_until(func(): return int(client.story_state().get("step", 0)) == 1), "Reaching the rendezvous advances the offline story")
 	# Leave the rendezvous, so returning to the first step does not complete it again.
