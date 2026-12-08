@@ -11,6 +11,9 @@ const DEFAULT_SLOTS: Array[String] = [
 ]
 var slots: Array[String] = DEFAULT_SLOTS.duplicate()
 var vertical := false
+# Whether the pilot changed assignments or orientation since the last Reset
+# slots; until then a new pilot's bar may show only its usable slots.
+var customized := false
 var save_path := PATH
 
 
@@ -32,6 +35,7 @@ func assign(index: int, action: String) -> void:
 	if index < 0 or index >= slots.size() or not valid_id(action):
 		return
 	slots[index] = action
+	customized = true
 	changed.emit()
 
 
@@ -41,11 +45,13 @@ func swap(first: int, second: int) -> void:
 	var previous := slots[first]
 	slots[first] = slots[second]
 	slots[second] = previous
+	customized = true
 	changed.emit()
 
 
 func reset_slots() -> void:
 	slots = DEFAULT_SLOTS.duplicate()
+	customized = false
 	changed.emit()
 
 
@@ -53,12 +59,14 @@ func save() -> bool:
 	var config := ConfigFile.new()
 	config.set_value("bar", "slots", slots)
 	config.set_value("bar", "vertical", vertical)
+	config.set_value("bar", "customized", customized)
 	return config.save(save_path) == OK
 
 
 func load_from() -> void:
 	slots = DEFAULT_SLOTS.duplicate()
 	vertical = false
+	customized = false
 	var config := ConfigFile.new()
 	if config.load(save_path) != OK:
 		return
@@ -69,3 +77,6 @@ func load_from() -> void:
 				slots[index] = stored[index]
 	var orientation: Variant = config.get_value("bar", "vertical", false)
 	vertical = orientation is bool and orientation
+	# Files from earlier builds have no flag: treat changed slots as customized.
+	var flag: Variant = config.get_value("bar", "customized", slots != DEFAULT_SLOTS or vertical)
+	customized = flag is bool and flag

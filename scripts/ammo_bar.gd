@@ -259,8 +259,11 @@ func toggle_orientation() -> void:
 	var previous := layout.rect_for("ammo")
 	var factor := previous.size.x / default_rect().size.x
 	config.vertical = not config.vertical
+	config.customized = true
 	var dimensions := default_rect().size * factor
 	layout.store_rect("ammo", Rect2(previous.get_center() - dimensions * 0.5, dimensions))
+	# Marks a placement made by the orientation change, not by the HUD editor.
+	layout.entries["ammo"][HudLayout.ORIENTATION] = true
 	layout.save_layout()
 	config.changed.emit()
 	update_geometry()
@@ -288,13 +291,15 @@ func default_rect() -> Rect2:
 
 
 ## Whether the bar shows only its useful slots, centred where the full bar sits.
-## It applies to a new pilot before Heavier Resistance with the default
-## assignments, orientation and placement. Quickslot editing (+), the HUD editor,
-## changed assignments or a saved bar position show every slot, as does a
-## pilot without synchronized story progress.
+## It applies to a new pilot before Heavier Resistance who has not customized
+## the quickslots since the last Reset slots, nor moved or resized the bar in
+## the HUD editor. Quickslot editing (+) and the HUD editor show every slot, as
+## does a pilot without synchronized story progress.
 func tutorial_bar() -> bool:
 	var layout := sector.hud.layout
-	if slot_editing or layout.editing or config.vertical or layout.entries.has("ammo") or config.slots != Quickslots.DEFAULT_SLOTS:
+	var entry: Dictionary = layout.entries.get("ammo", HudLayout.NO_ENTRY)
+	var placed: bool = entry.has("position") and not entry.get(HudLayout.ORIENTATION, false)
+	if slot_editing or layout.editing or config.vertical or config.customized or placed:
 		return false
 	var story := sector.story_state()
 	if reveal_step < 0:
@@ -313,14 +318,16 @@ func useful(action: String) -> bool:
 			return kind == ship.ammo_type or int(ship.ammo.get(kind, 0)) > 0
 		if Ammunition.ROCKETS.has(kind):
 			if Ammunition.ROCKETS[kind]["launcher"]:
-				return rockets.capacity > 0 and rockets.available(kind) > 0
+				# Loaded rounds still count, so loading never moves the launcher tile.
+				return rockets.capacity > 0 and (kind == rockets.launcher_type or int(ship.ammo.get(kind, 0)) > 0)
 			return kind == rockets.single_type or rockets.available(kind) > 0
 		return false
 	match action:
 		"": return false
 		"rocket:single": return true
 		"rocket:launcher": return rockets.capacity > 0
-		"rocket:unload": return rockets.loaded > 0 or rockets.loading
+		# Shown with a fitted launcher, so loading never shifts the centred tiles.
+		"rocket:unload": return rockets.capacity > 0
 	return state_for(action).get("available", false)
 
 
@@ -404,6 +411,17 @@ func icon(model: String) -> Texture2D:
 
 static func compact_count(amount: int) -> String:
 	return StationShop.credits_text(amount) if amount < 1000000 else ("%.1fM" % (amount / 1000000.0) if amount < 1000000000 else "%.1fB" % (amount / 1000000000.0))
+
+
+## A quickslot key. A slot the tutorial bar hides stays inert, so its key
+## cannot select ammunition the ship does not carry.
+func press_slot(index: int) -> void:
+	var action := config.slots[index]
+	if tutorial_bar() and not useful(action):
+		if action.begins_with("ammo:"):
+			sector.notify("No %s ammunition." % state_for(action)["name"])
+		return
+	activate(action)
 
 
 func activate(action: String) -> void:

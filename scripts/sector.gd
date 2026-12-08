@@ -353,7 +353,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	for index in hud.ammo_bar.config.slots.size():
 		if event.is_action_pressed("quickslot_%d" % (index + 1)):
-			hud.ammo_bar.activate(hud.ammo_bar.config.slots[index])
+			hud.ammo_bar.press_slot(index)
 			get_viewport().set_input_as_handled()
 			return
 	if event.is_action_pressed("rocket") and not event.is_echo():
