@@ -134,16 +134,41 @@ func run() -> void:
 	var earned := client.credits
 	check(earned == int(saved_pilot()["credits"]) and earned > laser_price, "Kill and contract rewards are written: %d CR" % earned)
 	session.quit_to_menu()
-	check(await wait_until(func(): return client.preflight and docked(client)), "Quit to main menu docks the ship at the station")
+	var returned := await wait_until(func(): return client.preflight and docked(client))
+	check(returned, "Quit to main menu docks the ship at the station")
+	if not returned:
+		finish()
+		return
 
-	# Buy and fit through the shop and hangar handlers.
+	# Alien damage during the hunt can keep station services on cooldown after docking.
+	var shop_ready := await wait_until(func(): return client.shop.purchase_blocker("laser").is_empty(), 15.0)
+	check(shop_ready, "Docked offline shop becomes available after combat (last blocker was '%s')" % client.shop.purchase_blocker("laser"))
+	if not shop_ready:
+		finish()
+		return
+
+	var combat := session.combat
 	client.shop.purchase("laser")
-	check(await wait_until(func(): return session.combat.inventory["items"].has("purchase-1")), "Offline shop purchases reach storage")
-	check(client.credits == earned - laser_price and saved_pilot()["equipment"]["items"].has("purchase-1"), "The purchase charges its price and is written at once")
-	await wait_until(func(): return not session.combat.station_pending)
+	var replied := await wait_until(func(): return not combat.station_pending)
+	var purchased: bool = (replied and combat.station_message == "Purchased. Item is in storage."
+		and combat.inventory.get("items", {}).has("purchase-1"))
+	check(purchased, "Offline shop purchases reach storage (station reply was '%s')" % combat.station_message)
+	if not purchased:
+		finish()
+		return
+
+	var saved_items: Dictionary = saved_pilot().get("equipment", {}).get("items", {})
+	check(client.credits == earned - laser_price and saved_items.has("purchase-1"), "The purchase charges its price and is written at once")
 	client.equipment_menu.move_item("purchase-1", "laser2")
-	check(await wait_until(func(): return session.combat.inventory["items"]["purchase-1"]["slot"] == "laser2"), "Offline hangar fitting installs the laser")
-	check(saved_pilot()["equipment"]["items"]["purchase-1"]["slot"] == "laser2", "The fitting is written to the offline save")
+	replied = await wait_until(func(): return not combat.station_pending)
+	var fitted: bool = (replied and combat.station_message == "Fitting saved."
+		and combat.inventory.get("items", {}).get("purchase-1", {}).get("slot") == "laser2")
+	check(fitted, "Offline hangar fitting installs the laser (station reply was '%s')" % combat.station_message)
+	if not fitted:
+		finish()
+		return
+	saved_items = saved_pilot().get("equipment", {}).get("items", {})
+	check(saved_items.get("purchase-1", {}).get("slot") == "laser2", "The fitting is written to the offline save")
 	check(DirAccess.get_files_at(OfflineAuthority.directory()) == PackedStringArray(["pilots.json"]) and DirAccess.get_directories_at(OfflineAuthority.directory()) == PackedStringArray([OfflineOwnership.LOCK]), "The offline save is one file, with no journal, backup or ledger lock")
 	var credits := client.credits
 	await check_gate_switch(client)
@@ -156,7 +181,8 @@ func run() -> void:
 	check(saved_pilot()["ammo"]["x1"] == x1, "Closing the game writes combat use not yet saved")
 	client = make_offline("ReloadedPilot")
 	check(await wait_until(docked.bind(client)), "The reloaded game reconnects to the offline pilot")
-	check(client.credits == credits and client.session.combat.inventory["items"]["purchase-1"]["slot"] == "laser2", "Credits and fitting persist across a reload")
+	var reloaded_items: Dictionary = client.session.combat.inventory.get("items", {})
+	check(client.credits == credits and reloaded_items.get("purchase-1", {}).get("slot") == "laser2", "Credits and fitting persist across a reload")
 
 	# A temporary file from a write that stopped before its rename is ignored.
 	await close_offline(client)
