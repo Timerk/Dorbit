@@ -19,7 +19,12 @@ const ITEMS := {
 const NO_ENTRY := {}
 # A new pilot's first flight starts calm: these panels appear at the first
 # Operations step that uses them. A saved editor entry for a panel overrides this.
-const REVEAL := {"radar": "survey_run", "guidance": "survey_run", "station": "beacon_parts"}
+# The control hints wait until Comms Check has taught steering and thrust; the
+# target card waits for First Contact, unless the pilot locks a target earlier.
+const REVEAL := {
+	"radar": "survey_run", "guidance": "survey_run", "controls": "survey_run",
+	"target": "first_contact", "station": "beacon_parts",
+}
 static var reveal_steps: Dictionary[String, int] = {}
 # The editor chord, as a story controls row and hint token; it is not rebindable.
 const ACTION := "hud_editor"

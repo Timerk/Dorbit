@@ -786,9 +786,13 @@ func _draw() -> void:
 		draw_speed()
 		layout.end_draw(self)
 		marker_labels.append(layout.rect_for("speed"))
-	if layout.begin_draw(self, "target"):
+	# A target locked before First Contact shows its card as feedback for that lock.
+	var locked := is_instance_valid(sector.target) and not layout.editing
+	if layout.begin_draw(self, "target", locked):
 		draw_target_panel()
 		layout.end_draw(self)
+		if not layout.shown("target"):
+			marker_labels.append(layout.rect_for("target"))
 	draw_station_actions()
 	if layout.begin_draw(self, "controls"):
 		draw_controls()
