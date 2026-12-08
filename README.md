@@ -78,9 +78,11 @@ and the launch notice leaves the steering reminder to an open Controls pop-up.
 The target card appears at **First Contact**, the first step that targets an
 alien, or as soon as you lock a target. Until **Heavier Resistance** teaches
 rockets and ammunition switching, the quickslot bar shows only the slots that
-can act (on a starter ship x1, R-310 and rocket fire), packed and centred. Open
-**+**, the HUD editor, or change an assignment, orientation or the bar's position
-to see all ten slots; assignments never change. Pilots past those steps, or who skip the prologue, see the
+can act (on a starter ship x1, R-310 and rocket fire), packed and centred; a
+hidden slot's key does nothing. Open **+** or the HUD editor to see all ten
+slots. Changing an assignment or the orientation keeps all ten until **Reset
+slots**, and moving the bar in the HUD editor keeps all ten until **Reset
+layout**; assignments never change. Pilots past those steps, or who skip the prologue, see the
 full HUD. A panel you show, hide or move in the HUD editor keeps that choice
 whatever the tutorial step, and **Reset layout** returns to these defaults.
 The **Ring Scan** step teaches the editor: its hint and Controls pop-up name

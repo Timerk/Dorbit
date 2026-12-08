@@ -331,13 +331,19 @@ Operations hint and the Controls pop-up, and the launch notice drops its
 "Hold RMB to steer" reminder while an open Controls pop-up teaches steering.
 Until Heavier Resistance (step 5) teaches rockets and ammunition switching, the
 quickslot bar shows only the slots that can act: laser and rocket ammunition the
-ship holds or has selected, single-rocket fire, and Hellstorm, unload or extras
-only when usable. For a starter ship that is x1, R-310 and rocket fire. The kept
-slots pack together, centred where the full bar sits, and keep their own key
-labels. This short bar is a display mode only: it applies just to the default
-assignments, horizontal orientation and default placement, and opening the `+`
-picker, the HUD editor, changing an assignment or orientation, or saving a bar
-position shows every slot. Assignments are never changed. The same story-step,
+ship holds or has selected, single-rocket fire, the Hellstorm launcher, its
+selected ammunition and unload only with a launcher fitted, and usable extras.
+For a starter ship that is x1, R-310 and rocket fire. The kept slots pack
+together, centred where the full bar sits, and keep their own key labels.
+Loading or firing the launcher never adds or removes a tile, so Load and Fire
+stay on one spot. A hidden slot's key does nothing; an empty ammunition key
+says so instead of selecting rounds the ship lacks. This short bar is a display
+mode only. Assignments never change. Opening the `+` picker or the HUD editor
+shows every slot. Changing an assignment or the orientation records a
+quickslot customization in `user://quickslots.cfg` that keeps the whole bar,
+even after a slot is changed back; Reset slots clears it. A bar position or
+size saved in the HUD editor also keeps the whole bar until Reset layout, while
+the placement an orientation change writes does not. The same story-step,
 editor-precedence, Reset layout and no-story-state rules as above apply, and
 step indices, save schema and the network protocol are unchanged.
 
