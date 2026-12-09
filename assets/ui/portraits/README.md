@@ -1,8 +1,10 @@
 # Story contact portraits
 
-Runtime copies of the approved character portraits in [art/characters](../../../art/characters/README.md), downscaled with Lanczos to 512 x 512 for the UI texture budget. The transmission box shows them at 64 px and the Quests Story tab at 112 px.
+These runtime portraits were downscaled with Lanczos to 512 × 512 for the UI texture budget. The transmission box shows them at 64 px and the Quests Story tab at 112 px.
 
-| File | Contact | Source |
+The built-in image generation tool created these portraits for the three story contacts introduced in [PR #118](https://github.com/Timerk/Dorbit/pull/118). The original generation prompts and the follow-up image-edit prompt for Dr. Sato's appearance are recorded in `art/characters/README.md` in the art archive.
+
+| File | Contact | Source in the art archive |
 | --- | --- | --- |
 | `vance.png` | Commander Rhea Vance | `art/characters/rhea-vance.png` |
 | `brell.png` | Chief Engineer Tomas Brell | `art/characters/tomas-brell.png` |

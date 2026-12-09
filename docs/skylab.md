@@ -8,7 +8,7 @@ remain unchanged.
 
 Skylab replaces the existing menu placeholder with twelve clickable modules and
 a detailed original station illustration following the user-approved
-[station concept](menu-design/skylab-station-concept.png). The supplied
+[station concept](menu-design/skylab-station-concept.webp). The supplied
 [Skylab specification](skylab-implementation-spec.md) defines gameplay rules; proposed ambiguities are
 resolved below as explicit Drobit policies. This is an independent implementation,
 not a recovered DarkOrbit server or historical balance table.
