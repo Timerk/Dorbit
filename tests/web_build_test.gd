@@ -200,9 +200,10 @@ func check_networking() -> void:
 	Sector.browser = incoming
 
 
-## The browser build draws the flight view once behind the opening menu so
-## START does not stall on first-use shader compilation; desktop never does.
-## Headless runs never draw, so the test emits the draw signal itself.
+## The browser build draws the flight view behind the opening menu so START
+## does not stall on first-use shader compilation, a few materials per frame so
+## the page keeps updating; desktop never does. Headless runs never draw, so the
+## test emits the draw signal itself.
 func check_flight_view_warmup() -> void:
 	var incoming := Sector.browser
 	for web in [false, true]:
@@ -212,15 +213,73 @@ func check_flight_view_warmup() -> void:
 		sector.offline = true
 		root.add_child(sector)
 		var viewport := sector.get_viewport()
-		check(sector.main_menu.visible and viewport.disable_3d != web, "The %s opening menu %s the flight view" % [label, "draws" if web else "skips"])
+		check((sector.browser_warmup != null) == web, "Only the %s build has a warm-up" % label)
+		check(sector.main_menu.visible and viewport.disable_3d and not sector.warming_flight_view,
+			"The %s opening menu's first draw skips the flight view" % label)
 		await process_frame
 		await process_frame
-		check(viewport.disable_3d != web and sector.warming_flight_view == web, "The %s warm-up waits for a drawn frame, not processed ones" % label)
 		check((sector.session.ownership == null) == web, "Only the browser waits for the first draw before claiming the save")
+		check(not sector.warming_flight_view, "The %s warm-up waits for a drawn frame, not processed ones" % label)
 		RenderingServer.frame_post_draw.emit()
-		check(sector.main_menu.visible and viewport.disable_3d and not sector.warming_flight_view, "After a drawn frame the %s opening menu skips the flight view" % label)
 		await process_frame
 		check(sector.session.ownership != null, "The %s offline session claims the save after a draw" % label)
+		if not web:
+			check(viewport.disable_3d and not sector.warming_flight_view, "The desktop menu never draws the flight view")
+		else:
+			await check_browser_passes(sector)
 		sector.queue_free()
 		await process_frame
 	Sector.browser = incoming
+
+
+func check_browser_passes(sector: Sector) -> void:
+	var warmup := sector.browser_warmup
+	var viewport := sector.get_viewport()
+	await process_frame
+	check(sector.warming_flight_view and not viewport.disable_3d, "After the first draw the browser draws the flight view behind the menu")
+	check(warmup.total_groups > 1 and warmup.shown_groups < warmup.total_groups, "The first warm-up frame reveals only part of the scene (%d of %d groups)" % [warmup.shown_groups, warmup.total_groups])
+	check(warmup.reported == Vector2i(0, warmup.total_groups), "The warm-up reports its progress to the page")
+	var kinds := {}
+	for kind: String in SectorMaps.MAPS[sector.map_id]["aliens"]:
+		kinds[kind] = true
+	check(warmup.probes.size() == kinds.size(), "Each alien kind of the map is drawn during the warm-up")
+	for probe in warmup.probes:
+		check(sector.player.camera.is_position_in_frustum(probe.global_position), "%s is in the warm-up view" % probe.name)
+	var probes := warmup.probes.duplicate()
+	var first_groups := warmup.total_groups
+	var frames := 0
+	var steps: Array[int] = []
+	while warmup.busy() and frames < 500:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames += 1
+		if steps.is_empty() or steps[-1] != warmup.shown_groups:
+			steps.append(warmup.shown_groups)
+	check(not warmup.busy(), "The warm-up pass finishes")
+	check(steps.size() > 2, "The warm-up spreads over several frames (%d steps)" % steps.size())
+	var single := true
+	for i in range(1, steps.size()):
+		# The offline session's first snapshot may start a second pass.
+		single = single and (steps[i] - steps[i - 1] == 1 or steps[i] == 1)
+	check(single, "Each warm-up frame reveals one more group (%s)" % str(steps))
+	check(warmup.reported.x == warmup.reported.y and warmup.reported.y > 0, "The last reported progress is complete")
+	check(viewport.disable_3d and not sector.warming_flight_view, "After the warm-up the opening menu skips the flight view")
+	await process_frame
+	var removed := 0
+	for probe: Variant in probes:
+		removed += int(not is_instance_valid(probe))
+	check(removed == probes.size(), "The warm-up removes its alien models")
+	# Ready only once the offline session's first snapshot has been drawn too.
+	var deadline := Time.get_ticks_msec() + 10000
+	while not warmup.reported_ready and Time.get_ticks_msec() < deadline:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+	check(warmup.reported_ready and sector.session.received_snapshot and not warmup.busy(), "The game tells the page it is ready after the offline session's first snapshot")
+	check(warmup.passes == 1 or warmup.total_groups < first_groups, "Later passes skip groups already drawn (%d after %d)" % [warmup.total_groups, first_groups])
+	# Leaving the menu mid-pass shows the whole flight view at once.
+	warmup.request()
+	await process_frame
+	check(sector.warming_flight_view, "A requested pass starts behind the menu")
+	sector.main_menu.hide()
+	await process_frame
+	check(not warmup.busy() and not sector.warming_flight_view and not viewport.disable_3d, "Leaving the menu ends a pass and restores the view")
