@@ -35,7 +35,7 @@ const GATES := {
 			"briefing": "Pilot, Sato here. I have isolated an anomaly in the alien traffic through Outer Patrol. Their couriers are hauling segments of a jump gate, and the signature is not theirs. It belongs to the Vashar, an allied faction they are trying to summon. Destroy the couriers in M2 and recover the parts before anyone can assemble that gate.",
 			"done": "That is enough to decode the courier manifest. I have located their cache and added its parts to your stock. Keep collecting: once the gate is complete, we can turn it on the Vashar ourselves.",
 		},
-		# Every participant: credits, research points and x4 rounds, plus a chance at an item.
+		# Every participant: credits, research points and Pulse IV rounds, plus a chance at an item.
 		"reward": {"credits": 150000, "research": 6, "x4": 15000, "item": "lf-4", "item_chance": 0.2},
 		"boss": "Mothership", "boss_title": "VASHAR MOTHERSHIP", "escort": "Shardling",
 		"victory": "Vashar mothership destroyed. Their invasion is set back.",
@@ -263,5 +263,5 @@ static func item_name(gate: String) -> String:
 
 static func reward_text(gate: String, item: bool) -> String:
 	var reward: Dictionary = GATES[gate]["reward"]
-	var text := "%s and +%s x4 shots" % [Story.reward_text(reward["credits"], reward["research"]), StationShop.credits_text(reward["x4"])]
+	var text := "%s and +%s %s shots" % [Story.reward_text(reward["credits"], reward["research"]), StationShop.credits_text(reward["x4"]), Ammunition.TYPES["x4"]["name"]]
 	return text + (" and an %s (in storage)" % item_name(gate) if item else "")

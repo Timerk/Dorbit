@@ -1,8 +1,8 @@
 # Customizable quickslots
 
 The flight bar has ten mixed slots, bound to `1–0` by default. Its `+` button opens
-Lasers, Rockets, Hellstorm and Extras. Click a picker item to use it directly.
-Ammo items select ammo; rocket firing and Hellstorm load/fire are separate actions.
+Lasers, Rockets, Launcher and Extras. Click a picker item to use it directly.
+Ammo items select ammo; rocket firing and launcher load/fire are separate actions.
 Space still toggles laser fire, and F/G retain the dedicated rocket commands.
 
 Opening `+` also enables customization, without opening the HUD editor or stopping

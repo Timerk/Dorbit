@@ -188,13 +188,13 @@ func load_ledger(text: String, offline: bool = false) -> Variant:
 		if data["version"] < 7:
 			# Accept either schema-6 branch layout. Convert only older industry wallets.
 			if pilot.has("skylab"):
-				if data["version"] < 6 and not Skylab.migrate_credits(pilot): return fail("Invalid legacy Skylab or credit conversion overflow. Original file preserved.")
+				if data["version"] < 6 and not Skylab.migrate_credits(pilot): return fail("Invalid legacy Foundry or credit conversion overflow. Original file preserved.")
 			else:
 				if pilot.has("uridium") or pilot.has("premium"): return fail("Unexpected industry fields. Original file preserved.")
 				pilot["skylab"] = Skylab.bootstrap(Skylab.now())
 				pilot["premium"] = false
 		if pilot.has("uridium") or not pilot.get("premium") is bool or not Skylab.valid(pilot.get("skylab"), pilot["equipment"]):
-			return fail("Invalid pilot Skylab state. Original file preserved.")
+			return fail("Invalid pilot Foundry state. Original file preserved.")
 		Skylab.normalize(pilot["skylab"])
 	return data
 
@@ -448,20 +448,20 @@ func transact_lab(id: String, sequence: int, action: String, payload: Dictionary
 	if action == "snapshot":
 		return ""
 	if action in PREVIEW_LAB_ACTIONS and not allow_preview_tools:
-		return "Skylab preview tools are unavailable for this pilot on this server."
+		return "Foundry preview tools are unavailable for this pilot on this server."
 	var revision := int(pilots[id]["equipment"]["revision"])
 	if sequence <= revision:
-		return "Request already processed. Skylab refreshed."
+		return "Request already processed. Foundry refreshed."
 	if sequence != revision + 1 or sequence > MAX_CREDITS:
 		return "Inventory changed. Review it and try again."
 	var next := pilots.duplicate(true)
 	var result: String
 	if action == "test_skylab_max":
 		Skylab.preview_max(next[id]["skylab"])
-		result = "Preview: Skylab maxed with full storage."
+		result = "Preview: Foundry maxed with full storage."
 	elif action == "test_skylab_reset":
 		next[id]["skylab"] = Skylab.preview_reset(next[id]["skylab"], at)
-		result = "Preview: Skylab reset to starting levels."
+		result = "Preview: Foundry reset to starting levels."
 	else:
 		result = Skylab.command(next[id], sequence, action, payload, at)
 		# Only a successful command changes the record; its story step saves with it.
@@ -471,7 +471,7 @@ func transact_lab(id: String, sequence: int, action: String, payload: Dictionary
 	if next[id] != pilots[id]:
 		next[id]["equipment"]["revision"] = sequence
 		if not valid_credits(next[id]["credits"]) or not Skylab.valid(next[id]["skylab"], next[id]["equipment"]) or not CargoResources.valid(next[id]["cargo"], next[id]["equipment"]):
-			fail("Invalid server Skylab update.")
+			fail("Invalid server Foundry update.")
 			return "Persistence unavailable."
 		if not persist(next):
 			return "Persistence unavailable."

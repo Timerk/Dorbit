@@ -184,7 +184,7 @@ func _process(_delta: float) -> void:
 	else:
 		lines.append("NEXT LEVEL COSTS\n1 research point  /  %d held" % int(data["points"]))
 		for resource: String in cost:
-			lines.append("%d %s  /  %d in Skylab" % [cost[resource], CargoResources.TYPES[resource]["name"], int(lab.get(resource, 0))])
+			lines.append("%d %s  /  %d in Foundry" % [cost[resource], CargoResources.TYPES[resource]["name"], int(lab.get(resource, 0))])
 	var previous := Research.previous_skill(selected)
 	if not previous.is_empty():
 		lines.append("\nRequires %s at level %d." % [Research.SKILLS[previous]["name"], Research.MAX_LEVEL])
@@ -202,7 +202,7 @@ func _process(_delta: float) -> void:
 	if reset_reason.is_empty() and sector.credits < price:
 		reset_reason = "Insufficient credits."
 	reset_button.disabled = not reset_reason.is_empty()
-	reset_button.tooltip_text = reset_reason if not reset_reason.is_empty() else "Refund every research point. Consumed Skylab materials are not returned; the next reset costs twice as much."
+	reset_button.tooltip_text = reset_reason if not reset_reason.is_empty() else "Refund every research point. Consumed Foundry materials are not returned; the next reset costs twice as much."
 	test_points_button.visible = not StationUi.offline_preview(sector) and sector.session.combat.preview_tools_available
 	var points_reason := StationUi.blocker(sector)
 	if points_reason.is_empty() and int(data["points"]) >= Research.MAX_POINTS:
@@ -212,6 +212,6 @@ func _process(_delta: float) -> void:
 	var held: PackedStringArray = []
 	for resource: String in ["prometid", "duranium", "promerium", "seprom"]:
 		held.append("%s %d" % [CargoResources.TYPES[resource]["name"], int(lab.get(resource, 0))])
-	StationUi.set_text(stock_label, "SKYLAB STOCK  /  " + "  ·  ".join(held) + "  /  Earn research points from station quests.")
+	StationUi.set_text(stock_label, "FOUNDRY STOCK  /  " + "  ·  ".join(held) + "  /  Earn research points from station quests.")
 	var station := StationUi.blocker(sector)
 	StationUi.set_text(status, station if not station.is_empty() else sector.session.combat.station_message)

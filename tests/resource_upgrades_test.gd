@@ -132,7 +132,7 @@ func run() -> void:
 	await settle()
 	await click(client, menu.resource_cards["prometid"])
 	await click(client, menu.refine_amount.get_parent().get_child(1))
-	check(menu.refine_amount.value == 2 and menu.recipe.text.contains("40 Prometium"), "Max quantity previews the exact batch ingredients before confirmation")
+	check(menu.refine_amount.value == 2 and menu.recipe.text.contains("40 Cinderite"), "Max quantity previews the exact batch ingredients before confirmation")
 	client.session.combat.station_message = "" # Capture the current recipe without earlier rejection feedback.
 	await screenshot(client, "refining-ready")
 	await screenshot(client, "refining-in-flight")
@@ -251,7 +251,7 @@ func run() -> void:
 	var remaining_time := ResourceBoosts.remaining(ship.resource_boosts, "shields")
 	await request(client, 11, "boost", "promerium:2", "shields")
 	check(ResourceBoosts.remaining(ship.resource_boosts, "shields") > remaining_time + 1198 and is_equal_approx(ship.max_shield, 1200), "More resources add exactly ten minutes per unit at a fixed capacity bonus")
-	# Fitting multiple lasers includes each LF-3's alien bonus before its resource multiplier.
+	# Fitting multiple lasers includes each Tern IV's alien bonus before its resource multiplier.
 	var next := store.pilots.duplicate(true)
 	for index in [2, 3, 4]:
 		next["pilot0"]["equipment"]["items"]["test-laser%d" % index] = {"model": "lf-3" if index == 2 else "laser", "ship": "starter", "slot": "laser%d" % index}
@@ -276,7 +276,7 @@ func run() -> void:
 		var health := alien.hull + alien.shield
 		check(ship.try_fire(alien), "Authoritative boosted volley %d fires" % volley)
 		var expected := expected_base * 1.6 if volley < 2 else expected_base + (65.0 + 201.25) * 0.6
-		check(is_equal_approx(health - alien.hull - alien.shield, expected * 2), "Volley %d combines x2 ammunition with partial boost reserves and LF-3 NPC damage" % volley)
+		check(is_equal_approx(health - alien.hull - alien.shield, expected * 2), "Volley %d combines x2 ammunition with partial boost reserves and Tern IV NPC damage" % volley)
 		check(ResourceBoosts.remaining(ship.resource_boosts, "lasers") == maxi(0, 10 - (volley + 1) * 4), "Four installed lasers consume four rounds per volley")
 		check(ship.ammo["x2"] == 20 - (volley + 1) * 4 and store.pilots["pilot0"]["ammo"]["x2"] == ship.ammo["x2"], "Ammunition and boost debit persist together")
 	check(not store.pilots["pilot0"]["boosts"]["starter"].has("lasers"), "Depleted laser reserve is persisted before damage")
@@ -379,7 +379,7 @@ func run() -> void:
 	menu.select_tab("refining")
 	menu.select_output("promerium")
 	await settle()
-	check(not menu.refine_button.disabled and menu.recipe.text.contains("200 Endurium") and menu.recipe.text.contains("AUTO-REFINES") and menu.recipe.text.contains("10 Prometid + 10 Duranium"), "Raw-only cargo enables Promerium and previews both intermediate steps")
+	check(not menu.refine_button.disabled and menu.recipe.text.contains("200 Frostspar") and menu.recipe.text.contains("AUTO-REFINES") and menu.recipe.text.contains("10 Emberglass + 10 Jadesteel"), "Raw-only cargo enables Promerium and previews both intermediate steps")
 	await click(client, menu.refine_amount.get_parent().get_child(1))
 	check(menu.refine_amount.value == 1, "Refining Max includes automatically produced intermediates")
 	for dimensions: Vector2i in [Vector2i(960, 600), Vector2i(1440, 900)]:
@@ -413,7 +413,7 @@ func run() -> void:
 	for dimensions: Vector2i in [Vector2i(960, 600), Vector2i(1440, 900)]:
 		client.get_viewport().size = dimensions
 		await settle()
-		check(menu.recipe.text.contains("4 Prometid + 7 Duranium") and menu.get_global_rect().encloses(menu.refine_button.get_global_rect()), "Mixed recipe previews only missing intermediates and fits at %s" % dimensions)
+		check(menu.recipe.text.contains("4 Emberglass + 7 Jadesteel") and menu.get_global_rect().encloses(menu.refine_button.get_global_rect()), "Mixed recipe previews only missing intermediates and fits at %s" % dimensions)
 		await screenshot(client, "refining-mixed-intermediates-%d" % dimensions.x)
 	await click(client, menu.refine_button)
 	check(client.cargo == {"promerium": 1, "seprom": 5}, "Authenticated mixed refining consumes existing intermediates before making their shortfall")

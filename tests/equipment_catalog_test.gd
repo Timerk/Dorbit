@@ -1,8 +1,8 @@
 extends "res://tests/equipment_test.gd"
-## Reference catalog exercised through real purchases, fittings, combat and restart.
+## Equipment catalog exercised through real purchases, fittings, combat and restart.
 
 const EXPECTED := {
-	# Credits, damage, shield, absorption, speed. Prices follow the supplied references.
+	# Credits, damage, shield, absorption, speed. These are the live catalog values.
 	"laser": [10000, 65, 0, 0.0, 0], "mp-1": [40000, 70, 0, 0.0, 0],
 	"lf-2": [500000, 140, 0, 0.0, 0], "lf-3": [1000000, 175, 0, 0.0, 0],
 	"lf-4": [0, 200, 0, 0.0, 0],
@@ -19,7 +19,10 @@ const EXPECTED := {
 func run() -> void:
 	var server := make_sector("ReferenceServer", true, 24743)
 	var store := server.session.store
-	check(store.commit({"pilot0": 6000000}), "Fund a disposable catalog test pilot")
+	var legacy := store.pilots.duplicate(true)
+	legacy["pilot0"]["credits"] = 6000000
+	legacy["pilot0"]["equipment"]["items"]["legacy-laser"] = {"model": "lf-2", "ship": "", "slot": ""}
+	check(store.persist(legacy), "Seed a saved equipment code in a disposable pilot ledger")
 	var client := make_sector("ReferencePilot")
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
@@ -75,12 +78,12 @@ func run() -> void:
 	sequence += 1
 	await request(client, sequence, "fit", second_fusion, "starter", "generator4")
 	await replicate(server)
-	check(ship.laser_damage == 240 and ship.npc_laser_damage == 26.25 and client.player.npc_laser_damage == 26.25, "LF-3 adds 175 base damage and 15% alien damage without multiplying other lasers")
+	check(ship.laser_damage == 240 and ship.npc_laser_damage == 26.25 and client.player.npc_laser_damage == 26.25, "Tern IV adds 175 base damage and 15% alien damage without multiplying other lasers")
 	var doubled := combat.inventory.duplicate(true)
 	doubled["items"]["second-lf3"] = {"model": "lf-3", "ship": "starter", "slot": "laser3"}
-	check(Equipment.valid(doubled) and Equipment.stats(doubled)["damage"] == 415 and Equipment.stats(doubled)["npc_damage"] == 52.5, "Each LF-3 contributes its own fractional bonus in a mixed fitting")
+	check(Equipment.valid(doubled) and Equipment.stats(doubled)["damage"] == 415 and Equipment.stats(doubled)["npc_damage"] == 52.5, "Each Tern IV contributes its own fractional bonus in a mixed fitting")
 	check(ship.max_shield == 17400 and is_equal_approx(ship.shield_absorption, 12880.0 / 17400.0), "Mixed shield absorption is capacity-weighted")
-	check(ship.shield_regen_bonus == 0.125 and client.player.shield_regen_bonus == 0.125, "Two FS-01 bonuses add to 12.5% and replicate")
+	check(ship.shield_regen_bonus == 0.125 and client.player.shield_regen_bonus == 0.125, "Two Ward Flux bonuses add to 12.5% and replicate")
 	check(ship.cruise_speed == 51 and ship.boost_speed == 93, "Reference engine stacks with the existing starter engine")
 	ship.shield = 20
 	ship.time_since_hit = 5.0
@@ -104,7 +107,7 @@ func run() -> void:
 	await physics_frame
 	var health_before := server.alien.shield + server.alien.hull
 	ship.shot_cooldown = 0
-	check(ship.try_fire(server.alien) and is_equal_approx(health_before - server.alien.shield - server.alien.hull, 266.25), "Live shot applies LF-3 alien bonus exactly once")
+	check(ship.try_fire(server.alien) and is_equal_approx(health_before - server.alien.shield - server.alien.hull, 266.25), "Live shot applies Tern IV alien bonus exactly once")
 	var target_ship := Pilot.new()
 	target_ship.render_enabled = false
 	server.add_child(target_ship)
@@ -128,7 +131,7 @@ func run() -> void:
 	sequence += 1
 	await request(client, sequence, "switch_ship", "starter", "", "", int(client.player.get_meta("life", 0)))
 	await replicate(server)
-	check(ship.ship_model == "liberator" and ship.npc_laser_damage == 26.25 and ship.shield_regen_bonus == 0.125 and ship.cruise_speed == 51 and client.player.npc_laser_damage == 26.25 and client.player.shield_regen_bonus == 0.125, "Returning to Liberator restores its own reference fitting and bonuses")
+	check(ship.ship_model == "liberator" and ship.npc_laser_damage == 26.25 and ship.shield_regen_bonus == 0.125 and ship.cruise_speed == 51 and client.player.npc_laser_damage == 26.25 and client.player.shield_regen_bonus == 0.125, "Returning to Waymark restores its own reference fitting and bonuses")
 	client.get_viewport().size = Vector2i(960, 600)
 	client.get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	if DisplayServer.get_name() != "headless":
@@ -146,11 +149,11 @@ func run() -> void:
 			check(client.shop.price.text == "Not for sale" and client.shop.buys[model].disabled and client.shop.availability.text.contains("Unavailable"), "Unavailable " + model + " has no credit offer")
 			client.shop.buys[model].pressed.emit()
 			check(not combat.station_pending and combat.inventory["revision"] == sequence, "Unavailable " + model + " cannot send a shop intent")
-		await screenshot(client, "darkorbit-" + model)
+		await screenshot(client, "catalog-" + str(Equipment.MODELS[model]["name"]).to_lower().replace(" ", "-"))
 	client.equipment_menu.open()
 	await settle()
 	check(client.equipment_menu.ship_stats.text.contains("+26.25 damage against aliens") and client.equipment_menu.ship_stats.text.contains("12.50%"), "Fitting screen explains both special bonuses")
-	await screenshot(client, "darkorbit-fitting")
+	await screenshot(client, "catalog-fitting")
 	var saved: Dictionary = combat.inventory.duplicate(true)
 	client.session.disconnect_session("Reference restart")
 	await settle()
@@ -159,5 +162,9 @@ func run() -> void:
 	client.session.join("127.0.0.1", test_port(24743))
 	await settle(0.5)
 	await replicate(server)
-	check(combat.inventory == saved and client.player.npc_laser_damage == 26.25 and client.player.shield_regen_bonus == 0.125 and client.player.cruise_speed == 51, "Restart preserves every reference item, fitting and special bonus")
+	check(combat.inventory == saved and client.player.npc_laser_damage == 26.25 and client.player.shield_regen_bonus == 0.125 and client.player.cruise_speed == 51, "Restart preserves every catalog item, fitting and special bonus")
+	check(combat.inventory["items"]["legacy-laser"]["model"] == "lf-2" and combat.inventory["ships"]["starter"] == "pathfinder", "Restart preserves the original item and starter hull identifiers")
+	client.equipment_menu.open()
+	await settle()
+	check(client.equipment_menu.ship_title.text == "WAYMARK" and client.equipment_menu.stored["legacy-laser"].caption.text == "Tern III" and client.equipment_menu.slots["laser2"].tooltip_text.begins_with("Tern IV\n"), "Reloaded legacy IDs display the new ship, storage and fitted item names")
 	finish()

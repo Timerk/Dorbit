@@ -1,8 +1,7 @@
 # Outpost 01 sector art
 
 Original models and textures generated for Dorbit by
-[tools/generate_sector_assets.py](../../tools/generate_sector_assets.py). No external
-artwork, fonts or DarkOrbit game assets are included in the runtime models.
+[tools/generate_sector_assets.py](../../tools/generate_sector_assets.py).
 
 - `asteroid-0/1/2.glb`: three irregular cratered rocks, 1,280 triangles each;
   unit radius at most 0.98, scaled to each existing spherical collider.
@@ -62,7 +61,7 @@ meshes inside their unchanged spherical physics envelopes. See the
 approved concepts (`art/map-background-concepts/README.md` in the art archive) and
 [rendered campaign review](../../docs/sector-art/campaign-backgrounds.md).
 
-Composition references: [DarkOrbit X-8 installations](https://darkorbitwiki.com/maps/x-8-map/)
-and the [classic screenshot collection](https://www.mobygames.com/game/42741/dark-orbit/screenshots/).
-These were inspected for the industrial station, layered scenery and planet/nebula
+The composition research is recorded under `docs/research`.
+
+The review covered the industrial station, layered scenery and planet/nebula
 composition. Reference images are not distributed with Dorbit.

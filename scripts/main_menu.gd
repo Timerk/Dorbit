@@ -251,7 +251,7 @@ func rail_button(text: String, icon_name: String, action: Callable) -> Button:
 
 
 func build_navigation() -> void:
-	for entry: Array in [["overview", "OVERVIEW"], ["hangar", "HANGAR"], ["quests", "QUESTS"], ["shop", "SHOP"], ["cargo", "CARGO TRADE"], ["refining", "REFINING"], ["skylab", "SKYLAB"], ["research", "RESEARCH"], ["gates", "GALAXY GATES"], ["settings", "SETTINGS"], ["connection", "CONNECTION"]]:
+	for entry: Array in [["overview", "OVERVIEW"], ["hangar", "HANGAR"], ["quests", "QUESTS"], ["shop", "SHOP"], ["cargo", "CARGO TRADE"], ["refining", "REFINING"], ["skylab", "FOUNDRY"], ["research", "RESEARCH"], ["gates", "GALAXY GATES"], ["settings", "SETTINGS"], ["connection", "CONNECTION"]]:
 		var page: String = entry[0]
 		# The browser build only plays offline and cannot reach a server.
 		if page == "connection" and Sector.browser:

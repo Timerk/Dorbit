@@ -3,38 +3,38 @@ extends RefCounted
 ## Owned instances have one location: storage or a slot on an owned ship.
 
 # Reference values and credit-only prices; see GAME_PLAN.md for sources.
-const URIDIUM_TO_CREDITS: int = 100
 const MAX_PURCHASE_QUANTITY: int = 999
+# Model keys are serialized in pilot ledgers and network traffic. UI uses the labels.
 const MODELS := {
 	# Retain these persisted model IDs and the original starter engine's flight tuning.
-	"laser": {"name": "LF-1", "kind": "laser", "price": 10000, "damage": 65.0, "shield": 0.0, "speed": 0.0},
-	"mp-1": {"name": "MP-1", "kind": "laser", "price": 40000, "damage": 70.0, "shield": 0.0, "speed": 0.0},
-	"lf-2": {"name": "LF-2", "kind": "laser", "price": 5000 * URIDIUM_TO_CREDITS, "damage": 140.0, "shield": 0.0, "speed": 0.0},
-	"lf-3": {"name": "LF-3", "kind": "laser", "price": 10000 * URIDIUM_TO_CREDITS, "damage": 175.0, "npc_bonus": 0.15, "shield": 0.0, "speed": 0.0},
-	"lf-4": {"name": "LF-4", "kind": "laser", "price": 0, "unavailable": "Unavailable in the shop. Vashar and Sylith Gate victories can award one.", "damage": 200.0, "shield": 0.0, "speed": 0.0},
-	"shield": {"name": "SG3N-A01", "kind": "generator", "price": 8000, "damage": 0.0, "shield": 1000.0, "absorption": 0.4, "speed": 0.0},
-	"sg3n-a02": {"name": "SG3N-A02", "kind": "generator", "price": 16000, "damage": 0.0, "shield": 2000.0, "absorption": 0.5, "speed": 0.0},
-	"fs-01": {"name": "FS-01", "kind": "generator", "price": 256000, "damage": 0.0, "shield": 3200.0, "absorption": 0.7, "regen_bonus": 0.0625, "speed": 0.0},
-	"sg3n-a03": {"name": "SG3N-A03", "kind": "generator", "price": 128000, "damage": 0.0, "shield": 5000.0, "absorption": 0.6, "speed": 0.0},
-	"sg3n-b00": {"name": "SG3N-B00", "kind": "generator", "price": 0, "unavailable": "Unavailable in the shop. Korrath Gate victories can award one.", "damage": 0.0, "shield": 9000.0, "absorption": 0.7, "speed": 0.0},
-	"sg3n-b01": {"name": "SG3N-B01", "kind": "generator", "price": 2500 * URIDIUM_TO_CREDITS, "damage": 0.0, "shield": 9500.0, "absorption": 0.7, "speed": 0.0},
-	"sg3n-b02": {"name": "SG3N-B02", "kind": "generator", "price": 10000 * URIDIUM_TO_CREDITS, "damage": 0.0, "shield": 10000.0, "absorption": 0.8, "speed": 0.0},
-	"g3n-1010": {"name": "G3N-1010", "kind": "generator", "price": 2000, "damage": 0.0, "shield": 0.0, "speed": 2.0},
-	"g3n-2010": {"name": "G3N-2010", "kind": "generator", "price": 4000, "damage": 0.0, "shield": 0.0, "speed": 3.0},
-	"g3n-3210": {"name": "G3N-3210", "kind": "generator", "price": 8000, "damage": 0.0, "shield": 0.0, "speed": 4.0},
-	"g3n-3310": {"name": "G3N-3310", "kind": "generator", "price": 16000, "damage": 0.0, "shield": 0.0, "speed": 5.0},
-	"g3n-6900": {"name": "G3N-6900", "kind": "generator", "price": 1000 * URIDIUM_TO_CREDITS, "damage": 0.0, "shield": 0.0, "speed": 7.0},
-	"g3n-7900": {"name": "G3N-7900", "kind": "generator", "price": 2000 * URIDIUM_TO_CREDITS, "damage": 0.0, "shield": 0.0, "speed": 10.0},
-	"engine": {"name": "Ion engine", "kind": "generator", "price": 0, "legacy": true, "unavailable": "Starter equipment only. Choose a G3N engine in the shop.", "damage": 0.0, "shield": 0.0, "speed": 8.0},
-	"hst-1": {"name": "HST-1", "kind": "launcher", "capacity": 3, "price": 500000, "damage": 0.0, "shield": 0.0, "speed": 0.0},
-	"hst-2": {"name": "HST-2", "kind": "launcher", "capacity": 5, "price": 15000 * URIDIUM_TO_CREDITS, "damage": 0.0, "shield": 0.0, "speed": 0.0},
-	"rep-1": {"name": "REP-1 Repair Robot", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "repair", "price": 10000, "repair_seconds": 165.0, "description": "Repairs hull outside combat in 165 seconds. Press Repair away from the station, including while moving."},
-	"rep-2": {"name": "REP-2 Repair Robot", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "repair", "price": 64000, "repair_seconds": 120.0, "description": "Repairs hull outside combat in 120 seconds. Press Repair away from the station, including while moving."},
-	"repair-auto": {"name": "NC-RRB Repair Auto CPU", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "repair-auto", "price": 1000000, "description": "Automatically starts a fitted repair robot outside combat. Requires REP-1 or REP-2."},
-	"cargo-expander": {"name": "GEMINEX-XI Cargo Expander", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "cargo", "price": 1000000, "description": "Doubles this ship's cargo capacity. Sell excess cargo before removing it."},
-	"slot-cpu-1": {"name": "Slot CPU 1", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "slots", "price": 600000, "description": "Adds two extra slots and occupies one slot itself. Removal returns items in the added slots to inventory."},
-	"ammo-cpu": {"name": "Ammunition CPU", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "ammo", "price": 1500000, "description": "Buys 10,000 configured rounds below 1,000 remaining, at normal shop prices. Toggle spending in quickslot editing (+); choose x1, x2 or x3 in the quickslot Extras menu."},
-	"generator-cpu": {"name": "Generator Boost CPU", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "generators", "price": 1500000, "description": "When enabled, consumes one best available resource per expired shield or engine boost. Preserves existing reserves. Toggle in quickslot editing (+)."},
+	"laser": {"name": "Tern I", "kind": "laser", "price": 10000, "damage": 65.0, "shield": 0.0, "speed": 0.0},
+	"mp-1": {"name": "Tern II", "kind": "laser", "price": 40000, "damage": 70.0, "shield": 0.0, "speed": 0.0},
+	"lf-2": {"name": "Tern III", "kind": "laser", "price": 500000, "damage": 140.0, "shield": 0.0, "speed": 0.0},
+	"lf-3": {"name": "Tern IV", "kind": "laser", "price": 1000000, "damage": 175.0, "npc_bonus": 0.15, "shield": 0.0, "speed": 0.0},
+	"lf-4": {"name": "Tern V", "kind": "laser", "price": 0, "unavailable": "Unavailable in the shop. Vashar and Sylith Gate victories can award one.", "damage": 200.0, "shield": 0.0, "speed": 0.0},
+	"shield": {"name": "Ward I", "kind": "generator", "price": 8000, "damage": 0.0, "shield": 1000.0, "absorption": 0.4, "speed": 0.0},
+	"sg3n-a02": {"name": "Ward II", "kind": "generator", "price": 16000, "damage": 0.0, "shield": 2000.0, "absorption": 0.5, "speed": 0.0},
+	"fs-01": {"name": "Ward Flux", "kind": "generator", "price": 256000, "damage": 0.0, "shield": 3200.0, "absorption": 0.7, "regen_bonus": 0.0625, "speed": 0.0},
+	"sg3n-a03": {"name": "Ward III", "kind": "generator", "price": 128000, "damage": 0.0, "shield": 5000.0, "absorption": 0.6, "speed": 0.0},
+	"sg3n-b00": {"name": "Ward IV", "kind": "generator", "price": 0, "unavailable": "Unavailable in the shop. Korrath Gate victories can award one.", "damage": 0.0, "shield": 9000.0, "absorption": 0.7, "speed": 0.0},
+	"sg3n-b01": {"name": "Ward V", "kind": "generator", "price": 250000, "damage": 0.0, "shield": 9500.0, "absorption": 0.7, "speed": 0.0},
+	"sg3n-b02": {"name": "Ward VI", "kind": "generator", "price": 1000000, "damage": 0.0, "shield": 10000.0, "absorption": 0.8, "speed": 0.0},
+	"g3n-1010": {"name": "Vector I", "kind": "generator", "price": 2000, "damage": 0.0, "shield": 0.0, "speed": 2.0},
+	"g3n-2010": {"name": "Vector II", "kind": "generator", "price": 4000, "damage": 0.0, "shield": 0.0, "speed": 3.0},
+	"g3n-3210": {"name": "Vector III", "kind": "generator", "price": 8000, "damage": 0.0, "shield": 0.0, "speed": 4.0},
+	"g3n-3310": {"name": "Vector IV", "kind": "generator", "price": 16000, "damage": 0.0, "shield": 0.0, "speed": 5.0},
+	"g3n-6900": {"name": "Vector V", "kind": "generator", "price": 100000, "damage": 0.0, "shield": 0.0, "speed": 7.0},
+	"g3n-7900": {"name": "Vector VI", "kind": "generator", "price": 200000, "damage": 0.0, "shield": 0.0, "speed": 10.0},
+	"engine": {"name": "Ion engine", "short_name": "Ion", "kind": "generator", "price": 0, "legacy": true, "unavailable": "Starter equipment only. Choose a Vector engine in the shop.", "damage": 0.0, "shield": 0.0, "speed": 8.0},
+	"hst-1": {"name": "Rook I", "kind": "launcher", "capacity": 3, "price": 500000, "damage": 0.0, "shield": 0.0, "speed": 0.0},
+	"hst-2": {"name": "Rook II", "kind": "launcher", "capacity": 5, "price": 1500000, "damage": 0.0, "shield": 0.0, "speed": 0.0},
+	"rep-1": {"name": "Mender I Repair Robot", "short_name": "Mender I", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "repair", "price": 10000, "repair_seconds": 165.0, "description": "Repairs hull outside combat in 165 seconds. Press Repair away from the station, including while moving."},
+	"rep-2": {"name": "Mender II Repair Robot", "short_name": "Mender II", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "repair", "price": 64000, "repair_seconds": 120.0, "description": "Repairs hull outside combat in 120 seconds. Press Repair away from the station, including while moving."},
+	"repair-auto": {"name": "Watchdog Repair Controller", "short_name": "Watchdog", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "repair-auto", "price": 1000000, "description": "Automatically starts a fitted repair robot outside combat. Requires a fitted Mender repair robot."},
+	"cargo-expander": {"name": "Stowaway Cargo Expander", "short_name": "Stowaway", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "cargo", "price": 1000000, "description": "Doubles this ship's cargo capacity. Sell excess cargo before removing it."},
+	"slot-cpu-1": {"name": "Junction Slot Expander", "short_name": "Junction", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "slots", "price": 600000, "description": "Adds two extra slots and occupies one slot itself. Removal returns items in the added slots to inventory."},
+	"ammo-cpu": {"name": "Quartermaster Ammo Controller", "short_name": "Quartermaster", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "ammo", "price": 1500000, "description": "Buys 10,000 configured rounds below 1,000 remaining, at normal shop prices. Toggle spending in quickslot editing (+); choose Pulse I, II or III in the quickslot Extras menu."},
+	"generator-cpu": {"name": "Regulator Boost Controller", "short_name": "Regulator", "kind": "extra", "damage": 0.0, "shield": 0.0, "speed": 0.0, "family": "generators", "price": 1500000, "description": "When enabled, consumes one best available resource per expired shield or engine boost. Preserves existing reserves. Toggle in quickslot editing (+)."},
 }
 # Keep the persisted pathfinder model ID so existing ownership and cargo stay valid.
 const STARTER_HULL: float = 116000.0
@@ -151,7 +151,7 @@ static func fitting_blocker(data: Dictionary, item_id: String, ship: String, slo
 		return "Incompatible slot. Lasers, launchers and extras need their own slots; shields and engines share generator slots."
 	var model: Dictionary = MODELS[data["items"][item_id]["model"]]
 	if model.get("family", "") == "slots" and not ShipCatalog.slots(data["ships"][ship]).has(slot):
-		return "Slot CPUs must occupy a base extra slot."
+		return "Slot expanders must occupy a base extra slot."
 	for item: Dictionary in data["items"].values():
 		if model["kind"] == "extra" and item["ship"] == ship and MODELS[item["model"]].get("family", "") == model["family"]:
 			return "Only one extra of each type can be fitted per ship. Remove the existing item first."

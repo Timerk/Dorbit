@@ -86,7 +86,7 @@ func _ready() -> void:
 	save_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	reset_progress_button = button(footer, RESET_PROGRESS, reset_progress)
 	reset_progress_button.custom_minimum_size.x = 220
-	reset_progress_button.tooltip_text = "Deletes the offline pilot saved on this device: credits, ships, equipment, cargo, contracts, story, Skylab and research. Online pilots are not affected."
+	reset_progress_button.tooltip_text = "Deletes the offline pilot saved on this device: credits, ships, equipment, cargo, contracts, story, Foundry and research. Online pilots are not affected."
 	recover_lock_button = button(footer, RECOVER_LOCK, recover_lock)
 	recover_lock_button.custom_minimum_size.x = 260
 	recover_lock_button.tooltip_text = "Use only when no other copy of Dorbit is running, for example after a crash. This window then saves the offline pilot; changes made here without saving are replaced by the saved pilot."

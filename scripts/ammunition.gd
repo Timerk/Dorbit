@@ -5,21 +5,21 @@ extends RefCounted
 const BATCH_SIZE: int = 100
 const MAX_PURCHASE_BATCHES: int = 10_000 # One million rounds per order.
 const MAX_SHOTS: int = 2_000_000_000
+# Keep saved and network ammo keys in their original order.
 const TYPES := {
-	"x1": {"name": "x1 ammunition", "multiplier": 1, "price": 10, "color": Color("b7d7ef")},
-	"x2": {"name": "x2 ammunition", "multiplier": 2, "price": 50, "color": Color("66e2ee")},
-	"x3": {"name": "x3 ammunition", "multiplier": 3, "price": 100, "color": Color("ffbf66")},
-	"x4": {"name": "x4 ammunition", "multiplier": 4, "price": 0, "color": Color("c69bff")},
+	"x1": {"name": "Pulse I", "multiplier": 1, "price": 10, "color": Color("b7d7ef")},
+	"x2": {"name": "Pulse II", "multiplier": 2, "price": 50, "color": Color("66e2ee")},
+	"x3": {"name": "Pulse III", "multiplier": 3, "price": 100, "color": Color("ffbf66")},
+	"x4": {"name": "Pulse IV", "multiplier": 4, "price": 0, "color": Color("c69bff")},
 }
-# Absolute damage, in Dorbit metres. These are game balancing defaults, not exact
-# DarkOrbit mechanics. Launcher damage is fixed average damage unless varied.
+# Damage is per rocket and range is in metres. Launcher damage is fixed.
 const ROCKETS := {
-	"r-310": {"name": "R-310", "damage": 1000.0, "range": 310.0, "accuracy": 0.70, "speed": 150.0, "cooldown": 2.0, "minimum": 0.80, "maximum": 1.0, "price": 100 * BATCH_SIZE, "launcher": false},
-	"plt-2026": {"name": "PLT-2026", "damage": 2000.0, "range": 310.0, "accuracy": 0.80, "speed": 170.0, "cooldown": 2.0, "minimum": 0.80, "maximum": 1.0, "price": 500 * BATCH_SIZE, "launcher": false},
-	"plt-2021": {"name": "PLT-2021", "damage": 4000.0, "range": 335.0, "accuracy": 0.90, "speed": 190.0, "cooldown": 2.0, "minimum": 0.80, "maximum": 1.0, "price": 5 * Equipment.URIDIUM_TO_CREDITS * BATCH_SIZE, "launcher": false},
-	"plt-3030": {"name": "PLT-3030", "damage": 6000.0, "range": 335.0, "accuracy": 0.65, "speed": 190.0, "cooldown": 2.0, "minimum": 0.80, "maximum": 1.0, "price": 7 * Equipment.URIDIUM_TO_CREDITS * BATCH_SIZE, "launcher": false},
-	"eco-10": {"name": "ECO-10", "damage": 2000.0, "range": 310.0, "accuracy": 1.0, "speed": 170.0, "minimum": 1.0, "maximum": 1.0, "price": 1500 * BATCH_SIZE, "launcher": true},
-	"hstrm-01": {"name": "HSTRM-01", "damage": 4000.0, "range": 310.0, "accuracy": 1.0, "speed": 170.0, "minimum": 1.0, "maximum": 1.0, "price": 25 * Equipment.URIDIUM_TO_CREDITS * BATCH_SIZE, "launcher": true},
+	"r-310": {"name": "Kite I", "damage": 1000.0, "range": 310.0, "accuracy": 0.70, "speed": 150.0, "cooldown": 2.0, "minimum": 0.80, "maximum": 1.0, "price": 100 * BATCH_SIZE, "launcher": false},
+	"plt-2026": {"name": "Kite II", "damage": 2000.0, "range": 310.0, "accuracy": 0.80, "speed": 170.0, "cooldown": 2.0, "minimum": 0.80, "maximum": 1.0, "price": 500 * BATCH_SIZE, "launcher": false},
+	"plt-2021": {"name": "Kite III", "damage": 4000.0, "range": 335.0, "accuracy": 0.90, "speed": 190.0, "cooldown": 2.0, "minimum": 0.80, "maximum": 1.0, "price": 500 * BATCH_SIZE, "launcher": false},
+	"plt-3030": {"name": "Kite IV", "damage": 6000.0, "range": 335.0, "accuracy": 0.65, "speed": 190.0, "cooldown": 2.0, "minimum": 0.80, "maximum": 1.0, "price": 700 * BATCH_SIZE, "launcher": false},
+	"eco-10": {"name": "Rook S", "damage": 2000.0, "range": 310.0, "accuracy": 1.0, "speed": 170.0, "minimum": 1.0, "maximum": 1.0, "price": 1500 * BATCH_SIZE, "launcher": true},
+	"hstrm-01": {"name": "Rook H", "damage": 4000.0, "range": 310.0, "accuracy": 1.0, "speed": 170.0, "minimum": 1.0, "maximum": 1.0, "price": 2500 * BATCH_SIZE, "launcher": true},
 }
 
 
@@ -50,4 +50,4 @@ static func valid(value: Variant, legacy: bool = false) -> bool:
 static func purchase_blocker(kind: String) -> String:
 	if not types().has(kind):
 		return "Unknown ammunition type."
-	return "x4 is reserved for future quests and special rewards." if kind == "x4" else ""
+	return "%s is reserved for special rewards." % TYPES[kind]["name"] if kind == "x4" else ""

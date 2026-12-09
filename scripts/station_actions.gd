@@ -233,7 +233,7 @@ static func fit(pilot: Dictionary, previous: Dictionary, subject: String, ship: 
 		if reduced and CargoResources.units(pilot["cargo"][cargo_ship]) > capacity:
 			return "Sell excess cargo before removing cargo capacity. No items were moved."
 	if not Skylab.valid(pilot["skylab"], equipment):
-		return "Wait for the Skylab shipment before removing cargo capacity. No items were moved."
+		return "Wait for the Foundry shipment before removing cargo capacity. No items were moved."
 	return ""
 
 
@@ -260,7 +260,7 @@ static func research_reset(pilot: Dictionary, subject: String, ship: String, slo
 		if CargoResources.units(pilot["cargo"][cargo_ship]) > CargoResources.capacity(equipment, cargo_ship):
 			return "Sell excess cargo before resetting Cargo Compression. Skills unchanged."
 	if not Skylab.valid(pilot["skylab"], equipment):
-		return "Wait for the Skylab shipment before resetting Cargo Compression. Skills unchanged."
+		return "Wait for the Foundry shipment before resetting Cargo Compression. Skills unchanged."
 	return ""
 
 

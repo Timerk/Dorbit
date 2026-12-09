@@ -406,7 +406,7 @@ func update_story_panel(blocker: String) -> void:
 	story_tip.text = "TIP: " + Story.hint(step) if current else step["done"]
 	contract_reward.text = "Reward    " + Story.reward_text(step["credits"], step["research"])
 	if step.has("lab"):
-		contract_reward.text += "\nSkylab    " + CargoResources.describe(step["lab"])
+		contract_reward.text += "\nFoundry    " + CargoResources.describe(step["lab"])
 	var pending := sector.session.combat.station_pending
 	story_deliver.visible = current and step["type"] == "deliver"
 	var status := blocker

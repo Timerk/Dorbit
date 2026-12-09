@@ -187,7 +187,7 @@ func item_text(item: Dictionary) -> String:
 	var text: String = Equipment.MODELS[item["model"]]["name"]
 	if item.has("enabled"):
 		text += " / " + ("Auto on" if item["enabled"] else "Auto off")
-	if item.has("ammo_type"): text += " / " + item["ammo_type"]
+	if item.has("ammo_type"): text += " / " + Ammunition.TYPES[item["ammo_type"]]["name"]
 	return text
 
 

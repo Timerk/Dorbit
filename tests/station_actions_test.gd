@@ -69,7 +69,7 @@ func run_store(directory: String) -> void:
 	next["pilot0"]["credits"] = 1000
 	check(store.persist(next), "Make wallet space for the delivery reward")
 	var delivery := store.transact("pilot0", 2, "story_deliver", "", "", "")
-	check(delivery == "Delivered Prometium x5. +2,000 CR." and store.pilots["pilot0"]["cargo"]["starter"].is_empty() and store.pilots["pilot0"]["credits"] == 3000 and Story.state(store.pilots["pilot0"]["equipment"])["step"] == 8, "Delivery saves cargo consumption, progress and reward with its confirmation")
+	check(delivery == "Delivered Cinderite x5. +2,000 CR." and store.pilots["pilot0"]["cargo"]["starter"].is_empty() and store.pilots["pilot0"]["credits"] == 3000 and Story.state(store.pilots["pilot0"]["equipment"])["step"] == 8, "Delivery saves cargo consumption, progress and reward with its confirmation")
 	check(store.transact("pilot0", 2, "story_deliver", "", "", "") == "Request already processed. Inventory refreshed.", "Delivery replay uses the shared transaction sequence")
 	next = store.pilots.duplicate(true)
 	check(store.transact("pilot0", 3, "story_skip", "1", "", "") == "Story chapter changed. Review the current chapter before skipping." and store.pilots == next, "A skip armed for another chapter changes nothing")

@@ -13,7 +13,7 @@ func run() -> void:
 	var id := pilot.multiplayer.get_unique_id()
 	var ship := server.session.ships[id]
 	var combat := server.session.combat
-	# Five short contracts with minimum rolls must fund the 10,000-CR LF-1.
+	# Five short contracts with minimum rolls must fund the 10,000-CR Tern I.
 	# Use the actual kill, collection, sale and purchase transactions without test grants.
 	for trip in range(5):
 		station(server, pilot)

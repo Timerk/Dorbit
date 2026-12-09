@@ -16,7 +16,7 @@ authoring sources in the art archive, outside the repository (see AGENTS.md).
 | Art shared by quickslots and shop/detail panels | Up to 512 px | Lossless, mipmaps; size for the largest actual use, not just the bar |
 | Equipment atlas (2 × 2 tiles) | 1024 px total / 512 px per tile | Lossless, mipmaps; region coordinates derive from imported dimensions |
 | Ship card / large menu ship render | 400 / 800 px | Lossless; retain larger sources for future layouts |
-| Full-page hangar and Skylab illustrations | Up to 2048 px | Lossless; preserve text, transparency and gradients |
+| Full-page hangar and Foundry illustrations | Up to 2048 px | Lossless; preserve text, transparency and gradients |
 
 Set `compress/mode=2` and `mipmaps/generate=true` on external 3D textures.
 Normal maps additionally use `compress/normal_map=1` (Enabled / RGTC), rather
@@ -66,7 +66,7 @@ that automatic LODs reduce submitted primitives in Compatibility.
 
 ## Dedicated server performance workload
 
-The current workload measures one Linux dedicated server with ten independent headless clients, either spread over M1–M4 as 3/3/2/2 pilots or together on M1. Both simulate four maps and twenty aliens, with lasers, single rockets, Hellstorm, rewards, loot collection, extras automation, Skylab and the schema-8 combat journal. September results remain below as historical evidence and do not describe this content.
+The current workload measures one Linux dedicated server with ten independent headless clients, either spread over M1–M4 as 3/3/2/2 pilots or together on M1. Both simulate four maps and twenty aliens, with lasers, single rockets, launcher, rewards, loot collection, extras automation, Foundry and the schema-8 combat journal. September results remain below as historical evidence and do not describe this content.
 
 These measurements do not validate rendered client FPS, internet transport or VPS capacity. The VPS SSH connection timed out on 14 October 2026; no live service, release, credentials or saves were changed. The Linux runs use WSL2 instead.
 
@@ -189,7 +189,7 @@ The only gameplay fix in this branch changes alien orientation to use a local di
 | Linux | Ubuntu 24.04.4 LTS under WSL2, kernel 6.6.87.2-microsoft-standard-WSL2 |
 | Linux resources | 16 logical CPUs, 15.18 GiB RAM, 4 GiB swap; no swap use in the recorded end-of-run snapshots |
 | Engine | Official Godot 4.7.2 editor, ed1daf0bf, Linux x86-64, headless, max FPS 60 |
-| Content | Four maps, twenty aliens; rockets/Hellstorm, extras, level-1 Skylabs and schema-8 journal; fittings detailed below |
+| Content | Four maps, twenty aliens; rockets/launcher, extras, level-1 Foundries and schema-8 journal; fittings detailed below |
 | Topology | One dedicated server plus ten separate headless clients on IPv4 loopback ENet UDP 24683 |
 | Filesystem | Source under Windows `/mnt/c`; engine and disposable profiles/saves on Linux ext4 `/dev/sdd` |
 | Isolation | Shared desktop; no concurrent game tests/builds during qualifying windows, no CPU pinning, root for local raw capture |
@@ -233,14 +233,14 @@ Checkpoint categories partition the full-checkpoint samples; replacement samples
 | --- | ---: | ---: |
 | Successful laser volleys | 90 | 213 |
 | Damage signals from pilots, including rocket hits | 95 | 256 |
-| R-310 / ECO-10 projectiles launched | 4 / 30 | 23 / 95 |
+| Kite I / Rook S projectiles launched | 4 / 30 | 23 / 95 |
 | Rocket hits | 5 | 43 |
 | Alien deaths / distinct killed slots | 45 / 10 | 25 / 5 |
 | Alien laser shots | 43 | 53 |
 | Collected cargo units | 596 | 645 |
 | Ticks with at least two engaged aliens | 7.18% | 6.71% |
 
-All pilots fired lasers and dealt damage. Each Skylab advanced and changed its resource inventory; ten automatic supply checkpoints occurred in each window. Combat was intermittent hunting with normal travel, protection and respawn delays, not continuous maximum weapon throughput. The different fittings and difficulty prevent attributing all timing differences to map partitioning.
+All pilots fired lasers and dealt damage. Each Foundry advanced and changed its resource inventory; ten automatic supply checkpoints occurred in each window. Combat was intermittent hunting with normal travel, protection and respawn delays, not continuous maximum weapon throughput. The different fittings and difficulty prevent attributing all timing differences to map partitioning.
 
 Per-client outbound traffic below is measured across the capture window. Bytes/s means IP bytes including IPv4/UDP headers; raw files also retain UDP payload bytes/s. M1 means the home map, not the internal zero-based map identifier.
 
@@ -286,13 +286,13 @@ The runner imports the project, starts one server process, then ten independent 
 
 `tests/server_workload.gd` extends the existing ENet test fixture in `tests/network_test.gd`, also used by `tests/dedicated_server_test.gd`. Each process creates one sector with the same multiplayer root path and its own physics world. The dedicated sector contains no local pilot or render meshes. A physics-frame callback calls its existing `Sector._physics_process` at nominal 60 Hz. The benchmark does not accelerate ticks or override gameplay rules during measurement.
 
-Each client receives normal roster, health, reward, snapshot and effect RPCs. At nominal 20 Hz it sends normal flight and fire intent using replicated positions and life/encounter identifiers. Pilots orbit about 65 m from their assigned living alien, steer toward loot within 100 m, and retreat toward the closest protected gate while their target is unavailable. Single-rocket requests occur every 2.1 seconds; Hellstorm load/fire requests every 6.2 seconds. Rejected requests retain ordinary validation. Boost flight is off. All twenty aliens retain normal collision, targeting, damage, death and respawn delays, including populations on empty maps.
+Each client receives normal roster, health, reward, snapshot and effect RPCs. At nominal 20 Hz it sends normal flight and fire intent using replicated positions and life/encounter identifiers. Pilots orbit about 65 m from their assigned living alien, steer toward loot within 100 m, and retreat toward the closest protected gate while their target is unavailable. Single-rocket requests occur every 2.1 seconds; launcher load/fire requests every 6.2 seconds. Rejected requests retain ordinary validation. Boost flight is off. All twenty aliens retain normal collision, targeting, damage, death and respawn delays, including populations on empty maps.
 
-Before warmup, the fixture equips ten Goliaths with ten SG3N-B02s, five G3N-7900s, HST-2, Slot CPU 1, Ammunition CPU, Generator Boost CPU, REP-2 and Repair Auto CPU. The spread scenario and single-map runs away from M1 fit fifteen LF-3s with x3; the M1 single-map scenario fits four LF-1s with x1 so home-map aliens survive long enough for both pilots and rockets to contribute. Each starts with 10 million disposable credits, 1,000 R-310s, 1,000 ECO-10s and ten duranium. CPUs are enabled; the ammo CPU buys the scenario's laser type. Initial map placement is a fixture teleport before warmup, followed by the normal map-change announcement. Immediately before measurement, selected ammo is set to 990 and checkpointed outside the window to exercise automatic resupply. No forced damage, accelerated industry clock or shortened cooldowns run during measurement. Starter level-1 Skylabs advance at real UTC minute boundaries. This is an upgraded hunting workload, not starter progression or continuous combat by all twenty aliens. Because fittings and encounter difficulty differ, the scenarios are not a controlled test of map partitioning alone.
+Before warmup, the fixture equips ten Longspan hulls with ten Ward VI shields, five Vector VI engines, Rook II, Junction Slot Expander, Quartermaster Ammo Controller, Regulator Boost Controller, Mender II and Watchdog Repair Controller. The spread scenario and single-map runs away from M1 fit fifteen Tern IV lasers with Pulse III; the M1 single-map scenario fits four Tern I lasers with Pulse I so home-map aliens survive long enough for both pilots and rockets to contribute. Each starts with 10 million disposable credits, 1,000 Kite I rockets, 1,000 Rook S rockets and ten Jadesteel. CPUs are enabled; the ammo CPU buys the scenario's laser type. Initial map placement is a fixture teleport before warmup, followed by the normal map-change announcement. Immediately before measurement, selected ammo is set to 990 and checkpointed outside the window to exercise automatic resupply. No forced damage, accelerated industry clock or shortened cooldowns run during measurement. Starter level-1 Foundries advance at real UTC minute boundaries. This is an upgraded hunting workload, not starter progression or continuous combat by all twenty aliens. Because fittings and encounter difficulty differ, the scenarios are not a controlled test of map partitioning alone.
 
 The drivers replace human input and the normal client prediction loop. They still instantiate client scenes and receive effect RPCs, but `--headless` uses dummy rendering and the workload sets combat effects to Off on those clients. Client CPU and memory are excluded from server measurements, although all eleven processes compete for the same machine. This is a server load test, not rendered-client performance validation. The earlier effects-enabled spread run exposed a cosmetic `RocketEffect.look_at` precision error on M4; that presentation issue remains uncorrected and is outside these effects-Off measurements.
 
-Checks require ten pilots to remain; each moves over 100 m, fires lasers and damages an alien. Aliens must fire and die with overlapping encounters; single rockets and Hellstorm must launch, rockets hit, pickups add cargo, industry checkpoint and change every lab's inventory, and extras commit supplies. Map membership is checked across the window. Distance includes rescue teleports; pickup units are positive cargo deltas. Results retain per-peer and per-alien activity, map pilot-ticks and industry inventories. Spawn locations and timing vary between runs.
+Checks require ten pilots to remain; each moves over 100 m, fires lasers and damages an alien. Aliens must fire and die with overlapping encounters; single rockets and launcher must launch, rockets hit, pickups add cargo, industry checkpoint and change every lab's inventory, and extras commit supplies. Map membership is checked across the window. Distance includes rescue teleports; pickup units are positive cargo deltas. Results retain per-peer and per-alien activity, map pilot-ticks and industry inventories. Spawn locations and timing vary between runs.
 
 ## Measurement definitions
 

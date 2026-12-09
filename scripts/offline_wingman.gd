@@ -19,7 +19,7 @@ const COLOR := Color("9d8cff")
 const NOTICE := "AI wingman launched. It is a bot: the full game is multiplayer, with other pilots on a dedicated server."
 const NOTICE_SECONDS := 10.0
 const RELAUNCH_DELAY := 8.0
-## The starter Liberator cruises at 41 m/s, the same as the player's. A little
+## The starter Waymark cruises at 41 m/s, the same as the player's. A little
 ## more lets the escort win back formation behind a cruising leader.
 const ESCORT_CRUISE := 47.0
 ## Commanding thrust but held below this speed for STUCK_SECONDS means a rock or

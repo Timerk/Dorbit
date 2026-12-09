@@ -91,8 +91,8 @@ func build_picker() -> void:
 	extra_ammo = OptionButton.new()
 	extra_ammo.custom_minimum_size = Vector2(90, 28)
 	for kind: String in ["x1", "x2", "x3"]:
-		extra_ammo.add_item(kind)
-	extra_ammo.tooltip_text = "Ammunition CPU purchase type"
+		extra_ammo.add_item(Ammunition.TYPES[kind]["name"])
+	extra_ammo.tooltip_text = "Automatic ammunition purchase type"
 	extra_ammo.item_selected.connect(func(index: int):
 		var item := equipment_extra("ammo")
 		if slot_editing and not item.is_empty() and not sector.session.combat.station_pending:
@@ -121,7 +121,7 @@ func rebuild_picker() -> void:
 		tabs.remove_child(child)
 		child.queue_free()
 	picker_tiles.clear()
-	for category: String in ["Lasers", "Rockets", "Hellstorm", "Extras"]:
+	for category: String in ["Lasers", "Rockets", "Launcher", "Extras"]:
 		var scroll := ScrollContainer.new()
 		scroll.name = category
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -135,12 +135,12 @@ func rebuild_picker() -> void:
 		if category == "Lasers":
 			for kind: String in Ammunition.TYPES:
 				actions.append("ammo:" + kind)
-		elif category in ["Rockets", "Hellstorm"]:
+		elif category in ["Rockets", "Launcher"]:
 			for kind: String in Ammunition.ROCKETS:
-				if Ammunition.ROCKETS[kind]["launcher"] == (category == "Hellstorm"):
+				if Ammunition.ROCKETS[kind]["launcher"] == (category == "Launcher"):
 					actions.append("ammo:" + kind)
 			actions.append("rocket:single" if category == "Rockets" else "rocket:launcher")
-			if category == "Hellstorm":
+			if category == "Launcher":
 				actions.append("rocket:unload")
 		else:
 			actions.assign(extras.keys())
@@ -378,7 +378,8 @@ func state_for(action: String, detailed := false) -> Dictionary:
 		var kind := action.trim_prefix("ammo:")
 		if Ammunition.TYPES.has(kind):
 			var amount := int(ship.ammo.get(kind, 0))
-			return {"name": kind, "icon": icon(kind), "count": compact_count(amount), "active": ship.ammo_type == kind, "color": FlightHud.INK if amount >= maxi(1, ship.laser_count) else FlightHud.RED, "tooltip": "%s / %dx laser damage / %s shots\n%d rounds per volley (%d installed lasers)" % [kind, Ammunition.TYPES[kind]["multiplier"], StationShop.credits_text(amount), ship.laser_count, ship.laser_count] if detailed else ""}
+			var ammo_name: String = Ammunition.TYPES[kind]["name"]
+			return {"name": ammo_name, "icon": icon(kind), "count": compact_count(amount), "active": ship.ammo_type == kind, "color": FlightHud.INK if amount >= maxi(1, ship.laser_count) else FlightHud.RED, "tooltip": "%s / %dx laser damage / %s shots\n%d rounds per volley (%d installed lasers)" % [ammo_name, Ammunition.TYPES[kind]["multiplier"], StationShop.credits_text(amount), ship.laser_count, ship.laser_count] if detailed else ""}
 		if Ammunition.ROCKETS.has(kind):
 			var rockets := ship.rockets
 			var amount := rockets.available(kind)
@@ -392,9 +393,11 @@ func state_for(action: String, detailed := false) -> Dictionary:
 			for index in rockets.capacity:
 				dots += "●" if index < rockets.loaded else "○"
 			var status := "%.1fs" % rockets.launcher_cooldown if rockets.launcher_cooldown > 0 else ("%.1fs LOAD" % rockets.load_clock if rockets.loading else ("FIRE %d" % rockets.loaded if rockets.loaded > 0 else "LOAD"))
-			return {"name": "Hellstorm", "icon": icon("hst-2" if rockets.capacity == 5 else "hst-1") if rockets.capacity > 0 else null, "count": dots + "\n" + status, "compact": "%d/%d %s" % [rockets.loaded, rockets.capacity, status], "available": rockets.capacity > 0, "tooltip": "Load without a target; activate again to fire loaded %s rockets.\n%s / %s" % [Ammunition.ROCKETS[rockets.launcher_type]["name"], dots if rockets.capacity > 0 else "No launcher equipped", status] if detailed else ""}
+			var launcher_model := "hst-2" if rockets.capacity == 5 else "hst-1"
+			var launcher_name: String = Equipment.MODELS[launcher_model]["name"] if rockets.capacity > 0 else "Launcher"
+			return {"name": launcher_name, "icon": icon(launcher_model) if rockets.capacity > 0 else null, "count": dots + "\n" + status, "compact": "%d/%d %s" % [rockets.loaded, rockets.capacity, status], "available": rockets.capacity > 0, "tooltip": "Load without a target; activate again to fire loaded %s rockets.\n%s / %s" % [Ammunition.ROCKETS[rockets.launcher_type]["name"], dots if rockets.capacity > 0 else "No launcher equipped", status] if detailed else ""}
 		if action == "rocket:unload":
-			return {"name": "Unload", "count": str(rockets.loaded), "available": rockets.loaded > 0 or rockets.loading, "tooltip": "Unload Hellstorm and release unfired ammunition."}
+			return {"name": "Unload", "count": str(rockets.loaded), "available": rockets.loaded > 0 or rockets.loading, "tooltip": "Unload the launcher and release unfired ammunition."}
 	if extras.has(action) and extras[action]["state"].is_valid() and extras[action]["command"].is_valid():
 		var value: Variant = extras[action]["state"].call()
 		if value is Dictionary:

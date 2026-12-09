@@ -67,7 +67,7 @@ const STEPS: Array[Dictionary] = [
 		"kind": "Sentinel", "required": 1,
 		"credits": 2500, "research": 0,
 		"objective": "Destroy a Sentinel",
-		"hint": "Sentinels carry strong shields. {rocket} fires a rocket; {launcher} loads and fires a Hellstorm launcher if fitted.",
+		"hint": "Sentinels carry strong shields. {rocket} fires a rocket; {launcher} loads and fires a rocket launcher if fitted.",
 		"briefing": "A Sentinel is moving on the outpost. Its shields are stronger than anything you have faced. Hit it with everything: lasers and rockets.",
 		"done": "Sentinel down. Good work, pilot.",
 	},
@@ -93,9 +93,9 @@ const STEPS: Array[Dictionary] = [
 		"id": "beacon_parts", "title": "Beacon Parts", "contact": "brell", "type": "deliver",
 		"resource": "prometium", "required": 5,
 		"credits": 2000, "research": 0,
-		"objective": "Deliver Prometium at Outpost 01",
+		"objective": "Deliver Cinderite at Outpost 01",
 		"hint": "Return to Outpost 01, slow down, open Quests ({contracts}) and press DELIVER. {repair} repairs your ship.",
-		"briefing": "Bring five units of Prometium to the outpost. I will fabricate the beacon parts while you get patched up.",
+		"briefing": "Bring five units of Cinderite to the outpost. I will fabricate the beacon parts while you get patched up.",
 		"done": "Parts are printing. I am loading them into your ship.",
 	},
 	{
@@ -120,19 +120,19 @@ const STEPS: Array[Dictionary] = [
 		"id": "industry_online", "title": "Industry Online", "contact": "brell", "type": "lab_upgrade",
 		"kind": "basic", "required": 1,
 		"credits": 1000, "research": 0, "lab": {"prometid": 50, "duranium": 50},
-		"objective": "Start a Basic module upgrade in Skylab",
-		"hint": "Press {pause_game} and open SKYLAB, in flight or docked. Select the Basic module and press Build on its Upgrade tab.",
-		"briefing": "Brell again. A beacon is not a base. Outpost 01 brought a Skylab industrial platform: collectors pull raw ore out of the debris around us and refineries process it, around the clock, even while you are off shift. Everything is still on factory settings, and no module can outgrow the Basic core. Open Skylab and start a Basic upgrade.",
-		"done": "Core upgrade is underway; it finishes on its timer. Meanwhile, collectors feed the refineries: Prometium and Endurium become Prometid, Endurium and Terbium become Duranium. I ran your first batch through the line myself.",
+		"objective": "Start a Basic module upgrade in Foundry",
+		"hint": "Press {pause_game} and open FOUNDRY, in flight or docked. Select the Basic module and press Build on its Upgrade tab.",
+		"briefing": "Brell again. A beacon is not a base. Outpost 01 brought a Foundry industrial platform: collectors pull raw ore out of the debris around us and refineries process it, around the clock, even while you are off shift. Everything is still on factory settings, and no module can outgrow the Basic core. Open Foundry and start a Basic upgrade.",
+		"done": "Core upgrade is underway; it finishes on its timer. Meanwhile, collectors feed the refineries: Cinderite and Frostspar become Emberglass, Frostspar and Limespar become Jadesteel. I ran your first batch through the line myself.",
 	},
 	{
 		"id": "countermeasures", "title": "Countermeasures", "contact": "sato", "type": "research",
 		"required": 1,
 		"credits": 2000, "research": 1,
 		"objective": "Learn a research skill level",
-		"hint": "At Outpost 01, press {pause_game} and open RESEARCH. Select any unlocked skill and learn it. Each level costs a research point plus refined Skylab stock.",
+		"hint": "At Outpost 01, press {pause_game} and open RESEARCH. Select any unlocked skill and learn it. Each level costs a research point plus refined Foundry stock.",
 		"briefing": "Sato here. I have been through the garrison recorder and the Sentinel wreck you left me. Their shields adapt to what hits them. Field intelligence becomes research points, and with Brell's refined stock we can build countermeasures into your ship. Bring the ship home and open the Research console. Pick whichever skill suits you.",
-		"done": "Installed and calibrated, and it applies the moment you launch. Higher levels and later skills need Promerium and Seprom, which Brell's deeper refineries make from Prometid and Duranium. Hunts and operations like this one earn more points.",
+		"done": "Installed and calibrated, and it applies the moment you launch. Higher levels and later skills need Sunsteel and Violetite, which Brell's deeper refineries make from Emberglass and Jadesteel. Hunts and operations like this one earn more points.",
 	},
 	{
 		"id": "field_test", "title": "Field Test", "contact": "vance", "type": "kill",
@@ -147,8 +147,8 @@ const STEPS: Array[Dictionary] = [
 		"id": "raw_supply", "title": "Raw Supply", "contact": "brell", "type": "lab_upgrade",
 		"kind": "collector", "required": 1,
 		"credits": 1500, "research": 0,
-		"objective": "Start an ore collector upgrade in Skylab",
-		"hint": "In SKYLAB, select a Prometium, Endurium or Terbium collector and press Build. If Basic is still building, wait for its timer or press Finish now.",
+		"objective": "Start an ore collector upgrade in Foundry",
+		"hint": "In FOUNDRY, select a Cinderite, Frostspar or Limespar collector and press Build. If Basic is still building, wait for its timer or press Finish now.",
 		"briefing": "Brell. The Basic core should be finished by now, which lifts the ceiling for everything else. More raw ore means faster refining, so raise one of the collectors.",
 		"done": "Collector upgrade is building. Each level costs credits and raw ore and takes longer than the last, so plan ahead.",
 	},
@@ -156,8 +156,8 @@ const STEPS: Array[Dictionary] = [
 		"id": "supply_line", "title": "Supply Line", "contact": "brell", "type": "lab_ship",
 		"required": 1,
 		"credits": 1500, "research": 0,
-		"objective": "Send a Skylab shipment to your ship",
-		"hint": "In SKYLAB, select Transport, enter an amount of any stock and press Send. It lands in your active ship's cargo, so leave room.",
+		"objective": "Send a Foundry shipment to your ship",
+		"hint": "In FOUNDRY, select Transport, enter an amount of any stock and press Send. It lands in your active ship's cargo, so leave room.",
 		"briefing": "One more thing. Stock in the lab does you no good out there. The Transport module ships anything in storage, raw or refined, straight into your hold. Send yourself a load: sell it, refine it aboard or hand it in for jobs like mine.",
 		"done": "Shipment is on its way. It arrives in the ship you sent it from, even if you switch hulls.",
 	},
@@ -196,7 +196,7 @@ const CONTROLS := {
 	],
 	"heavier_resistance": [
 		[["rocket"], "Fire a single rocket"],
-		[["launcher"], "Load, then fire Hellstorm"],
+		[["launcher"], "Load, then fire launcher"],
 		[["quickslot_1", "quickslot_2"], "Switch laser ammunition"],
 	],
 	"black_box": [
@@ -210,7 +210,7 @@ const CONTROLS := {
 	"beacon_parts": [
 		[["repair"], "Repair at the outpost"],
 		[["station_shop"], "Shop and sell spare cargo"],
-		[["contracts"], "Quests: deliver Prometium"],
+		[["contracts"], "Quests: deliver Cinderite"],
 	],
 	"light_beacon": [
 		[["ship_equipment"], "Fit equipment at the station"],
@@ -221,7 +221,7 @@ const CONTROLS := {
 		[["jump_gate"], "Jump through a gate (later)"],
 	],
 	"industry_online": [
-		[["pause_game"], "Menu, then SKYLAB"],
+		[["pause_game"], "Menu, then FOUNDRY"],
 		[["contracts"], "Quests: reread the briefing"],
 	],
 	"countermeasures": [
@@ -230,7 +230,7 @@ const CONTROLS := {
 		[["pause_game"], "Menu, then RESEARCH"],
 	],
 	"raw_supply": [
-		[["pause_game"], "Menu, then SKYLAB"],
+		[["pause_game"], "Menu, then FOUNDRY"],
 		[["contracts"], "Quests: reread the briefing"],
 	],
 	"field_test": [
@@ -239,12 +239,12 @@ const CONTROLS := {
 		[["contracts"], "Take a hunt for the same kills"],
 	],
 	"supply_line": [
-		[["pause_game"], "Menu, then SKYLAB > Transport"],
+		[["pause_game"], "Menu, then FOUNDRY > Transport"],
 		[["station_shop"], "Shop: sell delivered cargo"],
 	],
 	"shield_samples": [
 		[["rocket"], "Fire a single rocket"],
-		[["launcher"], "Load, then fire Hellstorm"],
+		[["launcher"], "Load, then fire launcher"],
 		[["repair"], "Repair between fights"],
 	],
 }
@@ -398,7 +398,7 @@ static func transmission(step: Dictionary, text_key: String = "briefing") -> Str
 static func reward_text(credits: int, research: int, lab: Dictionary = {}) -> String:
 	var text := "+%s CR" % StationShop.credits_text(credits)
 	text += (" and +%d research points" % research) if research > 0 else ""
-	return text + (" and %s in Skylab" % CargoResources.describe(lab) if not lab.is_empty() else "")
+	return text + (" and %s in Foundry" % CargoResources.describe(lab) if not lab.is_empty() else "")
 
 
 ## Transmission after a completed step: its closing line, reward and the next briefing.

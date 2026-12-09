@@ -33,6 +33,8 @@ func _ready() -> void:
 	rows.add_child(artwork)
 	caption = StationUi.text(rows, "", 12)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.autowrap_mode = TextServer.AUTOWRAP_OFF
+	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pressed.connect(func(): screen.choose(self))
 	mouse_entered.connect(func(): screen.inspect_tile(self))
@@ -64,12 +66,11 @@ func refresh() -> void:
 		caption.add_theme_font_size_override("font_size", 12)
 		artwork.modulate = Color.WHITE
 		artwork.texture = StationUi.texture(model)
-		caption.text = "ION" if model == "engine" else Equipment.MODELS[model]["name"]
-		if Equipment.MODELS[model]["kind"] == "extra":
-			caption.text = {"rep-1": "REP-1", "rep-2": "REP-2", "repair-auto": "NC-RRB", "cargo-expander": "GEMINEX-XI", "slot-cpu-1": "SLOT CPU 1", "ammo-cpu": "AMMO CPU", "generator-cpu": "BOOST CPU"}[model]
-		tooltip_text = "%s\n%s\n%s" % [Equipment.MODELS[model]["name"], StationUi.bonus(model), "In inventory / Shift-click to equip" if slot.is_empty() else slot.capitalize()]
-		if Equipment.MODELS[model]["kind"] == "extra":
-			tooltip_text += "\n" + Equipment.MODELS[model]["description"]
+		var info: Dictionary = Equipment.MODELS[model]
+		caption.text = info.get("short_name", info["name"])
+		tooltip_text = "%s\n%s\n%s" % [info["name"], StationUi.bonus(model), "In inventory / Shift-click to equip" if slot.is_empty() else slot.capitalize()]
+		if info.has("description"):
+			tooltip_text += "\n" + info["description"]
 		add_theme_stylebox_override("normal", tile_style("filled"))
 	# The selected tile keeps a visible outline after focus moves to a destination.
 	if not item_id.is_empty() and item_id == screen.selected_item:

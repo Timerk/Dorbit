@@ -308,6 +308,7 @@ func run() -> void:
 	var menu := left.equipment_menu.trade_menu
 	await settle(.1)
 	check(menu.visible and menu.shade.visible, "Hangar opens a modal trade window through real mouse input")
+	check((menu.own_items.get_child(0) as CheckButton).text == "Quartermaster Ammo Controller / Auto off / Pulse III", "Trade displays the item and configured ammo names for saved model and ammo keys")
 	for index in range(12):
 		var tab := InputEventKey.new()
 		tab.keycode = KEY_TAB

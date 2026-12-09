@@ -2,8 +2,7 @@ class_name ShipCatalog
 extends RefCounted
 ## Shared hull data also used by the offline provisioning tool.
 
-const URIDIUM_TO_CREDITS: int = 100
-# DarkOrbit map units are adapted to this sector's meter scale.
+# Convert catalog speed units to metres per second.
 const SPEED_SCALE: float = 0.1
 const BOOST_BONUS: float = 42.0
 static var MODELS: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/ships/catalog.json"))
@@ -19,8 +18,7 @@ static func info(model: String) -> Dictionary:
 
 
 static func price(model: String) -> int:
-	var entry := info(model)
-	return int(entry["price"]) * (URIDIUM_TO_CREDITS if entry["currency"] == "uridium" else 1)
+	return int(info(model)["price"])
 
 
 static func owned_id(data: Dictionary, model: String) -> String:

@@ -56,10 +56,10 @@ func run() -> void:
 	combat.request_station("fit", item, "starter", "launcher1")
 	await settle()
 	await replicate(server)
-	check(weapons.capacity == 5 and Equipment.valid(combat.inventory), "Owned HST-2 fits the dedicated launcher slot")
+	check(weapons.capacity == 5 and Equipment.valid(combat.inventory), "Owned Rook II fits the dedicated launcher slot")
 	var fitting := Equipment.starter()
 	fitting["items"]["hst"] = {"model": "hst-1", "ship": "starter", "slot": "launcher1"}
-	check(Equipment.stats(fitting)["launcher_capacity"] == 3, "HST-1 equips three-rocket capacity")
+	check(Equipment.stats(fitting)["launcher_capacity"] == 3, "Rook I equips three-rocket capacity")
 	check(not Equipment.fitting_blocker(fitting, "starter-laser", "starter", "launcher1").is_empty(), "Lasers cannot fit a launcher slot")
 	client.main_menu.hide()
 	client.main_menu.hide_pages()
@@ -160,8 +160,9 @@ func run() -> void:
 		var bar := client.hud.ammo_bar
 		check(Rect2(Vector2.ZERO, dimensions).encloses(bar.get_global_rect()) and not bar.get_global_rect().intersects(client.hud.ship_rect()) and not bar.get_global_rect().intersects(client.hud.target_rect()), "Ammo bar fits above status cards at %s" % dimensions)
 		check(client.player.rockets.loaded == 5 and (bar.launcher_fire as QuickslotTile).amount.text.count("●") == 5, "Confirmed launcher reservations replicate into capacity dots")
+		check(bar.state_for("rocket:launcher")["name"] == "Rook II" and bar.state_for("ammo:eco-10")["name"] == "Rook S" and bar.state_for("ammo:x1")["name"] == "Pulse I", "Quickslots display catalog labels for the fitted launcher and saved ammunition keys")
 		var launcher_art := (bar.launcher_fire as QuickslotTile).art.texture
-		check(launcher_art != null and launcher_art.resource_path.ends_with("/hst-2.png"), "Equipped Hellstorm artwork appears on its fire/load button")
+		check(launcher_art != null and launcher_art.resource_path.ends_with("/hst-2.png"), "Equipped Rook II artwork appears on its fire/load button")
 		await capture(client, "rockets-flight-%d" % dimensions.x)
 	client.select_target(client.alien)
 	roll(weapons, true, 0.7)
@@ -301,8 +302,8 @@ func boosted_rockets(server: Sector, client: Sector, remote: Pilot, enemy: Alien
 	weapons.select("eco-10")
 	weapons.loaded = 3
 	weapons.launcher_cooldown = 0
-	check(weapons.activate(enemy).is_empty(), "Partly boosted Hellstorm volley fires")
-	check(weapons.pending.size() == 3 and weapons.pending[0]["damage"] == 3200 and weapons.pending[1]["damage"] == 3200 and weapons.pending[2]["damage"] == 2000, "Only remaining boosted rounds increase Hellstorm damage")
+	check(weapons.activate(enemy).is_empty(), "Partly boosted launcher volley fires")
+	check(weapons.pending.size() == 3 and weapons.pending[0]["damage"] == 3200 and weapons.pending[1]["damage"] == 3200 and weapons.pending[2]["damage"] == 2000, "Only remaining boosted rounds increase launcher damage")
 	check(not remote.resource_boosts.has("rockets") and not store.pilots["pilot0"]["boosts"][hull].has("rockets"), "Exhausted rocket reserve clears in memory and ledger")
 	weapons.pending.clear()
 	remote.resource_boosts = {"rockets": {"resource": "promerium", "remaining": 7}}

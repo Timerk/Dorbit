@@ -1,12 +1,12 @@
 # Dorbit game requirements and development plan
 
-Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Skylab industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 21. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
+Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 26. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
 
 This document records the planning discussion. Proposed values and open questions are marked separately so they can be adjusted through playtesting.
 
 ## Vision
 
-Build a modern space game inspired by DarkOrbit, with full 3D flight, good performance, multiplayer with friends, alien hunting, and satisfying progression without pay-to-win.
+Build a 3D space shooter with responsive flight, multiplayer with friends, alien hunting and progression without pay-to-win.
 
 The initial audience is a private group of approximately 10 simultaneous players. A public release is a possible long-term outcome, with no release deadline currently planned.
 
@@ -20,7 +20,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | Initial platform | Native Windows application |
 | Movement | Full 3D flight from the beginning |
 | Camera | Third-person camera behind the ship |
-| Combat | DarkOrbit-style target selection and automatic weapon tracking |
+| Combat | Target selection and automatic weapon tracking |
 | Multiplayer | Approximately 10 concurrent players |
 | Enemies | Aliens controlled by the game server |
 | Hosting | A dedicated Linux server; all players connect as clients, including when playing alone |
@@ -73,7 +73,7 @@ Settings are available from the connection menu and the Esc flight menu. Players
 Original flight tuning before the ship roster: 36 m/s cruise, 78 m/s boost, 40 m/s² acceleration, 60 m/s² braking, 80 m/s² counter-thrust, and a 65 ms mouse-steering response time constant. From cruise, release stops the ship in about 0.6 seconds; mouse steering completes about 95% of a turn command within 0.2 seconds. These values remain tuning decisions.
 
 Following faster-ship playtesting, the user requested exponentially decreasing
-inertia as speed generators increase speed. The starter Liberator's 41 m/s cruise
+inertia as speed generators increase speed. The starter Waymark's 41 m/s cruise
 handling and boost remain unchanged. Above 41 m/s fitted cruise speed, braking
 and momentum redirection receive assistance scaled by `(cruise_speed / 41) / inertia`,
 where `inertia = 0.3 + 0.7 * exp(-(cruise_speed - 41) / 40)`. Braking and removal
@@ -144,7 +144,7 @@ Detection stays beyond each alien's weapon range, so aliens engage pilots before
 ### Laser ammunition
 
 The user requested four pilot-wide ammunition types, shared across owned ships:
-x1 applies the fitted laser damage, x2 doubles it, x3 triples it and x4 quadruples
+Pulse I applies the fitted laser damage, Pulse II doubles it, Pulse III triples it and Pulse IV quadruples
 it. The multiplier includes each fitted laser's existing alien damage bonus.
 Each fitted laser on the active ship consumes one round per successful volley.
 The full volley requires enough selected ammo for every fitted laser; otherwise
@@ -154,7 +154,7 @@ no ammo. Aliens retain their existing damage and do not consume pilot ammunition
 Empty selected ammo blocks fire until the pilot selects another type; there is
 no automatic substitution of ammunition.
 
-New pilots start with 10,000 x1 shots and none of the other types. Existing pilots
+New pilots start with 10,000 Pulse I shots and none of the other types. Existing pilots
 receive the same one-time grant on migration to save schema 5; reconnect, rescue,
 ship changes and server restart preserve remaining ammo. The server commits each
 debit before firing and saves purchases together with credits and transaction
@@ -168,29 +168,27 @@ integrity check; full economy saves, scheduled industry saves and clean shutdown
 checkpoint the journal. Recovery and provisioning must preserve or replay the
 snapshot/journal pair. This changes persistence, not combat costs or shot timing.
 
-x1, x2 and x3 are sold at Outpost 01 in batches of 100 shots. The user confirmed
-prices of 10 credits for x1, 50 credits for x2 and 100 credits for x3 per batch.
+Pulse I, Pulse II and Pulse III are sold at Outpost 01 in batches of 100 shots. The user confirmed
+prices of 10 credits for Pulse I, 50 credits for Pulse II and 100 credits for Pulse III per batch.
 The user requested orders of up to 1,000,000 rounds (10,000 batches) at once;
 ammo has its own purchase limit independent of the equipment quantity limit.
-Economy balance remains subject to playtesting. The user confirmed that x4 is
-visible but cannot be bought, with its special quests and other acquisition
-mechanics reserved for future work. No x4 earning quest is introduced in this slice.
+Pulse IV can be earned by winning gate encounters and appears in the shop as a reward-only round. Ammunition prices remain subject to playtesting.
 
 The user approved replacing the fixed ammunition selector with one mixed,
 customizable ten-slot quickslot bar. Slots default to keys 1 through 0 and contain
-x1, x2, x3, x4, R-310, ECO-10, single-rocket fire, Hellstorm load/fire, unload and
+Pulse I, Pulse II, Pulse III, Pulse IV, Kite I, Rook S, single-rocket fire, launcher load/fire, unload and
 one empty slot. Keys belong to slot positions and are rebindable in Controls,
 using the existing conflict-swap behavior. Migrating older device preferences
 preserves previously customized flight bindings, swapping a conflicting new slot
 to the flight action's former default key. Ammo slots select ammo. The user
-requested DarkOrbit-style attacks from the bar: with an attackable alien locked,
+requested attacks from the bar: with an attackable alien locked,
 a laser ammo slot also starts automatic laser fire and a single-rocket slot also
 fires one rocket of that type. Without a target, or with a returning alien, they
-only select ammo. Hellstorm ammo slots stay select-only because switching
+only select ammo. Launcher ammo slots stay select-only because switching
 launcher ammo unloads the launcher. Space retains its laser auto-fire toggle and
 F/G retain their rebindable rocket actions.
 
-A collapsible picker provides Lasers, Rockets, Hellstorm and Extras categories.
+A collapsible picker provides Lasers, Rockets, Launcher and Extras categories.
 Its `+` button opens customization directly during flight without entering HUD
 editing or stopping flight and firing. Drag an item into a slot, drag between
 slots to swap, or select a slot then click an item. Dragging shows the complete
@@ -236,7 +234,7 @@ Alien feedback integration retains the per-alien reward-share calculation and ha
 
 The October combat visual rework uses procedural additive shaders in the existing Compatibility renderer, without post-processing bloom or imported effect assets. The ordinary effect budget remains 64 roots, with a destruction reserve up to 80; each root owns a fixed number of short-lived meshes. Incoming shot endpoints supply cosmetic contact direction and surface placement. If a health snapshot arrives before its unreliable laser cue, the hit falls back to the camera-facing side. Shot validation, damage and cooldowns are unchanged. Glow strength, shield radius and timing remain visual playtesting settings.
 
-Following playtesting, the user requested larger destruction effects that scale to the destroyed ship and reveal loot afterward. Blasts now last 1.2 seconds and scale flash, expansion, flare and debris to the modeled bounding diameter. Scouts are smaller than Sentinels and Heavies; player hulls use their catalog visual diameter (3.5 m for Phoenix, 7 m by default). The server sends the visual diameter in the reliable destruction cue, without creating meshes. Matching updated client/server builds are required by the compatibility handshake. The glowing loot box remains hidden until all local explosion effects at that wreck have expired. Resource boxes have no HUD marker or caption. Loot state, expiry, collection and rewards remain authoritative and are not delayed.
+Following playtesting, the user requested larger destruction effects that scale to the destroyed ship and reveal loot afterward. Blasts now last 1.2 seconds and scale flash, expansion, flare and debris to the modeled bounding diameter. Scouts are smaller than Sentinels and Heavies; player hulls use their catalog visual diameter (3.5 m for Pinhole, 7 m by default). The server sends the visual diameter in the reliable destruction cue, without creating meshes. Matching updated client/server builds are required by the compatibility handshake. The glowing loot box remains hidden until all local explosion effects at that wreck have expired. Resource boxes have no HUD marker or caption. Loot state, expiry, collection and rewards remain authoritative and are not delayed.
 
 The rendered replay covers click/Tab selection, fire-state reasons using real collision geometry, shield/hull hits, rewards and return/repair. Two processes verify 38/37-credit cooperative shares. A ten-pilot presentation fixture checks bounded effects and crowded labels; it is not a multi-alien or network capacity benchmark. See [README.md](README.md#feedback-validation) for evidence and limits.
 
@@ -270,7 +268,7 @@ The historical implementation order was alien variety first, hunting contracts s
 
 The user requested a substantially larger map, random alien positions, radiation instead of invisible walls, and a navigation display for full 3D flight. The safe sector is a sphere with a provisional 1,200 m radius (2.4 km diameter), up from 700 m. This increases safe volume about fivefold. The outpost, service/protection radii and physical asteroid cluster retain their positions. Decorative derelicts and the distant belt move outward beyond the enlarged safe sphere.
 
-Crossing the diameter should be on the order of 20–45 seconds for representative fitted ships, with meaningful differences between hulls and engine/shield choices. These are tuning targets, not hard limits. [PR 34's merged ship roster](https://github.com/Timerk/Dorbit/pull/34) supplies 26–38 m/s base cruise; Ion engines add 8 m/s each. At steady cruise, a Liberator with three engines (57 m/s) takes 42.1 s; a Vengeance with six engines (86 m/s) takes 27.9 s; a Goliath with eleven engines (118 m/s) takes 20.3 s. Acceleration adds time, boost temporarily reduces it, and shorter routes take less time. Empty/low-engine hulls can exceed 45 s and extreme engine fittings can cross in under 20 s. Travel feel and the five-alien density need human playtesting.
+Crossing the diameter should be on the order of 20–45 seconds for representative fitted ships, with meaningful differences between hulls and engine/shield choices. These are tuning targets, not hard limits. [PR 34's merged ship roster](https://github.com/Timerk/Dorbit/pull/34) supplies 26–38 m/s base cruise; Ion engines add 8 m/s each. At steady cruise, a Waymark with three engines (57 m/s) takes 42.1 s; a Breakline with six engines (86 m/s) takes 27.9 s; a Longspan with eleven engines (118 m/s) takes 20.3 s. Acceleration adds time, boost temporarily reduces it, and shorter routes take less time. Empty/low-engine hulls can exceed 45 s and extreme engine fittings can cross in under 20 s. Travel feel and the five-alien density need human playtesting.
 
 The edge has no movement clamp. Within 120 m of it, the HUD warns of radiation ahead. Outside, a persistent alert, soft red full-screen pulse and red border signal danger, with a marker pointing toward the nearest safe re-entry point. Radiation damage starts at 1% of maximum hull per second and adds 0.5 percentage points per second of continuous exposure. It uses the existing shield absorption/hull damage and rescue rules. Exposure resets immediately inside the sphere or on rescue. Only the authority applies damage; multiplayer menus do not stop exposure. These rates remain provisional.
 
@@ -331,9 +329,9 @@ Operations hint and the Controls pop-up, and the launch notice drops its
 "Hold RMB to steer" reminder while an open Controls pop-up teaches steering.
 Until Heavier Resistance (step 5) teaches rockets and ammunition switching, the
 quickslot bar shows only the slots that can act: laser and rocket ammunition the
-ship holds or has selected, single-rocket fire, the Hellstorm launcher, its
+ship holds or has selected, single-rocket fire, the equipped launcher, its
 selected ammunition and unload only with a launcher fitted, and usable extras.
-For a starter ship that is x1, R-310 and rocket fire. The kept slots pack
+For a starter ship that is Pulse I, Kite I and rocket fire. The kept slots pack
 together, centred where the full bar sits, and keep their own key labels.
 Loading or firing the launcher never adds or removes a tile, so Load and Fire
 stay on one spot. A hidden slot's key does nothing; an empty ammunition key
@@ -374,7 +372,7 @@ Protected starting areas and dangerous PvP sectors are the current recommendatio
 
 ## Progression and rewards
 
-Progression should include some grinding, substantially less than the original DarkOrbit experience. Players should receive useful smaller improvements regularly while saving for larger purchases.
+Progression should include repeatable hunts and contracts. Players should receive useful smaller improvements regularly while saving for larger purchases.
 
 Initial balancing proposals:
 
@@ -387,7 +385,7 @@ Initial balancing proposals:
 
 These are playtesting targets, not fixed timers or final economy values.
 
-Progression uses credits, equipment upgrades and collectible resources sold at the station. The user requested all twelve modeled base hulls as purchasable ships, with newer DarkOrbit stats and credit prices; Uridium-priced hulls cost 100 times their reference price in credits. Yamato and Defcom are user-requested exceptions at 150,000 credits each, between Piranha and Nostromo, retaining the newer stats. See [playable ships](docs/ships.md) for the exact roster and assumptions.
+Progression uses credits, equipment upgrades and collectible resources sold at the station. The shop offers twelve hulls. Driftward and Watchpost each cost 150,000 CR, between Longwake and Crosswind. See the [playable ship roster](docs/ships.md) for all hull stats and prices.
 
 Proposed progression principles:
 
@@ -414,7 +412,7 @@ speed. See README.md for configuration and use.
 Normal clients connect to the persistent server into a docked pilot console before
 entering the map. The graphite-and-amber console presents saved credits, active-ship
 preparation, Hangar, Shop, Quests, Cargo Trade, Settings and Connection. The user
-approved persistent Skylab industry on 2026-10-08 as a Milestone 3 extension.
+approved persistent Foundry industry on 2026-10-08 as a Milestone 3 extension.
 The Galaxy Gates page manages gate parts and the Vashar Gate; see
 [Galaxy gates](#galaxy-gates-the-vashar-gate).
 
@@ -484,15 +482,15 @@ review instructions](docs/menu-design/implementation.md) for the implemented men
 
 ### First station equipment shop and fitting
 
-The first Milestone 3 equipment slice added fittings for the Liberator starter. It now supports the twelve modeled hulls, each with its own slot counts, owned equipment and cargo.
+The first Milestone 3 equipment slice added fittings for the Waymark starter. It now supports the twelve modeled hulls, each with its own slot counts, owned equipment and cargo.
 
 - Each equipment item is individually owned, either in storage or installed in exactly one slot on one owned ship. Players may buy multiple copies of each model.
 - Ships own their fittings. Installing, removing and transferring items between owned ships is free at the station. Switching ships will not move equipment automatically.
-- The starter follows the regular Liberator: four laser slots, six shared generator slots and two extra slots for ship utilities. A generator slot accepts either a shield generator or an engine.
+- The Waymark starter has four laser slots, six shared generator slots and two extra slots for ship utilities. A generator slot accepts either a shield generator or an engine.
 - Lasers add damage, shield generators add shield capacity, and engines add speed. Damage, capacity and speed bonuses stack by addition. Shield absorption is the capacity-weighted average of installed shield generators, never the sum of their percentages. Hull and base movement belong to the ship; empty slots never prevent flight.
 - New pilots receive one laser, one shield generator and one engine installed. Existing saves receive the same starter fitting exactly once, retaining credits and unrelated progression fields.
 - Press B near the station for the shop and I for a separate ship equipment screen. Both use the repair checks: alive, within 120 m, speed at most 8 m/s, and at least five seconds since damage. The server checks every action again.
-- The shop has category navigation, a scrollable two-column item catalog, a selected-item preview and a purchase summary. Weapons contain lasers; generators have shield and engine submenus. All equipment shows 18 reference models: five lasers, seven shields and six engines, including unavailable LF-4 and SG3N-B00 previews. Ships lists all twelve modeled base hulls with stats, credits and ownership. Selecting categories or items never purchases anything. Equipment uses the same artwork as inventory; ships use their saved model renders.
+- The shop has category navigation, a scrollable two-column item catalog, a selected-item preview and a purchase summary. Weapons contain lasers; generators have shield and engine submenus. The core catalog lists five lasers, seven shields and six engines. Tern V and Ward IV are available as gate rewards and can be previewed in the shop. Ships lists all twelve modeled base hulls with stats, credits and ownership. Selecting categories or items never purchases anything. Equipment uses the same artwork as inventory; ships use their saved model renders.
 - The shop shows visual item cards, prices and credits, and delivers equipment to inventory and empty hulls to the hangar. The equipment screen shows the active ship's model preview and an owned-ship selector on the left, its actual laser and shared generator slots in the middle, and scrollable storage inventory on the right. Activate an owned hull for free at the station; switching preserves absolute hull, shield charge, boost energy and cooldowns, clamped to the new fitting. Drag items to compatible empty slots to install them, or back to inventory to remove them. Selecting an item and clicking an empty slot, plus a removal button, also supports keyboard use. Occupied slots require removal first.
 - Storage groups items in order: weapons, shield generators, speed generators, then extras. A category filter or All equipment view reduces crowding without changing ownership. Shift + left click on a stored item installs it in the first compatible empty slot on the active ship; shields and speed generators use the same shared generator pool. This works in the docked main menu's Hangar before Start and in the station equipment screen during flight. Back and Esc return docked pilots to the overview without launching; Start preserves the prepared fitting. Full slots leave the item in storage with an explanation. Extras accept the utilities described below.
 - Current and proposed damage, shield capacity, absorption, cruise and boost speeds remain visible. Unavailable purchases and fitting actions explain why. B, I and C switch station screens; Esc returns to flight. Generated item art and a temporary ship preview do not depend on the final ship models.
@@ -509,7 +507,7 @@ Outpost 01. Open Hangar and choose Player trade, select an available pilot and
 send an invitation. The recipient opens the same window and accepts. Each pilot
 can offer up to twelve unequipped items and an integer credit amount, including
 one-sided gifts. Ships, fitted equipment, resource cargo, ammunition, research
-and Skylab stock are outside this first slice. Starter equipment can be traded
+and Foundry stock are outside this first slice. Starter equipment can be traded
 after removal; pilots can fly with empty fittings and buy replacements normally.
 
 Both pilots review the server's offers and confirm the current offer version.
@@ -538,51 +536,42 @@ remain playtesting settings.
 
 ### Extras equipment
 
-The user approved the researched DarkOrbit-style extras and generated item art,
-including REP-2, Ammunition CPU and Generator Boost CPU. These seven utilities
-use individually owned equipment instances, the existing Extras inventory filter,
-a new shop category and each hull's dedicated extra slots. One item per utility
-type may be fitted on a ship; REP-1 and REP-2 share the repair type. Stored items
-and items on inactive ships have no effect. Two switchable configurations remain
-outside this slice.
+The seven utilities use individually owned equipment instances and each hull's dedicated extra slots. Find them under Extras in the shop and inventory. One item per utility type may be fitted on a ship. Mender I and Mender II share the repair type. Stored items and items on inactive ships have no effect.
 
 | Extra | Credits | Effect |
 | --- | ---: | --- |
-| REP-1 Repair Robot | 10,000 | Full hull repair in 165 seconds |
-| REP-2 Repair Robot | 64,000 | Full hull repair in 120 seconds |
-| NC-RRB Repair Auto CPU | 1,000,000 | Automatically activates a fitted repair robot |
-| GEMINEX-XI Cargo Expander | 1,000,000 | Doubles the fitted ship's cargo capacity |
-| Slot CPU 1 | 600,000 | Adds two extra slots; occupies one base extra slot |
-| Ammunition CPU | 1,500,000 | Buys 10,000 configured rounds below 1,000 remaining |
-| Generator Boost CPU | 1,500,000 | Replenishes expired shield/engine resource boosts |
+| Mender I Repair Robot | 10,000 | Full hull repair in 165 seconds |
+| Mender II Repair Robot | 64,000 | Full hull repair in 120 seconds |
+| Watchdog Repair Controller | 1,000,000 | Automatically activates a fitted repair robot |
+| Stowaway Cargo Expander | 1,000,000 | Doubles the fitted ship's cargo capacity |
+| Junction Slot Expander | 600,000 | Adds two extra slots; occupies one base extra slot |
+| Quartermaster Ammo Controller | 1,500,000 | Buys 10,000 configured rounds below 1,000 remaining |
+| Regulator Boost Controller | 1,500,000 | Replenishes expired shield/engine resource boosts |
 
-Prices follow the [official extras catalog](https://board-es.darkorbit.com/threads/faqs-objetos-de-equipamiento-armas-generadores-y-extras.147201/),
-using the existing 100 credits per former Uridium rule. Equipment timings and
-slot expansion follow the [CPU overview](https://board-en.darkorbit.com/threads/cpu-overview.827/).
-These remain playtesting values.
+Prices and repair timings are playtesting values.
 
 Away from the station, the existing Repair action (R by default) starts/stops a
 fitted robot. It restores maximum hull divided by its full-repair time each second,
 with no recurring credit cost. The ship must be alive, launched, and five seconds
 past both incoming damage and its last shot. Movement does not block activation
 or ongoing repairs. Incoming damage, firing intent, docking and death interrupt manual
-repair. The Auto CPU defaults on and resumes when conditions permit; it needs a
+repair. The Watchdog defaults on and resumes when conditions permit; it needs a
 separately fitted robot. Station repair retains its instant paid behavior within
 120 m. A flight HUD prompt shows robot availability and active repair. While the
-robot works, its picture-guided metallic model hovers above the hull: REP-1 has
-a spherical plated body and two welding arms; REP-2 has a taller armored body,
+robot works, its picture-guided metallic model hovers above the hull: Mender I has
+a spherical plated body and two welding arms; Mender II has a taller armored body,
 four tool arms and twin amber power canisters. Both retain cyan optics, copper
 fittings and amber welding beams attached to their modeled tool tips. Both models
 deploy at 30% of their authored size, with a lower hover position,
 following the user's size review. The existing extra scale reduction for the
-smaller Phoenix remains. The fitted tier follows the already replicated repair
+smaller Pinhole remains. The fitted tier follows the already replicated repair
 duration on local and remote ships;
 it disappears when repair stops and is not created on dedicated servers.
 
 Cargo expansion affects pickup, cargo displays and save validation. Removing it,
-including indirectly by removing the Slot CPU, is rejected while cargo exceeds
-the resulting capacity. Slot CPU removal returns items in the two disappearing
-slots to storage atomically; no equipment or cargo is deleted. A Slot CPU must
+including indirectly by removing the slot expander, is rejected while cargo exceeds
+the resulting capacity. Removing the slot expander returns items in the two disappearing
+slots to storage atomically; no equipment or cargo is deleted. A slot expander must
 occupy a base extra slot and cannot support itself from its added slots.
 
 Open quickslot editing with `+` and left-click an equipped automation CPU in
@@ -596,13 +585,13 @@ Only CPUs fitted on the active ship can toggle in flight; the server saves the
 setting and validates ownership and ship life. The repair robot itself can also
 be assigned as a manual quickslot action. Ammunition spending and generator
 resource consumption default off. Hangar has no automation controls. The quickslot
-Extras menu selects x1, x2 or x3 independently of the weapon's selected ammunition; x4 cannot be
+Extras menu selects Pulse I, Pulse II or Pulse III independently of the weapon's selected ammunition; Pulse IV cannot be
 purchased. Refills cost 100 ordinary 100-round batches and require the entire
 price. No automatic ammunition substitution occurs.
 
-The Generator CPU consumes one best compatible held resource for each expired
+The Regulator consumes one best compatible held resource for each expired
 boost group on a launched living ship with the corresponding generators fitted:
-Seprom > Promerium > Duranium for shields, Promerium > Duranium for engines.
+Violetite > Sunsteel > Jadesteel for shields, Sunsteel > Jadesteel for engines.
 Each unit supplies the existing 600-second reserve. It preserves active reserves
 and never overwrites them with stronger resources. Automation checks once per
 second; all debit/refill effects commit together before applying or replicating.
@@ -615,50 +604,47 @@ requires matching clients and servers. Original generated images and their exact
 prompts are under `assets/ui/extras`; prices, repair gates and automation behavior
 still need user playtesting.
 
-### DarkOrbit reference equipment catalog
+### Equipment catalog
 
-The user requested the models in four supplied screenshots, with their damage, shield, absorption and speed values. All purchases use credits: multiply a DarkOrbit Uridium price by **100**. Screenshot values take precedence over older FAQ entries (SG3N-A03 costs 128,000 credits; SG3N-B01 has 9,500 capacity). LF-4 and SG3N-B00 show their stats but remain unavailable until a future loot/assembly system, as explicitly chosen by the user. The server rejects their purchase intents; neither is a free item.
+The user approved original names for Dorbit's equipment, ammunition and ships. Equipment uses a family name and Roman mark where applicable. Tern lasers, Ward shields, Vector engines and Rook launchers have separate model lines. Ward Flux identifies a shield with a regeneration bonus. Extras use a product name plus their function. Pulse laser rounds and Kite single rockets use numbered marks. Rook S and Rook H identify standard and heavy launcher rounds. Hulls use names drawn from flight and navigation, listed in the [ship roster](docs/ships.md).
+
+The shop, fitting, trading, quickslots and reward text use catalog display names. Model IDs, ammo keys and ship aliases remain stable in schema-8 pilot ledgers and network traffic. Prices are in credits. The shop previews Tern V and Ward IV and rejects purchase requests for them. The Vashar and Sylith Gates can award Tern V, and the Korrath Gate can award Ward IV.
 
 | Model | Price | Bonus per installed item |
 | --- | --- | --- |
-| LF-1 | 10,000 CR | +65 damage per shot |
-| MP-1 | 40,000 CR | +70 damage per shot |
-| LF-2 | 500,000 CR (5,000 U) | +140 damage per shot |
-| LF-3 | 1,000,000 CR (10,000 U) | +175 damage per shot; +15% for this laser against aliens (201.25 total) |
-| LF-4 | Not sold: 20% Vashar Gate victory reward | +200 damage per shot |
-| SG3N-A01 | 8,000 CR | +1,000 shield / 40% absorption |
-| SG3N-A02 | 16,000 CR | +2,000 shield / 50% absorption |
-| FS-01 | 256,000 CR | +3,200 shield / 70% absorption; +6.25% shield regeneration |
-| SG3N-A03 | 128,000 CR | +5,000 shield / 60% absorption |
-| SG3N-B00 | Unavailable: future assembly | +9,000 shield / 70% absorption |
-| SG3N-B01 | 250,000 CR (2,500 U) | +9,500 shield / 70% absorption |
-| SG3N-B02 | 1,000,000 CR (10,000 U) | +10,000 shield / 80% absorption |
-| G3N-1010 | 2,000 CR | +2 m/s cruise and boost |
-| G3N-2010 | 4,000 CR | +3 m/s cruise and boost |
-| G3N-3210 | 8,000 CR | +4 m/s cruise and boost |
-| G3N-3310 | 16,000 CR | +5 m/s cruise and boost |
-| G3N-6900 | 100,000 CR (1,000 U) | +7 m/s cruise and boost |
-| G3N-7900 | 200,000 CR (2,000 U) | +10 m/s cruise and boost |
+| Tern I | 10,000 CR | +65 damage per shot |
+| Tern II | 40,000 CR | +70 damage per shot |
+| Tern III | 500,000 CR | +140 damage per shot |
+| Tern IV | 1,000,000 CR | +175 damage per shot; +15% for this laser against aliens (201.25 total) |
+| Tern V | Vashar (20%) and Sylith (35%) victory rewards | +200 damage per shot |
+| Ward I | 8,000 CR | +1,000 shield / 40% absorption |
+| Ward II | 16,000 CR | +2,000 shield / 50% absorption |
+| Ward Flux | 256,000 CR | +3,200 shield / 70% absorption; +6.25% shield regeneration |
+| Ward III | 128,000 CR | +5,000 shield / 60% absorption |
+| Ward IV | Korrath victory reward (20%) | +9,000 shield / 70% absorption |
+| Ward V | 250,000 CR | +9,500 shield / 70% absorption |
+| Ward VI | 1,000,000 CR | +10,000 shield / 80% absorption |
+| Vector I | 2,000 CR | +2 m/s cruise and boost |
+| Vector II | 4,000 CR | +3 m/s cruise and boost |
+| Vector III | 8,000 CR | +4 m/s cruise and boost |
+| Vector IV | 16,000 CR | +5 m/s cruise and boost |
+| Vector V | 100,000 CR | +7 m/s cruise and boost |
+| Vector VI | 200,000 CR | +10 m/s cruise and boost |
 
-Missing laser damage comes from the official [assembly/upgrading balance FAQ](https://board-en.darkorbit.com/threads/new-assembly-upgrading-system-faq.124627/) (LF-1 65, MP-1 70, LF-2 140) and the newer [equipment FAQ](https://board-es.darkorbit.com/threads/faqs-objetos-de-equipamiento-armas-generadores-y-extras.147201/) (LF-3 175 plus 15% against NPCs, LF-4 200). Published FAQs differ for MP-1; the balance update's 70 is used. The newer equipment table clarifies that LF-3's bonus is a percentage, resolving the older English FAQ's ambiguous flat 15. The older [generator FAQ](https://board-en.darkorbit.com/threads/generators-faq.968/) supplies former Uridium shop prices for B01/B02 and explains cumulative fusion regeneration. The screenshots govern the updated shield capacities and listed credit prices. These reference prices replace the former provisional shop prices; progression speed needs playtesting.
+Waymark is the starter hull with 116,000 hull, 4 laser slots, 6 shared generator slots, 2 extra slots, a launcher slot and 400 cargo units. An empty fitting has no laser damage or shield capacity, with 33 m/s cruise and 75 m/s boost. The starter fitting contains Tern I, Ward I and an Ion engine, for 65 damage, 1,000 shield with 40% absorption, 41 m/s cruise and 83 m/s boost. Owned Ion engines give +8 m/s to cruise and boost and remain transferable. Ion engines are starter equipment. The shop sells Vector engines. Four Tern I lasers deal 260 per shot and six Ward I shields provide 6,000 capacity with 40% absorption. Acceleration is 40 m/s² and laser interval is 0.42 seconds.
 
-The starter uses the regular Liberator's 116,000 hull and 4 laser / 6 generator / 2 extra slots, confirmed by the [official ship FAQ](https://board-es.darkorbit.com/threads/faqs-naves-y-disenos.147561/). The user chose the regular ship rather than the supplied Liberator Plus hull. The persisted `pathfinder` model ID stays unchanged so existing equipment, ownership and cargo need no destructive migration; the UI calls it Liberator. The subsequent ship integration expands Liberator cargo to its reference 400 units without losing saved cargo.
-
-Empty Liberator fittings have no laser damage or shield capacity, 33 m/s cruise and 75 m/s boost (330 DarkOrbit units converted at 0.1 m/s per unit). New pilots retain the agreed starter fitting: one LF-1, one SG3N-A01 and one original Ion engine, for 65 damage, 1,000 shield with 40% absorption, 41 m/s cruise and 83 m/s boost. Persisted `laser` and `shield` IDs now display LF-1 and SG3N-A01; the original `engine` ID remains valid with its +8 m/s bonus. Original Ion engines stay owned and transferable but are hidden from the shop and cannot be purchased. Existing purchases and assignments are preserved without a save migration. Four starter lasers deal 260 per shot. Six starter shields provide 6,000 capacity with 40% absorption. New G3N models use the screenshot bonuses in m/s for both cruise and boost. Acceleration remains 40 m/s² and laser interval remains 0.42 seconds. Extra-slot utilities are described above.
-
-Installed LF-3 bonuses add 26.25 damage per copy (15% of 175) only when shooting an alien, on top of additive base laser damage; they never multiply other installed lasers. Each installed FS-01 adds 6.25 percentage points to the regeneration bonus (two give +12.5%); the multiplier applies to the normal capacity-based recovery rate, retains Dorbit's existing six-second recovery delay, and caps at maximum shield. Removing or storing either model removes its special bonus. Fitting never grants charge. Current fitting and proposed changes display both bonuses. Equipment remains server-authoritative, with both additional stats replicated to clients. Network schema 6 introduced hull model, maximum hull and both equipment bonuses (current is 19), requiring matching client/server builds; that change retained save schema 3 (current is 8). Updated provisioning tools accept every reference model and preserve them during credential rotation.
+Installed Tern IV bonuses add 26.25 damage per copy (15% of 175) only when shooting an alien, on top of additive base laser damage; they never multiply other installed lasers. Each installed Ward Flux adds 6.25 percentage points to the regeneration bonus (two give +12.5%); the multiplier applies to the normal capacity-based recovery rate, retains Dorbit's existing six-second recovery delay, and caps at maximum shield. Removing or storing either model removes its special bonus. Fitting never grants charge. Current fitting and proposed changes display both bonuses. Equipment remains server-authoritative, with both additional stats replicated to clients. The provisioning tool accepts each persisted model ID and preserves fittings during credential rotation.
 
 For 80% absorption, a 100-damage hit takes 80 shield and 20 hull. With only 30 shield remaining it takes 30 shield and 70 hull. No shield means the entire hit damages hull. Starter shields use 40%; all current aliens use 80%. Hull can reach zero while shield remains. Shield recovery waits six seconds without damage, then restores one twelfth of maximum capacity per second. Station fitting never refills charge. Repairs cost `ceil(missing hull fraction × 14.4)` credits, capped at the wallet, preserving the old full-hull price of 15 CR at the new scale; rescue still costs up to 10 CR.
 
-Alien values are Dorbit playtesting choices, not copied DarkOrbit alien stats. With continuous in-range fire and no regeneration, one starter laser kills a Scout in about 9.7 seconds; three lasers kill a Sentinel in about 12.6 seconds; four lasers kill a Heavy in about 23.9 seconds. Scouts suit starter solo hunts, Sentinels reward filling laser slots, and Heavy damage encourages a group. Equipment and ship prices retain their agreed values. Kill pools, contracts and resource sale prices are tuned together below; actual progression timing and multi-pilot encounters need human playtesting.
+With continuous in-range fire and no regeneration, one starter laser kills a Scout in about 9.7 seconds; three lasers kill a Sentinel in about 12.6 seconds; four lasers kill a Heavy in about 23.9 seconds. Scouts suit starter solo hunts, Sentinels reward filling laser slots, and Heavy damage encourages a group. Equipment and ship prices retain their agreed values. Kill pools, contracts and resource sale prices are tuned together below; actual progression timing and multi-pilot encounters need human playtesting.
 
 ### Credit income tuning for the ship roster
 
-The requested income rebalance is based on the reference equipment prices in
-PR 35: LF-1 costs 10,000 CR, MP-1 40,000 CR, LF-2 500,000 CR and LF-3 1,000,000 CR.
+The income targets use the first four laser prices: Tern I costs 10,000 CR, Tern II 40,000 CR, Tern III 500,000 CR and Tern IV 1,000,000 CR.
 Scouts fund the first fittings; Sentinels fund early hulls and intermediate
 items; upgraded or cooperative Heavy hunts fund the million-credit equipment
-and hulls. These are provisional Dorbit values, not reference-game rewards.
+and hulls. These are provisional playtesting values.
 
 | Encounter | Shared kill pool | Contract (kills / full payout per eligible pilot) | Resource box sale value (min / mean / max) | Solo credits per kill with repeated contracts and all loot sold (mean) |
 | --- | ---: | ---: | ---: | ---: |
@@ -669,21 +655,21 @@ and hulls. These are provisional Dorbit values, not reference-game rewards.
 Means use uniform loot rolls. Kill pools and boxes are shared; each contributor
 with an accepted matching contract receives its full contract reward. Resource
 prices are ten times the original values, preserving the original seven-resource
-value order and quantities. Skylab adds Xenomit at a custom 200 CR with Heavy
+value order and quantities. Foundry adds Chalksalt at a custom 200 CR with Heavy
 drops of 1–3, adding 400 CR mean loot value. A box still belongs to whoever collects it;
 there is no automatic cargo split.
 
 Five Scout contracts (15 kills) earn 11,100 to 12,900 CR including sold loot,
-before repairs, enough for a 10,000-CR LF-1 from an empty wallet with a repair
+before repairs, enough for a 10,000-CR Tern I from an empty wallet with a repair
 reserve. The 15 to 30 minute first upgrade target assumes 60 to 120 seconds per
 kill including approach, pursuit, collection, station trips and acceptance.
 The controlled 9.7-second combat fixture does not establish this cadence;
 efficient pilots may progress faster. Scouts without contracts average 500 CR
-per kill including loot. The 2,000-CR G3N-1010 is an earlier optional purchase;
+per kill including loot. The 2,000-CR Vector I is an earlier optional purchase;
 it is slower than the free starter Ion engine and is not the first combat upgrade.
 
 At the mean contracted Sentinel income, about 22 kills fund the 100,000-CR
-Piranha and 32 fund either 150,000-CR hull, before repairs and fitting expenses.
+Longwake and 32 fund either 150,000-CR hull, before repairs and fitting expenses.
 For three contributors all running Heavy contracts, each kill pays each pilot
 33,333 or 33,334 CR before loot. With equal loot collection over time, the mean
 is about 34,890 CR each: a 1-million-CR item takes about 29 hunts, and an
@@ -703,24 +689,24 @@ matching builds so price and offer previews agree with the server.
 
 ### Enemy resources, cargo and station sales
 
-This agreed Milestone 3 addition extends alien hunting with physical resource boxes, limited ship cargo and resource sales at Outpost 01. The original seven resources follow the supplied reference order, with increasing value; the approved Skylab extension adds real Xenomit. Existing kill credits and hunting-contract rewards remain in place.
+This agreed Milestone 3 addition extends alien hunting with physical resource boxes, limited ship cargo and resource sales at Outpost 01. The original seven resources follow the supplied reference order, with increasing value; the approved Foundry extension adds real Chalksalt. Existing kill credits and hunting-contract rewards remain in place.
 
 | Resource | Credits per unit | Scout drop | Sentinel drop | Heavy drop |
 | --- | --- | --- | --- | --- |
-| Prometium | 10 | 6 to 10 | 10 to 16 | 18 to 24 |
-| Endurium | 20 | 2 to 4 | 6 to 10 | 12 to 18 |
-| Terbium | 40 | 1 to 2 | 4 to 6 | 8 to 12 |
-| Prometid | 80 | None | 2 to 4 | 6 to 10 |
-| Duranium | 160 | None | 1 to 2 | 4 to 6 |
-| Xenomit | 200 | None | None | 1 to 3 |
-| Promerium | 320 | None | None | 2 to 4 |
-| Seprom | 640 | None | None | 1 to 2 |
+| Cinderite | 10 | 6 to 10 | 10 to 16 | 18 to 24 |
+| Frostspar | 20 | 2 to 4 | 6 to 10 | 12 to 18 |
+| Limespar | 40 | 1 to 2 | 4 to 6 | 8 to 12 |
+| Emberglass | 80 | None | 2 to 4 | 6 to 10 |
+| Jadesteel | 160 | None | 1 to 2 | 4 to 6 |
+| Chalksalt | 200 | None | None | 1 to 3 |
+| Sunsteel | 320 | None | None | 2 to 4 |
+| Violetite | 640 | None | None | 1 to 2 |
 
 Each alien leaves one shared box at its destruction position. The server rolls quantities once; damage repeats and client claims cannot create drops. Stronger types always drop more total units and include more valuable resources.
 
 Living ships collect automatically within 12 m. The nearest ship with free capacity collects first; exact distance ties use peer-ID order. Any connected pilot can collect, independently of kill-credit contribution eligibility. Partial pickups take the most valuable resources first and leave excess units for another pilot or a later trip. Uncollected boxes expire after three minutes. At most 64 boxes exist; a new drop replaces the oldest when that limit is reached. Late joiners receive current boxes. Space loot resets with the server session.
 
-The Liberator holds 400 units; every resource uses one unit. Capacity is defined by ship model for future ship types, and cargo belongs to each individual owned ship. The approved header-free flight HUD retains a cargo FULL warning; routine usage moves to the existing station cargo page, alongside resource quantities, prices and total sale value. Collected cargo survives death, reconnects and server restarts. A future death penalty needs a separate decision.
+The Waymark holds 400 units; every resource uses one unit. Capacity is defined by ship model for future ship types, and cargo belongs to each individual owned ship. The approved header-free flight HUD retains a cargo FULL warning; routine usage moves to the existing station cargo page, alongside resource quantities, prices and total sale value. Collected cargo survives death, reconnects and server restarts. A future death penalty needs a separate decision.
 
 Press B at Outpost 01 and choose Trade raw materials. Eight horizontal ore cards use generated high-resolution transparent mineral renders in the supplied reference colors, with unit prices, held amounts, minus/plus and editable quantity controls, sale totals and Sell buttons. Select a quantity of one resource or sell all active-ship cargo. Sales use the station restrictions: alive, within 120 m, at most 8 m/s and five seconds since damage. The server validates the selected amount and saves cargo removal, credit payment and the transaction sequence together before confirming success. Duplicate and stale requests cannot pay twice. A sale that exceeds the wallet limit leaves all cargo intact. Cargo collection also commits before removing units from space; a save failure stops progression.
 
@@ -730,60 +716,62 @@ Capacity, pickup distance, box lifetime, quantities and prices are provisional p
 
 ### Resource refining and equipment boosts
 
-The user requested one Refining menu with **Refining** and **Update** tabs, using the current Cargo Trade resource renders and the shared graphite/amber styling. The first tab follows the supplied ore tree: three raw ores above Prometid and Duranium, which feed Promerium. Select an output, choose an integer amount or Max, review the ingredient totals and confirm. The active ship's cargo supplies all ingredients and receives the output.
+The user requested one Refining menu with **Refining** and **Update** tabs, using the current Cargo Trade resource renders and the shared graphite/amber styling. The first tab follows the supplied ore tree: three raw ores above Emberglass and Jadesteel, which feed Sunsteel. Select an output, choose an integer amount or Max, review the ingredient totals and confirm. The active ship's cargo supplies all ingredients and receives the output.
 
-Refining automatically makes missing intermediate ingredients from raw ores. Existing Prometid and Duranium are used first; only their shortfall is produced for Promerium. The preview lists the actual resources consumed from cargo and intermediate units made, and Max includes the whole chain with shared Endurium accounted for once across both recipes. One Promerium made entirely from raw ores requires 200 Prometium, 200 Endurium and 200 Terbium. The whole batch is one saved transaction; shortages or failed saves consume nothing.
+Refining automatically makes missing intermediate ingredients from raw ores. Existing Emberglass and Jadesteel are used first; only their shortfall is produced for Sunsteel. The preview lists the actual resources consumed from cargo and intermediate units made, and Max includes the whole chain with shared Frostspar accounted for once across both recipes. One Sunsteel made entirely from raw ores requires 200 Cinderite, 200 Frostspar and 200 Limespar. The whole batch is one saved transaction; shortages or failed saves consume nothing.
 
 | Output | Ingredients per unit |
 | --- | --- |
-| Prometid | 20 Prometium + 10 Endurium |
-| Duranium | 10 Endurium + 20 Terbium |
-| Promerium | 10 Prometid + 10 Duranium |
+| Emberglass | 20 Cinderite + 10 Frostspar |
+| Jadesteel | 10 Frostspar + 20 Limespar |
+| Sunsteel | 10 Emberglass + 10 Jadesteel |
 
-Ship refining omits the Xenomit catalyst as its existing policy. Seprom production and virtual Xeno support belong to Skylab below; Seprom cannot be refined aboard the ship. Existing Seprom loot can already be applied to equipment.
+Ship refining omits the Chalksalt catalyst as its existing policy. Violetite production and virtual Catalyst support belong to Foundry below; Violetite cannot be refined aboard the ship. Existing Violetite loot can already be applied to equipment.
 
 | Resource | Laser / rocket damage | Shield capacity | Speed |
 | --- | --- | --- | --- |
-| Prometid | +15% | — | — |
-| Duranium | — | +10% | +10% |
-| Promerium | +30% | +20% | +20% |
-| Seprom | +60% | +40% | — |
+| Emberglass | +15% | — | — |
+| Jadesteel | — | +10% | +10% |
+| Sunsteel | +30% | +20% | +20% |
+| Violetite | +60% | +40% | — |
 
 The Update tab follows the user's two-row reference: a four-resource bar above illustrated Lasers, Rockets, Engines and Shields cards. Drag a held resource onto compatible equipment (or select both cards), then choose an amount and confirm. A drop never spends cargo by itself. Compatible targets highlight during dragging; incompatible, empty-cargo, pending and offline drops cannot apply boosts. Each equipment card shows remaining rounds/time and a small bottom-left square containing its currently applied resource image; it stays empty without a boost and clears on expiry. Previewing a replacement leaves the active resource icon unchanged until the server confirms.
 
 The Update quantity field caps typed values and spinner/Max changes at the selected resource's current cargo stock. The cap refreshes when selecting another resource or when server cargo changes. Empty stock shows zero with editing and boost application disabled.
 
-One unit provides ten boosted **individual laser rounds or rockets**, or ten minutes for shields/engines. Each installed laser consumes one round when an authoritative volley actually fires; blocked shots and cooldowns consume none. A final partial volley boosts only as many lasers as rounds remain, in laser-slot order. Each laser's own NPC bonus is included before the resource multiplier. The user requested enabling rocket resource updates now that manual rocket combat is implemented. Single rockets and each Hellstorm rocket consume one rocket boost round at launch, including misses; loading and rejected shots consume none. A final partial Hellstorm volley boosts the first rockets in launch order. Damage retains the bonus captured at launch, including after reserve expiry or replacement. Ammunition and live per-ship boosts commit together before projectiles launch.
+One unit provides ten boosted **individual laser rounds or rockets**, or ten minutes for shields/engines. Each installed laser consumes one round when an authoritative volley actually fires; blocked shots and cooldowns consume none. A final partial volley boosts only as many lasers as rounds remain, in laser-slot order. Each laser's own NPC bonus is included before the resource multiplier. The user requested enabling rocket resource updates now that manual rocket combat is implemented. Single rockets and each launcher rocket consume one rocket boost round at launch, including misses; loading and rejected shots consume none. A final partial launcher volley boosts the first rockets in launch order. Damage retains the bonus captured at launch, including after reserve expiry or replacement. Ammunition and live per-ship boosts commit together before projectiles launch.
 
 The same resource adds rounds or duration without changing its percentage. A different resource replaces the remaining reserve only after the player checks an explicit discard warning, as chosen by the user. Boosts belong to the ship; switching hulls preserves its reserve. Shield capacity multiplies the installed total without changing absorption or granting charge; expiry clamps excess charge. Engines multiply fitted cruise and boost speeds without changing acceleration. Applying resources never repairs hull or resets cooldowns.
 
 The user chose timers that count only while online. They count with that hull active, including station menus and rescue; inactive hulls and disconnected pilots retain their time. The server checkpoints durations every five seconds and flushes them on disconnect, shutdown and successful station actions. Abrupt termination can restore up to five seconds of unused duration. Weapon-round consumption saves before damage, so consumed rounds cannot return after restart.
 
-The user requested ship refining anywhere because its ingredients come from the active ship's cargo. Refining is available outside outpost range, while moving and immediately after damage. It still requires a connected living ship, the current ship life, sufficient ingredients, successful persistence and sequence protection. The Update tab retains station service checks for equipment boosts. Save schema 5 adds validated per-ship boost reserves and migrates schemas 1–4 while preserving progression; provisioning and credential rotation preserve boosts. Rollback needs a pre-migration backup. These resource actions were introduced in network schema 10; current schema 21 requires matching clients and servers. Offline mode refines and boosts through its in-process server; only the storage-failure preview disables these actions. Balance and timer feel need human playtesting; Rocket weapons and Skylab are implemented below.
+The user requested ship refining anywhere because its ingredients come from the active ship's cargo. Refining is available outside outpost range, while moving and immediately after damage. It still requires a connected living ship, the current ship life, sufficient ingredients, successful persistence and sequence protection. The Update tab retains station service checks for equipment boosts. Save schema 5 adds validated per-ship boost reserves and migrates schemas 1–4 while preserving progression; provisioning and credential rotation preserve boosts. Rollback needs a pre-migration backup. These resource actions were introduced in network schema 10; current schema 21 requires matching clients and servers. Offline mode refines and boosts through its in-process server; only the storage-failure preview disables these actions. Balance and timer feel need human playtesting; Rocket weapons and Foundry are implemented below.
 
-### Persistent Skylab industry
+### Persistent Foundry industry
 
-The user approved the original station concept and the supplied Skylab specification
+The Foundry labels its raw ores Cinderite, Frostspar and Limespar. It refines Emberglass, Jadesteel, Sunsteel and Violetite, with Chalksalt as the physical catalyst. Resource and module IDs are stable across saves and network messages.
+
+The user approved the original station concept and the industry specification
 on 2026-10-08, then requested a closer match to its detailed station artwork and
 reference module windows using the shared graphite/amber styling. The live page
 uses original concept-derived illustration with clickable labels and leader lines,
 module-specific tables/recipe diagrams, comparison build costs and footer controls.
 It fills the navigation content area and uses detailed transparent Standard/Advanced
 robot renders in Productivity, as requested in the follow-up visual review.
-Skylab replaces its coming-soon menu page and is available docked
+Foundry replaces its coming-soon menu page and is available docked
 or while browsing menus in flight, independently of station service restrictions.
 It uses the existing authenticated dedicated server, pilot ledger, economy request
 sequence and per-ship cargo; there is no client-owned economy.
 
 Twelve clickable modules provide Basic, Solar, Storage, level-1 Transport, three
-raw collectors, four refineries and Xeno. Exact recipes are 20 Prometium +
-10 Endurium → Prometid; 10 Endurium + 20 Terbium → Duranium; 10 Prometid +
-10 Duranium + one catalyst → Promerium; 10 Promerium → Seprom. Xeno supplies
-virtual throughput, consumed before real Xenomit. Virtual support never becomes
-stock, cargo or saleable ore. Lower Xeno limits throughput rather than upgrades.
+raw collectors, four refineries and Catalyst. Exact recipes are 20 Cinderite +
+10 Frostspar → Emberglass; 10 Frostspar + 20 Limespar → Jadesteel; 10 Emberglass +
+10 Jadesteel + one catalyst → Sunsteel; 10 Sunsteel → Violetite. Catalyst supplies
+virtual throughput, consumed before real Chalksalt. Virtual support never becomes
+stock, cargo or saleable ore. Lower Catalyst limits throughput rather than upgrades.
 
 Independent ore capacities, deterministic power admission, proportional shared
-Endurium allocation, manual controls and blockers constrain production. Concurrent
+Frostspar allocation, manual controls and blockers constrain production. Concurrent
 upgrades deduct configured credits and raw ore, pause industrial output and keep
 the completed level until the timer finishes. Basic caps other target levels at
 20; Transport cannot upgrade. Canceling forfeits credits/raw ore. Infrastructure
@@ -806,10 +794,10 @@ Delivery may overfill cargo, blocking collection until space is freed. Premium
 halves duration. Ship-to-lab transfer and ore combat bonuses are outside this work.
 
 [Balance v1](assets/skylab/balance-v1.json) explicitly supplies all level values as
-custom development data, not recovered historical DarkOrbit curves. New/migrated
+Dorbit development data. New/migrated
 pilots get all modules at level 1, 1,200 of each raw ore, sufficient solar power,
-Premium off. Skylab uses credits exclusively: legacy wallets convert at 100:1;
-instant send costs a flat 125,000 credits for any valid manifest. Xenomit artwork, sale price and Heavy drops are custom
+Premium off. Foundry uses credits exclusively: legacy wallets convert at 100:1;
+instant send costs a flat 125,000 credits for any valid manifest. Chalksalt artwork, sale price and Heavy drops are custom
 Drobit choices requiring playtesting. Premium is an optional operator-set duration flag; no real-money purchase flow is introduced.
 
 The historical save-schema-7 migration preserved versions 1–6 before admission, including both earlier
@@ -826,10 +814,10 @@ rules below. It is the first slice of the personal research proposed for the
 reclamation campaign in [PR #76](https://github.com/Timerk/Dorbit/pull/76). Story
 steps and hunting contracts award research points; chapter 1,
 [Operation Groundwork](#implemented-chapter-1-operation-groundwork), teaches
-Skylab and the first research level.
+Foundry and the first research level.
 
 A Research console page shows three rows. Each skill has five levels, and each
-level costs one research point plus refined Skylab stock. A skill unlocks once
+level costs one research point plus refined Foundry stock. A skill unlocks once
 the previous skill in its row is complete.
 
 Each skill has an original generated equipment illustration in its node and
@@ -848,7 +836,7 @@ Values are cumulative per skill:
 | Economy | Cargo Compression | +4 / 8 / 12 / 16 / 25% cargo capacity |
 | | Salvage Drones | +2 / 6 / 10 / 15 / 20% resources from collected boxes |
 | | Bounty Claims | +4 / 8 / 12 / 18 / 25% of the pilot's alien kill credit share |
-| Offense | Xeno Targeting | +2 / 4 / 6 / 8 / 12% laser damage against aliens |
+| Offense | Catalyst Targeting | +2 / 4 / 6 / 8 / 12% laser damage against aliens |
 | | Guidance Systems | +1 / 2 / 4 / 6 / 10 percentage points rocket hit chance |
 | | Warhead Tuning | +2 / 4 / 6 / 8 / 15% rocket damage |
 
@@ -856,12 +844,12 @@ Skills for experience, PvP, mines or evasion can follow once those systems exist
 
 Scout, Sentinel and Heavy contracts award 1, 2 and 4 research points with their
 credits. Runs accepted before this change pay their offer's current points.
-Each level takes Skylab stock: 50 Prometid + 50 Duranium; 100 Prometid +
-100 Duranium + 10 Promerium; 25 Promerium; 50 Promerium + 2 Seprom; 80 Promerium
-+ 5 Seprom. Pilots can hold at most 30 of the 55 levels, so they must specialize.
+Each level takes Foundry stock: 50 Emberglass + 50 Jadesteel; 100 Emberglass +
+100 Jadesteel + 10 Sunsteel; 25 Sunsteel; 50 Sunsteel + 2 Violetite; 80 Sunsteel
++ 5 Violetite. Pilots can hold at most 30 of the 55 levels, so they must specialize.
 A reset refunds all points but not materials. It costs 100,000 credits and doubles
 each time, capped at the 2,000,000,000-credit wallet maximum from the 16th reset
-onward. Resets that would leave cargo or a Skylab shipment above the reduced
+onward. Resets that would leave cargo or a Foundry shipment above the reduced
 Cargo Compression capacity are refused.
 
 Learning and resetting use station service rules and the economy request
@@ -873,14 +861,14 @@ do not come from the shared box; fractional units round up by chance. Effect
 values, point rewards, material costs, the level cap and reset price are
 provisional playtesting values.
 
-### Manual single rockets and classic Hellstorm
+### Manual single rockets and launchers
 
-The user requested independent manual single rockets and equipped Hellstorm
+The user requested independent manual single rockets and fitted Rook
 launchers alongside lasers in Milestone 3. Rocket Turbo and automatic rocket
 firing are deferred at the user's request. No subscription mechanics are added.
 The shared quickslot picker also selects four single-rocket types and two
 launcher types, with separate counts and controls: F fires one single rocket;
-G starts loading an empty Hellstorm or fires every loaded round, including a
+G starts loading an empty launcher or fires every loaded round, including a
 partial volley. Both actions are rebindable. The bar shows cooldowns, loading
 time and capacity dots and provides an Unload button. It sits above the three
 bottom status cards to fit the additional controls at 960 x 600.
@@ -888,24 +876,22 @@ HUD customization moves, scales, hides and restores every ammo selector and
 rocket action together as one bar. HUD placement mode disables selection and firing;
 quickslot customization through `+` leaves flight and weapon shortcuts active.
 The user requested original generated item artwork: six distinct transparent
-rocket icons and HST-1/HST-2 launcher renders are shared by the shop and ammo bar.
+rocket icons and Rook I and Rook II launcher renders are shared by the shop and ammo bar.
 The equipped launcher is also pictured on its fire/load button. Prompts are
 recorded in `docs/rocket-art/generation-prompts.md`.
 
-Single rockets are inherent to every hull and need no launcher. R-310,
-PLT-2026, PLT-2021 and PLT-3030 retain absolute maximum damages of 1,000,
+Single rockets are inherent to every hull and need no launcher. Kite I,
+Kite II, Kite III and Kite IV retain absolute maximum damages of 1,000,
 2,000, 4,000 and 6,000. Game defaults are respectively 310/310/335/335 m
 range, 70/80/90/65% hit probability and 150/170/190/190 m/s projectile speed.
 Every accepted shot consumes one round and starts a shared 2-second cooldown,
-including misses. Successful damage varies from 80 to 100% of maximum. These
-probabilities, variation, distances and timings are playtesting defaults rather
-than claims about exact DarkOrbit rules. Settings live in `Ammunition.ROCKETS`.
+including misses. Successful damage varies from 80 to 100% of maximum. Probabilities, variation, distances and timings are playtesting defaults. Settings live in `Ammunition.ROCKETS`.
 Rockets use target tracking without a laser forward-arc requirement. No rocket
 reaches less far than the 310 m player laser range, so any target the lasers
 can hit is also a valid rocket target.
 
-Every hull has one dedicated launcher slot. HST-1 holds three rounds and
-HST-2 holds five. ECO-10 and HSTRM-01 are dedicated launcher ammunition,
+Every hull has one dedicated launcher slot. Rook I holds three rounds and
+Rook II holds five. Rook S and Rook H are dedicated launcher ammunition,
 with fixed 2,000 and 4,000 damage respectively; configured variation defaults
 to 1.0–1.0 and accuracy to 100%. Both use 310 m range and 170 m/s speed.
 Loading reserves one unit per second; activating again fires all loaded units.
@@ -930,16 +916,21 @@ also preserves unfired units through a server crash without requiring refunds
 or a second saved reservation ledger. Failed saves cancel firing and stop
 progression. Per-peer request sequences reject replayed firing intentions.
 
-Prices use the official [single-ammo guide](https://board-de.darkorbit.com/threads/faq-munition.2817/)
-and [classic Hellstorm guide](https://board-en.darkorbit.com/threads/hellstorm-rocket-launchers-faq.893/).
-The user explicitly requested Uridium reference prices × 100 credits; reference
-credit prices are retained. Per rocket: R-310 100 CR, PLT-2026 500 CR,
-PLT-2021 500 CR (5 U), PLT-3030 700 CR (7 U), ECO-10 1,500 CR,
-HSTRM-01 2,500 CR (25 U). Orders are batches of 100. HST-1 costs 500,000 CR;
-HST-2 costs 1,500,000 CR (15,000 U). Rocket economy needs playtesting.
+| Rocket or launcher | Price |
+| --- | ---: |
+| Kite I | 100 CR per rocket |
+| Kite II | 500 CR per rocket |
+| Kite III | 500 CR per rocket |
+| Kite IV | 700 CR per rocket |
+| Rook S | 1,500 CR per rocket |
+| Rook H | 2,500 CR per rocket |
+| Rook I | 500,000 CR |
+| Rook II | 1,500,000 CR |
+
+Rocket orders are batches of 100. Rocket economy needs playtesting.
 
 The historical save-schema-7 migration preserved schemas 1–6 and granted
-100 R-310 once, with zero other rocket ammo. New pilots receive the same grant.
+100 Kite I once, with zero other rocket ammo. New pilots receive the same grant.
 The provisioning tool supports the same migration and launcher fittings.
 Back up the ledger before upgrading; rollback needs a pre-migration backup.
 These changes were introduced in network schema 16; current schema 21 requires matching client/server builds. Resource rocket
@@ -972,7 +963,7 @@ A netcup Linux VPS has passed initial two-client internet testing. The graceful 
 The user decided (December 2026) that the browser build gets no public online
 server. Offline mode instead plays the full single-player economy, so a visitor
 can earn credits, buy and fit equipment and ships, take contracts and story
-steps, collect and refine cargo, run Skylab and research, and open galaxy gates.
+steps, collect and refine cargo, run Foundry and research, and open galaxy gates.
 
 - **Same rules.** Offline mode starts an unchanged dedicated-server `Sector` in
   the same process (`OfflineAuthority`), in its own 3D world and multiplayer
@@ -1101,7 +1092,7 @@ the interpolation delay first if remote ships stutter on real links.
 ## Ship visual refinement
 
 The user requested a visual refinement of the existing twelve playable ships
-using the generated Liberator hangar image as the quality reference. Generate
+using the generated Waymark hangar image as the quality reference. Generate
 matching concept turnarounds for the roster, including fixed angles and
 undersides to support modeling, then update the editable Blender studies and
 their game exports. Keep each base ship's recognizable silhouette and colors.
@@ -1110,20 +1101,20 @@ restrained copper markings. The concepts are design guidance; one mesh supplies
 consistent final angles where generated views disagree. See
 ship concepts (`art/ship-review/concepts/README.md` in the art archive).
 
-Following model review, the Nostromo has a longer forward hull and a sharper,
+Following model review, the Crosswind has a longer forward hull and a sharper,
 tapered bow, retaining its paired rear turbines and swept wings.
 
-The Liberator is the first in-game material benchmark: fitted panels receive
+The Waymark is the first in-game material benchmark: fitted panels receive
 individual roughness variation and subtle normal-map grain, with coated blue
 armor separated from exposed metal. The docked overview shows the active hull
 in a lit, rotatable 3D hangar using the same mesh and materials as flight.
 Its isolated preview renders on demand and stops when hidden. The user accepted
-the Liberator finish and distinct cockpit glass, then requested the same treatment
+the Waymark finish and distinct cockpit glass, then requested the same treatment
 across the remaining roster. All twelve hulls use portable surface maps, coated
 colored armor, exposed metal and dark tinted cockpit glazing; Godot review views
 and shop thumbnails show the actual game finishes.
 
-Following size review, the Phoenix is the smallest hull. Its exported visual
+Following size review, the Pinhole is the smallest hull. Its exported visual
 bounding diameter is 3.5 m, half the other hulls' 7 m default, with the same
 scale used in flight, the hangar and shop previews. Catalog `visual_diameter`
 controls export size independently of the shared gameplay collision sphere.
@@ -1220,19 +1211,15 @@ Use placeholder ships, a simple station, and basic effects initially. Custom mod
 
 Blender is a free, open-source option for creating models later. Properly licensed third-party assets are another option.
 
-Develop an original name, ship and alien designs, interface, and audio for any eventual public release. Dorbit is the current project name; DarkOrbit is the gameplay reference.
+Dorbit uses its own names, interface and audio. Further refine the ship and alien designs for the public game.
 
 The precise visual style and detailed asset pipeline remain open. Improve models, lighting, effects, and sound progressively after the core gameplay works.
 
-The user requested a separate Blender review collection of recognizable DarkOrbit ships. Following review, the broad first collection was removed and replaced with detailed base Aegis and Goliath models using the supplied image catalogue. The user approved that style and requested ten additional base hulls: Bigboy, Defcom, Leonov, Liberator, Nostromo, Phoenix, Piranha, Spearhead, Vengeance and Yamato. Subsequent reviews requested a Liberator shape correction and closer geometry, colors and detail across the collection. The user selected Aegis as the finished-quality benchmark; preserve that model while refining the other eleven against their supplied references. PR 14's editable studies remain in `art/ship-review`, outside Godot's imports. The user subsequently requested gameplay integration of all twelve; derived GLB meshes and model previews live under `assets/ships` and `assets/ui/ships`. The source studies are preserved. See [playable ships](docs/ships.md) for stats, pricing, export conventions and remaining art limitations.
+The twelve ship meshes and model previews live under `assets/ships` and `assets/ui/ships`. Keep the editable studies from PR 14 under `art/ship-review` in the art archive. See [playable ships](docs/ships.md) for the roster, export conventions and art history.
 
 ### Outpost 01 environment art
 
-The user requested a DarkOrbit-inspired map art pass during Milestone 3. The current
-sector uses original blue/violet nebulae, a starfield, an ocean planet with cloud
-cover and atmospheric shading, textured irregular asteroids, an industrial docking
-station and distant derelict freighters. DarkOrbit map screenshots inform the
-composition; no DarkOrbit assets are included.
+The sector uses blue/violet nebulae, a starfield, an ocean planet with cloud cover and atmospheric shading, textured irregular asteroids, an industrial docking station and distant derelict freighters. The visual research is recorded under `docs/research`.
 
 Blender-generated GLBs and seamless stone textures are committed with their
 generator. Godot remains the runtime and uses the existing Compatibility renderer.
@@ -1358,7 +1345,7 @@ Completion criteria:
 
 ### Milestone 3: Repeatable progression
 
-The original scope was saved progression, equipment purchases, a second ship, a few alien types, and simple missions. These systems are implemented, with twelve purchasable hulls, hunting contracts, persistent Skylab and research. The connected-map foundation described below is also implemented. Completion still depends on repeat-session progression and representative group playtesting against the criteria below.
+The original scope was saved progression, equipment purchases, a second ship, a few alien types, and simple missions. These systems are implemented, with twelve purchasable hulls, hunting contracts, persistent Foundry and research. The connected-map foundation described below is also implemented. Completion still depends on repeat-session progression and representative group playtesting against the criteria below.
 
 Historical implementation order after the agreed server architecture change:
 
@@ -1569,7 +1556,7 @@ reconnaissance/scanning, wreck and black-box recovery, installation repair and
 activation, supply-route preparation, prototype field tests, and defense
 operations. Collection counts fresh qualifying pickups after acceptance, with the
 required source/map stated.
-Delivery consumes held resources and can use existing cargo or Skylab shipments.
+Delivery consumes held resources and can use existing cargo or Foundry shipments.
 Mission-item handling, scan interactions and multi-step quest progression still
 need implementation. Moving escorts and more elaborate encounters can follow
 the initial collection, scanning and recovery objectives.
@@ -1601,7 +1588,7 @@ the lit approach beacon are personal, so no pilot consumes another's objective.
 | 5 | Heavier Resistance | Vance | Destroy a Sentinel (rocket hint) | 2,500 CR |
 | 6 | Black Box | Sato | Recover the garrison flight recorder; its log tells of the invasion | 1,500 CR + 1 RP |
 | 7 | Field Salvage | Brell | Collect 10 units from fresh loot | 1,500 CR |
-| 8 | Beacon Parts | Brell | Deliver 5 Prometium at Outpost 01 | 2,000 CR |
+| 8 | Beacon Parts | Brell | Deliver 5 Cinderite at Outpost 01 | 2,000 CR |
 | 9 | Light the Beacon | Brell | Stay 6 s at the approach beacon | 2,000 CR |
 | 10 | Standing Orders | Vance | Hold any hunting contract | 5,000 CR + 3 RP |
 
@@ -1620,7 +1607,7 @@ shared construction stages are still to be designed.
 #### Implemented chapter 1: Operation Groundwork
 
 After the prologue, pilots had research points but no introduction to research
-or Skylab. On 2026-10-21 the user asked for quests that explain both, chose a
+or Foundry. On 2026-10-21 the user asked for quests that explain both, chose a
 separate chapter after the prologue rather than a longer prologue, and chose to
 have Brell grant the refined stock for a first research level rather than make
 new pilots wait for their refineries. Chapters are consecutive runs of one step
@@ -1630,11 +1617,11 @@ that chapter's remaining rewards, including its lab stock.
 
 | # | Step | Contact | Objective | Reward |
 | --- | --- | --- | --- | --- |
-| 1 | Industry Online | Brell | Start a Basic module upgrade in Skylab | 1,000 CR + 50 Prometid + 50 Duranium in Skylab |
+| 1 | Industry Online | Brell | Start a Basic module upgrade in Foundry | 1,000 CR + 50 Emberglass + 50 Jadesteel in Foundry |
 | 2 | Countermeasures | Sato | Learn any research level at Outpost 01 | 2,000 CR + 1 RP |
 | 3 | Field Test | Vance | Destroy 3 Scouts | 2,500 CR |
-| 4 | Raw Supply | Brell | Start an ore collector upgrade in Skylab | 1,500 CR |
-| 5 | Supply Line | Brell | Dispatch a Skylab shipment to the active ship | 1,500 CR |
+| 4 | Raw Supply | Brell | Start an ore collector upgrade in Foundry | 1,500 CR |
+| 5 | Supply Line | Brell | Dispatch a Foundry shipment to the active ship | 1,500 CR |
 | 6 | Shield Samples | Sato | Destroy a Sentinel | 3,000 CR + 2 RP |
 
 The chapter totals 11,500 CR, 3 research points and the starting stock. Brell
@@ -1642,11 +1629,11 @@ explains collectors, refineries, offline production and why Basic goes first:
 no module can exceed Basic's level, so a new pilot's first collector upgrade
 waits for the 120-second Basic job (or Finish now). Sato frames research as
 countermeasures against adaptive alien shields that cost a point plus refined
-stock, and names Promerium and Seprom as the inputs for later levels. Skylab and
-research steps complete inside the successful Skylab command or station
+stock, and names Sunsteel and Violetite as the inputs for later levels. Foundry and
+research steps complete inside the successful Foundry command or station
 transaction that satisfies them, with the reward saved in the same transaction;
 the confirmation names the completed step. The stock grant stops at storage
-capacity. Transmissions wait while a menu is open, so a step finished in Skylab
+capacity. Transmissions wait while a menu is open, so a step finished in Foundry
 or Research is still announced. Pilots whose Basic core is already at the maximum level, or
 who have reached the research cap, can skip the chapter. Network schema 21
 requires matching builds; save schema 8 is unchanged. Rewards, the stock grant
@@ -1812,7 +1799,7 @@ Kills share credit pools and leave resource boxes as usual. Each pilot has three
 lives per run. Dying in the rift costs one, and the normal rescue returns the
 pilot to Outpost 01; pilots with lives left can fly back in while the gate is open.
 Destroying the final wave pays every participant still connected 150,000 CR,
-6 research points and 15,000 x4 shots; each also has a 20% chance of an LF-4
+6 research points and 15,000 Pulse IV shots; each also has a 20% chance of an Tern V
 laser, delivered to storage. Victory closes the entrance and returns anyone still inside to M1
 after 90 s. Closing a run clears any loot left in the arena. A run collapses, without refunding parts, when no pilot has been inside
 for 120 s or every participant has used all their lives.
@@ -1859,8 +1846,8 @@ where a Siegebreaker battlestation is being readied against Outpost 01.
 | Bulwark | 36,000 / 18,000 | 14,000 / 0.85 s | 15,000 |
 | Siegebreaker | 500,000 / 250,000 | 30,000 / 0.5 s, 270 m | 300,000 |
 
-- **Rewards:** 300,000 CR, 10 research points and 25,000 x4 shots per
-  participant, with a 20% chance of the shop-unavailable SG3N-B00 shield.
+- **Rewards:** 300,000 CR, 10 research points and 25,000 Pulse IV shots per
+  participant, with a 20% chance of the shop-unavailable Ward IV shield.
 - Lives, countdown, sealed exit, scaling, escorts, preview tools and collapse
   follow the Vashar rules. The arena is map 5 with a forge-orange backdrop.
 
@@ -1893,8 +1880,8 @@ Sylith gate cores through the Frontier relay network. The gate leads into the
 | Veilcaster | 70,000 / 40,000 | 24,000 / 0.85 s | 30,000 |
 | Ascendant | 1,000,000 / 500,000 | 50,000 / 0.5 s, 270 m | 600,000 |
 
-- **Rewards:** 500,000 CR, 15 research points and 40,000 x4 shots per
-  participant, with a 35% chance of an LF-4 laser.
+- **Rewards:** 500,000 CR, 15 research points and 40,000 Pulse IV shots per
+  participant, with a 35% chance of an Tern V laser.
 - Shared gate rules apply, including the escort reserve in boss waves (pool:
   14 Wisps, 5 Veilcasters). The arena is map 6 with a cold teal nebula backdrop,
   and its portal sits beyond Outpost 01 toward the defense ring wreck. Network
@@ -1934,11 +1921,11 @@ The following remain tuning, acceptance or future-design work:
 
 The dedicated VPS and operator PCs use Tailscale, and repository-owned encrypted off-machine backup and restore-rehearsal tooling is implemented. Restricted friend-group grants, the backup destination, RPO, alert delivery and production schedule installation remain hosting work; see [dedicated server direction](#dedicated-server-direction) and [periodic recovery](docs/periodic-recovery.md).
 
-Local and LAN dedicated-server play and initial two-client internet testing on the VPS have passed manual testing. Purchases, hunting contracts, Skylab industry, research and connected maps are implemented. Milestone 3 acceptance still requires repeat-session progression and representative friend-group playtesting, including ten-player performance, group rewards, death penalties and provisional combat/economy balance. The future reclamation campaign remains separate expansion work.
+Local and LAN dedicated-server play and initial two-client internet testing on the VPS have passed manual testing. Purchases, hunting contracts, Foundry industry, research and connected maps are implemented. Milestone 3 acceptance still requires repeat-session progression and representative friend-group playtesting, including ten-player performance, group rewards, death penalties and provisional combat/economy balance. The future reclamation campaign remains separate expansion work.
 
 Current save schema 8 pairs the full pilot snapshot with the combat journal,
 preserving schema 7's combined laser/rocket ammunition inventory, per-ship
-resource boost reserves and persistent Skylab industry. Versions 1–7 migrate
+resource boost reserves and persistent Foundry industry. Versions 1–7 migrate
 before admission; provisioning replays pending combat debits before checkpointing.
 Back up the entire data directory, including both snapshot and journal, before upgrading.
 The historical migrations remain relevant:
@@ -1948,4 +1935,4 @@ boost saves retain their reserves and receive the one-time starter ammunition.
 Each fired laser volley commits ammunition and boost debits together before applying damage.
 Schemas 1–6 without rocket inventory receive the one-time starter grant when
 migrating to schema 7. Both independently deployed schema-7 layouts (rockets or
-Skylab) migrate without replacing existing rounds, industry jobs or robots.
+Foundry) migrate without replacing existing rounds, industry jobs or robots.

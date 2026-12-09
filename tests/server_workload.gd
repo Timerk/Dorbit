@@ -120,7 +120,7 @@ func run() -> void:
 	check(deaths > 0 and alien_shots > 0, "Aliens fight and die during measurement")
 	check(simultaneous_ticks > 0, "Overlapping encounters occur")
 	check(lasers.values().all(func(value: int): return value > 0), "Every pilot fires lasers")
-	check(int(rocket_launches.get("single", 0)) > 0 and int(rocket_launches.get("launcher", 0)) > 0 and rocket_hits > 0, "Single rockets and Hellstorm launch and hit")
+	check(int(rocket_launches.get("single", 0)) > 0 and int(rocket_launches.get("launcher", 0)) > 0 and rocket_hits > 0, "Single rockets and launcher launch and hit")
 	check(pickup_units.values().any(func(value: int): return value > 0), "Ordinary loot collection commits cargo")
 	check(int(benchmark_store.counts.get("checkpoint_industry", 0)) > 0, "Skylab advances and checkpoints")
 	check(int(benchmark_store.counts.get("checkpoint_extras", 0)) > 0, "Extras automation commits supplies")

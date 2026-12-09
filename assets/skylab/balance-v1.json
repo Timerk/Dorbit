@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "label": "DorBit development balance v1; NOT historical DarkOrbit tables",
+  "label": "Dorbit industry balance v1",
   "policies": {"tick_seconds": 60, "infrastructure_retains_service": true, "construction_power": "completed_level", "disable_pauses_construction": false, "robot_stacking": "additive", "power_priority": ["basic", "solar", "storage", "transport", "prometiumCollector", "enduriumCollector", "terbiumCollector", "prometidRefinery", "duraniumRefinery", "promeriumRefinery", "xeno", "sepromRefinery"], "catalyst_priority": "virtual_first", "shipment_recipient": "dispatch_ship", "seconds_per_cargo_unit": 2, "minimum_shipment_seconds": 60, "instant_shipment_credits": 125000, "robot_credit_price": 250, "robot_advanced_price": 5000},
   "bootstrap": {"levels": {"basic": 1, "solar": 1, "storage": 1, "transport": 1, "prometiumCollector": 1, "enduriumCollector": 1, "terbiumCollector": 1, "prometidRefinery": 1, "duraniumRefinery": 1, "promeriumRefinery": 1, "xeno": 1, "sepromRefinery": 1}, "raw_stock": 1200},
   "modules": {

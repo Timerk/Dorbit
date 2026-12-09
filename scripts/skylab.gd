@@ -6,9 +6,9 @@ extends RefCounted
 const RESOURCES := ["prometium", "endurium", "terbium", "prometid", "duranium", "xenomit", "promerium", "seprom"]
 const MODULES := {
 	"basic": "Basic", "solar": "Solar", "storage": "Storage", "transport": "Transport",
-	"prometiumCollector": "Prometium Collector", "enduriumCollector": "Endurium Collector", "terbiumCollector": "Terbium Collector",
-	"prometidRefinery": "Prometid Refinery", "duraniumRefinery": "Duranium Refinery", "promeriumRefinery": "Promerium Refinery",
-	"xeno": "Xeno", "sepromRefinery": "Seprom Refinery",
+	"prometiumCollector": "Cinderite Collector", "enduriumCollector": "Frostspar Collector", "terbiumCollector": "Limespar Collector",
+	"prometidRefinery": "Emberglass Refinery", "duraniumRefinery": "Jadesteel Refinery", "promeriumRefinery": "Sunsteel Refinery",
+	"xeno": "Catalyst", "sepromRefinery": "Violetite Refinery",
 }
 const COLLECTORS := {"prometiumCollector": "prometium", "enduriumCollector": "endurium", "terbiumCollector": "terbium"}
 const RECIPES := {
@@ -471,7 +471,7 @@ static func command(pilot: Dictionary, sequence: int, action: String, payload: D
 			robots[kind] += amount
 			refill_robots(lab, at)
 			return "Collector robots purchased."
-	return "Unknown Skylab command."
+	return "Unknown Foundry command."
 
 
 static func snapshot(pilot: Dictionary, at: int) -> Dictionary:

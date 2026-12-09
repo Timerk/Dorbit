@@ -20,7 +20,7 @@ func run() -> void:
 	check(client.session.local_authority != null and client.session.local_authority.failure().contains("cannot be stored") and client.toast.contains("Offline station actions are unavailable"), "Unavailable offline storage is reported")
 	check(not client.session.active and not client.session.connecting and not menu.start_button.disabled, "Offline Start needs no server or snapshot")
 	check(menu.ship_status.text == "OFFLINE PREVIEW" and menu.start_caption.text == "SOLO ENCOUNTER", "Offline overview identifies the preview and solo launch")
-	check(menu.ship_title.text == "LIBERATOR" and menu.stat_values["damage"].text == "65", "Offline overview displays the starter ship and fitting")
+	check(menu.ship_title.text == "WAYMARK" and menu.stat_values["damage"].text == "65", "Offline overview displays the starter ship and fitting")
 	var offline_inventory := StationUi.inventory(client)
 	var offline_base: Dictionary = menu.fitting_stats.ships["starter"]
 	await settle()
@@ -54,7 +54,7 @@ func run() -> void:
 			elif page == "shop":
 				client.shop.select_category("ships")
 				client.shop.select_model("goliath")
-				check(client.shop.product_title.text == "Goliath" and client.shop.buys["goliath"].disabled, "Offline ship catalog selection works while buying stays disabled")
+				check(client.shop.product_title.text == "Longspan" and client.shop.buys["goliath"].disabled, "Offline ship catalog selection works while buying stays disabled")
 				client.shop.purchase("goliath")
 				client.shop.select_category("weapons")
 				check(client.shop.buys[client.shop.selected_model].disabled, "Offline equipment purchases stay disabled")

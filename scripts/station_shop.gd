@@ -404,7 +404,7 @@ func select_model(model: String) -> void:
 	product_title.text = catalog()[model]["name"] if available else "No selection"
 	var is_ship := ShipCatalog.MODELS.has(model)
 	if Ammunition.ROCKETS.has(model):
-		description = "Dedicated Hellstorm ammunition. Reserve rounds by loading the equipped launcher." if Ammunition.ROCKETS[model]["launcher"] else "One homing rocket per shot. Independent of lasers; shared by owned ships."
+		description = "Dedicated Rook launcher ammunition. Reserve rounds by loading the equipped launcher." if Ammunition.ROCKETS[model]["launcher"] else "One homing rocket per shot. Independent of lasers; shared by owned ships."
 		bonus.text = ammo_description(model)
 		slot_hint = "Select in the flight ammo bar. 100 rockets per batch."
 	elif Ammunition.types().has(model):
@@ -417,9 +417,9 @@ func select_model(model: String) -> void:
 		bonus.text = "%s hull\n%d m/s base cruise\n%d cargo units" % [credits_text(int(entry["hull"])), entry["speed"] * ShipCatalog.SPEED_SCALE, entry["cargo"]]
 		slot_hint = "%d laser / %d shared generator / %d extra slots" % [entry["lasers"], entry["generators"], entry["extras"]]
 	elif available:
-		description = "A Hellstorm launcher for dedicated ammunition. Loads one rocket per second and fires all loaded rounds together." if Equipment.MODELS[model]["kind"] == "launcher" else DESCRIPTIONS[Equipment.category(model)]
+		description = "A rocket launcher for dedicated Rook ammunition. Loads one rocket per second and fires all loaded rounds together." if Equipment.MODELS[model]["kind"] == "launcher" else DESCRIPTIONS[Equipment.category(model)]
 		bonus.text = StationUi.bonus(model)
-		slot_hint = "Laser slot. Bonuses stack per installed item." if Equipment.MODELS[model]["kind"] == "laser" else ("Launcher slot. HST ammunition only." if Equipment.MODELS[model]["kind"] == "launcher" else "Generator slot. Shields and engines share these slots.")
+		slot_hint = "Laser slot. Bonuses stack per installed item." if Equipment.MODELS[model]["kind"] == "laser" else ("Launcher slot. Uses Rook ammunition." if Equipment.MODELS[model]["kind"] == "launcher" else "Generator slot. Shields and engines share these slots.")
 		if Equipment.MODELS[model]["kind"] == "extra":
 			slot_hint = "Extra slot. One per type; repair robots share one type."
 			description = Equipment.MODELS[model]["description"]

@@ -3,14 +3,14 @@ extends RefCounted
 ## Prices, loot and hold sizes are provisional playtesting values.
 
 const TYPES := {
-	"prometium": {"name": "Prometium", "price": 10, "color": Color("ef704b")},
-	"endurium": {"name": "Endurium", "price": 20, "color": Color("b4d7e9")},
-	"terbium": {"name": "Terbium", "price": 40, "color": Color("d6df56")},
-	"prometid": {"name": "Prometid", "price": 80, "color": Color("f6a5d5")},
-	"duranium": {"name": "Duranium", "price": 160, "color": Color("7be3b0")},
-	"xenomit": {"name": "Xenomit", "price": 200, "color": Color("eee8d8")},
-	"promerium": {"name": "Promerium", "price": 320, "color": Color("ffc55d")},
-	"seprom": {"name": "Seprom", "price": 640, "color": Color("ab83ff")},
+	"prometium": {"name": "Cinderite", "price": 10, "color": Color("ef704b")},
+	"endurium": {"name": "Frostspar", "price": 20, "color": Color("b4d7e9")},
+	"terbium": {"name": "Limespar", "price": 40, "color": Color("d6df56")},
+	"prometid": {"name": "Emberglass", "price": 80, "color": Color("f6a5d5")},
+	"duranium": {"name": "Jadesteel", "price": 160, "color": Color("7be3b0")},
+	"xenomit": {"name": "Chalksalt", "price": 200, "color": Color("eee8d8")},
+	"promerium": {"name": "Sunsteel", "price": 320, "color": Color("ffc55d")},
+	"seprom": {"name": "Violetite", "price": 640, "color": Color("ab83ff")},
 }
 const LOOT := {
 	"Skirmisher": {"prometium": Vector2i(10, 16), "endurium": Vector2i(6, 10), "terbium": Vector2i(4, 6)},

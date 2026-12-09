@@ -388,7 +388,7 @@ func run() -> void:
 	var pilot_credits: int = store.pilots[pilot_id]["credits"]
 	var partner_pilot: String = server.session.pilot_ids[partner_id]
 	var x4 := {pilot_id: int(store.pilots[pilot_id]["ammo"]["x4"]), partner_pilot: int(store.pilots[partner_pilot]["ammo"]["x4"])}
-	# Fix the LF-4 roll: this seed awards the pilot and not the partner.
+	# Fix the Tern V roll: this seed awards the pilot and not the partner.
 	var seed := 0
 	while true:
 		var probe := RandomNumberGenerator.new()
@@ -417,13 +417,13 @@ func run() -> void:
 		check(int(store.pilots[winner]["ammo"]["x4"]) == x4[winner] + GalaxyGates.info(VASHAR)["reward"]["x4"], "Victory adds 15,000 x4 shots to each participant")
 	check(server.session.ships[id].ammo["x4"] == store.pilots[pilot_id]["ammo"]["x4"], "The live ship can fire the rewarded x4 shots")
 	var lasers := func(pilot: String) -> Array: return store.pilots[pilot]["equipment"]["items"].values().filter(func(item: Dictionary): return item["model"] == "lf-4")
-	check(lasers.call(pilot_id).size() == 1 and lasers.call(pilot_id)[0]["ship"] == "" and lasers.call(partner_pilot).is_empty(), "A won LF-4 roll places one LF-4 in storage")
-	check(Equipment.fitting_blocker(store.pilots[pilot_id]["equipment"], store.pilots[pilot_id]["equipment"]["items"].find_key(lasers.call(pilot_id)[0]), "starter", "laser2").is_empty(), "The rewarded LF-4 can be fitted")
+	check(lasers.call(pilot_id).size() == 1 and lasers.call(pilot_id)[0]["ship"] == "" and lasers.call(partner_pilot).is_empty(), "A won Tern V roll places one Tern V in storage")
+	check(Equipment.fitting_blocker(store.pilots[pilot_id]["equipment"], store.pilots[pilot_id]["equipment"]["items"].find_key(lasers.call(pilot_id)[0]), "starter", "laser2").is_empty(), "The rewarded Tern V can be fitted")
 	var awarded_id: String = store.pilots[pilot_id]["equipment"]["items"].find_key(lasers.call(pilot_id)[0])
 	var deadline := Time.get_ticks_msec() + 5000
 	while not pilot.session.combat.inventory["items"].has(awarded_id) and Time.get_ticks_msec() < deadline:
 		await process_frame
-	check(pilot.session.combat.inventory["items"].get(awarded_id, {}).get("model") == "lf-4", "The pilot's client receives the LF-4")
+	check(pilot.session.combat.inventory["items"].get(awarded_id, {}).get("model") == "lf-4", "The pilot's client receives the Tern V")
 	var closed: String = await enter(server, pilot)
 	check(not closed.is_empty(), "A won gate cannot be re-entered")
 	gate.tick(GalaxyGates.VICTORY_TIME + 0.1)

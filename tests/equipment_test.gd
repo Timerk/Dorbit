@@ -235,7 +235,7 @@ func run() -> void:
 	var ship := server.session.ships[id]
 	var combat := client.session.combat
 	check(combat.inventory["items"].size() == 3 and client.credits == 40600, "Only authenticated inventory and wallet reach the client")
-	check(ship.laser_damage == 65 and ship.max_shield == 1000 and ship.cruise_speed == 41 and ship.boost_speed == 83, "Starter uses LF-1, SG3N-A01 and Liberator base speed plus its original engine")
+	check(ship.laser_damage == 65 and ship.max_shield == 1000 and ship.cruise_speed == 41 and ship.boost_speed == 83, "Starter uses Tern I, Ward I and Waymark base speed plus its original engine")
 	var snapshot: Dictionary = client.session.goals[id].duplicate(true)
 	snapshot["contracts"] = {"sentinel": HuntingContracts.accept("sentinel")}
 	check(var_to_bytes([{id: snapshot}, {}, 1]).size() < 1200, "Player snapshot with equipment and an active contract leaves room below the ENet MTU")

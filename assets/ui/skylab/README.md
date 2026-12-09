@@ -1,4 +1,4 @@
-﻿# Skylab station artwork
+﻿# Foundry station artwork
 
 `station.png` is an original production illustration derived from the user-approved
 [station concept](../../../docs/menu-design/skylab-station-concept.webp) with the
