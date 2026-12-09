@@ -974,16 +974,24 @@ publish next to the game.
 A first visit finds no compiled shaders in the browser's cache, and Chrome and
 Edge on Windows compile Godot's shaders slowly. After exporting, the `web` task
 therefore runs `tools/web_shaders.mjs` with Node.js. The script opens the build
-in a headless Chrome or Edge with software rendering, plays it three times and
-records the shader programs that the engine links before and just after the
-first START in `build/web/index.shaders.bin`, about 70 KB. This takes a few
-minutes. Set `DORBIT_CHROME` to choose the browser, and pass `--loads N` to
-change the number of plays. While the game downloads and starts, the page compiles those programs
-in a background WebGL context with `KHR_parallel_shader_compile`. This fills the
-browser's shader cache without blocking the page. The game then draws its
-flight view behind the menu a few materials per frame and shows its progress
-on the loading screen. The page offers Play once that is done. A build without
-the file still works and compiles its shaders on first use.
+in a headless Chrome or Edge with software rendering, plays it three times up
+to the first seconds of flight, and records the shader programs the engine
+linked in `build/web/index.shaders.bin`, about 70 KB. This takes about three
+minutes, or longer when a play has to be retried. Set `DORBIT_CHROME` to choose
+the browser, and pass `--loads N` to change the number of plays. Every wait is
+bounded; when recording fails, the script removes the record and fails, or with
+`--optional` warns and succeeds.
+The Pages workflow builds and records on pull requests without deploying, and
+deploys from `main` with `--optional`.
+
+While the game downloads, the page compiles those programs in a background
+WebGL context with `KHR_parallel_shader_compile`. This fills the browser's
+shader cache without blocking the page. The page starts the engine once that is
+done, or stops the compile after 30 s. The game then draws its flight view
+behind the menu one material group per frame and shows its progress on the
+loading screen. The page offers Play once that is done and the offline
+session's ships are drawn. A build without the file still works and compiles
+its shaders on first use.
 [PERFORMANCE.md](PERFORMANCE.md) records the measurements.
 
 Once the game has loaded, the page waits for a click on **Play fullscreen** or
