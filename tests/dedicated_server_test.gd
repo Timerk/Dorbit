@@ -14,30 +14,6 @@ func conserved_ledger(text: String) -> Dictionary:
 	return result
 
 
-func replicate(host: Sector) -> void:
-	var expected := host.session.snapshot_sequence + 1
-	var deadline := Time.get_ticks_msec() + 8000
-	while Time.get_ticks_msec() < deadline:
-		host.session.send_snapshot()
-		await settle(0.05)
-		var complete := true
-		for viewport in worlds:
-			var peer: Sector = viewport.get_child(0)
-			if peer == host or not peer.session.active:
-				continue
-			for alien_id: int in host.aliens:
-				if peer.session.alien_sequences.get(alien_id, -1) < expected:
-					complete = false
-			for id: int in host.session.ships:
-				if host.session.ships[id].get_meta("docked", false) and id != peer.multiplayer.get_unique_id():
-					continue
-				if peer.session.player_sequences.get(id, -1) < expected:
-					complete = false
-		if complete:
-			return
-	check(false, "All ten clients must receive fresh state within the convergence timeout")
-
-
 func deliver_command(server: Sector, client: Sector, movement: Vector3, boost: bool, fire: bool, encounter: int) -> void:
 	# Ten worlds compete with other CI checks; wait for receipt rather than a delay
 	# or a wall-clock age. Combat sees the receipt in the same turn.
@@ -130,8 +106,7 @@ func run() -> void:
 	remote.position = combat.records[id]["spawn"]
 	remote.velocity = Vector3.ZERO
 	remote.time_since_hit = 6
-	client.session.combat.repair_request.rpc_id(1, 0)
-	await settle()
+	await request_repair(client)
 	await replicate(server)
 	check(client.credits == 1498 and client.player.hull == remote.max_hull, "Repair is charged and confirmed by the dedicated server")
 	check(clients[1].session.ships[id].hull == remote.max_hull, "An observing client receives repaired health")
@@ -158,20 +133,20 @@ func run() -> void:
 	check(client.player.shield == remote.shield, "Subsequent server snapshots converge after reordered chunks")
 	for peer in clients:
 		peer.session.disconnect_session("Test disconnect")
-	await settle(0.5)
+	await wait_until(func(): return server.session.ships.is_empty() and combat.records.is_empty())
 	check(server.session.active and server.session.ships.is_empty() and combat.records.is_empty(), "Last player leaving keeps the server running and clears player state")
 	server.session.tick(13)
 	check(server.alien.alive, "Alien respawns on an empty server")
 	client.client_only = true
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	check(client.session.ships.size() == 1 and client.session.received_snapshot, "A player reconnects to the still-running server")
 	client.session.launch()
-	await settle()
+	await wait_until(func(): return not client.preflight)
 	check(client.credits == 1488, "Reconnect restores the authenticated pilot's saved credits")
 	server.session.disconnect_session("Test shutdown")
-	await settle(0.5)
+	await wait_until(func(): return not client.session.active)
 	check(not client.session.active and client.session.menu.visible, "Server shutdown returns client to connection menu")
 	var before := client.alien.patrol_time
 	client.set_paused(false)

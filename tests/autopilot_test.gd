@@ -347,7 +347,7 @@ func network_checks() -> void:
 		await replicate(server)
 		check(client.preflight and not client.autopilot.enabled, "Returning directly to the docked main menu cancels autopilot")
 		client.session.launch_request.rpc_id(1)
-		await settle()
+		await wait_until(func(): return not client.preflight)
 		await replicate(server)
 		check(not client.preflight and not client.autopilot.enabled, "Relaunch does not resume the previous autopilot route")
 		ship.take_damage(ship.max_hull + ship.max_shield + 1, server.aliens[1])
@@ -374,7 +374,7 @@ func network_checks() -> void:
 		client.read_flight_movement(0.1)
 		check(client.autopilot.destination_key == "safe", "Friendly destinations retain safe re-entry guidance")
 		friend.session.disconnect_session("Friendly destination disappears")
-		await settle()
+		await wait_until(func(): return not client.session.ships.has(friend_id))
 		client.read_flight_movement(0.1)
 		check(not client.autopilot.enabled, "A missing friendly destination cancels rather than flying to the fallback station")
 		client.select_target(client.aliens[1])
@@ -392,13 +392,8 @@ func network_checks() -> void:
 
 
 func wait_for_pilot(server: Sector, client: Sector) -> bool:
-	var deadline := Time.get_ticks_msec() + 8000
-	while Time.get_ticks_msec() < deadline:
-		if client.session.active and server.session.ships.has(client.multiplayer.get_unique_id()):
-			return true
-		await settle(0.05)
-	check(false, "Autopilot fixture pilot authenticates on both peers within eight seconds")
-	return false
+	return await wait_until(func(): return client.session.active and server.session.ships.has(client.multiplayer.get_unique_id()),
+		8.0, "the autopilot fixture pilot authenticates on both peers")
 
 
 func rendered_checks(sector: Sector) -> void:

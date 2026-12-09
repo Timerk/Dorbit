@@ -28,20 +28,6 @@ func close_offline(sector: Sector) -> void:
 	await settle(0.1)
 
 
-## Polls once per physics frame, or once per process frame with `each_frame`.
-## Use `each_frame` for states that last only a few frames: the uncapped game
-## can run several process frames, and a whole in-process login, between two
-## physics frames.
-func wait_until(condition: Callable, seconds: float = 6.0, each_frame: bool = false) -> bool:
-	var deadline := Time.get_ticks_msec() + int(seconds * 1000)
-	while not condition.call() and Time.get_ticks_msec() < deadline:
-		if each_frame:
-			await process_frame
-		else:
-			await physics_frame
-	return condition.call()
-
-
 func docked(sector: Sector) -> bool:
 	var session := sector.session
 	return session.active and session.local and session.received_snapshot and not session.combat.inventory.is_empty() and not session.combat.station_pending
@@ -253,7 +239,7 @@ func run() -> void:
 	check(store.commit_combat({OfflineAuthority.PILOT: ammo}), "Combat use is accepted before its write")
 	check(await wait_until(func(): return not client.session.local and not client.session.connecting), "A failed offline write ends the offline session")
 	check(StationUi.offline_preview(client) and client.toast.contains("could not be saved"), "The player is told progress could not be saved")
-	await settle(0.3)
+	await settle(0.3) # Nothing should happen: watch for a reconnect over a fixed window.
 	check(not client.session.local and not client.session.connecting, "A failed offline server is not reconnected in a loop")
 	DirAccess.remove_absolute(save_path("pilots.json.tmp"))
 	client.session.reset_local_progress()
@@ -267,7 +253,7 @@ func run() -> void:
 	client.session.disconnect_session("Switching sessions.")
 	# The in-process login finishes within a few process frames, often before
 	# the next physics frame, so look for it on every process frame.
-	check(await wait_until(func(): return client.session.connecting, 6.0, true), "Offline mode reconnects after switching sessions")
+	check(await wait_until(func(): return client.session.connecting, 6.0, "", true), "Offline mode reconnects after switching sessions")
 	client.session.multiplayer.multiplayer_peer.close()
 	check(await wait_until(docked.bind(client)) and authority.peer.next_client_id - switch_peer == 2 and client.session.local_authority == authority, "An interrupted offline login is retried on the same offline server")
 
@@ -277,7 +263,7 @@ func run() -> void:
 	client.session.disconnect_session("Switching sessions.")
 	check(await wait_until(func(): return client.toast == FlightSession.LOCAL_LOGIN_FAILED), "Failed offline logins end with an offline-specific message")
 	var tried := authority.peer.next_client_id - first_peer
-	await settle(0.5)
+	await settle(0.5) # Nothing should happen: watch for another attempt over a fixed window.
 	check(tried == FlightSession.MAX_LOCAL_ATTEMPTS and authority.peer.next_client_id - first_peer == tried and not client.session.connecting, "Offline login is tried %d times, then stops" % tried)
 	await close_offline(client)
 	OfflineAuthority.discard_save()
@@ -299,7 +285,7 @@ func run() -> void:
 	root.add_child(viewport)
 	set_multiplayer(SceneMultiplayer.new(), viewport.get_path())
 	viewport.add_child(online)
-	await settle()
+	await wait_until(func(): return online.session.active)
 	check(online.session.active and online.multiplayer.multiplayer_peer is ENetMultiplayerPeer, "The dedicated server still listens on ENet")
 	check(online.session.preview_tools_enabled and online.session.store.path.begins_with(data), "The dedicated server still reads its data directory and preview settings")
 	check(not online.session.store is OfflineStore and FileAccess.file_exists(data.path_join("pilots.json.combat")) and DirAccess.dir_exists_absolute(data.path_join("pilots.json.lock")), "The dedicated server keeps its ledger lock and combat journal")
@@ -372,7 +358,7 @@ func check_silent_server() -> void:
 		await physics_frame
 	var tried := authority.peer.next_client_id - first_peer
 	check(client.toast == FlightSession.LOCAL_LOGIN_FAILED, "Sessions that never receive a sector end with the offline message")
-	await settle(0.5)
+	await settle(0.5) # Nothing should happen: watch for another attempt over a fixed window.
 	check(tried == FlightSession.MAX_LOCAL_ATTEMPTS and authority.peer.next_client_id - first_peer == tried and not client.session.connecting and not client.session.active, "A logged-in session without a sector is retried %d times, then stops" % tried)
 	await close_offline(client)
 	OfflineAuthority.discard_save()
@@ -430,8 +416,8 @@ func check_ownership() -> void:
 
 	# Recover save lock, confirmed with a second press, makes this copy the writer.
 	first.settings_menu.open()
-	await settle(0.1)
 	var recover := first.settings_menu.recover_lock_button
+	await wait_until(func(): return first.settings_menu.panel.visible and recover.visible)
 	check(recover.visible, "Settings offers Recover save lock while a lock blocks saving")
 	recover.pressed.emit()
 	check(recover.text == SettingsMenu.RECOVER_CONFIRM and lock_token() == "crashed-copy", "The first press only asks for confirmation")
@@ -440,7 +426,7 @@ func check_ownership() -> void:
 	check(first.credits == 900 and lock_token() == first.session.ownership.token and first.toast == FlightSession.LOCAL_LOCK_RECOVERED, "The saved pilot is reloaded and the player is told this window now saves")
 	check(first.session.local_authority.server.session.store.commit({OfflineAuthority.PILOT: 950}) and int(saved_pilot()["credits"]) == 950, "The recovered copy writes the save")
 	first.settings_menu.open()
-	await settle(0.2)
+	await wait_until(func(): return first.settings_menu.panel.visible and not recover.visible)
 	check(first.settings_menu.panel.visible and not recover.visible, "Recover save lock is hidden once this copy owns the save")
 	await close_offline(first)
 	check(not DirAccess.dir_exists_absolute(OfflineOwnership.lock_path()), "The recovered copy releases the lock on close")
@@ -478,7 +464,7 @@ func check_loopback() -> void:
 	check(await wait_until(func(): return events.has("connected %d" % client.unique_id), 2.0), "A loopback client connects")
 	client_api.send_bytes(PackedByteArray([1, 2, 3]))
 	client.close()
-	await settle(0.1)
+	await wait_until(func(): return events.has("disconnected %d" % client.unique_id), 2.0)
 	check(events == ["connected %d" % client.unique_id, "packet %d" % client.unique_id, "disconnected %d" % client.unique_id], "A closing client's last packets arrive before its disconnection: %s" % [events])
 
 	# Leaving before either side polled: no announcement, and nothing left over.
@@ -489,7 +475,7 @@ func check_loopback() -> void:
 			server.disconnect_peer(early.unique_id)
 		else:
 			early.close()
-		await settle(0.1)
+		await settle(0.1) # Nothing should be announced: watch over a fixed window.
 		check(events.is_empty() and not server.links.has(early.unique_id) and server.connects.is_empty() and server.disconnects.is_empty(), "A client the %s cancels before either side polls is never announced" % ["server" if server_side else "client"])
 
 	# Leaving before the server polled the connection: never announced either way.
@@ -501,7 +487,7 @@ func check_loopback() -> void:
 			server.disconnect_peer(brief.unique_id)
 		else:
 			brief.close()
-		await settle(0.1)
+		await settle(0.1) # Nothing should be announced: watch over a fixed window.
 		check(events.is_empty() and not server.links.has(brief.unique_id) and server.connects.is_empty(), "A client the %s drops before the server saw it is never announced" % ["server" if server_side else "client"])
 
 	# The server closes: the client reads what was sent, then closes.
@@ -510,7 +496,7 @@ func check_loopback() -> void:
 	check(await wait_until(func(): return reader.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED and events.has("connected %d" % reader.unique_id), 2.0), "A second loopback client connects")
 	server_api.send_bytes(PackedByteArray([4]), reader.unique_id)
 	server.disconnect_peer(reader.unique_id)
-	await settle(0.1)
+	await wait_until(func(): return reader.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED, 2.0)
 	check(client_events == ["packet 1"] and reader.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED, "A client reads the server's last packet before it closes")
 	client_api.multiplayer_peer = null
 

@@ -20,13 +20,6 @@ func make_offline(label: String) -> Sector:
 	return sector
 
 
-func wait_until(condition: Callable, seconds: float = 8.0) -> bool:
-	var deadline := Time.get_ticks_msec() + int(seconds * 1000)
-	while not condition.call() and Time.get_ticks_msec() < deadline:
-		await physics_frame
-	return condition.call()
-
-
 func docked(sector: Sector) -> bool:
 	var session := sector.session
 	return session.active and session.local and session.received_snapshot and not session.combat.inventory.is_empty() and not session.combat.station_pending

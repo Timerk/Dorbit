@@ -78,20 +78,74 @@ func send_fire(client: Sector, fire: bool = true, life: int = 0, encounter_id: i
 	check(await deliver_intents(server, [client], [intent(fire, life, encounter_id)], "send_fire"), "Server receives the client's fire intent")
 
 
-func authority_for(client: Sector) -> Sector:
-	for viewport in worlds:
-		var sector := viewport.get_child(0) as Sector
-		if sector != null and sector != client and sector.session.active and sector.multiplayer.is_server() and sector.session.ships.has(client.multiplayer.get_unique_id()):
-			return sector
-	return null
+## Disconnects a client and waits until its server has removed the pilot, so
+## the server has handled the departure before a restart or reconnect.
+func leave(client: Sector, reason: String) -> void:
+	var id := client.multiplayer.get_unique_id()
+	var server := authority_for(client)
+	client.session.disconnect_session(reason)
+	if server != null:
+		await wait_until(func(): return not server.session.ships.has(id), 8.0, "the server removes the departing pilot")
 
 
+## Sends snapshots until every connected client has state from one sent after
+## this call. Unreliable snapshots can be dropped, so keep resending.
 func replicate(host: Sector) -> void:
-	# Unreliable snapshots converge over successive ticks; an individual packet may be dropped.
-	for frame in range(3):
+	var expected := host.session.snapshot_sequence + 1
+	var deadline := Time.get_ticks_msec() + 8000
+	while Time.get_ticks_msec() < deadline:
 		host.session.send_snapshot()
-		await settle(0.05)
-	await settle(0.08)
+		await settle(0.05) # Resend interval, not a synchronization delay.
+		var complete := true
+		for viewport in worlds:
+			var peer: Sector = viewport.get_child(0)
+			if peer == host or not peer.session.active:
+				continue
+			for alien_id: int in host.aliens:
+				if peer.session.alien_sequences.get(alien_id, -1) < expected:
+					complete = false
+			for id: int in host.session.ships:
+				if host.session.ships[id].get_meta("docked", false) and id != peer.multiplayer.get_unique_id():
+					continue
+				if peer.session.player_sequences.get(id, -1) < expected:
+					complete = false
+		if complete:
+			return
+	check(false, "Every connected client receives fresh state within the convergence timeout")
+
+
+## Sends a raw station request and waits for its reply. The server answers every
+## request from an authenticated pilot, applied or refused, with a result message.
+func station_reply(client: Sector, sequence: int, action: String, subject: String, ship: String = "", slot: String = "", life: int = 0) -> void:
+	var combat := client.session.combat
+	combat.station_message = ""
+	combat.station_request.rpc_id(1, sequence, action, subject, ship, slot, life)
+	await wait_until(func(): return not combat.station_message.is_empty(), 8.0, "the server answers the %s %s request" % [action, subject])
+
+
+## Waits until the dedicated server has handled every reliable request this
+## client sent before the call, for checks that a request changes nothing.
+## Only dedicated servers answer trade requests, so hosts cannot use this.
+## Reliable RPCs share one ordered channel each way, so the reply to this
+## read-only trade snapshot arrives after any reply to the earlier requests.
+func server_round_trip(client: Sector) -> bool:
+	var combat := client.session.combat
+	combat.trade_pending = true
+	combat.trade_request.rpc_id(1, "snapshot", "", -1, {}, 0)
+	return await wait_until(func(): return not combat.trade_pending, 8.0, "the server answers a round trip")
+
+
+## Waits for the reply to the client's pending station action.
+func station_settled(client: Sector) -> void:
+	await wait_until(func(): return not client.session.combat.station_pending, 8.0, "the server answers the pending station action")
+
+
+## Sends a repair request and waits for the server's answer. Each outcome the
+## fixtures check, accepted or refused, ends with a notice to the pilot.
+func request_repair(client: Sector, life: int = 0) -> void:
+	client.toast = ""
+	client.session.combat.repair_request.rpc_id(1, life)
+	await wait_until(func(): return not client.toast.is_empty(), 8.0, "the server answers the repair request")
 
 
 func run() -> void:
@@ -102,7 +156,7 @@ func run() -> void:
 	client.credits = 456
 	host_session(host, 24681)
 	client.session.join("127.0.0.1", test_port(24681))
-	await settle(0.5)
+	await wait_until(func(): return client.session.active and host.session.ships.size() == 2)
 	check(host.session.ships.size() == 2, "Combat client joins")
 	if host.session.ships.size() != 2:
 		finish()
@@ -185,7 +239,7 @@ func run() -> void:
 	alien.take_damage(15, host.player)
 	var damaged_shield := alien.shield
 	late.session.join("127.0.0.1", test_port(24681))
-	await settle(0.5)
+	await wait_until(admitted.bind(late), 8.0, "late is admitted")
 	await replicate(host)
 	check(absf(late.alien.shield - damaged_shield) <= 0.125 and alien.shield == damaged_shield, "Late join preserves server health and receives the quantized shield")
 	var late_id := late.multiplayer.get_unique_id()
@@ -217,29 +271,24 @@ func run() -> void:
 	check(client.alien.respawn > 0, "Clients receive the alien respawn countdown")
 	# Repair validates the requesting peer's ship, location, speed, cooldown and wallet.
 	var wallet: int = combat.records[id]["credits"]
-	client.session.combat.repair_request.rpc_id(1, 0)
-	await settle()
+	await request_repair(client)
 	check(remote.hull == remote.max_hull - remote.max_hull / 12.0 and combat.records[id]["credits"] == wallet, "Remote repairs fail away from station")
 	remote.position = Sector.STATION_POSITION + Vector3(0, 120, 0)
 	remote.velocity = Vector3(20, 0, 0)
 	remote.time_since_hit = 6
-	client.session.combat.repair_request.rpc_id(1, 0)
-	await settle()
+	await request_repair(client)
 	check(remote.hull == remote.max_hull - remote.max_hull / 12.0, "Remote repairs fail while moving too fast")
 	remote.velocity = Vector3.ZERO
 	remote.time_since_hit = 1
-	client.session.combat.repair_request.rpc_id(1, 0)
-	await settle()
+	await request_repair(client)
 	check(remote.hull == remote.max_hull - remote.max_hull / 12.0, "Remote repairs fail after recent damage")
 	remote.time_since_hit = 6
-	client.session.combat.repair_request.rpc_id(1, 0)
-	await settle()
+	await request_repair(client)
 	await replicate(host)
 	check(remote.hull == remote.max_hull and client.player.hull == remote.max_hull, "Accepted remote repair at the 120 m boundary restores and replicates health")
 	check(late.session.ships[id].hull == remote.max_hull and late.session.ships[id].shield == remote.max_shield, "A teammate observer receives the repaired hull and shields")
 	check(client.credits == wallet - 2 and client.objective_stage == 4, "Host deducts the repair price and confirms encounter completion")
-	client.session.combat.repair_request.rpc_id(1, 0)
-	await settle()
+	await request_repair(client)
 	check(combat.records[id]["credits"] == wallet - 2, "Repeated repair cannot charge twice for the same damage")
 	# Player death charges once and does not reset the alien's respawn timer.
 	remote.take_damage(remote.max_hull + remote.max_shield + 1.0, alien)
@@ -267,14 +316,14 @@ func run() -> void:
 	check(client.target == null and client.hud.navigation.destination()["ship"] == client.session.ships[1], "Friendly waypoint guides without creating a combat target")
 	client.hud.navigation.open_overview()
 	client.session.disconnect_session("Test leave")
-	await settle()
+	await wait_until(func(): return not combat.records.has(id))
 	check(not client.hud.navigation.overview.visible and client.hud.navigation.waypoint_key == "station", "Disconnect clears overview and missing friendly waypoint")
 	check(id not in alien.contributors and not combat.records.has(id), "Leaving removes combat state and reward eligibility")
 	check(client.credits == 456, "Leaving restores the client's separate solo credits")
 	alien.take_damage(alien.max_hull + alien.max_shield + 1.0, host.player)
 	check(combat.records[1]["credits"] == 2250, "Remaining contributor receives the next reward pool")
 	host.session.disconnect_session("Test complete")
-	await settle()
+	await wait_until(func(): return not late.session.active)
 	check(host.credits == 123 and late.alien.simulation_authority, "Host shutdown restores solo credits and simulation")
 	print("Shared combat checks complete")
 	finish()

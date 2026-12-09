@@ -34,14 +34,13 @@ func run() -> void:
 	client.session.credential_token = test_token(0)
 	server.set_physics_process(true)
 	client.set_physics_process(true)
-	await settle()
+	if not await wait_until(func(): return server.session.active, 8.0, "the dedicated server opens its port"):
+		finish()
+		return
 	client.session.use_net_simulator = true
 	client.session.net_simulator.set_seed(11)
 	check(client.session.join("127.0.0.1", test_port(PORT)) == OK, "Client joins through the simulator")
-	var deadline := Time.get_ticks_msec() + 10000
-	while not client.session.received_snapshot and Time.get_ticks_msec() < deadline:
-		await process_frame
-	check(client.session.received_snapshot, "Snapshots arrive through the relay")
+	check(await wait_until(func(): return client.session.received_snapshot, 10.0), "Snapshots arrive through the relay")
 	var id := client.multiplayer.get_unique_id()
 	if not server.session.ships.has(id):
 		finish()
@@ -58,7 +57,10 @@ func run() -> void:
 
 	# Collisions replay identically: fly into Outpost 01's collision envelope.
 	client.player.look_at(Sector.STATION_POSITION, Vector3.UP)
-	await settle(0.4)
+	var aim := client.player.rotation
+	# The server turns the ship at a bounded rate; fly only once it faces the station.
+	await wait_until(func(): return absf(angle_difference(remote.rotation.y, aim.y)) < 0.01 and absf(remote.rotation.x - aim.x) < 0.01,
+		8.0, "the server ship turns toward the station")
 	net.reset_extremes()
 	net.keep_samples = true
 	var collided := 0
@@ -88,16 +90,18 @@ func run() -> void:
 
 	# The server never takes a client position: a local teleport is undone.
 	client.session.net_simulator.set_round_trip(0.0)
-	await settle(0.5)
+	# Let datagrams still delayed by the degraded link reach their peers.
+	await wait_until(relay_drained.bind(client), 8.0, "the relay forwards its delayed datagrams")
 	var server_before := remote.position
 	client.player.position += Vector3(400, 0, 0)
-	await settle(0.6)
+	await wait_until(func(): return client.player.position.distance_to(remote.position) < 20.0, 8.0, "reconciliation undoes the local teleport")
 	check(remote.position.distance_to(server_before) < 60.0, "A client-side teleport does not move the server ship")
 	check(client.player.position.distance_to(remote.position) < 20.0, "Reconciliation returns the local ship to the server's path")
 
 	# Turn limits hold for a client requesting an instant 180-degree flip.
 	client.set_physics_process(false)
-	await settle(0.3)
+	# The server applies the inputs it has buffered before the manual commands below.
+	await wait_until(func(): return server.session.input_buffers[id].depth() == 0, 8.0, "the server applies buffered inputs")
 	var life := int(client.player.get_meta("life", 0))
 	var start := remote.rotation
 	var flipped := Vector3(0.0, wrapf(start.y + PI, -PI, PI), 0.0)
@@ -115,6 +119,12 @@ func run() -> void:
 	client.set_physics_process(true)
 	client.session.disconnect_session("Test leave")
 	finish()
+
+
+## Whether the relay holds no delayed datagrams in either direction.
+func relay_drained(client: Sector) -> bool:
+	var relay: Dictionary = client.session.net_simulator.stats()
+	return relay["up"]["queued_packets"] == 0 and relay["down"]["queued_packets"] == 0
 
 
 ## Flies the pattern for a warm-up, then measures for `seconds`.
