@@ -279,7 +279,15 @@ export async function capture(directory, options = {}) {
 			const check = (what) => {
 				if (Date.now() > deadline) throw new Error(`${label}: ${what} within ${settings.loadTimeoutMsec / 1000} s`);
 			};
-			await run('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/index.html` });
+			// Each play is a first visit. A stored save would make the game reload
+			// it from IndexedDB under the save lock, which with software rendering's
+			// slow frames often misses the storage time limit and stops the offline
+			// server. Leaving the page first releases that lock and the database.
+			const origin = `http://127.0.0.1:${server.address().port}`;
+			await run('Page.navigate', { url: 'about:blank' });
+			await sleep(500);
+			await run('Storage.clearDataForOrigin', { origin, storageTypes: 'indexeddb,local_storage,cache_storage,service_workers' });
+			await run('Page.navigate', { url: `${origin}/index.html` });
 			await sleep(1000);
 			while (!(await evaluate(visible('ready')))) {
 				if (await evaluate(visible('error-notice'))) {
@@ -330,7 +338,7 @@ export async function capture(directory, options = {}) {
 					// when browser storage misses its time limit and the offline
 					// server stops. A fresh load usually flies.
 					if (!err.retry || attempt >= settings.attempts) throw err;
-					console.error(`${err.message.split('\n')[0]}; reloading (attempt ${attempt + 1} of ${settings.attempts}).`);
+					console.error(`${err.message}\nReloading (attempt ${attempt + 1} of ${settings.attempts}).`);
 				}
 			}
 			const record = JSON.parse(await evaluate('JSON.stringify(window.__dorbitRecord)'));
