@@ -166,6 +166,7 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	var ammo: int = store.pilots["pilot0"]["ammo"]["x1"]
 	var life := int(client.player.get_meta("life", 0))
 	combat.station_message = ""
+	var flood_started := Time.get_ticks_msec()
 	for offset in range(500):
 		combat.station_request.rpc_id(1, start + 1 + offset, "buy_ammo", "x1:1", "", "", life)
 	var deadline := Time.get_ticks_msec() + 5000
@@ -174,9 +175,11 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	await settle(0.3) # Drain the remaining replies.
 	var accepted: int = store.pilots["pilot0"]["equipment"]["revision"] - start
 	check(combat.station_message == RequestBudget.BUSY, "An over-budget pilot receives a busy station reply")
-	# The burst, plus tokens refilled while the accepted checkpoints write (about
-	# 10 ms each on Windows) and the remaining requests arrive.
-	check(accepted >= int(RequestBudget.BURST) and accepted <= int(RequestBudget.BURST) + 10, "Only the budgeted requests are processed: %d of 500" % accepted)
+	# The burst, plus at most the tokens refilled while the flood was processed.
+	# Server and client share this process, so the elapsed time bounds the server's
+	# processing window on any runner speed.
+	var refilled := ceili((Time.get_ticks_msec() - flood_started) / 1000.0 * RequestBudget.RATE) + 1
+	check(accepted >= int(RequestBudget.BURST) and accepted <= int(RequestBudget.BURST) + refilled, "Only the budgeted requests are processed: %d of 500 (refill bound %d)" % [accepted, refilled])
 	# A Skylab tick may also checkpoint during the flood.
 	check(writes[0] >= accepted and writes[0] <= accepted + 2 and store.pilots["pilot0"]["ammo"]["x1"] == ammo + 100 * accepted, "Rejected requests save nothing: %d checkpoints for %d accepted" % [writes[0], accepted])
 	await settle(0.3)
