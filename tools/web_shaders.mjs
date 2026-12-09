@@ -156,8 +156,8 @@ export function devtools(child, requestTimeoutMsec = 60000) {
 	if (!writer || !reader) {
 		close('Chrome has no DevTools pipe');
 	} else {
-		writer.on('error', (err) => close(`the DevTools pipe failed (${err.message})`));
-		reader.on('error', (err) => close(`the DevTools pipe failed (${err.message})`));
+		writer.on('error', (err) => close(`Chrome closed the DevTools pipe (${err.message})`));
+		reader.on('error', (err) => close(`Chrome closed the DevTools pipe (${err.message})`));
 		reader.on('close', () => close('Chrome closed the DevTools pipe'));
 		reader.on('data', (chunk) => {
 			buffer += chunk.toString('utf8');
