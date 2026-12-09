@@ -1,7 +1,8 @@
 extends "res://tests/network_test.gd"
-## A new offline pilot's first flight: the radar, destination card and station
-## shortcuts wait for the Operations steps that use them, the HUD editor lesson
-## arrives with the scan hold, and saved layouts and later pilots are unaffected.
+## A new offline pilot's first flight: the radar, destination card, control
+## hints, target card, unused quickslots and station shortcuts wait for the
+## Operations steps that use them, the HUD editor lesson arrives with the scan
+## hold, and saved layouts, quickslot choices and later pilots are unaffected.
 ## Run rendered to save first-flight captures in build/validation.
 
 
@@ -41,6 +42,9 @@ func resize(client: Sector, pixels: Vector2i) -> void:
 func capture(client: Sector, label: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	# A rendered run loses window focus, which pauses offline flight.
+	client.set_paused(false)
+	await settle(0.3)
 	await RenderingServer.frame_post_draw
 	var directory := ProjectSettings.globalize_path("res://build/validation")
 	DirAccess.make_dir_recursive_absolute(directory)
@@ -63,12 +67,60 @@ func at_step(client: Sector, step: int, observe: bool = true) -> void:
 	await process_frame
 
 
-## Whether the station panel was drawn this frame, as its caption-avoidance rect.
-func station_drawn(client: Sector) -> bool:
+## Whether a panel was drawn this frame, as its caption-avoidance rect.
+func panel_drawn(client: Sector, id: String) -> bool:
 	client.hud.queue_redraw()
 	await process_frame
 	await process_frame
-	return client.hud.marker_labels.has(client.hud.layout.rect_for("station"))
+	return client.hud.marker_labels.has(client.hud.layout.rect_for(id))
+
+
+func station_drawn(client: Sector) -> bool:
+	return await panel_drawn(client, "station")
+
+
+## The quickslot actions the bar shows, in screen order.
+func bar_slots(client: Sector) -> Array[String]:
+	await process_frame
+	# process_frame resumes before the bar's own _process; lay it out now.
+	var bar := client.hud.ammo_bar
+	bar.update_geometry()
+	var result: Array[String] = []
+	for index in bar.tiles.size():
+		if bar.tiles[index].visible:
+			result.append(bar.config.slots[index])
+	return result
+
+
+## Press a quickslot key through the flight input handler.
+func press_quickslot(client: Sector, slot: int) -> void:
+	var event := InputEventAction.new()
+	event.action = "quickslot_%d" % slot
+	event.pressed = true
+	client._unhandled_input(event)
+	await process_frame
+
+
+## The on-screen centre of the tile showing an action, or a far point if hidden.
+func tile_point(client: Sector, action: String) -> Vector2:
+	var bar := client.hud.ammo_bar
+	bar.update_geometry()
+	var index := bar.config.slots.find(action)
+	return bar.tiles[index].get_global_rect().get_center() if index >= 0 and bar.tiles[index].visible else Vector2(-1, -1)
+
+
+## Whether the shown tiles sit side by side with the + button, centred on the
+## bar's layout rect.
+func bar_packed(client: Sector) -> bool:
+	var bar := client.hud.ammo_bar
+	var x := 0.0
+	for tile: QuickslotTile in bar.tiles:
+		if tile.visible:
+			if not is_equal_approx(tile.position.x, x):
+				return false
+			x += 71
+	var centre := client.hud.layout.rect_for("ammo").get_center().x
+	return is_equal_approx(bar.toolbar.position.x, x) and absf(bar.get_global_rect().get_center().x - centre) < 1.0
 
 
 func run() -> void:
@@ -100,26 +152,107 @@ func run() -> void:
 		await at_step(client, Story.index("ring_scan"))
 		await settle(1.0)
 		await capture(client, "first-flight-%s-ring-scan-1920x870" % label)
+		for id: String in ["first_contact", "heavier_resistance"]:
+			await at_step(client, Story.index(id))
+			await settle(1.0)
+			await capture(client, "first-flight-%s-%s-1920x870" % [label, id.replace("_", "-")])
 		finish()
 		return
 	var hud := client.hud
 	var navigation := hud.navigation
-	for id: String in ["radar", "guidance", "station"]:
+	for id: String in ["radar", "guidance", "station", "target", "controls"]:
 		check(not layout.shown(id), "The first flight hides the %s panel" % id)
-	for id: String in ["objectives", "ship", "target", "speed", "controls", "context", "ammo", "reticle"]:
+	for id: String in ["objectives", "ship", "speed", "context", "ammo", "reticle", "tutorial"]:
 		check(layout.shown(id), "The first flight keeps the %s panel" % id)
+	check(not await panel_drawn(client, "target"), "No target card is drawn before First Contact")
+	check(client.toast == "Launched at Outpost 01." and client.story_sites.tips == Story.CONTROLS["comms_check"], "The launch notice leaves steering to the Controls pop-up")
+	check(Story.hint(Story.current(client.story_state())).contains(GameSettings.binding_text("steer")), "The Operations card also teaches steering")
+	# The quickslot bar keeps only what the first steps use, packed and centred.
+	var bar := hud.ammo_bar
+	var starter_bar: Array[String] = ["ammo:x1", "ammo:r-310", "rocket:single"]
+	check(await bar_slots(client) == starter_bar, "The first flight's quickslot bar shows only x1, R-310 and rocket fire")
+	check(bar_packed(client), "The shorter quickslot bar stays centred without gaps")
+	check(bar.config.slots == Quickslots.DEFAULT_SLOTS and layout.entries.is_empty(), "The shorter bar changes no quickslot assignment or layout entry")
+	bar.begin_editing()
+	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "Quickslot editing (+) shows every slot")
+	bar.close_picker()
+	layout.set_editing(true)
+	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "The HUD editor shows the whole quickslot bar")
+	layout.set_editing(false)
+	# A hidden slot's key cannot select ammunition the ship does not carry.
+	await press_quickslot(client, 2)
+	check(client.player.ammo_type == "x1" and client.toast == "No x2 ammunition.", "A hidden empty ammunition key keeps x1 selected")
+	check(await bar_slots(client) == starter_bar, "A hidden slot's key does not reveal its tile")
+	await press_quickslot(client, 9)
+	check(await bar_slots(client) == starter_bar, "A hidden unload key does nothing")
+	# Ammunition granted by the server joins the bar, in slot order.
+	var server := client.session.local_authority.server
+	var ship: Pilot = server.session.ships[server.session.ships.keys()[0]]
+	ship.ammo["x2"] = 100
+	check(await wait_until(func(): return int(client.player.ammo.get("x2", 0)) == 100), "The client receives x2 ammunition from the offline server")
+	check(await bar_slots(client) == ["ammo:x1", "ammo:x2", "ammo:r-310", "rocket:single"] and bar_packed(client), "Ammunition the pilot holds joins the bar")
+	ship.ammo["x2"] = 0
+	check(await wait_until(func(): return int(client.player.ammo.get("x2", 0)) == 0), "The client receives the empty x2 count")
+	# Loading the last launcher rounds keeps the launcher tile where Fire was.
+	var rockets := client.player.rockets
+	var saved := [rockets.capacity, rockets.loaded, int(client.player.ammo["eco-10"])]
+	rockets.capacity = 3
+	client.player.ammo["eco-10"] = 3
+	rockets.loaded = 0
+	var load_point := tile_point(client, "rocket:launcher")
+	var ammo_point := tile_point(client, "ammo:eco-10")
+	rockets.loaded = 3
+	check(load_point.x > 0 and tile_point(client, "rocket:launcher") == load_point and tile_point(client, "ammo:eco-10") == ammo_point, "Loading every launcher round keeps Load and Fire on one spot")
+	rockets.capacity = saved[0]
+	rockets.loaded = saved[1]
+	client.player.ammo["eco-10"] = saved[2]
+	# Customizing the quickslots keeps the whole bar until Reset slots.
+	bar.config.save_path = "user://first-flight-quickslots.cfg"
+	bar.config.assign(9, "ammo:x3")
+	check(await bar_slots(client) == bar.config.slots and bar.config.slots[9] == "ammo:x3", "A changed assignment shows every slot")
+	bar.config.assign(9, "")
+	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "Clearing a changed slot back to the defaults keeps every slot")
+	bar.config.load_from()
+	check(bar.config.customized and await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "The customization survives a reload")
+	bar.config.reset_slots()
+	check(await bar_slots(client) == starter_bar, "Reset slots returns to the first-flight bar")
+	bar.begin_editing()
+	bar.toggle_orientation()
+	check((await bar_slots(client)).size() == Quickslots.DEFAULT_SLOTS.size(), "A vertical bar shows every slot")
+	bar.toggle_orientation()
+	bar.close_picker()
+	check(layout.entries.has("ammo") and await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "Turning the bar back horizontal keeps every slot")
+	bar.config.reset_slots()
+	check(await bar_slots(client) == starter_bar and bar_packed(client), "Reset slots after an orientation change returns to the first-flight bar")
+	layout.entries.clear()
+	layout.load_layout()
+	check(layout.entries.has("ammo") and await bar_slots(client) == starter_bar, "The orientation placement reloads without hiding the first-flight bar")
+	layout.entries.clear()
+	layout.save_layout()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(bar.config.save_path))
+	# Locking a target before First Contact shows the card for that lock.
+	var alien: Alien = null
+	for candidate: Alien in client.aliens.values():
+		if candidate.alive:
+			alien = candidate
+			break
+	check(alien != null, "The first flight has an alien to lock")
+	if alien != null:
+		client.select_target(alien)
+		check(not layout.shown("target") and await panel_drawn(client, "target"), "Locking a target early shows the target card")
+		client.select_target(null)
+		check(not await panel_drawn(client, "target"), "Clearing the early lock hides the target card again")
 	check(not navigation.range_less.visible and not navigation.map_button.visible, "Hidden radar buttons cannot be clicked")
 	check(is_equal_approx(hud.tutorial_rect().position.y, FlightHud.TOP_MARGIN), "Controls tips move up into the free top centre")
 	check(layout.entries.is_empty(), "Tutorial reveals are not written to the saved layout")
 	# Complete the first step for real: the server sees the ship at the rendezvous.
-	var server := client.session.local_authority.server
-	var ship: Pilot = server.session.ships[server.session.ships.keys()[0]]
 	ship.position = Story.site_position(Story.STEPS[0])
 	check(await wait_until(func(): return int(client.story_state().get("step", 0)) == 1), "Reaching the rendezvous advances the offline story")
 	# Leave the rendezvous, so returning to the first step does not complete it again.
 	ship.position = Sector.STATION_POSITION + Vector3(0, 0, 60)
 	await settle(0.3)
-	check(layout.shown("radar") and layout.shown("guidance") and not layout.shown("station"), "Survey Run brings back the radar and destination card")
+	check(layout.shown("radar") and layout.shown("guidance") and layout.shown("controls") and not layout.shown("station") and not layout.shown("target"), "Survey Run brings back the radar, destination card and control hints")
+	check(client.session.launch_notice().contains(GameSettings.binding_text("steer")), "Without a steering pop-up the launch notice teaches steering")
 	check(navigation.map_button.visible, "The revealed radar's buttons work again")
 	check(hud.tutorial_rect().position.y > navigation.guidance_rect().end.y, "Controls tips return below the destination card")
 	# An idle repair robot away from the outpost waits for the station shortcuts.
@@ -152,25 +285,43 @@ func run() -> void:
 	layout.set_editing(true)
 	check(layout.editing and client.story_sites.tips_used[row], "Opening the HUD editor ticks its row")
 	layout.set_editing(false)
+	await at_step(client, Story.index("first_contact") - 1)
+	check(not layout.shown("target") and await bar_slots(client) == starter_bar, "The target card and unused quickslots stay hidden before First Contact")
+	await at_step(client, Story.index("first_contact"))
+	check(layout.shown("target") and await panel_drawn(client, "target"), "First Contact brings back the target card")
+	check(await bar_slots(client) == starter_bar, "Unused quickslots stay hidden during First Contact")
+	await at_step(client, Story.index("heavier_resistance"))
+	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS and bar_packed(client), "Heavier Resistance brings back the whole quickslot bar")
 	await at_step(client, Story.index("beacon_parts") - 1)
 	check(not layout.shown("station"), "Station shortcuts stay hidden before Beacon Parts")
 	await at_step(client, Story.index("beacon_parts"))
 	check(layout.shown("station"), "Beacon Parts brings back the station shortcuts")
 	await at_step(client, Story.STEPS.size())
-	for id: String in ["radar", "guidance", "station"]:
+	for id: String in ["radar", "guidance", "station", "target", "controls"]:
 		check(layout.shown(id), "A finished story shows the %s panel" % id)
+	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "A finished story shows every quickslot")
 	# Explicit editor choices outrank the tutorial in both directions.
 	await at_step(client, 0)
 	layout.set_editing(true)
 	layout.reopen("radar")
-	layout.close_item("target")
+	layout.reopen("target")
+	layout.close_item("ship")
+	layout.store_rect("ammo", layout.rect_for("ammo"))
 	layout.set_editing(false)
-	check(layout.shown("radar") and not layout.shown("guidance") and not layout.shown("target"), "Panels shown or hidden in the editor keep that choice on the first step")
+	check(layout.shown("radar") and layout.shown("target") and not layout.shown("guidance") and not layout.shown("ship"), "Panels shown or hidden in the editor keep that choice on the first step")
+	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "A quickslot bar placed in the editor shows every slot")
+	layout.close_item("target")
+	if alien != null and is_instance_valid(alien):
+		client.select_target(alien)
+		check(not await panel_drawn(client, "target"), "A target card hidden in the editor stays hidden for an early lock")
+		client.select_target(null)
+	layout.reopen("target")
 	layout.entries.clear()
 	layout.load_layout()
-	check(layout.shown("radar") and not layout.shown("target"), "Editor choices survive a reload")
+	check(layout.shown("radar") and layout.shown("target") and not layout.shown("ship"), "Editor choices survive a reload")
 	layout.reset_layout()
-	check(not layout.shown("radar") and layout.shown("target"), "Reset restores the tutorial defaults")
+	check(not layout.shown("radar") and not layout.shown("target") and not layout.shown("controls") and layout.shown("ship"), "Reset restores the tutorial defaults")
+	check(await bar_slots(client) == starter_bar, "Reset restores the first-flight quickslot bar")
 	# A saved layout from an earlier build keeps every moved panel where it was.
 	var config := ConfigFile.new()
 	config.set_value("guidance", "visible", true)

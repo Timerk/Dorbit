@@ -902,7 +902,15 @@ func flight_launched(id: int) -> void:
 		sector.main_menu.hide_pages()
 		menu.hide()
 		sector.set_paused(false)
-		sector.notify("Launched at Outpost 01. Hold %s to steer." % GameSettings.binding_text("steer"))
+		sector.notify(launch_notice())
+
+
+## The steering reminder, unless an open Controls pop-up already teaches it.
+func launch_notice() -> String:
+	var sites := sector.story_sites
+	if is_instance_valid(sites) and is_instance_valid(sector.hud) and sector.hud.layout.shown("tutorial") and sites.tips.any(func(row: Array) -> bool: return "steer" in row[0]):
+		return "Launched at Outpost 01."
+	return "Launched at Outpost 01. Hold %s to steer." % GameSettings.binding_text("steer")
 
 
 func peer_left(id: int) -> void:

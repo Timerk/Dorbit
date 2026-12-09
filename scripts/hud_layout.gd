@@ -17,9 +17,17 @@ const ITEMS := {
 }
 # Read-only default, so per-frame layout lookups do not allocate a Dictionary.
 const NO_ENTRY := {}
+# Entry key for a bar placement written by a quickslot orientation change rather
+# than by the HUD editor; the first-flight quickslot bar ignores those.
+const ORIENTATION := "orientation"
 # A new pilot's first flight starts calm: these panels appear at the first
 # Operations step that uses them. A saved editor entry for a panel overrides this.
-const REVEAL := {"radar": "survey_run", "guidance": "survey_run", "station": "beacon_parts"}
+# The control hints wait until Comms Check has taught steering and thrust; the
+# target card waits for First Contact, unless the pilot locks a target earlier.
+const REVEAL := {
+	"radar": "survey_run", "guidance": "survey_run", "controls": "survey_run",
+	"target": "first_contact", "station": "beacon_parts",
+}
 static var reveal_steps: Dictionary[String, int] = {}
 # The editor chord, as a story controls row and hint token; it is not rebindable.
 const ACTION := "hud_editor"
@@ -279,6 +287,8 @@ func load_layout() -> void:
 		if not config.has_section(id):
 			continue
 		var entry := {"visible": config.get_value(id, "visible", true) == true}
+		if config.get_value(id, ORIENTATION, false) == true:
+			entry[ORIENTATION] = true
 		var position_ratio: Variant = config.get_value(id, "position") if config.has_section_key(id, "position") else null
 		var factor: Variant = config.get_value(id, "scale", 1.0)
 		var valid_scale: bool = (factor is float or factor is int) and is_finite(float(factor))

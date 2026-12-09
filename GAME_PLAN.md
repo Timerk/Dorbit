@@ -320,9 +320,32 @@ Controls pop-up name the Ctrl + Alt chord through `GameSettings.binding_text`,
 and the row ticks when the pilot opens the editor. This adds no story step, so
 step indices, save schema 8 and the network protocol are unchanged. A separate
 "open the HUD editor" step remains possible; it would need a save migration that
-shifts stored step indices and a client-reported completion event. Further
-first-flight reductions, such as holding back the target card or unused
-quickslots, remain proposals for playtesting.
+shifts stored step indices and a client-reported completion event.
+
+On 2026-12-08 the user approved three further first-flight reductions. The
+target card waits for First Contact (step 4), the first step that targets an
+alien; a target the pilot locks earlier shows the card as feedback for that
+lock, unless the card was hidden in the HUD editor. The control-hints row
+waits for Survey Run (step 2), so during Comms Check steering is taught by the
+Operations hint and the Controls pop-up, and the launch notice drops its
+"Hold RMB to steer" reminder while an open Controls pop-up teaches steering.
+Until Heavier Resistance (step 5) teaches rockets and ammunition switching, the
+quickslot bar shows only the slots that can act: laser and rocket ammunition the
+ship holds or has selected, single-rocket fire, the Hellstorm launcher, its
+selected ammunition and unload only with a launcher fitted, and usable extras.
+For a starter ship that is x1, R-310 and rocket fire. The kept slots pack
+together, centred where the full bar sits, and keep their own key labels.
+Loading or firing the launcher never adds or removes a tile, so Load and Fire
+stay on one spot. A hidden slot's key does nothing; an empty ammunition key
+says so instead of selecting rounds the ship lacks. This short bar is a display
+mode only. Assignments never change. Opening the `+` picker or the HUD editor
+shows every slot. Changing an assignment or the orientation records a
+quickslot customization in `user://quickslots.cfg` that keeps the whole bar,
+even after a slot is changed back; Reset slots clears it. A bar position or
+size saved in the HUD editor also keeps the whole bar until Reset layout, while
+the placement an orientation change writes does not. The same story-step,
+editor-precedence, Reset layout and no-story-state rules as above apply, and
+step indices, save schema and the network protocol are unchanged.
 
 The native flight HUD follows the [approved shared UI design](docs/hud-design/README.md).
 Contracts and radar share a small top margin; ship, destination and target cards

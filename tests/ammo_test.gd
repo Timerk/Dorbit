@@ -91,6 +91,9 @@ func run() -> void:
 	enemy.home_position = enemy.position
 	await physics_frame
 	await replicate(server)
+	# Number keys reach empty ammunition on the full bar; a new pilot's first
+	# flight keeps those slots inert (tests/first_flight_test.gd).
+	client.hud.ammo_bar.config.customized = true
 	for kind: String in Ammunition.TYPES:
 		await press(client, int(KEY_1) + int(kind.trim_prefix("x")) - 1 as Key)
 		await replicate(server)
