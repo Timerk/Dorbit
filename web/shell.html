@@ -582,7 +582,7 @@ $GODOT_HEAD_INCLUDE
 	// process compiles queues work ahead of every status query, which then
 	// held single frames for most of a second.
 	const MAX_PENDING = 16;
-	const state = { settled: false, total: 0, done: 0, extensions: [], start: start, extensionsFor: extensionsFor, onchange: null };
+	const state = { started: false, settled: false, total: 0, done: 0, extensions: [], start: start, cancel: cancel, extensionsFor: extensionsFor, onchange: null };
 	root.dorbitShaders = state;
 
 	// The program cache also keys on enabled extensions. Godot's context enables
@@ -638,8 +638,71 @@ $GODOT_HEAD_INCLUDE
 		return out.join('\n');
 	}
 
+	// The record is data from the server: check its shape once, so a malformed
+	// entry stops the compile instead of failing inside a frame.
+	function valid(record) {
+		if (!record || record.version !== 1 || !Array.isArray(record.lines) || !Array.isArray(record.programs)) {
+			return false;
+		}
+		const count = record.lines.length;
+		if (!record.lines.every(function (line) { return typeof line === 'string'; })) {
+			return false;
+		}
+		function stage(runs) {
+			if (!Array.isArray(runs) || runs.length === 0 || runs.length % 2 !== 0) {
+				return false;
+			}
+			for (let i = 0; i < runs.length; i += 2) {
+				const first = runs[i], length = runs[i + 1];
+				if (!Number.isInteger(first) || !Number.isInteger(length) || first < 0 || length < 1 || first + length > count) {
+					return false;
+				}
+			}
+			return true;
+		}
+		return record.programs.every(function (entry) {
+			return Array.isArray(entry) && (entry.length === 2 || entry.length === 3) && stage(entry[0]) && stage(entry[1])
+				&& (entry.length === 2 || (Array.isArray(entry[2]) && entry[2].every(function (name) { return typeof name === 'string'; })));
+		});
+	}
+
+	// What a running compile holds; stop() releases all of it.
+	let gl = null;
+	let download = null;
+	let frameId = 0;
+
+	// The only way the compile ends: finished, failed, timed out or not
+	// possible. It schedules no more frames, abandons the download, releases
+	// the second context and settles.
+	function stop(reason) {
+		if (state.settled) {
+			return;
+		}
+		if (frameId) {
+			root.cancelAnimationFrame(frameId);
+			frameId = 0;
+		}
+		if (download) {
+			download.abort();
+			download = null;
+		}
+		if (gl) {
+			const lose = gl.isContextLost() ? null : gl.getExtension('WEBGL_lose_context');
+			if (lose) {
+				lose.loseContext();
+			}
+			gl = null;
+		}
+		settle(reason);
+	}
+
+	function cancel(reason) {
+		stop(reason || 'cancelled');
+	}
+
 	function load(url) {
-		return fetch(url).then(function (response) {
+		download = typeof root.AbortController === 'function' ? new root.AbortController() : null;
+		return fetch(url, download ? { signal: download.signal } : undefined).then(function (response) {
 			if (!response.ok) {
 				throw new Error('no shader record (' + response.status + ')');
 			}
@@ -659,11 +722,11 @@ $GODOT_HEAD_INCLUDE
 			return;
 		}
 		state.started = true;
-		if (!context || typeof root.DecompressionStream !== 'function' || typeof root.requestAnimationFrame !== 'function') {
-			settle('unsupported');
+		if (!context || typeof root.DecompressionStream !== 'function' || typeof root.requestAnimationFrame !== 'function'
+			|| typeof root.cancelAnimationFrame !== 'function') {
+			stop('unsupported');
 			return;
 		}
-		let gl = null;
 		try {
 			gl = root.document.createElement('canvas').getContext('webgl2');
 		} catch (err) {
@@ -671,30 +734,28 @@ $GODOT_HEAD_INCLUDE
 		}
 		// Without parallel compilation, every link here would block the page.
 		if (!gl || !gl.getExtension('KHR_parallel_shader_compile')) {
-			settle('no parallel shader compilation');
+			stop('no parallel shader compilation');
 			return;
 		}
 		state.extensions = extensionsFor(gl);
 		load(url).then(function (record) {
-			if (!record || record.version !== 1 || !Array.isArray(record.lines) || !Array.isArray(record.programs)) {
+			if (state.settled) {
+				return;
+			}
+			download = null;
+			if (!valid(record)) {
 				throw new Error('unknown shader record');
 			}
-			run(gl, record);
+			run(record);
 		}).catch(function (err) {
-			console.warn('Shaders compile on first use:', err && err.message ? err.message : err);
-			finish(gl, 'unavailable');
+			if (!state.settled) {
+				console.warn('Shaders compile on first use:', err && err.message ? err.message : err);
+				stop('unavailable');
+			}
 		});
 	}
 
-	function finish(gl, reason) {
-		const lose = gl.getExtension('WEBGL_lose_context');
-		if (lose) {
-			lose.loseContext();
-		}
-		settle(reason);
-	}
-
-	function run(gl, record) {
+	function run(record) {
 		state.total = record.programs.length;
 		changed();
 		const pending = [];
@@ -714,7 +775,7 @@ $GODOT_HEAD_INCLUDE
 			gl.linkProgram(program);
 			pending.push([program, shaders]);
 		}
-		function frame() {
+		function step() {
 			const started = performance.now();
 			const spent = function () { return performance.now() - started; };
 			// Links finish roughly in order; asking about the oldest never waits
@@ -737,15 +798,30 @@ $GODOT_HEAD_INCLUDE
 			if (progressed) {
 				changed();
 			}
-			if (gl.isContextLost()) {
-				settle('context lost');
-			} else if (state.done === state.total) {
-				finish(gl, 'compiled');
-			} else {
-				root.requestAnimationFrame(frame);
+		}
+		function frame() {
+			frameId = 0;
+			if (state.settled) {
+				return;
+			}
+			try {
+				if (gl.isContextLost()) {
+					stop('context lost');
+					return;
+				}
+				step();
+			} catch (err) {
+				console.warn('Shaders compile on first use:', err && err.message ? err.message : err);
+				stop('failed');
+				return;
+			}
+			if (state.done === state.total) {
+				stop('compiled');
+			} else if (!state.settled) {
+				frameId = root.requestAnimationFrame(frame);
 			}
 		}
-		root.requestAnimationFrame(frame);
+		frameId = root.requestAnimationFrame(frame);
 	}
 }(window));
 </script>
@@ -1022,11 +1098,17 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 			graphicsReady = true;
 			showReady();
 		},
+		// "menu", "start" or "flying", from BrowserWarmup; tools/web_shaders.mjs reads it.
+		game: '',
+		state: function (name) {
+			window.dorbitGraphics.game = String(name);
+		},
 	};
 
 	// Engine start-up competes with the background compile for the processor,
 	// and starting once that compile is done measured a shorter start-up block
-	// (PERFORMANCE.md), so the page waits for it, but not indefinitely.
+	// (PERFORMANCE.md), so the page waits for it, but not indefinitely: then it
+	// stops the compile, so nothing competes with the engine.
 	const SHADER_WAIT_MS = 30000;
 	const shaderNote = document.getElementById('shader-note');
 	let shadersSettled = null;
@@ -1086,6 +1168,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 			window.dorbitShaders.onchange(window.dorbitShaders);
 			return Promise.race([shaderWait, new Promise(function (resolve) { setTimeout(resolve, SHADER_WAIT_MS); })]);
 		}).then(function () {
+			window.dorbitShaders.cancel('timed out');
 			engineStarting = true;
 			shaderNote.hidden = true;
 			showProgress('Starting the engine', '', null);

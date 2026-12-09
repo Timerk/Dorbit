@@ -17,8 +17,9 @@ extends Node
 ## during a pass, so its materials compile even when no alien is in view.
 const PROBE_VIEW := Vector3(0.0, -4.0, -90.0)
 const PROBE_SPACING := 14.0
-## Give up waiting for the page's background compile after this long.
-const PRELINK_WAIT_MSEC := 60000
+## Give up waiting for the page's background compile after this long. The page
+## itself stops that compile after 30 s, before it starts the engine.
+const PRELINK_WAIT_MSEC := 30000
 ## Report ready this long after a pass even if the offline session never delivered a snapshot.
 const SNAPSHOT_WAIT_MSEC := 15000
 
@@ -43,9 +44,10 @@ var total_groups: int = 0
 var drawn: bool = false
 var requested_msec: int = 0
 var finished_msec: int = -1
-## The last progress and readiness reported to the page; tests read these.
+## The last progress, readiness and game state reported to the page; tests read these.
 var reported: Vector2i = Vector2i(-1, -1)
 var reported_ready: bool = false
+var reported_state: String = ""
 
 
 func _ready() -> void:
@@ -68,14 +70,15 @@ func on_frame_drawn() -> void:
 	drawn = true
 
 
-## The page's background compile has finished, failed or is not available.
+## The page's background compile has finished, failed, was stopped or never started.
 func prelink_settled() -> bool:
 	if not OS.has_feature("web") or Time.get_ticks_msec() - requested_msec > PRELINK_WAIT_MSEC:
 		return true
-	return bool(JavaScriptBridge.eval("window.dorbitShaders ? window.dorbitShaders.settled : true", true))
+	return bool(JavaScriptBridge.eval("(function (s) { return !s || !s.started || s.settled; })(window.dorbitShaders)", true))
 
 
 func _process(_delta: float) -> void:
+	report_state()
 	if not sector.main_menu.is_visible_in_tree():
 		# START (or anything else that leaves the menu) shows the whole flight
 		# view now, and a pass only helps before the first launch.
@@ -236,11 +239,36 @@ func finish() -> void:
 
 
 ## Ready once no pass is pending and the offline session's ships and aliens,
-## which arrive with its first snapshot, have been drawn too.
+## which arrive with its first snapshot, have been drawn too. The session may
+## not have started yet: it waits for the browser's answer about the save, and
+## launching before its snapshot would compile those ships in flight.
 func settled() -> bool:
-	if not is_instance_valid(sector.session) or not sector.session.local or sector.session.received_snapshot:
+	if not sector.offline or not is_instance_valid(sector.session) or sector.session.received_snapshot:
 		return true
 	return Time.get_ticks_msec() - finished_msec > SNAPSHOT_WAIT_MSEC
+
+
+## "flying", "start" when START would launch with the offline session's world
+## in place, or "menu". tools/web_shaders.mjs presses START and records flight by it.
+func game_state() -> String:
+	var menu := sector.main_menu
+	if not sector.preflight and not menu.is_visible_in_tree():
+		return "flying"
+	var start := menu.start_button
+	var launchable := sector.preflight and menu.is_visible_in_tree() and is_instance_valid(start) and start.is_visible_in_tree() and not start.disabled
+	var world_ready := not sector.offline or (is_instance_valid(sector.session) and sector.session.received_snapshot)
+	if launchable and world_ready:
+		return "start"
+	return "menu"
+
+
+func report_state() -> void:
+	var state_name := game_state()
+	if state_name == reported_state:
+		return
+	reported_state = state_name
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.dorbitGraphics && window.dorbitGraphics.state && window.dorbitGraphics.state('%s')" % state_name, true)
 
 
 func report_progress() -> void:

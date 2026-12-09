@@ -276,6 +276,19 @@ func check_browser_passes(sector: Sector) -> void:
 		await process_frame
 	check(warmup.reported_ready and sector.session.received_snapshot and not warmup.busy(), "The game tells the page it is ready after the offline session's first snapshot")
 	check(warmup.passes == 1 or warmup.total_groups < first_groups, "Later passes skip groups already drawn (%d after %d)" % [warmup.total_groups, first_groups])
+	await process_frame
+	check(warmup.game_state() == "start" and warmup.reported_state == "start", "With the offline world in place the game tells the page START can launch (%s)" % warmup.game_state())
+	# The browser may still be answering about the save: no session, no snapshot yet.
+	var local := sector.session.local
+	sector.session.local = false
+	sector.session.received_snapshot = false
+	warmup.finished_msec = Time.get_ticks_msec()
+	check(not warmup.settled(), "Before the offline session starts the game does not report ready")
+	check(warmup.game_state() == "menu", "Before the offline session's snapshot START is not reported as launchable")
+	warmup.finished_msec = Time.get_ticks_msec() - BrowserWarmup.SNAPSHOT_WAIT_MSEC - 1
+	check(warmup.settled(), "The game reports ready anyway once the snapshot is long overdue")
+	sector.session.local = local
+	sector.session.received_snapshot = true
 	# Leaving the menu mid-pass shows the whole flight view at once.
 	warmup.request()
 	await process_frame
@@ -283,3 +296,12 @@ func check_browser_passes(sector: Sector) -> void:
 	sector.main_menu.hide()
 	await process_frame
 	check(not warmup.busy() and not sector.warming_flight_view and not viewport.disable_3d, "Leaving the menu ends a pass and restores the view")
+	check(warmup.game_state() == "menu", "A hidden menu before launch is not flight")
+	sector.main_menu.show()
+	sector.session.launch()
+	# The offline server confirms the launch a few frames later.
+	for frame in 300:
+		await process_frame
+		if warmup.reported_state == "flying":
+			break
+	check(warmup.game_state() == "flying" and warmup.reported_state == "flying", "After START the game tells the page it is in flight (%s)" % warmup.game_state())

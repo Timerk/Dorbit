@@ -8,6 +8,9 @@ test runs the hook exactly as shipped in web/shell.html with Node.js.
 The page's background shader compile (its shader-prelink script) must hand
 WebGL exactly the programs tools/web_shaders.mjs recorded, never wait for a
 compile or link, and spread its work over animation frames.
+
+The recorder must give up, with every wait bounded, when the browser fails,
+and leave no record behind, because the page works without one.
 """
 
 import json
@@ -15,6 +18,8 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -119,7 +124,8 @@ const { pathToFileURL } = require('url');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 (async () => {
 	const { encode } = await import(pathToFileURL(input.tool).href);
-	const log = { sources: [], violations: [], perFrame: [], donePerFrame: [], maxInFlight: 0, changes: [], fetched: 0, programs: [], lost: false };
+	const log = { sources: [], violations: [], perFrame: [], donePerFrame: [], maxInFlight: 0, changes: [], fetched: 0, programs: [], lost: false,
+		frames: 0, aborted: null, framesLeft: 0, sourcesAtCancel: null };
 	let now = 0;
 	function Context() { this.enabled = []; this.lost = false; this.canvas = { id: 'probe' }; }
 	const P = Context.prototype;
@@ -140,8 +146,10 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 	P.transformFeedbackVaryings = function (program, names) { program.tf = names; };
 	let inFlight = 0;
 	P.linkProgram = function (program) { program.linked = true; log.maxInFlight = Math.max(log.maxInFlight, ++inFlight); };
+	let polls = 0;
 	P.getProgramParameter = function (program, name) {
 		now += input.pollCost;
+		if (input.throwAfterPolls !== null && ++polls > input.throwAfterPolls) throw new Error('GPU process gone');
 		if (name === 0x91B1) return ++program.polls > input.completionPolls;
 		if (name === this.LINK_STATUS) {
 			if (program.polls <= input.completionPolls) log.violations.push('waited for a link');
@@ -155,17 +163,26 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 	P.deleteProgram = function (program) { program.deleted = true; };
 	P.isContextLost = function () { return this.lost; };
 	const queue = [];
+	let frameIds = 0;
 	let context = null;
 	const window = {
 		WebGL2RenderingContext: Context,
 		DecompressionStream: DecompressionStream,
-		requestAnimationFrame: function (callback) { queue.push(callback); },
+		AbortController: AbortController,
+		requestAnimationFrame: function (callback) { queue.push({ id: ++frameIds, callback: callback }); return frameIds; },
+		cancelAnimationFrame: function (id) { const i = queue.findIndex((entry) => entry.id === id); if (i !== -1) queue.splice(i, 1); },
 		document: { createElement: function () { return { getContext: function () { return input.webgl ? (context = new Context()) : null; } }; } },
 	};
-	const record = zlib.gzipSync(JSON.stringify(encode(input.programs)));
-	const fetchStub = function (url) {
+	const record = zlib.gzipSync(JSON.stringify(input.record || encode(input.programs)));
+	let signal = null;
+	const fetchStub = function (url, options) {
 		log.fetched++;
 		log.url = url;
+		signal = options && options.signal;
+		if (input.hang) {
+			// A download that never finishes unless the page abandons it.
+			return new Promise((resolve, reject) => { if (signal) signal.addEventListener('abort', () => reject(new Error('aborted'))); });
+		}
 		return Promise.resolve({ ok: input.status === 200, status: input.status, arrayBuffer: () => Promise.resolve(record.buffer.slice(record.byteOffset, record.byteOffset + record.length)) });
 	};
 	const quiet = { warn: function () {}, log: function () {} };
@@ -174,6 +191,10 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 	const shaders = window.dorbitShaders;
 	shaders.onchange = function (state) { log.changes.push([state.done, state.total, state.settled]); };
 	shaders.start('index.shaders.bin');
+	if (input.cancelAfterFrames === 0) {
+		log.sourcesAtCancel = log.sources.length;
+		shaders.cancel('timed out');
+	}
 	const settle = () => new Promise((resolve) => setImmediate(resolve));
 	// Fetching and decompressing the record takes a varying number of turns.
 	const deadline = Date.now() + 10000;
@@ -181,13 +202,21 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 		await new Promise((resolve) => setTimeout(resolve, 1));
 	}
 	for (let frame = 0; queue.length !== 0 && frame < 1000; frame++) {
+		if (input.cancelAfterFrames !== null && frame === input.cancelAfterFrames && frame > 0) {
+			log.sourcesAtCancel = log.sources.length;
+			shaders.cancel('timed out');
+			continue;
+		}
 		const before = log.sources.length;
 		const finished = window.dorbitShaders.done;
-		queue.shift()();
+		log.frames++;
+		queue.shift().callback();
 		log.perFrame.push((log.sources.length - before) / 2);
 		log.donePerFrame.push(window.dorbitShaders.done - finished);
 		for (let i = 0; i < 5; i++) await settle();
 	}
+	log.framesLeft = queue.length;
+	log.aborted = signal ? signal.aborted : null;
 	log.state = { settled: shaders.settled, done: shaders.done, total: shaders.total, reason: shaders.reason, extensions: shaders.extensions };
 	log.enabled = context ? context.enabled.slice().sort() : [];
 	log.programs = log.programs.map((p) => ({ sources: p.shaders.map((s) => s.source), checked: p.checked, deleted: p.deleted, tf: p.tf }));
@@ -199,13 +228,15 @@ FAST_EXTENSIONS = ["KHR_parallel_shader_compile", "WEBGL_lose_context", "OVR_mul
 
 
 def run_prelink(programs: list, supported: list = FAST_EXTENSIONS, status: int = 200, completion_polls: int = 2,
-                submit_cost: float = 0.0, poll_cost: float = 0.0, webgl: bool = True) -> dict:
+                submit_cost: float = 0.0, poll_cost: float = 0.0, webgl: bool = True, record: dict | None = None,
+                hang: bool = False, cancel_after_frames: int | None = None, throw_after_polls: int | None = None) -> dict:
     node = shutil.which("node")
     if node is None:
         raise AssertionError("Node.js is required to run the page shell's background shader compile")
     data = {"prelink": script("shader-prelink"), "hook": script("shader-variant-hook"), "programs": programs,
             "supported": supported, "status": status, "completionPolls": completion_polls, "submitCost": submit_cost, "pollCost": poll_cost,
-            "webgl": webgl, "tool": str(ROOT / "tools/web_shaders.mjs")}
+            "webgl": webgl, "tool": str(ROOT / "tools/web_shaders.mjs"), "record": record, "hang": hang,
+            "cancelAfterFrames": cancel_after_frames, "throwAfterPolls": throw_after_polls}
     result = subprocess.run([node, "-e", PRELINK_HARNESS], input=json.dumps(data), capture_output=True, text=True,
                             encoding="utf-8")
     assert result.returncode == 0, result.stderr
@@ -320,6 +351,42 @@ class ShaderPrelinkTest(unittest.TestCase):
         log = run_prelink(self.programs(), supported=["WEBGL_lose_context", "OVR_multiview2"])
         self.assertEqual((log["state"]["settled"], log["fetched"], log["sources"]), (True, 0, []))
         self.assertEqual(log["state"]["reason"], "no parallel shader compilation")
+        self.assertTrue(log["lost"], "the unused context is released")
+
+    def test_cancel_stops_the_compile(self):
+        # The page's 30 s limit: no frame runs, and nothing is submitted, after it.
+        log = run_prelink(self.programs(40), completion_polls=3, cancel_after_frames=3)
+        self.assertEqual(log["state"]["reason"], "timed out")
+        self.assertTrue(log["state"]["settled"] and log["lost"])
+        self.assertEqual((log["frames"], log["framesLeft"]), (3, 0))
+        self.assertEqual(len(log["sources"]), log["sourcesAtCancel"])
+        self.assertLess(log["state"]["done"], 40)
+
+    def test_cancel_abandons_the_download(self):
+        log = run_prelink(self.programs(), hang=True, cancel_after_frames=0)
+        self.assertEqual((log["state"]["settled"], log["state"]["reason"]), (True, "timed out"))
+        self.assertTrue(log["aborted"], "the record download is aborted")
+        self.assertTrue(log["lost"])
+        self.assertEqual((log["sources"], log["framesLeft"]), ([], 0))
+
+    def test_rejects_malformed_records(self):
+        good = run_prelink(self.programs(1))
+        self.assertEqual(good["state"]["reason"], "compiled")
+        lines = ["#version 300 es", "void main() {}"]
+        for name, programs in {"line out of range": [[[0, 3], [0, 2]]], "odd runs": [[[0], [0, 2]]],
+                               "missing stage": [[[0, 2]]], "bad varyings": [[[0, 2], [0, 2], "out_color"]],
+                               "negative line": [[[-1, 2], [0, 2]]]}.items():
+            with self.subTest(name):
+                log = run_prelink([], record={"version": 1, "lines": lines, "programs": programs})
+                self.assertEqual((log["state"]["settled"], log["state"]["reason"]), (True, "unavailable"))
+                self.assertEqual(log["sources"], [])
+                self.assertTrue(log["lost"])
+
+    def test_failure_inside_a_frame_stops_the_compile(self):
+        log = run_prelink(self.programs(20), completion_polls=1, throw_after_polls=5)
+        self.assertEqual((log["state"]["settled"], log["state"]["reason"]), (True, "failed"))
+        self.assertTrue(log["lost"])
+        self.assertEqual(log["framesLeft"], 0)
 
     def test_settles_without_webgl(self):
         log = run_prelink(self.programs(), webgl=False)
@@ -337,6 +404,98 @@ class ShaderPrelinkTest(unittest.TestCase):
         self.assertEqual(log["state"]["extensions"], expected)
         # Debug, context-loss and extensions Emscripten does not enable stay off.
         self.assertEqual(log["enabled"], expected)
+
+
+# Runs the recorder against a stand-in browser: a Node script that receives
+# Chrome's arguments and DevTools pipes but exits or stays silent.
+RECORDER_HARNESS = r"""
+const fs = require('fs');
+const { pathToFileURL } = require('url');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+(async () => {
+	const { record } = await import(pathToFileURL(input.tool).href);
+	const started = Date.now();
+	let error = null;
+	try {
+		await record(input.directory, Object.assign({ command: input.command, loads: 1 }, input.options));
+	} catch (err) {
+		error = err.message;
+	}
+	process.stdout.write(JSON.stringify({ error, msec: Date.now() - started }));
+})().catch((err) => { console.error(err.stack); process.exit(1); });
+"""
+STAND_INS = {
+    # Exits before answering anything, as a browser that fails to start.
+    "exits": "process.exit(3);",
+    # Keeps running and never answers on the DevTools pipe.
+    "silent": "setInterval(() => {}, 1000);",
+}
+
+
+class RecorderFailureTest(unittest.TestCase):
+    def setUp(self):
+        self.node = shutil.which("node")
+        if self.node is None:
+            raise AssertionError("Node.js is required to run tools/web_shaders.mjs")
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name) / "web"
+        self.directory.mkdir()
+        (self.directory / "index.html").write_text("<!doctype html>")
+        # A record from an earlier build must not outlive a failed recording.
+        self.stale = self.directory / "index.shaders.bin"
+        self.stale.write_bytes(b"stale")
+
+    def stand_in(self, name: str) -> list:
+        script = Path(self.temp.name) / f"{name}.js"
+        script.write_text(STAND_INS[name])
+        return [self.node, str(script)]
+
+    def record(self, command: list, **options) -> dict:
+        data = {"tool": str(ROOT / "tools/web_shaders.mjs"), "directory": str(self.directory), "command": command,
+                "options": options}
+        result = subprocess.run([self.node, "-e", RECORDER_HARNESS], input=json.dumps(data), capture_output=True,
+                                text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_browser_exiting_before_the_handshake_fails_at_once(self):
+        result = self.record(self.stand_in("exits"))
+        self.assertRegex(result["error"], "Chrome exited|Chrome closed the DevTools pipe")
+        self.assertLess(result["msec"], 15000)
+        self.assertFalse(self.stale.exists())
+
+    def test_silent_browser_times_out(self):
+        result = self.record(self.stand_in("silent"), requestTimeoutMsec=500)
+        self.assertIn("did not answer within 0.5 s", result["error"])
+        self.assertLess(result["msec"], 15000)
+        self.assertFalse(self.stale.exists())
+
+    def test_overall_limit_ends_every_wait(self):
+        result = self.record(self.stand_in("silent"), requestTimeoutMsec=600000, totalTimeoutMsec=800)
+        self.assertIn("gave up after 0.8 s", result["error"])
+        self.assertLess(result["msec"], 15000)
+
+    def test_missing_browser_fails(self):
+        result = self.record([str(Path(self.temp.name) / "no-such-chrome")])
+        self.assertIn("did not start", result["error"])
+        self.assertFalse(self.stale.exists())
+
+    def run_tool(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([self.node, str(ROOT / "tools/web_shaders.mjs"), str(self.directory), *args],
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+    def test_optional_recording_warns_and_succeeds(self):
+        missing = str(Path(self.temp.name) / "no-such-chrome")
+        strict = self.run_tool("--chrome", missing)
+        self.assertEqual(strict.returncode, 1)
+        self.assertIn("compile them on first use", strict.stderr)
+        self.assertIn("No browser at", strict.stderr)
+        self.stale.write_bytes(b"stale")
+        optional = self.run_tool("--chrome", missing, "--optional")
+        self.assertEqual(optional.returncode, 0, optional.stderr)
+        self.assertIn("::warning title=No shader record::", optional.stdout)
+        self.assertFalse(self.stale.exists())
 
 
 if __name__ == "__main__":
