@@ -107,9 +107,10 @@ active shipment both cost a flat **125,000 CR**, independent of amount. See
 ## Superseded feature instructions
 
 The map update originally required network schema 7, and the manual-rocket and
-resource-upgrade instructions later required network schema 12. The current
-schema is 13; these earlier requirements describe their rollout builds only.
-Network and save schemas are independent: the current save schema remains 7.
+resource-upgrade instructions later required network schema 12. At the time of
+these notes the network schema had reached 13 and the independent save schema
+remained at 7. See [Current compatibility](../README.md#current-compatibility)
+for current requirements.
 
 The original ammunition HUD had four fixed x1-x4 tiles. It has been replaced by
 the ten-slot customizable quickslot bar. Save schema 4 originally introduced

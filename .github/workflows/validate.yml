@@ -21,14 +21,20 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # Docs check link targets against the Git index, including sparse paths.
           # Network-fixture checks read the suite scripts and their parents.
           sparse-checkout: |
+            *.md
+            /scripts/flight_session.gd
             /tools/
             /tests/ci_performance_test.py
+            /tests/docs_consistency_test.py
             /tests/*.gd
           sparse-checkout-cone-mode: false
       - name: Test CI helpers
         run: python3 -m unittest discover -s tests -p 'ci_performance_test.py' -v
+      - name: Check documentation consistency
+        run: python3 -m unittest discover -s tests -p 'docs_consistency_test.py' -v
       - id: changes
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}

@@ -82,8 +82,7 @@ boost ledger and the initial industry preview. Existing jobs, stock, cargo, boos
 wallets and ammunition survive. The retired industry wallet converts once at
 100 credits per unit; overflow fails without writing or discarding a balance.
 Active/queued boost robots become Advanced robots with the same lifetimes.
-Invalid current records fail closed. Network schema **11** requires matching
-client/server builds. Keep a separate pre-migration backup: the rolling `.bak`
+Invalid current records fail closed. Use matching client and server builds. Keep a separate pre-migration backup: the rolling `.bak`
 is replaced by subsequent valid saves.
 
 ## Upgrades, robots and shipment policies
