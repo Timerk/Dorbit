@@ -32,6 +32,16 @@ func wait_until(condition: Callable, seconds: float = 6.0) -> bool:
 	return condition.call()
 
 
+## Emits a drawn frame each process frame until the condition holds.
+func draw_until(condition: Callable, frames: int = 600) -> bool:
+	for i in frames:
+		if condition.call():
+			return true
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+	return condition.call()
+
+
 func docked(sector: Sector) -> bool:
 	var session := sector.session
 	return session.active and session.local and session.received_snapshot and not session.combat.inventory.is_empty() and not session.combat.station_pending
@@ -279,25 +289,30 @@ func run() -> void:
 	await close_offline(unsaved)
 	OfflineOwnership.remove_lock()
 
-	# Browser warm-up draws the client's ship inside a narrow view.
+	# Browser warm-up draws the client's ship inside a narrow view. Headless runs
+	# never draw, so the test emits the draw signal the warm-up advances on.
 	var incoming := Sector.browser
 	Sector.browser = true
 	var narrow := make_offline("WingmanWarmUp")
 	(narrow.get_viewport() as SubViewport).size = Vector2i(600, 900)
 	await process_frame
+	RenderingServer.frame_post_draw.emit() # The opening menu's own first draw.
+	await process_frame
 	await process_frame
 	check(narrow.warming_flight_view and narrow.wingman.ship.visible and narrow.player.camera.is_position_in_frustum(narrow.wingman.ship.global_position),
 		"During the browser warm-up the wingman is drawn inside a 600x900 view")
-	RenderingServer.frame_post_draw.emit()
-	await process_frame
-	check(not narrow.warming_flight_view and not narrow.wingman.ship.visible, "After the warm-up it is hidden until it launches")
+	var first_pass := narrow.browser_warmup.passes
+	check(await draw_until(func(): return narrow.browser_warmup.passes > first_pass or not narrow.browser_warmup.busy()),
+		"The first warm-up pass finishes")
 	# The first offline snapshot draws the flight view again; the wingman is in it.
-	check(await wait_until(func(): return narrow.session.received_snapshot and narrow.warming_flight_view), "The first offline snapshot warms the flight view again")
+	check(await wait_until(func(): return narrow.session.received_snapshot), "The offline session delivers its first snapshot")
+	check(await draw_until(func(): return narrow.browser_warmup.passes >= 2 and narrow.warming_flight_view), "The first offline snapshot warms the flight view again")
+	await settle(0.1) # The wingman updates its visibility in _process().
 	check(narrow.wingman.ship.visible and narrow.player.camera.is_position_in_frustum(narrow.wingman.ship.global_position),
 		"The second warm-up also draws the wingman in view")
-	RenderingServer.frame_post_draw.emit()
-	await settle(0.1) # The wingman updates its visibility in _process().
-	check(not narrow.warming_flight_view and not narrow.wingman.ship.visible, "After the second warm-up it is hidden again")
+	check(await draw_until(func(): return not narrow.browser_warmup.busy()), "The second warm-up pass finishes")
+	await settle(0.1)
+	check(not narrow.warming_flight_view and not narrow.wingman.ship.visible, "After the warm-up it is hidden until it launches")
 	Sector.browser = incoming
 	await close_offline(narrow)
 

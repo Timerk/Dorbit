@@ -1,0 +1,286 @@
+class_name BrowserWarmup
+extends Node
+## WebGL links each shader variant synchronously on its first draw, so the
+## browser build draws the flight view behind the opaque opening menu before
+## START. Drawing it all in one frame held the page for many seconds on a first
+## visit, so each pass reveals the scene one group of instances sharing their
+## materials per frame and reports progress to web/shell.html. The page offers
+## Play once the game reports it is ready.
+##
+## The page first compiles the shaders this pass will need in a background
+## WebGL context (window.dorbitShaders), which fills the browser's program cache
+## in parallel; a pass waits for that so it does not compile them twice.
+##
+## Only Sector.browser builds create this node; desktop draws nothing extra.
+
+## Where each alien kind of the current map waits in the player camera's frame
+## during a pass, so its materials compile even when no alien is in view.
+const PROBE_VIEW := Vector3(0.0, -4.0, -90.0)
+const PROBE_SPACING := 14.0
+## Give up waiting for the page's background compile after this long. The page
+## itself stops that compile after 30 s, before it starts the engine.
+const PRELINK_WAIT_MSEC := 30000
+## Report ready this long after a pass even if the offline session never delivered a snapshot.
+const SNAPSHOT_WAIT_MSEC := 15000
+
+enum State { IDLE, DRAWING, FINAL }
+
+var sector: Sector
+var state: State = State.IDLE
+## A pass is wanted: at start-up and when the first offline snapshot adds ships and aliens.
+var requested: bool = false
+## A frame has been drawn since start-up; the first draw shows only the menu.
+var first_draw: bool = false
+var passes: int = 0
+## Material groups already drawn by an earlier pass.
+var seen: Dictionary = {}
+## This pass: alien models it placed in view, every geometry instance it hid,
+## and the groups still to reveal.
+var probes: Array[Node3D] = []
+var hidden: Array[GeometryInstance3D] = []
+var groups: Array = []
+var shown_groups: int = 0
+var total_groups: int = 0
+var drawn: bool = false
+var requested_msec: int = 0
+var finished_msec: int = -1
+## The last progress, readiness and game state reported to the page; tests read these.
+var reported: Vector2i = Vector2i(-1, -1)
+var reported_ready: bool = false
+var reported_state: String = ""
+
+
+func _ready() -> void:
+	RenderingServer.frame_post_draw.connect(on_frame_drawn)
+
+
+func request() -> void:
+	if not requested:
+		requested_msec = Time.get_ticks_msec()
+	requested = true
+	reported_ready = false
+
+
+func busy() -> bool:
+	return requested or state != State.IDLE
+
+
+func on_frame_drawn() -> void:
+	first_draw = true
+	drawn = true
+
+
+## The page's background compile has finished, failed, was stopped or never started.
+func prelink_settled() -> bool:
+	if not OS.has_feature("web") or Time.get_ticks_msec() - requested_msec > PRELINK_WAIT_MSEC:
+		return true
+	return bool(JavaScriptBridge.eval("(function (s) { return !s || !s.started || s.settled; })(window.dorbitShaders)", true))
+
+
+func _process(_delta: float) -> void:
+	report_state()
+	if not sector.main_menu.is_visible_in_tree():
+		# START (or anything else that leaves the menu) shows the whole flight
+		# view now, and a pass only helps before the first launch.
+		requested = false
+		if state != State.IDLE:
+			restore()
+			finish()
+	match state:
+		State.IDLE:
+			if requested and first_draw and prelink_settled():
+				begin()
+			elif not requested and passes > 0 and not reported_ready and settled():
+				report_ready()
+		State.DRAWING:
+			if drawn:
+				report_progress()
+				if shown_groups < total_groups:
+					reveal_next()
+				else:
+					# One full frame of everything, including anything added meanwhile.
+					restore()
+					drawn = false
+					state = State.FINAL
+		State.FINAL:
+			if drawn:
+				finish()
+
+
+func begin() -> void:
+	requested = false
+	passes += 1
+	# The wingman moves into view in its own _process once warming starts; it
+	# shows up in whichever frame that happens.
+	sector.warming_flight_view = true
+	sector.update_sector_rendering()
+	add_probes()
+	collect()
+	reveal_next()
+
+
+## Aliens fly at random, so whether one is in view varies per visit. Draw one
+## model of each kind on this map instead, which also keeps the page's record of
+## programs complete (tools/web_shaders.mjs).
+func add_probes() -> void:
+	var kinds: Array[String] = []
+	for kind: String in SectorMaps.MAPS[sector.map_id]["aliens"]:
+		if not kind in kinds:
+			kinds.append(kind)
+	var view := sector.player.camera.global_transform
+	for i in kinds.size():
+		var probe := Alien.model_scene(kinds[i])
+		probe.name = "WarmupProbe%d" % i
+		sector.add_child(probe)
+		probe.global_position = view * (PROBE_VIEW + Vector3((i - (kinds.size() - 1) * 0.5) * PROBE_SPACING, 0.0, 0.0))
+		probes.append(probe)
+
+
+func free_probes() -> void:
+	for probe in probes:
+		if is_instance_valid(probe):
+			probe.queue_free()
+	probes.clear()
+
+
+## Hides every visible geometry instance in the flight world, grouped by the
+## materials it draws with, so frames can reveal them one group at a time.
+func collect() -> void:
+	hidden.clear()
+	groups.clear()
+	var early: Array[GeometryInstance3D] = []
+	var index: Dictionary = {}
+	var world := sector.get_world_3d()
+	for node in sector.find_children("*", "GeometryInstance3D", true, false):
+		var instance := node as GeometryInstance3D
+		if not instance.is_visible_in_tree() or instance.get_world_3d() != world:
+			continue
+		hidden.append(instance)
+		RenderingServer.instance_set_visible(instance.get_instance(), false)
+		var key := material_key(instance)
+		if seen.has(key):
+			early.append(instance)
+		elif index.has(key):
+			groups[index[key]].append(instance)
+		else:
+			index[key] = groups.size()
+			groups.append([instance])
+	# Groups an earlier pass drew are cheap; show them in the first frame.
+	if not early.is_empty():
+		if groups.is_empty():
+			groups.append(early)
+		else:
+			groups[0].append_array(early)
+	shown_groups = 0
+	total_groups = groups.size()
+	report_progress()
+
+
+static func material_key(instance: GeometryInstance3D) -> String:
+	var ids: PackedStringArray = [instance.get_class()]
+	for material: Material in [instance.material_override, instance.material_overlay]:
+		if material != null:
+			ids.append(str(material.get_instance_id()))
+	var mesh: Mesh = null
+	if instance is MeshInstance3D:
+		var mesh_instance := instance as MeshInstance3D
+		mesh = mesh_instance.mesh
+		if mesh != null:
+			for surface in mesh.get_surface_count():
+				var material := mesh_instance.get_active_material(surface)
+				if material != null:
+					ids.append(str(material.get_instance_id()))
+			mesh = null
+	elif instance is MultiMeshInstance3D and (instance as MultiMeshInstance3D).multimesh != null:
+		mesh = (instance as MultiMeshInstance3D).multimesh.mesh
+	elif instance is GPUParticles3D:
+		var particles := instance as GPUParticles3D
+		if particles.process_material != null:
+			ids.append(str(particles.process_material.get_instance_id()))
+		mesh = particles.draw_pass_1
+	if mesh != null:
+		for surface in mesh.get_surface_count():
+			var material := mesh.surface_get_material(surface)
+			if material != null:
+				ids.append(str(material.get_instance_id()))
+	return ",".join(ids)
+
+
+## Reveals one group per frame. Most cost a few milliseconds once the page has
+## compiled their shaders, but one model can still cost several hundred, so
+## revealing several at once risked frames long enough to look like a stall.
+func reveal_next() -> void:
+	if shown_groups < total_groups:
+		for instance: GeometryInstance3D in groups[shown_groups]:
+			if is_instance_valid(instance):
+				RenderingServer.instance_set_visible(instance.get_instance(), instance.is_visible_in_tree())
+		shown_groups += 1
+	drawn = false
+	state = State.DRAWING
+
+
+func restore() -> void:
+	for instance in hidden:
+		if is_instance_valid(instance):
+			RenderingServer.instance_set_visible(instance.get_instance(), instance.is_visible_in_tree())
+	hidden.clear()
+
+
+func finish() -> void:
+	for group: Array in groups:
+		if not group.is_empty() and is_instance_valid(group[0]):
+			seen[material_key(group[0])] = true
+	groups.clear()
+	free_probes()
+	state = State.IDLE
+	finished_msec = Time.get_ticks_msec()
+	sector.warming_flight_view = false
+	sector.update_sector_rendering()
+
+
+## Ready once no pass is pending and the offline session's ships and aliens,
+## which arrive with its first snapshot, have been drawn too. The session may
+## not have started yet: it waits for the browser's answer about the save, and
+## launching before its snapshot would compile those ships in flight.
+func settled() -> bool:
+	if not sector.offline or not is_instance_valid(sector.session) or sector.session.received_snapshot:
+		return true
+	return Time.get_ticks_msec() - finished_msec > SNAPSHOT_WAIT_MSEC
+
+
+## "flying", "start" when START would launch with the offline session's world
+## in place, or "menu". tools/web_shaders.mjs presses START and records flight by it.
+func game_state() -> String:
+	var menu := sector.main_menu
+	if not sector.preflight and not menu.is_visible_in_tree():
+		return "flying"
+	var start := menu.start_button
+	var launchable := sector.preflight and menu.is_visible_in_tree() and is_instance_valid(start) and start.is_visible_in_tree() and not start.disabled
+	var world_ready := not sector.offline or (is_instance_valid(sector.session) and sector.session.received_snapshot)
+	if launchable and world_ready:
+		return "start"
+	return "menu"
+
+
+func report_state() -> void:
+	var state_name := game_state()
+	if state_name == reported_state:
+		return
+	reported_state = state_name
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.dorbitGraphics && window.dorbitGraphics.state && window.dorbitGraphics.state('%s')" % state_name, true)
+
+
+func report_progress() -> void:
+	var progress := Vector2i(shown_groups, total_groups)
+	if progress == reported:
+		return
+	reported = progress
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.dorbitGraphics && window.dorbitGraphics.progress(%d, %d)" % [progress.x, progress.y], true)
+
+
+func report_ready() -> void:
+	reported_ready = true
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.dorbitGraphics && window.dorbitGraphics.ready()", true)

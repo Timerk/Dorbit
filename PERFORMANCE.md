@@ -117,6 +117,65 @@ Navigation to flight fell from about 117 s to about 21 s. An earlier windowed ru
 
 The opening frame still blocks for about 16 s. About 10 s of that is linking: 54 rewritten default colour variants (3.4 s), 54 unchanged default depth variants (2.0 s), 52 drawn variants (4.5 s) and 25 others (0.5 s). Engine startup and shader compile status checks make up most of the rest. Flight runs at 60 fps. Screenshots match `main`: the menu is pixel-identical, and the flight view differs only where asteroids tumble and aliens spawn at random. Not measured: first visits to other maps and hangar previews of other ships, which still compile their new materials on first use.
 
+## Browser first-visit preparation, 9 December 2026
+
+That opening block was still 16 s on a first visit, and the page could not even repaint its loading bar during it. About 11 s of it was Godot linking the programs for the flight view it draws behind the menu. Three changes remove most of the wait and spread the rest across frames.
+
+**Background compile on the page.** Godot 4.7.2's Compatibility renderer compiles and links each program synchronously: `ShaderGLES3::_compile_specialization` reads `COMPILE_STATUS` and `LINK_STATUS` straight after each call. The engine therefore cannot use `KHR_parallel_shader_compile` without engine changes. Chrome's GPU process, however, caches linked programs for every WebGL context of a page, in memory and in Incognito too. The cache keys on the shader sources and on the context's enabled extensions. `web/shell.html` therefore links the same programs in a second WebGL 2 context while the game downloads. It enables the extension and polls `COMPLETION_STATUS_KHR` on the oldest link, so the main thread never waits for a compile. Each frame, it hands over programs and collects finished links within 12 ms, and keeps at most 16 links in flight. The context enables exactly the extensions Godot's context enables. A first attempt without that set gave no cache hits.
+
+With a matching record, Godot's link waits before START fell from 10.9 s to 0.35 s (medians). Godot still waits on each shader's compile status: about 1.6 s over 402 compiles, against 1.4 s over 372–388 compiles on `main`.
+
+Without the cap, finished links were collected with no time limit, and submissions outran the GPU process. Single page frames then held for 0.7–1.8 s while about 70 links finished at once, in half of the runs.
+
+**Recording the programs.** The page needs the exact sources ahead of time, so the `web` task (and the Pages workflow) runs `tools/web_shaders.mjs` after exporting. It serves the build, opens it in headless Chrome with SwiftShader, waits for Play, presses START, and records every program Godot linked, into the gzip file `index.shaders.bin` (about 72 KB for 203 programs). The engine generates the same sources on SwiftShader as on the Radeon: a SwiftShader record left no program unmatched on the GPU.
+
+- **Three plays per record.** Which lights reach a ship's hull varies from load to load, and with it the variants drawn. A single play missed up to seven of them.
+- **No record while recording.** The recorder serves no record to the page it plays, so that page skips the background compile.
+- **Small window.** It plays at 320 × 180, which records the same 203 programs as 1600 × 900. A play takes about 45 s, against 263 s at 1600 × 900.
+- **Flight check.** It presses START only once the game reports START can launch, and accepts a play only after the game reports flight.
+- **Retries.** At 640 × 360 every SwiftShader frame took about 0.5 s, and in about half the plays the offline save missed the storage bridge's 10 s time limit, which stops the offline server, so the game never flew. At 320 × 180 that still happened in about one play in four, so a play that does not reach or stay in flight is reloaded, up to three attempts. On the Radeon five of five plays flew.
+- **Fresh storage.** Plays after the first found the previous play's save, which the game reloads from IndexedDB under the save lock. On the Ubuntu runner that reload missed the time limit in all three attempts of the second play, so the first PR dry run failed. Each play now leaves the page and clears the origin's IndexedDB, local storage and caches first, as on a first visit. Locally, two recordings then needed one retry in six plays, and both recorded the same 203 programs. Earlier recordings pressed START once and never checked; their records matched only because the warm-up draws the same view.
+- **Tests.** `tests/web_shader_hook_test.py` runs the page's compile against a fake WebGL context. It checks for no waits, frame budgets and the cap on links in flight, cancellation, malformed records, failures inside a frame, and settling without WebGL, the extension or a record. It also runs the recorder against stand-in browsers that exit, stay silent or are missing.
+
+**Warm-up in frames.** `BrowserWarmup` replaces the single full draw. It hides the flight view and reveals one group of instances sharing their materials per frame, then draws everything once. It also draws one model of each alien kind on the map, because random spawns otherwise decided whether their shaders were covered. It reports `n / N` to the page, and says when it is ready once the offline session's first snapshot has been drawn too, waiting up to 15 s for it. The page offers Play only then. Readiness used to count as soon as the session was not yet local, which happened while the browser was still answering about the save. START could then launch without the offline server's ships, and their shaders compiled in flight.
+
+Revealing several groups per frame, sized from the cost of earlier frames, measured worse. After cheap groups, a batch could include the station model, whose group alone costs about 0.4 s, and frames reached 0.7–0.9 s. One group per frame took 2.9 s for the pass against 2.8 s batched, with a worst frame of about 0.4 s.
+
+**Order of work.** The page waits for the background compile, up to 30 s, before starting the engine, and shows "Compiling shaders n / N" meanwhile. At the limit it stops the compile: every way out (finished, failed, timed out or not possible) schedules no more frames, aborts the record's download, releases the second context and settles, and a malformed record is rejected before any frame. Starting both together measured a longer start-up block in an A/B of three runs each: 5.9–8.3 s against 4.8–5.6 s, with Play shown at about the same time. During the start-up block itself, the page shows "Starting the engine" with a bar that sweeps on the compositor, so it keeps moving while the main thread is busy.
+
+Measurements used Chrome 158 headless on the real GPU (ANGLE Direct3D 11, Ryzen 7 5700U with Radeon graphics), at 1600 × 900. Each run used Incognito with a fresh profile, and runs alternated between release exports of `main` at `95926a0` and this branch, served locally with `python -m http.server`. Frame gaps come from `requestAnimationFrame`. The longest main-thread block is the longest renderer task in the trace, which matched the largest frame gap within 0.15 s in every run. Link waits are Godot's blocking `LINK_STATUS` reads.
+
+| Run | Play shown | Longest main-thread block | Frames over 0.5 s | Godot link waits before START | Worst frame after START | Flight fps |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| `main` 1 | 17.1 s | 16.29 s | 16.29, 1.36 s | 195 programs, 11.38 s | 126 ms | 57.2 |
+| `main` 2 | 17.1 s | 16.45 s | 16.45, 0.69 s | 187 programs, 10.99 s | 124 ms | 60.0 |
+| `main` 3 | 17.0 s | 16.27 s | 16.27, 0.67 s | 187 programs, 10.84 s | 131 ms | 59.5 |
+| `main` 4 | 16.8 s | 15.97 s | 15.97, 0.72 s | 187 programs, 10.69 s | 119 ms | 60.0 |
+| `main` 5 | 17.0 s | 16.25 s | 16.25, 1.36 s | 195 programs, 11.40 s | 124 ms | 60.0 |
+| `main` 6 | 16.7 s | 15.86 s | 15.86, 0.79 s | 187 programs, 10.52 s | 123 ms | 58.3 |
+| This change 1 | 12.0 s | 4.50 s | 4.50 s | 202 programs, 0.36 s | 114 ms | 59.9 |
+| This change 2 | 12.4 s | 4.75 s | 4.75 s | 202 programs, 0.34 s | 121 ms | 60.0 |
+| This change 3 | 12.2 s | 4.76 s | 4.76 s | 202 programs, 0.32 s | 102 ms | 60.0 |
+| This change 4 | 12.4 s | 4.76 s | 4.76 s | 202 programs, 0.36 s | 124 ms | 60.0 |
+| This change 5 | 12.3 s | 4.60 s | 4.60 s | 202 programs, 0.33 s | 112 ms | 59.7 |
+| This change 6 | 13.5 s | 5.03 s | 5.03 s | 202 programs, 0.38 s | 113 ms | 59.9 |
+
+Play appeared after a median of 12.3 s instead of 17.0 s. On `main` a further frame of 0.7–1.4 s followed, and the menu was steady after a median of 18.0 s. With this change the menu is steady once Play appears. The longest block fell from 16.3 s to 4.8 s (medians). On `main` the page did not repaint during that block, so its last visible state was a download percentage. After START, the worst frame stayed at 102–124 ms, and flight ran at 60 fps.
+
+The slowest run of this change (6) traced as follows:
+
+- 0.05 s: parsing and evaluating the page, 0.51 s. This is before the page's first frame, so the frame columns above do not include it.
+- 0.7–5.2 s: the background compile, at "Compiling shaders", with no frame over 0.3 s.
+- 5.21 s: engine start-up in one task, 5.03 s. It covers Godot's `callMain` and its first frame, run from a microtask. Inside it, Godot linked 49 programs, with only 0.13 s of link waits.
+- From 10.4 s: the warm-up, with tasks of 0.29, 0.29 and 0.42 s. The largest came at group 30 of 40; a build that logged each group measured the outpost station's group at 0.4 s. Play appeared at 13.5 s.
+
+Remaining limits:
+
+- **Engine start-up block.** It is still about 4.5–5 s. Most of it is engine and main-scene start-up in WebAssembly, plus compile-status waits that the program cache does not remove. Splitting it would mean restructuring `Sector._ready`'s start-up, which this change leaves alone. The animated bar is the mitigation.
+- **Coverage.** The record covers the opening map's flight view with the default graphics settings. Other maps, hangar previews of other ships and changed settings still compile on first use, as before.
+- **Other browsers.** Firefox and Safari were not measured. Without `KHR_parallel_shader_compile` or `DecompressionStream`, the page skips the background compile and behaves as `main` did, apart from the spread-out warm-up.
+- **CI capture.** The Pages workflow records on pull requests without deploying; there a failed recording fails the check. On `main` it is best effort and bounded: a failure warns, drops the record and deploys a page that compiles on first use.
+
 ## Current-content results, 14 October 2026
 
 The qualifying runs both completed with exit 0 at `9ece26e1738324ca8bc504fb99b670be13dfb1dd`. [Spread raw data](docs/performance-spread-2026-10-14.json) and [single-map raw data](docs/performance-single-map-2026-10-14.json) retain source SHA-256 hashes, exact invocation, process samples, persistence events, industry inventories and every over-budget callback. The captured dirty status consists of documentation/result archival work. No gameplay source changed between the two measurements.

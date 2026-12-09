@@ -73,8 +73,10 @@ var main_menu: MainMenu
 var skylab_menu: SkylabMenu
 var preflight: bool = false
 var autopilot := FlightAutopilot.new()
-## True until the browser build has drawn the flight view behind the opening menu once.
+## True while the browser build draws the flight view behind the opening menu.
 var warming_flight_view: bool = false
+## Browser build only: draws the flight view behind the menu one material group per frame.
+var browser_warmup: BrowserWarmup
 ## Browser fullscreen as web/shell.html last confirmed it, whether the page has
 ## locked Escape for the game, and whether the game itself asked to leave, so
 ## fullscreen ending any other way (Escape) pauses the flight.
@@ -228,6 +230,10 @@ func _ready() -> void:
 		main_menu.visibility_changed.connect(update_sector_rendering)
 		update_sector_rendering()
 		if browser:
+			browser_warmup = BrowserWarmup.new()
+			browser_warmup.name = "BrowserWarmup"
+			browser_warmup.sector = self
+			add_child(browser_warmup)
 			warm_flight_view()
 	if dedicated_server:
 		var port := server_port
@@ -247,8 +253,8 @@ func _ready() -> void:
 	elif offline:
 		session.open_offline_main_menu()
 		if browser:
-			# The first draw can block longer than the browser's save-lock timeout.
-			# Claim the save only after that draw completes.
+			# Engine start-up and the first draw can block longer than the
+			# browser's save-lock timeout. Claim the save only after that draw.
 			RenderingServer.frame_post_draw.connect(session.start_local, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
 		else:
 			# The tree is still adding this scene, so defer adding the server.
@@ -590,22 +596,14 @@ func update_sector_rendering() -> void:
 
 
 ## WebGL compiles shaders synchronously on their first draw, which froze the
-## page on START. The browser build therefore draws the flight view once behind
-## the opaque opening menu, while the page still shows its loading screen. This
-## covers the opening graphics settings; changing, for example, shadows in the
-## menu can still compile new variants at START.
+## page on START. The browser build therefore draws the flight view behind the
+## opaque opening menu, one material group per frame, while the page still shows
+## its loading screen (BrowserWarmup). This covers the opening graphics
+## settings; changing, for example, shadows in the menu can still compile new
+## variants at START.
 func warm_flight_view() -> void:
-	if warming_flight_view:
-		return
-	warming_flight_view = true
-	update_sector_rendering()
-	# Emitted only after a frame was actually drawn, with the 3D pass enabled.
-	RenderingServer.frame_post_draw.connect(finish_flight_view_warmup, CONNECT_ONE_SHOT)
-
-
-func finish_flight_view_warmup() -> void:
-	warming_flight_view = false
-	update_sector_rendering()
+	if is_instance_valid(browser_warmup):
+		browser_warmup.request()
 
 
 func set_paused(value: bool) -> void:

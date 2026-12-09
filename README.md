@@ -971,6 +971,29 @@ it loads nothing from other sites. Keep its controls list in step with
 task also writes `build/web/THIRD_PARTY_NOTICES.txt`, which a deployment should
 publish next to the game.
 
+A first visit finds no compiled shaders in the browser's cache, and Chrome and
+Edge on Windows compile Godot's shaders slowly. After exporting, the `web` task
+therefore runs `tools/web_shaders.mjs` with Node.js. The script opens the build
+in a headless Chrome or Edge with software rendering, plays it three times as
+a first visit up to the first seconds of flight, and records the shader
+programs the engine linked in `build/web/index.shaders.bin`, about 70 KB. This
+takes about three minutes, or longer when a play has to be retried. Set
+`DORBIT_CHROME` to choose the browser, and pass `--loads N` to change the number
+of plays. Every wait is bounded; when recording fails, the script removes the
+record and fails, or with `--optional` warns and succeeds.
+The Pages workflow builds and records on pull requests without deploying, and
+deploys from `main` with `--optional`.
+
+While the game downloads, the page compiles those programs in a background
+WebGL context with `KHR_parallel_shader_compile`. This fills the browser's
+shader cache without blocking the page. The page starts the engine once that is
+done, or stops the compile after 30 s. The game then draws its flight view
+behind the menu one material group per frame and shows its progress on the
+loading screen. The page offers Play once that is done and the offline
+session's ships are drawn. A build without the file still works and compiles
+its shaders on first use.
+[PERFORMANCE.md](PERFORMANCE.md) records the measurements.
+
 Once the game has loaded, the page waits for a click on **Play fullscreen** or
 **Play in window**, because browsers enter fullscreen only from a click or key
 press. While playing in a window, a small button at the middle of the right

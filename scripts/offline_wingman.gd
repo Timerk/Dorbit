@@ -75,7 +75,6 @@ var remote: Dictionary = {}
 var requested: Variant = null
 ## Seconds the HUD still shows NOTICE.
 var notice_time: float = 0.0
-var warming: bool = false
 
 
 ## Whether this sector may run the wingman's server half: only the offline
@@ -377,10 +376,10 @@ func _process(delta: float) -> void:
 	elif requested != sector.settings.offline_wingman:
 		requested = sector.settings.offline_wingman
 		request.rpc_id(1, requested)
-	if sector.warming_flight_view != warming:
-		warming = sector.warming_flight_view
-		if warming:
-			ship.global_position = sector.player.camera.global_transform * WARM_UP_VIEW
+	var warming := sector.warming_flight_view
+	if warming and not shown():
+		# Every frame: the first state update moves the ship to its dock.
+		ship.global_position = sector.player.camera.global_transform * WARM_UP_VIEW
 	var visible_now := shown() or warming
 	if ship.visible != visible_now:
 		ship.visible = visible_now

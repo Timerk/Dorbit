@@ -3,13 +3,17 @@ name: Deploy browser build
 on:
   push:
     branches: [main]
+  # Builds and records without deploying, so the Linux export and the shader
+  # recording are proven before they reach main.
+  pull_request:
+    paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
   group: dorbit-web-pages-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GODOT_VERSION: 4.7.2-stable
@@ -19,9 +23,9 @@ env:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       pages: read
@@ -102,6 +106,22 @@ jobs:
           # The bundled fonts' open font licences must ship with the page.
           checked_godot --script res://tools/export_notices.gd -- res://build/web/THIRD_PARTY_NOTICES.txt
           test -s build/web/THIRD_PARTY_NOTICES.txt
+      - name: Record the page's shader programs
+        id: record
+        # web/shell.html compiles them in the background on a first visit, and
+        # works without them. The runner's Chrome renders with SwiftShader, which
+        # yields the same sources. Pull requests must record; a deployment warns
+        # and goes ahead without a record.
+        timeout-minutes: 20
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
+        run: |
+          optional=()
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then optional=(--optional); fi
+          node tools/web_shaders.mjs build/web --chrome "$(command -v google-chrome)" "${optional[@]}"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then test -s build/web/index.shaders.bin; fi
+      - name: Drop an incomplete shader record
+        if: always() && steps.record.outcome != 'success'
+        run: rm -f build/web/index.shaders.bin build/web/index.shaders.bin.tmp
       - name: Capture successful imports
         run: python3 tools/import-cache.py capture
       - name: Report exported file sizes
@@ -111,14 +131,17 @@ jobs:
             find build/web -type f -printf '| `%P` | %s |\n' | sort
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Configure GitHub Pages
+        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Upload the browser build
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: build/web
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
