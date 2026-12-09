@@ -30,7 +30,9 @@ func run() -> void:
 	client.session.credential_token = test_token(0)
 	client.client_only = true
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.5)
+	await attempt_ended(client, "the incompatible login attempt ends")
+	# The client refuses this server, which then drops the challenge when the peer leaves.
+	await wait_until(func(): return server.session.challenges.is_empty())
 	check(not client.session.active and server.session.ships.is_empty(), "Different Combat RPC tables cannot enter the sector")
 	check(client.session.status.contains("build"), "Build mismatch gives an actionable connection message")
 	check(server.session.pilot_ids.is_empty() and server.session.challenges.is_empty(), "Incompatible peers reserve no pilot login or challenge")
@@ -43,7 +45,7 @@ func run() -> void:
 	server.session.combat.set_script(different)
 	server.session.combat.session = server.session
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.3)
+	await attempt_ended(client, "the incompatible login attempt ends")
 	check(not client.session.active and server.session.ships.is_empty(), "Changed RPC arguments are rejected before gameplay")
 	different = GDScript.new()
 	different.source_code = 'extends SessionCombat\n\n@rpc("authority", "call_local", "unreliable", 4)\nfunc show_laser(start: Vector3, finish: Vector3, hostile: bool, ammo_type: String = "x1", visit: int = -1) -> void:\n\tpass\n'
@@ -51,7 +53,7 @@ func run() -> void:
 	server.session.combat.set_script(different)
 	server.session.combat.session = server.session
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.3)
+	await attempt_ended(client, "the incompatible login attempt ends")
 	check(not client.session.active and server.session.ships.is_empty(), "Changed RPC transport settings are rejected before gameplay")
 	server.session.combat.set_script(original)
 	server.session.combat.session = server.session
@@ -60,7 +62,7 @@ func run() -> void:
 	var legacy := func(id: int): server.multiplayer.send_auth(id, Crypto.new().generate_random_bytes(32))
 	server.multiplayer.peer_authenticating.connect(legacy)
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.3)
+	await attempt_ended(client, "the incompatible login attempt ends")
 	check(not client.session.active and client.session.status.contains("build"), "Older servers without a compatibility handshake are rejected clearly")
 	server.multiplayer.peer_authenticating.disconnect(legacy)
 	# Schema 17 previews share this RPC table but pack world entries and profiles
@@ -72,7 +74,7 @@ func run() -> void:
 	var preview_server := func(id: int): server.multiplayer.send_auth(id, JSON.stringify({"nonce": "00".repeat(32), "protocol": preview}).to_utf8_buffer())
 	server.multiplayer.peer_authenticating.connect(preview_server)
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.3)
+	await attempt_ended(client, "the incompatible login attempt ends")
 	check(not client.session.active and client.session.status.contains("build"), "Clients reject schema 17 preview servers")
 	server.multiplayer.peer_authenticating.disconnect(preview_server)
 	server.multiplayer.peer_authenticating.connect(server.session.begin_authentication)
@@ -81,7 +83,7 @@ func run() -> void:
 		var proof := Crypto.new().hmac_digest(HashingContext.HASH_SHA256, client.session.credential_token.sha256_buffer(), envelope["nonce"].hex_decode())
 		client.multiplayer.send_auth(id, JSON.stringify({"id": "pilot0", "proof": proof.hex_encode(), "protocol": preview}).to_utf8_buffer())
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.3)
+	await attempt_ended(client, "the incompatible login attempt ends")
 	check(not client.session.active and server.session.ships.is_empty() and server.session.pilot_ids.is_empty(), "Servers reject schema 17 preview clients before gameplay")
 	# A peer cannot skip the server-side check by sending a valid pilot proof alone.
 	client.multiplayer.auth_callback = func(id: int, data: PackedByteArray):
@@ -90,16 +92,16 @@ func run() -> void:
 		var proof := Crypto.new().hmac_digest(HashingContext.HASH_SHA256, client.session.credential_token.sha256_buffer(), nonce)
 		client.multiplayer.send_auth(id, JSON.stringify({"id": "pilot0", "proof": proof.hex_encode(), "protocol": "wrong"}).to_utf8_buffer())
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.3)
+	await attempt_ended(client, "the incompatible login attempt ends")
 	check(not client.session.active and server.session.pilot_ids.is_empty(), "Server rejects incompatible proofs without reserving a pilot")
 	client.multiplayer.auth_callback = client.session.authenticate
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.4)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	check(client.session.active and server.session.ships.size() == 1, "Matching builds connect after mismatch rejection")
 	if client.session.active:
 		client.session.launch()
-		await settle()
+		await wait_until(func(): return not client.preflight)
 		var pilot: Pilot = server.session.ships[client.multiplayer.get_unique_id()]
 		pilot.position = Vector3(0, 200, 0)
 		server.alien.position = Vector3(0, 200, -100)
@@ -137,7 +139,7 @@ func check_pre_withdraw_build(server: Sector, client: Sector) -> void:
 	server.multiplayer.peer_authenticating.disconnect(server.session.begin_authentication)
 	server.multiplayer.peer_authenticating.connect(old_server)
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.3)
+	await attempt_ended(client, "the incompatible login attempt ends")
 	check(not client.session.active and client.session.status.contains("build"), "Client rejects the pre-withdrawal server fingerprint")
 	server.multiplayer.peer_authenticating.disconnect(old_server)
 	server.multiplayer.peer_authenticating.connect(server.session.begin_authentication)
@@ -146,6 +148,6 @@ func check_pre_withdraw_build(server: Sector, client: Sector) -> void:
 		var proof := Crypto.new().hmac_digest(HashingContext.HASH_SHA256, client.session.credential_token.sha256_buffer(), envelope["nonce"].hex_decode())
 		client.multiplayer.send_auth(id, JSON.stringify({"id": "pilot0", "proof": proof.hex_encode(), "protocol": PRE_WITHDRAW_PROTOCOL}).to_utf8_buffer())
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.3)
+	await attempt_ended(client, "the incompatible login attempt ends")
 	check(not client.session.active and server.session.ships.is_empty() and server.session.pilot_ids.is_empty(), "Server rejects authenticated pre-withdrawal client before admission")
 	client.multiplayer.auth_callback = client.session.authenticate

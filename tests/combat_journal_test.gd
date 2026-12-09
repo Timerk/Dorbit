@@ -245,12 +245,12 @@ func failure_process() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.5)
+	await wait_until(func(): return client.session.active and server.session.ships.size() == 1)
 	if server.session.ships.size() != 1:
 		quit(2)
 		return
 	client.session.launch()
-	await settle()
+	await wait_until(func(): return not client.preflight)
 	var ship := server.session.ships[client.multiplayer.get_unique_id()]
 	ship.position = Vector3(0, 200, 0)
 	ship.rotation = Vector3.ZERO

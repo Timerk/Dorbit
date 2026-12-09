@@ -116,10 +116,10 @@ func run() -> void:
 		lab[resource] = 100
 	station(server, pilot)
 	pilot.session.combat.request_station("research", "shield_capacitors")
-	await settle()
+	await station_settled(pilot)
 	check(pilot.session.combat.station_message == "Complete Reinforced Plating first." and Research.spent(Research.state(store.pilots[pilot_id]["equipment"])) == 0, "The server enforces row prerequisites")
 	pilot.session.combat.request_station("research", "reinforced_plating")
-	await settle()
+	await station_settled(pilot)
 	await replicate(server)
 	var saved: Dictionary = store.pilots[pilot_id]
 	check(Research.level(Research.state(saved["equipment"]), "reinforced_plating") == 1 and Research.state(saved["equipment"])["points"] == 3, "Research spends one point")
@@ -129,15 +129,15 @@ func run() -> void:
 	check(file["pilots"][pilot_id]["equipment"]["research"]["skills"] == {"reinforced_plating": 1.0}, "Research is written to the pilot ledger")
 	remote.position = Vector3(0, 0, 400)
 	pilot.session.combat.request_station("research", "reinforced_plating")
-	await settle()
+	await station_settled(pilot)
 	check(Research.level(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating") == 1, "Research follows station service rules")
 	station(server, pilot)
 	pilot.session.combat.request_station("research_reset", "")
-	await settle()
+	await station_settled(pilot)
 	check(Research.level(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating") == 1 and pilot.session.combat.station_message.begins_with("Insufficient credits"), "Reset requires its credit price")
 	store.pilots[pilot_id]["credits"] = Research.RESET_BASE_CREDITS
 	pilot.session.combat.request_station("research_reset", "")
-	await settle()
+	await station_settled(pilot)
 	await replicate(server)
 	saved = store.pilots[pilot_id]
 	check(Research.state(saved["equipment"]) == {"points": 4, "skills": {}, "resets": 1} and saved["credits"] == 0, "Reset refunds points for credits")

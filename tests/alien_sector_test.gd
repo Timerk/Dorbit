@@ -22,10 +22,7 @@ func run() -> void:
 		clients[index].session.credential_id = "pilot%d" % index
 		clients[index].session.credential_token = test_token(index)
 		clients[index].session.join("127.0.0.1", test_port(24683))
-	await settle(0.5)
-	var admission_deadline := Time.get_ticks_msec() + 8000
-	while server.session.ships.size() < 2 and Time.get_ticks_msec() < admission_deadline:
-		await process_frame
+	await wait_until(func(): return server.session.ships.size() == 2 and first.session.active and second.session.active)
 	check(server.session.ships.size() == 2, "Two authenticated pilots join the hunt")
 	if server.session.ships.size() != 2:
 		await finish()
@@ -46,7 +43,7 @@ func run() -> void:
 		check(SnapshotCodec.alien_entry(combat.pack_alien(enemy), 1).size() <= 58, "Alien snapshot entry stays compact")
 		check(not first.aliens[enemy.alien_id].simulation_authority, "Clients cannot simulate any alien")
 	first.session.send_command(Vector3.ZERO, Vector3.ZERO, false, true, 0, 0, 999)
-	await settle(0.06)
+	await settle(0.06) # A refused intent has no reply to wait for.
 	check(not combat.remote_firing(first_id), "Unknown alien IDs cannot fire or claim a reward")
 	# Regress CI stalls after settings have loaded: fire intents age in server
 	# ticks, so slow frames alone never expire them.
@@ -113,7 +110,7 @@ func run() -> void:
 	late.session.credential_id = "pilot2"
 	late.session.credential_token = test_token(2)
 	late.session.join("127.0.0.1", test_port(24683))
-	await settle(0.5)
+	await wait_until(admitted.bind(late), 8.0, "late is admitted")
 	await replicate(server)
 	for enemy: Alien in server.aliens.values():
 		var copy := late.aliens[enemy.alien_id]
@@ -172,7 +169,7 @@ func run() -> void:
 	# No connected pilots are needed to restore the bounded population.
 	for client in clients:
 		client.session.disconnect_session("Empty-sector check")
-	await settle(0.4)
+	await wait_until(func(): return server.session.ships.is_empty())
 	for step in range(25):
 		server.session.tick(1.0)
 	check(server.session.ships.is_empty() and server.aliens.size() == 5, "Empty server keeps the fixed population bound")
