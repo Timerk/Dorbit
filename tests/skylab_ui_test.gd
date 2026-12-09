@@ -9,7 +9,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24745))
-	await settle(.6)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	var id := client.multiplayer.get_unique_id()
 	server.session.store.commit({"pilot0": 1000000})
 	server.session.combat.sync_lab_accounts()

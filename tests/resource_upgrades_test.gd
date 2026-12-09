@@ -3,8 +3,7 @@ extends "res://tests/shop_test.gd"
 
 
 func request(client: Sector, sequence: int, action: String, subject: String, ship: String = "", slot: String = "", life: int = 0) -> void:
-	client.session.combat.station_request.rpc_id(1, sequence, action, subject, ship, slot, life)
-	await settle(0.1)
+	await station_reply(client, sequence, action, subject, ship, slot, life)
 
 
 func screenshot(client: Sector, label: String) -> void:
@@ -79,7 +78,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24743))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	var id := client.multiplayer.get_unique_id()
 	var ship := server.session.ships[id]
@@ -316,12 +315,11 @@ func run() -> void:
 	var saved_cargo: Dictionary = store.pilots["pilot0"]["cargo"].duplicate(true)
 	combat.tick(0.25)
 	var saved_duration := ResourceBoosts.remaining(ship.resource_boosts, "shields")
-	client.session.disconnect_session("Restart")
-	await settle()
+	await leave(client, "Restart")
 	server.session.disconnect_session("Restart")
 	check(host_session(server, 24743) == OK, "Restart resource-upgrade server")
 	client.session.join("127.0.0.1", test_port(24743))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	store = server.session.store
 	id = client.multiplayer.get_unique_id()
@@ -391,12 +389,11 @@ func run() -> void:
 	check(client.cargo == {"promerium": 1, "seprom": 5} and store.pilots["pilot0"]["cargo"]["starter"] == client.cargo, "One confirmed server transaction refines raw ores through both intermediates into Promerium")
 	await request(client, 16, "refine", "promerium:1", "", "", 2)
 	check(client.cargo == {"promerium": 1, "seprom": 5}, "Duplicate chained refining cannot consume cargo again")
-	client.session.disconnect_session("Chained refining restart")
-	await settle()
+	await leave(client, "Chained refining restart")
 	server.session.disconnect_session("Chained refining restart")
 	check(host_session(server, 24743) == OK, "Restart chained refining server")
 	client.session.join("127.0.0.1", test_port(24743))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	store = server.session.store
 	check(client.cargo == {"promerium": 1, "seprom": 5}, "Restart retains the completed chain without intermediate leftovers")

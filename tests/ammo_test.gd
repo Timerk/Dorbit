@@ -14,7 +14,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24836))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	if not client.session.active:
 		check(false, "Ammo pilot authenticates")
@@ -38,15 +38,13 @@ func run() -> void:
 		await replicate(server)
 		check(remote.ammo[kind] == before + 200 and client.player.ammo[kind] == before + 200, "Two batches grant exactly 200 " + kind + " shots")
 		check(client.credits == credits - int(Ammunition.TYPES[kind]["price"]) * 2, "Exact batch price charged for " + kind)
-		combat.station_request.rpc_id(1, sequence, "buy_ammo", kind + ":2", "", "", 0)
-		await settle()
+		await station_reply(client, sequence, "buy_ammo", kind + ":2")
 		check(remote.ammo[kind] == before + 200 and client.credits == credits - int(Ammunition.TYPES[kind]["price"]) * 2, "Duplicate ammo purchase cannot charge or grant again")
 	shop.select_model("x4")
 	check(shop.buys["x4"].disabled and shop.price.text == "Not for sale", "x4 remains a special reward, unavailable in the shop")
 	var before := store.pilots.duplicate(true)
 	for subject: String in ["x4:1", "x0:1", "x1:0", "x1:-1", "x1:10001", "x1:100000", "x1:1.5", "x1:", "x1:1:2", "x2:999"]:
-		combat.station_request.rpc_id(1, int(combat.inventory["revision"]) + 1, "buy_ammo", subject, "", "", 0)
-		await settle()
+		await station_reply(client, int(combat.inventory["revision"]) + 1, "buy_ammo", subject)
 		check(conserved_ledger(JSON.stringify({"pilots": store.pilots})) == conserved_ledger(JSON.stringify({"pilots": before})), "Invalid or unaffordable purchase preserves wallet, ammo and ownership while industry advances: " + subject)
 	check(store.commit({"pilot0": 3_000_000}), "Fund million-round orders")
 	server.session.combat.records[id]["credits"] = 3_000_000
@@ -62,14 +60,12 @@ func run() -> void:
 		await replicate(server)
 		check(remote.ammo[kind] == rounds + 1_000_000 and client.player.ammo[kind] == rounds + 1_000_000 and store.pilots["pilot0"]["ammo"][kind] == rounds + 1_000_000, "Million-round " + kind + " purchase is saved and replicated")
 		check(client.credits == credits - int(Ammunition.TYPES[kind]["price"]) * 10_000, "Million-round " + kind + " order charges the exact batch price")
-		combat.station_request.rpc_id(1, sequence, "buy_ammo", kind + ":10000", "", "", 0)
-		await settle()
+		await station_reply(client, sequence, "buy_ammo", kind + ":10000")
 		check(remote.ammo[kind] == rounds + 1_000_000 and client.credits == credits - int(Ammunition.TYPES[kind]["price"]) * 10_000, "Duplicate million-round order cannot charge or deliver twice")
 	shop.set_purchase_quantity(10_001)
 	check(shop.purchase_quantity == 10_000, "Ammo input clamps to one million rounds per order")
 	var funded_before := store.pilots.duplicate(true)
-	combat.station_request.rpc_id(1, int(combat.inventory["revision"]) + 1, "buy_ammo", "x3:10001", "", "", 0)
-	await settle()
+	await station_reply(client, int(combat.inventory["revision"]) + 1, "buy_ammo", "x3:10001")
 	check(conserved_ledger(JSON.stringify({"pilots": store.pilots})) == conserved_ledger(JSON.stringify({"pilots": funded_before})), "Server rejects over-limit orders even with sufficient credits")
 	combat.station_message = "" # Capture the current offer after adversarial requests.
 	for dimensions in [Vector2i(960, 600), Vector2i(1440, 900)]:
@@ -82,7 +78,7 @@ func run() -> void:
 	client.main_menu.hide_pages()
 	client.set_paused(false)
 	client.session.launch()
-	await settle()
+	await wait_until(func(): return not client.preflight)
 	await replicate(server)
 	remote.position = Vector3(0, 200, 0)
 	remote.rotation = Vector3.ZERO
@@ -137,8 +133,7 @@ func run() -> void:
 	check(not remote.try_fire(enemy) and remote.ammo == ammo_before, "Station protection spends no ammo")
 	# Purchases still require station range even when the shop can be opened in flight.
 	remote.position = Vector3(0, 200, 0)
-	combat.station_request.rpc_id(1, int(combat.inventory["revision"]) + 1, "buy_ammo", "x1:1", "", "", int(remote.get_meta("life", 0)))
-	await settle()
+	await station_reply(client, int(combat.inventory["revision"]) + 1, "buy_ammo", "x1:1", "", "", int(remote.get_meta("life", 0)))
 	check(remote.ammo == ammo_before, "Out-of-station purchase is rejected")
 	await replicate(server)
 	for kind: String in Ammunition.TYPES:
@@ -148,7 +143,7 @@ func run() -> void:
 	var chosen := remote.ammo_type
 	combat.select_ammo.rpc_id(1, 99, "x1")
 	combat.select_ammo.rpc_id(1, 0, "invalid")
-	await settle()
+	await server_round_trip(client)
 	check(remote.ammo_type == chosen, "Stale-life and unknown ammo selection requests are rejected")
 	client.set_paused(true)
 	await press(client, KEY_1)
@@ -178,7 +173,7 @@ func run() -> void:
 	await settle()
 	check(host_session(server, 24836) == OK, "Restart loads the ammo ledger")
 	client.session.join("127.0.0.1", test_port(24836))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	check(client.player.ammo == saved_ammo, "Restart and reconnect retain consumed ammo without another starter grant")
 	check(server.session.ships[client.multiplayer.get_unique_id()].laser_count == 4 and client.player.laser_count == 4, "Reconnect restores ammo consumption from the persisted active fitting")
@@ -192,8 +187,7 @@ func run() -> void:
 
 func station_action(server: Sector, client: Sector, action: String, subject: String, ship: String = "", slot: String = "") -> void:
 	var combat := client.session.combat
-	combat.station_request.rpc_id(1, int(combat.inventory["revision"]) + 1, action, subject, ship, slot, int(client.player.get_meta("life", 0)))
-	await settle()
+	await station_reply(client, int(combat.inventory["revision"]) + 1, action, subject, ship, slot, int(client.player.get_meta("life", 0)))
 	await replicate(server)
 
 

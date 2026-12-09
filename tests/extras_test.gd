@@ -28,7 +28,7 @@ func extra_state(store: PilotStore) -> Dictionary:
 
 func station(client: Sector, action: String, subject: String, ship: String = "", slot: String = "") -> void:
 	client.session.combat.request_station(action, subject, ship, slot)
-	await settle()
+	await station_settled(client)
 
 
 func check_tool_beams(visual: RepairBotVisual) -> void:
@@ -49,7 +49,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24849))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	if not client.session.active:
 		check(false, "Extras pilot authenticates")
@@ -67,8 +67,7 @@ func run() -> void:
 		await station(client, "buy", model)
 		owned[model] = "purchase-%d" % sequence
 		check(combat.inventory["items"][owned[model]]["ship"].is_empty() and client.credits == credits - Equipment.MODELS[model]["price"], model + " purchase saves exact cost and a stored instance")
-		combat.station_request.rpc_id(1, sequence, "buy", model, "", "", 0)
-		await settle()
+		await station_reply(client, sequence, "buy", model)
 		check(client.credits == credits - Equipment.MODELS[model]["price"], "Duplicate purchase does not charge " + model)
 		check(StationUi.texture(model) != null, "Generated artwork loads for " + model)
 	await station(client, "fit", owned["slot-cpu-1"], "starter", "extra1")
@@ -124,7 +123,7 @@ func run() -> void:
 	await station(client, "configure_extra", owned["ammo-cpu"], "on", "x4")
 	check(extra_state(store) == before, "Automatic x4 purchase is rejected without changing progression")
 	client.session.launch()
-	await settle()
+	await wait_until(func(): return not client.preflight)
 	client.main_menu.hide()
 	client.main_menu.hide_pages()
 	client.set_paused(false)
@@ -180,14 +179,13 @@ func run() -> void:
 	check(not bar.state_for("extra:ammo")["available"], "Stored CPUs are unavailable in the flight picker")
 	await station(client, "configure_extra", owned["ammo-cpu"], "on", "x1")
 	check(extra_state(store) == before, "Server rejects configuring a stored CPU away from station")
-	combat.station_request.rpc_id(1, combat.inventory["revision"] + 1, "configure_extra", owned["repair-auto"], "off", "", -1)
-	await settle()
+	await station_reply(client, combat.inventory["revision"] + 1, "configure_extra", owned["repair-auto"], "off", "", -1)
 	check(extra_state(store) == before, "Server rejects stale-life automation toggles")
 	var observer := make_sector("ExtrasObserver")
 	observer.session.credential_id = "pilot1"
 	observer.session.credential_token = test_token(1)
 	observer.session.join("127.0.0.1", test_port(24849))
-	await settle(0.5)
+	await wait_until(admitted.bind(observer), 8.0, "observer is admitted")
 	var hull := remote.hull
 	Extras.tick_repair(remote, 1.0, false)
 	check(is_equal_approx(remote.hull - hull, remote.max_hull / 165.0), "Mender I auto-repairs at its full-hull rate")
@@ -295,7 +293,7 @@ func run() -> void:
 	check(client.player.resource_boosts == remote.resource_boosts and client.cargo == store.pilots["pilot0"]["cargo"]["starter"], "Automatic boost and cargo updates replicate")
 	await replicate(server)
 	server.session.combat.publish_inventory(id)
-	await settle()
+	await server_round_trip(client) # Server replies arrive in order, so the inventory comes first.
 	# Fitted spending CPUs can toggle while moving or in combat without refitting.
 	remote.position = Vector3(0, 200, 0)
 	remote.velocity = Vector3.ONE
