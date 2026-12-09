@@ -4,6 +4,10 @@ colour variant and pass every variant Godot draws through byte for byte.
 Fixtures follow ShaderGLES3::_build_variant_code and scene.glsl at 4.7.2; one
 header captured from the browser build pins the model to the real output. The
 test runs the hook exactly as shipped in web/shell.html with Node.js.
+
+The page's background shader compile (its shader-prelink script) must hand
+WebGL exactly the programs tools/web_shaders.mjs recorded, never wait for a
+compile or link, and spread its work over animation frames.
 """
 
 import json
@@ -99,6 +103,115 @@ process.stdout.write(JSON.stringify(input.sources.map(function (source) {
     return json.loads(result.stdout)
 
 
+def script(name: str) -> str:
+    shell = (ROOT / "web/shell.html").read_text(encoding="utf-8")
+    found = re.search(r'<script id="%s">\n(.*?)</script>' % name, shell, re.S)
+    assert found, f"web/shell.html has no {name} script"
+    return found.group(1)
+
+
+# Runs the shipped prelink script, then the hook as the page does, against a
+# fake WebGL 2 context whose links finish after a number of status polls.
+PRELINK_HARNESS = r"""
+const fs = require('fs');
+const zlib = require('zlib');
+const { pathToFileURL } = require('url');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+(async () => {
+	const { encode } = await import(pathToFileURL(input.tool).href);
+	const log = { sources: [], violations: [], perFrame: [], donePerFrame: [], maxInFlight: 0, changes: [], fetched: 0, programs: [], lost: false };
+	let now = 0;
+	function Context() { this.enabled = []; this.lost = false; this.canvas = { id: 'probe' }; }
+	const P = Context.prototype;
+	Object.assign(P, { VERTEX_SHADER: 0x8B31, FRAGMENT_SHADER: 0x8B30, LINK_STATUS: 0x8B82, INTERLEAVED_ATTRIBS: 0x8C8C });
+	P.getSupportedExtensions = function () { return input.supported; };
+	P.getExtension = function (name) {
+		if (input.supported.indexOf(name) === -1) return null;
+		if (name === 'WEBGL_lose_context') return { loseContext: () => { this.lost = true; log.lost = true; } };
+		if (this.enabled.indexOf(name) === -1) this.enabled.push(name);
+		return {};
+	};
+	P.createShader = function (type) { return { type: type }; };
+	P.shaderSource = function (shader, source) { shader.source = source; log.sources.push(source); now += input.submitCost; };
+	P.compileShader = function () {};
+	P.getShaderParameter = function () { log.violations.push('waited for a compile'); return true; };
+	P.createProgram = function () { const p = { shaders: [], polls: 0, checked: false, deleted: false, tf: null }; log.programs.push(p); return p; };
+	P.attachShader = function (program, shader) { program.shaders.push(shader); };
+	P.transformFeedbackVaryings = function (program, names) { program.tf = names; };
+	let inFlight = 0;
+	P.linkProgram = function (program) { program.linked = true; log.maxInFlight = Math.max(log.maxInFlight, ++inFlight); };
+	P.getProgramParameter = function (program, name) {
+		now += input.pollCost;
+		if (name === 0x91B1) return ++program.polls > input.completionPolls;
+		if (name === this.LINK_STATUS) {
+			if (program.polls <= input.completionPolls) log.violations.push('waited for a link');
+			program.checked = true;
+			inFlight--;
+			return true;
+		}
+		throw new Error('unexpected parameter ' + name);
+	};
+	P.deleteShader = function () {};
+	P.deleteProgram = function (program) { program.deleted = true; };
+	P.isContextLost = function () { return this.lost; };
+	const queue = [];
+	let context = null;
+	const window = {
+		WebGL2RenderingContext: Context,
+		DecompressionStream: DecompressionStream,
+		requestAnimationFrame: function (callback) { queue.push(callback); },
+		document: { createElement: function () { return { getContext: function () { return input.webgl ? (context = new Context()) : null; } }; } },
+	};
+	const record = zlib.gzipSync(JSON.stringify(encode(input.programs)));
+	const fetchStub = function (url) {
+		log.fetched++;
+		log.url = url;
+		return Promise.resolve({ ok: input.status === 200, status: input.status, arrayBuffer: () => Promise.resolve(record.buffer.slice(record.byteOffset, record.byteOffset + record.length)) });
+	};
+	const quiet = { warn: function () {}, log: function () {} };
+	new Function('window', 'fetch', 'performance', 'console', input.prelink)(window, fetchStub, { now: () => now }, quiet);
+	new Function('window', input.hook)(window);
+	const shaders = window.dorbitShaders;
+	shaders.onchange = function (state) { log.changes.push([state.done, state.total, state.settled]); };
+	shaders.start('index.shaders.bin');
+	const settle = () => new Promise((resolve) => setImmediate(resolve));
+	// Fetching and decompressing the record takes a varying number of turns.
+	const deadline = Date.now() + 10000;
+	while (!shaders.settled && queue.length === 0 && Date.now() < deadline) {
+		await new Promise((resolve) => setTimeout(resolve, 1));
+	}
+	for (let frame = 0; queue.length !== 0 && frame < 1000; frame++) {
+		const before = log.sources.length;
+		const finished = window.dorbitShaders.done;
+		queue.shift()();
+		log.perFrame.push((log.sources.length - before) / 2);
+		log.donePerFrame.push(window.dorbitShaders.done - finished);
+		for (let i = 0; i < 5; i++) await settle();
+	}
+	log.state = { settled: shaders.settled, done: shaders.done, total: shaders.total, reason: shaders.reason, extensions: shaders.extensions };
+	log.enabled = context ? context.enabled.slice().sort() : [];
+	log.programs = log.programs.map((p) => ({ sources: p.shaders.map((s) => s.source), checked: p.checked, deleted: p.deleted, tf: p.tf }));
+	process.stdout.write(JSON.stringify(log));
+})().catch((err) => { console.error(err.stack); process.exit(1); });
+"""
+FAST_EXTENSIONS = ["KHR_parallel_shader_compile", "WEBGL_lose_context", "OVR_multiview2", "EXT_color_buffer_float",
+                   "WEBGL_multi_draw", "WEBGL_debug_renderer_info", "EXT_texture_mirror_clamp_to_edge", "WEBGL_clip_cull_distance"]
+
+
+def run_prelink(programs: list, supported: list = FAST_EXTENSIONS, status: int = 200, completion_polls: int = 2,
+                submit_cost: float = 0.0, poll_cost: float = 0.0, webgl: bool = True) -> dict:
+    node = shutil.which("node")
+    if node is None:
+        raise AssertionError("Node.js is required to run the page shell's background shader compile")
+    data = {"prelink": script("shader-prelink"), "hook": script("shader-variant-hook"), "programs": programs,
+            "supported": supported, "status": status, "completionPolls": completion_polls, "submitCost": submit_cost, "pollCost": poll_cost,
+            "webgl": webgl, "tool": str(ROOT / "tools/web_shaders.mjs")}
+    result = subprocess.run([node, "-e", PRELINK_HARNESS], input=json.dumps(data), capture_output=True, text=True,
+                            encoding="utf-8")
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
 def unlit(source: str) -> str:
     version = "#version 300 es\n"
     return version + "".join(f"#define {name}\n" for name in UNLIT) + source[len(version):]
@@ -155,6 +268,75 @@ class ShaderHookTest(unittest.TestCase):
         canvas = "#version 300 es\n#define DISABLE_LIGHTING\n#define USE_NINEPATCH\n\n#define MAX_LIGHTS 256\nvoid main() {}\n"
         sky = "#version 300 es\n#define USE_INVERTED_Y\n#define APPLY_TONEMAPPING\n#define SKY_CODE_USED\n\nvoid main() {}\n"
         self.assertEqual(run_hook([canvas, sky, ""]), [canvas, sky, ""])
+
+
+class ShaderPrelinkTest(unittest.TestCase):
+    maxDiff = None
+
+    def programs(self, count: int = 3) -> list:
+        # Recorded sources are what reached WebGL, already past the hook.
+        result = [{"vs": unlit(variant("vertex", DEFAULT)), "fs": unlit(variant("fragment", DEFAULT)), "tf": None},
+                  {"vs": variant("vertex", DEFAULT, "depth"), "fs": variant("fragment", DEFAULT, "depth"), "tf": None},
+                  {"vs": "#version 300 es\nvoid main() {}\n\n", "fs": "#version 300 es\n", "tf": ["out_color", "out_velocity"]}]
+        for index in range(len(result), count):
+            result.append({"vs": f"#version 300 es\n#define PROGRAM {index}\nvoid main() {{}}\n", "fs": "#version 300 es\nvoid main() {}\n", "tf": None})
+        return result[:count]
+
+    def test_compiles_the_recorded_programs_without_waiting(self):
+        programs = self.programs()
+        log = run_prelink(programs)
+        self.assertEqual(log["url"], "index.shaders.bin")
+        self.assertEqual(log["violations"], [])
+        self.assertEqual([p["sources"] for p in log["programs"]], [[p["vs"], p["fs"]] for p in programs])
+        self.assertEqual([p["tf"] for p in log["programs"]], [p["tf"] for p in programs])
+        self.assertTrue(all(p["checked"] and p["deleted"] for p in log["programs"]), "every link is read once done, then freed")
+        self.assertEqual({k: log["state"][k] for k in ("settled", "done", "total", "reason")},
+                         {"settled": True, "done": 3, "total": 3, "reason": "compiled"})
+        self.assertTrue(log["lost"], "the background context is released")
+        counts = [change[0] for change in log["changes"]]
+        self.assertEqual(counts, sorted(counts))
+        self.assertEqual(log["changes"][-1], [3, 3, True])
+
+    def test_spreads_submissions_over_frames(self):
+        # Each source costs 5 ms to hand over, so a frame fits about two programs.
+        log = run_prelink(self.programs(20), submit_cost=5.0, completion_polls=0)
+        self.assertEqual(log["state"]["done"], 20)
+        self.assertLessEqual(max(log["perFrame"]), 2)
+        self.assertGreaterEqual(len([n for n in log["perFrame"] if n > 0]), 10)
+
+    def test_spreads_finished_links_over_frames(self):
+        # Every status query costs 3 ms, and all twenty links finish at once.
+        log = run_prelink(self.programs(20), poll_cost=3.0, completion_polls=0)
+        self.assertEqual(log["state"]["done"], 20)
+        self.assertLessEqual(max(log["donePerFrame"]), 2)
+        self.assertGreaterEqual(len([n for n in log["donePerFrame"] if n > 0]), 10)
+
+    def test_limits_links_in_flight(self):
+        log = run_prelink(self.programs(40), completion_polls=3)
+        self.assertEqual(log["state"]["done"], 40)
+        self.assertEqual(log["maxInFlight"], 16)
+
+    def test_settles_without_parallel_compilation(self):
+        log = run_prelink(self.programs(), supported=["WEBGL_lose_context", "OVR_multiview2"])
+        self.assertEqual((log["state"]["settled"], log["fetched"], log["sources"]), (True, 0, []))
+        self.assertEqual(log["state"]["reason"], "no parallel shader compilation")
+
+    def test_settles_without_webgl(self):
+        log = run_prelink(self.programs(), webgl=False)
+        self.assertEqual((log["state"]["settled"], log["fetched"], log["sources"]), (True, 0, []))
+
+    def test_settles_without_a_record(self):
+        log = run_prelink(self.programs(), status=404)
+        self.assertEqual((log["state"]["settled"], log["state"]["reason"], log["sources"]), (True, "unavailable", []))
+        self.assertTrue(log["lost"])
+
+    def test_enables_the_engines_extensions(self):
+        log = run_prelink(self.programs(1))
+        expected = sorted(["KHR_parallel_shader_compile", "OVR_multiview2", "EXT_color_buffer_float", "WEBGL_multi_draw",
+                           "WEBGL_clip_cull_distance"])
+        self.assertEqual(log["state"]["extensions"], expected)
+        # Debug, context-loss and extensions Emscripten does not enable stay off.
+        self.assertEqual(log["enabled"], expected)
 
 
 if __name__ == "__main__":

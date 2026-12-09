@@ -102,6 +102,12 @@ jobs:
           # The bundled fonts' open font licences must ship with the page.
           checked_godot --script res://tools/export_notices.gd -- res://build/web/THIRD_PARTY_NOTICES.txt
           test -s build/web/THIRD_PARTY_NOTICES.txt
+      - name: Record the page's shader programs
+        # web/shell.html compiles them in the background on a first visit.
+        # The runner's Chrome renders with SwiftShader, which yields the same sources.
+        run: |
+          node tools/web_shaders.mjs build/web --chrome "$(command -v google-chrome)"
+          test -s build/web/index.shaders.bin
       - name: Capture successful imports
         run: python3 tools/import-cache.py capture
       - name: Report exported file sizes

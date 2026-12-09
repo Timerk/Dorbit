@@ -163,6 +163,9 @@ switch ($Task) {
         Invoke-Godot @('--headless', '--path', $projectRoot, '--editor', '--import')
         Invoke-Godot @('--headless', '--path', $projectRoot, '--export-release', 'Web', (Join-Path $webDir 'index.html'))
         Invoke-Godot @('--headless', '--path', $projectRoot, '--script', 'res://tools/export_notices.gd', '--', 'res://build/web/THIRD_PARTY_NOTICES.txt')
+        # Record the programs the page compiles in the background on a first visit.
+        & node (Join-Path $PSScriptRoot 'web_shaders.mjs') $webDir
+        if ($LASTEXITCODE -ne 0) { throw 'Recording the browser build shader programs failed.' }
         Get-ChildItem -LiteralPath $webDir -File | Sort-Object Name | ForEach-Object {
             Write-Host ('{0,-34} {1,12:N0} bytes' -f $_.Name, $_.Length)
         }
