@@ -974,13 +974,13 @@ publish next to the game.
 A first visit finds no compiled shaders in the browser's cache, and Chrome and
 Edge on Windows compile Godot's shaders slowly. After exporting, the `web` task
 therefore runs `tools/web_shaders.mjs` with Node.js. The script opens the build
-in a headless Chrome or Edge with software rendering, plays it three times up
-to the first seconds of flight, and records the shader programs the engine
-linked in `build/web/index.shaders.bin`, about 70 KB. This takes about three
-minutes, or longer when a play has to be retried. Set `DORBIT_CHROME` to choose
-the browser, and pass `--loads N` to change the number of plays. Every wait is
-bounded; when recording fails, the script removes the record and fails, or with
-`--optional` warns and succeeds.
+in a headless Chrome or Edge with software rendering, plays it three times as
+a first visit up to the first seconds of flight, and records the shader
+programs the engine linked in `build/web/index.shaders.bin`, about 70 KB. This
+takes about three minutes, or longer when a play has to be retried. Set
+`DORBIT_CHROME` to choose the browser, and pass `--loads N` to change the number
+of plays. Every wait is bounded; when recording fails, the script removes the
+record and fails, or with `--optional` warns and succeeds.
 The Pages workflow builds and records on pull requests without deploying, and
 deploys from `main` with `--optional`.
 
