@@ -249,3 +249,66 @@ serial timer waits; they are a later option to benchmark against cost.
 
 Safe incremental asset reuse and isolated test concurrency address the measured
 bottlenecks. Small upload/setup tweaks contribute less than import and test work.
+
+## CI validation and packaging
+
+Validation uses sparse checkouts for the change classifier, which gets only CI
+tools and its test inputs, and release publishing, which gets only
+`tools/ci-deploy.py`. Linux and Windows builds use full working checkouts. Art
+authoring sources live outside the repository. Linux packaging still archives
+the complete revision from Git.
+
+Validation checks the exact Linux release staged by `git archive` once. Packaging
+still runs the full server suite before publishing a release; it does not reuse a
+success result from the working checkout. Godot setup verifies the pinned archive
+again before extracting the staging executable.
+
+Linux and Windows cache derived resources and a per-asset manifest in
+`.ci/import-cache`, alongside the existing pinned tool caches. OS/engine-specific
+fallbacks are validated against source, import settings, hook dependencies,
+project context and output hashes before seeding `.godot/imported`. Changed
+resources reimport; unchanged resources are reused. Script/class indexes and
+editor state are regenerated. PR
+validation saves caches in GitHub's isolated PR merge-ref scope; main builds
+cannot restore those caches. Preview build jobs run with `cache-mode: read` and
+restore-only actions, so PR code cannot write caches into the dispatch's main
+scope. Preview retains its existing exact-input cache path while its workflow is
+being updated separately; changed import inputs may still require a cold import.
+
+Validation uses two test workers with separate settings profiles and UDP port
+offsets. Restart checks remain sequential in one group. Local check helpers
+default to one worker; set `DORBIT_TEST_WORKERS=2` to use two. Documentation-only
+PRs retain successful validation checks while skipping game builds. Superseded
+runs cancel only for the same PR; every main push still builds its paired release.
+
+Both check helpers print `TIMING:` lines and append command durations and results
+to the GitHub run summary, including failed checks. This separates the initial
+asset import from each test without dropping coverage. Linux Python checks are
+timed too. Compare a cache-miss run with a later cache hit on the same inputs.
+
+For a focused texture compression comparison, run:
+
+```powershell
+python tools/profile-imports.py .tools/godot/Godot_v4.7.2-stable_win64_console.exe --ship liberator
+```
+
+The profiler imports one hull in disposable projects with Basis Universal and
+uncompressed embedded textures, then measures warm imports and restoring only
+`.godot/imported` into another clean project. It writes durations and imported
+file sizes to `build/validation/import-profile-results.json`; it never changes
+the game's import settings. Use the Linux executable on Linux. The current
+2048-pixel atlases and Basis compression remain in place: faster uncompressed
+imports need a separate assessment of GPU memory and runtime performance before
+changing game assets. CI caches stay on GitHub runners. VPS runs use the
+dedicated-server export described below and skip asset imports.
+
+`tools/deploy-server.sh` validates the exact source commit, then builds the
+`Linux Dedicated Server` preset. Godot strips textures/materials to placeholders
+while preserving resource references. The package contains the pinned Linux
+release runtime, PCK and existing service/provisioning helpers, without source
+art or an editor/import cache. `tools/server.sh run` starts the exported runtime
+directly; local source runs and older releases retain their existing import path.
+CI compares source/exported protocol, ship data and all 30 obstacle colliders,
+checks clean startup/restart without source assets, and exercises Linux
+shutdown/save safety against the exported executable. No VPS service unit change
+is required. New preview branches must include this export support.

@@ -31,9 +31,11 @@ class SparseCheckoutTest(unittest.TestCase):
             def git(*args):
                 return subprocess.check_output(['git', *args], cwd=root, stderr=subprocess.PIPE)
             files = ['project.godot', 'export_presets.cfg', 'README.md', 'docs/ci-performance.md',
+                     'assets/sector/README.md', 'scripts/flight_session.gd', 'scripts/sector.gd',
                      '.github/workflows/validate.yml', 'assets/runtime.svg', 'tools/ci-deploy.py',
                      'tools/import-cache.py', 'tools/check-game.py', 'tools/check-suites.json',
-                     'tests/ci_performance_test.py', 'tests/ci_packaging_test.py', 'tests/network_test.gd']
+                     'tests/ci_performance_test.py', 'tests/docs_consistency_test.py',
+                     'tests/ci_packaging_test.py', 'tests/network_test.gd']
             files += ['docs/sector-art/.gdignore', 'docs/sector-art/reference.png']
             for name in files:
                 path = root / name
@@ -51,8 +53,13 @@ class SparseCheckoutTest(unittest.TestCase):
                         git('sparse-checkout', 'set', '--no-cone', *patterns)
                     present = {name for name in files if (root / name).is_file()}
                     if job == 'changes':
-                        expected = {name for name in files if name.startswith('tools/') or
-                                    name == 'tests/ci_performance_test.py' or name.endswith('.gd')}
+                        expected = {
+                            'README.md', 'docs/ci-performance.md', 'assets/sector/README.md',
+                            'scripts/flight_session.gd', 'tests/network_test.gd',
+                            'tests/ci_performance_test.py', 'tests/docs_consistency_test.py',
+                            'tools/ci-deploy.py', 'tools/import-cache.py', 'tools/check-game.py',
+                            'tools/check-suites.json',
+                        }
                     elif job == 'release':
                         expected = {'tools/ci-deploy.py'}
                     else:

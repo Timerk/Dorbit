@@ -15,7 +15,8 @@ The plan and its agreed scope are in the
 
 All rows use the same headless relay benchmark on one Windows desktop, or the
 CI playthrough where noted. *Before* is the build just before the phase that
-changed that row; *after* is the current build (network schema 26).
+changed that row; *after* is the server-packing benchmark. See [Current
+compatibility](../README.md#current-compatibility) for the network schema.
 
 | What | Condition | Before | After |
 | --- | --- | ---: | ---: |

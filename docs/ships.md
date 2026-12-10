@@ -74,9 +74,9 @@ stats. Existing `pathfinder` save values are an alias for Liberator, retaining
 ship IDs, fitting locations, wallet, contracts and cargo. Its hold expands from
 200 to 400 units without discarding cargo. Ledger schema remains 3. Older tools
 and servers cannot read newly purchased models: use matching updated builds
-and provisioning tools, and back up the ledger before upgrading. Network schema
-4 adds model identity and maximum hull to every player snapshot; older clients
-are rejected by the existing compatibility handshake.
+and provisioning tools, and back up the ledger before upgrading. The schema 4
+ship-roster rollout added model identity and maximum hull to every player snapshot.
+The compatibility handshake requires matching client and server builds.
 
 The Dorbit concept refinement (`art/ship-review/concepts/README.md` in the art archive) supplies
 new multi-angle design references and updated editable models, guided by the
