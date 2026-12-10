@@ -29,6 +29,10 @@ const INTRO_ORDER := ["objectives", "radar", "guidance", "ship", "target", "spee
 const INTRO_STEP := 0.07
 const INTRO_SLIDE := 0.42
 const NOTICE_SLIDE := 0.32
+## Seconds a notice may be absent and still keep its entrance state.
+const NOTICE_GAP := 0.25
+## Notice ids drawn as red, pulsing alerts.
+const ALERTS := ["disconnected", "cargo_full", "exit_sealed"]
 const SEGMENTS := 20
 const HULL_WARNING := 0.3
 const DAMAGE_HULL := Color("ffd27a")
@@ -97,7 +101,8 @@ var plates: HudPlates
 var feedback := HudFeedback.new()
 var ship_shield := HudMeter.new()
 var ship_hull := HudMeter.new()
-var ship_boost := HudMeter.new()
+## Boost energy is spent, not damaged: no trail or flash.
+var ship_boost := HudMeter.new(false)
 var target_shield := HudMeter.new()
 var target_hull := HudMeter.new()
 var metered_target: SpaceShip
@@ -111,8 +116,10 @@ var fade := 1.0
 ## Remaining seconds of the local ship's hit flash and its colour.
 var hit_flash := 0.0
 var hit_color := CYAN
-## When each notification line first appeared, for its slide-in.
-var notice_since: Dictionary[String, float] = {}
+## Per notice id: when it appeared (x) and when it was last shown (y), for its slide-in.
+var notice_since: Dictionary[String, Vector2] = {}
+var toast_seen := 0.0
+var toast_text := ""
 var clock := 0.0
 ## Reused vertex buffers for gradient overlays.
 var quad := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
@@ -166,6 +173,9 @@ func _process(delta: float) -> void:
 				meter.primed = false
 		flight_key = key
 	if sector.paused and not layout.editing:
+		# Health keeps its baseline while paused, so resuming shows no lump of damage.
+		for alien_id: int in sector.aliens:
+			feedback.remember(sector.aliens[alien_id])
 		return
 	intro_time = minf(intro_time + delta, INTRO_TIME)
 	lock_time = minf(lock_time + delta, LOCK_TIME)
@@ -799,6 +809,9 @@ func draw_context() -> void:
 		marker_labels.append(layout.transform_rect("context", comm_rect))
 		point.y = comm_rect.end.y + 8
 	var messages: Array[String] = []
+	# A stable id per notice keeps its animation while its text changes, such as
+	# the wave countdown or a changing connection status.
+	var ids: Array[String] = []
 	for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
 		if sector.player.position.distance_to(SectorMaps.gate_position(sector.map_id, destination)) <= SectorMaps.JUMP_RADIUS:
 			var target_gate := GalaxyGates.for_map(destination)
@@ -806,31 +819,44 @@ func draw_context() -> void:
 			var in_arena := GalaxyGates.is_arena(sector.map_id)
 			if in_arena and sector.session.combat.gate_summary.get("phase", "") == "fighting":
 				messages.append("ARENA EXIT SEALED / CLEAR THE WAVE TO LEAVE")
+				ids.append("exit_sealed")
 			else:
 				messages.append("%s / JUMP TO %s%s" % [GameSettings.binding_text("jump_gate"), place, "" if in_arena else " / GATE PROTECTED"])
+				ids.append("jump%d" % destination)
 	var run := gate_status()
 	if not run.is_empty():
 		messages.append(run)
+		ids.append("gate_run")
 	if CargoResources.units(sector.cargo) >= sector.cargo_capacity:
 		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
+		ids.append("cargo_full")
 	if sector.toast_time > 0:
 		messages.append(sector.toast)
+		ids.append("toast")
+		# Each toast is a new notification: a restarted timer or new text replays the entrance.
+		if sector.toast_time > toast_seen + 0.05 or sector.toast != toast_text:
+			notice_since.erase("toast")
+		toast_text = sector.toast
+	toast_seen = sector.toast_time
 	if sector.wingman != null and sector.wingman.notice_time > 0.0:
 		messages.append(OfflineWingman.NOTICE)
+		ids.append("wingman")
 	if sector.client_only and not sector.session.active:
 		messages.append("DISCONNECTED / " + sector.session.status)
+		ids.append("disconnected")
 	if layout.editing and messages.is_empty():
 		messages.append("Notifications appear here.")
+		ids.append("preview")
 	var context_fade := fade
-	for message: String in messages:
+	for index in messages.size():
+		var message := messages[index]
+		var id := ids[index]
 		var dimensions := font.get_multiline_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, width - 28, 16)
 		var rect := Rect2(point, Vector2(width, dimensions.y + 16))
-		if not notice_since.has(message):
-			notice_since[message] = clock
 		# New notices slide in from the left and settle; alerts keep a soft pulse.
-		var age := clampf((clock - notice_since[message]) / NOTICE_SLIDE, 0.0, 1.0)
+		var age := notice_age(id)
 		var settle := ease(age, 0.3)
-		var alert := message.begins_with("DISCONNECTED") or message.begins_with("CARGO FULL") or message.begins_with("ARENA EXIT")
+		var alert: bool = ALERTS.has(id)
 		var accent := RED if alert else AMBER
 		fade = context_fade * settle
 		var shown_rect := Rect2(rect.position - Vector2(40.0 * (1.0 - settle), 0), rect.size)
@@ -841,12 +867,20 @@ func draw_context() -> void:
 		marker_labels.append(layout.transform_rect("context", rect))
 		point.y = rect.end.y + 8
 	fade = context_fade
-	if notice_since.size() > messages.size() + 8:
-		# Forget notices that are gone, so a repeat slides in again.
-		for message: String in notice_since.keys():
-			if not messages.has(message):
-				notice_since.erase(message)
 	layout.end_draw(self)
+
+
+## Entrance progress (0 to 1) of a notice by its stable id. A notice that was
+## absent for more than a moment slides in again when it returns.
+func notice_age(id: String) -> float:
+	var times: Vector2 = notice_since.get(id, Vector2(-1.0, -INF))
+	if clock - times.y > NOTICE_GAP:
+		times.x = clock
+	times.y = clock
+	if not notice_since.has(id) and notice_since.size() >= 32:
+		notice_since.clear()
+	notice_since[id] = times
+	return clampf((clock - times.x) / NOTICE_SLIDE, 0.0, 1.0)
 
 
 # Centered under the destination card, clear of the side cards and the reticle,
@@ -1076,7 +1110,7 @@ func draw_rescue(center: Vector2) -> void:
 	var caption := "Returning to the outpost in %d..." % ceili(sector.player_respawn)
 	var caption_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	text_at(Vector2(center.x - caption_width * 0.5, rect.position.y + 80), caption, 18)
-	segments(Rect2(rect.position + Vector2(28, 100), Vector2(rect.size.x - 56, 6)), 1.0 - clampf(sector.player_respawn / 3.0, 0.0, 1.0), 0.0, RED)
+	segments(Rect2(rect.position + Vector2(28, 100), Vector2(rect.size.x - 56, 6)), 1.0 - clampf(sector.player_respawn / Sector.RESPAWN_SECONDS, 0.0, 1.0), 0.0, RED)
 
 
 func draw_ship_panel() -> void:
@@ -1259,8 +1293,8 @@ func draw_combat_feedback() -> void:
 		if age < 0.0 or camera.is_position_behind(feedback.world[index]):
 			continue
 		var progress := age / HudFeedback.LIFE
-		var point := camera.unproject_position(feedback.world[index]) + Vector2(feedback.drift[index] * 1.6 * ease(progress, 0.3), -30.0 - 84.0 * ease(progress, 0.25))
-		var pixels := roundi(feedback.sizes[index] * (1.0 + 0.4 * maxf(0.0, 1.0 - age / 0.12)))
+		var point := camera.unproject_position(feedback.world[index]) + feedback.offset(index)
+		var pixels := roundi(feedback.sizes[index] * feedback.pop_scale(index))
 		var color := feedback.colors[index]
 		color.a *= 1.0 - smoothstep(0.6, 1.0, progress)
 		var text := feedback.texts[index]

@@ -47,11 +47,13 @@ func _ready() -> void:
 	var header := HBoxContainer.new()
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_child(header)
+	header.add_theme_constant_override("separation", 4)
+	# The key takes only its own width; the title fills the rest and trims with an ellipsis.
 	key_label = StationUi.text(header, "", 12, FlightHud.MUTED)
-	key_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	key_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	title = StationUi.text(header, "", 12)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.size_flags_stretch_ratio = 3.0
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	for label: Label in [key_label, title]:
 		label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		label.clip_text = true

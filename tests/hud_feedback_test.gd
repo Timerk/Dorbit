@@ -7,6 +7,8 @@ func run() -> void:
 	check_edge_markers()
 	check_meter()
 	check_pool()
+	check_merging()
+	check_hit_threshold()
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
 	root.add_child(sector)
@@ -45,6 +47,53 @@ func run() -> void:
 	check(hud.metered_target == sector.aliens[2] and hud.lock_time < FlightHud.LOCK_TIME, "A new lock restarts the bracket animation")
 	check(is_equal_approx(hud.target_hull.shown, HudMeter.fraction(sector.aliens[2].hull, sector.aliens[2].max_hull)), "A new target's bars start at its values without a damage trail")
 
+	# Damage while paused updates the baseline instead of arriving as one lump.
+	var paused_alien: Alien = sector.aliens[2]
+	paused_alien.home_position = paused_alien.position
+	var spawned := feedback.spawned
+	sector.paused = true
+	paused_alien.take_damage(60.0, null)
+	await process_frame
+	await process_frame
+	sector.paused = false
+	await process_frame
+	await process_frame
+	check(feedback.spawned == spawned, "Damage taken while paused shows no number on resume")
+
+	# Notices keep their entrance while their text changes, keyed by a stable id.
+	sector.client_only = true
+	sector.session.status = "Reconnecting / attempt 1"
+	await process_frame
+	await process_frame
+	var started: float = hud.notice_since["disconnected"].x
+	for frame in range(4):
+		await process_frame
+	sector.session.status = "Reconnecting / attempt 2"
+	await process_frame
+	await process_frame
+	check(hud.notice_since["disconnected"].x == started, "A notice whose text changes keeps its entrance state")
+	sector.client_only = false
+	sector.notify("First notice")
+	await process_frame
+	await process_frame
+	var toast_start: float = hud.notice_since["toast"].x
+	for frame in range(3):
+		await process_frame
+	sector.notify("Second notice")
+	await process_frame
+	await process_frame
+	check(hud.notice_since["toast"].x > toast_start, "A new notification replays its entrance")
+	sector.toast_time = 0
+
+	# The local boost bar drains without damage effects.
+	var boost := hud.ship_boost
+	sector.player.energy = 100.0
+	await process_frame
+	sector.player.energy = 40.0
+	await process_frame
+	await process_frame
+	check(boost.flash == 0.0 and boost.ghost == boost.shown and hud.hit_flash == 0.0, "Boost drain neither flashes nor leaves a damage trail")
+
 	# Entrance: launch replays it; the editor always shows every panel.
 	hud.intro_time = 0.0
 	check(hud.reveal("objectives") < 0.05 and hud.reveal("controls") < 0.05, "Panels start hidden at the beginning of the entrance")
@@ -72,6 +121,18 @@ func run() -> void:
 	await process_frame
 	check(plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("ship"))), "A moved and scaled card's plate follows its saved layout")
 	hud.layout.entries.clear()
+	# Under canvas_items stretch the plates stay in UI units, matching their cards.
+	var native := root.size
+	var base := root.content_scale_size
+	root.content_scale_size = Vector2i(1440, 900)
+	root.size = Vector2i(960, 600)
+	await process_frame
+	await process_frame
+	check(hud.size.is_equal_approx(Vector2(1440, 900)) and plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.ship_rect())), "Stretched to 960 x 600, plates keep the cards' UI rects")
+	check(HudPlates.material.shader.code.contains("MODEL_MATRIX"), "The plate shader measures its rect in UI units")
+	root.size = native
+	root.content_scale_size = base
+	await process_frame
 	sector.preflight = true
 	await process_frame
 	await process_frame
@@ -140,3 +201,54 @@ func check_pool() -> void:
 	pool.hit_time = 1.0
 	pool.reset()
 	check(pool.hit_time == 0.0 and pool.health.is_empty(), "Reset clears markers and remembered health")
+
+
+func check_merging() -> void:
+	var pool := HudFeedback.new()
+	var first := pool.spawn(Vector3.ZERO, 40, Color.WHITE, 22, 7)
+	pool.tick(0.1)
+	var second := pool.spawn(Vector3.ZERO, 25, Color.WHITE, 22, 7)
+	check(first == second and pool.active() == 1 and pool.texts[first] == "65" and pool.merged == 1, "Rapid hits on one alien merge into its newest number")
+	check(is_equal_approx(pool.pop_scale(first), 1.4), "A merged number replays its pop")
+	pool.tick(HudFeedback.MERGE_TIME)
+	var third := pool.spawn(Vector3.ZERO, 30, Color.WHITE, 22, 7)
+	check(third != first and pool.active() == 2, "A later hit starts its own number")
+	check(pool.offset(third).x != pool.offset(first).x, "A new number takes another lane from its first frame")
+	var other := pool.spawn(Vector3.ZERO, 10, Color.WHITE, 15, 8)
+	check(other != third and pool.texts[other] == "10", "Another alien's hits never merge into this alien's numbers")
+	# Sustained fire every 0.13 s: live numbers on one alien never overlap.
+	pool = HudFeedback.new()
+	var overlap := false
+	for shot in range(30):
+		pool.spawn(Vector3.ZERO, 65, Color.WHITE, 22, 3)
+		pool.tick(0.13)
+		var boxes: Array[Rect2] = []
+		for index in HudFeedback.SIZE:
+			if pool.age[index] >= 0.0:
+				boxes.append(Rect2(pool.offset(index) - Vector2(18, 22), Vector2(36, 22)))
+		for a in boxes.size():
+			for b in range(a + 1, boxes.size()):
+				overlap = overlap or boxes[a].intersects(boxes[b])
+	check(not overlap and pool.merged > 0, "Sustained fire merges or separates numbers instead of stacking them")
+
+
+func check_hit_threshold() -> void:
+	var hull := HudMeter.new()
+	hull.update(1000, 1000, 0.016)
+	var hits := 0
+	var remaining := 1000.0
+	for frame in range(120):
+		# Radiation-like drain: about 1% of the bar per second.
+		remaining -= 10.0 / 60.0
+		if hull.update(remaining, 1000, 1.0 / 60.0):
+			hits += 1
+	check(hits == 0 and hull.flash == 0.0, "Small continuous losses never flash")
+	var shots := 0
+	for frame in range(60):
+		remaining -= 20.0
+		if hull.update(remaining, 1000, 1.0 / 60.0):
+			shots += 1
+	check(shots >= 3 and shots <= 5, "Repeated hits flash at most every %.2f s (%d flashes in 1 s)" % [HudMeter.HIT_INTERVAL, shots])
+	var boost := HudMeter.new(false)
+	boost.update(100, 100, 0.016)
+	check(not boost.update(20, 100, 0.016) and boost.flash == 0.0 and boost.ghost == boost.shown and boost.broken == 0.0, "Spent resources show no damage effects")

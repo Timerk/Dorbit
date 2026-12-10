@@ -1,11 +1,14 @@
 extends "res://tests/encounter_test.gd"
 ## Rendered flight HUD captures in combat for visual review; writes PNGs to
 ## build/validation/hud as WebP. Requires a rendered window:
-## godot --path . --script res://tests/hud_combat_gallery.gd -- [--hud-size=1920x1080]
+## godot --path . --script res://tests/hud_combat_gallery.gd -- [--hud-size=1920x1080] [--hud-stretch]
+## --hud-stretch keeps the 1440 x 900 UI base, as players see at other window sizes,
+## and checks that glass plates line up with their cards on screen.
 
 const OUTPUT := "res://build/validation/hud"
 
 var pixels := Vector2i(1920, 1080)
+var stretch := false
 
 
 func capture(label: String) -> void:
@@ -19,6 +22,12 @@ func wait(seconds: float) -> void:
 	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while Time.get_ticks_msec() < end:
 		await process_frame
+		# A large window can lose focus, which opens the flight menu; captures stay in flight.
+		if is_instance_valid(sector) and (sector.paused or sector.session.menu.visible):
+			var firing := sector.auto_fire or sector.paused
+			sector.session.menu.hide()
+			sector.set_paused(false)
+			sector.auto_fire = firing
 
 
 func run() -> void:
@@ -30,6 +39,7 @@ func run() -> void:
 		if argument.begins_with("--hud-size="):
 			var parts := argument.get_slice("=", 1).split("x")
 			pixels = Vector2i(int(parts[0]), int(parts[1]))
+		stretch = stretch or argument == "--hud-stretch"
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
 	root.add_child(sector)
@@ -38,7 +48,8 @@ func run() -> void:
 	sector.show_performance = false
 	sector.toast_time = 0
 	root.size = pixels
-	root.content_scale_size = pixels
+	if not stretch:
+		root.content_scale_size = pixels
 	DisplayServer.window_set_size(pixels)
 	await sync_physics()
 	var player := sector.player
@@ -75,7 +86,8 @@ func run() -> void:
 		if second != null and shot == 2:
 			second.take_damage(90.0, null)
 		await wait(0.13)
-	await capture("hud-combat-%d" % pixels.x)
+	await capture("hud-combat-%d%s" % [pixels.x, "-stretch" if stretch else ""])
+	check_plate_edge(hud)
 	# Under fire: shields broken, hull critical and a new notice sliding in.
 	await wait(1.2)
 	player.shield = 120.0
@@ -89,13 +101,36 @@ func run() -> void:
 	sector.auto_fire = true
 	sector.weapon_status = ""
 	await wait(0.16)
-	await capture("hud-critical-%d" % pixels.x)
+	await capture("hud-critical-%d%s" % [pixels.x, "-stretch" if stretch else ""])
 	# Launch entrance, part-way through.
 	player.hull = player.max_hull
 	player.shield = player.max_shield
 	hud.intro_time = 0.0
 	await wait(0.32)
-	await capture("hud-entrance-%d" % pixels.x)
+	await capture("hud-entrance-%d%s" % [pixels.x, "-stretch" if stretch else ""])
 	sector.queue_free()
 	await process_frame
-	quit(0)
+	print("HUD gallery: %d passed, %d failed" % [checks - failures, failures])
+	quit(0 if failures == 0 else 1)
+
+
+## The plate must end at the target card's screen edge at any stretch. Walks one
+## row outward from the card's uniform glass fill and reports the first pixel
+## that differs from it: the rim, which must sit on the card edge.
+func check_plate_edge(hud: FlightHud) -> void:
+	var image := root.get_texture().get_image()
+	var to_screen := root.get_final_transform()
+	var card := hud.target_rect()
+	# Just below the header rule, clear of text and bars.
+	var expected := to_screen * Vector2(card.end.x, card.position.y + 47.0)
+	var row := int(expected.y)
+	var scale := to_screen.get_scale().x
+	var fill := image.get_pixel(int(expected.x - 12.0 * scale), row)
+	var edge := -1
+	for x in range(int(expected.x - 9.0 * scale), mini(int(expected.x) + 14, image.get_width())):
+		var pixel := image.get_pixel(x, row)
+		if Vector3(pixel.r - fill.r, pixel.g - fill.g, pixel.b - fill.b).length() > 0.06:
+			edge = x
+			break
+	print("Plate edge at x=%d, card edge at x=%.1f (scale %.2f)" % [edge, expected.x, scale])
+	check(edge >= 0 and absf(edge - expected.x) <= 2.5, "The glass plate edge lines up with the card edge on screen")

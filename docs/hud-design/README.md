@@ -38,19 +38,26 @@ The native HUD keeps this layout and palette and adds a published-game finish
 - Panels sit on pooled glass plates drawn by `shaders/hud_panel.gdshader`:
   translucent graphite with fine scanlines and grain, chamfered top-left and
   bottom-right corners, an accent edge that warms toward the top-left corner and
-  a soft backdrop dim. Hits, low hull and new notices brighten the accent glow.
+  a soft backdrop dim. Plate geometry is measured in UI units, so plates match
+  their cards at every window size under the canvas_items stretch. Hits, low
+  hull and new notices brighten the accent glow.
 - Cards share an 18 px inset, a 40 px header rule with a short accent lead and
   Rajdhani Bold tabular figures for changing values.
 - Shield, hull and boost use 20-segment bars. Losses show instantly with a pale
   damage trail that holds briefly and then drains. Regeneration and repairs fill
-  smoothly. Bars flash on hits, an emptied shield flares and the ship card shows
-  SHIELDS DOWN. Below 30% hull the card, bar and screen edges pulse red.
+  smoothly. Bars flash on hits of at least 0.4% of the bar, at most every
+  0.25 s, so radiation drain does not strobe. An emptied shield flares and the
+  ship card shows SHIELDS DOWN. Boost is spent rather than damaged, so its bar
+  has no trail or flash. Below 30% hull the card, bar and screen edges pulse red.
 - Locking a target closes rotated brackets onto it, then holds them with a
   slow orbiting ring and compact shield/hull bars. Lasers are hit-scan, so there
   is no lead indicator. Hits on the locked target show a hit marker and floating
   damage numbers: amber for hull, cyan for shield-only hits. Other aliens'
-  losses use smaller, dimmer numbers. Kills show a confirmation burst. Numbers
-  come from a fixed pool of 24 and are read from authoritative health.
+  losses use smaller, dimmer numbers. Hits on one alien within 0.25 s add to its
+  newest number and replay its pop. Later numbers take another horizontal lane
+  from their first frame and rise steadily, so they never overlap. Kills show a
+  confirmation burst. Numbers come from a fixed pool of 24 and are read from
+  authoritative health; damage during a pause does not arrive as one number.
 - Off-screen priority contacts use filled edge chevrons with a halo and
   distance captions. Captions carry a colored edge marking contact type.
   Secondary brackets that would sit behind a card are omitted.
@@ -58,7 +65,8 @@ The native HUD keeps this layout and palette and adds a published-game finish
   elevation stems with height arrows, and icons by type: diamonds for aliens and
   objectives, squares for the outpost, rings for gates and dots for pilots.
 - On launch, rescue and every jump, panels slide in from their nearest edge in a
-  staggered 1.2 s entrance. Notices slide in and settle; disconnected, cargo
+  staggered 1.2 s entrance. Notices slide in and settle, keyed by a stable id so
+  changing text such as the wave countdown does not replay the entrance; disconnected, cargo
   FULL and sealed-exit alerts are red and pulse. Rescue uses a centered card
   with a countdown bar.
 
@@ -66,7 +74,10 @@ The native HUD keeps this layout and palette and adds a published-game finish
 | --- | --- |
 | ![Shields down with critical hull](flight-hud-critical.webp) | ![Panels sliding in on launch](flight-hud-entrance.webp) |
 
-Captures come from `tests/hud_combat_gallery.gd` in a rendered window.
+Captures come from `tests/hud_combat_gallery.gd` in a rendered window. With
+`--hud-stretch` it keeps the 1440 x 900 UI base and checks on screen that the
+target card's plate edge sits on the card edge, for example at 960 x 600 and
+2560 x 1080.
 Animation state lives in `HudMeter` and `HudFeedback`. Steady flight creates no
 additional engine objects per frame. The HUD editor shows every panel at full
 opacity; plates follow saved positions and sizes.
