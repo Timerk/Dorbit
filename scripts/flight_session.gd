@@ -1782,4 +1782,5 @@ func finish_local_jump() -> void:
 		sector.notify("Entered the %s. The gate behind you returns to M1 between waves (%s)." % [GalaxyGates.info(arena)["arena"], GameSettings.binding_text("jump_gate")])
 	else:
 		sector.notify("Arrived at %s. Gates are protected; press %s nearby to return." % [SectorMaps.MAPS[sector.map_id]["name"], GameSettings.binding_text("jump_gate")])
+	WarpTransit.play(sector)
 	reveal_jump()

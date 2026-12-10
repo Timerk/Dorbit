@@ -5,7 +5,7 @@ extends RefCounted
 const EFFECT_LIMIT: int = 64
 const DESTRUCTION_LIMIT: int = 80
 const EXPLOSION_DURATION: float = 1.2
-const LASER_LIGHT_LIMIT: int = 12 # Keeps busy fights within the renderer's light budget.
+const EFFECT_LIGHT_LIMIT: int = 12 # Laser, rocket and blast lights stay within the renderer's light budget.
 const GLOW_SHADER := preload("res://shaders/combat_glow.gdshader")
 const SHIELD_SHADER := preload("res://shaders/shield_hit.gdshader")
 const STREAK_SHADER := preload("res://shaders/combat_streak.gdshader")
@@ -14,6 +14,9 @@ const SPARK_COOL := Color(1.0, 0.25, 0.03, 0.0)
 const SUN_ROTATION := Vector3(-30, -35, 0)
 const FIREBALL_SHADER := preload("res://shaders/explosion_fireball.gdshader")
 const DEBRIS_SHADER := preload("res://shaders/explosion_debris.gdshader")
+const LASER_SHADER := preload("res://shaders/laser_beam.gdshader")
+const SHOCKWAVE_SHADER := preload("res://shaders/shockwave.gdshader")
+const SCORCH_SHADER := preload("res://shaders/hull_scorch.gdshader")
 
 # Effects share unit meshes and materials; nodes scale them and set instance uniforms.
 static var _effect_resources: Dictionary[String, Resource] = {}
@@ -259,6 +262,30 @@ static func effects_quality(parent: Node) -> int:
 	return 2
 
 
+static func sector_of(node: Node) -> Sector:
+	while node != null:
+		if node is Sector:
+			return node
+		node = node.get_parent()
+	return null
+
+
+## A short flash of light from an effect, within the shared dynamic-light cap.
+static func effect_light(parent: Node3D, location: Vector3, color: Color, reach: float, energy: float, duration: float) -> OmniLight3D:
+	if parent.get_tree().get_node_count_in_group("effect_lights") >= EFFECT_LIGHT_LIMIT:
+		return null
+	var light := OmniLight3D.new()
+	light.add_to_group("effect_lights")
+	light.position = location
+	light.light_color = color
+	light.omni_range = reach
+	light.light_energy = energy
+	light.shadow_enabled = false
+	parent.add_child(light)
+	light.create_tween().tween_property(light, "light_energy", 0.0, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	return light
+
+
 static func asteroid_surface() -> StandardMaterial3D:
 	# Real asteroids are dark; a low albedo leaves room for a bright sunlit rim.
 	var surface := material(Color("7a7774"))
@@ -317,7 +344,10 @@ static func _create_effect_resource(key: String) -> Resource:
 			chunk.size = Vector3.ONE
 			return chunk
 	var surface := ShaderMaterial.new()
-	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "fireball_material": FIREBALL_SHADER, "debris_material": DEBRIS_SHADER}[key]
+	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "fireball_material": FIREBALL_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER}[key]
+	# Additive light draws after fire and smoke, so flashes and sparks are never buried in them.
+	if key in ["glow_material", "laser_material", "streak_material", "shield_material", "scorch_material"]:
+		surface.render_priority = 1
 	return surface
 
 
@@ -329,93 +359,16 @@ static func effect_mesh(parent: Node3D, shape: String, surface: String, location
 
 
 static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String = "x1") -> void:
-	sound(parent, "laser", start)
-	if start.distance_squared_to(finish) < 0.01:
-		return
-	var direction := (finish - start).normalized()
-	# Use the existing shot endpoints for presentation; no additional combat RPCs.
-	var target := shot_target(parent, finish)
-	var endpoint := finish
-	if target != null:
-		target.set_meta("visual_hit_direction", -direction)
-		target.set_meta("visual_hit_time", Time.get_ticks_msec())
-		var contact_radius := shield_radius(target) if target.shield > 0.0 else hull_contact(target, -direction).length()
-		endpoint -= direction * minf(contact_radius, start.distance_to(finish) * 0.5)
-	var effect := feedback_root(parent, start, 0.18)
-	if effect == null:
-		return
-	effect.set_meta("laser", true)
-	var quality := effects_quality(parent)
-	var color: Color = Color("ff6245") if hostile else Ammunition.TYPES.get(ammo_type, Ammunition.TYPES["x1"])["color"]
-	var length := start.distance_to(endpoint)
-	var core := color.lerp(Color.WHITE, 0.35)
-	var beam := effect_mesh(effect, "beam_low" if quality == 1 else "beam_high", "streak_material", (endpoint - start) * 0.5, Vector3(1.0, length, 1.0))
-	beam.quaternion = Quaternion(Vector3.UP, direction)
-	beam.set_instance_shader_parameter("tint", core)
-	if quality > 1:
-		# The beam's length scale also stretches its child aura.
-		glow(beam, Vector3.ZERO, Vector2(0.95, 1.0), color, 0.18).set_instance_shader_parameter("beam", true)
-	var tween := beam.create_tween().set_parallel(true)
-	tween.tween_property(beam, "scale", Vector3(0.2, length, 0.2), 0.18)
-	tween.tween_method(func(alpha: float): beam.set_instance_shader_parameter("tint", Color(core, alpha)), core.a, 0.0, 0.18)
-	if quality > 1:
-		glow(effect, Vector3.ZERO, Vector2.ONE * 2.4, color, 0.09)
-		glow(effect, endpoint - start, Vector2.ONE * 2.0, color, 0.13)
-		# Hits briefly light the target hull in the beam colour.
-		if parent.get_tree().get_node_count_in_group("laser_lights") < LASER_LIGHT_LIMIT:
-			var light := OmniLight3D.new()
-			light.add_to_group("laser_lights")
-			light.position = endpoint - start
-			light.light_color = color
-			light.omni_range = 12.0
-			light.light_energy = 3.0
-			effect.add_child(light)
-			light.create_tween().tween_property(light, "light_energy", 0.0, 0.16)
+	CombatVfx.laser(parent, start, finish, hostile, ammo_type)
 
 
 static func explosion(parent: Node3D, location: Vector3, diameter: float = 9.7) -> void:
-	sound(parent, "destruction", location)
-	var effect := feedback_root(parent, location, EXPLOSION_DURATION, DESTRUCTION_LIMIT)
-	if effect == null:
-		return
-	effect.add_to_group("destruction_feedback")
-	var size := maxf(diameter, 1.0)
-	var high := effects_quality(parent) > 1
-	effect.set_meta("diameter", size)
-	var flash := glow(effect, Vector3.ZERO, Vector2.ONE * size * 2.2, Color("ffc46e"), 0.55)
-	effect.create_tween().tween_property(flash, "scale", flash.scale * 2.0, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	# Overlapping turbulent puffs burn out from white-hot to drifting smoke.
-	for index in range(6 if high else 2):
-		var offset := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).limit_length(1.0) * size * (0.0 if index == 0 else 0.3)
-		var puff := effect_mesh(effect, "glow", "fireball_material", offset, Vector3.ONE * size * randf_range(0.9, 1.25))
-		puff.set_instance_shader_parameter("seed", randf())
-		puff.set_instance_shader_parameter("heat", 1.0 if index == 0 else randf_range(0.65, 0.95))
-		var lifetime := randf_range(0.85, 1.1)
-		var tween := puff.create_tween().set_parallel(true)
-		tween.tween_method(func(value: float): puff.set_instance_shader_parameter("progress", value), 0.0, 1.0, lifetime)
-		tween.tween_property(puff, "scale", puff.scale * 2.1, lifetime).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tween.tween_property(puff, "position", offset * 2.2, lifetime).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		# Spent puffs are transparent but still shade their large quads; the root keeps loot timing.
-		tween.chain().tween_callback(puff.queue_free)
-	if high:
-		glow(effect, Vector3.ZERO, Vector2(size * 4.8, size * 0.24), Color("ffd598"), 0.5)
-		var shockwave := glow(effect, Vector3.ZERO, Vector2.ONE * size, Color(1.0, 0.78, 0.55, 0.45), 0.5)
-		shockwave.set_instance_shader_parameter("ring", true)
-		effect.create_tween().tween_property(shockwave, "scale", Vector3(size * 4.5, size * 4.5, 1.0), 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		# The blast briefly lights nearby hulls, rock and station plating.
-		var light := OmniLight3D.new()
-		light.light_color = Color("ffa04a")
-		light.omni_range = maxf(size * 6.0, 20.0)
-		light.light_energy = 6.0
-		effect.add_child(light)
-		effect.create_tween().tween_property(light, "light_energy", 0.0, 0.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		debris(effect, size)
-	sparks(effect, Vector3.ZERO, Vector3.ZERO, 4 if not high else 12, size * 0.55, 1.15)
+	CombatVfx.explosion(parent, location, diameter)
 
 
 static func debris(parent: Node3D, size: float) -> void:
 	# Tumbling hull fragments glow hot, then cool to dark metal as they fly apart.
-	for index in range(6):
+	for index in range(5 + randi() % 4):
 		var chunk := effect_mesh(parent, "debris", "debris_material", Vector3.ZERO, Vector3(randf_range(0.6, 1.4), randf_range(0.25, 0.6), randf_range(0.4, 1.0)) * size * 0.09)
 		var direction := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized()
 		chunk.set_instance_shader_parameter("heat", 1.0)
@@ -448,38 +401,16 @@ static func sound(parent: Node, cue: String, location: Vector3) -> void:
 
 
 static func impact(parent: Node3D, location: Vector3, shield_hit: bool, hull_hit: bool) -> void:
-	# Parent effects to the sector so a destroyed ship cannot hide its final impact.
-	var world := parent.get_parent() as Node3D
-	if world == null or not (shield_hit or hull_hit):
-		return
-	sound(parent, "hull" if hull_hit else "shield", location)
-	var effect := feedback_root(world, location, 0.38)
-	if effect == null:
-		return
-	if parent is SpaceShip:
-		effect.follow = weakref(parent)
-	var camera := parent.get_viewport().get_camera_3d()
-	var direction := (camera.global_position - location).normalized() if camera != null else Vector3.BACK
-	if Time.get_ticks_msec() - int(parent.get_meta("visual_hit_time", -1000)) < 500:
-		direction = parent.get_meta("visual_hit_direction", direction)
-	var radius := shield_radius(parent)
-	var quality := effects_quality(parent)
-	if shield_hit:
-		var pulse := effect_mesh(effect, "shell_low" if quality == 1 else "shell_high", "shield_material", Vector3.ZERO, Vector3.ONE * radius)
-		pulse.set_instance_shader_parameter("hit_direction", direction)
-		pulse.create_tween().tween_method(func(value: float): pulse.set_instance_shader_parameter("progress", value), 0.0, 1.0, 0.38)
-		if quality > 1:
-			glow(effect, direction * radius, Vector2.ONE * 2.8, Color("65dfff"), 0.14)
-	if hull_hit:
-		var contact := hull_contact(parent, direction)
-		glow(effect, contact, Vector2.ONE * 3.2, Color("ffaf50"), 0.18)
-		sparks(effect, contact, direction, 1 if quality == 1 else 6, 1.0, 0.35)
+	CombatVfx.impact(parent, location, shield_hit, hull_hit)
 
 
 static func feedback_root(parent: Node3D, location: Vector3, duration: float, limit: int = EFFECT_LIMIT) -> CombatEffect:
 	var quality := effects_quality(parent)
 	if quality == 0:
 		return null
+	var sector := sector_of(parent)
+	if sector != null and sector.dedicated_server:
+		return null # Dedicated servers never build presentation.
 	if quality == 1:
 		limit = mini(limit, 32)
 	if parent.get_tree().get_node_count_in_group("transient_feedback") >= limit:

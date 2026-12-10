@@ -1,0 +1,53 @@
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+// Layered laser bolt on a camera-facing ribbon: +Y points from the muzzle to the target.
+// A white-hot core sits inside a coloured falloff; energy noise scrolls toward the
+// target and a bright bolt head races ahead before the beam thins and fades.
+
+instance uniform vec4 tint : source_color = vec4(0.5, 0.9, 1.0, 1.0);
+instance uniform float progress = 0.0; // 0 when fired, 1 when the beam has faded.
+instance uniform float beam_length = 10.0; // World metres, keeps noise scale constant.
+instance uniform float seed = 0.0;
+uniform float energy = 3.2; // Core brightness above 1.0 feeds HDR bloom.
+
+varying float along;
+
+void vertex() {
+	vec3 center = MODEL_MATRIX[3].xyz;
+	vec3 axis = normalize(MODEL_MATRIX[1].xyz);
+	vec3 sideways = cross(axis, INV_VIEW_MATRIX[3].xyz - center);
+	vec3 right = length(sideways) > 0.001 ? normalize(sideways) : INV_VIEW_MATRIX[0].xyz;
+	vec3 world = center + right * VERTEX.x * length(MODEL_MATRIX[0].xyz) + axis * VERTEX.y * length(MODEL_MATRIX[1].xyz);
+	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
+	along = VERTEX.y + 0.5;
+}
+
+float wave(float x) {
+	return 0.5 + 0.5 * sin(x);
+}
+
+void fragment() {
+	float t = clamp(progress, 0.0, 1.0);
+	float metres = along * beam_length;
+	// Heat shimmer: the profile wobbles slightly along the bolt.
+	float wobble = (wave(metres * 0.6 - TIME * 30.0 + seed * 9.0) - 0.5) * 0.025;
+	float x = abs(UV.x * 2.0 - 1.0 + wobble);
+	float width = mix(1.0, 0.35, t);
+	x /= width;
+	// Energy noise scrolls from muzzle to target.
+	float flow = wave(metres * 0.9 - TIME * 95.0 + seed * 21.0) * wave(metres * 2.3 - TIME * 61.0 + seed * 5.0);
+	float core = exp(-x * x * 160.0);
+	float inner = exp(-x * x * 18.0) * (0.75 + 0.5 * flow);
+	float halo = pow(max(0.0, 1.0 - x), 2.2) * (0.6 + 0.6 * flow);
+	// The bolt head reaches the target in the first fifth of the lifetime.
+	float head = clamp(t * 5.0, 0.0, 1.0);
+	float drawn = smoothstep(head + 0.02, head - 0.02, along);
+	float flare = exp(-pow((along - head) * beam_length / 1.6, 2.0)) * (1.0 - head * 0.6);
+	float ends = smoothstep(0.0, 0.03, along) * smoothstep(0.0, 0.02, 1.0 - along);
+	float fade = pow(1.0 - t, 1.6);
+	vec3 white = vec3(1.0, 0.98, 0.95);
+	vec3 color = white * core * energy + mix(tint.rgb, white, 0.2) * inner * energy * 0.55 + tint.rgb * halo * 0.9;
+	color += mix(tint.rgb, white, 0.6) * flare * (1.0 + core * 4.0) * exp(-x * x * 6.0) * 1.6;
+	ALBEDO = color * fade * ends * max(drawn, flare) * tint.a;
+	ALPHA = 1.0;
+}

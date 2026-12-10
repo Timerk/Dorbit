@@ -94,11 +94,14 @@ func track(delta: float) -> void:
 	forward_acceleration = lerpf(forward_acceleration, (smoothed - forward_speed) / delta, 1.0 - exp(-delta * 8.0))
 	forward_speed = smoothed
 	last_position = location
+	var was_boosting := boost_clock > 0.0
 	boost_clock = BOOST_HOLD if ship.boosting or ship.energy < last_energy - 0.001 else maxf(0.0, boost_clock - delta)
 	last_energy = ship.energy
 	var cruise := IDLE_THROTTLE + (CRUISE_THROTTLE - IDLE_THROTTLE) * clampf(forward_speed / maxf(ship.cruise_speed, 1.0), 0.0, 1.0)
 	var target := maxf(cruise, clampf(forward_acceleration / FULL_THRUST_ACCELERATION, 0.0, 1.0))
 	var boost_target := 1.0 if boost_clock > 0.0 else 0.0
+	if boost_target > 0.0 and not was_boosting:
+		CombatVfx.boost_burst(self)
 	if boost_target > 0.0:
 		target = 1.0
 	throttle = lerpf(throttle, target, 1.0 - exp(-delta * (RISE_RATE if target > throttle else FALL_RATE)))

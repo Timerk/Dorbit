@@ -10,6 +10,10 @@ var speed: float
 var bend: Vector3
 var age: float = 0.0
 var trail: MeshInstance3D
+var engine: MeshInstance3D
+var smoke: GPUParticles3D
+
+static var _smoke_process: ParticleProcessMaterial
 
 
 static func spawn(parent: Sector, event: Dictionary) -> void:
@@ -40,36 +44,75 @@ static func spawn(parent: Sector, event: Dictionary) -> void:
 	nose.height = 0.65
 	nose.radial_segments = 6
 	SectorVisuals.mesh(effect, nose, Vector3(0, 0, -1.0), SectorVisuals.material(Color("f4c778"))).rotation.x = -PI / 2
-	var exhaust := CylinderMesh.new()
-	exhaust.top_radius = 0.16
-	exhaust.bottom_radius = 0.015
-	exhaust.height = 5.0
-	exhaust.radial_segments = 6
-	effect.trail = SectorVisuals.mesh(effect, exhaust, Vector3(0, 0, 3.1), SectorVisuals.material(Color("ff985a"), true))
+	# Bright engine, a hot ion streak and a smoke trail left in world space.
+	effect.engine = SectorVisuals.effect_mesh(effect, "glow", "glow_material", Vector3(0, 0, 0.95), Vector3(2.2, 2.2, 1.0))
+	effect.engine.set_instance_shader_parameter("tint", Color("ffb36a"))
+	effect.engine.set_instance_shader_parameter("star", true)
+	effect.engine.set_instance_shader_parameter("energy", 3.5)
+	effect.trail = SectorVisuals.effect_mesh(effect, "glow", "glow_material", Vector3(0, 0, 3.4), Vector3(0.55, 5.0, 1.0))
 	effect.trail.rotation.x = PI / 2
+	effect.trail.set_instance_shader_parameter("beam", true)
+	effect.trail.set_instance_shader_parameter("tint", Color("ff8a4a"))
+	effect.trail.set_instance_shader_parameter("energy", 2.0)
+	effect.smoke = RocketEffect.smoke_trail()
+	effect.add_child(effect.smoke)
+	effect.smoke.position = Vector3(0, 0, 1.0)
 	SectorVisuals.sound(parent, "laser", effect.position)
 
 
 static func resolve(parent: Sector, id: String, location: Vector3, hit: bool) -> void:
 	for node: Node in parent.get_tree().get_nodes_in_group("rocket_feedback"):
 		if node is RocketEffect and node.sector == parent and node.event_id == id:
-			node.queue_free()
-	if hit:
-		var impact := SectorVisuals.feedback_root(parent, location, 0.4)
-		if impact != null:
-			SectorVisuals.glow(impact, Vector3.ZERO, Vector2.ONE * 5, Color("ffb76e"), 0.4)
-			SectorVisuals.sparks(impact, Vector3.ZERO, Vector3.ZERO, 4, 0.7, 0.4)
+			node.retire()
+	CombatVfx.rocket_blast(parent, location, hit)
+
+
+## A continuous smoke emitter sharing the pooled smoke look. It stays in world space
+## and is handed to the sector when the rocket ends, so the trail dissipates naturally.
+static func smoke_trail() -> GPUParticles3D:
+	if _smoke_process == null:
+		_smoke_process = EffectParticles.process_material("smoke").duplicate() as ParticleProcessMaterial
+		_smoke_process.direction = Vector3(0, 0, 1)
+		_smoke_process.spread = 12.0
+		_smoke_process.initial_velocity_min = 0.5
+		_smoke_process.initial_velocity_max = 1.5
+		_smoke_process.scale_min = 0.18
+		_smoke_process.scale_max = 0.32
+		_smoke_process.emission_sphere_radius = 0.1
+	var particles := GPUParticles3D.new()
+	particles.amount = 48
+	particles.lifetime = 1.4
+	particles.local_coords = false
+	particles.process_material = _smoke_process
+	particles.draw_pass_1 = EffectParticles.draw_mesh("smoke")
+	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	particles.visibility_aabb = AABB(-Vector3.ONE * 60.0, Vector3.ONE * 120.0)
+	return particles
+
+
+## Ends the rocket. Its smoke trail detaches and frees itself once the last puff fades.
+func retire() -> void:
+	if is_instance_valid(smoke) and is_instance_valid(sector) and is_inside_tree():
+		var held := smoke.global_transform
+		remove_child(smoke)
+		sector.add_child(smoke)
+		smoke.global_transform = held
+		smoke.emitting = false
+		smoke.create_tween().tween_callback(smoke.queue_free).set_delay(smoke.lifetime + 0.1)
+		smoke = null
+	queue_free()
 
 
 func _process(delta: float) -> void:
 	age += delta
 	var enemy := target.get_ref() as Alien
 	if not is_instance_valid(enemy) or not enemy.available() or enemy.life != encounter or age > RocketWeapons.MAX_FLIGHT_TIME + 1:
-		queue_free()
+		retire()
 		return
 	var destination := enemy.global_position + bend * maxf(0.0, 1.0 - age * 1.5)
 	var offset := destination - global_position
 	if offset.length_squared() > 0.01:
 		look_at(destination, Vector3.RIGHT if absf(offset.normalized().dot(Vector3.UP)) > 0.98 else Vector3.UP)
 		global_position = global_position.move_toward(destination, speed * delta)
-	trail.scale.y = 0.85 + sin(age * 50) * 0.15
+	trail.scale.y = 5.0 * (0.85 + sin(age * 50) * 0.15)
+	engine.set_instance_shader_parameter("opacity", 0.8 + sin(age * 73.0) * 0.2)

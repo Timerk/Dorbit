@@ -42,19 +42,24 @@ void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	p = mat2(vec2(cos(spin), sin(spin)), vec2(-sin(spin), cos(spin))) * p;
 	float t = clamp(progress, 0.0, 1.0);
-	// Billows roll outward as the puff expands.
-	float turbulence = fbm(p * 2.6 + vec2(seed * 31.0, seed * 17.0) - p * t * 1.5);
-	float radius = length(p) + (turbulence - 0.5) * 0.55;
+	// Domain-warped billows roll outward as the puff expands.
+	vec2 warp = vec2(fbm(p * 1.7 + seed * 11.0), fbm(p * 1.7 + vec2(5.2, 1.3) + seed * 7.0)) - 0.5;
+	float turbulence = fbm(p * 2.4 + warp * 1.6 + vec2(seed * 31.0, seed * 17.0) - p * t * 1.5);
+	float radius = length(p) + (turbulence - 0.5) * 0.6;
 	float edge = 0.45 + 0.4 * sqrt(t);
-	float body = 1.0 - smoothstep(edge - 0.3, edge, radius);
-	// Heat drains from the outside in; the late puff is mostly smoke.
-	float detail = fbm(p * 6.0 + vec2(seed * 13.0, t * 2.0));
-	float temperature = clamp((1.0 - radius / edge) * 1.5 * heat * (1.0 - t * 1.7) + (turbulence + detail * 0.5) * 0.4 - 0.15 - t * 0.25, 0.0, 1.0);
-	vec3 smoke = vec3(0.085, 0.075, 0.07) * (0.45 + turbulence + detail * 0.4);
-	vec3 flame = mix(vec3(0.65, 0.1, 0.02), vec3(1.0, 0.5, 0.1), smoothstep(0.15, 0.5, temperature));
-	flame = mix(flame, vec3(1.0, 0.9, 0.68), smoothstep(0.62, 0.95, temperature));
-	float glowing = smoothstep(0.04, 0.32, temperature);
-	ALBEDO = mix(smoke, flame * (0.7 + detail * 0.6) * (1.0 + temperature * 3.0), glowing);
-	float smoke_alpha = 0.85 * (1.0 - smoothstep(0.6, 1.0, t));
+	float body = 1.0 - smoothstep(edge - 0.25, edge, radius);
+	// Heat drains from the outside in; fine detail breaks the flame into licks and soot.
+	float detail = fbm(p * 6.5 + warp * 2.0 + vec2(seed * 13.0, t * 2.5));
+	float inner = clamp(1.0 - radius / edge, 0.0, 1.0);
+	float temperature = clamp(inner * 1.6 * heat * (1.0 - t * 1.5) + (turbulence - 0.5) * 0.7 + (detail - 0.5) * 0.9 - t * 0.3 + 0.12, 0.0, 1.0);
+	vec3 soot = vec3(0.05, 0.045, 0.045) * (0.5 + turbulence + detail * 0.5);
+	vec3 color = mix(vec3(0.3, 0.035, 0.01), vec3(0.95, 0.3, 0.05), smoothstep(0.12, 0.38, temperature));
+	color = mix(color, vec3(1.0, 0.68, 0.22), smoothstep(0.38, 0.62, temperature));
+	color = mix(color, vec3(1.0, 0.94, 0.8), smoothstep(0.68, 0.92, temperature));
+	// HDR: hot regions exceed 1.0 so bloom catches them; filmic keeps them from clipping.
+	color *= 0.8 + temperature * temperature * 3.2;
+	float glowing = smoothstep(0.03, 0.2, temperature);
+	ALBEDO = mix(soot, color, glowing);
+	float smoke_alpha = 0.9 * (1.0 - smoothstep(0.55, 1.0, t)) * (0.6 + detail * 0.5);
 	ALPHA = clamp(body * mix(smoke_alpha, 1.0, glowing), 0.0, 1.0);
 }
