@@ -13,6 +13,9 @@ func _initialize() -> void:
 	if not TestProfile.guard(self):
 		return
 	OS.unset_environment("DORBIT_PILOT_FILE")
+	# Condition waits send requests faster than any pilot can; only
+	# skylab_persistence_test checks the per-pilot request budget.
+	RequestBudget.enforced = false
 	run.call_deferred()
 
 
