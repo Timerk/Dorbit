@@ -173,9 +173,9 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		distant_scenery(parent)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7301
-	var rock_surface: StandardMaterial3D
+	var rock_surfaces: Array[StandardMaterial3D] = []
 	if render:
-		rock_surface = asteroid_surface()
+		rock_surfaces = asteroid_surfaces(0)
 	for index in range(24):
 		var body := StaticBody3D.new()
 		body.name = "Asteroid%d" % index
@@ -188,7 +188,7 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 			var rock := (load("res://assets/sector/asteroid-%d.glb" % (index % 3)) as PackedScene).instantiate() as Node3D
 			rock.scale = Vector3.ONE * radius
 			rock.rotation = angles
-			apply_surface(rock, rock_surface)
+			apply_surface(rock, rock_surfaces[index % 3])
 			body.add_child(rock)
 		var collider := CollisionShape3D.new()
 		var shape := SphereShape3D.new()
@@ -259,22 +259,34 @@ static func effects_quality(parent: Node) -> int:
 	return 2
 
 
-static func asteroid_surface(map: int = 0) -> StandardMaterial3D:
-	var surface := material(SectorBackdrop.ROCK_TINTS[map])
-	surface.metallic = 0.0
+static func asteroid_surfaces(map: int) -> Array[StandardMaterial3D]:
+	var result: Array[StandardMaterial3D] = []
+	for variant in range(3):
+		result.append(asteroid_surface(map, variant))
+	return result
+
+
+static func asteroid_surface(map: int, variant: int) -> StandardMaterial3D:
+	var tint: Color = SectorBackdrop.ROCK_TINTS[map]
+	var hues := [tint, tint.lerp(Color("666f82"), 0.35), tint.lerp(Color("dfe7ed"), 0.43)]
+	var surface := material(hues[variant])
+	# Ice in Sylith Hollow keeps sharp glints from roughness without metal tinting.
+	surface.metallic = 0.0 if map == 6 else (0.72 if variant == 1 else 0.32)
 	surface.roughness = 1.0
 	surface.albedo_texture = load("res://assets/sector/rock-albedo.png")
 	surface.normal_enabled = true
 	surface.normal_texture = load("res://assets/sector/rock-normal.png")
-	surface.normal_scale = 0.82
+	surface.normal_scale = 1.18
 	var packed := load("res://assets/sector/rock-orm.png") as Texture2D
 	surface.ao_enabled = true
 	surface.ao_texture = packed
 	surface.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 	surface.roughness_texture = packed
 	surface.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	surface.metallic_texture = packed
+	surface.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 	surface.uv1_triplanar = true
-	surface.uv1_scale = Vector3.ONE * 1.65
+	surface.uv1_scale = Vector3.ONE * 0.93
 	return surface
 
 

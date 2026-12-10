@@ -1,17 +1,26 @@
 # Blender environment pass
 
-The three asteroid families share a triplanar stone bake, with iron, copper,
-slate and other tints set per map. Playable rocks still follow the original
+The three asteroid families share a triplanar stone bake with dark basalt,
+lighter regolith and narrow mineral seams. Local weathering, fractures and
+different profile and size distributions give the belt depth. Playable rocks still follow the original
 collider sizes and positions. The outer belts use separately built low-detail
 meshes in the original three instanced batches. The derelict freighter has an
-asymmetric radiator silhouette and loose panels. The reconstruction area has
+asymmetric radiator silhouette, seam and grime detail over its painted armor,
+and recessed emergency lights. The reconstruction area has
 a Blender-built cargo gantry with navigation lamps.
 
 The planet shader retains the existing bombardment and extraction landmarks,
-then adds clouds, ocean glint and a more defined atmosphere. Korrath Bastion
+then adds offset cloud shadows, ocean glint, surviving settlement lights
+and a brighter scattering rim with a warm terminator. Korrath Bastion
 has volcanic fissures. The Outer Patrol and Sylith Hollow have planetary dust
-rings. The sky adds filament detail, dark dust lanes, clustered stars and
-distant galaxies at screen resolution.
+rings. The sky uses the existing panorama for broad gas shapes and isolates fine
+detail near emission fronts and dust lanes. Clustered stars and distant galaxies
+preserve the open space between clouds.
+
+The visual review used broad, soft haze and sparse bright edges from the
+[Elite Dangerous nebula gallery](https://justabout.com/elite-dangerous/38673/the-best-elite-dangerous-screenshots-nebulae)
+and restrained metallic highlights and small running lights from
+[Star Citizen's Crusader screenshot set](https://robertsspaceindustries.com/community-hub/post/corvette-cruisin-over-crusader-clouds-qZHyjXnyyVHvr).
 
 ## Rendered comparisons
 
@@ -37,10 +46,10 @@ Editable Blender scenes, review renders and full-size Godot captures are in
 | --- | --- |
 | Foreground asteroids | 4,800 triangles and one surface per model, with Godot import LODs |
 | Belt asteroids | 320 triangles per model, 480 instances in three batches per map |
-| Derelict freighter | 3,620 triangles and two surfaces |
+| Derelict freighter | 4,768 triangles and two surfaces |
 | Supply gantry | 1,648 triangles and two surfaces |
 
-The eight GLBs and three 512 px stone maps total 1.71 MB of source data.
-They replace 5.59 MB of older meshes and textures, including a separate belt
-albedo. The three stone maps use VRAM compression and mipmaps. The planet and
-nebula source textures stay at 1774 × 887 and the radiance cubemap stays at 512 px.
+The eight GLBs and four 512 px material maps total 2.14 MB of source data.
+They replace 5.59 MB of older meshes and textures. The four maps use VRAM
+compression and mipmaps. The planet and nebula source textures stay at
+1774 × 887 and the radiance cubemap stays at 512 px.

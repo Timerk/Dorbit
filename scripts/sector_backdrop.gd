@@ -133,7 +133,7 @@ static func build(parent: Node3D, map: int) -> Node3D:
 	elif map == 2:
 		planet_collectors(root, planet_position, radius, 1)
 		var wreck := Vector3(1550, 160, -2300)
-		derelict(root, wreck + Vector3(535, 230, 60), Vector3(0.2, -0.85, 0.3), 7.5)
+		derelict(root, wreck + Vector3(650, 285, 60), Vector3(0.2, -0.85, 0.3), 7.5)
 		salvage_rig(root, wreck + Vector3(150, 80, 180))
 		carrier(root, wreck, Vector3(0.15, -1.3, 0.22))
 		human_relay(root, Vector3(-1450, -280, -1500), 1.5)
@@ -218,7 +218,7 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 	# A separate thin shell carries the luminous atmosphere beyond the solid limb.
 	if label == "ColonyPlanet":
 		var shell := SphereMesh.new()
-		shell.radius = radius*1.026
+		shell.radius = radius*1.032
 		shell.height = shell.radius*2.0
 		shell.radial_segments = 96
 		shell.rings = 48
@@ -406,9 +406,23 @@ static func landmark(parent: Node3D, model: String, label: String, location: Vec
 	instance.position = location
 	instance.rotation = rotation
 	instance.scale = Vector3.ONE * scale_factor
-	SectorVisuals.configure_texture_filtering(instance)
 	for part: MeshInstance3D in instance.find_children("*", "MeshInstance3D", true, false):
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mesh := part.mesh as ArrayMesh
+		for index in mesh.get_surface_count():
+			if (mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR) == 0:
+				continue
+			var finish := part.get_active_material(index) as StandardMaterial3D
+			finish.vertex_color_use_as_albedo = true
+			finish.vertex_color_is_srgb = false
+			if label == "DerelictFreighter":
+				finish.albedo_color = Color("e0e5eb")
+				finish.albedo_texture = load("res://assets/sector/freighter-panel-albedo.png")
+				finish.uv1_triplanar = true
+				finish.uv1_scale = Vector3.ONE * 0.054
+				finish.metallic = 0.30
+				finish.roughness = 0.74
+	SectorVisuals.configure_texture_filtering(instance)
 	parent.add_child(instance, true)
 
 
@@ -420,25 +434,34 @@ static func reconstruction(parent: Node3D) -> void:
 static func asteroid_belt(parent: Node3D, map: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4671+map*41
-	var surface := SectorVisuals.asteroid_surface(map)
-	surface.normal_enabled = false
-	surface.ao_enabled = false
-	surface.roughness_texture = null
-	surface.uv1_scale = Vector3.ONE*0.8
 	for variant in range(3):
+		var surface := SectorVisuals.asteroid_surface(map, variant)
+		surface.normal_enabled = false
+		surface.ao_enabled = false
+		surface.roughness_texture = null
+		surface.metallic_texture = null
+		surface.metallic = 0.06
+		surface.uv1_scale = Vector3.ONE * 0.8
+		surface.vertex_color_use_as_albedo = true
 		var source := (load("res://assets/sector/asteroid-belt-%d.glb" % variant) as PackedScene).instantiate()
 		var shape := (source.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D).mesh
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.use_colors = true
 		instances.mesh = shape
 		instances.instance_count = 160
 		for index in range(instances.instance_count):
 			var angle := rng.randf_range(0,TAU)
 			var distance := rng.randf_range(1950,2600)
 			var location := Vector3(cos(angle)*distance,rng.randf_range(-640,-220)+sin(angle*2.0)*140.0,sin(angle)*distance)
-			var radius := rng.randf_range(8,45) if index % 16 != 0 else rng.randf_range(65,110)
+			var size_roll := rng.randf()
+			var radius := lerpf(5.5, 65.0, size_roll * size_roll)
+			if index % 23 == 0:
+				radius = lerpf(90.0, 138.0, size_roll)
 			var basis := Basis.from_euler(Vector3(rng.randf(),rng.randf(),rng.randf())).scaled(Vector3.ONE*radius)
 			instances.set_instance_transform(index,Transform3D(basis,location))
+			var shade := lerpf(0.39, 1.0, rng.randf())
+			instances.set_instance_color(index, Color(shade, shade, shade))
 		var belt := MultiMeshInstance3D.new()
 		belt.name = "AsteroidBelt%d" % variant
 		belt.multimesh = instances

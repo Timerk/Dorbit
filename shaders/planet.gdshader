@@ -21,6 +21,16 @@ void vertex() {
 	local_position = VERTEX;
 }
 
+float cloud_cover(vec3 direction, vec3 seed) {
+	vec3 latitudes = direction * vec3(7.5, 14.0, 7.5);
+	float shear = celestial_noise(direction * 4.1 + seed) - 0.5;
+	vec3 weather = latitudes + seed + vec3(shear * 4.7, shear * 2.4, -shear * 3.9);
+	float vapor = celestial_noise(weather) * 0.68
+		+ celestial_noise(weather * 2.19 + vec3(2.1, 3.7, 5.0)) * 0.24
+		+ celestial_noise(weather * 5.1) * 0.13;
+	return smoothstep(0.45, 0.71, vapor);
+}
+
 void fragment() {
 	vec3 d = normalize(local_position);
 	vec2 uv = vec2(fract(atan(d.x, d.z) / TAU + 0.5 + surface_rotation),
@@ -48,37 +58,48 @@ void fragment() {
 	surface = mix(surface, surface * (0.35 + terraces * 0.36), excavation);
 
 	float lit = dot(d, sun_direction);
-	float daylight = smoothstep(-0.11, 0.88, lit);
-	float night = 1.0 - smoothstep(-0.18, 0.18, lit);
+	float daylight = smoothstep(-0.095, 0.78, lit);
+	float night = 1.0 - smoothstep(-0.18, 0.14, lit);
 	vec3 view_direction = normalize(CAMERA_POSITION_WORLD - NODE_POSITION_WORLD - local_position);
 	float facing = max(dot(d, view_direction), 0.0);
 	vec3 half_vector = normalize(sun_direction + view_direction);
-	float glint = pow(max(dot(d, half_vector), 0.0), 54.0) * water * daylight;
+	float mirroring = max(dot(d, half_vector), 0.0);
+	float glint = (0.32 * pow(mirroring, 22.0) + 1.15 * pow(mirroring, 85.0)) * water * daylight;
 
 	float clouds = 0.0;
+	float cloud_shadow = 0.0;
+	float cloud_edge = 0.0;
 	if (cloud_amount > 0.0) {
-		vec3 weather = d * vec3(7.5, 16.0, 7.5) + seed;
-		float shear = celestial_noise(d * 5.2 + seed) - 0.5;
-		weather += vec3(shear * 4.1, shear * 2.2, -shear * 3.4);
-		float vapor = celestial_noise(weather) * 0.70
-			+ celestial_noise(weather * 2.19 + vec3(2.1, 3.7, 5.0)) * 0.22
-			+ celestial_noise(weather * 5.1) * 0.12;
-		clouds = smoothstep(0.48, 0.76, vapor) * cloud_amount;
+		float overhead = cloud_cover(d, seed);
+		vec3 along_sun = sun_direction - d * lit;
+		vec3 shadow_ray = normalize(d + along_sun * (0.037 / max(0.27, lit + 0.19)));
+		float shifted = cloud_cover(shadow_ray, seed);
+		clouds = overhead * cloud_amount;
+		cloud_shadow = shifted * cloud_amount * daylight;
+		cloud_edge = max(overhead - shifted, 0.0) * cloud_amount;
 	}
 
-	float inhabited = smoothstep(0.51, 0.78, celestial_noise(d * 38.0 + seed));
-	float windows = smoothstep(0.58, 0.98, celestial_noise(d * 390.0 + seed));
-	float survival = smoothstep(0.018, 0.075, max(painted.r, max(painted.g, painted.b)));
-	float cities = windows * inhabited * land * settlement_amount * mix(1.0, survival, war_damage);
-	vec3 emission = vec3(1.0, 0.54, 0.21) * cities * night * (1.0 - excavation) * 0.88;
+	vec3 emission = vec3(0.0);
+	if (settlement_amount > 0.0) {
+		float settlements = celestial_noise(d * 26.0 + seed) * 0.74 + shelves * 0.26;
+		float inhabited = smoothstep(0.49, 0.74, settlements);
+		float windows = smoothstep(0.54, 0.85, celestial_noise(d * 232.0 + seed));
+		float streets = 1.0 - smoothstep(0.011, 0.047, abs(celestial_noise(d * 73.0 + seed) - 0.48));
+		float survival = smoothstep(0.034, 0.16, max(painted.r, max(painted.g, painted.b)));
+		float cities = inhabited * land * settlement_amount * mix(1.0, survival, war_damage);
+		emission = vec3(1.0, 0.47, 0.13) * cities * night * (1.0 - excavation)
+			* (windows * 1.64 + streets * 0.49 + 0.077);
+	}
 	float fissure = smoothstep(0.92, 0.995, ridges) * smoothstep(0.56, 0.86, shelves);
 	emission += vec3(1.15, 0.26, 0.034) * fissure * volcanic_amount * (0.15 + 0.85 * night);
 
-	vec3 ground = surface * (0.11 + 1.0 * daylight) + emission + vec3(0.90, 0.94, 1.0) * glint * 0.58;
-	vec3 cloud_light = mix(atmosphere_color.rgb * 0.085, vec3(0.73, 0.79, 0.87), daylight);
-	float rim = pow(1.0 - facing, 4.5);
-	float twilight = exp(-abs(lit) * 7.0);
-	vec3 scattering = mix(atmosphere_color.rgb, vec3(0.64, 0.29, 0.13), twilight * 0.35);
-	ALBEDO = mix(ground * (1.0 - 0.21 * clouds), cloud_light, clouds)
-		+ scattering * rim * (0.03 + 0.40 * daylight + 0.12 * twilight);
+	vec3 ground = surface * (0.072 + 1.0 * daylight) * (1.0 - 0.62 * cloud_shadow);
+	ground += emission + vec3(0.90, 0.94, 1.0) * glint * (1.0 - 0.82 * cloud_shadow);
+	vec3 cloud_light = mix(atmosphere_color.rgb * 0.080, vec3(0.65, 0.76, 0.89), daylight);
+	cloud_light += vec3(1.0, 0.78, 0.63) * cloud_edge * daylight * 0.51;
+	float rim = pow(1.0 - facing, 4.0);
+	float twilight = exp(-abs(lit + 0.035) * 9.0);
+	vec3 scattering = mix(atmosphere_color.rgb, vec3(0.91, 0.37, 0.13), twilight * 0.51);
+	ALBEDO = mix(ground, cloud_light, min(clouds * 1.28, 1.0))
+		+ scattering * rim * (0.045 + 0.61 * daylight + 0.28 * twilight);
 }

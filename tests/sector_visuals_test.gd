@@ -130,6 +130,8 @@ func check_campaign_backdrops() -> void:
 		check(backdrop.is_visible_in_tree() and backdrop.position == SectorMaps.origin(map), "Current map backdrop follows its sector origin")
 		check(backdrop.find_children("*", "CollisionObject3D", true, false).is_empty(), "Background landmarks add no collision or targeting bodies")
 		check_asteroid_art(flight, backdrop, map)
+		if map == 2:
+			check_freighter_finish(backdrop.get_node("DerelictFreighter"))
 		var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
 		check(planet.position.length()-(planet.mesh as SphereMesh).radius > Sector.MAP_RADIUS, "Colony planet is outside the entire flight volume")
 		var planet_material := planet.material_override as ShaderMaterial
@@ -173,16 +175,34 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 	var surface := rock.material_override as StandardMaterial3D
 	check(surface.albedo_color == SectorBackdrop.ROCK_TINTS[map], "Asteroid minerals follow the current map palette")
 	check(surface.ao_enabled and surface.normal_enabled and surface.roughness_texture != null
-		and surface.roughness_texture == surface.ao_texture
+		and surface.roughness_texture == surface.ao_texture and surface.metallic_texture == surface.ao_texture
 		and surface.ao_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_RED
-		and surface.roughness_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_GREEN,
-		"Foreground rocks use their detail normal and share a packed roughness and occlusion map")
+		and surface.roughness_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		and surface.metallic_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_BLUE,
+		"Foreground rocks have a detail normal and share packed mineral, roughness and occlusion data")
 	check(rock.mesh.get_faces().size() <= 5000 * 3, "Foreground rock geometry fits its authoring budget")
 	for variant in range(3):
 		var belt := backdrop.get_node("AsteroidBelt%d" % variant) as MultiMeshInstance3D
 		var shape := belt.multimesh.mesh
-		check(belt.multimesh.instance_count == 160 and shape.get_faces().size() == 320 * 3,
+		check(belt.multimesh.instance_count == 160 and shape.get_faces().size() == 320 * 3 and belt.multimesh.use_colors,
 			"Each asteroid belt family uses its low-detail mesh in one batch")
+
+
+func check_freighter_finish(freighter: Node3D) -> void:
+	var hull_surfaces := 0
+	var lamp_surfaces := 0
+	for part: MeshInstance3D in freighter.find_children("*", "MeshInstance3D", true, false):
+		var mesh := part.mesh as ArrayMesh
+		for index in mesh.get_surface_count():
+			var finish := part.get_active_material(index) as StandardMaterial3D
+			if (mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR) != 0:
+				check(finish.vertex_color_use_as_albedo and finish.uv1_triplanar
+					and finish.albedo_texture != null and finish.albedo_texture.resource_path.ends_with("freighter-panel-albedo.png"),
+					"Freighter armor renders its vertex paint under the weathered panel texture")
+				hull_surfaces += 1
+			elif finish.emission_enabled:
+				lamp_surfaces += 1
+	check(hull_surfaces == 1 and lamp_surfaces == 1, "Freighter keeps a separate emergency light surface")
 
 
 func static_obstacles(node: Node) -> Array:

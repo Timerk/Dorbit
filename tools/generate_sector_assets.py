@@ -48,26 +48,49 @@ def periodic_field(rng, size, cells_y, cells_x):
 def stone_textures():
     rng = np.random.default_rng(7301)
     size = 512
-    strata = periodic_field(rng, size, 22, 6)
-    breccia = periodic_field(rng, size, 27, 24)
+    strata = periodic_field(rng, size, 15, 5)
+    breccia = periodic_field(rng, size, 19, 17)
+    dust = np.clip((periodic_field(rng, size, 7, 8) + .30 * breccia - .44) * 2.3, 0, 1)
     grain = periodic_field(rng, size, 92, 92)
     pores = periodic_field(rng, size, 128, 128)
-    fissures = np.clip(1 - np.abs(strata + .22 * breccia - .58) * 55, 0, 1)
-    veins = np.clip(1 - np.abs(strata + .27 * breccia - .79) * 15, 0, 1)
-    veins *= np.clip((breccia - .20) * 1.5, 0, 1)
+    seam = strata + .24 * breccia
+    fissures = np.clip(1 - np.abs(seam - .58) * 39, 0, 1)
+    veins = np.clip(1 - np.abs(seam - .82) * 18, 0, 1)
+    veins *= np.clip((breccia - .41) * 2.5, 0, 1)
     cavity = np.clip((pores - .67) * 3, 0, 1)
-    light = np.clip(.27 + breccia * .22 + grain * .09 - fissures * .16 - cavity * .07, .09, 1)
-    albedo = light[:, :, None] * np.array([.91, .86, .81]) + veins[:, :, None] * [.16, .13, .095]
-    height = .5 * strata + .25 * breccia + .11 * grain - .14 * fissures - .12 * cavity
+    light = np.clip(.16 + breccia * .19 + grain * .07 - fissures * .19 - cavity * .07, .055, 1)
+    basalt = light[:, :, None] * [.83, .91, 1.0]
+    albedo = basalt + dust[:, :, None] * [.22, .185, .147] + veins[:, :, None] * [.40, .38, .36]
+    height = .36 * strata + .41 * breccia + .09 * grain - .21 * fissures - .12 * cavity
     dx = np.roll(height, 1, 1) - np.roll(height, -1, 1)
     dy = np.roll(height, 1, 0) - np.roll(height, -1, 0)
-    normal = np.stack((dx * 4, dy * 4, np.ones_like(dx)), axis=-1)
+    normal = np.stack((dx * 5, dy * 5, np.ones_like(dx)), axis=-1)
     normal /= np.linalg.norm(normal, axis=-1)[:, :, None]
     occlusion = np.clip(1 - .41 * fissures - .30 * cavity, 0, 1)
-    roughness = np.clip(.89 - .30 * veins + .08 * cavity, 0, 1)
+    roughness = np.clip(.73 + .22 * dust - .54 * veins + .12 * cavity, .19, 1)
     return (texture("rock-albedo", albedo, True),
             texture("rock-normal", normal * .5 + .5, False),
-            texture("rock-orm", np.stack((occlusion, roughness, np.zeros_like(occlusion)), axis=-1), False))
+            texture("rock-orm", np.stack((occlusion, roughness, veins), axis=-1), False))
+
+
+def hull_texture():
+    rng = np.random.default_rng(4113)
+    size = 512
+    y, x = np.indices((size, size))
+    panel_y = y // 128
+    offset_x = (x + (panel_y % 2) * 64) % size
+    seam = (offset_x % 128 < 2) | (y % 128 < 2)
+    edge = (offset_x % 128 == 3) | (y % 128 == 3)
+    panel_value = rng.uniform(.53, .93, (4, 4))[panel_y, offset_x // 128]
+    grain = periodic_field(rng, size, 79, 83)
+    stains = periodic_field(rng, size, 12, 31) * periodic_field(rng, size, 8, 10)
+    streaks = (1 - y % 128 / 128) ** 3 * stains
+    rivet = ((offset_x % 32 - 7) ** 2 + (y % 128 - 8) ** 2) < 5
+    tone = np.clip(panel_value + (grain - .5) * .19 - .36 * stains - .28 * streaks, .20, 1)
+    tone[edge | rivet] = .94
+    tone[seam] = .13
+    rgb = tone[:, :, None] * np.array([.89, .93, .97]) + stains[:, :, None] * [.12, .052, .017]
+    return texture("freighter-panel-albedo", rgb, True)
 
 
 def clear():
@@ -127,6 +150,7 @@ def bake_panel_palette(objects, lamp):
         paint.data.foreach_set("color", original.diffuse_color[:] * len(paint.data))
         obj.data.color_attributes.render_color_index = 0
         obj.data.materials[0] = finish
+    return finish
 
 
 def box(name, position, size, mat, bevel=.08):
@@ -208,25 +232,26 @@ def asteroid(variant, subdivisions, mat):
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdivisions, radius=1)
     obj = bpy.context.object
     obj.name = ["Breccia", "Ironstone", "Basalt shard"][variant]
-    axes = Vector([(1, .90, .77), (.83, 1, .83), (1, .73, .66)][variant])
-    craters = [(direction(rng), rng.uniform(.13, .39), rng.uniform(.055, .15)) for _ in range(14)]
-    faces = [(direction(rng), rng.uniform(.56, .74)) for _ in range(6)]
+    axes = Vector([(1, .91, .87), (.76, 1, .74), (1, .57, .70)][variant])
+    craters = [(direction(rng), rng.uniform(.13, .40), rng.uniform(.075, .19)) for _ in range(12)]
+    craters.insert(0, (Vector((.29, -.83, .47)).normalized(), .43, .22))
+    faces = [(direction(rng), rng.uniform(.48, .70)) for _ in range(7)]
     seed = Vector((variant * 7, 2, 8))
     for vertex in obj.data.vertices:
         d = vertex.co.normalized()
-        r = .88 + noise.fractal(d * 2.7 + seed, 1, 2, 3) * .21
+        r = .90 + noise.fractal(d * 2.6 + seed, 1, 2, 3) * .26
         for plane, offset in faces:
             facing = d.dot(plane)
             if facing > .4:
                 # Smooth minimum bevels the transition into a planar fracture.
                 flat = offset / facing
-                blend = max(.08 - abs(r - flat), 0.0) / .08
-                r = min(r, flat) - blend * blend * .02
+                blend = max(.055 - abs(r - flat), 0.0) / .055
+                r = min(r, flat) - blend * blend * .01375
         for center, width, depth in craters:
             dist = (d - center).length / width
             r -= depth * math.exp(-dist**4 * 2.3)
-            r += depth * .35 * math.exp(-((dist - .95) / .18)**2)
-        r += noise.fractal(d * 13 + seed, 1, 2, 2) * .041
+            r += depth * .42 * math.exp(-((dist - .94) / .16)**2)
+        r += noise.fractal(d * 15 + seed, 1, 2, 2) * .046
         vertex.co = Vector((d.x * axes.x, d.y * axes.y, d.z * axes.z)) * r
     scale = .98 / max(vertex.co.length for vertex in obj.data.vertices)
     for vertex in obj.data.vertices:
@@ -281,10 +306,10 @@ def rocks():
 
 def derelict():
     clear()
-    hull = material("Derelict hull", (.13, .17, .21), .45)
-    metal = material("Exposed frame", (.30, .31, .29), .6)
+    hull = material("Derelict hull", (.12, .17, .22), .45)
+    metal = material("Exposed frame", (.27, .23, .19), .6)
     dark = material("Scorched machinery", (.035, .045, .05), .2)
-    ember = material("Emergency lights", (.7, .24, .06), emission=.7)
+    ember = material("Emergency lights", (.95, .31, .075), emission=1.5)
     ceramic = material("Oxidized safety panels", (.46, .22, .095), .35)
     box("Freighter keel", (0, -4, 4), (11, 6, 80), hull, .6)
     box("Armored stern spine", (0, 7, 23), (15, 5, 29), hull, .9)
@@ -299,14 +324,27 @@ def derelict():
             if z < 22:
                 brace = box("Diagonal rib", (side*10, 0, z+5), (1, 16, 1), metal)
                 brace.rotation_euler.x = side * .53
-    box("Aft bulkhead", (0, 1, 36), (23, 18, 6), hull, .3)
-    bridge = box("Damaged bridge", (0, 12, 25), (14, 8, 15), hull, .2)
-    bridge.rotation_euler.y = .12
-    box("Unpowered bridge glazing", (0, 13, 16.8), (10, 3, .3), dark)
+    box("Aft bulkhead", (0, 1, 36), (23, 18, 6), hull, 1.5)
+    box("Command deck", (0, 11, 25), (15, 5, 15), hull, 1.5)
+    box("Armored bridge crown", (0, 14, 27), (10.5, 3, 10), metal, 1.05)
+    box("Recessed bridge glazing", (0, 12, 17.45), (9.5, 1.9, .45), dark, .15)
+    box("Split bow armor", (0, -2, -34), (10, 6.2, 8.5), hull, 1.6)
+    for x in (-3.5, -2.05, 2.25, 3.65):
+        box("Porthole frame", (x, 12, 17.1), (1.1, 1.2, .28), hull, .08)
+        if x != 2.25:
+            box("Bridge emergency window", (x, 12, 16.94), (.68, .40, .1), ember, 0)
     for side in (-1, 1):
+        for z in (-25, -14, 9, 21, 31):
+            box("Navigation light recess", (side*11.05, 3.8, z), (.6, 1.35, 2.2), dark, .12)
+            if z in (-25, 9, 31):
+                box("Running light", (side*11.38, 3.8, z), (.12, .46, 1.35), ember, 0)
+        for z in (10, 22, 30):
+            box("Raised service panel", (side*11.8, -3.1, z), (.6, 3.25, 3.6), metal, .28)
         box("Drive pylon", (side*15, -3, 22), (12, 4, 6), metal)
         box("Drive housing", (side*19, -3, 24), (9, 11, 25), hull, .3)
         box("Dead drive nozzle", (side*19, -3, 37), (7, 9, 1), dark)
+        box("Outboard marker", (side*23.58, 1.15, 30), (.18, .46, 2.8), ember, 0)
+        box("Aft service light", (side*17, 1.9, 36.57), (2.1, .49, .18), ember, 0)
         wing_length = 32 if side == 1 else 13
         wing_center = side * (13 + wing_length * .5)
         box("Sheared radiator", (wing_center, 0, 3), (wing_length, 1, 16), metal, .3)
@@ -320,9 +358,29 @@ def derelict():
             panel.rotation_euler = (index*.48, side*index*.32, .2+index*.8)
     for x in (-7, 7):
         box("Sparse emergency lamp", (x, 9.3, 36), (.7, .2, .8), ember, 0)
+        box("Aft ladder light", (x, 6.7, 39.05), (1.55, .4, .14), ember, 0)
     parts = list(bpy.context.scene.objects)
-    bake_panel_palette(parts, ember)
+    finish = bake_panel_palette(parts, ember)
     export("derelict", parts)
+    # Godot applies the same world-scale tile to the exported color-bearing surface.
+    nodes, links = finish.node_tree.nodes, finish.node_tree.links
+    panel = nodes.new("ShaderNodeTexImage")
+    panel.image = hull_texture()
+    panel.projection = "BOX"
+    panel.projection_blend = .14
+    coords = nodes.new("ShaderNodeTexCoord")
+    convert = nodes.new("ShaderNodeVectorMath")
+    convert.operation = "SCALE"
+    convert.inputs["Scale"].default_value = .060
+    links.new(coords.outputs["Object"], convert.inputs[0])
+    links.new(convert.outputs["Vector"], panel.inputs["Vector"])
+    tint = nodes.new("ShaderNodeMixRGB")
+    tint.blend_type = "MULTIPLY"
+    tint.inputs[0].default_value = 1.0
+    paint = next(node for node in nodes if node.bl_idname == "ShaderNodeVertexColor")
+    links.new(paint.outputs["Color"], tint.inputs[1])
+    links.new(panel.outputs["Color"], tint.inputs[2])
+    links.new(tint.outputs["Color"], nodes.get("Principled BSDF").inputs["Base Color"])
     save_source("derelict-freighter", (75, -115, 64), (0, 0, 0), 127)
 
 

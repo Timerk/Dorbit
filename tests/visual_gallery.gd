@@ -123,6 +123,11 @@ func run() -> void:
 
 
 func capture_environments() -> void:
+	var rock := sector.get_node("Asteroid4") as Node3D
+	await pose(rock.position + Vector3(12, 5, 25), rock.position)
+	await capture("hero-rock")
+	await pose(Vector3(185, 140, -380), SectorBackdrop.THEMES[0]["planet"] as Vector3)
+	await capture("colony-limb")
 	for map: int in SectorMaps.MAPS:
 		sector.player.map_id = map
 		sector.activate_map(map)
@@ -136,6 +141,8 @@ func capture_environments() -> void:
 	var origin := SectorMaps.origin(2)
 	await pose(origin + Vector3(100, 30, 30), origin + Vector3(1550, 160, -2300))
 	await capture("wreck")
+	await pose(origin + Vector3(610, 105, -810), origin + Vector3(2200, 445, -2240))
+	await capture("freighter-detail")
 	sector.queue_free()
 	await process_frame
 	quit(0)

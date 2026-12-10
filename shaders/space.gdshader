@@ -60,22 +60,31 @@ void sky() {
 		COLOR = (background + nebula * poles * corridor) * reflection_energy
 			+ sun_color.rgb * pow(sun_angle, 12.0) * 0.15;
 	} else {
-		float swell = celestial_noise(d * 10.0 + cloud_offset);
-		float strands = celestial_noise(d * 47.0 + cloud_offset + vec3(swell * 4.0));
-		float dust = smoothstep(0.20, 0.59, abs(strands - 0.4) + swell * 0.37);
-		float filaments = celestial_noise(d * 128.0 + cloud_offset);
-		vec3 nebula = gas * pow(value, 1.07) * (0.24 + 0.52 * dust)
-			+ nebula_light.rgb * pow(value, 1.9) * (0.35 + 0.31 * filaments);
+		vec3 diffusion = textureLod(nebula_panorama, uv, 4.8).rgb;
+		diffusion = mix(diffusion, textureLod(nebula_panorama, vec2(1.0 - uv.x, uv.y), 4.8).rgb, seam);
+		float glow = max(diffusion.r, max(diffusion.g, diffusion.b));
+		float swell = celestial_noise(d * 3.6 + cloud_offset);
+		float cloud_light = smoothstep(0.16, 0.64, glow * 0.80 + swell * 0.26);
+		// The painting carries the dust structure. Preserve its steep edges in the bright clouds.
+		float lane = smoothstep(0.02, 0.25, glow - value) * smoothstep(0.19, 0.48, glow);
+		float boundary = smoothstep(0.17, 0.50, glow) * (1.0 - smoothstep(0.56, 0.95, value));
+		float filaments = max(value - glow, 0.0) * boundary;
+		vec3 cold_gas = mix(gas, nebula_light.rgb, 0.48);
+		vec3 core_color = mix(nebula_light.rgb, vec3(0.73, 0.81, 0.92), 0.23);
+		vec3 nebula = cold_gas * (0.27 * glow + 0.21 * glow * cloud_light);
+		nebula += gas * pow(value, 1.29) * (0.24 + 0.31 * cloud_light);
+		nebula += core_color * (pow(value, 2.85) * cloud_light * 0.67 + filaments * 0.22);
+		nebula *= 1.0 - lane * 0.63;
 		background += nebula * poles * corridor;
 		float disc = smoothstep(0.99961, 0.99974, sun_angle);
-		float corona = pow(sun_angle, 1250.0) * (0.55 + strands * 1.35)
+		float corona = pow(sun_angle, 1250.0) * (0.84 + swell * 0.47)
 			+ pow(sun_angle, 112.0) * 0.25 + pow(sun_angle, 13.0) * 0.07;
 		float granules = celestial_noise((d - sun_axis) * 920.0 + cloud_offset);
 		vec3 sun = sun_color.rgb * (corona + disc * (1.55 + granules * 0.70))
 			+ vec3(1.0, 0.58, 0.25) * disc * (1.0 - smoothstep(0.99976, 0.99997, sun_angle)) * 0.34;
-		vec3 starlight = stars(d, 370.0, 0.60, 0.20) * (0.20 + 0.32 * dust)
+		vec3 starlight = stars(d, 370.0, 0.63, 0.20) * (0.34 - 0.18 * cloud_light)
 			+ stars(d, 111.0, 0.94, 0.18) * 1.15;
-		float cluster_density = smoothstep(0.60, 0.84, swell);
+		float cluster_density = smoothstep(0.59, 0.84, swell);
 		starlight += stars(d + cloud_offset * 0.012, 235.0, 0.72, 0.22) * cluster_density * 1.05;
 		float galaxy_longitude = panorama_rotation * TAU + 1.28;
 		vec3 anchor = normalize(vec3(cos(galaxy_longitude), 0.32, -sin(galaxy_longitude)));

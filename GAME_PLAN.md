@@ -1227,13 +1227,14 @@ The twelve ship meshes and model previews live under `assets/ships` and `assets/
 
 Outpost 01 looks out on a blue and teal nebula and the war-damaged colony
 ocean world. Surface shading adds coastal variation, sun glint, layered cloud
-cover, surviving night settlements and a thin atmospheric limb. Dust lanes,
-star clusters, distant galaxies and a structured solar corona enrich the sky.
+cover with offset shadows, surviving night settlements and a luminous atmospheric
+limb. Broad nebula glow gives way to narrow dust lanes and emission filaments.
+Star clusters, distant galaxies and a structured solar corona enrich the sky.
 The corona tracks the flight light and the existing lens flare.
 
-Blender supplies three asteroid families with beveled fractures, impact
-craters and a shared set of baked albedo, normal, roughness and cavity maps.
-Derelict freighters have exposed frames and a sheared radiator. An external
+Blender supplies three asteroid families with narrow fracture bevels, deep impact
+craters and shared basalt, regolith and mineral seam maps. Derelict freighters
+have exposed frames, stained paneling, emergency lights and a sheared radiator. An external
 supply gantry with cargo racks dresses the station's reconstruction area
 beyond the flight boundary. The runtime art supports Compatibility and
 dedicated servers build only obstacle physics. Editable Blender sources and

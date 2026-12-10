@@ -8,8 +8,8 @@ Original models and textures generated for Dorbit by
   existing spherical collision envelopes.
 - `asteroid-belt-0/1/2.glb`: 320-triangle distant versions of the same families.
 - `rock-albedo.png`, `rock-normal.png` and `rock-orm.png`: 512 px triplanar
-  bakes shared across all maps. The packed map uses red for cavity occlusion
-  and green for perceptual roughness. The blue channel is reserved for metalness.
+  bakes shared across all maps. The packed map uses red for cavity occlusion,
+  green for perceptual roughness and blue for mineral reflectivity.
 - `outpost-01.glb`: concept-guided cobalt tower, six recessed hangars, armored
   buttresses, command crown and four docking blades; eight material surfaces.
   Built by [tools/build_station.py](../../tools/build_station.py), also called by
@@ -24,7 +24,9 @@ Original models and textures generated for Dorbit by
 - `station-panels.png`, `outpost-01_station-panels.png`: legacy ring-station maps,
   retained for existing references; the new station does not use them.
 - `derelict.glb`: damaged freighter with exposed ribs, detached hull fragments
-  and a sheared radiator. Panel colors are baked into the lit surface.
+  and a sheared radiator. Panel colors are baked into the lit surface, under
+  the 512 px `freighter-panel-albedo.png` weathering tile. Recessed windows and
+  running lights use the emissive surface.
 - `outpost-supply-stage.glb`: two-material cobalt cargo gantry beyond the
   home flight boundary. Its source, the freighter and the rocks are in
   `art/environment-upgrade/README.md` in the art archive.
