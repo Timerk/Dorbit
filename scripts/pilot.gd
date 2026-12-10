@@ -1,7 +1,7 @@
 class_name Pilot
 extends SpaceShip
 
-const INERTIA_REFERENCE_SPEED: float = 41.0 # Starter Liberator with its Ion engine.
+const INERTIA_REFERENCE_SPEED: float = 41.0 # Starter Waymark with its Ion engine.
 const INERTIA_FALLOFF_SPEED: float = 40.0
 const MIN_INERTIA_RATIO: float = 0.3
 # Servers turn remote ships toward commanded angles no faster than this. Mouse

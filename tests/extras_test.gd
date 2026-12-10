@@ -79,7 +79,7 @@ func run() -> void:
 	check(CargoResources.capacity(combat.inventory) == 800 and client.cargo_capacity == 800, "Cargo expansion replicates")
 	var before := extra_state(store)
 	await station(client, "fit", owned["rep-2"], "starter", "extra3")
-	check(extra_state(store) == before, "A second robot cannot stack with REP-1")
+	check(extra_state(store) == before, "A second robot cannot stack with Mender I")
 	check(store.commit({}, {}, {"pilot0": {"starter": {"prometium": 500}}}), "Load expanded cargo")
 	server.session.combat.cargo_holds[id] = store.pilots["pilot0"]["cargo"].duplicate(true)
 	before = extra_state(store)
@@ -190,7 +190,7 @@ func run() -> void:
 	await settle(0.5)
 	var hull := remote.hull
 	Extras.tick_repair(remote, 1.0, false)
-	check(is_equal_approx(remote.hull - hull, remote.max_hull / 165.0), "REP-1 auto-repairs at its full-hull rate")
+	check(is_equal_approx(remote.hull - hull, remote.max_hull / 165.0), "Mender I auto-repairs at its full-hull rate")
 	remote.velocity = Vector3(0, 0, -78)
 	hull = remote.hull
 	Extras.tick_repair(remote, 1.0, false)
@@ -228,8 +228,8 @@ func run() -> void:
 	check(client.player.robot_repairing and is_equal_approx(client.player.hull, remote.hull), "Robot status and health replicate")
 	check(client.player.repair_visual != null and client.player.repair_visual.visible and client.player.repair_visual.beams.size() == 2, "Working robot and repair beams appear on the local ship")
 	check(observer.session.ships.has(id) and observer.session.ships[id].repair_visual.visible, "Working repair bot is visible on a remote pilot")
-	check(client.player.repair_visual.model_id == "rep-1" and observer.session.ships[id].repair_visual.model_id == "rep-1", "REP-1 model follows the equipped tier on local and remote pilots")
-	check(client.player.repair_visual.tool_tips.size() == 2 and client.player.repair_visual.tool_tips.all(func(tip): return is_instance_valid(tip)), "REP-1 beams have two real modeled tool attachment points")
+	check(client.player.repair_visual.model_id == "rep-1" and observer.session.ships[id].repair_visual.model_id == "rep-1", "Mender I model follows the equipped tier on local and remote pilots")
+	check(client.player.repair_visual.tool_tips.size() == 2 and client.player.repair_visual.tool_tips.all(func(tip): return is_instance_valid(tip)), "Mender I beams have two real modeled tool attachment points")
 	check_tool_beams(client.player.repair_visual)
 	check_tool_beams(observer.session.ships[id].repair_visual)
 	check(remote.repair_visual == null, "Dedicated server does not create repair visuals")
@@ -275,7 +275,7 @@ func run() -> void:
 	# Exercise the real authority's commit path and client supply snapshots.
 	check(store.persist(store.pilots.merged({"pilot0": pilot}, true)), "Save disposable configured fitting")
 	server.session.combat.apply_equipment(id)
-	check(remote.repair_seconds == 120.0, "REP-2 replaces REP-1 with its faster repair rate")
+	check(remote.repair_seconds == 120.0, "Mender II replaces Mender I with its faster repair rate")
 	remote.position = Vector3(0, 200, 0)
 	remote.hull = remote.max_hull * 0.5
 	remote.time_since_hit = 100.0
@@ -283,8 +283,8 @@ func run() -> void:
 	remote.repair_requested = true
 	Extras.tick_repair(remote, 0.1, false)
 	await replicate(server)
-	check(client.player.repair_visual.model_id == "rep-2" and observer.session.ships[id].repair_visual.model_id == "rep-2", "Replacing REP-1 switches existing visuals to REP-2 on local and remote pilots")
-	check(client.player.repair_visual.beams.size() == 4 and client.player.repair_visual.tool_tips.size() == 4 and client.player.repair_visual.tool_tips.all(func(tip): return is_instance_valid(tip)), "REP-2 deploys four beams attached to its four modeled tools")
+	check(client.player.repair_visual.model_id == "rep-2" and observer.session.ships[id].repair_visual.model_id == "rep-2", "Replacing Mender I switches existing visuals to Mender II on local and remote pilots")
+	check(client.player.repair_visual.beams.size() == 4 and client.player.repair_visual.tool_tips.size() == 4 and client.player.repair_visual.tool_tips.all(func(tip): return is_instance_valid(tip)), "Mender II deploys four beams attached to its four modeled tools")
 	check_tool_beams(client.player.repair_visual)
 	check_tool_beams(observer.session.ships[id].repair_visual)
 	await capture(client, "extras-repair-rep-2")

@@ -24,7 +24,7 @@ const ACTIONS := {
 	"cycle_target": "Cycle target", "fire": "Toggle automatic fire", "repair": "Repair",
 	"autopilot": "Toggle autopilot",
 	"jump_gate": "Jump through nearby gate",
-	"rocket": "Fire single rocket", "launcher": "Load / fire Hellstorm",
+	"rocket": "Fire single rocket", "launcher": "Load / fire launcher",
 	"quickslot_1": "Quickslot 1", "quickslot_2": "Quickslot 2",
 	"quickslot_3": "Quickslot 3", "quickslot_4": "Quickslot 4",
 	"quickslot_5": "Quickslot 5", "quickslot_6": "Quickslot 6",

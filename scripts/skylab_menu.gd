@@ -112,9 +112,9 @@ func _ready() -> void:
 	power_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	status = StationUi.text(footer, "", 15, StationUi.MUTED)
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preview_max = StationUi.button(footer, "Preview: Max Skylab", func(): sector.session.combat.request_lab("test_skylab_max"))
+	preview_max = StationUi.button(footer, "Preview: Max Foundry", func(): sector.session.combat.request_lab("test_skylab_max"))
 	preview_max.tooltip_text = "Sets every module to its final level and fills storage on an authorized preview server."
-	preview_reset = StationUi.button(footer, "Preview: Reset Skylab", func(): reset_dialog.popup_centered())
+	preview_reset = StationUi.button(footer, "Preview: Reset Foundry", func(): reset_dialog.popup_centered())
 	preview_reset.tooltip_text = "Returns every module and stock to the starting values on an authorized preview server."
 	StationUi.button(footer, "Refresh", func(): sector.session.combat.request_lab())
 	build_detail()
@@ -124,7 +124,7 @@ func _ready() -> void:
 	cancel_dialog.confirmed.connect(func(): command("cancel"))
 	add_child(cancel_dialog)
 	reset_dialog = ConfirmationDialog.new()
-	reset_dialog.title = "Reset Skylab?"
+	reset_dialog.title = "Reset Foundry?"
 	reset_dialog.dialog_text = "Every module, stock and robot returns to the starting values. A shipment in flight still arrives."
 	reset_dialog.confirmed.connect(func(): sector.session.combat.request_lab("test_skylab_reset"))
 	add_child(reset_dialog)
@@ -292,7 +292,7 @@ func build_transport() -> void:
 	var actions := VBoxContainer.new()
 	actions.custom_minimum_size.x = 150
 	body.add_child(actions)
-	var route := StationUi.text(actions, "SKYLAB\n↓\nSHIP CARGO", 21, StationUi.AMBER)
+	var route := StationUi.text(actions, "FOUNDRY\n↓\nSHIP CARGO", 21, StationUi.AMBER)
 	route.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	route.custom_minimum_size.y = 92
 	instant_send = StationUi.button(actions, "Instant send", func(): dispatch(true))
@@ -400,8 +400,8 @@ func rebuild_info() -> void:
 			cell(overview, resource.capitalize())
 			overview_values[resource] = [cell(overview, "", Color.WHITE), cell(overview, "")]
 	elif selected == "xeno":
-		for title: String in ["XENO SUPPORT", "ACTIVE", "INACTIVE"]: cell(overview, title, StationUi.AMBER)
-		for key: String in ["Catalyst / hour", "Real Xenomit / output", "Power"]:
+		for title: String in ["CATALYST SUPPORT", "ACTIVE", "INACTIVE"]: cell(overview, title, StationUi.AMBER)
+		for key: String in ["Catalyst / hour", "Real Chalksalt / output", "Power"]:
 			cell(overview, key)
 			overview_values[key] = [cell(overview, "", Color.WHITE), cell(overview, "")]
 	elif Skylab.RECIPES.has(selected) or Skylab.COLLECTORS.has(selected):
@@ -461,7 +461,7 @@ func _process(delta: float) -> void:
 	if refresh_clock >= 15 and not StationUi.offline_preview(sector):
 		refresh_clock = 0
 		sector.session.combat.request_lab()
-	if snapshot.is_empty(): status.text = "Waiting for Skylab snapshot..."; return
+	if snapshot.is_empty(): status.text = "Waiting for Foundry snapshot..."; return
 	for resource: String in Skylab.RESOURCES:
 		ore_labels[resource].text = "%s / %s" % [StationShop.credits_text(int(snapshot["inventory"][resource])), StationShop.credits_text(int(snapshot["capacities"][resource]))]
 		ore_labels[resource].tooltip_text = "Separate capacity · Last-minute net: %+.1f / hour" % snapshot["net_per_hour"][resource]
@@ -477,7 +477,7 @@ func _process(delta: float) -> void:
 	preview_max.disabled = sector.session.combat.station_pending
 	preview_reset.disabled = sector.session.combat.station_pending
 	power_label.text = "POWER %d / %d" % [snapshot["power"]["demand"], snapshot["power"]["capacity"]]
-	power_label.tooltip_text = "Power is instantaneous capacity. All Skylab purchases use credits."
+	power_label.tooltip_text = "Power is instantaneous capacity. All Foundry purchases use credits."
 	status.text = StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.session.combat.station_message
 	if status.text.is_empty(): status.text = "Ore settles each minute · Rates show the last completed minute"
 	if detail.visible: update_detail()
@@ -528,11 +528,11 @@ func update_info(module: Dictionary) -> void:
 			overview_values[resource][0].text = "%s / %s" % [StationShop.credits_text(int(snapshot["inventory"][resource])), StationShop.credits_text(int(snapshot["capacities"][resource]))]
 			overview_values[resource][1].text = "%+.0f" % snapshot["net_per_hour"][resource]
 	elif selected == "xeno":
-		info.text += "\nVirtual catalyst supports Promerium; it creates no stored Xenomit."
+		info.text += "\nVirtual catalyst supports Sunsteel; it creates no stored Chalksalt."
 		overview_values["Catalyst / hour"][0].text = "%.0f" % module["nominal_per_hour"]
 		overview_values["Catalyst / hour"][1].text = "0"
-		overview_values["Real Xenomit / output"][0].text = "0 if covered"
-		overview_values["Real Xenomit / output"][1].text = "1"
+		overview_values["Real Chalksalt / output"][0].text = "0 if covered"
+		overview_values["Real Chalksalt / output"][1].text = "1"
 		overview_values["Power"][0].text = str(Skylab.table("xeno", int(module["level"]))["power"])
 		overview_values["Power"][1].text = "0"
 	elif not flow_cards.is_empty():
@@ -541,11 +541,11 @@ func update_info(module: Dictionary) -> void:
 			var card: Dictionary = flow_cards[resource]
 			if card["role"] == "input":
 				card["label"].text = "%d per output\n%.0f / hour" % [Skylab.RECIPES[selected][resource], gross * Skylab.RECIPES[selected][resource]]
-			elif card["role"] == "catalyst": card["label"].text = "1 catalyst\nXeno first"
+			elif card["role"] == "catalyst": card["label"].text = "1 catalyst\nVirtual first"
 			else:
 				card["label"].text = "Gross %.0f / h\nNet %+.0f / h" % [gross, snapshot["net_per_hour"][resource]]
 		info.text += "\nNominal output %.0f / hour" % module["nominal_per_hour"]
-		if selected == "promeriumRefinery": info.text += " · Xeno or real Xenomit"
+		if selected == "promeriumRefinery": info.text += " · Virtual catalyst or Chalksalt"
 
 
 func update_upgrade(module: Dictionary, blocked: bool, wallet: int, at: int) -> void:

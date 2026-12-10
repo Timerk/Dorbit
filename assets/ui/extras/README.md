@@ -7,15 +7,15 @@ catalog. `prompts.json` records every exact final generation prompt.
 
 | Image | Item |
 | --- | --- |
-| `rep-1.png` | REP-1 Repair Robot |
-| `rep-2.png` | REP-2 Repair Robot |
-| `repair-auto.png` | NC-RRB Repair Auto CPU |
-| `cargo-expander.png` | GEMINEX-XI Cargo Expander |
-| `slot-cpu-1.png` | Slot CPU 1 |
-| `ammo-cpu.png` | Ammunition CPU |
-| `generator-cpu.png` | Generator Boost CPU |
+| `rep-1.png` | Mender I Repair Robot |
+| `rep-2.png` | Mender II Repair Robot |
+| `repair-auto.png` | Watchdog Repair Controller |
+| `cargo-expander.png` | Stowaway Cargo Expander |
+| `slot-cpu-1.png` | Junction Slot Expander |
+| `ammo-cpu.png` | Quartermaster Ammo Controller |
+| `generator-cpu.png` | Regulator Boost Controller |
 
-The REP-1 and REP-2 illustrations also guide their distinct flight meshes under
+The Mender I and Mender II illustrations also guide their distinct flight meshes under
 `assets/extras`. Editable models, the generator and renderer review instructions
-are documented in `art/repair-bots/README.md`. No DarkOrbit image assets are used.
+are documented in `art/repair-bots/README.md`.
 Mechanics and tuning live in `GAME_PLAN.md`.

@@ -90,7 +90,7 @@ func skylab_request(id: int, sequence: int, action: String, payload: Dictionary)
 	var session: FlightSession = combat.session
 	# Bound the RPC without trusting a client-selected account, recipient, clock or currency.
 	if payload.size() > 4 or JSON.stringify(payload).length() > 4096:
-		publish_inventory(id, "Invalid Skylab request.")
+		publish_inventory(id, "Invalid Foundry request.")
 		return
 	var result := session.store.transact_lab(session.pilot_ids[id], sequence, action, payload, Skylab.now(), session.can_grant_test_credits(id))
 	if session.store.failed:

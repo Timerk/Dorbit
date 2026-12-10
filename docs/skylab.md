@@ -1,4 +1,4 @@
-# Skylab industry
+# Foundry industry
 
 Current server saves use schema 8: the full industry snapshot is paired with a
 combat journal. Upgrade the provisioning tool with the server and back up the
@@ -6,12 +6,9 @@ whole stopped-server data directory. See [combat persistence](combat-persistence
 for the current format, checkpoint and recovery rules; the industry policies below
 remain unchanged.
 
-Skylab replaces the existing menu placeholder with twelve clickable modules and
+Foundry replaces the existing menu placeholder with twelve clickable modules and
 a detailed original station illustration following the user-approved
-[station concept](menu-design/skylab-station-concept.webp). The supplied
-[Skylab specification](skylab-implementation-spec.md) defines gameplay rules; proposed ambiguities are
-resolved below as explicit Drobit policies. This is an independent implementation,
-not a recovered DarkOrbit server or historical balance table.
+[station concept](menu-design/skylab-station-concept.webp). The [initial research specification](skylab-implementation-spec.md) records the source material and proposals. The policies below describe Dorbit's implementation.
 
 ## Production and power
 
@@ -20,29 +17,29 @@ independent Storage capacities. Recipes consume exactly:
 
 | Output | Inputs per unit |
 | --- | --- |
-| Prometid | 20 Prometium + 10 Endurium |
-| Duranium | 10 Endurium + 20 Terbium |
-| Promerium | 10 Prometid + 10 Duranium + one catalyst |
-| Seprom | 10 Promerium |
+| Emberglass | 20 Cinderite + 10 Frostspar |
+| Jadesteel | 10 Frostspar + 20 Limespar |
+| Sunsteel | 10 Emberglass + 10 Jadesteel + one catalyst |
+| Violetite | 10 Sunsteel |
 
-Xeno grants virtual catalyst throughput before real Xenomit is consumed. It never
+Catalyst grants virtual catalyst throughput before real Chalksalt is consumed. It never
 adds ore to inventory, ship cargo or trading. Unequal Xeno/Promerium levels limit
 the slower throughput without preventing upgrades. A bounded simulator allowance
 bridges differently paced integer outputs: at most one spare whole virtual unit
 plus fractional progress survives a minute. Spare whole throughput is discarded;
-input/output blockage or a disabled/upgrading Promerium refinery clears the grant.
+input/output blockage or a disabled/upgrading Sunsteel refinery clears the grant.
 This allowance is simulator progress, not transferable stock.
 
 Power is instantaneous capacity. Its configured admission order is Basic, Solar,
-Storage, Transport, the three collectors, Prometid, Duranium, Promerium, Xeno and
-Seprom. Demand and admitted usage are separate; shortages automatically recover.
+Storage, Transport, the three collectors, Emberglass, Jadesteel, Sunsteel, Catalyst and
+Violetite. Demand and admitted usage are separate; shortages automatically recover.
 Manual disable releases demand and clears that module's production progress.
 Basic cannot be disabled. Storage capacities are a property of the completed
 Storage level; disabling Storage releases its demand without deleting stock or
 changing capacities. Basic's completed level continues to bound upgrade targets.
 
 Within each production minute, collectors run first, then first-stage refining,
-Promerium and Seprom. Competing first-stage refineries share available Endurium
+Sunsteel and Violetite. Competing first-stage refineries share available Frostspar
 proportionally to feasible desired output. Largest fractional remainders get the
 last integer unit; exact ties alternate using a persisted turn. Output space is
 checked before ingredients are consumed. Downstream consumption frees space for
@@ -50,7 +47,7 @@ the next minute. Blocked whole work is discarded, preventing a catch-up burst.
 
 ## Time and persistence
 
-`Skylab` advances using authoritative server Unix seconds. Ore settles on fixed
+`Foundry` advances using authoritative server Unix seconds. Ore settles on fixed
 UTC minute boundaries, retaining fractional progress between reads. Upgrade
 completion, shipment arrival and robot expiry split elapsed intervals at their
 actual times; bonuses never apply retroactively over an entire absence. At a
@@ -59,7 +56,7 @@ fully blocked fixed point, the solver skips empty minute ticks to its next event
 Online and offline use the same minute convention. Compared with a continuous
 solver, stock visibility and downstream capacity reuse can lag by up to one
 minute per stage. Integer output may lag by less than one output unit from
-fractional progress; bounded Xeno allowance can add a further one-unit phase
+fractional progress; bounded Catalyst allowance can add a further one-unit phase
 difference. Frequent snapshots do not change the economic result beyond floating
 rounding tolerance (tested fractional difference under 0.00001). Gross/hour and
 net/hour are the last completed minute extrapolated to an hour, so low-rate
@@ -120,7 +117,7 @@ is replaced by subsequent valid saves.
 
 [balance-v1.json](../assets/skylab/balance-v1.json) contains explicit entries for
 every module level: credits, raw ores, duration, instant price, demand, production,
-solar capacity, per-ore capacities and Xeno throughput. These are **development
+solar capacity, per-ore capacities and Catalyst throughput. These are **development
 balance values**, not historical values inferred from a screenshot. Numeric
 level values, bootstrap, admission order and shipping prices/timing are data-driven.
 Named algorithm policies describe the supported v1 engine; changing their values
@@ -131,12 +128,12 @@ was applied.
 New/migrated labs have all twelve modules enabled at level 1, 1,200 units of each
 raw ore and zero other stock. Solar capacity is 160 against demand 102, giving a
 productive bootstrap even with a zero-credit wallet. Collectors produce 1,800/hour
-each; first-stage refineries 60/hour; Promerium/Xeno 6/hour; Seprom 0.6/hour.
+each; first-stage refineries 60/hour; Promerium/Xeno 6/hour; Violetite 0.6/hour.
 Storage starts at 10,000 per raw ore, 500 per first-stage alloy, 100 each for real
-Xenomit/Promerium and 25 Seprom. Players can disable refining to accumulate build
+Xenomit/Promerium and 25 Violetite. Players can disable refining to accumulate build
 ore. A Basic level-2 upgrade costs 500 CR plus 40 of each raw ore and takes 120 s.
 
-Skylab uses credits exclusively. The server owns the wallet and prices; a client
+Foundry uses credits exclusively. The server owns the wallet and prices; a client
 cannot choose a conversion rate or shipment price. Premium defaults to off and
 retains only the optional transport-duration flag. An operator can set that flag
 while the server is stopped, rotating the credential:
@@ -149,32 +146,32 @@ The tool preserves jobs, robots, shipments, combat boosts and unrelated progress
 It supports both schema-5 layouts and the credits-only schema 7; legacy currency
 conversion is backed up and never repeated. No Uridium grant option remains.
 
-Real Xenomit is also an eighth cargo/trade resource. Its ivory mineral artwork is
+Real Chalksalt is also an eighth cargo/trade resource. Its ivory mineral artwork is
 original generated art with [prompt provenance](menu-design/xenomit-generation-prompt.txt).
 The development price is 200 CR and Heavy loot adds 1–3 units; existing seven
-prices remain unchanged. Xenomit in ship cargo can be sold through existing
-station trading. It cannot be sent back to the lab. Lab Xenomit remains zero in
-the bootstrap; virtual Xeno sustains normal production without an acquisition
+prices remain unchanged. Chalksalt in ship cargo can be sold through existing
+station trading. It cannot be sent back to the lab. Lab Chalksalt remains zero in
+the bootstrap; virtual Catalyst sustains normal production without an acquisition
 mechanic for real lab catalyst. Ship refining and combat boosts retain their separate existing menu and rules;
-Skylab shipments integrate through the shared cargo ledger.
+Foundry shipments integrate through the shared cargo ledger.
 
 Complete historical level curves, production/upgrade/robot economics, transport
 pricing remain playtesting/configuration gaps.
-The new Xenomit loot raises mean Heavy box value from 4,270 to 4,670 CR. Premium
+The new Chalksalt loot raises mean Heavy box value from 4,270 to 4,670 CR. Premium
 has only the documented transport-duration effect. Advertising, coupons and
 discount interactions are not implemented.
 
 ## UI and verification
 
-Skylab is available from the existing navigation docked or in flight. The top
-strip shows stock/separate capacity; Skylab fills the available navigation content
+Foundry is available from the existing navigation docked or in flight. The top
+strip shows stock/separate capacity; Foundry fills the available navigation content
 area, with station artwork covering its canvas while preserving its aspect ratio.
 The detailed station scene arranges collectors
-left, infrastructure center/bottom and refineries right, with Xeno near Promerium.
+left, infrastructure center/bottom and refineries right, with Catalyst near Sunsteel.
 Live caption labels and leader lines identify all twelve modules; clicking either
 the label or machinery opens a graphite/amber window. Basic shows facility levels,
 Solar a power breakdown, Storage stock/capacity/net rates, refineries an ingredient
-flow, and Xeno active/inactive catalyst support. A persistent footer holds enable,
+flow, and Catalyst active/inactive catalyst support. A persistent footer holds enable,
 level, power and productivity. Upgrade compares Instant and Normal costs in a
 table and shows separate completed/target levels, countdown, finish and cancel.
 Blocked upgrades include a direct link to Basic. Collector Productivity

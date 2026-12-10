@@ -116,7 +116,7 @@ static func learn_blocker(research: Dictionary, id: String, stock: Dictionary) -
 	var needs := cost(research, id)
 	for resource: String in needs:
 		if int(stock.get(resource, 0)) < needs[resource]:
-			return "Need %s in Skylab stock." % CargoResources.describe(needs)
+			return "Need %s in Foundry stock." % CargoResources.describe(needs)
 	return ""
 
 

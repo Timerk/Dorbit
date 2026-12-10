@@ -52,7 +52,8 @@ func _ready() -> void:
 	ship_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_card.size_flags_stretch_ratio = 1.3
 	var ship_rows := StationUi.rows(ship_card, 14)
-	ship_title = StationUi.heading(ship_rows, "LIBERATOR", 30)
+	var starter_model := ShipCatalog.canonical("pathfinder")
+	ship_title = StationUi.heading(ship_rows, ShipCatalog.info(starter_model)["name"].to_upper(), 30)
 	ship_choice = OptionButton.new()
 	ship_rows.add_child(ship_choice)
 	ship_art = StationUi.art(ship_rows, "ship", Vector2(0, 180))
@@ -72,7 +73,7 @@ func _ready() -> void:
 	slot_rows.add_theme_constant_override("separation", 10)
 	slot_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fitting_scroll.add_child(slot_rows)
-	rebuild_slots("liberator")
+	rebuild_slots(starter_model)
 	remove_button = StationUi.button(fitting_rows, "REMOVE", func(): move_item(selected_item, ""))
 	remove_button.mouse_entered.connect(preview_removal)
 	remove_button.focus_entered.connect(preview_removal)

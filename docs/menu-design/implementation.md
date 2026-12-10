@@ -2,7 +2,7 @@
 
 The native Godot menus follow the [approved UI references](README.md).
 Overview, Hangar, Shop, Cargo Trade, Quests, Connection and the three Settings
-tabs use the same header, sidebar and hangar backdrop. Skylab adds the approved
+tabs use the same header, sidebar and hangar backdrop. Foundry adds the approved
 station and persistent industry; Galaxy Gates remains a Coming soon page.
 Ship specifications appear on Overview and Hangar;
 START appears only on preflight Overview.
@@ -12,7 +12,7 @@ START appears only on preflight Overview.
 Launch `Dorbit.exe -- --offline` to inspect every page without a deployment.
 Hangar shows the solo starter fitting; catalog and quest selections are previews.
 Buying, selling, fitting, activation and contract actions require a server and
-remain disabled offline. Skylab shows a read-only bootstrap fixture; all industry
+remain disabled offline. Foundry shows a read-only bootstrap fixture; all industry
 mutations require the dedicated server. Device settings remain editable.
 
 START enters the solo encounter. During flight, Esc > Ship menus opens the same
@@ -43,7 +43,7 @@ reflect starter state, rather than the illustrative concept inventory.
 | Audio | [settings-audio-implemented.png](settings-audio-implemented.png) |
 | Graphics | [settings-graphics-implemented.png](settings-graphics-implemented.png) |
 | Connection | [connection-implemented.png](connection-implemented.png) |
-| Skylab | [skylab-implemented.png](skylab-implemented.png) |
+| Foundry | [skylab-implemented.png](skylab-implemented.png) |
 | Galaxy Gates | [galaxy-gates-implemented.png](galaxy-gates-implemented.png) |
 | Flight menu | [flight-menu-implemented.png](flight-menu-implemented.png) |
 | Offline flight Hangar | [flight-hangar-offline.png](flight-hangar-offline.png) |

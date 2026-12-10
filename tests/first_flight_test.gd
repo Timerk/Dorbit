@@ -170,7 +170,7 @@ func run() -> void:
 	# The quickslot bar keeps only what the first steps use, packed and centred.
 	var bar := hud.ammo_bar
 	var starter_bar: Array[String] = ["ammo:x1", "ammo:r-310", "rocket:single"]
-	check(await bar_slots(client) == starter_bar, "The first flight's quickslot bar shows only x1, R-310 and rocket fire")
+	check(await bar_slots(client) == starter_bar, "The first flight's quickslot bar shows only Pulse I, Kite I and rocket fire")
 	check(bar_packed(client), "The shorter quickslot bar stays centred without gaps")
 	check(bar.config.slots == Quickslots.DEFAULT_SLOTS and layout.entries.is_empty(), "The shorter bar changes no quickslot assignment or layout entry")
 	bar.begin_editing()
@@ -181,7 +181,7 @@ func run() -> void:
 	layout.set_editing(false)
 	# A hidden slot's key cannot select ammunition the ship does not carry.
 	await press_quickslot(client, 2)
-	check(client.player.ammo_type == "x1" and client.toast == "No x2 ammunition.", "A hidden empty ammunition key keeps x1 selected")
+	check(client.player.ammo_type == "x1" and client.toast == "No Pulse II ammunition.", "A hidden empty ammunition key keeps Pulse I selected and names the empty ammo")
 	check(await bar_slots(client) == starter_bar, "A hidden slot's key does not reveal its tile")
 	await press_quickslot(client, 9)
 	check(await bar_slots(client) == starter_bar, "A hidden unload key does nothing")

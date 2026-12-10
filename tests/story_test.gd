@@ -43,7 +43,7 @@ func run_rules() -> void:
 	var handoff := Story.completion_lines(Story.STEPS[9], {"step": 10, "progress": 0})
 	check(handoff.size() == 2 and handoff[0][1].ends_with("Operation Foothold complete.") and handoff[1] == ["brell", Story.STEPS[10]["briefing"]], "The prologue's last step closes it and hands over to chapter 1")
 	check(Story.completion_notice(Story.STEPS[15], {"step": 16, "progress": 0}).ends_with("Operation Groundwork complete."), "The last step closes the final chapter")
-	check(Story.reward_text(1000, 0, {"prometid": 50, "duranium": 50}) == "+1,000 CR and Prometid x50, Duranium x50 in Skylab", "Lab stock rewards are described")
+	check(Story.reward_text(1000, 0, {"prometid": 50, "duranium": 50}) == "+1,000 CR and Emberglass x50, Jadesteel x50 in Foundry", "Lab stock rewards use the current names")
 	var pilot := {"credits": PilotStore.MAX_CREDITS - 10, "equipment": Equipment.starter(), "skylab": Skylab.bootstrap(0)}
 	pilot["equipment"]["story"] = {"step": 10, "progress": 0}
 	pilot["skylab"]["inventory"]["prometid"] = Skylab.capacities(pilot["skylab"])["prometid"] - 20
@@ -103,7 +103,7 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	var id := pilot.multiplayer.get_unique_id()
 	var pilot_id: String = server.session.pilot_ids[id]
 	var lab: Dictionary = store.pilots[pilot_id]["skylab"]
-	check(Research.learn_blocker(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating", lab["inventory"]).begins_with("Need Prometid"), "A new pilot lacks the refined stock for a first research level")
+	check(Research.learn_blocker(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating", lab["inventory"]).begins_with("Need Emberglass"), "A new pilot lacks the refined stock for a first research level")
 	pilot.session.combat.request_lab("upgrade", {"module": "enduriumCollector"})
 	await settle(0.1)
 	await replicate(server)
@@ -117,7 +117,7 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	await replicate(server)
 	lab = store.pilots[pilot_id]["skylab"]
 	check(saved(server, pilot)["step"] == 11 and store.pilots[pilot_id]["credits"] == credits - 500 + 1000 and int(lab["inventory"]["prometid"]) == prometid + 50, "A Basic upgrade pays the step reward and lab stock with its cost")
-	check(pilot.session.combat.station_message == "Upgrade started. Industry Online complete: +1,000 CR and Prometid x50, Duranium x50 in Skylab.", "The Skylab confirmation reports the step reward")
+	check(pilot.session.combat.station_message == "Upgrade started. Industry Online complete: +1,000 CR and Emberglass x50, Jadesteel x50 in Foundry.", "The Foundry confirmation reports the step reward")
 	await process_frame
 	check(pilot.story_sites.comm_lines.size() == 2 and pilot.story_sites.comm_lines[1][0] == "sato", "Sato briefs the research step")
 	server.session.ships[id].position = Vector3(0, 0, 400)
@@ -335,7 +335,7 @@ func run() -> void:
 	partner.hud.update_contract_panel()
 	check(partner.hud.story_skip_chapter == -1 and partner.hud.story_skip.text == "SKIP CHAPTER 1" and partner.hud.contract_slots.text == "Operation Groundwork / 0 of 6 complete", "The Story tab moves on to chapter 1")
 	check(partner.hud.story_headers[0].visible and partner.hud.story_choices[9].visible and partner.hud.story_choices[10].text.begins_with("1. Industry Online"), "Prologue steps stay listed and chapter 1 numbers its own steps")
-	check(partner.hud.story_selected == 10 and partner.hud.contract_title.text == "Industry Online" and partner.hud.contract_reward.text.ends_with("\nSkylab    Prometid x50, Duranium x50"), "Progress selects the new current step and shows its lab stock reward")
+	check(partner.hud.story_selected == 10 and partner.hud.contract_title.text == "Industry Online" and partner.hud.contract_reward.text.ends_with("\nFoundry    Emberglass x50, Jadesteel x50"), "Progress selects the new current step and shows its lab stock reward")
 	await process_frame
 	await process_frame
 	var list := partner.hud.story_scroll.get_global_rect()

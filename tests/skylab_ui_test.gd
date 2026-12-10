@@ -47,7 +47,7 @@ func run() -> void:
 		check(menu.detail.visible and menu.selected == "enduriumCollector", "The station machinery itself opens the corresponding module at %s" % dimensions)
 		menu.detail.hide()
 		await click(client, menu.buttons["promeriumRefinery"])
-		check(menu.detail.visible and menu.info.text.contains("Xenomit"), "Clicking a module opens recipe info with the real/virtual catalyst distinction")
+		check(menu.detail.visible and menu.info.text.contains("Chalksalt"), "Clicking a module opens recipe info with the real/virtual catalyst distinction")
 		check(menu.canvas.get_global_rect().grow(1).encloses(menu.detail.get_global_rect()), "Detail panel fits %s" % dimensions)
 		await capture(client, "skylab-detail-%d" % dimensions.x)
 		menu.detail.hide()

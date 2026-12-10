@@ -1,6 +1,6 @@
 # Ship material review
 
-All twelve playable ships now use the approved Liberator material treatment in
+All twelve playable ships now use the approved Waymark material treatment in
 flight, the docked overview and their shop thumbnails. Each ship retains its
 colors and geometry. Coated colored armor, exposed satin metal, dark structure
 and copper fittings have distinct surface responses. Each fitted Blender
@@ -14,27 +14,27 @@ contain no painted lighting or reflections.
 
 [Actual Godot roster overview](feedback/ship-materials-overview.jpg)
 
-Each ship's review files are in `art/ship-review/materials/<ship>/` in the art archive.
+Each ship's review files are in `art/ship-review/materials/<model-id>/` in the art archive.
 
-| Ship | Godot hangar | Six consistent game views | Surface settings |
-| --- | --- | --- | --- |
-| Aegis | `hangar.png` | `views.jpg` | `manifest.json` |
-| Goliath | `hangar.png` | `views.jpg` | `manifest.json` |
-| Bigboy | `hangar.png` | `views.jpg` | `manifest.json` |
-| Defcom | `hangar.png` | `views.jpg` | `manifest.json` |
-| Leonov | `hangar.png` | `views.jpg` | `manifest.json` |
-| Liberator | `hangar.png` | `views.jpg` | `manifest.json` |
-| Nostromo | `hangar.png` | `views.jpg` | `manifest.json` |
-| Phoenix | `hangar.png` | `views.jpg` | `manifest.json` |
-| Piranha | `hangar.png` | `views.jpg` | `manifest.json` |
-| Spearhead | `hangar.png` | `views.jpg` | `manifest.json` |
-| Vengeance | `hangar.png` | `views.jpg` | `manifest.json` |
-| Yamato | `hangar.png` | `views.jpg` | `manifest.json` |
+| Ship | Model ID | Godot hangar | Six consistent game views | Surface settings |
+| --- | --- | --- | --- | --- |
+| Havenframe | `aegis` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Longspan | `goliath` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Ballast | `bigboy` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Watchpost | `defcom` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Farreach | `leonov` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Waymark | `liberator` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Crosswind | `nostromo` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Pinhole | `phoenix` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Longwake | `piranha` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Parallax | `spearhead` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Breakline | `vengeance` | `hangar.png` | `views.jpg` | `manifest.json` |
+| Driftward | `yamato` | `hangar.png` | `views.jpg` | `manifest.json` |
 
 The six views come from one actual game mesh, including its underside, with
 studio fill lighting to reveal lower surfaces. Hangar views use the same camera,
 lighting and scale across the roster. The original
-[Liberator close view](feedback/liberator-material-detail.png),
+[Waymark close view](feedback/liberator-material-detail.png),
 [docked overview](feedback/liberator-material-menu.png) and
 [flight capture](feedback/liberator-material-flight.png) show the accepted benchmark.
 
@@ -50,12 +50,12 @@ so its highlights differ.
 [ship_surface_atlas.py](../tools/ship_surface_atlas.py) deterministically generates
 three 2048 × 2048 maps per ship from its saved Blender components: albedo, ORM
 and tangent-space normal. Source maps and per-part settings live under
-`art/ship-review/materials/<ship>/` in the art archive, outside the repository
+`art/ship-review/materials/<model-id>/` in the art archive, outside the repository
 (see [Art sources](../AGENTS.md#art-sources)). Each manifest records the material role,
 tint, roughness and metallic response. ORM stores roughness in green and metallic
 in blue; red is 1 because no ambient-occlusion bake is supplied.
 
-Maps are embedded in each `assets/ships/<ship>.glb`. The exporter shares three
+Maps are embedded in each `assets/ships/<model-id>.glb`. The exporter shares three
 image/sampler entries; the [Godot import hook](../tools/import_ship_materials.gd)
 shares three compressed texture resources across all of that hull's material
 surfaces and restores clearcoat for colored paints. Source maps and review
@@ -64,7 +64,7 @@ Individual angle PNGs are intermediate renders and are ignored by Git; the
 hangar images, six-view sheets and surface maps are retained.
 
 Every export retains one mesh, its existing material count and base triangles,
-centered bounds and forward orientation. Phoenix has a 3.5 m visual bounding
+centered bounds and forward orientation. Pinhole has a 3.5 m visual bounding
 diameter, half the other hulls' 7 m default, making it the smallest ship without
 changing gameplay collision settings. Fixed preview cameras preserve these
 relative sizes. The roster retains 762,142 base triangles. Maps and UVs add
@@ -74,7 +74,7 @@ Blender studies remain the editable geometry and studio finish source; runtime
 surface maps are authored during export.
 
 Combined GLB size grows from 22,559,412 to 81,352,708 bytes for this roster pass.
-The accepted Liberator GLB is unchanged at 7,823,272 bytes. Other hulls receive
+The accepted Waymark GLB is unchanged at 7,823,272 bytes. Other hulls receive
 the maps and UVs without adding triangles or material surfaces.
 
 From the repository root, using Blender 5.2.2 and Godot 4.7.2 (adjust paths):
