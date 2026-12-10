@@ -53,8 +53,12 @@ layouts, actions or input. They follow these rules:
   follows real start-up (menu built, pilot session, Start available) with
   rotating tips, and a fade into the console. Any key or click skips it and
   still reaches the console. The browser keeps its page loading screen.
+  A sector whose console is hidden, such as a rendered review script, ends the
+  boot screen at once.
 - Start opens hangar doors with a flash of light over the live flight view. The
   flight view is already running underneath, so launch never waits on it.
+- Item thumbnails key out the navy studio backdrop of the icon art, so items
+  sit straight on the card graphite.
 - Tooltips use one style: graphite glass, an amber edge, Rajdhani and a soft
   shadow.
 - Interface sounds (hover, click, confirm, error and launch) are synthesized,

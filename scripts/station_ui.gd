@@ -464,6 +464,15 @@ static func set_glass_motion(enabled: bool) -> void:
 	glass().set_shader_parameter("motion", 1.0 if enabled else 0.0)
 
 
+## Keys out the navy studio backdrop baked into item renders.
+static func thumbnail() -> ShaderMaterial:
+	if not cached.has("thumbnail"):
+		var value := ShaderMaterial.new()
+		value.shader = preload("res://shaders/menu_thumbnail.gdshader")
+		cached["thumbnail"] = value
+	return cached["thumbnail"]
+
+
 ## One tooltip style for every menu: graphite glass, an amber edge and Rajdhani.
 static func tooltip(value: Theme) -> void:
 	var tip := chamfer(Color(SURFACE, 0.97), LINE, 0, 8)
@@ -528,6 +537,7 @@ static func texture(model: String) -> Texture2D:
 static func art(parent: Node, model: String, minimum: Vector2) -> TextureRect:
 	var value := TextureRect.new()
 	value.texture = texture(model)
+	value.material = thumbnail()
 	value.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	value.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	value.custom_minimum_size = minimum

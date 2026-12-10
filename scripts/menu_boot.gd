@@ -239,6 +239,11 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not running:
 		return
+	# Scripts that hide the console to render the flight view (galleries,
+	# benchmarks) and flight itself never show the boot screen.
+	if not console_in_use():
+		finish(0.0)
+		return
 	elapsed += delta
 	measure()
 	# The bar eases toward the real progress, with a slow creep while waiting.
@@ -255,6 +260,13 @@ func _process(delta: float) -> void:
 	StationUi.set_text(percent, "%d%%" % roundi(shown_progress * 100.0))
 	if (done and shown_progress >= 0.999 and elapsed >= (0.6 if MenuMotion.reduced else MINIMUM)) or elapsed >= LIMIT:
 		finish(0.5)
+
+
+## The boot screen only covers start-up of the console or the Connection panel.
+func console_in_use() -> bool:
+	var menu := sector.main_menu
+	var connection := is_instance_valid(sector.session) and is_instance_valid(sector.session.menu) and sector.session.menu.visible
+	return (is_instance_valid(menu) and menu.visible) or connection
 
 
 ## Ends the brand reveal and any fade at once, for Reduce motion.
@@ -315,7 +327,7 @@ func finish(duration: float) -> void:
 	finished = true
 	completed.emit()
 	fade_tween = MenuMotion.stop(fade_tween)
-	fade_tween = MenuMotion.tween(self)
+	fade_tween = MenuMotion.tween(self) if duration > 0.0 else null
 	if fade_tween == null:
 		hide()
 		return

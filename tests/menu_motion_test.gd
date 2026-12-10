@@ -220,6 +220,7 @@ func run() -> void:
 		await process_frame
 	check(pending.finished and pending.phase == "READY" and fresh.session.active and fresh.session.received_snapshot, "Boot completes once the offline pilot is docked (%s)" % [phases])
 	check(phases.find("READY") == phases.size() - 1, "READY comes only after the pending steps (%s)" % [phases])
+	await check_hidden_console()
 	finish()
 
 
@@ -298,3 +299,28 @@ func check_reduce_mid_motion(client: Sector) -> void:
 	settings.sync_controls()
 	menu.show_home()
 	await settle(0.3)
+
+
+## Rendered review scripts put a sector in the root window and hide the console
+## (tests/visual_gallery.gd); the boot screen must never cover their frames.
+func check_hidden_console() -> void:
+	var gallery: Sector = preload("res://scenes/sector.tscn").instantiate()
+	gallery.name = "GallerySector"
+	root.add_child(gallery)
+	var boot := gallery.main_menu.fx.boot
+	check(boot.running, "A sector in the root window starts the boot screen")
+	gallery.main_menu.hide()
+	gallery.preflight = false
+	await process_frame
+	await process_frame
+	check(boot.finished and not boot.visible, "The boot screen ends at once when the console is hidden")
+	# Hiding the console mid-boot also ends it at once, without a fade.
+	gallery.main_menu.show()
+	boot.start()
+	await process_frame
+	gallery.main_menu.hide()
+	await process_frame
+	await process_frame
+	check(not boot.visible and not boot.running, "Hiding the console mid-boot removes the boot screen immediately")
+	gallery.queue_free()
+	await process_frame
