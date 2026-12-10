@@ -833,7 +833,7 @@ func build_map_visuals(map: int) -> void:
 		rocks.position = SectorMaps.origin(map)
 		add_child(rocks)
 		map_scenery[map].append(rocks)
-		var surface := SectorVisuals.asteroid_surface()
+		var surface := SectorVisuals.asteroid_surface(map)
 		for index in map_terrain[map].get_child_count():
 			var body := map_terrain[map].get_child(index) as StaticBody3D
 			var radius := (body.get_child(0).shape as SphereShape3D).radius

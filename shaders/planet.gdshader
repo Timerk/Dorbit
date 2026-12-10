@@ -1,49 +1,84 @@
 shader_type spatial;
 render_mode unshaded;
+#include "res://shaders/celestial_noise.gdshaderinc"
+
 varying vec3 local_position;
 uniform sampler2D surface_map : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 surface_tint : source_color = vec4(1.0);
 uniform float surface_desaturation = 0.0;
 uniform float surface_rotation = 0.0;
-uniform vec4 atmosphere_color : source_color = vec4(0.15,0.48,0.85,1.0);
+uniform vec4 atmosphere_color : source_color = vec4(0.15, 0.48, 0.85, 1.0);
 uniform float settlement_amount = 1.0;
 uniform float mining_amount = 0.0;
 uniform float terrain_seed = 0.0;
 uniform float war_damage = 0.0;
-float hash3(vec3 p) {
-	p = fract(p*0.3183099+vec3(0.11,0.23,0.37));
-	p *= 17.0;
-	return fract(p.x*p.y*p.z*(p.x+p.y+p.z));
+uniform float water_amount = 0.0;
+uniform float cloud_amount = 0.0;
+uniform float volcanic_amount = 0.0;
+uniform vec3 sun_direction = vec3(-0.49, 0.5, 0.71);
+
+void vertex() {
+	local_position = VERTEX;
 }
-float noise3(vec3 p) {
-	vec3 i = floor(p), f = fract(p);
-	f = f*f*(3.0-2.0*f);
-	return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x),mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),
-		mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y),f.z);
-}
-void vertex() { local_position = VERTEX; }
+
 void fragment() {
 	vec3 d = normalize(local_position);
-	vec2 uv = vec2(fract(atan(d.x,d.z)/6.2831853+0.5+surface_rotation),acos(clamp(d.y,-1.0,1.0))/3.1415927);
-	vec3 painted = texture(surface_map,uv).rgb;
-	float seam = 0.5*(1.0-smoothstep(0.0,0.018,min(uv.x,1.0-uv.x)));
-	painted = mix(painted,texture(surface_map,vec2(1.0-uv.x,uv.y)).rgb,seam);
-	vec3 surface = mix(painted,vec3(dot(painted,vec3(0.2126,0.7152,0.0722))),surface_desaturation)*surface_tint.rgb;
-	// The extraction site stays aligned with the real orbital stream endpoint.
-	float pit = length((d.xy-vec2(-0.12,0.08))*vec2(1.0,1.4));
-	pit += (noise3(d*95.0)-0.5)*0.012;
-	float excavation = (1.0-smoothstep(0.11,0.125,pit))*step(0.0,d.z)*mining_amount;
-	float terraces = smoothstep(0.1,0.4,fract(pit*155.0));
-	surface = mix(surface,surface*(0.35+terraces*0.36),excavation);
-	float daylight = smoothstep(-0.18,0.85,dot(d,normalize(vec3(-0.65,0.4,0.7))));
-	float rim = pow(1.0-max(dot(normalize(NORMAL),normalize(VIEW)),0.0),5.0);
-	// Surviving city clusters are interrupted by dead districts, without a global grid.
-	float inhabited = smoothstep(0.58,0.78,noise3(d*32.0+terrain_seed));
-	float land = smoothstep(-0.015,0.04,painted.r-painted.b)*(1.0-step(0.55,painted.b));
-	float windows = pow(noise3(d*900.0),12.0)*inhabited*land*settlement_amount;
-	// The colony's blackened districts no longer produce surviving window lights.
-	float survival = smoothstep(0.018,0.075,max(painted.r,max(painted.g,painted.b)));
-	windows *= mix(1.0,survival,war_damage);
-	vec3 city_lights = vec3(0.9,0.48,0.18)*windows*(1.0-daylight)*(1.0-excavation)*1.4;
-	ALBEDO = surface*(0.045+daylight*1.1)+city_lights+atmosphere_color.rgb*rim*(0.1+daylight*0.35);
+	vec2 uv = vec2(fract(atan(d.x, d.z) / TAU + 0.5 + surface_rotation),
+		acos(clamp(d.y, -1.0, 1.0)) / PI);
+	vec3 painted = texture(surface_map, uv).rgb;
+	float seam = 0.5 * (1.0 - smoothstep(0.0, 0.018, min(uv.x, 1.0 - uv.x)));
+	painted = mix(painted, texture(surface_map, vec2(1.0 - uv.x, uv.y)).rgb, seam);
+	vec3 seed = vec3(terrain_seed, terrain_seed * 0.57, terrain_seed * 1.71);
+	float shelves = celestial_noise(d * 25.0 + seed);
+	float ridges = 1.0 - abs(celestial_noise(d * 106.0 + seed) * 2.0 - 1.0);
+	float water = smoothstep(0.006, 0.040, painted.b - painted.r) *
+		smoothstep(-0.04, 0.025, painted.g - painted.r) * water_amount;
+	float land = smoothstep(-0.015, 0.04, painted.r - painted.b) * (1.0 - water);
+	vec3 surface = mix(painted, vec3(dot(painted, vec3(0.2126, 0.7152, 0.0722))),
+		surface_desaturation) * surface_tint.rgb;
+	surface *= mix(0.77 + shelves * 0.27 + ridges * 0.23, 1.0, water);
+	surface = mix(surface, surface * vec3(0.63, 1.28, 1.21),
+		water * smoothstep(0.22, 0.74, shelves) * 0.4);
+
+	// The pit stays aligned with the orbital extraction stream endpoint.
+	float pit = length((d.xy - vec2(-0.12, 0.08)) * vec2(1.0, 1.4));
+	pit += (ridges - 0.5) * 0.012;
+	float excavation = (1.0 - smoothstep(0.11, 0.125, pit)) * step(0.0, d.z) * mining_amount;
+	float terraces = smoothstep(0.1, 0.4, fract(pit * 155.0));
+	surface = mix(surface, surface * (0.35 + terraces * 0.36), excavation);
+
+	float lit = dot(d, sun_direction);
+	float daylight = smoothstep(-0.11, 0.88, lit);
+	float night = 1.0 - smoothstep(-0.18, 0.18, lit);
+	vec3 view_direction = normalize(CAMERA_POSITION_WORLD - NODE_POSITION_WORLD - local_position);
+	float facing = max(dot(d, view_direction), 0.0);
+	vec3 half_vector = normalize(sun_direction + view_direction);
+	float glint = pow(max(dot(d, half_vector), 0.0), 54.0) * water * daylight;
+
+	float clouds = 0.0;
+	if (cloud_amount > 0.0) {
+		vec3 weather = d * vec3(7.5, 16.0, 7.5) + seed;
+		float shear = celestial_noise(d * 5.2 + seed) - 0.5;
+		weather += vec3(shear * 4.1, shear * 2.2, -shear * 3.4);
+		float vapor = celestial_noise(weather) * 0.70
+			+ celestial_noise(weather * 2.19 + vec3(2.1, 3.7, 5.0)) * 0.22
+			+ celestial_noise(weather * 5.1) * 0.12;
+		clouds = smoothstep(0.48, 0.76, vapor) * cloud_amount;
+	}
+
+	float inhabited = smoothstep(0.51, 0.78, celestial_noise(d * 38.0 + seed));
+	float windows = smoothstep(0.58, 0.98, celestial_noise(d * 390.0 + seed));
+	float survival = smoothstep(0.018, 0.075, max(painted.r, max(painted.g, painted.b)));
+	float cities = windows * inhabited * land * settlement_amount * mix(1.0, survival, war_damage);
+	vec3 emission = vec3(1.0, 0.54, 0.21) * cities * night * (1.0 - excavation) * 0.88;
+	float fissure = smoothstep(0.92, 0.995, ridges) * smoothstep(0.56, 0.86, shelves);
+	emission += vec3(1.15, 0.26, 0.034) * fissure * volcanic_amount * (0.15 + 0.85 * night);
+
+	vec3 ground = surface * (0.11 + 1.0 * daylight) + emission + vec3(0.90, 0.94, 1.0) * glint * 0.58;
+	vec3 cloud_light = mix(atmosphere_color.rgb * 0.085, vec3(0.73, 0.79, 0.87), daylight);
+	float rim = pow(1.0 - facing, 4.5);
+	float twilight = exp(-abs(lit) * 7.0);
+	vec3 scattering = mix(atmosphere_color.rgb, vec3(0.64, 0.29, 0.13), twilight * 0.35);
+	ALBEDO = mix(ground * (1.0 - 0.21 * clouds), cloud_light, clouds)
+		+ scattering * rim * (0.03 + 0.40 * daylight + 0.12 * twilight);
 }

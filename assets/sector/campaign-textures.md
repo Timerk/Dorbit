@@ -12,7 +12,6 @@ parallax and occlusion; these are surface materials, not painted game views.
 | `colony-surface.png` | Original habitable surface, preserved as the source of the M1 revision |
 | `colony-surface-war.png` | Current 1774 x 887 M1 surface with clearer devastated cities and impact basins; [edit prompt and runtime details](colony-surface-war.md) |
 | `mineral-surface.png` | 1774 x 887 rocky worlds, with different rotations and amber, copper or slate tints |
-| `belt-rock.png` | Detailed stone albedo for decorative asteroid belts |
 
 Godot generates mipmaps. The shaders close the panorama seams and fade the sky's
 polar caps, draw the planet terminator, and add restrained surviving city lights.

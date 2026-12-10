@@ -259,17 +259,22 @@ static func effects_quality(parent: Node) -> int:
 	return 2
 
 
-static func asteroid_surface() -> StandardMaterial3D:
-	# Real asteroids are dark; a low albedo leaves room for a bright sunlit rim.
-	var surface := material(Color("7a7774"))
+static func asteroid_surface(map: int = 0) -> StandardMaterial3D:
+	var surface := material(SectorBackdrop.ROCK_TINTS[map])
 	surface.metallic = 0.0
 	surface.roughness = 1.0
 	surface.albedo_texture = load("res://assets/sector/rock-albedo.png")
 	surface.normal_enabled = true
 	surface.normal_texture = load("res://assets/sector/rock-normal.png")
-	surface.normal_scale = 1.1
+	surface.normal_scale = 0.82
+	var packed := load("res://assets/sector/rock-orm.png") as Texture2D
+	surface.ao_enabled = true
+	surface.ao_texture = packed
+	surface.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	surface.roughness_texture = packed
+	surface.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 	surface.uv1_triplanar = true
-	surface.uv1_scale = Vector3.ONE * 2.5
+	surface.uv1_scale = Vector3.ONE * 1.65
 	return surface
 
 

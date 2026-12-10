@@ -129,6 +129,7 @@ func check_campaign_backdrops() -> void:
 		var backdrop := flight.get_node(backdrop_name) as Node3D
 		check(backdrop.is_visible_in_tree() and backdrop.position == SectorMaps.origin(map), "Current map backdrop follows its sector origin")
 		check(backdrop.find_children("*", "CollisionObject3D", true, false).is_empty(), "Background landmarks add no collision or targeting bodies")
+		check_asteroid_art(flight, backdrop, map)
 		var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
 		check(planet.position.length()-(planet.mesh as SphereMesh).radius > Sector.MAP_RADIUS, "Colony planet is outside the entire flight volume")
 		var planet_material := planet.material_override as ShaderMaterial
@@ -136,6 +137,10 @@ func check_campaign_backdrops() -> void:
 		check(surface_map != null and surface_map.get_width() >= 1700 and surface_map.get_width() == surface_map.get_height()*2, "Planet has its complete spherical surface texture")
 		check(surface_map.resource_path.ends_with("colony-surface-war.png" if map == 0 else "mineral-surface.png"), "Only the home colony uses the revised war-damage surface")
 		check(planet_material.get_shader_parameter("war_damage") == (1.0 if map == 0 else 0.0), "Burned settlement light suppression applies only on M1")
+		check(planet_material.get_shader_parameter("volcanic_amount") == (1.0 if map == 5 else 0.0),
+			"Volcanic night terrain is specific to Korrath Bastion")
+		check(backdrop.has_node("PlanetDustRing") == (map in [1, 6]), "Dust rings mark the Outer Patrol and Sylith Hollow")
+		check(backdrop.has_node("SupplyStaging") == (map == 0), "Outpost 01 has a dedicated reconstruction gantry")
 		check(backdrop.get_node_or_null("Atmosphere") != null, "Planet has a separate atmosphere beyond the solid limb")
 		var sky := (flight.get_node("WorldEnvironment") as WorldEnvironment).environment.sky.sky_material as ShaderMaterial
 		var panorama := sky.get_shader_parameter("nebula_panorama") as Texture2D
@@ -162,6 +167,24 @@ func check_campaign_backdrops() -> void:
 	authority.free()
 
 
+func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
+	var rock_root := flight.get_node("Asteroid0" if map == 0 else "Map%dRocks" % (map + 1))
+	var rock := rock_root.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var surface := rock.material_override as StandardMaterial3D
+	check(surface.albedo_color == SectorBackdrop.ROCK_TINTS[map], "Asteroid minerals follow the current map palette")
+	check(surface.ao_enabled and surface.normal_enabled and surface.roughness_texture != null
+		and surface.roughness_texture == surface.ao_texture
+		and surface.ao_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_RED
+		and surface.roughness_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_GREEN,
+		"Foreground rocks use their detail normal and share a packed roughness and occlusion map")
+	check(rock.mesh.get_faces().size() <= 5000 * 3, "Foreground rock geometry fits its authoring budget")
+	for variant in range(3):
+		var belt := backdrop.get_node("AsteroidBelt%d" % variant) as MultiMeshInstance3D
+		var shape := belt.multimesh.mesh
+		check(belt.multimesh.instance_count == 160 and shape.get_faces().size() == 320 * 3,
+			"Each asteroid belt family uses its low-detail mesh in one batch")
+
+
 func static_obstacles(node: Node) -> Array:
 	var shapes: Array = []
 	if node is StaticBody3D:
@@ -174,12 +197,18 @@ func static_obstacles(node: Node) -> Array:
 
 
 func check_background_bounds(node: Node, origin: Vector3) -> void:
-	if node is MeshInstance3D:
+	if node is MeshInstance3D and node.name == "PlanetDustRing":
+		# The ring shader discards the corners of its plane. Bound the visible disc.
+		var radius := (node.mesh as PlaneMesh).size.x * 0.5
+		check(node.global_position.distance_to(origin) - radius > Sector.MAP_RADIUS,
+			"Planet dust ring stays outside safe space")
+	elif node is MeshInstance3D:
 		var bounds: AABB = node.global_transform * node.get_aabb()
 		var nearest := Vector3(clampf(origin.x,bounds.position.x,bounds.end.x),clampf(origin.y,bounds.position.y,bounds.end.y),clampf(origin.z,bounds.position.z,bounds.end.z))
-		check(nearest.distance_to(origin) > Sector.MAP_RADIUS, "Solid-looking decorative landmark stays outside safe space")
+		check(nearest.distance_to(origin) > Sector.MAP_RADIUS,
+			"Decorative landmark %s stays outside safe space" % node.get_path())
 	# The dummy headless rendering server does not retain MultiMesh GPU transforms.
-	if node is MultiMeshInstance3D and DisplayServer.get_name() != "headless":
+	if node is MultiMeshInstance3D and str(node.name).begins_with("AsteroidBelt") and DisplayServer.get_name() != "headless":
 		for index in node.multimesh.instance_count:
 			var transform: Transform3D = node.global_transform * node.multimesh.get_instance_transform(index)
 			var radius: float = node.multimesh.mesh.get_aabb().size.length()*transform.basis.get_scale().x*0.5

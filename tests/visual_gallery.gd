@@ -1,6 +1,6 @@
 extends SceneTree
 ## Rendered in-flight gallery for visual review; writes PNGs to build/validation/gallery.
-## Usage: godot --path . --script res://tests/visual_gallery.gd -- [--gallery-tag=name] [--gallery-max]
+## Usage: godot --path . --script res://tests/visual_gallery.gd -- [--gallery-tag=name] [--gallery-max] [--gallery-environment]
 
 const OUTPUT := "res://build/validation/gallery"
 
@@ -30,6 +30,10 @@ func frames(count: int) -> void:
 
 func capture(label: String) -> void:
 	await RenderingServer.frame_post_draw
+	if root.disable_3d or sector.preflight:
+		push_error("Flight view is unavailable for capture")
+		quit(1)
+		return
 	DirAccess.make_dir_recursive_absolute(OUTPUT)
 	root.get_texture().get_image().save_png(OUTPUT.path_join("%s-%s.png" % [tag, label]))
 
@@ -60,9 +64,7 @@ func run() -> void:
 	sector.apply_graphics(false)
 	root.size = Vector2i(1600, 900)
 	sector.session.menu.hide()
-	if is_instance_valid(sector.main_menu):
-		sector.main_menu.hide()
-	sector.preflight = false
+	sector.main_menu.hide()
 	sector.hud.hide()
 	await frames(30)
 	for enemy: Alien in sector.aliens.values():
@@ -83,6 +85,9 @@ func run() -> void:
 	var sun_direction := Basis.from_euler(SectorVisuals.SUN_ROTATION * PI / 180.0).z
 	await pose(Vector3(0, 10, 40), Vector3(0, 10, 40) + sun_direction * 100.0 + Vector3(0, -30, 0))
 	await capture("04b-sun")
+	if "--gallery-environment" in OS.get_cmdline_user_args():
+		await capture_environments()
+		return
 	# Cruise and boost through the field so dust streaks show motion.
 	for speed: float in [41.0, 78.0]:
 		await pose(Vector3(120, 40, 160), Vector3(120, 40, -400))
@@ -112,6 +117,25 @@ func run() -> void:
 	await create_timer(0.35).timeout
 	await capture("08-explosion-late")
 	sector.player.boosting = false
+	sector.queue_free()
+	await process_frame
+	quit(0)
+
+
+func capture_environments() -> void:
+	for map: int in SectorMaps.MAPS:
+		sector.player.map_id = map
+		sector.activate_map(map)
+		var origin := SectorMaps.origin(map)
+		var position := origin + Vector3(0, 10, 40)
+		var planet := SectorBackdrop.THEMES[map]["planet"] as Vector3
+		await pose(position, origin + planet)
+		await capture("map-%d" % (map + 1))
+	sector.player.map_id = 2
+	sector.activate_map(2)
+	var origin := SectorMaps.origin(2)
+	await pose(origin + Vector3(100, 30, 30), origin + Vector3(1550, 160, -2300))
+	await capture("wreck")
 	sector.queue_free()
 	await process_frame
 	quit(0)

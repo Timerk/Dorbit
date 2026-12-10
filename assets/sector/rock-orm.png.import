@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://byjdqh01qivds"
-path.s3tc="res://.godot/imported/belt-rock.png-d7426444f2b4d821de2a069a1f1e1364.s3tc.ctex"
+uid="uid://dj1few4uv4ei6"
+path.s3tc="res://.godot/imported/rock-orm.png-743e3948bf8d2e9b54a621a388228f9e.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/sector/belt-rock.png"
-dest_files=["res://.godot/imported/belt-rock.png-d7426444f2b4d821de2a069a1f1e1364.s3tc.ctex"]
+source_file="res://assets/sector/rock-orm.png"
+dest_files=["res://.godot/imported/rock-orm.png-743e3948bf8d2e9b54a621a388228f9e.s3tc.ctex"]
 
 [params]
 
