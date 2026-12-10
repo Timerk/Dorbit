@@ -18,9 +18,20 @@ const LANES := [0.0, -26.0, 24.0, -12.0, 14.0, -34.0]
 ## Hits on the same alien within this many seconds add to its newest number.
 const MERGE_TIME := 0.25
 ## Numbers rise linearly, so two numbers started MERGE_TIME apart stay at least
-## RISE * MERGE_TIME / LIFE (about 26 px, above one 22 px row) apart for life.
-const RISE := 100.0
-const POP_TIME := 0.12
+## RISE * MERGE_TIME / LIFE (about 32 px) apart for life, more than the tallest
+## settled heavy number's digits.
+const RISE := 122.0
+## Spawn pop: starts POP_PEAK times larger and eases out over POP_TIME.
+const POP_TIME := 0.16
+const POP_PEAK := 1.45
+## A hit worth this share of the alien's total health draws at full weight.
+const HEAVY_SHARE := 0.35
+## Size multiplier at full weight, and the extra for a killing blow.
+const HEAVY_SCALE := 0.28
+const KILL_SCALE := 0.12
+## Rajdhani digit height as a share of the font size.
+const DIGIT_HEIGHT := 0.66
+const DIGIT_WIDTH := 0.46
 
 var world := PackedVector3Array()
 var age := PackedFloat32Array()
@@ -33,6 +44,10 @@ var sizes := PackedInt32Array()
 ## Alien id per slot (-1 for none) and its horizontal lane.
 var owners := PackedInt32Array()
 var lanes := PackedInt32Array()
+## Total alien health per slot (0 when unknown), for the hit's weight.
+var references := PackedFloat32Array()
+## 1 when the number includes a killing blow.
+var kills := PackedByteArray()
 var next := 0
 var spawned := 0
 var merged := 0
@@ -55,13 +70,15 @@ func _init() -> void:
 	sizes.resize(SIZE)
 	owners.resize(SIZE)
 	lanes.resize(SIZE)
+	references.resize(SIZE)
+	kills.resize(SIZE)
 	age.fill(-1.0)
 	owners.fill(-1)
 
 
 ## Starts a damage number, or adds to the alien's newest one when that is younger
 ## than MERGE_TIME. A full pool reuses its oldest slot. Returns the slot used.
-func spawn(location: Vector3, amount: float, color: Color, pixels: int, owner: int = -1) -> int:
+func spawn(location: Vector3, amount: float, color: Color, pixels: int, owner: int = -1, reference: float = 0.0, kill: bool = false) -> int:
 	var newest := -1
 	var lane_count := 0
 	for index in SIZE:
@@ -78,6 +95,8 @@ func spawn(location: Vector3, amount: float, color: Color, pixels: int, owner: i
 		# Hull damage wins over shield-only colour once merged.
 		if color.r > colors[newest].r:
 			colors[newest] = color
+		if kill:
+			kills[newest] = 1
 		merged += 1
 		return newest
 	var slot := next
@@ -90,6 +109,8 @@ func spawn(location: Vector3, amount: float, color: Color, pixels: int, owner: i
 	colors[slot] = color
 	sizes[slot] = pixels
 	owners[slot] = owner
+	references[slot] = reference
+	kills[slot] = 1 if kill else 0
 	lanes[slot] = (lane_count if owner >= 0 else spawned) % LANES.size()
 	spawned += 1
 	return slot
@@ -103,9 +124,39 @@ func offset(index: int) -> Vector2:
 	return Vector2(lane * (1.0 + 0.3 * progress), -30.0 - RISE * progress)
 
 
-## Size multiplier that replays a short pop each time a number changes.
+## Size multiplier that replays a short pop each time a number changes,
+## easing out from POP_PEAK.
 func pop_scale(index: int) -> float:
-	return 1.0 + 0.4 * maxf(0.0, 1.0 - pop[index] / POP_TIME)
+	var rest := maxf(0.0, 1.0 - pop[index] / POP_TIME)
+	return 1.0 + (POP_PEAK - 1.0) * rest * rest * rest
+
+
+## 0 for a light hit, 1 for a hit worth HEAVY_SHARE of the alien's health or a kill.
+func weight(index: int) -> float:
+	if kills[index] == 1:
+		return 1.0
+	if references[index] <= 0.0:
+		return 0.0
+	return clampf(amounts[index] / (references[index] * HEAVY_SHARE), 0.0, 1.0)
+
+
+## Font size multiplier for a number's weight, kill and pop.
+func scale(index: int) -> float:
+	var settled := 1.0 + HEAVY_SCALE * weight(index) + KILL_SCALE * kills[index]
+	return settled * pop_scale(index)
+
+
+## Opacity over a number's life: a quick fade in, a hold and a gentle fade out.
+func opacity(index: int) -> float:
+	var progress := clampf(age[index] / LIFE, 0.0, 1.0)
+	return clampf(age[index] / 0.04, 0.0, 1.0) * (1.0 - smoothstep(0.5, 1.0, progress))
+
+
+## Screen-space digit box of a number relative to its anchor, centered on its offset.
+func box(index: int) -> Rect2:
+	var pixels := sizes[index] * scale(index)
+	var extent := Vector2(texts[index].length() * DIGIT_WIDTH * pixels, DIGIT_HEIGHT * pixels)
+	return Rect2(offset(index) - extent * 0.5, extent)
 
 
 func active() -> int:
@@ -139,10 +190,10 @@ func observe(alien: Alien, locked: bool) -> void:
 	var loss := maxf(0.0, before.x - now.x) + maxf(0.0, before.y - now.y)
 	if loss >= MIN_DAMAGE and (alien.visible or now.z < 0.5):
 		var hull_hit := before.y - now.y > MIN_DAMAGE
-		var color := Color("ffd27a") if hull_hit else FlightHud.CYAN
+		var color := FlightHud.DAMAGE_HULL if hull_hit else FlightHud.DAMAGE_SHIELD
 		if not locked:
 			color.a = 0.6
-		spawn(alien.global_position, loss, color, 22 if locked else 15, alien.alien_id)
+		spawn(alien.global_position, loss, color, 22 if locked else 15, alien.alien_id, alien.max_shield + alien.max_hull, now.z < 0.5)
 		if locked:
 			hit_time = HIT_TIME
 			hit_world = alien.global_position

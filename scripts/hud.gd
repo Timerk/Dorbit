@@ -35,9 +35,14 @@ const NOTICE_GAP := 0.25
 const ALERTS := ["disconnected", "cargo_full", "exit_sealed"]
 const SEGMENTS := 20
 const HULL_WARNING := 0.3
-const DAMAGE_HULL := Color("ffd27a")
+## Damage number colours: amber for hull, cyan for shield.
+const DAMAGE_HULL := Color("ffb340")
+const DAMAGE_SHIELD := Color("5fe6f5")
+const DAMAGE_OUTLINE := Color(0.015, 0.03, 0.045)
 ## Tabular figures keep changing values from shifting sideways.
 static var digits: FontVariation
+## Damage numbers: tabular Rajdhani Bold, slightly emboldened and condensed.
+static var combat_digits: FontVariation
 # Fitted sizes per string: [requested size, width, fitted size], cleared at 256 entries.
 static var fitted: Dictionary[String, Array] = {}
 
@@ -138,6 +143,12 @@ func _ready() -> void:
 		digits = FontVariation.new()
 		digits.base_font = StationUi.BOLD
 		digits.opentype_features = {"tnum": 1}
+		combat_digits = FontVariation.new()
+		combat_digits.base_font = StationUi.BOLD
+		combat_digits.opentype_features = {"tnum": 1}
+		combat_digits.variation_embolden = 0.45
+		combat_digits.variation_transform = Transform2D(Vector2(0.88, 0), Vector2(0, 1), Vector2.ZERO)
+		combat_digits.spacing_glyph = 1
 	build_contract_panel()
 	navigation = FlightNavigation.new()
 	navigation.sector = sector
@@ -1292,16 +1303,7 @@ func draw_combat_feedback() -> void:
 		var age := feedback.age[index]
 		if age < 0.0 or camera.is_position_behind(feedback.world[index]):
 			continue
-		var progress := age / HudFeedback.LIFE
-		var point := camera.unproject_position(feedback.world[index]) + feedback.offset(index)
-		var pixels := roundi(feedback.sizes[index] * feedback.pop_scale(index))
-		var color := feedback.colors[index]
-		color.a *= 1.0 - smoothstep(0.6, 1.0, progress)
-		var text := feedback.texts[index]
-		var width := digits.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
-		var origin := point - Vector2(width * 0.5, 0)
-		draw_string_outline(digits, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, 4, Color(0, 0, 0, color.a * 0.65))
-		draw_string(digits, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
+		draw_damage_number(camera.unproject_position(feedback.world[index]) + feedback.offset(index), index)
 	if feedback.hit_time > 0.0 and not camera.is_position_behind(feedback.hit_world):
 		var hit := feedback.hit_time / HudFeedback.HIT_TIME
 		var center := camera.unproject_position(feedback.hit_world)
@@ -1316,6 +1318,26 @@ func draw_combat_feedback() -> void:
 		for corner: Vector2 in CORNERS:
 			var direction := corner.normalized()
 			draw_line(center + direction * 8.0, center + direction * 20.0, Color(RED, kill), 3.0, true)
+
+
+## One pooled damage number, centered on `point`: a soft tinted glow, a drop
+## shadow and a dark outline keep it legible over bright nebulae. Heavier hits
+## and kills draw larger and brighter.
+func draw_damage_number(point: Vector2, index: int) -> void:
+	var pixels := maxi(8, roundi(feedback.sizes[index] * feedback.scale(index)))
+	var weight := feedback.weight(index)
+	var base := feedback.colors[index]
+	var alpha := base.a * feedback.opacity(index)
+	var fill := base.lerp(Color.WHITE, 0.03 + 0.32 * weight)
+	fill.a = alpha
+	var text := feedback.texts[index]
+	var width := combat_digits.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	var origin := (point + Vector2(-width * 0.5, HudFeedback.DIGIT_HEIGHT * pixels * 0.5)).round()
+	var outline := maxi(4, roundi(pixels * 0.2))
+	draw_string_outline(combat_digits, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, outline + 8, Color(base, alpha * (0.1 + 0.14 * weight)))
+	draw_string_outline(combat_digits, origin + Vector2(1, 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, outline + 2, Color(0, 0, 0, alpha * 0.5))
+	draw_string_outline(combat_digits, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, outline, Color(DAMAGE_OUTLINE, alpha * 0.92))
+	draw_string(combat_digits, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, fill)
 
 
 func marker_caption(point: Vector2, caption: String, color: Color, priority: bool) -> void:

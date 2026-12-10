@@ -53,7 +53,11 @@ The native HUD keeps this layout and palette and adds a published-game finish
   slow orbiting ring and compact shield/hull bars. Lasers are hit-scan, so there
   is no lead indicator. Hits on the locked target show a hit marker and floating
   damage numbers: amber for hull, cyan for shield-only hits. Other aliens'
-  losses use smaller, dimmer numbers. Hits on one alien within 0.25 s add to its
+  losses use smaller, dimmer numbers. Numbers use a condensed, emboldened
+  Rajdhani Bold with tabular figures, a dark outline, a drop shadow and a faint
+  tinted glow, so they stay legible over bright nebulae. They pop in at 1.45×
+  and ease out, then fade gently. Hits worth more of the alien's health, and
+  killing blows, draw larger and brighter. Hits on one alien within 0.25 s add to its
   newest number and replay its pop. Later numbers take another horizontal lane
   from their first frame and rise steadily, so they never overlap. Kills show a
   confirmation burst. Numbers come from a fixed pool of 24 and are read from

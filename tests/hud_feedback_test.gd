@@ -209,27 +209,48 @@ func check_merging() -> void:
 	pool.tick(0.1)
 	var second := pool.spawn(Vector3.ZERO, 25, Color.WHITE, 22, 7)
 	check(first == second and pool.active() == 1 and pool.texts[first] == "65" and pool.merged == 1, "Rapid hits on one alien merge into its newest number")
-	check(is_equal_approx(pool.pop_scale(first), 1.4), "A merged number replays its pop")
+	check(is_equal_approx(pool.pop_scale(first), HudFeedback.POP_PEAK), "A merged number replays its pop")
 	pool.tick(HudFeedback.MERGE_TIME)
 	var third := pool.spawn(Vector3.ZERO, 30, Color.WHITE, 22, 7)
 	check(third != first and pool.active() == 2, "A later hit starts its own number")
 	check(pool.offset(third).x != pool.offset(first).x, "A new number takes another lane from its first frame")
 	var other := pool.spawn(Vector3.ZERO, 10, Color.WHITE, 15, 8)
 	check(other != third and pool.texts[other] == "10", "Another alien's hits never merge into this alien's numbers")
-	# Sustained fire every 0.13 s: live numbers on one alien never overlap.
+	# Sustained fire every 0.13 s: live numbers on one alien never overlap, also
+	# for the largest heavy and killing numbers mid-pop. Sampled every 10 ms.
+	for heavy in [false, true]:
+		pool = HudFeedback.new()
+		var overlap := false
+		for shot in range(30):
+			pool.spawn(Vector3.ZERO, 65, Color.WHITE, 22, 3, 150.0 if heavy else 0.0, heavy)
+			for step in range(13):
+				pool.tick(0.01)
+				var boxes: Array[Rect2] = []
+				for index in HudFeedback.SIZE:
+					if pool.age[index] >= 0.0:
+						boxes.append(pool.box(index))
+				for a in boxes.size():
+					for b in range(a + 1, boxes.size()):
+						overlap = overlap or boxes[a].intersects(boxes[b])
+		check(not overlap and pool.merged > 0, "Sustained %s fire merges or separates numbers instead of stacking them" % ("heavy" if heavy else "light"))
+	# Weight, pop and fade.
 	pool = HudFeedback.new()
-	var overlap := false
-	for shot in range(30):
-		pool.spawn(Vector3.ZERO, 65, Color.WHITE, 22, 3)
-		pool.tick(0.13)
-		var boxes: Array[Rect2] = []
-		for index in HudFeedback.SIZE:
-			if pool.age[index] >= 0.0:
-				boxes.append(Rect2(pool.offset(index) - Vector2(18, 22), Vector2(36, 22)))
-		for a in boxes.size():
-			for b in range(a + 1, boxes.size()):
-				overlap = overlap or boxes[a].intersects(boxes[b])
-	check(not overlap and pool.merged > 0, "Sustained fire merges or separates numbers instead of stacking them")
+	var light := pool.spawn(Vector3.ZERO, 10, Color.WHITE, 22, 1, 400.0)
+	var big := pool.spawn(Vector3.ZERO, 140, Color.WHITE, 22, 2, 400.0)
+	var killing := pool.spawn(Vector3.ZERO, 10, Color.WHITE, 22, 4, 400.0, true)
+	check(pool.weight(light) < 0.1 and pool.weight(big) == 1.0 and pool.weight(killing) == 1.0, "Hit weight follows the share of the alien's health, and kills weigh fully")
+	check(is_equal_approx(pool.scale(light), HudFeedback.POP_PEAK * (1.0 + HudFeedback.HEAVY_SCALE * pool.weight(light))), "A number spawns at its pop peak")
+	check(pool.scale(killing) > pool.scale(big) and pool.scale(big) > pool.scale(light), "Heavy hits and kills draw larger")
+	check(pool.opacity(light) == 0.0, "A number fades in from its first frame")
+	pool.tick(0.05)
+	var early := pool.scale(light)
+	check(pool.opacity(light) == 1.0 and early < HudFeedback.POP_PEAK and early > 1.0, "The pop eases out while the number holds full opacity")
+	pool.tick(HudFeedback.POP_TIME)
+	check(is_equal_approx(pool.pop_scale(light), 1.0), "The pop settles to the number's size")
+	pool.tick(HudFeedback.LIFE * 0.6)
+	var fading := pool.opacity(light)
+	pool.tick(HudFeedback.LIFE * 0.15)
+	check(fading < 1.0 and pool.opacity(light) < fading and pool.opacity(light) > 0.0, "Numbers fade gently before they expire")
 
 
 func check_hit_threshold() -> void:
