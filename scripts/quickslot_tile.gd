@@ -22,8 +22,11 @@ var font_color := Color.TRANSPARENT
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	toggle_mode = true
-	selected_style = StationUi.style(Color("172b3b"), FlightHud.AMBER)
-	normal_style = StationUi.style(Color("0c141e"), FlightHud.LINE)
+	# Flight tiles share the HUD glass: translucent graphite with a chamfered corner.
+	selected_style = StationUi.chamfer(Color(0.09, 0.17, 0.23, 0.9), FlightHud.AMBER, 0, 6)
+	selected_style.shadow_color = Color(FlightHud.AMBER, 0.25)
+	selected_style.shadow_size = 4
+	normal_style = StationUi.chamfer(Color(0.035, 0.052, 0.066, 0.84), FlightHud.LINE, 0, 6)
 	if picker:
 		# Picker entries use the station item tiles; the flight bar keeps its HUD style.
 		selected_style = EquipmentTile.tile_style("selected")

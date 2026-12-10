@@ -28,6 +28,49 @@ current game values or validated runtime layout.
 World details and example progression are illustrative. This concept requests
 no new ship/environment art or gameplay tuning.
 
+## Native finish
+
+![Flight HUD in combat](flight-hud-combat.webp)
+
+The native HUD keeps this layout and palette and adds a published-game finish
+(December 2026):
+
+- Panels sit on pooled glass plates drawn by `shaders/hud_panel.gdshader`:
+  translucent graphite with fine scanlines and grain, chamfered top-left and
+  bottom-right corners, an accent edge that warms toward the top-left corner and
+  a soft backdrop dim. Hits, low hull and new notices brighten the accent glow.
+- Cards share an 18 px inset, a 40 px header rule with a short accent lead and
+  Rajdhani Bold tabular figures for changing values.
+- Shield, hull and boost use 20-segment bars. Losses show instantly with a pale
+  damage trail that holds briefly and then drains. Regeneration and repairs fill
+  smoothly. Bars flash on hits, an emptied shield flares and the ship card shows
+  SHIELDS DOWN. Below 30% hull the card, bar and screen edges pulse red.
+- Locking a target closes rotated brackets onto it, then holds them with a
+  slow orbiting ring and compact shield/hull bars. Lasers are hit-scan, so there
+  is no lead indicator. Hits on the locked target show a hit marker and floating
+  damage numbers: amber for hull, cyan for shield-only hits. Other aliens'
+  losses use smaller, dimmer numbers. Kills show a confirmation burst. Numbers
+  come from a fixed pool of 24 and are read from authoritative health.
+- Off-screen priority contacts use filled edge chevrons with a halo and
+  distance captions. Captions carry a colored edge marking contact type.
+  Secondary brackets that would sit behind a card are omitted.
+- The radar has a rotating sweep that briefly brightens contacts, bezel ticks,
+  elevation stems with height arrows, and icons by type: diamonds for aliens and
+  objectives, squares for the outpost, rings for gates and dots for pilots.
+- On launch, rescue and every jump, panels slide in from their nearest edge in a
+  staggered 1.2 s entrance. Notices slide in and settle; disconnected, cargo
+  FULL and sealed-exit alerts are red and pulse. Rescue uses a centered card
+  with a countdown bar.
+
+| Under fire | Entrance |
+| --- | --- |
+| ![Shields down with critical hull](flight-hud-critical.webp) | ![Panels sliding in on launch](flight-hud-entrance.webp) |
+
+Captures come from `tests/hud_combat_gallery.gd` in a rendered window.
+Animation state lives in `HudMeter` and `HudFeedback`. Steady flight creates no
+additional engine objects per frame. The HUD editor shows every panel at full
+opacity; plates follow saved positions and sizes.
+
 ## Generation provenance
 
 Built-in ImageGen used [the existing flight screenshot](../feedback/autopilot-1440.png),
@@ -38,5 +81,5 @@ as references. The exact [generation prompt](flight-hud-generation-prompt.txt),
 [top-alignment edit](flight-hud-top-alignment-prompt.txt) are preserved. The edits
 supersede the original header and panel-position instructions.
 
-Only the final approved image is retained. This directory is excluded from
+Only the final approved concept image is retained alongside the native captures above. This directory is excluded from
 Godot imports with `.gdignore`.

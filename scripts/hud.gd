@@ -10,7 +10,6 @@ const GREEN := Color("6ae9bb")
 const RED := Color("ff8176")
 const GOLD := StorySites.GOLD
 const PORTRAIT := 64.0
-const PANEL := Color(0.047, 0.071, 0.090, 0.92)
 const TOP_MARGIN := 24.0
 const SIDE_MARGIN := 32.0
 const BOTTOM_MARGIN := 71.0
@@ -19,8 +18,22 @@ const CARD_WIDTH := 290.0
 const CARD_HEIGHT := 174.0
 const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
+const CROSS := [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
 const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["repair", "Repair"], ["sector_map", "Map"], ["pause_game", "Menu"]]
 const NO_FIT := []
+## Seconds of the lock-on bracket animation and of the whole instrument entrance.
+const LOCK_TIME := 0.4
+const INTRO_TIME := 1.2
+## Entrance order; panels not listed join with the last group.
+const INTRO_ORDER := ["objectives", "radar", "guidance", "ship", "target", "speed", "ammo", "controls"]
+const INTRO_STEP := 0.07
+const INTRO_SLIDE := 0.42
+const NOTICE_SLIDE := 0.32
+const SEGMENTS := 20
+const HULL_WARNING := 0.3
+const DAMAGE_HULL := Color("ffd27a")
+## Tabular figures keep changing values from shifting sideways.
+static var digits: FontVariation
 # Fitted sizes per string: [requested size, width, fitted size], cleared at 256 entries.
 static var fitted: Dictionary[String, Array] = {}
 
@@ -28,6 +41,8 @@ var sector: Sector
 var font: Font = StationUi.FONT
 var background: StyleBoxFlat
 var marker_labels: Array[Rect2] = []
+## Leading marker_labels entries that are HUD cards rather than world captions.
+var cards_reserved := 0
 var contract_panel: PanelContainer
 var contract_status: Label
 var contract_choices: Dictionary[String, Button] = {}
@@ -77,6 +92,31 @@ var phrases: Dictionary[String, String] = {}
 var phrases_revision := -1
 var control_hints: Array[Array] = []
 var control_hints_state := Vector3i(-1, -1, -1)
+## Glass backplates behind this canvas's panels; the navigation canvas has its own.
+var plates: HudPlates
+var feedback := HudFeedback.new()
+var ship_shield := HudMeter.new()
+var ship_hull := HudMeter.new()
+var ship_boost := HudMeter.new()
+var target_shield := HudMeter.new()
+var target_hull := HudMeter.new()
+var metered_target: SpaceShip
+## Seconds since the current target was locked, for the bracket animation.
+var lock_time := LOCK_TIME
+## Seconds since the flight instruments last started their entrance.
+var intro_time := INTRO_TIME
+var flight_key := Vector3i(-1, -1, -1)
+## Opacity of the panel being drawn, from its entrance animation.
+var fade := 1.0
+## Remaining seconds of the local ship's hit flash and its colour.
+var hit_flash := 0.0
+var hit_color := CYAN
+## When each notification line first appeared, for its slide-in.
+var notice_since: Dictionary[String, float] = {}
+var clock := 0.0
+## Reused vertex buffers for gradient overlays.
+var quad := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+var quad_colors := PackedColorArray([Color.BLACK, Color.BLACK, Color.BLACK, Color.BLACK])
 
 
 func _ready() -> void:
@@ -86,6 +126,11 @@ func _ready() -> void:
 	# Portraits shrink from 512 px sources; mipmaps keep the small faces smooth.
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	background = panel_style()
+	plates = HudPlates.new(self)
+	if digits == null:
+		digits = FontVariation.new()
+		digits.base_font = StationUi.BOLD
+		digits.opentype_features = {"tnum": 1}
 	build_contract_panel()
 	navigation = FlightNavigation.new()
 	navigation.sector = sector
@@ -99,6 +144,76 @@ func _ready() -> void:
 	layout = HudLayout.new()
 	layout.hud = self
 	add_child(layout)
+
+
+func _exit_tree() -> void:
+	plates.release()
+
+
+func _process(delta: float) -> void:
+	clock += delta
+	if not is_instance_valid(sector) or not is_instance_valid(sector.player):
+		return
+	var player := sector.player
+	var flying := not sector.preflight and player.alive and not (is_instance_valid(sector.main_menu) and sector.main_menu.visible)
+	# Launch, rescue and every jump replay the instrument entrance.
+	var key := Vector3i(int(flying), sector.map_id, int(player.get_meta("life", 0)))
+	if key != flight_key:
+		if flying and (flight_key.x != 1 or flight_key.y != key.y or flight_key.z != key.z):
+			intro_time = 0.0
+			feedback.reset()
+			for meter: HudMeter in [ship_shield, ship_hull, ship_boost]:
+				meter.primed = false
+		flight_key = key
+	if sector.paused and not layout.editing:
+		return
+	intro_time = minf(intro_time + delta, INTRO_TIME)
+	lock_time = minf(lock_time + delta, LOCK_TIME)
+	hit_flash = maxf(0.0, hit_flash - delta)
+	var shield_lost := ship_shield.update(player.shield, player.max_shield, delta)
+	var hull_lost := ship_hull.update(player.hull, player.max_hull, delta)
+	ship_boost.update(player.energy, 100.0, delta)
+	if player.alive and (shield_lost or hull_lost):
+		hit_flash = HudMeter.FLASH_TIME
+		hit_color = RED if hull_lost else CYAN
+	if sector.target != metered_target:
+		metered_target = sector.target
+		lock_time = 0.0
+		target_shield.primed = false
+		target_hull.primed = false
+	if is_instance_valid(metered_target):
+		target_shield.update(metered_target.shield, metered_target.max_shield, delta)
+		target_hull.update(metered_target.hull, metered_target.max_hull, delta)
+	for alien_id: int in sector.aliens:
+		var enemy := sector.aliens[alien_id]
+		feedback.observe(enemy, enemy == sector.target)
+	feedback.tick(delta)
+	ammo_bar.modulate.a = reveal("ammo")
+
+
+## Entrance progress (0 to 1) for one panel, eased; the editor shows everything.
+func reveal(id: String) -> float:
+	if layout.editing or intro_time >= INTRO_TIME:
+		return 1.0
+	var order := INTRO_ORDER.find(id)
+	var delay := (order if order >= 0 else INTRO_ORDER.size()) * INTRO_STEP
+	return ease(clampf((intro_time - delay) / INTRO_SLIDE, 0.0, 1.0), 0.25)
+
+
+## Panels slide in from their nearest screen edge while fading up.
+func reveal_offset(base: Rect2, amount: float) -> Vector2:
+	if amount >= 1.0:
+		return Vector2.ZERO
+	var center := base.get_center()
+	var direction := Vector2(signf(center.x - size.x * 0.5), 0.0)
+	if absf(center.x - size.x * 0.5) < size.x * 0.15:
+		direction = Vector2(0.0, -1.0 if center.y < size.y * 0.5 else 1.0)
+	return direction * 36.0 * (1.0 - amount)
+
+
+## A colour at the current panel's entrance opacity.
+func tone(color: Color) -> Color:
+	return Color(color, color.a * fade)
 
 
 func fire_feedback() -> String:
@@ -428,7 +543,13 @@ func text_at(point: Vector2, text: String, size_px: int = 16, color: Color = INK
 	# Fit long contact names and rebound keys without drawing outside their card.
 	if width > 0:
 		size_px = fit_pixels(text, size_px, width)
-	draw_string(font, point, text, HORIZONTAL_ALIGNMENT_LEFT, width, size_px, color)
+	draw_string(font, point, text, HORIZONTAL_ALIGNMENT_LEFT, width, size_px, tone(color))
+
+
+## Right-aligned tabular figures ending at `right`.
+func value_at(right: Vector2, text: String, size_px: int, color: Color) -> void:
+	var width := digits.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+	draw_string(digits, right - Vector2(width, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, tone(color))
 
 
 static func fit_pixels(text: String, pixels: int, width: float) -> int:
@@ -457,15 +578,21 @@ func bound(template: String, first: String, second: String = "") -> String:
 	return text
 
 
-func panel(rect: Rect2, accent: Color = AMBER) -> void:
-	draw_style_box(background, rect)
-	draw_line(rect.position + Vector2(2, 2), Vector2(rect.position.x + 2, rect.end.y - 2), accent, 3.0)
+## A glass plate behind a panel; `glow` brightens its accent edge (0.5 at rest).
+func panel(rect: Rect2, accent: Color = AMBER, glow: float = 0.5) -> void:
+	plates.add(layout.to_screen(rect), accent, glow, fade)
 
 
-func card_title(rect: Rect2, title: String, accent: Color = AMBER) -> void:
-	panel(rect, accent)
-	text_at(rect.position + Vector2(18, 27), title, 18, AMBER, rect.size.x - 36)
-	draw_line(rect.position + Vector2(18, 40), Vector2(rect.end.x - 18, rect.position.y + 40), LINE)
+func card_title(rect: Rect2, title: String, accent: Color = AMBER, glow: float = 0.5) -> void:
+	panel(rect, accent, glow)
+	text_at(rect.position + Vector2(18, 28), title, 18, AMBER, rect.size.x - 36)
+	divider(rect, 40.0, accent)
+
+
+## Header rule with a short accent lead, shared by every card.
+func divider(rect: Rect2, y: float, accent: Color = AMBER) -> void:
+	draw_line(rect.position + Vector2(18, y), Vector2(rect.end.x - 18, rect.position.y + y), tone(LINE))
+	draw_line(rect.position + Vector2(18, y), rect.position + Vector2(46, y), tone(accent), 2.0)
 
 
 static func number(value: float) -> String:
@@ -519,28 +646,53 @@ func draw_story(rect: Rect2) -> void:
 
 func paragraph(point: Vector2, content: String, width: float, pixels: int = 16, color: Color = INK) -> Vector2:
 	var dimensions := font.get_multiline_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, width, pixels)
-	draw_multiline_string(font, point, content, HORIZONTAL_ALIGNMENT_LEFT, width, pixels, -1, color)
+	draw_multiline_string(font, point, content, HORIZONTAL_ALIGNMENT_LEFT, width, pixels, -1, tone(color))
 	return dimensions
 
 
+## Captions, key caps and notices: translucent graphite with a chamfered corner.
 static func panel_style() -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = PANEL
-	style.border_color = LINE
+	var style := StationUi.chamfer(Color(0.035, 0.052, 0.066, 0.82), Color(LINE, 0.9), 0, 6)
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(2)
 	return style
 
 
-func meter(point: Vector2, title: String, value: float, maximum: float, color: Color) -> void:
-	text_at(point, title, 16, MUTED)
-	var value_text := number(value)
-	var value_width := font.get_string_size(value_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	text_at(point + Vector2(250 - value_width, 0), value_text, 18, color)
-	var bar := Rect2(point + Vector2(0, 10), Vector2(250, 5))
-	draw_rect(bar, LINE)
-	bar.size.x *= clampf(value / maxf(maximum, 1.0), 0.0, 1.0)
-	draw_rect(bar, color)
+## A labelled, segmented bar with tabular value, damage ghost and hit flash.
+## `state` animates the fill; without one the bar shows the raw value.
+func meter(point: Vector2, title: String, value: float, maximum: float, color: Color, state: HudMeter = null) -> void:
+	var flash := state.flash / HudMeter.FLASH_TIME if state != null else 0.0
+	text_at(point, title, 14, MUTED)
+	value_at(point + Vector2(250, 0), number(value), 18, color.lerp(Color.WHITE, flash * 0.6))
+	var filled := state.shown if state != null else HudMeter.fraction(value, maximum)
+	var ghost := state.ghost if state != null else filled
+	segments(Rect2(point + Vector2(0, 9), Vector2(250, 6)), filled, ghost, color, flash)
+	if state != null and state.broken > 0.0:
+		# An emptied bar flares once across its length.
+		var burst := state.broken / HudMeter.BREAK_TIME
+		draw_rect(Rect2(point + Vector2(-2, 7), Vector2(254, 10)), tone(Color(color, burst * 0.5)), false, 1.5)
+
+
+## Segmented bar: dim track, fading damage ghost, then the live fill with a lit leading edge.
+func segments(bar: Rect2, filled: float, ghost: float, color: Color, flash: float = 0.0) -> void:
+	var step := bar.size.x / SEGMENTS
+	var gap := 2.0
+	for index in SEGMENTS:
+		var start := index * step
+		var cell := Rect2(bar.position + Vector2(start, 0), Vector2(step - gap, bar.size.y))
+		var low := start / bar.size.x
+		var high := (start + step - gap) / bar.size.x
+		draw_rect(cell, tone(Color(LINE, 0.75)))
+		if ghost > low:
+			var ghost_cell := cell
+			ghost_cell.size.x *= clampf((ghost - low) / (high - low), 0.0, 1.0)
+			draw_rect(ghost_cell, tone(Color(1.0, 0.93, 0.85, 0.55)))
+		if filled > low:
+			var fill := cell
+			fill.size.x *= clampf((filled - low) / (high - low), 0.0, 1.0)
+			draw_rect(fill, tone(color.lerp(Color.WHITE, flash * 0.5)))
+	if filled > 0.0:
+		var tip := bar.position + Vector2(bar.size.x * filled, 0)
+		draw_rect(Rect2(tip - Vector2(1, 2), Vector2(2, bar.size.y + 4)), tone(Color(color.lerp(Color.WHITE, 0.6), 0.9)))
 
 
 func draw_objectives() -> void:
@@ -554,7 +706,7 @@ func draw_objectives() -> void:
 	if sector.session.active and not sector.active_contracts.is_empty():
 		var row := rect.position + Vector2(18, 66 + story)
 		if story > 0.0:
-			draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), LINE)
+			draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), tone(LINE))
 		for kind: String in HuntingContracts.OFFERS:
 			if not sector.active_contracts.has(kind):
 				continue
@@ -565,11 +717,17 @@ func draw_objectives() -> void:
 			if pending:
 				progress = "REWARD PENDING"
 			var pixels := 13 if pending else 18
-			var width := font.get_string_size(progress, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
-			text_at(Vector2(rect.end.x - 18 - width, row.y), progress, pixels, AMBER if pending else INK)
+			if pending:
+				var width := font.get_string_size(progress, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+				text_at(Vector2(rect.end.x - 18 - width, row.y), progress, pixels, AMBER)
+			else:
+				value_at(Vector2(rect.end.x - 18, row.y), progress, pixels, INK)
+				var share := HudMeter.fraction(contract["progress"], contract["required"])
+				draw_rect(Rect2(row + Vector2(84, -5), Vector2(rect.size.x - 200, 3)), tone(Color(LINE, 0.8)))
+				draw_rect(Rect2(row + Vector2(84, -5), Vector2((rect.size.x - 200) * share, 3)), tone(AMBER))
 			row.y += 34
 			if row.y < rect.end.y:
-				draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), LINE)
+				draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), tone(LINE))
 	else:
 		var objective := "No active hunts. Choose contracts at Outpost 01 [C]."
 		if not sector.session.active:
@@ -663,13 +821,31 @@ func draw_context() -> void:
 		messages.append("DISCONNECTED / " + sector.session.status)
 	if layout.editing and messages.is_empty():
 		messages.append("Notifications appear here.")
+	var context_fade := fade
 	for message: String in messages:
-		var dimensions := font.get_multiline_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, width - 24, 16)
+		var dimensions := font.get_multiline_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, width - 28, 16)
 		var rect := Rect2(point, Vector2(width, dimensions.y + 16))
-		draw_style_box(background, rect)
-		paragraph(point + Vector2(12, 20), message, width - 24, 16, AMBER)
+		if not notice_since.has(message):
+			notice_since[message] = clock
+		# New notices slide in from the left and settle; alerts keep a soft pulse.
+		var age := clampf((clock - notice_since[message]) / NOTICE_SLIDE, 0.0, 1.0)
+		var settle := ease(age, 0.3)
+		var alert := message.begins_with("DISCONNECTED") or message.begins_with("CARGO FULL") or message.begins_with("ARENA EXIT")
+		var accent := RED if alert else AMBER
+		fade = context_fade * settle
+		var shown_rect := Rect2(rect.position - Vector2(40.0 * (1.0 - settle), 0), rect.size)
+		var glow := 0.5 + (1.0 - age) * 1.2 + (0.25 + 0.25 * sin(clock * TAU) if alert else 0.0)
+		panel(shown_rect, accent, glow)
+		draw_rect(Rect2(shown_rect.position + Vector2(0, 6), Vector2(3, shown_rect.size.y - 12)), tone(accent))
+		paragraph(shown_rect.position + Vector2(16, 20), message, width - 28, 16, INK if not alert else RED.lerp(INK, 0.35))
 		marker_labels.append(layout.transform_rect("context", rect))
 		point.y = rect.end.y + 8
+	fade = context_fade
+	if notice_since.size() > messages.size() + 8:
+		# Forget notices that are gone, so a repeat slides in again.
+		for message: String in notice_since.keys():
+			if not messages.has(message):
+				notice_since.erase(message)
 	layout.end_draw(self)
 
 
@@ -737,7 +913,7 @@ func draw_station_actions() -> void:
 	if not layout.begin_draw(self, "station", away and player.robot_repairing and not layout.editing):
 		return
 	var rect := Rect2(target_rect().position - Vector2(0, 88 if sector.session.active else 66), Vector2(290, 78 if sector.session.active else 56))
-	draw_style_box(background, rect)
+	panel(rect, GREEN if player.robot_repairing else AMBER)
 	if away and not layout.editing:
 		text_at(rect.position + Vector2(12, 21), bound("%s  REPAIR ROBOT", "repair"), 16, AMBER)
 		text_at(rect.position + Vector2(12, 43), "REPAIRING HULL" if player.robot_repairing else "Stay outside combat", 16, GREEN, 266)
@@ -758,6 +934,12 @@ func draw_station_actions() -> void:
 
 
 func _draw() -> void:
+	plates.begin()
+	draw_flight()
+	plates.finish()
+
+
+func draw_flight() -> void:
 	marker_labels.clear()
 	update_contract_panel()
 	if sector.preflight or (is_instance_valid(sector.main_menu) and sector.main_menu.visible) or not is_instance_valid(sector.player):
@@ -770,6 +952,7 @@ func _draw() -> void:
 		marker_labels.append(ammo_bar.get_global_rect())
 	if navigation.autopilot_status.visible:
 		marker_labels.append(navigation.autopilot_status.get_rect().grow(3))
+	draw_damage_vignette()
 	if layout.begin_draw(self, "objectives"):
 		draw_objectives()
 		layout.end_draw(self)
@@ -799,10 +982,9 @@ func _draw() -> void:
 		layout.end_draw(self)
 	var center := size * 0.5
 	if layout.begin_draw(self, "reticle"):
-		draw_line(center - Vector2(8, 0), center - Vector2(3, 0), Color(INK, 0.5))
-		draw_line(center + Vector2(3, 0), center + Vector2(8, 0), Color(INK, 0.5))
-		draw_circle(center, 2.0, AMBER)
+		draw_reticle(center)
 		layout.end_draw(self)
+	cards_reserved = marker_labels.size()
 	draw_gate_parts()
 	if sector.map_id == 0:
 		marker(Sector.STATION_POSITION, "OUTPOST 01", GREEN, false)
@@ -825,43 +1007,137 @@ func _draw() -> void:
 	if sector.wingman != null and sector.wingman.ship.visible:
 		# Labelled as a bot wherever it appears; off screen, an edge arrow points to it.
 		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false)
+	draw_combat_feedback()
 	if not player.alive:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.015, 0.025, 0.04, 0.65))
-		text_at(center + Vector2(-150, -20), "RESCUE INBOUND", 30, RED)
-		text_at(center + Vector2(-150, 15), "Returning to the outpost in %d..." % ceili(sector.player_respawn), 18)
+		draw_rescue(center)
 	if sector.paused and not layout.editing:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.012, 0.025, 0.88))
 	draw_boundary_warning()
 
 
+## Gapped crosshair; the ring segments light while automatic fire is engaging.
+func draw_reticle(center: Vector2) -> void:
+	var engaged := sector.auto_fire and is_instance_valid(sector.target) and sector.target.alive and sector.weapon_status.is_empty()
+	var ring := Color(AMBER, 0.85) if engaged else Color(INK, 0.28)
+	for index in 4:
+		var angle := index * PI * 0.5 + PI * 0.25
+		draw_arc(center, 15.0, angle - 0.42, angle + 0.42, 8, tone(ring), 1.5, true)
+	for direction: Vector2 in CROSS:
+		draw_line(center + direction * 4.0, center + direction * 9.0, tone(Color(INK, 0.6)), 1.5)
+	draw_circle(center, 1.8, tone(AMBER))
+
+
+## Red or the hit colour softly washes the screen edges after a hit and while hull is critical.
+func draw_damage_vignette() -> void:
+	var player := sector.player
+	if not player.alive:
+		return
+	var strength := 0.0
+	var color := hit_color
+	if hit_flash > 0.0:
+		strength = 0.26 * hit_flash / HudMeter.FLASH_TIME
+	if player.hull <= player.max_hull * HULL_WARNING:
+		var pulse := 0.5 + 0.5 * sin(clock * TAU * 0.8)
+		if 0.08 + 0.1 * pulse > strength:
+			strength = 0.08 + 0.1 * pulse
+			color = RED
+	if strength <= 0.003:
+		return
+	var depth := minf(size.x, size.y) * 0.16
+	var edge := Color(color, strength)
+	var clear := Color(color, 0.0)
+	edge_band(Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x - depth, depth), Vector2(depth, depth), edge, clear)
+	edge_band(Vector2(0, size.y), Vector2(size.x, size.y), Vector2(size.x - depth, size.y - depth), Vector2(depth, size.y - depth), edge, clear)
+	edge_band(Vector2.ZERO, Vector2(0, size.y), Vector2(depth, size.y - depth), Vector2(depth, depth), edge, clear)
+	edge_band(Vector2(size.x, 0), Vector2(size.x, size.y), Vector2(size.x - depth, size.y - depth), Vector2(size.x - depth, depth), edge, clear)
+
+
+func edge_band(a: Vector2, b: Vector2, c: Vector2, d: Vector2, outer: Color, inner: Color) -> void:
+	quad[0] = a
+	quad[1] = b
+	quad[2] = c
+	quad[3] = d
+	quad_colors[0] = outer
+	quad_colors[1] = outer
+	quad_colors[2] = inner
+	quad_colors[3] = inner
+	draw_polygon(quad, quad_colors)
+
+
+func draw_rescue(center: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.015, 0.025, 0.04, 0.65))
+	var rect := Rect2(center - Vector2(210, 74), Vector2(420, 132))
+	draw_style_box(background, rect)
+	var pulse := 0.5 + 0.5 * sin(clock * TAU * 0.7)
+	draw_rect(Rect2(rect.position, Vector2(rect.size.x, 3)), Color(RED, 0.6 + 0.4 * pulse))
+	var title := "RESCUE INBOUND"
+	var title_width := StationUi.BOLD.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x
+	draw_string(StationUi.BOLD, Vector2(center.x - title_width * 0.5, rect.position.y + 48), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 32, RED)
+	var caption := "Returning to the outpost in %d..." % ceili(sector.player_respawn)
+	var caption_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	text_at(Vector2(center.x - caption_width * 0.5, rect.position.y + 80), caption, 18)
+	segments(Rect2(rect.position + Vector2(28, 100), Vector2(rect.size.x - 56, 6)), 1.0 - clampf(sector.player_respawn / 3.0, 0.0, 1.0), 0.0, RED)
+
+
 func draw_ship_panel() -> void:
 	var player := sector.player
 	var rect := ship_rect()
-	card_title(rect, ShipCatalog.info(player.ship_model)["name"].to_upper())
-	meter(rect.position + Vector2(18, 64), "SHIELD", player.shield, player.max_shield, CYAN)
-	meter(rect.position + Vector2(18, 107), "HULL", player.hull, player.max_hull, GREEN if player.hull > player.max_hull * 0.3 else RED)
-	meter(rect.position + Vector2(18, 150), "BOOST", player.energy, 100.0, AMBER)
+	var critical := player.alive and player.hull <= player.max_hull * HULL_WARNING
+	var pulse := 0.5 + 0.5 * sin(clock * TAU * 1.6)
+	var accent := AMBER
+	var glow := 0.5
+	if hit_flash > 0.0:
+		accent = hit_color
+		glow = 0.5 + 1.5 * hit_flash / HudMeter.FLASH_TIME
+	elif critical:
+		accent = RED
+		glow = 0.6 + 0.9 * pulse
+	panel(rect, accent, glow)
+	var tag := ""
+	var tag_color := CYAN
+	if ship_shield.broken > 0.0:
+		tag = "SHIELDS DOWN"
+	elif critical:
+		tag = "HULL CRITICAL"
+		tag_color = RED
+	var tag_width := 0.0
+	if not tag.is_empty():
+		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12
+		var blink := 0.55 + 0.45 * pulse
+		text_at(Vector2(rect.end.x - 18 - tag_width + 12, rect.position.y + 27), tag, 13, Color(tag_color, blink))
+	text_at(rect.position + Vector2(18, 28), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
+	divider(rect, 40.0, accent)
+	meter(rect.position + Vector2(18, 64), "SHIELD", player.shield, player.max_shield, CYAN, ship_shield)
+	var hull_color := RED.lerp(Color.WHITE, pulse * 0.2) if critical else GREEN
+	meter(rect.position + Vector2(18, 107), "HULL", player.hull, player.max_hull, hull_color, ship_hull)
+	meter(rect.position + Vector2(18, 150), "BOOST", player.energy, 100.0, AMBER, ship_boost)
 
 
 func draw_speed() -> void:
 	var player := sector.player
-	var speed := layout.default_rect("speed").position + Vector2(0, 24)
-	text_at(speed, "%d m/s" % roundi(player.velocity.length()), 24)
-	text_at(speed + Vector2(0, 22), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, MUTED)
+	var origin := layout.default_rect("speed").position
+	value_at(origin + Vector2(62, 26), str(roundi(player.velocity.length())), 28, INK)
+	text_at(origin + Vector2(68, 26), "m/s", 14, MUTED)
+	draw_rect(Rect2(origin + Vector2(0, 34), Vector2(3, 14)), tone(AMBER if player.boosting else LINE))
+	text_at(origin + Vector2(9, 46), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, AMBER if player.boosting else MUTED)
 
 
 func draw_target_panel() -> void:
 	var rect := target_rect()
 	var enemy := sector.target as Alien
-	card_title(rect, "%s %d / %d m" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, sector.player.global_position.distance_to(enemy.global_position)] if is_instance_valid(enemy) else "NO TARGET", RED if is_instance_valid(enemy) else MUTED)
+	var valid := is_instance_valid(enemy)
+	var glow := 0.5
+	if valid:
+		glow += maxf(target_hull.flash, target_shield.flash) / HudMeter.FLASH_TIME * 1.1 + (1.0 - lock_time / LOCK_TIME) * 1.2
+	card_title(rect, "%s %d / %d m" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, sector.player.global_position.distance_to(enemy.global_position)] if valid else "NO TARGET", RED if valid else MUTED, glow)
 	var origin := rect.position + Vector2(18, 64)
 	if not is_instance_valid(sector.target) or not sector.target.alive:
 		paragraph(origin, bound("%s or %s to lock", "cycle_target", "select_target"), 250)
 		text_at(origin + Vector2(0, 42), "%d ALIENS DESTROYED" % sector.kills, 16, MUTED)
 		text_at(origin + Vector2(0, 86), "M / Choose a contact on the map", 16, MUTED, 250)
 		return
-	meter(origin, "SHIELD", enemy.shield, enemy.max_shield, CYAN)
-	meter(origin + Vector2(0, 43), "HULL", enemy.hull, enemy.max_hull, RED)
+	meter(origin, "SHIELD", enemy.shield, enemy.max_shield, CYAN, target_shield)
+	meter(origin + Vector2(0, 43), "HULL", enemy.hull, enemy.max_hull, RED, target_hull)
 	paragraph(origin + Vector2(0, 81), fire_feedback(), 250, 16, RED if sector.auto_fire and not sector.weapon_status.is_empty() else MUTED)
 
 
@@ -879,21 +1155,22 @@ func draw_boundary_warning() -> void:
 		return
 	var outside := remaining < 0.0
 	var color := RED if outside else AMBER
+	# One soft pulse per second keeps the scene and instruments readable.
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * TAU / 1000.0)
 	if outside:
-		# One soft pulse per second keeps the scene and instruments readable.
-		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * TAU / 1000.0)
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.01, 0.02, 0.025 + pulse * 0.09))
 		draw_rect(Rect2(3, 3, size.x - 6, size.y - 6), Color(RED, 0.35 + pulse * 0.6), false, 6)
 	if layout.begin_draw(self, "radiation"):
 		var rect := Rect2(maxf(SIDE_MARGIN, (size.x - 764) * 0.5), 248, 410, 62 if outside else 42)
-		panel(rect, color)
+		panel(rect, color, 0.7 + pulse * (0.9 if outside else 0.4))
+		draw_rect(Rect2(rect.position + Vector2(0, 6), Vector2(3, rect.size.y - 12)), tone(color))
 		var caption := "RADIATION ZONE / RETURN TO SAFE SPACE" if outside else "SECTOR EDGE / %d m / RADIATION AHEAD" % ceili(remaining)
 		if layout.editing and remaining > Sector.BOUNDARY_WARNING_DISTANCE:
 			caption = "RADIATION ALERT / PREVIEW"
-		text_at(rect.position + Vector2(14, 23), caption, 15, color)
+		text_at(rect.position + Vector2(16, 24), caption, 15, color)
 		if outside:
 			var rate := (Sector.RADIATION_BASE_RATE + Sector.RADIATION_RAMP_RATE * player.radiation_exposure) * 100.0
-			text_at(rect.position + Vector2(14, 46), "%d m outside / %.1f s exposed / %.1f%% max hull/s" % [ceili(-remaining), player.radiation_exposure, rate], 12, INK)
+			text_at(rect.position + Vector2(16, 47), "%d m outside / %.1f s exposed / %.1f%% max hull/s" % [ceili(-remaining), player.radiation_exposure, rate], 12, INK)
 		layout.end_draw(self)
 		marker_labels.append(layout.rect_for("radiation"))
 	if outside:
@@ -910,27 +1187,101 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, team
 	if behind or not bounds.has_point(point):
 		if teammate != null or not priority:
 			return
-		var direction := point - size * 0.5
-		if behind:
-			direction = -direction
-		if direction.length_squared() < 0.01:
-			direction = Vector2.DOWN
-		direction = direction.normalized()
-		var center := bounds.get_center()
-		var extent := bounds.size * 0.5
-		var reach := minf(extent.x / maxf(absf(direction.x), 0.001), extent.y / maxf(absf(direction.y), 0.001))
-		point = center + direction * reach
-		var side := direction.orthogonal() * 6
-		draw_line(point, point - direction * 14 + side, color, 2.5)
-		draw_line(point, point - direction * 14 - side, color, 2.5)
-		marker_caption(point + Vector2(0, 24), "%s / %d m" % [label, distance], color, true)
+		var edge := HudFeedback.edge_marker(point, behind, size * 0.5, bounds)
+		point = Vector2(edge.x, edge.y)
+		draw_edge_arrow(point, Vector2(edge.z, edge.w), color, selected)
+		marker_caption(point + Vector2(0, 26), "%s / %d m" % [label, distance], color, true)
 		return
-	var radius := 25.0 if selected else 12.0
+	var radius := 12.0
+	if selected:
+		radius = draw_lock(point, color)
+	else:
+		# Small brackets behind a HUD card would read as part of that card.
+		if teammate == null and not priority and over_card(Rect2(point - Vector2(radius, radius), Vector2(radius, radius) * 2.0)):
+			return
+		for corner: Vector2 in CORNERS:
+			var start: Vector2 = point + corner * radius
+			draw_line(start, start - Vector2(corner.x * 6, 0), Color(color, 0.85), 1.5)
+			draw_line(start, start - Vector2(0, corner.y * 6), Color(color, 0.85), 1.5)
+		draw_circle(point, 1.5, Color(color, 0.7))
+	marker_caption(point + Vector2(0, radius + (30 if selected else 20)), "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority and teammate == null)
+
+
+## Lock-on brackets close in and square up after a new lock, then hold with a
+## slow orbiting ring and compact shield/hull bars. Returns the bracket radius.
+func draw_lock(point: Vector2, color: Color) -> float:
+	var progress := ease(lock_time / LOCK_TIME, 0.35)
+	var radius := lerpf(64.0, 25.0, progress)
+	var spin := (1.0 - progress) * PI * 0.5
+	var arm := lerpf(18.0, 9.0, progress)
+	var line := Color(color, lerpf(0.4, 1.0, progress))
 	for corner: Vector2 in CORNERS:
-		var start: Vector2 = point + corner * radius
-		draw_line(start, start - Vector2(corner.x * 8, 0), color, 2.0)
-		draw_line(start, start - Vector2(0, corner.y * 8), color, 2.0)
-	marker_caption(point + Vector2(0, radius + 20), "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority and teammate == null)
+		var start: Vector2 = point + (corner * radius).rotated(spin)
+		draw_line(start, start - Vector2(corner.x * arm, 0).rotated(spin), line, 2.0)
+		draw_line(start, start - Vector2(0, corner.y * arm).rotated(spin), line, 2.0)
+	if progress >= 1.0:
+		var orbit := clock * 0.8
+		for index in 3:
+			var angle := orbit + index * TAU / 3.0
+			draw_arc(point, radius + 7.0, angle, angle + 0.6, 8, Color(color, 0.45), 1.2, true)
+		draw_circle(point, 2.0, color)
+	else:
+		# The lock confirms with a ring that snaps inward.
+		draw_arc(point, radius + 10.0 * (1.0 - progress), 0, TAU, 40, Color(color, 0.5 * (1.0 - progress)), 1.5, true)
+	var bars := Rect2(point + Vector2(-radius, radius + 6), Vector2(radius * 2.0, 3))
+	if is_instance_valid(metered_target) and metered_target.alive:
+		draw_rect(bars, Color(LINE, 0.8))
+		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_shield.shown, 3)), CYAN)
+		bars.position.y += 5
+		draw_rect(bars, Color(LINE, 0.8))
+		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.ghost, 3)), Color(1.0, 0.93, 0.85, 0.6))
+		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.shown, 3)), RED)
+	return radius
+
+
+## Filled chevron with a soft halo at the screen edge, pointing toward the contact.
+func draw_edge_arrow(at: Vector2, direction: Vector2, color: Color, selected: bool) -> void:
+	var length := 15.0 if selected else 11.0
+	var side := direction.orthogonal() * length * 0.75
+	draw_circle(at - direction * length * 0.5, length * 1.15, Color(color, 0.12))
+	quad[0] = at
+	quad[1] = at - direction * length + side
+	quad[2] = at - direction * length * 0.55
+	quad[3] = at - direction * length - side
+	draw_colored_polygon(quad, color)
+
+
+## Floating damage numbers, the hit marker on the locked target and kill confirmations.
+func draw_combat_feedback() -> void:
+	var camera := sector.player.camera
+	for index in HudFeedback.SIZE:
+		var age := feedback.age[index]
+		if age < 0.0 or camera.is_position_behind(feedback.world[index]):
+			continue
+		var progress := age / HudFeedback.LIFE
+		var point := camera.unproject_position(feedback.world[index]) + Vector2(feedback.drift[index] * 1.6 * ease(progress, 0.3), -30.0 - 84.0 * ease(progress, 0.25))
+		var pixels := roundi(feedback.sizes[index] * (1.0 + 0.4 * maxf(0.0, 1.0 - age / 0.12)))
+		var color := feedback.colors[index]
+		color.a *= 1.0 - smoothstep(0.6, 1.0, progress)
+		var text := feedback.texts[index]
+		var width := digits.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+		var origin := point - Vector2(width * 0.5, 0)
+		draw_string_outline(digits, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, 4, Color(0, 0, 0, color.a * 0.65))
+		draw_string(digits, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
+	if feedback.hit_time > 0.0 and not camera.is_position_behind(feedback.hit_world):
+		var hit := feedback.hit_time / HudFeedback.HIT_TIME
+		var center := camera.unproject_position(feedback.hit_world)
+		var reach := 7.0 + 5.0 * hit
+		for corner: Vector2 in CORNERS:
+			var direction := corner.normalized()
+			draw_line(center + direction * reach, center + direction * (reach + 7.0), Color(Color.WHITE, hit), 2.0, true)
+	if feedback.kill_time > 0.0 and not camera.is_position_behind(feedback.kill_world):
+		var kill := feedback.kill_time / HudFeedback.KILL_TIME
+		var center := camera.unproject_position(feedback.kill_world)
+		draw_arc(center, 18.0 + 34.0 * (1.0 - kill), 0, TAU, 40, Color(AMBER, kill * 0.8), 2.0, true)
+		for corner: Vector2 in CORNERS:
+			var direction := corner.normalized()
+			draw_line(center + direction * 8.0, center + direction * 20.0, Color(RED, kill), 3.0, true)
 
 
 func marker_caption(point: Vector2, caption: String, color: Color, priority: bool) -> void:
@@ -941,13 +1292,22 @@ func marker_caption(point: Vector2, caption: String, color: Color, priority: boo
 	# place a priority caption inside another card at small window sizes.
 	for step in range(1 + ceili(bounds.size.y / 28) * 2 if priority else 1):
 		var offset := ceilf(step / 2.0) * 28 * (1 if step % 2 == 1 else -1)
-		var rect := Rect2(origin + Vector2(0, offset), text_size + Vector2(10, 6))
+		var rect := Rect2(origin + Vector2(0, offset), text_size + Vector2(12, 6))
 		if not bounds.encloses(rect) or occupied(rect):
 			continue
 		marker_labels.append(rect)
 		draw_style_box(background, rect)
-		text_at(rect.position + Vector2(5, 16), caption, 14, color)
+		draw_rect(Rect2(rect.position + Vector2(1, 4), Vector2(2, rect.size.y - 8)), color)
+		text_at(rect.position + Vector2(7, 16), caption, 14, color)
 		return
+
+
+## Whether a rect overlaps an instrument card, ignoring world captions.
+func over_card(rect: Rect2) -> bool:
+	for index in mini(cards_reserved, marker_labels.size()):
+		if marker_labels[index].intersects(rect):
+			return true
+	return false
 
 
 func occupied(rect: Rect2) -> bool:
@@ -1016,8 +1376,8 @@ func draw_gate_countdown() -> void:
 	var title_width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
 	var number_width := font.get_string_size(number, HORIZONTAL_ALIGNMENT_LEFT, -1, 84).x
 	var box := Rect2(center - Vector2(maxf(title_width, 220) * 0.5 + 28, 70), Vector2(maxf(title_width, 220) + 56, 150))
-	draw_rect(box, Color(0.02, 0.03, 0.04, 0.72))
-	draw_rect(Rect2(box.position, Vector2(box.size.x, 3)), glow)
+	panel(box, glow, 1.2)
+	draw_rect(Rect2(box.position + Vector2(12, 0), Vector2(box.size.x - 24, 2)), glow)
 	text_at(Vector2(center.x - title_width * 0.5, box.position.y + 36), title, 26, glow)
 	text_at(Vector2(center.x - number_width * 0.5, box.position.y + 118), number, 84, INK)
 	var caption := "WAITING FOR PILOTS" if run.get("paused", false) else "ALIENS INCOMING"
