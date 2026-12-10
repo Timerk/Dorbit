@@ -48,6 +48,17 @@ static func add(context: Node, amount: float, location: Variant = null, reach: f
 	shake.set_process(true)
 
 
+## Returns the lens to rest immediately.
+func settle() -> void:
+	trauma = 0.0
+	kick = Vector2.ZERO
+	if is_instance_valid(camera):
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+		camera.rotation.z = 0.0
+	set_process(false)
+
+
 func _process(delta: float) -> void:
 	if not is_instance_valid(camera):
 		return

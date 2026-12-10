@@ -44,9 +44,10 @@ void fragment() {
 	float edges = exp(-edge_distance * 26.0);
 	float cell_rand = hash2(cell.zw);
 	float t = clamp(progress, 0.0, 1.0);
-	float wave = exp(-pow((angle - t * 2.6) / 0.16, 2.0));
+	float front = (angle - t * 2.6) / 0.16;
+	float wave = exp(-front * front);
 	float wake = exp(-angle * 3.2) * exp(-t * 4.0);
-	float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.5);
+	float rim = pow(max(0.0, 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)))), 2.5);
 	float far_fade = smoothstep(-0.95, -0.6, facing);
 	float fade = pow(1.0 - t, 1.4);
 	float lattice = edges * (wave * 1.5 + wake * 1.4) + (wave * 0.18 + wake * 0.3) * (0.3 + 0.7 * cell_rand);
@@ -56,7 +57,8 @@ void fragment() {
 		// Each cell fails at a random moment with a hot edge, then is gone.
 		float fail = 0.15 + cell_rand * 0.6;
 		float alive = 1.0 - smoothstep(fail - 0.05, fail, t);
-		float burn = exp(-pow((t - fail) * 18.0, 2.0));
+		float since = (t - fail) * 18.0;
+		float burn = exp(-since * since);
 		intensity = ((edges * 1.4 + 0.35) * alive * (1.0 - t * 0.6) + burn * (edges * 3.0 + 1.0) + flash) * far_fade + rim * 0.25 * (1.0 - t);
 	}
 	vec3 white = vec3(0.75, 0.95, 1.0);

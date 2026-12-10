@@ -41,8 +41,9 @@ void fragment() {
 	float halo = pow(max(0.0, 1.0 - x), 2.2) * (0.6 + 0.6 * flow);
 	// The bolt head reaches the target in the first fifth of the lifetime.
 	float head = clamp(t * 5.0, 0.0, 1.0);
-	float drawn = smoothstep(head + 0.02, head - 0.02, along);
-	float flare = exp(-pow((along - head) * beam_length / 1.6, 2.0)) * (1.0 - head * 0.6);
+	float drawn = 1.0 - smoothstep(head - 0.02, head + 0.02, along);
+	float lead = (along - head) * beam_length / 1.6;
+	float flare = exp(-lead * lead) * (1.0 - head * 0.6);
 	float ends = smoothstep(0.0, 0.03, along) * smoothstep(0.0, 0.02, 1.0 - along);
 	float fade = pow(1.0 - t, 1.6);
 	vec3 white = vec3(1.0, 0.98, 0.95);

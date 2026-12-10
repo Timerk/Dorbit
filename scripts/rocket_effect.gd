@@ -55,6 +55,8 @@ static func spawn(parent: Sector, event: Dictionary) -> void:
 	effect.trail.set_instance_shader_parameter("tint", Color("ff8a4a"))
 	effect.trail.set_instance_shader_parameter("energy", 2.0)
 	effect.smoke = RocketEffect.smoke_trail()
+	if SectorVisuals.effects_quality(parent) == 1:
+		effect.smoke.amount_ratio = EffectParticles.LOW_RATIO
 	effect.add_child(effect.smoke)
 	effect.smoke.position = Vector3(0, 0, 1.0)
 	SectorVisuals.sound(parent, "laser", effect.position)
@@ -98,6 +100,7 @@ func retire() -> void:
 		sector.add_child(smoke)
 		smoke.global_transform = held
 		smoke.emitting = false
+		smoke.add_to_group("rocket_trails") # Effect resets free detached trails too.
 		smoke.create_tween().tween_callback(smoke.queue_free).set_delay(smoke.lifetime + 0.1)
 		smoke = null
 	queue_free()

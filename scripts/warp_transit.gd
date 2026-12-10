@@ -66,6 +66,17 @@ func start(pilot: Pilot) -> void:
 	tween.tween_callback(hide)
 
 
+## Ends the tunnel at once and drops the field-of-view kick.
+func stop() -> void:
+	if tween != null and tween.is_valid():
+		tween.kill()
+		var pilot := get_parent().get_parent().get_parent() as Pilot # Camera, arm, pilot.
+		if is_instance_valid(pilot):
+			pilot.camera.fov = minf(pilot.camera.fov, 83.0 if pilot.boosting else 75.0)
+	tween = null
+	hide()
+
+
 func set_progress(value: float) -> void:
 	tunnel.set_instance_shader_parameter("progress", value)
 	var bright := pow(maxf(0.0, 1.0 - value * 3.0), 2.0)

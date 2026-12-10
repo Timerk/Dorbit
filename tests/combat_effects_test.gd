@@ -238,30 +238,61 @@ func sector_effect_checks() -> void:
 		enemy.present_impact(false, true)
 	var marks: Array = enemy.get_meta("scorch_marks", [])
 	check(marks.size() == CombatVfx.SCORCH_MARKS and enemy.find_children("Scorch*", "MeshInstance3D", false, false).size() == CombatVfx.SCORCH_MARKS, "Hull scorch marks are capped and recycled per ship")
-	# A hit that empties the shield shatters it.
-	enemy.shield = 0.0
-	enemy.present_impact(true, false)
-	var shatter: CombatEffect = get_nodes_in_group("transient_feedback")[-1]
-	var shell := shatter.get_child(0) as MeshInstance3D
-	check(float(shell.get_instance_shader_parameter("shatter")) == 1.0, "Breaking the last shield point plays the shatter")
+	# Replicated snapshots present before assigning health; a 10 -> 0 shield update must still shatter.
+	var combat := sector.session.combat
 	enemy.reset_health()
-	enemy.present_impact(true, false)
+	enemy.shield = 10.0
+	enemy.set_meta("feedback_health_received", true)
+	var snapshot := {"hull": enemy.hull, "shield": 0.0, "alive": true, "since_hit": 0.0}
+	combat.apply_health(enemy, snapshot)
+	var shell := (get_nodes_in_group("transient_feedback")[-1] as CombatEffect).get_child(0) as MeshInstance3D
+	check(float(shell.get_instance_shader_parameter("shatter")) == 1.0 and enemy.shield == 0.0, "A replicated snapshot that empties the shield plays the shatter")
+	enemy.shield = 30.0
+	snapshot["shield"] = 20.0
+	combat.apply_health(enemy, snapshot)
 	shell = (get_nodes_in_group("transient_feedback")[-1] as CombatEffect).get_child(0) as MeshInstance3D
-	check(float(shell.get_instance_shader_parameter("shatter")) == 0.0, "Ordinary shield hits ripple without shattering")
-	# Effect lights share one cap across lasers and blasts.
+	check(float(shell.get_instance_shader_parameter("shatter")) == 0.0, "A replicated partial shield hit ripples without shattering")
+	# The authority path breaks the shield through take_damage.
+	enemy.reset_health()
+	enemy.take_damage(enemy.shield / maxf(enemy.shield_absorption, 0.01) + 1.0, null)
+	shell = (get_nodes_in_group("transient_feedback")[-1] as CombatEffect).get_child(0) as MeshInstance3D
+	check(enemy.alive and float(shell.get_instance_shader_parameter("shatter")) == 1.0, "Direct damage that empties the shield shatters it")
+	enemy.reset_health()
+	check(marks.all(func(mark: MeshInstance3D): return not mark.visible), "Rescue and respawn clear molten hull marks")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	# A kill's lingering embers survive any number of later hull hits.
+	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -15), 10.0)
+	var blast_starts := pool.started["embers"].duplicate()
+	var blast_smoke := pool.started["smoke"].duplicate()
+	for index in range(40):
+		enemy.present_impact(false, true)
+		SectorVisuals.laser(sector, player.position, enemy.position, false)
+	check(pool.started["embers"] == blast_starts and pool.started["smoke"] == blast_smoke, "Hull hits and lasers never restart a kill's embers or smoke")
+	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -15), 10.0)
+	var reused := 0
+	for index in range(blast_starts.size()):
+		if pool.started["embers"][index] != blast_starts[index]:
+			reused += 1
+			check(blast_starts[index] < 0, "A new kill takes a free ember slot before cutting a live one")
+	check(reused == 1, "Each kill starts exactly one ember burst")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	# Effect lights share one cap across lasers and blasts, and a busy fight saturates it.
 	for index in range(30):
 		SectorVisuals.explosion(sector, enemy.position + Vector3(index * 3, 0, 0), 8.0)
 		SectorVisuals.laser(sector, player.position, enemy.position, false)
-	check(get_nodes_in_group("effect_lights").size() <= SectorVisuals.EFFECT_LIGHT_LIMIT, "Laser and blast lights stay within the 12-light cap")
+	check(get_nodes_in_group("effect_lights").size() == SectorVisuals.EFFECT_LIGHT_LIMIT, "Laser and blast lights fill, but never exceed, the 12-light cap")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	# Camera shake follows hits on the local pilot and settles back to the rest pose.
 	player.present_impact(false, true)
 	var shake := player.camera.get_node_or_null(CameraShake.NODE_NAME) as CameraShake
 	check(shake != null and shake.trauma > 0.0, "Hull hits on the local pilot shake the chase camera")
-	enemy.present_impact(false, true)
 	var trauma := shake.trauma
-	check(is_equal_approx(shake.trauma, trauma), "Hits on other ships do not shake the local camera")
+	enemy.present_impact(false, true)
+	enemy.present_impact(true, false)
+	check(trauma > 0.0 and is_equal_approx(shake.trauma, trauma), "Hits on other ships do not shake the local camera")
 	var deadline := Time.get_ticks_msec() + 3000
 	while shake.is_processing() and Time.get_ticks_msec() < deadline:
 		await process_frame
@@ -277,6 +308,22 @@ func sector_effect_checks() -> void:
 		var before := get_nodes_in_group("transient_feedback").size()
 		CombatVfx.boost_burst(exhaust)
 		check(get_nodes_in_group("transient_feedback").size() == before + 1, "Boost engagement adds one nozzle burst")
+	# Changing the effect level clears everything outside the effect roots as well.
+	SectorVisuals.explosion(sector, enemy.position, 10.0)
+	enemy.present_impact(false, true)
+	player.present_impact(true, true)
+	WarpTransit.play(sector)
+	var transit := player.camera.get_node(WarpTransit.NODE_NAME) as WarpTransit
+	var trail := RocketEffect.smoke_trail()
+	sector.add_child(trail)
+	trail.add_to_group("rocket_trails")
+	sector.settings.effects_quality = 1
+	SectorVisuals.apply_graphics(sector, sector.settings)
+	await process_frame
+	check(get_nodes_in_group("transient_feedback").is_empty() and get_nodes_in_group("rocket_trails").is_empty(), "Effect-level changes free effect roots and detached rocket trails")
+	check(sector.get_node_or_null(EffectParticles.POOL_NAME) == null, "Effect-level changes drop live pooled particles")
+	check(enemy.get_meta("scorch_marks", []).all(func(mark: MeshInstance3D): return not mark.visible), "Effect-level changes hide molten hull marks")
+	check(shake.trauma == 0.0 and player.camera.h_offset == 0.0 and not transit.visible and player.camera.fov <= 83.0, "Effect-level changes settle shake, transit and the field-of-view kick")
 	# Off creates no roots, particles or shake.
 	sector.settings.effects_quality = 0
 	for effect in get_nodes_in_group("transient_feedback"):

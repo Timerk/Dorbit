@@ -1322,7 +1322,14 @@ without changing combat timing, damage, networking or server behaviour:
   emitters per rendered sector, reused round-robin, so steady fighting allocates no
   particle nodes, buffers or materials. Low emits 40% of the particles and drops
   dynamic lights, distortion and fragments. Hulls keep at most three molten spots.
-  Dedicated servers create no roots, pools, shake or transit effects.
+  Hit bursts and long-lived destruction bursts use separate emitter slots, so rapid
+  fire never cuts off a kill's embers or smoke. Dedicated servers create no roots,
+  pools, shake or transit effects.
+- Changing the effects level, jumping, disconnecting or starting a session clears
+  every effect root, pooled particle, detached rocket trail, molten mark and camera
+  shake, tunnel and field-of-view kick; rescues and respawns clear that ship's marks.
+  Replicated health updates pass the incoming shield, so a shield emptied by a
+  snapshot shatters just as it does on the authority.
 
 `tests/combat_vfx_gallery.gd` renders fixed shield, hull, hostile-fire and explosion
 review shots to `build/validation/combat-vfx`; `docs/combat-vfx/` keeps before/after

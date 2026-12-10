@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 // Camera-facing expanding ring that bends the scene behind it like a pressure wave.
 
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
@@ -20,12 +20,13 @@ void fragment() {
 	float radius = length(p);
 	float t = clamp(progress, 0.0, 1.0);
 	float front = mix(0.15, 0.92, sqrt(t));
-	float band = exp(-pow((radius - front) * 11.0, 2.0));
+	float gap = radius - front;
+	float band = exp(-gap * gap * 121.0);
 	float fade = (1.0 - t) * strength;
 	vec2 bend = (radius > 0.001 ? p / radius : vec2(0.0)) * band * fade * 0.035;
 	bend.y = -bend.y;
 	vec3 scene = textureLod(screen_texture, SCREEN_UV - bend, 0.0).rgb;
-	float rim = exp(-pow((radius - front) * 34.0, 2.0)) * fade;
+	float rim = exp(-gap * gap * 1156.0) * fade;
 	ALBEDO = scene + rim_color.rgb * rim * 0.25;
 	ALPHA = clamp(band * fade * 1.2, 0.0, 1.0) * step(radius, 1.0);
 }

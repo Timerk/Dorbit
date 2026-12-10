@@ -48,7 +48,7 @@ void fragment() {
 	float shade = 0.55 + n * 0.9;
 	float heat = clamp(life, 0.0, 1.0);
 	vec3 color = smoke_color.rgb * shade;
-	color = mix(color, glow_color.rgb * (1.4 + n * 1.6), heat * smoothstep(0.75, 0.1, radius));
+	color = mix(color, glow_color.rgb * (1.4 + n * 1.6), heat * (1.0 - smoothstep(0.1, 0.75, radius)));
 	ALBEDO = color;
 	ALPHA = clamp(body * COLOR.a * (0.55 + n * 0.6), 0.0, 1.0);
 }

@@ -1,19 +1,25 @@
 class_name EffectParticles
 extends Node3D
 ## Pooled one-shot GPU particle bursts for combat presentation. Each sector that
-## renders gets one pool; bursts reuse its emitters round-robin, so steady fighting
-## allocates no particle nodes, buffers or materials. Dedicated servers never create one.
+## renders gets one pool; bursts reuse its emitters, so steady fighting allocates no
+## particle nodes, buffers or materials. Dedicated servers never create one.
+## Frequent hit bursts and long-lived destruction bursts use separate slots, so rapid
+## fire can never cut off a kill's lingering embers, debris or smoke.
 
 const SPARK_SHADER := preload("res://shaders/combat_spark.gdshader")
 const SMOKE_SHADER := preload("res://shaders/combat_smoke.gdshader")
 const POOL_NAME := "EffectParticles"
-# Kind: emitters in the pool, particles per burst at High, lifetime.
+# Kind: look it shares ("look"), emitters in the pool, particles per burst at High, lifetime.
+# Hit kinds serve lasers and hull hits; blast kinds serve explosions and rockets only.
 const KINDS := {
-	"sparks": {"emitters": 12, "amount": 28, "lifetime": 0.55},
-	"embers": {"emitters": 6, "amount": 40, "lifetime": 2.2},
-	"debris": {"emitters": 6, "amount": 14, "lifetime": 1.6},
-	"shards": {"emitters": 4, "amount": 36, "lifetime": 0.8},
-	"smoke": {"emitters": 6, "amount": 14, "lifetime": 3.2},
+	"sparks": {"look": "sparks", "emitters": 12, "amount": 28, "lifetime": 0.55},
+	"hit_embers": {"look": "embers", "emitters": 4, "amount": 40, "lifetime": 2.2},
+	"hit_debris": {"look": "debris", "emitters": 4, "amount": 14, "lifetime": 1.6},
+	"shards": {"look": "shards", "emitters": 4, "amount": 36, "lifetime": 0.8},
+	"blast_sparks": {"look": "sparks", "emitters": 6, "amount": 28, "lifetime": 0.55},
+	"embers": {"look": "embers", "emitters": 6, "amount": 40, "lifetime": 2.2},
+	"debris": {"look": "debris", "emitters": 6, "amount": 14, "lifetime": 1.6},
+	"smoke": {"look": "smoke", "emitters": 6, "amount": 14, "lifetime": 3.2},
 }
 const LOW_RATIO: float = 0.4
 
@@ -22,6 +28,7 @@ static var _draw_meshes: Dictionary[String, Mesh] = {}
 
 var emitters: Dictionary[String, Array] = {}
 var next_index: Dictionary[String, int] = {}
+var started: Dictionary[String, PackedInt64Array] = {} # Burst start, msec, per slot.
 
 
 ## The pool for this sector, created on first use. Returns null when effects are off
@@ -57,12 +64,17 @@ func _ready() -> void:
 			list.append(_emitter(kind))
 		emitters[kind] = list
 		next_index[kind] = 0
+		var starts := PackedInt64Array()
+		starts.resize(list.size())
+		starts.fill(-1000000)
+		started[kind] = starts
 
 
 func emit(kind: String, location: Vector3, direction: Vector3, size: float, tint: Color, ratio: float) -> GPUParticles3D:
 	var list: Array = emitters[kind]
-	var index: int = next_index[kind]
+	var index := slot(kind)
 	next_index[kind] = (index + 1) % list.size()
+	started[kind][index] = Time.get_ticks_msec()
 	var emitter := list[index] as GPUParticles3D
 	var up := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.UP
 	var side := Vector3.RIGHT if absf(up.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
@@ -71,10 +83,26 @@ func emit(kind: String, location: Vector3, direction: Vector3, size: float, tint
 	emitter.global_transform = Transform3D(basis, location)
 	emitter.amount_ratio = clampf(ratio, 0.05, 1.0)
 	emitter.set_instance_shader_parameter("tint", tint)
-	if kind != "smoke":
+	if KINDS[kind]["look"] != "smoke":
 		emitter.set_instance_shader_parameter("size_scale", maxf(size, 0.05))
 	emitter.restart()
 	return emitter
+
+
+## A finished slot when one exists (searching from the oldest), otherwise the oldest.
+func slot(kind: String) -> int:
+	var count: int = emitters[kind].size()
+	var first: int = next_index[kind]
+	var finished_before := Time.get_ticks_msec() - int(float(KINDS[kind]["lifetime"]) * 1000.0)
+	var starts := started[kind]
+	var oldest := first
+	for offset in range(count):
+		var index := (first + offset) % count
+		if starts[index] <= finished_before:
+			return index
+		if starts[index] < starts[oldest]:
+			oldest = index
+	return oldest
 
 
 func _emitter(kind: String) -> GPUParticles3D:
@@ -84,15 +112,16 @@ func _emitter(kind: String) -> GPUParticles3D:
 	emitter.lifetime = float(KINDS[kind]["lifetime"])
 	emitter.one_shot = true
 	emitter.emitting = false
-	emitter.explosiveness = 0.92 if kind != "smoke" else 0.75
+	var look: String = KINDS[kind]["look"]
+	emitter.explosiveness = 0.92 if look != "smoke" else 0.75
 	emitter.randomness = 0.6
 	emitter.local_coords = false
 	emitter.fixed_fps = 0
 	emitter.interpolate = false
 	emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	emitter.visibility_aabb = AABB(-Vector3.ONE * 40.0, Vector3.ONE * 80.0)
-	emitter.process_material = process_material(kind)
-	emitter.draw_pass_1 = draw_mesh(kind)
+	emitter.process_material = process_material(look)
+	emitter.draw_pass_1 = draw_mesh(look)
 	add_child(emitter)
 	return emitter
 

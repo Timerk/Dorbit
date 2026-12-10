@@ -39,7 +39,9 @@ void fragment() {
 		core = exp(-radius * radius * 60.0);
 	}
 	if (ring) {
-		halo = exp(-pow((radius - 0.85) * 14.0, 2.0)) * 0.6 + exp(-pow((radius - 0.88) * 40.0, 2.0)) * 0.4;
+		float band = (radius - 0.85) * 14.0;
+		float edge = (radius - 0.88) * 40.0;
+		halo = exp(-band * band) * 0.6 + exp(-edge * edge) * 0.4;
 		core = 0.0;
 	}
 	float ends = beam ? smoothstep(0.0, 0.07, UV.y) * smoothstep(0.0, 0.07, 1.0 - UV.y) : 1.0;

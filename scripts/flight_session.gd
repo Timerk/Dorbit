@@ -1463,6 +1463,8 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 ## Offline mode reconnects to its own server afterwards unless reconnect_local is false.
 func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 	clear_jump_cover()
+	if not sector.dedicated_server:
+		CombatVfx.reset(sector)
 	if local and is_instance_valid(local_authority) and not local_authority.failure().is_empty():
 		message = local_authority.failure()
 	if active and sector.dedicated_server and not combat.flush_boosts():
@@ -1774,9 +1776,7 @@ func finish_local_jump() -> void:
 	sector.player.look_at(SectorMaps.origin(sector.player.map_id), Vector3.UP)
 	sector.activate_map(sector.player.map_id)
 	sector.set_paused(false)
-	for effect in get_tree().get_nodes_in_group("transient_feedback"):
-		if sector.is_ancestor_of(effect):
-			effect.queue_free()
+	CombatVfx.reset(sector)
 	var arena := GalaxyGates.for_map(sector.map_id)
 	if not arena.is_empty():
 		sector.notify("Entered the %s. The gate behind you returns to M1 between waves (%s)." % [GalaxyGates.info(arena)["arena"], GameSettings.binding_text("jump_gate")])

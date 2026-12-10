@@ -248,9 +248,7 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if preferences.shadow_quality == 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.directional_shadow_max_distance = [180.0, 300.0, 500.0][preferences.shadow_quality - 1]
 	if parent.get_meta("effects_quality", 2) != preferences.effects_quality:
-		for effect in parent.get_tree().get_nodes_in_group("transient_feedback"):
-			if parent.is_ancestor_of(effect):
-				effect.queue_free()
+		CombatVfx.reset(parent)
 	parent.set_meta("effects_quality", preferences.effects_quality)
 
 
@@ -400,8 +398,8 @@ static func sound(parent: Node, cue: String, location: Vector3) -> void:
 		audio.play(cue, location)
 
 
-static func impact(parent: Node3D, location: Vector3, shield_hit: bool, hull_hit: bool) -> void:
-	CombatVfx.impact(parent, location, shield_hit, hull_hit)
+static func impact(parent: Node3D, location: Vector3, shield_hit: bool, hull_hit: bool, shield_broke: bool = false) -> void:
+	CombatVfx.impact(parent, location, shield_hit, hull_hit, shield_broke)
 
 
 static func feedback_root(parent: Node3D, location: Vector3, duration: float, limit: int = EFFECT_LIMIT) -> CombatEffect:

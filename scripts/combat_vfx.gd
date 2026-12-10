@@ -64,13 +64,13 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 			SectorVisuals.effect_light(effect, endpoint - start, color, 12.0, 3.0, 0.16)
 
 
-static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: bool) -> void:
+static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: bool, shield_broke: bool = false) -> void:
 	# Parent effects to the sector so a destroyed ship cannot hide its final impact.
 	var world := ship.get_parent() as Node3D
 	if world == null or not (shield_hit or hull_hit):
 		return
 	SectorVisuals.sound(ship, "hull" if hull_hit else "shield", location)
-	var shatter: bool = shield_hit and ship is SpaceShip and (ship as SpaceShip).shield <= 0.0
+	var shatter := shield_hit and shield_broke
 	var duration := SHATTER_DURATION if shatter else SHIELD_DURATION
 	var effect := SectorVisuals.feedback_root(world, location, duration)
 	if effect == null:
@@ -108,8 +108,8 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 		flash.set_instance_shader_parameter("energy", 3.0)
 		EffectParticles.burst(ship, "sparks", location + contact, direction, 0.75, Color.WHITE, 1.0)
 		if quality > 1:
-			EffectParticles.burst(ship, "debris", location + contact, direction, 0.22, Color.WHITE, 0.3)
-			EffectParticles.burst(ship, "embers", location + contact, direction, 0.35, Color.WHITE, 0.25)
+			EffectParticles.burst(ship, "hit_debris", location + contact, direction, 0.22, Color.WHITE, 0.3)
+			EffectParticles.burst(ship, "hit_embers", location + contact, direction, 0.35, Color.WHITE, 0.25)
 		scorch(ship, contact)
 		if local_pilot:
 			CameraShake.add(ship, 0.22, null, 120.0, -direction)
@@ -171,7 +171,51 @@ static func rocket_blast(parent: Node3D, location: Vector3, hit: bool) -> void:
 		var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * 3.5, Color("ffc27a"), 0.25)
 		flash.set_instance_shader_parameter("energy", 2.0)
 		EffectParticles.burst(parent, "smoke", location, Vector3.ZERO, 0.6, Color.WHITE, 0.35)
-		EffectParticles.burst(parent, "sparks", location, Vector3.ZERO, 0.5, Color.WHITE, 0.4)
+		EffectParticles.burst(parent, "blast_sparks", location, Vector3.ZERO, 0.5, Color.WHITE, 0.4)
+
+
+## Clears every piece of combat presentation under `context`'s sector: effect roots,
+## pooled and detached particles, molten hull marks and the local camera's shake,
+## transit tunnel and field-of-view kick. Used on effect-level changes, jumps,
+## disconnects and session resets; nothing here affects simulation.
+static func reset(context: Node) -> void:
+	var sector := SectorVisuals.sector_of(context)
+	var scope: Node = sector if sector != null else context
+	var tree := scope.get_tree()
+	for group in ["transient_feedback", "rocket_trails"]:
+		for node in tree.get_nodes_in_group(group):
+			if scope.is_ancestor_of(node):
+				node.queue_free()
+	if sector == null:
+		return
+	var pool := sector.get_node_or_null(EffectParticles.POOL_NAME)
+	if pool != null:
+		# Freeing the pool drops every live particle; it is rebuilt on the next burst.
+		# Renamed so a burst later this frame builds a fresh pool instead of using this one.
+		pool.name = "RetiredEffectParticles"
+		pool.queue_free()
+	for ship in sector.find_children("*", "SpaceShip", true, false):
+		clear_ship(ship)
+
+
+## Hides a ship's molten marks and, for the local pilot, settles the camera.
+static func clear_ship(ship: Node) -> void:
+	for mark: Variant in ship.get_meta("scorch_marks", []):
+		if is_instance_valid(mark):
+			if mark.has_meta("cooling"):
+				var cooling := mark.get_meta("cooling") as Tween
+				if cooling != null and cooling.is_valid():
+					cooling.kill()
+			mark.hide()
+	var sector := SectorVisuals.sector_of(ship)
+	if sector != null and sector.player == ship and is_instance_valid(sector.player.camera):
+		var camera := sector.player.camera
+		var shake := camera.get_node_or_null(CameraShake.NODE_NAME) as CameraShake
+		if shake != null:
+			shake.settle()
+		var transit := camera.get_node_or_null(WarpTransit.NODE_NAME) as WarpTransit
+		if transit != null:
+			transit.stop()
 
 
 ## Multi-stage blast: white-hot flash, rolling fireballs, shockwave, debris, then
@@ -204,7 +248,7 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 			pop.set_instance_shader_parameter("opacity", 0.0)
 			pop.create_tween().tween_method(func(value: float): pop.set_instance_shader_parameter("opacity", value), 1.0, 0.0, 0.3).set_delay(delay)
 			fire_puff(effect, offset, size * randf_range(0.5, 0.7), 0.9, delay)
-			EffectParticles.burst(parent, "sparks", location + offset, Vector3.ZERO, size * 0.08, Color.WHITE, 0.5)
+			EffectParticles.burst(parent, "blast_sparks", location + offset, Vector3.ZERO, size * 0.08, Color.WHITE, 0.5)
 	# Stage 3: shockwave. High bends the scene behind a bright rim.
 	if not high:
 		var ring := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size, Color(1.0, 0.78, 0.55, 0.45), 0.55)
@@ -223,7 +267,7 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 			SectorVisuals.debris(effect, size)
 	# Stage 4: sparks, burning debris trails, embers and smoke from the pooled emitters.
 	var scale := size / 8.0
-	EffectParticles.burst(parent, "sparks", location, Vector3.ZERO, scale * 1.4, Color.WHITE, 1.0)
+	EffectParticles.burst(parent, "blast_sparks", location, Vector3.ZERO, scale * 1.4, Color.WHITE, 1.0)
 	EffectParticles.burst(parent, "embers", location, Vector3.ZERO, scale * 1.2, Color.WHITE, 1.0)
 	EffectParticles.burst(parent, "smoke", location, Vector3.ZERO, scale * 1.5, Color.WHITE, 1.0 if destruction else 0.5)
 	if high:

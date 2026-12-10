@@ -26,7 +26,7 @@ void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	// Hot leading tip, cooler tail.
 	float tail = mix(0.35, 1.0, 1.0 - UV.y);
-	float shape = pow(max(0.0, 1.0 - abs(p.x)), 2.0) * smoothstep(1.0, 0.6, abs(p.y));
+	float shape = pow(max(0.0, 1.0 - abs(p.x)), 2.0) * (1.0 - smoothstep(0.6, 1.0, abs(p.y)));
 	float core = exp(-p.x * p.x * 14.0);
 	if (round_shape) {
 		float radius = length(p);

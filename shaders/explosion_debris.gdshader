@@ -5,7 +5,7 @@ render_mode cull_back, shadows_disabled;
 instance uniform float heat = 1.0;
 
 void fragment() {
-	float rim = pow(1.0 - abs(dot(NORMAL, VIEW)), 2.0);
+	float rim = pow(max(0.0, 1.0 - abs(dot(NORMAL, VIEW))), 2.0);
 	float h = clamp(heat, 0.0, 1.0);
 	ALBEDO = vec3(0.07, 0.065, 0.07);
 	METALLIC = 0.7;

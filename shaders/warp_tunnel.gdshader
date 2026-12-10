@@ -20,10 +20,10 @@ void fragment() {
 	// Streak travel slows from warp speed to a stop.
 	float travel = (t - t * t * 0.5) * 9.0 * (0.7 + rand * 0.6) + rand * 7.0;
 	float along = fract(UV.y * (1.5 + rand * 2.0) - travel);
-	float streak = smoothstep(0.0, 0.08, along) * smoothstep(0.45 + rand * 0.4, 0.1, along);
+	float streak = smoothstep(0.0, 0.08, along) * (1.0 - smoothstep(0.1, 0.45 + rand * 0.4, along));
 	float thin = exp(-local * local * 60.0);
 	float lit = step(0.45, hash(lane + 31.0));
-	float depth_fade = smoothstep(0.0, 0.25, UV.y) * smoothstep(1.0, 0.55, UV.y);
+	float depth_fade = smoothstep(0.0, 0.25, UV.y) * (1.0 - smoothstep(0.55, 1.0, UV.y));
 	float intensity = pow(1.0 - t, 1.5);
 	vec3 color = mix(inner_color.rgb, outer_color.rgb, rand);
 	ALBEDO = color * streak * thin * lit * depth_fade * intensity * 2.4;
