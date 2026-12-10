@@ -41,6 +41,7 @@ func run() -> void:
 	client.session.combat.skylab_request.rpc_id(1, 3, "ship", {"manifest": {"prometium": 100}})
 	await settle()
 	check(store.pilots["pilot0"]["skylab"]["shipment"] == shipment, "Shipment retry does not duplicate or replace its manifest")
+	await check_request_budget(server, client, id)
 	var next := store.pilots.duplicate(true)
 	next["pilot0"]["cargo"]["starter"] = {"endurium": 400}
 	next["pilot0"]["equipment"]["ships"]["second"] = "phoenix"
@@ -132,8 +133,63 @@ func run() -> void:
 	before = probe.pilots.duplicate(true)
 	var disk := FileAccess.get_file_as_string(probe.path)
 	DirAccess.make_dir_absolute(probe.path + ".tmp")
-	probe.transact_lab("pilot0", 4, "robots", {"module": "prometiumCollector", "kind": "credit", "amount": 1}, Skylab.now())
+	probe.transact_lab("pilot0", int(before["pilot0"]["equipment"]["revision"]) + 1, "robots", {"module": "prometiumCollector", "kind": "credit", "amount": 1}, Skylab.now())
 	check(probe.failed and probe.pilots == before and FileAccess.get_file_as_string(probe.path) == disk, "Write failure grants no robots and changes neither currency, revision nor ledger")
 	probe.close()
 	server.session.disconnect_session("Finished")
 	finish()
+
+
+# A flood of ledger requests reaches the store only within the peer's budget.
+func check_request_budget(server: Sector, client: Sector, id: int) -> void:
+	var budget := RequestBudget.new()
+	var allowed := 0
+	for request in range(25):
+		if budget.allow(7, 1000): allowed += 1
+	check(allowed == int(RequestBudget.BURST), "A request burst is capped at the budget")
+	check(not budget.allow(7, 1050) and budget.allow(7, 1100), "Requests refill at the budget rate")
+	budget.forget(7)
+	check(budget.allow(7, 1100) and budget.tokens[7] == RequestBudget.BURST - 1.0, "A disconnected peer's budget is forgotten")
+	var store := server.session.store
+	var combat := client.session.combat
+	var ship := server.session.ships[id]
+	ship.position = Sector.SPAWN_POSITION
+	ship.velocity = Vector3.ZERO
+	ship.time_since_hit = 6
+	store.commit({"pilot0": 10_000_000})
+	server.session.combat.sync_lab_accounts()
+	server.session.combat.budget.forget(id)
+	var writes := [0]
+	store.replacement_trace = func(destination: String, _marks: PackedInt64Array, replaced: bool) -> void:
+		if replaced and destination == store.path: writes[0] += 1
+	var start: int = store.pilots["pilot0"]["equipment"]["revision"]
+	var ammo: int = store.pilots["pilot0"]["ammo"]["x1"]
+	var life := int(client.player.get_meta("life", 0))
+	combat.station_message = ""
+	var flood_started := Time.get_ticks_msec()
+	for offset in range(500):
+		combat.station_request.rpc_id(1, start + 1 + offset, "buy_ammo", "x1:1", "", "", life)
+	var deadline := Time.get_ticks_msec() + 5000
+	while combat.station_message != RequestBudget.BUSY and Time.get_ticks_msec() < deadline:
+		await settle(0.05)
+	await settle(0.3) # Drain the remaining replies.
+	var accepted: int = store.pilots["pilot0"]["equipment"]["revision"] - start
+	check(combat.station_message == RequestBudget.BUSY, "An over-budget pilot receives a busy station reply")
+	# The burst, plus at most the tokens refilled while the flood was processed.
+	# Server and client share this process, so the elapsed time bounds the server's
+	# processing window on any runner speed.
+	var refilled := ceili((Time.get_ticks_msec() - flood_started) / 1000.0 * RequestBudget.RATE) + 1
+	check(accepted >= int(RequestBudget.BURST) and accepted <= int(RequestBudget.BURST) + refilled, "Only the budgeted requests are processed: %d of 500 (refill bound %d)" % [accepted, refilled])
+	# A Skylab tick may also checkpoint during the flood.
+	check(writes[0] >= accepted and writes[0] <= accepted + 2 and store.pilots["pilot0"]["ammo"]["x1"] == ammo + 100 * accepted, "Rejected requests save nothing: %d checkpoints for %d accepted" % [writes[0], accepted])
+	await settle(0.3)
+	# Paced station use continues with the next sequence: rejected requests consumed none.
+	for request in range(5):
+		var revision: int = store.pilots["pilot0"]["equipment"]["revision"]
+		combat.request_station("buy_ammo", "x1:1")
+		deadline = Time.get_ticks_msec() + 3000
+		while combat.station_pending and Time.get_ticks_msec() < deadline:
+			await settle(0.05)
+		check(store.pilots["pilot0"]["equipment"]["revision"] == revision + 1 and combat.station_message != RequestBudget.BUSY, "Paced station request %d is accepted after a flood" % request)
+		await settle(0.1)
+	store.replacement_trace = Callable()

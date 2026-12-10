@@ -31,6 +31,7 @@ var rocket_maps: Dictionary[String, int] = {}
 # Server-side station and Skylab request handling.
 var desk := StationDesk.new(self)
 var trading := PlayerTrading.new(self)
+var budget := RequestBudget.new()
 # Client-only private trade state, received independently of world snapshots.
 var trade_state: Dictionary = {}
 var trade_candidates: Array = []
@@ -287,6 +288,7 @@ func flush_boosts(ids: Array = []) -> bool:
 func remove_player(id: int) -> void:
 	trading.cancel(id, "Trade cancelled: a pilot disconnected.")
 	rocket_sequences.erase(id)
+	budget.forget(id)
 	records.erase(id)
 	cargo_holds.erase(id)
 	for alien: Alien in session.sector.world_aliens.values():
@@ -678,7 +680,7 @@ func request_contract(action: String, offer: String = "") -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func contract_request(life: int, action: String, offer: String, run: String) -> void:
-	if session.active and multiplayer.is_server():
+	if session.active and multiplayer.is_server() and admit(multiplayer.get_remote_sender_id()):
 		contract_action(multiplayer.get_remote_sender_id(), life, action, offer, run)
 
 
@@ -720,8 +722,19 @@ func contract_action(id: int, life: int, action: String, offer: String, run: Str
 
 @rpc("any_peer", "call_remote", "reliable")
 func repair_request(life: int) -> void:
-	if session.active and multiplayer.is_server():
+	if session.active and multiplayer.is_server() and admit(multiplayer.get_remote_sender_id()):
 		repair(multiplayer.get_remote_sender_id(), life)
+
+
+# Spends a request token for a remote pilot whose request may save the ledger.
+# Over budget, it sends the busy notice and the caller does nothing.
+func admit(id: int) -> bool:
+	if not records.has(id):
+		return false
+	if budget.allow(id):
+		return true
+	message(id, RequestBudget.BUSY)
+	return false
 
 
 func repair(id: int, life: int) -> bool:
@@ -1042,6 +1055,9 @@ func trade_request(action: String, token: String, version: int, payload: Diction
 		return
 	var id := multiplayer.get_remote_sender_id()
 	if records.has(id) and session.pilot_ids.has(id):
+		if not budget.allow(id):
+			trading.publish(id, RequestBudget.BUSY) # Clears the client's pending trade.
+			return
 		trading.request(id, action, token, version, payload, life)
 
 
@@ -1074,6 +1090,10 @@ func station_request(sequence: int, action: String, subject: String, ship: Strin
 		return
 	var id := multiplayer.get_remote_sender_id()
 	if not records.has(id) or not session.pilot_ids.has(id):
+		return
+	# Over budget, reply without touching the store, so no sequence is consumed.
+	if not budget.allow(id):
+		publish_inventory(id, RequestBudget.BUSY)
 		return
 	desk.station_request(id, sequence, action, subject, ship, slot, life)
 
@@ -1134,6 +1154,9 @@ func skylab_request(sequence: int, action: String, payload: Dictionary) -> void:
 		return
 	var id := multiplayer.get_remote_sender_id()
 	if not records.has(id) or not session.pilot_ids.has(id):
+		return
+	if not budget.allow(id):
+		publish_inventory(id, RequestBudget.BUSY)
 		return
 	desk.skylab_request(id, sequence, action, payload)
 
