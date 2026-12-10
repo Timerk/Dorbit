@@ -31,7 +31,7 @@ no new ship/environment art or gameplay tuning.
 ## Generation provenance
 
 Built-in ImageGen used [the existing flight screenshot](../feedback/autopilot-1440.png),
-[the approved Overview](../menu-design/main-menu-approved.png) and
+[the approved Overview](../menu-design/main-menu-approved.webp) and
 [its native implementation capture](https://github.com/Timerk/Dorbit/blob/3a6f3f66cfcac6173a313b3e2a9254c87872c1b9/docs/menu-design/overview-implemented.png)
 as references. The exact [generation prompt](flight-hud-generation-prompt.txt),
 [header-removal edit](flight-hud-header-removal-prompt.txt) and

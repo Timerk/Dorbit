@@ -30,16 +30,16 @@ header and launch rules above take precedence over older images and prompts.
 
 | Screen | Reference |
 | --- | --- |
-| Overview | [main-menu-approved.png](main-menu-approved.png) |
+| Overview | [main-menu-approved.webp](main-menu-approved.webp) |
 | Hangar | [hangar-approved.png](hangar-approved.png) |
 | Quests | [quests-approved.png](quests-approved.png) |
-| Shop | [shop-approved.png](shop-approved.png) |
+| Shop | [shop-approved.webp](shop-approved.webp) |
 | Cargo Trade | [cargo-trade-approved.png](cargo-trade-approved.png) |
 | Connection | [connection-approved.png](connection-approved.png) |
 | Controls | [settings-controls-approved.png](settings-controls-approved.png) |
 | Audio | [settings-audio-approved.png](settings-audio-approved.png) |
 | Graphics | [settings-graphics-approved.png](settings-graphics-approved.png) |
-| Skylab | [skylab-station-concept.png](skylab-station-concept.png) |
+| Skylab | [skylab-station-concept.webp](skylab-station-concept.webp) |
 | Galaxy Gates | [galaxy-gates-approved.png](galaxy-gates-approved.png) |
 | Flight HUD | [flight-hud-top-aligned.png](../hud-design/flight-hud-top-aligned.png) |
 
@@ -66,7 +66,7 @@ header and launch rules above take precedence over older images and prompts.
 
 ## Approved Skylab station reference
 
-The user approved the [Skylab station concept](skylab-station-concept.png) for
+The user approved the [Skylab station concept](skylab-station-concept.webp) for
 the passive industry feature requested on 2026-10-08. It supersedes the older
 Coming soon reference; [skylab-implemented.png](skylab-implemented.png) shows
 the playable page with detailed concept-derived artwork and live clickable labels.

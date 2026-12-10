@@ -1,7 +1,7 @@
 # Overview assets
 
 `hangar-background.png` is an empty hangar backdrop generated with the built-in
-ImageGen tool from `docs/menu-design/main-menu-approved.png`. It contains no
+ImageGen tool from `docs/menu-design/main-menu-approved.webp`. It contains no
 interface or foreground ship. Labels, icons, navigation, live specifications
 and Start are native Godot controls in `scripts/main_menu.gd`.
 

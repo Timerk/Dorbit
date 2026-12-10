@@ -1,7 +1,7 @@
 ﻿# Skylab station artwork
 
 `station.png` is an original production illustration derived from the user-approved
-[station concept](../../../docs/menu-design/skylab-station-concept.png) with the
+[station concept](../../../docs/menu-design/skylab-station-concept.webp) with the
 built-in ImageGen tool. [Exact prompt](../../../docs/menu-design/skylab-station-runtime-prompt.txt).
 
 The illustration contains scenery only. Stock, levels, module labels, leader lines,
