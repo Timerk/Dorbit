@@ -50,13 +50,23 @@ func close_trade_menu(server: Sector, client: Sector) -> void:
 	await wait_until(trades_synced.bind(server), 8.0, "both pilots see the closed trade")
 
 
+## The server's per-pilot request budget (RequestBudget) paces people, not these
+## back-to-back protocol checks, whose round trips are trade requests too. Each
+## scenario starts with a full budget; tests/skylab_persistence_test.gd covers
+## the budget itself.
+func fresh_budgets(server: Sector) -> void:
+	server.session.combat.budget = RequestBudget.new()
+
+
 func begin_trade(left: Sector, right: Sector) -> void:
+	fresh_budgets(authority_for(left))
 	await command(left, "invite", {"peer": right.multiplayer.get_unique_id()})
 	await command(right, "join")
 	check(left.session.combat.trade_state.get("joined", false) and right.session.combat.trade_state.get("joined", false), "Both pilots explicitly join the trade")
 
 
 func delay_invite_ack(server: Sector, left: Sector, right: Sector) -> void:
+	fresh_budgets(server)
 	var menu := left.equipment_menu.trade_menu
 	var sender := left.session.combat
 	var recipient := right.session.combat
@@ -137,6 +147,7 @@ func press_mouse(client: Sector, control: Control, down: bool) -> void:
 # let the release consent to the new terms. With `refreshing`, the refreshed
 # menu cancels the press; without it, the click handler checks the version.
 func stale_confirmation(server: Sector, left: Sector, right: Sector, refreshing: bool) -> void:
+	fresh_budgets(server)
 	var a := left.session.combat
 	var b := right.session.combat
 	var menu := left.equipment_menu.trade_menu
@@ -172,6 +183,7 @@ func stale_confirmation(server: Sector, left: Sector, right: Sector, refreshing:
 # A combat wallet debit keeps the inventory revision but makes the offer
 # unaffordable. The server must refuse completion and leave both ledgers alone.
 func wallet_debit(server: Sector, left: Sector, right: Sector) -> void:
+	fresh_budgets(server)
 	var a := left.session.combat
 	var b := right.session.combat
 	var store := server.session.store
@@ -201,6 +213,7 @@ func wallet_debit(server: Sector, left: Sector, right: Sector) -> void:
 # The snapshot replacement commits the trade. When journal compaction then
 # fails, both pilots still learn it completed before the server stops.
 func compaction_failure(server: Sector, left: Sector, right: Sector) -> PilotStore:
+	fresh_budgets(server)
 	var a := left.session.combat
 	var b := right.session.combat
 	var store := server.session.store
