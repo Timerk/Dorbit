@@ -12,6 +12,23 @@ func hover(client: Sector, control: Control) -> void:
 	await process_frame
 
 
+## Once settled, only the open page's rail entry is pressed and carries the rail
+## glow, and the hover/focus glow sits only on what the pointer or focus is on.
+func check_single_active(client: Sector, page: String) -> void:
+	var menu := client.main_menu
+	var pressed: Array[String] = []
+	for entry: String in menu.navigation:
+		if menu.navigation[entry].button_pressed:
+			pressed.append(entry)
+	check(pressed == [page], "Only %s is marked active on the rail (got %s)" % [page, pressed])
+	check(menu.rail_glow.visible and is_equal_approx(menu.rail_glow.position.y, menu.navigation[page].position.y), "The rail glow sits on %s alone" % page)
+	var fx := menu.fx
+	var viewport := client.get_viewport()
+	var expected := fx.resolve(viewport.gui_get_hovered_control()) if fx.pointer_mode else fx.resolve(viewport.gui_get_focus_owner())
+	var rail_target := fx.target != null and fx.target in menu.navigation.values()
+	check(not rail_target or fx.target == expected, "The hover/focus glow is not left on a stale rail entry on %s" % page)
+
+
 func run() -> void:
 	MenuMotion.reduced = false
 	var client := make_sector("MotionPilot")
@@ -39,6 +56,12 @@ func run() -> void:
 			check(false, "Every staggered card finishes opaque")
 			break
 	check(is_equal_approx(menu.rail_y, menu.navigation["shop"].position.y), "The rail glow rests on the open page")
+	check_single_active(client, "shop")
+	# Opening pages from code, without pointer or key input, marks only the new page.
+	for page: String in ["overview", "quests", "cargo", "shop"]:
+		menu.select_page(page)
+		await settle(0.5)
+		check_single_active(client, page)
 	menu.select_page("hangar")
 	await process_frame
 	await process_frame

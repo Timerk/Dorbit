@@ -66,7 +66,7 @@ layouts, actions or input. They follow these rules:
 | --- | --- |
 | Boot screen | [front-end-boot.webp](front-end-boot.webp) |
 | Overview, focus glow on Hangar | [front-end-overview.webp](front-end-overview.webp) |
-| Shop entering, rail glow gliding | [front-end-shop-entrance.webp](front-end-shop-entrance.webp) |
+| Shop, settled: only the open page is marked | [front-end-shop.webp](front-end-shop.webp) |
 | Reduce motion, hover glow and tooltip | [front-end-settings-interface.webp](front-end-settings-interface.webp) |
 
 The original menu images retain an illustrative outpost header. The written
