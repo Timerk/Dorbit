@@ -43,9 +43,11 @@ layouts, actions or input. They follow these rules:
 - Cards use a shared glass material (`shaders/menu_glass.gdshader`): drifting
   scanlines, faint grain and an occasional sheen, matching the flight HUD's
   glass plates. The hangar backdrop drifts slowly with a slight pointer
-  parallax under a soft vignette. On Overview the live hull orbits slowly and
+  parallax under a soft edge vignette, at the original exposure. On Overview
+  the live hull orbits slowly and
   floats, pausing for five seconds after the player rotates or zooms it.
-- Desktop windows open on a boot screen: the brand reveal, a progress bar that
+- Desktop windows open on a boot screen over a deeply dimmed hangar with a slow
+  light sweep: the brand reveal, a progress bar that
   follows real start-up (menu built, pilot session, Start available) with
   rotating tips, and a fade into the console. Any key or click skips it and
   still reaches the console. The browser keeps its page loading screen.

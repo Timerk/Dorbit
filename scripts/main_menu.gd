@@ -324,11 +324,11 @@ func build_home() -> void:
 	background.material = backdrop_material
 	canvas.add_child(background)
 	canvas.move_child(background, 0)
-	# A soft vignette frames the hangar on every page.
+	# A soft edge vignette; the centre and the lit bays keep full exposure.
 	vignette = TextureRect.new()
 	var falloff := Gradient.new()
-	falloff.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-	falloff.colors = PackedColorArray([Color(0.02, 0.03, 0.04, 0.0), Color(0.02, 0.03, 0.04, 0.12), Color(0.02, 0.03, 0.04, 0.62)])
+	falloff.offsets = PackedFloat32Array([0.0, 0.7, 1.0])
+	falloff.colors = PackedColorArray([Color(0.02, 0.03, 0.04, 0.0), Color(0.02, 0.03, 0.04, 0.0), Color(0.02, 0.03, 0.04, 0.34)])
 	var falloff_texture := GradientTexture2D.new()
 	falloff_texture.gradient = falloff
 	falloff_texture.fill = GradientTexture2D.FILL_RADIAL
@@ -593,17 +593,22 @@ func build_wingman_toggle() -> void:
 	wingman_toggle.add_theme_font_size_override("font_size", 18)
 	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		var on := state in ["pressed", "hover_pressed"]
-		var style := StationUi.chamfer(Color(OfflineWingman.COLOR, 0.2) if on else Color(0.035, 0.055, 0.065, 0.94), Color.TRANSPARENT if state == "focus" else (OfflineWingman.COLOR if on or state == "hover" else LINE), 0, 12)
+		# A graphite card with a slate border; on, an amber edge marks the active wingman.
+		var style := StationUi.chamfer(Color(0.035, 0.055, 0.065, 0.94), AMBER.darkened(0.3) if state.begins_with("hover") else LINE, 0, 12)
 		if state == "focus":
 			style.bg_color = Color.TRANSPARENT
 			style.border_color = Color("ffe1a3")
 		style.set_border_width_all(2 if state == "focus" else 1)
+		if on:
+			style.bg_color = Color(0.07, 0.07, 0.06, 0.94)
+			style.border_width_left = 3
+			style.border_color = AMBER if state == "hover_pressed" else Color(AMBER, 0.55)
 		style.content_margin_bottom = 18
 		wingman_toggle.add_theme_stylebox_override(state, style)
 	for state: String in ["font_color", "font_hover_color", "font_focus_color"]:
 		wingman_toggle.add_theme_color_override(state, INK)
 	for state: String in ["font_pressed_color", "font_hover_pressed_color"]:
-		wingman_toggle.add_theme_color_override(state, Color.WHITE)
+		wingman_toggle.add_theme_color_override(state, AMBER)
 	wingman_toggle.tooltip_text = "Fly with an AI-controlled wingman. It is a bot, not another player: the full game is multiplayer, with other pilots on a dedicated server."
 	wingman_toggle.toggled.connect(set_wingman)
 	home.add_child(wingman_toggle)

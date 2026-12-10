@@ -25,6 +25,9 @@ var tip_index := 0
 var tip_time := 0.0
 var backdrop: ColorRect
 var halo: TextureRect
+## Depth behind the logo: the hangar, deeply dimmed, and a slow light sweep.
+var scene: TextureRect
+var beam: TextureRect
 var brand: Label
 var brand_font: FontVariation
 var rule: ColorRect
@@ -49,6 +52,27 @@ func _ready() -> void:
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# The same drifting scanlines and grain as the console cards.
 	backdrop.material = StationUi.glass()
+	scene = TextureRect.new()
+	scene.texture = preload("res://assets/ui/menu/hangar-background.png")
+	scene.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	scene.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	scene.modulate = Color(0.5, 0.56, 0.64, 0.13)
+	scene.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(scene)
+	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shine := Gradient.new()
+	shine.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	shine.colors = PackedColorArray([Color(1, 0.8, 0.55, 0.0), Color(1, 0.8, 0.55, 0.07), Color(1, 0.8, 0.55, 0.0)])
+	var shine_texture := GradientTexture2D.new()
+	shine_texture.gradient = shine
+	shine_texture.width = 256
+	shine_texture.height = 4
+	beam = TextureRect.new()
+	beam.texture = shine_texture
+	beam.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	beam.rotation = 0.32
+	beam.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(beam)
 	halo = TextureRect.new()
 	var gradient := Gradient.new()
 	gradient.set_color(0, Color(AMBER, 0.09))
@@ -202,6 +226,10 @@ func _process(delta: float) -> void:
 func layout() -> void:
 	var factor := minf(size.x / DESIGN.x, size.y / DESIGN.y)
 	var center := size * 0.5
+	# The sweep crosses the logo every seven seconds; Reduce motion hides it.
+	beam.visible = not MenuMotion.reduced
+	beam.size = Vector2(380 * factor, size.y * 1.6)
+	beam.position = Vector2(fmod(elapsed * 0.14, 1.0) * (size.x + beam.size.x * 2.0) - beam.size.x * 1.5, -size.y * 0.3)
 	halo.size = Vector2(1100, 800) * factor
 	halo.position = center - halo.size * 0.5 - Vector2(0, 60) * factor
 	brand.scale = Vector2.ONE * factor
