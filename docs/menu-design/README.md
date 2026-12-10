@@ -39,7 +39,9 @@ layouts, actions or input. They follow these rules:
 - Wheel scrolling in menu lists eases rather than jumping.
 - The header wallet always holds the exact balance. A ticker counts toward a new
   balance, and the wallet chip pulses amber on spending and green on income.
-  Station replies confirm with a chime, and refusals with a low buzz.
+  A station reply that changes saved state chimes. Replies carry no success
+  flag, so the console never guesses a refusal from one; the low buzz marks
+  refusals the client knows, such as a page blocked by station checks.
 - Cards use a shared glass material (`shaders/menu_glass.gdshader`): drifting
   scanlines, faint grain and an occasional sheen, matching the flight HUD's
   glass plates. The hangar backdrop drifts slowly with a slight pointer
@@ -60,7 +62,8 @@ layouts, actions or input. They follow these rules:
 - **Settings > Graphics > Interface > Reduce motion** turns off every
   animation: transitions, glides, count-ups, the idle orbit, backdrop drift,
   card shimmer, boot reveal and launch flash. Everything appears in its final
-  state at once. Sounds and the static finish remain.
+  state at once. Switching it on mid-animation ends running motion in its
+  final state, with the wallet on the newest balance. Sounds and the static finish remain.
 
 | Front end | Capture |
 | --- | --- |

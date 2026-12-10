@@ -15,6 +15,7 @@ const CARD_STAGGER := 0.035
 const STAGGER_LIMIT := 10
 const RAIL_GLIDE := 0.24
 const COUNT_UP := 0.55
+const FADE := &"menu_motion_fade"
 
 
 ## A tween bound to node, or null when motion is reduced. Callers apply the
@@ -30,19 +31,39 @@ static func tween(node: Node) -> Tween:
 ## Fades item in from transparent. Modulation never changes layout or input,
 ## so a control can be clicked while it is still fading.
 static func fade_in(item: CanvasItem, duration: float = PAGE_FADE, delay: float = 0.0) -> Tween:
+	# One fade per item: a quick re-entry restarts it instead of stacking a
+	# second tween that would fight the first.
+	finish_fade(item)
 	var motion := tween(item)
 	if motion == null:
-		item.modulate.a = 1.0
 		return null
 	item.modulate.a = 0.0
 	motion.tween_property(item, "modulate:a", 1.0, duration).set_delay(delay)
+	item.set_meta(FADE, motion)
 	return motion
+
+
+## Stops an item's fade and leaves it fully opaque.
+static func finish_fade(item: CanvasItem) -> void:
+	if item.has_meta(FADE):
+		var running: Variant = item.get_meta(FADE)
+		if running is Tween and (running as Tween).is_valid():
+			(running as Tween).kill()
+		item.remove_meta(FADE)
+	item.modulate.a = 1.0
+
+
+## Kills a tween held in a variable and returns null for reassignment.
+static func stop(motion: Tween) -> Tween:
+	if motion != null and motion.is_valid():
+		motion.kill()
+	return null
 
 
 ## Staggers the entrance of a page's cards and tiles, top to bottom and left to
 ## right. Returns how many items were animated.
 static func stagger(root: Control, items: Array[Control]) -> int:
-	items.clear()
+	settle(items)
 	if reduced:
 		return 0
 	collect_cards(root, items, 0)
@@ -53,6 +74,14 @@ static func stagger(root: Control, items: Array[Control]) -> int:
 	for index in items.size():
 		fade_in(items[index], CARD_FADE, mini(index, STAGGER_LIMIT) * CARD_STAGGER + 0.05)
 	return items.size()
+
+
+## Finishes the fades of a previous stagger and forgets its items.
+static func settle(items: Array[Control]) -> void:
+	for item in items:
+		if is_instance_valid(item):
+			finish_fade(item)
+	items.clear()
 
 
 ## Cards are chamfered panels and toggle tiles: what a player reads as one item.

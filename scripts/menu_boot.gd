@@ -11,7 +11,8 @@ signal completed
 const AMBER := Color("ff880b")
 const DESIGN := Vector2(1440, 900)
 const MINIMUM := 1.6
-const LIMIT := 9.0
+## After this long the console takes over and shows its own waiting state.
+const LIMIT := 12.0
 const TIP_SECONDS := 3.2
 const BAR_WIDTH := 560.0
 
@@ -39,6 +40,10 @@ var status: Label
 var percent: Label
 var tip: Label
 var fade_tween: Tween
+var reveal_tween: Tween
+## The current start-up step and whether the console can take over.
+var phase := "INITIALIZING SYSTEMS"
+var done := false
 
 
 func _ready() -> void:
@@ -151,13 +156,19 @@ func start() -> void:
 	tip_time = 0.0
 	tip_index = randi() % tips().size()
 	tip.text = tips()[tip_index]
+	done = false
+	phase = "INITIALIZING SYSTEMS"
+	fade_tween = MenuMotion.stop(fade_tween)
+	reveal_tween = MenuMotion.stop(reveal_tween)
 	modulate.a = 1.0
 	show()
 	var motion := MenuMotion.tween(self)
+	reveal_tween = motion
 	if motion == null:
 		brand.modulate.a = 1.0
 		brand_font.spacing_glyph = 12
 		rule.scale.x = 1.0
+		kicker.modulate.a = 1.0
 		return
 	# The brand condenses into place while the amber rule draws out from its centre.
 	brand.modulate.a = 0.0
@@ -171,29 +182,52 @@ func start() -> void:
 	motion.tween_property(kicker, "modulate:a", 1.0, 0.5).set_delay(0.6)
 
 
-## Progress through the real start-up steps.
-func measure() -> float:
+## Start-up as it really stands, measured every frame and never latched:
+## progress can fall back when Start becomes unavailable again. done means
+## the console can take over: the pilot is ready, or the player has to act
+## (connect, or play the offline preview).
+func measure() -> void:
+	done = false
 	var menu := sector.main_menu
-	if not is_instance_valid(menu):
-		return 0.2
-	var value := 0.3
-	if menu.visible or (is_instance_valid(sector.session) and sector.session.menu.visible):
-		value = 0.55
-	if is_instance_valid(sector.session) and (sector.session.active or sector.client_only):
-		value = 0.8
-	if (menu.visible and not menu.start_button.disabled) or not sector.preflight or (sector.client_only and sector.session.menu.visible):
-		value = 1.0
-	return value
-
-
-func phase() -> String:
-	if shown_progress >= 0.999:
-		return "READY"
-	if progress >= 0.8:
-		return "SYNCING PILOT"
-	if progress >= 0.55:
-		return "PREPARING HANGAR"
-	return "INITIALIZING SYSTEMS"
+	var session := sector.session
+	if not is_instance_valid(menu) or not is_instance_valid(session):
+		progress = 0.2
+		phase = "INITIALIZING SYSTEMS"
+		return
+	var launchable := menu.visible and sector.preflight and not menu.start_button.disabled
+	if session.active and session.received_snapshot and (launchable or not sector.preflight):
+		progress = 1.0
+		phase = "READY"
+		done = true
+	elif session.active and session.received_snapshot:
+		# Docked, but Start is unavailable: a rescue or a pending station reply.
+		progress = 0.9
+		phase = "WAITING FOR RESCUE" if not sector.player.alive else "WAITING FOR SERVER"
+	elif session.active:
+		progress = 0.85
+		phase = "WAITING FOR SERVER" if not session.local else "LOADING PILOT"
+	elif session.connecting:
+		progress = 0.7
+		phase = "LOADING PILOT" if session.local else "CONNECTING..."
+	elif sector.offline and session.waiting_for_ownership:
+		progress = 0.5
+		phase = "CHECKING SAVE"
+	elif sector.offline and is_instance_valid(session.local_authority) and not session.local_authority.failure().is_empty():
+		# The offline server could not start; the console offers its preview.
+		progress = 1.0
+		phase = "OFFLINE PREVIEW"
+		done = launchable
+	elif sector.client_only and session.menu.visible:
+		# A desktop client waits for the player to connect from the panel.
+		progress = 1.0
+		phase = "CONNECTION REQUIRED"
+		done = true
+	elif menu.visible or session.menu.visible:
+		progress = 0.4
+		phase = "PREPARING HANGAR"
+	else:
+		progress = 0.25
+		phase = "INITIALIZING SYSTEMS"
 
 
 func _input(event: InputEvent) -> void:
@@ -206,9 +240,9 @@ func _process(delta: float) -> void:
 	if not running:
 		return
 	elapsed += delta
-	progress = maxf(progress, measure())
+	measure()
 	# The bar eases toward the real progress, with a slow creep while waiting.
-	var goal := progress if progress >= 1.0 else minf(progress + 0.12 * (1.0 - exp(-elapsed)), 0.97)
+	var goal := progress if done else minf(progress + 0.08 * (1.0 - exp(-elapsed)), 0.95)
 	shown_progress = goal if MenuMotion.reduced else move_toward(shown_progress, goal, delta * 1.4)
 	tip_time += delta
 	if tip_time >= TIP_SECONDS:
@@ -217,10 +251,25 @@ func _process(delta: float) -> void:
 		tip.text = tips()[tip_index]
 		MenuMotion.fade_in(tip, 0.4)
 	layout()
-	StationUi.set_text(status, phase())
+	StationUi.set_text(status, phase)
 	StationUi.set_text(percent, "%d%%" % roundi(shown_progress * 100.0))
-	if (shown_progress >= 0.999 and elapsed >= (0.6 if MenuMotion.reduced else MINIMUM)) or elapsed >= LIMIT:
+	if (done and shown_progress >= 0.999 and elapsed >= (0.6 if MenuMotion.reduced else MINIMUM)) or elapsed >= LIMIT:
 		finish(0.5)
+
+
+## Ends the brand reveal and any fade at once, for Reduce motion.
+func snap_motion() -> void:
+	reveal_tween = MenuMotion.stop(reveal_tween)
+	brand.modulate.a = 1.0
+	brand_font.spacing_glyph = 12
+	rule.scale.x = 1.0
+	kicker.modulate.a = 1.0
+	MenuMotion.finish_fade(tip)
+	if fade_tween != null and fade_tween.is_valid():
+		fade_tween = MenuMotion.stop(fade_tween)
+		hide()
+	if running:
+		shown_progress = progress if done else shown_progress
 
 
 func layout() -> void:
@@ -265,8 +314,7 @@ func finish(duration: float) -> void:
 	running = false
 	finished = true
 	completed.emit()
-	if fade_tween != null:
-		fade_tween.kill()
+	fade_tween = MenuMotion.stop(fade_tween)
 	fade_tween = MenuMotion.tween(self)
 	if fade_tween == null:
 		hide()

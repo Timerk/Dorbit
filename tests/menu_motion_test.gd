@@ -176,4 +176,125 @@ func run() -> void:
 	check(boot.finished, "Any key skips the boot screen")
 	await settle(0.4)
 	check(not boot.visible and menu.home.visible, "Skipping leaves the console in place")
+	# A controller button skips it too.
+	boot.start()
+	await process_frame
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_A
+	pad.pressed = true
+	client.get_viewport().push_input(pad)
+	await process_frame
+	check(boot.finished, "A controller button skips the boot screen")
+	await settle(0.4)
+
+	# READY is never latched: Start becoming unavailable brings back a waiting state.
+	boot.start()
+	await process_frame
+	client.player.alive = false
+	await process_frame
+	await process_frame
+	check(boot.running and not boot.done and boot.phase == "WAITING FOR RESCUE" and boot.status.text != "READY", "Boot waits instead of reporting READY while Start is unavailable (%s)" % boot.phase)
+	client.player.alive = true
+	deadline = Time.get_ticks_msec() + 12000
+	while boot.running and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(boot.finished and boot.phase == "READY", "Boot reports READY once Start is available again")
+	await settle(0.7)
+
+	await check_rapid_entry(client)
+	await check_reduce_mid_motion(client)
+
+	# A fresh offline start shows its real progress while the session is pending.
+	var fresh := make_sector("BootPilot")
+	await process_frame
+	var pending := fresh.main_menu.fx.boot
+	pending.start()
+	await process_frame
+	await process_frame
+	check(not pending.done and pending.phase != "READY" and pending.progress < 1.0, "Boot does not report READY before the offline session exists (%s)" % pending.phase)
+	deadline = Time.get_ticks_msec() + 12000
+	var phases: Array[String] = []
+	while pending.running and Time.get_ticks_msec() < deadline:
+		if phases.is_empty() or phases.back() != pending.phase:
+			phases.append(pending.phase)
+		await process_frame
+	check(pending.finished and pending.phase == "READY" and fresh.session.active and fresh.session.received_snapshot, "Boot completes once the offline pilot is docked (%s)" % [phases])
+	check(phases.find("READY") == phases.size() - 1, "READY comes only after the pending steps (%s)" % [phases])
 	finish()
+
+
+## Shop -> Hangar -> Shop before the stagger finishes: each card fades in once,
+## never backwards, and everything settles opaque.
+func check_rapid_entry(client: Sector) -> void:
+	var menu := client.main_menu
+	menu.select_page("shop")
+	await process_frame
+	await process_frame
+	menu.select_page("hangar")
+	await process_frame
+	await process_frame
+	menu.select_page("shop")
+	await process_frame
+	await process_frame
+	var card: Control = client.shop.cards.values()[3]
+	var last := card.modulate.a
+	var backwards := false
+	for frame in 30:
+		await process_frame
+		if card.modulate.a + 0.0001 < last:
+			backwards = true
+		last = card.modulate.a
+	check(not backwards, "A re-entered card fades in one direction only")
+	await settle(0.6)
+	var opaque := is_equal_approx(client.shop.modulate.a, 1.0) and menu.page_slide == 0.0
+	for item: Control in client.shop.cards.values():
+		opaque = opaque and is_equal_approx(item.modulate.a, 1.0)
+	check(opaque, "Rapid page switches settle with every card opaque and the page in place")
+	check(is_equal_approx(client.equipment_menu.modulate.a, 1.0), "The page left mid-fade is not left translucent")
+
+
+## Reduce motion switched on while things move: everything ends in its final
+## state, and the wallet shows the newest balance.
+func check_reduce_mid_motion(client: Sector) -> void:
+	var menu := client.main_menu
+	menu.show_home()
+	await settle(0.6)
+	var toggle := client.settings_menu.reduce_motion
+	client.credits += 7000
+	await process_frame
+	await process_frame
+	menu.select_page("cargo")
+	await process_frame
+	await process_frame
+	check(menu.wallet_ticker.visible and menu.page_slide > 0.0, "A count-up and a page entrance are running")
+	toggle.button_pressed = true
+	check(not menu.wallet_ticker.visible and menu.wallet.self_modulate.a == 1.0 and is_equal_approx(menu.shown_credits, client.credits), "Reduce motion ends a running count-up on the exact balance")
+	check(menu.page_slide == 0.0 and is_equal_approx(client.shop.modulate.a, 1.0) and menu.fx.sweep == 1.0, "Reduce motion ends a running page entrance")
+	for item: Control in menu.stagger_items:
+		check(is_equal_approx(item.modulate.a, 1.0), "Reduce motion finishes staggered cards")
+	client.credits += 1234
+	await process_frame
+	await process_frame
+	check(menu.wallet.text == StationShop.credits_text(client.credits) + " CR" and not menu.wallet_ticker.visible, "The wallet shows the newest balance at once with Reduce motion")
+	# Sounds follow hover without the glow.
+	await hover(client, menu.navigation["quests"])
+	await process_frame
+	check(menu.fx.target == menu.navigation["quests"] and menu.fx.glow.modulate.a == 0.0, "Hover is still tracked for sounds with Reduce motion, without the glow")
+	# A key rebind receives the wheel itself.
+	var settings := client.settings_menu
+	menu.select_page("settings")
+	await settle(0.2)
+	settings.begin_binding("forward")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.position = settings.binding_buttons["forward"].get_global_rect().get_center()
+	toggle.button_pressed = false
+	menu.fx.smooth_scroll_count = 0
+	client.get_viewport().push_input(wheel)
+	await process_frame
+	check(menu.fx.smooth_scroll_count == 0 and settings.binding_help.text.contains("reserved"), "Smooth scrolling leaves the wheel to a pending rebind, which receives it")
+	settings.pending_action = ""
+	settings.sync_controls()
+	menu.show_home()
+	await settle(0.3)

@@ -32,8 +32,12 @@ var glide_tween: Tween
 var alpha_tween: Tween
 var flash_tween: Tween
 var scroll_tween: Tween
+var sweep_tween: Tween
+var launch_tween: Tween
 var scroll_target := -1.0
 var scroll_owner: ScrollContainer
+## Wheel events eased so far; tests read it.
+var smooth_scroll_count := 0
 ## Page entrance sweep and launch doors, each 0 -> 1.
 var sweep := 1.0
 var sweep_rect := Rect2()
@@ -126,7 +130,9 @@ func _input(event: InputEvent) -> void:
 		pointer_mode = true
 	elif (event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion) and event.is_pressed():
 		pointer_mode = false
-	if event is InputEventMouseButton and event.pressed and not MenuMotion.reduced and busy():
+	# A pending key rebind must receive the wheel itself.
+	var rebinding := is_instance_valid(sector.settings_menu) and not sector.settings_menu.pending_action.is_empty()
+	if event is InputEventMouseButton and event.pressed and not MenuMotion.reduced and not rebinding and busy():
 		var wheel := event as InputEventMouseButton
 		if wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			smooth_scroll(wheel)
@@ -147,6 +153,7 @@ func smooth_scroll(event: InputEventMouseButton) -> void:
 	var limit := maxf(0.0, bar.max_value - bar.page)
 	if limit <= 0.0:
 		return
+	smooth_scroll_count += 1
 	if scroll != scroll_owner or scroll_tween == null or not scroll_tween.is_running():
 		scroll_target = scroll.scroll_vertical
 	scroll_owner = scroll
@@ -164,7 +171,9 @@ func smooth_scroll(event: InputEventMouseButton) -> void:
 
 func _process(_delta: float) -> void:
 	watch_launch()
-	if not busy() or MenuMotion.reduced:
+	# Targets are tracked with Reduce motion too, so hover and click sounds
+	# still play; only the glow itself stays hidden.
+	if not busy():
 		retarget(null, -1)
 	else:
 		var viewport := get_viewport()
@@ -286,14 +295,16 @@ func draw_glow() -> void:
 
 ## A thin amber line that sweeps down a page as it enters.
 func page_sweep(area: Rect2) -> void:
-	var motion := MenuMotion.tween(self)
-	if motion == null:
-		sweep = 1.0
+	sweep_tween = MenuMotion.stop(sweep_tween)
+	sweep = 1.0
+	sweep_tween = MenuMotion.tween(self)
+	if sweep_tween == null:
+		overlay.queue_redraw()
 		return
 	sweep_rect = area
 	sweep = 0.0
-	motion.set_trans(Tween.TRANS_QUART)
-	motion.tween_property(self, "sweep", 1.0, 0.42)
+	sweep_tween.set_trans(Tween.TRANS_QUART)
+	sweep_tween.tween_property(self, "sweep", 1.0, 0.42)
 
 
 ## Start leaves the hangar through opening doors and a flash of light. The
@@ -307,13 +318,15 @@ func watch_launch() -> void:
 
 func play_launch() -> void:
 	audio_cue("ui_launch")
-	var motion := MenuMotion.tween(self)
-	if motion == null:
-		launch = 1.0
+	launch_tween = MenuMotion.stop(launch_tween)
+	launch = 1.0
+	launch_tween = MenuMotion.tween(self)
+	if launch_tween == null:
+		overlay.queue_redraw()
 		return
 	launch = 0.0
-	motion.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	motion.tween_property(self, "launch", 1.0, 0.95)
+	launch_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	launch_tween.tween_property(self, "launch", 1.0, 0.95)
 	overlay.queue_redraw()
 
 
@@ -338,3 +351,25 @@ func draw_overlay() -> void:
 		overlay.draw_rect(Rect2(0, half + gap, size.x, 2.0), edge)
 		var light := 0.32 * (1.0 - smoothstep(0.0, 0.45, launch))
 		overlay.draw_rect(Rect2(0, half - gap, size.x, gap * 2.0), Color(1.0, 0.86, 0.66, light))
+
+
+## Ends every running effect in its final state, for Reduce motion.
+func snap_motion() -> void:
+	for motion: Tween in [glide_tween, alpha_tween, flash_tween, scroll_tween, sweep_tween, launch_tween]:
+		MenuMotion.stop(motion)
+	glide_tween = null
+	alpha_tween = null
+	flash_tween = null
+	sweep_tween = null
+	launch_tween = null
+	if scroll_tween != null and is_instance_valid(scroll_owner) and scroll_target >= 0.0:
+		scroll_owner.scroll_vertical = int(scroll_target)
+	scroll_tween = null
+	glide = 1.0
+	flash = 0.0
+	sweep = 1.0
+	launch = 1.0
+	glow.modulate.a = 0.0 if MenuMotion.reduced else (1.0 if shown else 0.0)
+	glow.self_modulate = Color.WHITE
+	overlay.queue_redraw()
+	boot.snap_motion()

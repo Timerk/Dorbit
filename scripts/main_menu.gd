@@ -71,7 +71,10 @@ var credit_goal := -1
 var credit_tween: Tween
 var chip_tween: Tween
 var was_pending := false
-var pending_revision := -1
+var pending_state := 0
+var slide_tween: Tween
+var intro_tween: Tween
+var entered_panel: Control
 var backdrop_material: ShaderMaterial
 var vignette: TextureRect
 var drift := Vector2.ZERO
@@ -535,6 +538,7 @@ func select_page(page: String) -> void:
 		var blocker := sector.repair_blocker()
 		if not blocker.is_empty():
 			sector.notify(blocker)
+			fx.audio_cue("ui_error")
 			show_home()
 			return
 	hide_pages()
@@ -833,47 +837,85 @@ func play_entrance() -> void:
 		return
 	if fx.boot.running:
 		return
+	# One tween per property group: a quick switch replaces the running entrance.
+	slide_tween = MenuMotion.stop(slide_tween)
+	intro_tween = MenuMotion.stop(intro_tween)
+	page_slide = 0.0
+	intro = 1.0
 	var panel := page_node(selected_page)
+	if entered_panel != null and is_instance_valid(entered_panel) and entered_panel != panel:
+		MenuMotion.finish_fade(entered_panel)
+	entered_panel = panel
 	if panel != null:
 		MenuMotion.fade_in(panel, MenuMotion.PAGE_FADE)
-		var slide := MenuMotion.tween(self)
-		page_slide = 0.0
-		if slide != null:
+		slide_tween = MenuMotion.tween(self)
+		if slide_tween != null:
 			page_slide = MenuMotion.PAGE_SLIDE
-			slide.set_trans(Tween.TRANS_QUART)
-			slide.tween_property(self, "page_slide", 0.0, MenuMotion.PAGE_FADE + 0.06)
+			slide_tween.set_trans(Tween.TRANS_QUART)
+			slide_tween.tween_property(self, "page_slide", 0.0, MenuMotion.PAGE_FADE + 0.06)
 		MenuMotion.stagger(panel, stagger_items)
 	else:
+		MenuMotion.settle(stagger_items)
 		var delay := 0.0
-		for part: CanvasItem in [ship_art, ship_shadow, ship_status, ship_title, ship_ready, ship_accent, specifications, start_button, wingman_toggle]:
+		for part: CanvasItem in home_parts():
 			MenuMotion.fade_in(part, 0.34, delay)
 			delay += 0.05
-		var slide := MenuMotion.tween(self)
-		intro = 1.0
-		if slide != null:
+		intro_tween = MenuMotion.tween(self)
+		if intro_tween != null:
 			intro = 0.0
-			slide.set_trans(Tween.TRANS_QUART)
-			slide.tween_property(self, "intro", 1.0, 0.5)
+			intro_tween.set_trans(Tween.TRANS_QUART)
+			intro_tween.tween_property(self, "intro", 1.0, 0.5)
 	fx.page_sweep(content_rect())
 
 
+func home_parts() -> Array[CanvasItem]:
+	return [ship_art, ship_shadow, ship_status, ship_title, ship_ready, ship_accent, specifications, start_button, wingman_toggle]
+
+
+## Ends every running console animation in its final state. Reduce motion
+## calls this so nothing keeps moving, or counting toward an old balance,
+## after it is switched on.
+func snap_motion() -> void:
+	slide_tween = MenuMotion.stop(slide_tween)
+	intro_tween = MenuMotion.stop(intro_tween)
+	rail_tween = MenuMotion.stop(rail_tween)
+	credit_tween = MenuMotion.stop(credit_tween)
+	chip_tween = MenuMotion.stop(chip_tween)
+	page_slide = 0.0
+	intro = 1.0
+	if rail_goal >= 0.0:
+		rail_y = rail_goal
+	shown_credits = maxf(credit_goal, 0)
+	wallet_chip.self_modulate = Color.WHITE
+	MenuMotion.settle(stagger_items)
+	for part in home_parts():
+		MenuMotion.finish_fade(part)
+	if entered_panel != null and is_instance_valid(entered_panel):
+		MenuMotion.finish_fade(entered_panel)
+	update_wallet()
+	if is_instance_valid(fx):
+		fx.snap_motion()
+
+
 ## The header wallet always holds the exact balance; changes seen in the
-## console roll through a ticker and pulse the wallet chip.
+## console roll through a ticker toward the latest balance and pulse the chip.
 func update_wallet() -> void:
 	var exact := StationShop.credits_text(sector.credits) + " CR"
 	if wallet.text != exact:
 		var previous := credit_goal
 		credit_goal = sector.credits
 		wallet.text = exact
-		if previous >= 0 and previous != credit_goal and is_visible_in_tree() and not MenuMotion.reduced:
-			if credit_tween == null or not credit_tween.is_running():
-				shown_credits = previous
-			if credit_tween != null:
-				credit_tween.kill()
+		# A running count continues from where it is, toward the newest balance.
+		var from := shown_credits if credit_tween != null and credit_tween.is_running() else float(previous)
+		credit_tween = MenuMotion.stop(credit_tween)
+		shown_credits = credit_goal
+		if previous >= 0 and previous != credit_goal and is_visible_in_tree():
 			credit_tween = MenuMotion.tween(self)
-			credit_tween.tween_property(self, "shown_credits", float(credit_goal), MenuMotion.COUNT_UP)
+			if credit_tween != null:
+				shown_credits = from
+				credit_tween.tween_property(self, "shown_credits", float(credit_goal), MenuMotion.COUNT_UP)
 			pulse_chip(Color(1.9, 1.35, 0.8) if credit_goal < previous else Color(1.0, 1.7, 1.0))
-	var counting := credit_tween != null and credit_tween.is_running()
+	var counting := credit_tween != null and credit_tween.is_running() and not MenuMotion.reduced
 	wallet_ticker.visible = counting
 	wallet.self_modulate.a = 0.0 if counting else 1.0
 	if counting:
@@ -881,8 +923,7 @@ func update_wallet() -> void:
 
 
 func pulse_chip(color: Color) -> void:
-	if chip_tween != null:
-		chip_tween.kill()
+	chip_tween = MenuMotion.stop(chip_tween)
 	chip_tween = MenuMotion.tween(wallet_chip)
 	if chip_tween == null:
 		wallet_chip.self_modulate = Color.WHITE
@@ -891,20 +932,24 @@ func pulse_chip(color: Color) -> void:
 	chip_tween.tween_property(wallet_chip, "self_modulate", Color.WHITE, 0.7)
 
 
-## Station replies confirm with a chime, and refusals with a low buzz.
+## A station reply that changed the pilot's saved state chimes. The reply
+## carries only a message, not a success flag, so the console never guesses
+## a refusal from it; the error cue is kept for refusals the client knows.
 func watch_station() -> void:
 	var combat := sector.session.combat
 	var pending := combat.station_pending
 	if pending and not was_pending:
-		pending_revision = int(combat.inventory.get("revision", -1))
-	elif was_pending and not pending:
-		var changed := int(combat.inventory.get("revision", -1)) != pending_revision
-		if changed:
-			fx.audio_cue("ui_confirm")
-			fx.pulse(1.2)
-		elif not combat.station_message.is_empty():
-			fx.audio_cue("ui_error")
+		pending_state = station_state()
+	elif was_pending and not pending and station_state() != pending_state:
+		fx.audio_cue("ui_confirm")
+		fx.pulse(1.2)
 	was_pending = pending
+
+
+## Revision, credits, cargo and ammunition: what a completed action changes.
+func station_state() -> int:
+	var combat := sector.session.combat
+	return hash([combat.inventory.get("revision", -1), sector.credits, sector.cargo, sector.player.ammo])
 
 
 ## The hangar backdrop floats slowly and leans a little toward the pointer.

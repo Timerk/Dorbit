@@ -644,3 +644,6 @@ func set_reduce_motion(value: bool) -> void:
 	sector.settings.reduce_motion = value
 	MenuMotion.reduced = value
 	StationUi.set_glass_motion(not value)
+	# Running transitions, count-ups and flashes end in their final state now.
+	if value and is_instance_valid(sector.main_menu):
+		sector.main_menu.snap_motion()

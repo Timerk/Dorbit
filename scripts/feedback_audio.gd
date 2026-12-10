@@ -37,6 +37,12 @@ func save_preferences() -> void:
 		push_warning("Could not save audio preferences.")
 	for voice in voices:
 		voice.volume_linear = 0.0 if muted else master * effects
+	# Interface cues follow volume and mute at once, even mid-sound.
+	for voice in ui_voices:
+		if muted or master * effects <= 0.0:
+			voice.stop()
+		else:
+			voice.volume_linear = master * effects * float(voice.get_meta("gain", 0.3))
 
 
 func play(cue: String, location: Vector3) -> void:
@@ -123,6 +129,7 @@ func play_ui(cue: String) -> void:
 			chosen = voice
 			break
 	chosen.stream = clips[cue]
+	chosen.set_meta("gain", UI_CUES[cue])
 	chosen.volume_linear = master * effects * float(UI_CUES[cue])
 	chosen.play()
 
