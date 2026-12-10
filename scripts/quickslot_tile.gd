@@ -54,9 +54,10 @@ func _ready() -> void:
 	title = StationUi.text(header, "", 12)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	for label: Label in [key_label, title]:
-		label.autowrap_mode = TextServer.AUTOWRAP_OFF
-		label.clip_text = true
+	# Only the title clips: a clipped label has no minimum width, so the key would collapse to nothing.
+	key_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title.clip_text = true
 	art = TextureRect.new()
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
