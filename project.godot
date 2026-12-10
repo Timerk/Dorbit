@@ -7,7 +7,7 @@ config/project_settings_override="user://graphics-renderer.cfg"
 run/main_scene="res://scenes/sector.tscn"
 ; Release servers log to pipes/journald; readiness must see startup immediately.
 run/flush_stdout_on_print=true
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.7", "Forward Plus")
 config/description="A first playable space encounter."
 
 [editor]
@@ -30,8 +30,14 @@ window/size/min_width=960
 window/size/min_height=600
 
 [rendering]
-renderer/rendering_method="gl_compatibility"
+; Desktop defaults to the Cinematic Forward+ path; Settings > Graphics saves a
+; Compatibility choice in user://graphics-renderer.cfg. Browsers stay on Compatibility.
+renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
+renderer/rendering_method.web="gl_compatibility"
+; Devices without Vulkan or Direct3D 12 start the Compatibility renderer instead.
+rendering_device/fallback_to_d3d12=true
+rendering_device/fallback_to_opengl3=true
 textures/default_filters/use_nearest_mipmap_filter=false
 ; Saved user overrides choose the Compatibility sampler maximum at startup.
 textures/default_filters/anisotropic_filtering_level=4

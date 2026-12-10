@@ -114,6 +114,10 @@ func _ready() -> void:
 	client_only = client_only and not offline
 	if not dedicated_server:
 		settings.load_from()
+		# A first desktop start picks a preset for this GPU; the browser keeps
+		# its light defaults and headless tests keep the documented defaults.
+		if settings.fresh and not browser and DisplayServer.get_name() != "headless":
+			settings.apply_preset(GameSettings.recommended_preset())
 		# Older browser profiles may hold fullscreen, which a page cannot enter on load.
 		settings.fullscreen = settings.fullscreen and not browser
 	# The offline server shares the client's InputMap; it must keep the player's bindings.
@@ -474,7 +478,7 @@ func apply_graphics(resize_window: bool = true) -> void:
 	get_viewport().msaa_3d = settings.msaa_3d as Viewport.MSAA
 	if not dedicated_server:
 		Engine.max_fps = settings.frame_rate_limit
-		get_viewport().scaling_3d_scale = settings.render_scale
+		RenderPipeline.apply_viewport(get_viewport(), settings)
 		get_viewport().anisotropic_filtering_level = settings.anisotropic_filtering as Viewport.AnisotropicFiltering
 		SectorVisuals.apply_graphics(self, settings)
 	if DisplayServer.get_name() == "headless":

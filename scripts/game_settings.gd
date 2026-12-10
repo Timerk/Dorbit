@@ -5,6 +5,9 @@ extends RefCounted
 const PATH := "user://settings.cfg"
 const RENDERER_PATH := "user://graphics-renderer.cfg"
 const ANISOTROPY_SETTING := "rendering/textures/default_filters/anisotropic_filtering_level"
+const RENDERING_METHOD_SETTING := "rendering/renderer/rendering_method"
+## Renderer choices and the Godot rendering methods they select at the next start.
+const RENDERERS := {"cinematic": "forward_plus", "compatibility": "gl_compatibility"}
 const DEFAULT_SENSITIVITY := 0.003
 const MAX_FRAME_RATE := 1000
 # Only supported menu values are accepted from device-local profiles.
@@ -14,8 +17,29 @@ const GRAPHICS_LEVELS := {
 	"anisotropic_filtering": [0, 1, 2, 3, 4],
 	"shadow_quality": [0, 1, 2, 3],
 	"effects_quality": [0, 1, 2],
+	# Off, TAA, FSR 2. Temporal modes need the Cinematic renderer.
+	"temporal_aa": [0, 1, 2],
 }
-const GRAPHICS_BOOLEANS := ["fullscreen", "vsync", "show_performance", "bloom", "ssao"]
+const GRAPHICS_BOOLEANS := ["fullscreen", "vsync", "show_performance", "bloom", "ssao",
+	"ssil", "ssr", "volumetric_fog", "color_grade", "film_effects"]
+## Quality presets set every image-quality option at once. The Compatibility
+## renderer ignores the Cinematic-only options (temporal AA, SSIL, SSR and
+## volumetric fog), so its presets keep MSAA for edge smoothing.
+const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
+const PRESETS := [
+	{"render_scale": 0.75, "msaa_3d": 0, "anisotropic_filtering": 1, "shadow_quality": 0, "effects_quality": 1,
+		"temporal_aa": 0, "bloom": false, "ssao": false, "ssil": false, "ssr": false, "volumetric_fog": false,
+		"color_grade": true, "film_effects": false},
+	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 2, "shadow_quality": 1, "effects_quality": 2,
+		"temporal_aa": 0, "bloom": true, "ssao": true, "ssil": false, "ssr": false, "volumetric_fog": false,
+		"color_grade": true, "film_effects": true},
+	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 3, "shadow_quality": 2, "effects_quality": 2,
+		"temporal_aa": 1, "bloom": true, "ssao": true, "ssil": true, "ssr": false, "volumetric_fog": false,
+		"color_grade": true, "film_effects": true},
+	{"render_scale": 1.0, "msaa_3d": 0, "anisotropic_filtering": 4, "shadow_quality": 3, "effects_quality": 2,
+		"temporal_aa": 2, "bloom": true, "ssao": true, "ssil": true, "ssr": true, "volumetric_fog": true,
+		"color_grade": true, "film_effects": true},
+]
 const ACTIONS := {
 	"forward": "Move forward", "backward": "Move backward",
 	"strafe_left": "Strafe left", "strafe_right": "Strafe right",
@@ -71,10 +95,20 @@ var bloom: bool = false
 var ssao: bool = false
 var shadow_quality: int = 0
 var effects_quality: int = 2
+## Requested renderer; it takes effect at the next start (see RENDERER_PATH).
+var renderer: String = "cinematic"
+var temporal_aa: int = 0
+var ssil: bool = false
+var ssr: bool = false
+var volumetric_fog: bool = false
+var color_grade: bool = true
+var film_effects: bool = true
 ## Offline solo encounter: fly with the AI wingman bot. On by default so the
 ## browser showcase shows cooperative combat; it is always labelled as a bot.
 var offline_wingman: bool = true
 var save_failed: bool = false
+## True when load_from() found no saved profile (a first start on this device).
+var fresh: bool = false
 # Displayed binding labels, cleared whenever any action binding is installed.
 static var binding_labels: Dictionary[String, String] = {}
 static var binding_revision := 0
@@ -82,7 +116,8 @@ static var binding_revision := 0
 
 func load_from(path: String = PATH) -> void:
 	var config := ConfigFile.new()
-	if config.load(path) != OK:
+	fresh = config.load(path) != OK
+	if fresh:
 		return
 	var value: Variant = config.get_value("controls", "sensitivity", sensitivity)
 	if (value is float or value is int) and is_finite(float(value)):
@@ -108,6 +143,9 @@ func load_from(path: String = PATH) -> void:
 	value = config.get_value("graphics", "resolution", resolution)
 	if value is Vector2i and value.x >= 960 and value.y >= 600:
 		resolution = value
+	value = config.get_value("graphics", "renderer", renderer)
+	if value is String and RENDERERS.has(value):
+		renderer = value
 	value = config.get_value("graphics", "frame_rate_limit", frame_rate_limit)
 	if value is int and value >= 0 and value <= MAX_FRAME_RATE:
 		frame_rate_limit = value
@@ -121,16 +159,71 @@ func save(path: String = PATH) -> void:
 	config.set_value("controls", "sensitivity", sensitivity)
 	for action: String in ACTIONS:
 		config.set_value("bindings", action, bindings[action])
-	for setting in GRAPHICS_BOOLEANS + GRAPHICS_LEVELS.keys() + ["resolution", "frame_rate_limit"]:
+	for setting in GRAPHICS_BOOLEANS + GRAPHICS_LEVELS.keys() + ["resolution", "frame_rate_limit", "renderer"]:
 		config.set_value("graphics", setting, get(setting))
 	config.set_value("offline", "wingman", offline_wingman)
 	save_failed = config.save(path) != OK
 	if path == PATH:
 		# GLES3 captures the hardware sampler maximum before scripts run. The
 		# user override is loaded by Godot before renderer initialization next time.
-		var renderer := ConfigFile.new()
-		renderer.set_value("rendering", "textures/default_filters/anisotropic_filtering_level", anisotropic_filtering if anisotropic_filtering > 0 else 4)
-		save_failed = renderer.save(RENDERER_PATH) != OK or save_failed
+		var startup := ConfigFile.new()
+		startup.set_value("rendering", "textures/default_filters/anisotropic_filtering_level", anisotropic_filtering if anisotropic_filtering > 0 else 4)
+		# The renderer is chosen before any script runs. Browsers always use
+		# Compatibility through the project's web override.
+		if not OS.has_feature("web"):
+			startup.set_value("rendering", "renderer/rendering_method", RENDERERS[renderer])
+		save_failed = startup.save(RENDERER_PATH) != OK or save_failed
+
+
+## The renderer actually running. Godot falls back to Compatibility when the
+## device cannot create a Vulkan or Direct3D 12 device for Forward+.
+static func active_renderer() -> String:
+	return "cinematic" if RenderingServer.get_current_rendering_method() == "forward_plus" else "compatibility"
+
+
+## The renderer this process was asked to start with: the saved override, the
+## project default or a --rendering-method command-line choice.
+static func startup_renderer() -> String:
+	var method: String = ProjectSettings.get_setting(RENDERING_METHOD_SETTING, "gl_compatibility")
+	for index in OS.get_cmdline_args().size() - 1:
+		if OS.get_cmdline_args()[index] == "--rendering-method":
+			method = OS.get_cmdline_args()[index + 1]
+	return "cinematic" if method == "forward_plus" else "compatibility"
+
+
+## Settings text for the renderer: requested (saved), startup (asked of Godot
+## this run) and active (running). Cinematic requested and started but not
+## active means Godot fell back because Forward+ could not start.
+static func renderer_notice(requested: String, startup: String, active: String) -> String:
+	var names := {"cinematic": "Cinematic", "compatibility": "Compatibility"}
+	if startup == "cinematic" and active == "compatibility" and requested == "cinematic":
+		return "Cinematic could not start on this device, so Compatibility is running. Effects marked Cinematic are unavailable."
+	if requested != active:
+		return "Restart to switch to %s (currently %s)." % [names[requested], names[active]]
+	return "Active: %s." % names[active]
+
+
+## First-start preset: High on a dedicated GPU, Medium on integrated or unknown GPUs.
+static func recommended_preset() -> int:
+	return 2 if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else 1
+
+
+## Index into PRESETS when every image-quality option matches it, otherwise -1 (Custom).
+func preset_index() -> int:
+	for index in PRESETS.size():
+		var matches := true
+		for setting: String in PRESETS[index]:
+			if get(setting) != PRESETS[index][setting]:
+				matches = false
+				break
+		if matches:
+			return index
+	return -1
+
+
+func apply_preset(index: int) -> void:
+	for setting: String in PRESETS[index]:
+		set(setting, PRESETS[index][setting])
 
 
 static func startup_filtering_level() -> int:

@@ -103,6 +103,9 @@ func run() -> void:
 				check(preview_surface.texture_filter == expected, "New hangar hulls follow filtering Off/on")
 				var belt := sector.get_node("DistantScenery").find_children("*", "MultiMeshInstance3D", true, false)[0] as MultiMeshInstance3D
 				check((belt.material_override as BaseMaterial3D).texture_filter == expected, "Distant asteroid belt follows filtering Off/on")
+			elif setting == "temporal_aa" and GameSettings.active_renderer() == "cinematic":
+				check(root.use_taa == (index == 1) and (root.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2) == (index == 2), "Temporal antialiasing choice applies TAA or FSR 2")
+				check(index != 2 or root.msaa_3d == Viewport.MSAA_DISABLED, "FSR 2 replaces MSAA")
 			elif setting == "shadow_quality":
 				check(sun.shadow_enabled == (index > 0), "Shadow choice enables or disables the sun's shadows")
 				if index > 0:
@@ -231,6 +234,7 @@ func run() -> void:
 		loaded.load_from("user://invalid-graphics.cfg")
 		check(loaded.msaa_3d == 1, "Explicit 2x MSAA takes precedence over the legacy boolean")
 		invalid.erase_section_key("graphics", "msaa_3d")
+	select_option(menu, "temporal_aa", 0)
 	select_option(menu, "msaa_3d", 1)
 	select_option(menu, "render_scale", 2)
 	select_option(menu, "anisotropic_filtering", 1)

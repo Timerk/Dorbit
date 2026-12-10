@@ -149,6 +149,7 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		settings.glow_bloom = 0.04
 		settings.ssao_radius = 3.0
 		settings.ssao_intensity = 1.2
+		RenderPipeline.configure_environment(settings)
 		world.environment = settings
 		parent.add_child(world)
 		var sun := DirectionalLight3D.new()
@@ -157,6 +158,7 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		sun.light_color = Color("ffdfbd")
 		sun.light_energy = 2.1
 		sun.light_specular = 0.8
+		RenderPipeline.configure_sun(sun)
 		parent.add_child(sun)
 		sky_material.set_shader_parameter("sun_direction", Basis.from_euler(SUN_ROTATION * PI / 180.0).z)
 		sky_material.set_shader_parameter("sun_color", sun.light_color)
@@ -169,6 +171,8 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		parent.add_child(fill)
 		SpaceDust.attach(parent)
 		SunFlare.attach(parent)
+		if not Sector.browser:
+			FilmPost.attach(parent)
 		# Distant scenery sits beyond the safe sector and has no colliders.
 		distant_scenery(parent)
 	var rng := RandomNumberGenerator.new()
@@ -236,14 +240,7 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	for preview: ShipHangarPreview in parent.get_tree().get_nodes_in_group("graphics_previews"):
 		if parent.is_ancestor_of(preview):
 			preview.apply_graphics()
-	world.environment.glow_enabled = preferences.bloom
-	world.environment.ssao_enabled = preferences.ssao
-	var sun := parent.get_node("Sun") as DirectionalLight3D
-	sun.shadow_enabled = preferences.shadow_quality > 0
-	if sun.shadow_enabled:
-		RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][preferences.shadow_quality - 1], true)
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if preferences.shadow_quality == 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = [180.0, 300.0, 500.0][preferences.shadow_quality - 1]
+	RenderPipeline.apply(world, parent.get_node("Sun") as DirectionalLight3D, preferences)
 	if parent.get_meta("effects_quality", 2) != preferences.effects_quality:
 		for effect in parent.get_tree().get_nodes_in_group("transient_feedback"):
 			if parent.is_ancestor_of(effect):

@@ -1,6 +1,7 @@
 extends SceneTree
 ## Rendered in-flight gallery for visual review; writes PNGs to build/validation/gallery.
-## Usage: godot --path . --script res://tests/visual_gallery.gd -- [--gallery-tag=name] [--gallery-max]
+## Usage: godot --path . [--rendering-method forward_plus|gl_compatibility] --script res://tests/visual_gallery.gd
+##   -- [--gallery-tag=name] [--gallery-max] [--gallery-preset=low|medium|high|ultra]
 
 const OUTPUT := "res://build/validation/gallery"
 
@@ -57,6 +58,10 @@ func run() -> void:
 		sector.settings.bloom = true
 		sector.settings.ssao = true
 		sector.settings.shadow_quality = 3
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--gallery-preset="):
+			sector.settings.apply_preset(GameSettings.PRESET_NAMES.find(argument.get_slice("=", 1).capitalize()))
+	print("Gallery renderer: %s, preset %d" % [GameSettings.active_renderer(), sector.settings.preset_index()])
 	sector.apply_graphics(false)
 	root.size = Vector2i(1600, 900)
 	sector.session.menu.hide()

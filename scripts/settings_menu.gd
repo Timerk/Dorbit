@@ -23,6 +23,13 @@ var graphics_options: Dictionary[String, OptionButton] = {}
 var filtering_status: Label
 var bloom: CheckButton
 var ssao: CheckButton
+var renderer: OptionButton
+var renderer_status: Label
+var preset: OptionButton
+## Cinematic toggles by setting name: ssil, ssr, volumetric_fog, color_grade, film_effects.
+var graphics_toggles: Dictionary[String, CheckButton] = {}
+## Controls that only the Forward+ (Cinematic) renderer can apply.
+var cinematic_controls: Array[Control] = []
 var performance: CheckButton
 var net_simulator: CheckButton
 var resolution: OptionButton
@@ -390,10 +397,47 @@ func build_graphics(rows: VBoxContainer) -> void:
 	# The browser build only plays offline, so it has no connection to route.
 	net_simulator.visible = not Sector.browser
 	simulator_help.visible = not Sector.browser
+	rows = section(page_rows, "RENDERER & PRESET")
+	rows.add_theme_constant_override("separation", 4)
+	var renderer_row := HBoxContainer.new()
+	rows.add_child(renderer_row)
+	var renderer_label := label(renderer_row, "Renderer")
+	renderer_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	renderer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	renderer = OptionButton.new()
+	renderer.custom_minimum_size = Vector2(220, 36)
+	renderer.add_item("Cinematic (Forward+)")
+	renderer.add_item("Compatibility")
+	renderer.tooltip_text = "Cinematic uses Vulkan or Direct3D 12 for the full lighting and post-processing set. Compatibility uses OpenGL and suits older or integrated GPUs. Applies after a restart."
+	renderer_row.add_child(renderer)
+	renderer.item_selected.connect(func(index: int):
+		sector.settings.renderer = GameSettings.RENDERERS.keys()[index]
+		save_graphics())
+	renderer_status = label(rows, "", 14)
+	# The browser build always uses Compatibility.
+	renderer_row.visible = not Sector.browser
+	renderer_status.visible = not Sector.browser
+	var preset_row := HBoxContainer.new()
+	rows.add_child(preset_row)
+	var preset_label := label(preset_row, "Quality preset")
+	preset_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preset_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	preset = OptionButton.new()
+	preset.custom_minimum_size = Vector2(220, 36)
+	for title: String in GameSettings.PRESET_NAMES + ["Custom"]:
+		preset.add_item(title)
+	preset.set_item_disabled(GameSettings.PRESET_NAMES.size(), true)
+	preset_row.add_child(preset)
+	preset.item_selected.connect(func(index: int):
+		if index < GameSettings.PRESETS.size():
+			sector.settings.apply_preset(index)
+			save_graphics()
+			sync_controls())
+	label(rows, "Sets every image-quality option below. Changing one afterwards shows Custom.", 14)
 	rows = section(page_rows, "IMAGE QUALITY")
 	rows.add_theme_constant_override("separation", 4)
 	graphics_choice(rows, "render_scale", "3D render scale", ["Off / Native (100%)", "85%", "75%", "50%"],
-		"Lower scales improve GPU performance. Menus and HUD stay sharp.")
+		"Lower scales improve GPU performance. Menus and HUD stay sharp. Cinematic upscales with FSR.")
 	graphics_choice(rows, "anisotropic_filtering", "Anisotropic filtering", ["Off", "2x", "4x", "8x", "16x"],
 		"Sharpens angled textures. Strength changes require a restart; Off applies immediately.")
 	filtering_status = label(rows, "", 14)
@@ -406,9 +450,44 @@ func build_graphics(rows: VBoxContainer) -> void:
 		save_graphics())
 	label(rows, "Shades corners and crevices on ships and structures. Low to medium cost.", 14)
 	graphics_choice(rows, "shadow_quality", "Shadows", ["Off", "Low", "Medium", "High"],
-		"Sunlight casts shadows on nearby objects. Medium to high cost.")
+		"Sunlight casts shadows on nearby objects. Cinematic softens their edges with distance. Medium to high cost.")
 	graphics_choice(rows, "effects_quality", "Combat effects", ["Off", "Low", "High"],
 		"Controls laser, impact and explosion visuals. Lower levels help in busy fights.")
+	graphics_toggle(rows, "color_grade", "Cinematic colour grade",
+		"Cool shadows and warm highlights. No measurable cost.")
+	rows = section(page_rows, "CINEMATIC EFFECTS")
+	rows.add_theme_constant_override("separation", 4)
+	graphics_choice(rows, "temporal_aa", "Temporal antialiasing", ["Off", "TAA", "FSR 2"],
+		"Smooths shimmering edges and highlights over several frames. FSR 2 replaces MSAA and also upscales lower render scales.")
+	cinematic_controls.append(graphics_options.temporal_aa)
+	graphics_toggle(rows, "ssil", "Indirect light (SSIL)",
+		"Lets lit hulls and station plating bounce colour onto nearby surfaces. Medium cost.", true)
+	graphics_toggle(rows, "ssr", "Screen-space reflections",
+		"Polished hulls and station armour reflect the scene. Medium to high cost.", true)
+	graphics_toggle(rows, "volumetric_fog", "Volumetric light shafts",
+		"Faint nebula dust scatters sunlight into shafts around ships and rock. High cost.", true)
+	graphics_toggle(rows, "film_effects", "Lens and film effects",
+		"Subtle vignette, edge colour fringing and film grain. Low cost.")
+	graphics_toggles.film_effects.get_parent().visible = not Sector.browser
+	for control: Control in cinematic_controls:
+		control.tooltip_text = "Requires the Cinematic renderer."
+	if Sector.browser:
+		# Browsers always use Compatibility, which cannot apply this section.
+		rows.get_parent().get_parent().visible = false
+
+
+## A switch for a boolean graphics setting, with its help text below.
+func graphics_toggle(rows: VBoxContainer, setting: String, title: String, help: String, cinematic_only: bool = false) -> void:
+	var group := VBoxContainer.new()
+	group.add_theme_constant_override("separation", 4)
+	rows.add_child(group)
+	var toggle := checkbox(group, title, func(value: bool):
+		sector.settings.set(setting, value)
+		save_graphics())
+	graphics_toggles[setting] = toggle
+	label(group, help, 14)
+	if cinematic_only:
+		cinematic_controls.append(toggle)
 
 
 func apply_frame_rate_limit() -> void:
@@ -449,6 +528,22 @@ func save_graphics() -> void:
 	sector.apply_graphics(false)
 	sector.settings.save()
 	sync_filtering_status()
+	sync_renderer()
+
+
+func sync_renderer() -> void:
+	var requested := sector.settings.renderer
+	var active := GameSettings.active_renderer()
+	renderer.select(GameSettings.RENDERERS.keys().find(requested))
+	var preset_index := sector.settings.preset_index()
+	preset.select(preset_index if preset_index >= 0 else GameSettings.PRESET_NAMES.size())
+	var notice := GameSettings.renderer_notice(requested, GameSettings.startup_renderer(), active)
+	renderer_status.text = notice
+	if notice.begins_with("Active"):
+		renderer_status.text = notice.trim_suffix(".") + ", %s." % RenderingServer.get_current_rendering_driver_name().capitalize()
+	renderer_status.add_theme_color_override("font_color", FlightHud.RED if notice.begins_with("Cinematic could not") else (StationUi.AMBER if notice.begins_with("Restart") else FlightHud.MUTED))
+	for control: Control in cinematic_controls:
+		control.set("disabled", active != "cinematic")
 
 
 func sync_filtering_status() -> void:
@@ -533,6 +628,9 @@ func sync_controls() -> void:
 	sync_filtering_status()
 	bloom.set_pressed_no_signal(sector.settings.bloom)
 	ssao.set_pressed_no_signal(sector.settings.ssao)
+	for setting: String in graphics_toggles:
+		graphics_toggles[setting].set_pressed_no_signal(sector.settings.get(setting))
+	sync_renderer()
 	performance.set_pressed_no_signal(sector.show_performance)
 	net_simulator.set_pressed_no_signal(sector.session.use_net_simulator)
 	sync_resolution()

@@ -29,6 +29,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | Progression | Frequent small upgrades and larger goals requiring several sessions |
 | PvP | Planned after cooperative gameplay works |
 | Monetization | No paid gameplay advantages; no monetization needed for the private version |
+| Renderer | Desktop defaults to the Cinematic Forward+ path (Vulkan/Direct3D 12) with Compatibility selectable and as automatic fallback; the browser and dedicated server keep Compatibility/headless |
 
 Browser support is limited to a showcase build of offline mode for desktop browsers, published on GitHub Pages. It always starts offline; online play stays on the desktop client, and browser compatibility beyond that build is not a commitment. The user decided against a public online server for the browser. Instead, offline mode offers the full single-player economy by running the dedicated server's rules in-process (see [offline mode](#offline-mode)), and the browser keeps that progress between visits. The game will use full 3D movement from the first prototype.
 
@@ -1224,7 +1225,8 @@ The twelve ship meshes and model previews live under `assets/ships` and `assets/
 The sector uses blue/violet nebulae, a starfield, an ocean planet with cloud cover and atmospheric shading, textured irregular asteroids, an industrial docking station and distant derelict freighters. The visual research is recorded under `docs/research`.
 
 Blender-generated GLBs and seamless stone textures are committed with their
-generator. Godot remains the runtime and uses the existing Compatibility renderer.
+generator. Godot remains the runtime; the scenery renders on both the Cinematic
+(Forward+) and Compatibility renderers (see [cinematic rendering](#cinematic-renderer-and-graphics-presets)).
 Static nebula calculations bake into the sky cubemap; the background asteroid belt
 uses three instanced meshes. Distant scenery has no collision or interaction and
 now sits beyond the enlarged safe sector. Dedicated servers create only the existing
@@ -1268,7 +1270,7 @@ materials as well. These material settings remain open to visual playtesting.
 ### Realistic in-flight lighting and effects
 
 The user requested a more realistic in-flight look, leaving menus unchanged. This
-first pass stays within the Compatibility renderer and existing graphics settings:
+first pass stayed within the Compatibility renderer and existing graphics settings:
 
 - Lighting uses filmic tonemapping, a stronger sun and a dimmer cool ambient, so
   hulls, rock and station plating show distinct sunlit and shadowed sides.
@@ -1294,6 +1296,31 @@ than the development laptop:
 - On High effects, each pilot's drive lights its aft hull in the plume colour,
   brightening with thrust and boost. Laser hits briefly light the target in the beam
   colour, capped at 12 simultaneous laser lights.
+
+#### Cinematic renderer and graphics presets
+
+The desktop client now starts with the **Cinematic** renderer (Godot Forward+ on
+Vulkan, with Direct3D 12 and then Compatibility as automatic fallbacks).
+Settings > Graphics > Renderer switches between Cinematic and Compatibility; the
+choice is saved in `user://graphics-renderer.cfg` and applies after a restart,
+with the menu showing a pending restart or a fallback. The browser showcase always
+uses Compatibility; the dedicated server stays headless.
+
+- Cinematic uses ACES tonemapping (AgX was compared and lifted space's blacks),
+  energy-conserving mix bloom on HDR emissive cores, SSAO, SSIL, screen-space
+  reflections on polished hulls and station armour, faint volumetric nebula dust
+  that scatters sunlight into shafts, soft PCSS-style sun shadows that widen with
+  distance, TAA or FSR 2 with sharpening, and FSR upscaling below 100% render scale.
+- Both renderers apply a small contrast/saturation adjustment and an optional
+  generated 3D colour-grade LUT (cool shadows, warm highlights).
+- A restrained lens and film layer (vignette, edge colour fringing, mid-tone grain)
+  sits between the 3D view and the HUD on desktop. It is on by default and toggleable.
+- Quality presets (Low, Medium, High, Ultra, or Custom after any change) set every
+  image-quality option. Cinematic-only options are disabled on Compatibility, where
+  temporal AA falls back to MSAA. A first desktop start picks High on a dedicated
+  GPU and Medium otherwise; saved profiles keep their settings.
+- The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
+  see `PERFORMANCE.md` for the integrated-GPU results.
 
 Brightness, dust density, cloud density, streak length, flare strength and explosion
 intensity remain visual playtesting settings. `tests/visual_gallery.gd` renders a fixed set of in-flight

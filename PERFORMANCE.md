@@ -64,6 +64,57 @@ The [19 October measurements and paired screenshots](docs/asset-budgets-2026-10-
 record a 32.6% texture-memory reduction in the controlled busy scene and confirm
 that automatic LODs reduce submitted primitives in Compatibility.
 
+## Cinematic renderer, 10 December 2026
+
+`tests/render_benchmark.gd` flies a fixed 8-second loop around the station and the
+rock field while lasers fire and explosions go off every 2 seconds. It runs every preset
+and the fresh-profile defaults ("Default") on the running renderer. Before sampling,
+each preset waits for 30 steady frames, so that first-use pipeline compilation is
+excluded. VSync was off and the frame rate uncapped. The figures are Time.get_ticks_usec
+frame intervals.
+
+The only available machine was an AMD Ryzen 7 5700U laptop with Radeon Vega 8
+integrated graphics, 16 GB shared RAM, a 1920 × 1080 screen and Vulkan 1.3.260.
+This is **not** the RX 7600 reference PC, so the 1440p, 60 FPS target remains
+unverified. Its window cannot exceed 1440 × 900, so the "1440p-class" rows render
+the 3D view at 2560 × 1600 inside that window (3D render scale 1.78, bilinear).
+That is 11% more 3D pixels than 2560 × 1440. FSR 2 cannot supersample, so Ultra
+uses TAA in those rows.
+
+| Preset | Cinematic 1440 × 900 | Compatibility 1440 × 900 | Cinematic 2560 × 1600 3D | Compatibility 2560 × 1600 3D |
+| --- | ---: | ---: | ---: | ---: |
+| Default (pre-preset profile values) | 92.8 fps (p99 12.5 ms) | 96.3 fps (p99 15.3 ms) | 41.8 fps (p99 27.3 ms) | 44.4 fps (p99 63.0 ms) |
+| Low | 156.9 fps (p99 8.7 ms) | 220.4 fps (p99 7.0 ms) | 61.4 fps (p99 20.3 ms) | 76.7 fps (p99 16.5 ms) |
+| Medium | 60.4 fps (p99 23.1 ms) | 95.0 fps (p99 12.4 ms) | 31.2 fps (p99 36.3 ms) | 43.1 fps (p99 28.8 ms) |
+| High | 44.0 fps (p99 30.3 ms) | 95.7 fps (p99 12.1 ms) | 18.3 fps (p99 61.2 ms) | 43.5 fps (p99 26.3 ms) |
+| Ultra | 22.3 fps (p99 47.1 ms) | 89.6 fps (p99 12.7 ms) | 11.7 fps (p99 93.5 ms) | 41.5 fps (p99 27.2 ms) |
+
+Compatibility presets differ little, because it ignores the Cinematic-only options
+(temporal AA, SSIL, SSR and volumetric fog). With identical settings ("Default"),
+Forward+ costs 4–6% on this iGPU. Medium is the recommended first-start preset for
+integrated GPUs and holds 60 fps at 1440 × 900 here. High (SSIL, TAA, 4x-filtered
+shadows) and Ultra (full-size SSAO/SSIL, SSR, volumetric light, FSR 2) are meant
+for dedicated GPUs. The RX 7600 has roughly five to six times this iGPU's shader
+throughput. Scaling the 2560 × 1600 rows by that factor suggests High near or above
+60 fps and Ultra below it, but this is an estimate, not a measurement. Measure on
+the reference PC before treating High as the 1440p default there.
+
+Changing to a preset with new effects compiles their pipelines on first use. In the
+first benchmark run, a cold switch from Low to Medium stalled for about 20 seconds
+on this iGPU. A start with an already saved preset pays that cost during loading.
+Later runs reuse Godot's shader cache.
+
+Reproduce (one rendered process at a time; isolated `APPDATA` recommended):
+
+```
+godot --path . --rendering-method forward_plus --script res://tests/render_benchmark.gd
+godot --path . --rendering-method forward_plus --script res://tests/render_benchmark.gd -- --bench-pixels=2560x1440
+godot --path . --rendering-method gl_compatibility --script res://tests/render_benchmark.gd
+```
+
+Results go to `build/validation/render-benchmark-<renderer>.json`. Visual comparisons
+are in [docs/cinematic-rendering](docs/cinematic-rendering/README.md).
+
 ## Dedicated server performance workload
 
 The current workload measures one Linux dedicated server with ten independent headless clients, either spread over M1–M4 as 3/3/2/2 pilots or together on M1. Both simulate four maps and twenty aliens, with lasers, single rockets, launcher, rewards, loot collection, extras automation, Foundry and the schema-8 combat journal. September results remain below as historical evidence and do not describe this content.
