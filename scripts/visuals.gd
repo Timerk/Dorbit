@@ -268,15 +268,19 @@ static func asteroid_surfaces(map: int) -> Array[StandardMaterial3D]:
 
 static func asteroid_surface(map: int, variant: int) -> StandardMaterial3D:
 	var tint: Color = SectorBackdrop.ROCK_TINTS[map]
-	var hues := [tint, tint.lerp(Color("666f82"), 0.35), tint.lerp(Color("dfe7ed"), 0.43)]
+	var cool := map in [0, 3, 4, 6]
+	var hues := [tint,
+		tint.lerp(Color("587eaa") if cool else Color("8f5043"), 0.65),
+		tint.lerp(Color("c3e3ed") if cool else Color("e6c6a0"), 0.64)]
 	var surface := material(hues[variant])
 	# Ice in Sylith Hollow keeps sharp glints from roughness without metal tinting.
 	surface.metallic = 0.0 if map == 6 else (0.72 if variant == 1 else 0.32)
-	surface.roughness = 1.0
+	surface.roughness = [0.98, 0.73, 0.89][variant]
+	surface.metallic_specular = 0.57
 	surface.albedo_texture = load("res://assets/sector/rock-albedo.png")
 	surface.normal_enabled = true
 	surface.normal_texture = load("res://assets/sector/rock-normal.png")
-	surface.normal_scale = 1.18
+	surface.normal_scale = 1.55
 	var packed := load("res://assets/sector/rock-orm.png") as Texture2D
 	surface.ao_enabled = true
 	surface.ao_texture = packed

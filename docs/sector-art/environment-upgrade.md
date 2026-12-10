@@ -25,10 +25,14 @@ and restrained metallic highlights and small running lights from
 ## Rendered comparisons
 
 The gallery freezes the flight camera for matching Windows Compatibility views.
+The integration comparison shows the inherited colony terrain filtered at close
+range and the sky seam corrected at the panorama's longitude wrap. Foreground
+and belt rocks both use the shared normal and packed mineral maps.
 
 - [Asteroid close-up](environment-asteroid.webp)
 - [Outer Patrol planet, rings and sky](environment-outer-patrol.webp)
 - [Debris Fields freighter](environment-derelict.webp)
+- [Colony terrain and sun-side sky detail](environment-integration-detail.webp)
 
 To reproduce the views, run the gallery with a disposable profile.
 

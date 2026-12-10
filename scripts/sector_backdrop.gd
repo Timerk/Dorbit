@@ -436,11 +436,8 @@ static func asteroid_belt(parent: Node3D, map: int) -> void:
 	rng.seed = 4671+map*41
 	for variant in range(3):
 		var surface := SectorVisuals.asteroid_surface(map, variant)
-		surface.normal_enabled = false
 		surface.ao_enabled = false
-		surface.roughness_texture = null
-		surface.metallic_texture = null
-		surface.metallic = 0.06
+		surface.normal_scale = 1.12
 		surface.uv1_scale = Vector3.ONE * 0.8
 		surface.vertex_color_use_as_albedo = true
 		var source := (load("res://assets/sector/asteroid-belt-%d.glb" % variant) as PackedScene).instantiate()

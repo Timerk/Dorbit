@@ -186,6 +186,11 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		var shape := belt.multimesh.mesh
 		check(belt.multimesh.instance_count == 160 and shape.get_faces().size() == 320 * 3 and belt.multimesh.use_colors,
 			"Each asteroid belt family uses its low-detail mesh in one batch")
+		var belt_finish := belt.material_override as StandardMaterial3D
+		check(belt_finish.normal_enabled and belt_finish.normal_texture == surface.normal_texture
+			and belt_finish.roughness_texture == surface.roughness_texture
+			and belt_finish.metallic_texture == surface.metallic_texture,
+			"Belt rocks retain the shared detail normal and packed mineral finish")
 
 
 func check_freighter_finish(freighter: Node3D) -> void:

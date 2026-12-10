@@ -45,9 +45,15 @@ void sky() {
 	float sun_angle = max(dot(d, sun_axis), 0.0);
 	vec2 uv = vec2(fract(atan(d.x, -d.z) / TAU + 0.5 + panorama_rotation),
 		acos(clamp(d.y, -1.0, 1.0)) / PI);
-	vec3 painted = texture(nebula_panorama, uv).rgb;
+	// Longitude wraps at one turn. Use the short derivative across the seam for mip selection.
+	vec2 dx = dFdx(uv);
+	vec2 dy = dFdy(uv);
+	dx.x -= round(dx.x);
+	dy.x -= round(dy.x);
+	vec3 painted = textureGrad(nebula_panorama, uv, dx, dy).rgb;
 	float seam = 0.5 * (1.0 - smoothstep(0.0, 0.025, min(uv.x, 1.0 - uv.x)));
-	painted = mix(painted, texture(nebula_panorama, vec2(1.0 - uv.x, uv.y)).rgb, seam);
+	vec2 mirror = vec2(1.0 - uv.x, uv.y);
+	painted = mix(painted, textureGrad(nebula_panorama, mirror, dx * vec2(-1, 1), dy * vec2(-1, 1)).rgb, seam);
 	float value = max(painted.r, max(painted.g, painted.b));
 	vec3 gas = mix(nebula_cool.rgb, nebula_warm.rgb, smoothstep(0.02, 0.42, value));
 	gas /= max(gas.r, max(gas.g, gas.b));
@@ -61,7 +67,7 @@ void sky() {
 			+ sun_color.rgb * pow(sun_angle, 12.0) * 0.15;
 	} else {
 		vec3 diffusion = textureLod(nebula_panorama, uv, 4.8).rgb;
-		diffusion = mix(diffusion, textureLod(nebula_panorama, vec2(1.0 - uv.x, uv.y), 4.8).rgb, seam);
+		diffusion = mix(diffusion, textureLod(nebula_panorama, mirror, 4.8).rgb, seam);
 		float glow = max(diffusion.r, max(diffusion.g, diffusion.b));
 		float swell = celestial_noise(d * 3.6 + cloud_offset);
 		float cloud_light = smoothstep(0.16, 0.64, glow * 0.80 + swell * 0.26);

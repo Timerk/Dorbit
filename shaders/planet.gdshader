@@ -35,15 +35,24 @@ void fragment() {
 	vec3 d = normalize(local_position);
 	vec2 uv = vec2(fract(atan(d.x, d.z) / TAU + 0.5 + surface_rotation),
 		acos(clamp(d.y, -1.0, 1.0)) / PI);
+	vec2 mirror = vec2(1.0 - uv.x, uv.y);
 	vec3 painted = texture(surface_map, uv).rgb;
 	float seam = 0.5 * (1.0 - smoothstep(0.0, 0.018, min(uv.x, 1.0 - uv.x)));
-	painted = mix(painted, texture(surface_map, vec2(1.0 - uv.x, uv.y)).rgb, seam);
+	painted = mix(painted, texture(surface_map, mirror).rgb, seam);
+	// A coarser mip hides the compression blocks in land/water classification and preserves coastlines.
+	vec3 mask = mix(textureLod(surface_map, uv, 2.8).rgb, textureLod(surface_map, mirror, 2.8).rgb, seam);
+	vec3 camera_offset = CAMERA_POSITION_WORLD - NODE_POSITION_WORLD;
+	float planet_distance = length(camera_offset) / length(local_position);
+	float near_view = 1.0 - smoothstep(2.6, 3.9, planet_distance);
 	vec3 seed = vec3(terrain_seed, terrain_seed * 0.57, terrain_seed * 1.71);
 	float shelves = celestial_noise(d * 25.0 + seed);
 	float ridges = 1.0 - abs(celestial_noise(d * 106.0 + seed) * 2.0 - 1.0);
-	float water = smoothstep(0.006, 0.040, painted.b - painted.r) *
-		smoothstep(-0.04, 0.025, painted.g - painted.r) * water_amount;
-	float land = smoothstep(-0.015, 0.04, painted.r - painted.b) * (1.0 - water);
+	float water = smoothstep(0.006, 0.072, mask.b - mask.r) *
+		smoothstep(-0.045, 0.045, mask.g - mask.r) * water_amount;
+	float land = smoothstep(-0.036, 0.069, mask.r - mask.b) * (1.0 - water);
+	// Keep the large impact marks while suppressing the high-contrast baked grid on approach.
+	float soften = near_view * mix(0.85, 0.23 + 0.64 * (1.0 - water), water_amount);
+	painted = mix(painted, mask, soften);
 	vec3 surface = mix(painted, vec3(dot(painted, vec3(0.2126, 0.7152, 0.0722))),
 		surface_desaturation) * surface_tint.rgb;
 	surface *= mix(0.77 + shelves * 0.27 + ridges * 0.23, 1.0, water);
@@ -60,7 +69,7 @@ void fragment() {
 	float lit = dot(d, sun_direction);
 	float daylight = smoothstep(-0.095, 0.78, lit);
 	float night = 1.0 - smoothstep(-0.18, 0.14, lit);
-	vec3 view_direction = normalize(CAMERA_POSITION_WORLD - NODE_POSITION_WORLD - local_position);
+	vec3 view_direction = normalize(camera_offset - local_position);
 	float facing = max(dot(d, view_direction), 0.0);
 	vec3 half_vector = normalize(sun_direction + view_direction);
 	float mirroring = max(dot(d, half_vector), 0.0);
