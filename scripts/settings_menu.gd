@@ -26,6 +26,8 @@ var ssao: CheckButton
 var renderer: OptionButton
 var renderer_status: Label
 var preset: OptionButton
+## Shown while a preset change compiles its shaders.
+var compile_status: Label
 ## Cinematic toggles by setting name: ssil, ssr, volumetric_fog, color_grade, film_effects.
 var graphics_toggles: Dictionary[String, CheckButton] = {}
 ## Controls that only the Forward+ (Cinematic) renderer can apply.
@@ -88,6 +90,10 @@ func _ready() -> void:
 		tabs.set_tab_title(index, tabs.get_tab_title(index).to_upper())
 	var footer := HBoxContainer.new()
 	rows.add_child(footer)
+	compile_status = label(footer, "Compiling shaders...", 14)
+	compile_status.add_theme_color_override("font_color", StationUi.AMBER)
+	compile_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	compile_status.hide()
 	save_status = label(footer, "", 14)
 	save_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	save_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -385,7 +391,7 @@ func build_graphics(rows: VBoxContainer) -> void:
 	frame_rate_limit.text_submitted.connect(func(_text: String): apply_frame_rate_limit())
 	frame_rate_limit.focus_exited.connect(apply_frame_rate_limit)
 	graphics_choice(rows, "msaa_3d", "Antialiasing", ["Off", "2x MSAA", "4x MSAA", "8x MSAA"],
-		"Smooths geometry edges. Higher levels increase GPU and memory use.")
+		"Smooths geometry edges. Higher levels increase GPU and memory use. Off while FSR 2 antialiases.")
 	quality = graphics_options.msaa_3d
 	performance = checkbox(rows, "Show performance overlay", func(value: bool):
 		sector.settings.show_performance = value
@@ -428,11 +434,7 @@ func build_graphics(rows: VBoxContainer) -> void:
 		preset.add_item(title)
 	preset.set_item_disabled(GameSettings.PRESET_NAMES.size(), true)
 	preset_row.add_child(preset)
-	preset.item_selected.connect(func(index: int):
-		if index < GameSettings.PRESETS.size():
-			sector.settings.apply_preset(index)
-			save_graphics()
-			sync_controls())
+	preset.item_selected.connect(select_preset)
 	label(rows, "Sets every image-quality option below. Changing one afterwards shows Custom.", 14)
 	rows = section(page_rows, "IMAGE QUALITY")
 	rows.add_theme_constant_override("separation", 4)
@@ -520,7 +522,10 @@ func graphics_choice(rows: VBoxContainer, setting: String, title: String, choice
 	graphics_options[setting] = choice
 	choice.item_selected.connect(func(index: int):
 		sector.settings.set(setting, GameSettings.GRAPHICS_LEVELS[setting][index])
-		save_graphics())
+		# Selecting FSR 2 turns MSAA off; the selector then shows that.
+		sector.settings.normalize_antialiasing()
+		save_graphics()
+		graphics_options.msaa_3d.select(GameSettings.GRAPHICS_LEVELS.msaa_3d.find(sector.settings.msaa_3d)))
 	label(rows, help, 14)
 
 
@@ -529,6 +534,29 @@ func save_graphics() -> void:
 	sector.settings.save()
 	sync_filtering_status()
 	sync_renderer()
+	# Behind the opening menu the flight view is not drawn, so new effects would
+	# compile at START; draw it once now. The browser keeps its loading-time pass.
+	if not Sector.browser:
+		sector.warm_flight_view()
+
+
+## A preset can enable several effects at once, whose first frame compiles
+## their shaders. Show that before the frame stalls, and keep the notice up
+## until the menu's warm-up pass has drawn them.
+func select_preset(index: int) -> void:
+	if index >= GameSettings.PRESETS.size():
+		return
+	compile_status.show()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	sector.settings.apply_preset(index)
+	save_graphics()
+	sync_controls()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	while is_instance_valid(sector.browser_warmup) and sector.browser_warmup.busy():
+		await get_tree().process_frame
+	compile_status.hide()
 
 
 func sync_renderer() -> void:
@@ -544,6 +572,9 @@ func sync_renderer() -> void:
 	renderer_status.add_theme_color_override("font_color", FlightHud.RED if notice.begins_with("Cinematic could not") else (StationUi.AMBER if notice.begins_with("Restart") else FlightHud.MUTED))
 	for control: Control in cinematic_controls:
 		control.set("disabled", active != "cinematic")
+	var msaa := graphics_options.msaa_3d
+	msaa.disabled = sector.settings.fsr2_active()
+	msaa.tooltip_text = "FSR 2 antialiases instead. Choose TAA or Off under Temporal antialiasing to use MSAA." if msaa.disabled else ""
 
 
 func sync_filtering_status() -> void:

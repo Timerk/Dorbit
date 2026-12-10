@@ -11,7 +11,10 @@ extends Node
 ## WebGL context (window.dorbitShaders), which fills the browser's program cache
 ## in parallel; a pass waits for that so it does not compile them twice.
 ##
-## Only Sector.browser builds create this node; desktop draws nothing extra.
+## Browser builds and rendered desktop clients create this node. On desktop
+## it draws the flight view once behind the menu so Forward+ compiles the
+## preset's pipelines during loading rather than at START; page reports only
+## happen in the browser. Headless runs create none.
 
 ## Where each alien kind of the current map waits in the player camera's frame
 ## during a pass, so its materials compile even when no alien is in view.

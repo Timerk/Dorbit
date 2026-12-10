@@ -233,7 +233,8 @@ func _ready() -> void:
 		menu_layer.add_child(main_menu)
 		main_menu.visibility_changed.connect(update_sector_rendering)
 		update_sector_rendering()
-		if browser:
+		# Headless runs draw nothing, so only rendered clients warm the view.
+		if browser or DisplayServer.get_name() != "headless":
 			browser_warmup = BrowserWarmup.new()
 			browser_warmup.name = "BrowserWarmup"
 			browser_warmup.sector = self
@@ -291,6 +292,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		show_netcode = not show_netcode
 	if event.is_action_pressed("quality"):
 		settings.low_quality = not low_quality
+		# MSAA and FSR 2 are exclusive: turning MSAA on hands temporal AA back to TAA.
+		if not settings.low_quality and settings.fsr2_active():
+			settings.temporal_aa = 1
 		apply_graphics(false)
 		settings.save()
 	if paused and not browser and event.is_action_pressed("resolution_down"):
@@ -602,9 +606,11 @@ func update_sector_rendering() -> void:
 ## WebGL compiles shaders synchronously on their first draw, which froze the
 ## page on START. The browser build therefore draws the flight view behind the
 ## opaque opening menu, one material group per frame, while the page still shows
-## its loading screen (BrowserWarmup). This covers the opening graphics
-## settings; changing, for example, shadows in the menu can still compile new
-## variants at START.
+## its loading screen (BrowserWarmup). Rendered desktop clients run the same
+## pass: Forward+ compiles each preset's effect pipelines on first use, which
+## stalled START for about 20 s on an integrated GPU. Desktop graphics changes
+## made in the menu request another pass; in the browser they can still compile
+## new variants at START.
 func warm_flight_view() -> void:
 	if is_instance_valid(browser_warmup):
 		browser_warmup.request()

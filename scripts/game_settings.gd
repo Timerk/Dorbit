@@ -6,6 +6,8 @@ const PATH := "user://settings.cfg"
 const RENDERER_PATH := "user://graphics-renderer.cfg"
 const ANISOTROPY_SETTING := "rendering/textures/default_filters/anisotropic_filtering_level"
 const RENDERING_METHOD_SETTING := "rendering/renderer/rendering_method"
+const RENDERING_METHOD_KEY := "renderer/rendering_method"
+const FILTERING_KEY := "textures/default_filters/anisotropic_filtering_level"
 ## Renderer choices and the Godot rendering methods they select at the next start.
 const RENDERERS := {"cinematic": "forward_plus", "compatibility": "gl_compatibility"}
 const DEFAULT_SENSITIVITY := 0.003
@@ -24,7 +26,8 @@ const GRAPHICS_BOOLEANS := ["fullscreen", "vsync", "show_performance", "bloom", 
 	"ssil", "ssr", "volumetric_fog", "color_grade", "film_effects"]
 ## Quality presets set every image-quality option at once. The Compatibility
 ## renderer ignores the Cinematic-only options (temporal AA, SSIL, SSR and
-## volumetric fog), so its presets keep MSAA for edge smoothing.
+## volumetric fog), so preset_values() gives it 2x MSAA where a preset relies
+## on temporal antialiasing.
 const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
 const PRESETS := [
 	{"render_scale": 0.75, "msaa_3d": 0, "anisotropic_filtering": 1, "shadow_quality": 0, "effects_quality": 1,
@@ -95,7 +98,8 @@ var bloom: bool = false
 var ssao: bool = false
 var shadow_quality: int = 0
 var effects_quality: int = 2
-## Requested renderer; it takes effect at the next start (see RENDERER_PATH).
+## Requested renderer; it takes effect at the next start. RENDERER_PATH is the
+## only place it is stored, because Godot reads that file to pick the renderer.
 var renderer: String = "cinematic"
 var temporal_aa: int = 0
 var ssil: bool = false
@@ -115,6 +119,8 @@ static var binding_revision := 0
 
 
 func load_from(path: String = PATH) -> void:
+	if path == PATH:
+		load_renderer()
 	var config := ConfigFile.new()
 	fresh = config.load(path) != OK
 	if fresh:
@@ -143,15 +149,25 @@ func load_from(path: String = PATH) -> void:
 	value = config.get_value("graphics", "resolution", resolution)
 	if value is Vector2i and value.x >= 960 and value.y >= 600:
 		resolution = value
-	value = config.get_value("graphics", "renderer", renderer)
-	if value is String and RENDERERS.has(value):
-		renderer = value
 	value = config.get_value("graphics", "frame_rate_limit", frame_rate_limit)
 	if value is int and value >= 0 and value <= MAX_FRAME_RATE:
 		frame_rate_limit = value
 	value = config.get_value("offline", "wingman", offline_wingman)
 	if value is bool:
 		offline_wingman = value
+	normalize_antialiasing()
+
+
+## Reads the requested renderer from the startup override Godot itself uses.
+## Without a saved choice the project default (Cinematic) applies.
+func load_renderer(override_path: String = RENDERER_PATH) -> void:
+	var startup := ConfigFile.new()
+	if startup.load(override_path) != OK:
+		return
+	var method: Variant = startup.get_value("rendering", RENDERING_METHOD_KEY, "")
+	for choice: String in RENDERERS:
+		if method is String and RENDERERS[choice] == method:
+			renderer = choice
 
 
 func save(path: String = PATH) -> void:
@@ -159,20 +175,32 @@ func save(path: String = PATH) -> void:
 	config.set_value("controls", "sensitivity", sensitivity)
 	for action: String in ACTIONS:
 		config.set_value("bindings", action, bindings[action])
-	for setting in GRAPHICS_BOOLEANS + GRAPHICS_LEVELS.keys() + ["resolution", "frame_rate_limit", "renderer"]:
+	for setting in GRAPHICS_BOOLEANS + GRAPHICS_LEVELS.keys() + ["resolution", "frame_rate_limit"]:
 		config.set_value("graphics", setting, get(setting))
 	config.set_value("offline", "wingman", offline_wingman)
 	save_failed = config.save(path) != OK
 	if path == PATH:
-		# GLES3 captures the hardware sampler maximum before scripts run. The
-		# user override is loaded by Godot before renderer initialization next time.
-		var startup := ConfigFile.new()
-		startup.set_value("rendering", "textures/default_filters/anisotropic_filtering_level", anisotropic_filtering if anisotropic_filtering > 0 else 4)
-		# The renderer is chosen before any script runs. Browsers always use
-		# Compatibility through the project's web override.
-		if not OS.has_feature("web"):
-			startup.set_value("rendering", "renderer/rendering_method", RENDERERS[renderer])
-		save_failed = startup.save(RENDERER_PATH) != OK or save_failed
+		save_failed = not save_startup() or save_failed
+
+
+## Updates the startup override that Godot loads before the renderer starts:
+## GLES3 captures the hardware sampler maximum then, and every renderer is
+## chosen then. The file is rewritten only when one of its values changes, and
+## other keys in it are kept. Browsers always use Compatibility through the
+## project's web override, so they never store a renderer.
+func save_startup(override_path: String = RENDERER_PATH) -> bool:
+	var startup := ConfigFile.new()
+	startup.load(override_path)
+	var wanted := {FILTERING_KEY: anisotropic_filtering if anisotropic_filtering > 0 else 4}
+	# Without a saved choice the project default (Cinematic) applies.
+	if not OS.has_feature("web") and (renderer != "cinematic" or startup.has_section_key("rendering", RENDERING_METHOD_KEY)):
+		wanted[RENDERING_METHOD_KEY] = RENDERERS[renderer]
+	var changed := false
+	for key: String in wanted:
+		if not startup.has_section_key("rendering", key) or startup.get_value("rendering", key) != wanted[key]:
+			startup.set_value("rendering", key, wanted[key])
+			changed = true
+	return not changed or startup.save(override_path) == OK
 
 
 ## The renderer actually running. Godot falls back to Compatibility when the
@@ -208,22 +236,47 @@ static func recommended_preset() -> int:
 	return 2 if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else 1
 
 
-## Index into PRESETS when every image-quality option matches it, otherwise -1 (Custom).
+## A preset's values on the running renderer.
+static func preset_values(index: int) -> Dictionary:
+	var values: Dictionary = PRESETS[index].duplicate()
+	if active_renderer() != "cinematic" and values.temporal_aa > 0 and values.msaa_3d == 0:
+		values.msaa_3d = 1
+	return values
+
+
+## Index into PRESETS when every image-quality option matches it, otherwise -1
+## (Custom). Values saved on the other renderer still count as that preset.
 func preset_index() -> int:
 	for index in PRESETS.size():
-		var matches := true
-		for setting: String in PRESETS[index]:
-			if get(setting) != PRESETS[index][setting]:
-				matches = false
-				break
-		if matches:
-			return index
+		for values: Dictionary in [preset_values(index), PRESETS[index]]:
+			if matches(values):
+				return index
 	return -1
 
 
+func matches(values: Dictionary) -> bool:
+	for setting: String in values:
+		if get(setting) != values[setting]:
+			return false
+	return true
+
+
 func apply_preset(index: int) -> void:
-	for setting: String in PRESETS[index]:
-		set(setting, PRESETS[index][setting])
+	var values := preset_values(index)
+	for setting: String in values:
+		set(setting, values[setting])
+	normalize_antialiasing()
+
+
+## FSR 2 resolves antialiasing itself and cannot combine with MSAA, so on the
+## Cinematic renderer it owns the MSAA setting.
+func fsr2_active() -> bool:
+	return temporal_aa == 2 and active_renderer() == "cinematic"
+
+
+func normalize_antialiasing() -> void:
+	if fsr2_active():
+		msaa_3d = 0
 
 
 static func startup_filtering_level() -> int:

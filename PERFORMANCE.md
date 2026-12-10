@@ -99,10 +99,20 @@ throughput. Scaling the 2560 × 1600 rows by that factor suggests High near or a
 60 fps and Ultra below it, but this is an estimate, not a measurement. Measure on
 the reference PC before treating High as the 1440p default there.
 
-Changing to a preset with new effects compiles their pipelines on first use. In the
-first benchmark run, a cold switch from Low to Medium stalled for about 20 seconds
-on this iGPU. A start with an already saved preset pays that cost during loading.
-Later runs reuse Godot's shader cache.
+Forward+ compiles each preset's effect pipelines on first use. In the first benchmark
+run, a cold switch from Low to Medium stalled for about 20 seconds on this iGPU.
+Rendered desktop clients now draw the flight view once behind the opening menu,
+reusing the browser warm-up pass, and again after menu graphics changes. Each run
+below used a fresh profile with High saved and pressed START once the menu was ready:
+
+| Run | Longest frame behind the opening menu | Longest frame in the 4 s after START |
+| --- | ---: | ---: |
+| Desktop warm-up (first, cold caches) | 6,097 ms | 50 ms |
+| Warm-up removed (afterwards; the GPU driver's own cache was warm) | 614 ms | 5,630 ms |
+
+The compile cost therefore moves from flight into loading. The opening menu still
+shows one multi-second frame on a cold start on this iGPU. Later runs reuse Godot's
+and the driver's shader caches.
 
 Reproduce (one rendered process at a time; isolated `APPDATA` recommended):
 

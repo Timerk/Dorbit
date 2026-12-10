@@ -113,9 +113,6 @@ static func apply_viewport(viewport: Viewport, preferences: GameSettings) -> voi
 	var fsr2 := full and preferences.temporal_aa == 2
 	# FSR 2 resolves its own antialiasing and does not combine with MSAA.
 	viewport.msaa_3d = Viewport.MSAA_DISABLED if fsr2 else preferences.msaa_3d as Viewport.MSAA
-	if not full and preferences.temporal_aa > 0 and preferences.msaa_3d == 0:
-		# Compatibility has no temporal antialiasing; keep edges smoothed instead.
-		viewport.msaa_3d = Viewport.MSAA_2X
 	viewport.scaling_3d_scale = preferences.render_scale
 	if not full:
 		return

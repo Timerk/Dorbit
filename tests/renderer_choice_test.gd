@@ -41,12 +41,29 @@ func run() -> void:
 
 	# Presets round-trip and any later change reads as Custom.
 	for index in GameSettings.PRESETS.size():
-		select(menu.preset, index)
+		await select_preset(menu, index)
 		var loaded := GameSettings.new()
 		loaded.load_from()
 		check(loaded.preset_index() == index and menu.preset.selected == index, "%s preset applies and saves" % GameSettings.PRESET_NAMES[index])
 		check(environment.glow_enabled == loaded.bloom and environment.ssao_enabled == loaded.ssao, "%s preset updates the live environment" % GameSettings.PRESET_NAMES[index])
 	check(menu.graphics_options.temporal_aa.selected == 2 and menu.graphics_toggles.ssr.button_pressed, "Ultra shows its options in the menu")
+	check(not menu.compile_status.visible, "The compiling notice clears after a preset change")
+	if GameSettings.active_renderer() == "cinematic":
+		# FSR 2 owns antialiasing: the MSAA selector shows Off and is disabled.
+		check(menu.quality.disabled and menu.quality.selected == 0 and sector.settings.msaa_3d == 0, "FSR 2 disables the MSAA selector, which shows Off")
+		var key := InputEventAction.new()
+		key.action = "quality"
+		key.pressed = true
+		sector._unhandled_input(key)
+		check(sector.settings.msaa_3d == 2 and sector.settings.temporal_aa == 1 and root.msaa_3d == Viewport.MSAA_4X, "F4 under FSR 2 turns MSAA on and hands temporal AA to TAA")
+		menu.sync_controls()
+		check(not menu.quality.disabled and menu.graphics_options.temporal_aa.selected == 1, "The menu reflects the F4 change")
+		select(menu.graphics_options.temporal_aa, 2)
+		check(sector.settings.msaa_3d == 0 and menu.quality.selected == 0 and menu.quality.disabled, "Choosing FSR 2 turns MSAA off visibly")
+		check(sector.settings.preset_index() == 3, "Ultra is restored after the round trip")
+	# Compatibility ignores temporal AA; its Ultra keeps 2x MSAA instead of a hidden fallback.
+	var compatibility_ultra := GameSettings.PRESETS[3].duplicate()
+	check(compatibility_ultra.msaa_3d == 0 and compatibility_ultra.temporal_aa == 2, "Ultra relies on FSR 2 on Cinematic")
 	if GameSettings.active_renderer() == "cinematic":
 		check(environment.ssil_enabled and environment.ssr_enabled and environment.volumetric_fog_enabled, "Ultra enables SSIL, SSR and volumetric light")
 		check(root.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2 and root.msaa_3d == Viewport.MSAA_DISABLED, "FSR 2 replaces MSAA")
@@ -74,17 +91,49 @@ func run() -> void:
 	# Isolated hangar previews keep MSAA while flight relies on temporal AA.
 	check(RenderPipeline.preview_msaa(root) == Viewport.MSAA_2X or GameSettings.active_renderer() != "cinematic", "The hangar keeps 2x MSAA under FSR 2")
 
-	# Malformed renderer values keep the default.
-	var invalid := ConfigFile.new()
+	# The startup override is the only record of the renderer choice.
+	var stale := ConfigFile.new()
+	stale.set_value("graphics", "renderer", "compatibility")
+	stale.save("user://stale-settings.cfg")
+	var from_settings := GameSettings.new()
+	from_settings.load_from("user://stale-settings.cfg")
+	check(from_settings.renderer == "cinematic", "A renderer key in settings.cfg is ignored")
+	var startup := ConfigFile.new()
 	for value: Variant in ["vulkan", 1, true, ""]:
-		invalid.set_value("graphics", "renderer", value)
-		invalid.set_value("graphics", "temporal_aa", 7)
-		invalid.set_value("graphics", "ssil", "yes")
-		invalid.save("user://invalid-renderer.cfg")
+		startup.set_value("rendering", GameSettings.RENDERING_METHOD_KEY, value)
+		startup.save("user://invalid-renderer.cfg")
 		var loaded := GameSettings.new()
-		loaded.load_from("user://invalid-renderer.cfg")
-		check(loaded.renderer == "cinematic" and loaded.temporal_aa == 0 and not loaded.ssil, "Malformed renderer value %s is rejected" % str(value))
-		check(not loaded.fresh, "A saved profile is not treated as a first start")
+		loaded.load_renderer("user://invalid-renderer.cfg")
+		check(loaded.renderer == "cinematic", "Malformed renderer value %s keeps Cinematic" % str(value))
+	startup.set_value("rendering", GameSettings.RENDERING_METHOD_KEY, "gl_compatibility")
+	startup.save("user://invalid-renderer.cfg")
+	var compatible := GameSettings.new()
+	compatible.load_renderer("user://invalid-renderer.cfg")
+	check(compatible.renderer == "compatibility", "A saved Compatibility choice loads from the override")
+	# Saving leaves an unchanged override alone and keeps unrelated keys.
+	startup.clear()
+	startup.set_value("rendering", GameSettings.FILTERING_KEY, 4)
+	startup.set_value("display", "window/size/mode", 0)
+	startup.save("user://startup-test.cfg")
+	var writer := GameSettings.new()
+	writer.anisotropic_filtering = 0
+	var before := FileAccess.get_modified_time("user://startup-test.cfg")
+	check(writer.save_startup("user://startup-test.cfg"), "An unchanged override saves successfully")
+	startup.load("user://startup-test.cfg")
+	check(not startup.has_section_key("rendering", GameSettings.RENDERING_METHOD_KEY), "The default renderer is not written into an override without a choice")
+	check(FileAccess.get_file_as_string("user://startup-test.cfg").contains("window/size/mode"), "Unrelated override keys are kept")
+	writer.renderer = "compatibility"
+	writer.save_startup("user://startup-test.cfg")
+	startup.load("user://startup-test.cfg")
+	check(startup.get_value("rendering", GameSettings.RENDERING_METHOD_KEY) == "gl_compatibility" and startup.has_section_key("display", "window/size/mode"), "A renderer change rewrites only its key")
+	check(before > 0, "The override test file exists")
+	var invalid := ConfigFile.new()
+	invalid.set_value("graphics", "temporal_aa", 7)
+	invalid.set_value("graphics", "ssil", "yes")
+	invalid.save("user://invalid-renderer-settings.cfg")
+	var malformed := GameSettings.new()
+	malformed.load_from("user://invalid-renderer-settings.cfg")
+	check(malformed.temporal_aa == 0 and not malformed.ssil and not malformed.fresh, "Malformed Cinematic options keep their defaults")
 	var missing := GameSettings.new()
 	missing.load_from("user://no-such-profile.cfg")
 	check(missing.fresh, "A missing profile is a first start")
@@ -95,8 +144,13 @@ func run() -> void:
 	check(override.load(GameSettings.RENDERER_PATH) == OK and override.get_value("rendering", "renderer/rendering_method") == "gl_compatibility", "Choosing Compatibility saves the startup override")
 	check(override.has_section_key("rendering", "textures/default_filters/anisotropic_filtering_level"), "The override keeps the filtering startup value")
 	check(menu.renderer_status.text.begins_with("Restart") or GameSettings.active_renderer() == "compatibility", "The menu shows that the renderer applies after restarting")
-	select(menu.preset, 3)
+	await select_preset(menu, 3)
 	await finish()
+
+
+func select_preset(menu: SettingsMenu, index: int) -> void:
+	menu.preset.select(index)
+	await menu.select_preset(index)
 
 
 func select(choice: OptionButton, index: int) -> void:

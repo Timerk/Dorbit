@@ -202,8 +202,9 @@ func check_networking() -> void:
 
 ## The browser build draws the flight view behind the opening menu so START
 ## does not stall on first-use shader compilation, a few materials per frame so
-## the page keeps updating; desktop never does. Headless runs never draw, so the
-## test emits the draw signal itself.
+## the page keeps updating. Rendered desktop clients run the same pass, but
+## headless desktop runs create none. Headless runs never draw, so the test
+## emits the draw signal itself.
 func check_flight_view_warmup() -> void:
 	var incoming := Sector.browser
 	for web in [false, true]:
@@ -213,7 +214,7 @@ func check_flight_view_warmup() -> void:
 		sector.offline = true
 		root.add_child(sector)
 		var viewport := sector.get_viewport()
-		check((sector.browser_warmup != null) == web, "Only the %s build has a warm-up" % label)
+		check((sector.browser_warmup != null) == web, "Only the %s build has a warm-up when headless" % label)
 		check(sector.main_menu.visible and viewport.disable_3d and not sector.warming_flight_view,
 			"The %s opening menu's first draw skips the flight view" % label)
 		await process_frame
@@ -224,7 +225,7 @@ func check_flight_view_warmup() -> void:
 		await process_frame
 		check(sector.session.ownership != null, "The %s offline session claims the save after a draw" % label)
 		if not web:
-			check(viewport.disable_3d and not sector.warming_flight_view, "The desktop menu never draws the flight view")
+			check(viewport.disable_3d and not sector.warming_flight_view, "The headless desktop menu never draws the flight view")
 		else:
 			await check_browser_passes(sector)
 		sector.queue_free()

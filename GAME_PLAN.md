@@ -1317,8 +1317,14 @@ uses Compatibility; the dedicated server stays headless.
   sits between the 3D view and the HUD on desktop. It is on by default and toggleable.
 - Quality presets (Low, Medium, High, Ultra, or Custom after any change) set every
   image-quality option. Cinematic-only options are disabled on Compatibility, where
-  temporal AA falls back to MSAA. A first desktop start picks High on a dedicated
-  GPU and Medium otherwise; saved profiles keep their settings.
+  presets that rely on temporal AA use 2x MSAA instead. FSR 2 and MSAA are
+  exclusive: with FSR 2 the MSAA selector shows Off and is disabled, and F4 turns
+  MSAA back on by switching temporal AA to TAA. A first desktop start picks High
+  on a dedicated GPU and Medium otherwise; saved profiles keep their settings.
+- Forward+ compiles each preset's effect pipelines on first use. Rendered desktop
+  clients therefore draw the flight view once behind the opening menu, as the
+  browser build already did, and again after a graphics change made in the menu.
+  Preset changes show "Compiling shaders..." until that pass has drawn.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
   see `PERFORMANCE.md` for the integrated-GPU results.
 
