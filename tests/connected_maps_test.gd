@@ -33,7 +33,7 @@ func travel(server: Sector, client: Sector, destination: int) -> void:
 	await replicate(server)
 	client.set_paused(false)
 	client.session.request_jump()
-	await settle()
+	await wait_until(func(): return ship.map_id == destination and client.map_id == destination and not client.session.jump_pending)
 	check(ship.map_id == destination and client.map_id == destination, "Gate transfers authority and owner from M%d to M%d" % [source + 1, destination + 1])
 	check(not client.session.jump_pending and ship.velocity.is_zero_approx() and client.target == null and not client.auto_fire, "Transfer clears intent and finishes acknowledgement")
 	check(ship.position.distance_to(SectorMaps.gate_position(destination, source)) <= SectorMaps.JUMP_RADIUS and SectorMaps.protected(ship), "Arrival is beside the reciprocal gate and protected")
@@ -83,7 +83,7 @@ func run() -> void:
 		clients[index].session.credential_id = "pilot%d" % index
 		clients[index].session.credential_token = test_token(index)
 		clients[index].session.join("127.0.0.1", test_port(24683))
-	await settle(0.6)
+	await wait_until(func(): return server.session.ships.size() == 2 and first.session.active and second.session.active)
 	check(server.session.ships.size() == 2, "Two authenticated pilots connect")
 	if server.session.ships.size() != 2:
 		await finish()
@@ -91,7 +91,7 @@ func run() -> void:
 	await replicate(server)
 	for client in [first, second]:
 		client.session.launch()
-	await settle()
+	await wait_until(func(): return not first.preflight and not second.preflight)
 	await replicate(server)
 	var id := first.multiplayer.get_unique_id()
 	var other_id := second.multiplayer.get_unique_id()
@@ -143,7 +143,7 @@ func run() -> void:
 	check(first.get_child_count() == effect_count and first.player.ammo == ammo, "Delayed effects and owner ammunition cannot enter the new visit")
 	check(first.world_aliens[0].snapshot_goal.is_empty() and not first.loot.drops.has(999), "Delayed world snapshots and loot from a prior visit are discarded")
 	first.session.send_command(Vector3.ONE, Vector3.ZERO, false, true, 0, 0, 0)
-	await settle(0.06)
+	await settle(0.06) # The server drops this packet silently, so there is no reply to wait for.
 	check(not server.session.commands.has(id), "Prior-flight movement and fire cannot cross the gate")
 	var enemy: Alien = server.map_rosters[1][100]
 	var home := enemy.home_position
@@ -194,7 +194,7 @@ func run() -> void:
 	late.session.credential_id = "pilot2"
 	late.session.credential_token = test_token(2)
 	late.session.join("127.0.0.1", test_port(24683))
-	await settle(0.5)
+	await wait_until(admitted.bind(late), 8.0, "late is admitted")
 	await replicate(server)
 	check(late.session.active and late.map_id == 0 and late.session.ships[id].map_id == 2 and not late.session.ships[id].visible, "Late join starts on M1 and knows off-map roster membership")
 	for destination in [3, 2, 1, 3, 1, 0]:
@@ -208,26 +208,26 @@ func run() -> void:
 	ship.take_damage(ship.max_hull + ship.max_shield + 1, null)
 	combat.records[id]["respawn"] = 0.001
 	combat.tick(0.01)
-	await settle()
+	await wait_until(func(): return first.map_id == 0 and first.player.alive)
 	await replicate(server)
 	check(first.map_id == 0 and ship.map_id == 0 and ship.alive and first.player.alive and ship.position == combat.records[id]["spawn"], "Death on M4 rescues the pilot to the home station")
 	await travel(server, first, 1)
 	await travel(server, first, 2)
 	first.session.quit_to_menu()
-	await settle()
+	await wait_until(func(): return first.preflight and ship.get_meta("docked", false) and first.map_id == 0)
 	await replicate(server)
 	check(first.preflight and first.map_id == 0 and ship.map_id == 0 and ship.get_meta("docked", false), "Quit to station from another map returns home")
 	first.session.launch()
-	await settle()
+	await wait_until(func(): return not first.preflight)
 	await replicate(server)
 	check(first.map_id == 0 and not first.preflight and not ship.get_meta("docked", false), "Relaunch starts on home map")
 	for viewer in clients:
 		viewer.session.disconnect_session("Map validation complete")
-	await settle()
+	await wait_until(func(): return server.session.ships.is_empty())
 	server.session.disconnect_session("Validation complete")
 	await finish()
 
 
 func fire_at(client: Sector, enemy: Alien) -> void:
-	client.session.send_command(Vector3.ZERO, Vector3.ZERO, false, true, int(client.player.get_meta("life", 0)), enemy.life, enemy.alien_id)
-	await settle(0.06)
+	var fire := intent(true, int(client.player.get_meta("life", 0)), enemy.life, enemy.alien_id)
+	check(await deliver_intents(authority_for(client), [client], [fire], "fire at alien %d" % enemy.alien_id), "Server receives the fire intent")

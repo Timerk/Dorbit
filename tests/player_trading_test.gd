@@ -3,12 +3,51 @@ extends "res://tests/shop_test.gd"
 
 
 func command(client: Sector, action: String, payload: Dictionary = {}) -> void:
+	var server := authority_for(client)
 	client.session.combat.request_trade(action, payload)
-	var deadline := Time.get_ticks_msec() + 5000
-	while client.session.combat.trade_pending and Time.get_ticks_msec() < deadline:
-		await process_frame
-	check(not client.session.combat.trade_pending, "Trade request receives an authoritative reply: " + action)
-	await settle(.04)
+	check(await wait_until(func(): return not client.session.combat.trade_pending), "Trade request receives an authoritative reply: " + action)
+	await wait_until(trades_synced.bind(server), 8.0, "both pilots see the server's trade after " + action)
+
+
+## Sends a raw trade request and waits for its reply. The server answers every
+## request from an authenticated pilot, refused or applied, with a trade result.
+func raw_trade(client: Sector, action: String, token: String, version: int, life: int = 0) -> void:
+	var combat := client.session.combat
+	combat.trade_pending = true
+	combat.trade_request.rpc_id(1, action, token, version, {}, life)
+	check(await wait_until(func(): return not combat.trade_pending), "Trade request receives an authoritative reply: raw " + action)
+
+
+## Whether every connected pilot shows its current server-side trade, or none.
+## Partners receive trade updates on their own connections, so a reply to one
+## pilot does not show that the other pilot has seen the change yet.
+func trades_synced(server: Sector) -> bool:
+	var trades: Dictionary = server.session.combat.trading.trades
+	for viewport in worlds:
+		if not is_instance_valid(viewport) or viewport.get_child_count() == 0:
+			continue
+		var peer := viewport.get_child(0) as Sector
+		if peer == null or peer == server or not peer.session.active:
+			continue
+		var id := peer.multiplayer.get_unique_id()
+		var shown: Dictionary = peer.session.combat.trade_state
+		var trade: Dictionary = trades.get(id, {})
+		if trade.is_empty() != shown.is_empty():
+			return false
+		if not trade.is_empty():
+			var index: int = trade["peers"].find(id)
+			if (shown.get("token") != trade["token"] or shown.get("version") != trade["version"] or shown.get("joined") != trade["joined"]
+					or shown.get("confirmed") != trade["confirmed"][index] or shown.get("other_confirmed") != trade["confirmed"][1 - index]):
+				return false
+	return true
+
+
+## Closes the trade window and waits until the server has handled the
+## cancellation and both pilots show the result.
+func close_trade_menu(server: Sector, client: Sector) -> void:
+	client.equipment_menu.trade_menu.close()
+	await server_round_trip(client)
+	await wait_until(trades_synced.bind(server), 8.0, "both pilots see the closed trade")
 
 
 func begin_trade(left: Sector, right: Sector) -> void:
@@ -22,16 +61,14 @@ func delay_invite_ack(server: Sector, left: Sector, right: Sector) -> void:
 	var sender := left.session.combat
 	var recipient := right.session.combat
 	menu.open()
-	var deadline := Time.get_ticks_msec() + 5000
-	while sender.trade_pending and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return not sender.trade_pending, 8.0, "the trade menu receives the pilot list")
 	menu.refresh()
 	menu.pilots.select(menu.pilots.get_item_index(right.multiplayer.get_unique_id()))
 	# Let the server and recipient handle the invitation while withholding every
 	# inbound RPC from the sender.
 	multiplayer_poll = false
 	await click(left, menu.invite_button)
-	deadline = Time.get_ticks_msec() + 5000
+	var deadline := Time.get_ticks_msec() + 5000
 	while recipient.trade_state.is_empty() and Time.get_ticks_msec() < deadline:
 		left.multiplayer.multiplayer_peer.host.flush()
 		server.multiplayer.poll()
@@ -74,20 +111,16 @@ func close_before_invite_ack(server: Sector, left: Sector, right: Sector, expire
 		menu.refresh()
 		check(sender.trade_state.is_empty() and not menu.columns.visible, "Late acknowledgement cannot revive the closed trade in the reopened menu")
 	multiplayer_poll = true
-	deadline = Time.get_ticks_msec() + 5000
 	if expire:
-		while sender.trade_state.get("token", "") != recipient.trade_state.get("token") and Time.get_ticks_msec() < deadline:
-			await process_frame
+		await wait_until(func(): return sender.trade_state.get("token", "") == recipient.trade_state.get("token"))
 		menu.refresh()
 		await click(left, menu.confirm_button)
-		await settle()
+		await wait_until(func(): return sender.trade_state.get("joined", false) and recipient.trade_state.get("joined", false))
 		check(sender.trade_state.get("joined", false) and recipient.trade_state.get("joined", false), "Reopened menu can accept the replacement invitation after the old one expired")
 	else:
-		while (sender.trade_pending or not recipient.trade_state.is_empty() or not sender.trade_state.is_empty()) and Time.get_ticks_msec() < deadline:
-			await process_frame
+		await wait_until(func(): return not sender.trade_pending and recipient.trade_state.is_empty() and sender.trade_state.is_empty())
 		check(trades.trades.is_empty() and sender.trade_state.is_empty() and recipient.trade_state.is_empty(), "Closing before acknowledgement releases both peers and the server after reopen")
-	menu.close()
-	await settle()
+	await close_trade_menu(server, left)
 
 
 func press_mouse(client: Sector, control: Control, down: bool) -> void:
@@ -122,19 +155,18 @@ func stale_confirmation(server: Sector, left: Sector, right: Sector, refreshing:
 	await command(right, "confirm")
 	check(b.trade_state["confirmed"] and a.trade_state["version"] != shown, "Partner changes the price and confirms during the press")
 	await press_mouse(left, menu.confirm_button, false)
-	await settle(.15)
+	# A stale release must send nothing. The reply to this later request shows
+	# the server's state after anything the release may have sent.
+	await server_round_trip(left)
 	menu.set_process(true)
 	var label := "while the menu refreshes" if refreshing else "without a menu refresh"
 	check(not a.trade_state.get("confirmed", true) and not a.trade_pending and server.session.combat.trading.trades.has(left.multiplayer.get_unique_id()), "Releasing a press started on older terms never confirms " + label)
 	check(store.pilots["pilot0"]["credits"] == before[0] and store.pilots["pilot1"]["credits"] == before[1], "Changed terms move no credits from a stale press " + label)
 	await settle(.05)
 	await click(left, menu.confirm_button)
-	var deadline := Time.get_ticks_msec() + 5000
-	while not (a.trade_state.is_empty() and b.trade_state.is_empty()) and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return a.trade_state.is_empty() and b.trade_state.is_empty())
 	check(a.trade_message == PlayerTrading.COMPLETED and store.pilots["pilot0"]["credits"] == before[0] - 1 and store.pilots["pilot1"]["credits"] == before[1] + 1, "A fresh click after review accepts the displayed terms " + label)
-	menu.close()
-	await settle(.1)
+	await close_trade_menu(server, left)
 
 
 # A combat wallet debit keeps the inventory revision but makes the offer
@@ -158,7 +190,7 @@ func wallet_debit(server: Sector, left: Sector, right: Sector) -> void:
 	var debited := store.pilots.duplicate(true)
 	check(store.complete_trade("pilot0", "pilot1", offers, revisions) == "Not enough credits for this offer." and store.pilots == debited, "Ledger refuses an unaffordable offer at the unchanged revision")
 	await command(right, "confirm")
-	await settle(.1)
+	await wait_until(func(): return a.trade_state.is_empty() and b.trade_state.is_empty())
 	check(trading.trades.is_empty() and a.trade_state.is_empty() and b.trade_state.is_empty(), "Final confirmation after the debit cancels the trade for both pilots")
 	check(a.trade_message.contains("wallet changed"), "Offering pilot learns the wallet changed: " + a.trade_message)
 	check(without_industry(store.pilots["pilot0"]) == without_industry(debited["pilot0"]) and without_industry(store.pilots["pilot1"]) == without_industry(debited["pilot1"]), "Both pilots keep their debited wallet and items")
@@ -185,10 +217,7 @@ func compaction_failure(server: Sector, left: Sector, right: Sector) -> PilotSto
 	store.replacement_trace = func(destination: String, _marks: PackedInt64Array, renamed: bool):
 		if destination == store.path and renamed: DirAccess.make_dir_absolute(store.path + ".combat.tmp")
 	await command(right, "confirm")
-	var deadline := Time.get_ticks_msec() + 5000
-	while not (a.trade_state.is_empty() and a.trade_message == PlayerTrading.COMPLETED) and Time.get_ticks_msec() < deadline:
-		await process_frame
-	await settle(.1)
+	await wait_until(func(): return a.trade_state.is_empty() and a.trade_message == PlayerTrading.COMPLETED and b.trade_message == PlayerTrading.COMPLETED and stopped[0])
 	store.replacement_trace = Callable()
 	check(store.failed and stopped[0], "Compaction failure still stops the server for recovery: " + store.error)
 	check(a.trade_message == PlayerTrading.COMPLETED and b.trade_message == PlayerTrading.COMPLETED, "Both pilots learn the saved trade completed (left: %s, right: %s)" % [a.trade_message, b.trade_message])
@@ -268,7 +297,7 @@ func run() -> void:
 	for id: int in server.session.ships:
 		server.session.combat.records[id]["credits"] = store.pilots[server.session.pilot_ids[id]]["credits"]
 		server.session.combat.publish_inventory(id)
-	await settle(.15)
+	await wait_until(func(): return a.inventory["items"].has("hidden") and b.inventory["items"].has("hidden"))
 	run_rules(store)
 	await command(left, "snapshot")
 	check(a.trade_candidates.size() == 2, "Station roster includes the two other available pilots")
@@ -283,15 +312,13 @@ func run() -> void:
 	check(observer.session.combat.trade_state.is_empty() and observer.session.combat.trade_candidates.is_empty(), "Bystander receives neither private offers nor unsolicited trade state")
 	var token: String = a.trade_state["token"]
 	var reviewed: int = a.trade_state["version"]
-	observer.session.combat.trade_request.rpc_id(1, "confirm", token, reviewed, {}, 0)
-	await settle(.1)
+	await raw_trade(observer, "confirm", token, reviewed)
 	check(store.pilots["pilot0"]["credits"] == 1000 and not a.trade_state["confirmed"], "A third peer cannot confirm someone else's trade")
 	await command(left, "confirm")
 	check(a.trade_state["confirmed"] and not b.trade_state["confirmed"], "First confirmation waits without transferring anything")
 	await command(right, "offer", {"items": ["purchase-1"], "credits": 31})
 	check(not a.trade_state["confirmed"] and not b.trade_state["confirmed"], "Changing an offer clears both confirmations")
-	a.trade_request.rpc_id(1, "confirm", token, reviewed, {}, int(left.player.get_meta("life", 0)))
-	await settle(.1)
+	await raw_trade(left, "confirm", token, reviewed, int(left.player.get_meta("life", 0)))
 	check(not a.trade_state["confirmed"] and store.pilots["pilot0"]["credits"] == 1000, "A delayed confirmation for the previous offer cannot consent to a new price")
 	# Review the actual modal and send an offer through mouse input.
 	var viewport := left.get_viewport() as SubViewport
@@ -328,15 +355,13 @@ func run() -> void:
 	check(menu.dirty and menu.confirm_button.disabled, "Unsent item edits block confirmation")
 	await click(left, toggle)
 	await click(left, menu.update_button)
-	await settle(.1)
+	await wait_until(func(): return not a.trade_pending and not menu.dirty)
 	check(not menu.dirty and not menu.confirm_button.disabled, "Updating the offer returns to the reviewed server state")
 	await click(left, menu.confirm_button)
-	await settle(.1)
+	await wait_until(func(): return a.trade_state.get("confirmed", false) and not menu.credits.editable)
 	check(a.trade_state["confirmed"] and not menu.credits.editable and menu.own_items.get_child(0).disabled, "Confirmed offers lock their local editors until cancelled or changed by the partner")
 	b.request_trade("confirm")
-	deadline = Time.get_ticks_msec() + 5000
-	while not (a.trade_state.is_empty() and b.trade_state.is_empty()) and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return a.trade_state.is_empty() and b.trade_state.is_empty())
 	var both_completed := (a.trade_state.is_empty() and a.trade_message == PlayerTrading.COMPLETED
 		and b.trade_state.is_empty() and b.trade_message == PlayerTrading.COMPLETED)
 	check(both_completed, "Final confirmation ends both trade sessions (left: %s, right: %s)" % [a.trade_message, b.trade_message])
@@ -348,8 +373,7 @@ func run() -> void:
 	check(b.inventory["items"]["trade-1-1"]["enabled"] == false and b.inventory["items"]["trade-1-1"]["ammo_type"] == "x3", "Transferred extra retains its per-instance settings")
 	check(a.inventory["items"].has("hidden") and b.inventory["items"].has("hidden"), "Unrelated stored equipment remains intact")
 	var completed := store.pilots.duplicate(true)
-	a.trade_request.rpc_id(1, "confirm", token, reviewed + 1, {}, 0)
-	await settle(.1)
+	await raw_trade(left, "confirm", token, reviewed + 1)
 	check(store.pilots == completed, "Duplicate final confirmations cannot repeat a transfer")
 	menu.close()
 	var directory := store.path.get_base_dir()
@@ -378,7 +402,8 @@ func run() -> void:
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
 	viewport.push_input(escape)
-	await settle(.1)
+	await server_round_trip(left)
+	await wait_until(trades_synced.bind(server))
 	check(not menu.visible and not menu.shade.visible and left.equipment_menu.visible, "Escape closes only the trade modal and its input blocker")
 	check(a.trade_state.is_empty() and b.trade_state.is_empty(), "Closing the modal cancels both pilots' offers")
 	await close_before_invite_ack(server, left, right, false)
@@ -386,23 +411,24 @@ func run() -> void:
 	await begin_trade(left, right)
 	server.session.ships[bid].position += Vector3(1000, 0, 0)
 	server.session.combat.trading.tick()
-	await settle(.1)
+	await wait_until(trades_synced.bind(server))
 	check(a.trade_state.is_empty() and b.trade_state.is_empty(), "Leaving station range cancels the trade for both pilots")
 	server.session.ships[bid].position = Sector.SPAWN_POSITION
 	await begin_trade(left, right)
 	server.session.combat.records[bid]["life"] += 1
 	server.session.combat.trading.tick()
-	await settle(.1)
+	await wait_until(trades_synced.bind(server))
 	check(a.trade_state.is_empty(), "A changed ship life cancels an old trade even after rescue")
 	server.session.combat.records[bid]["life"] -= 1
 	await begin_trade(left, right)
 	a.request_station("fit", "hidden", "starter", "generator3")
-	await settle(.15)
+	await station_settled(left)
+	await wait_until(trades_synced.bind(server))
 	check(a.trade_state.is_empty() and b.trade_state.is_empty(), "Fitting an item cancels reviewed offers immediately")
 	await begin_trade(left, right)
 	server.session.combat.trading.trades[aid]["expires"] = 0
 	server.session.combat.trading.tick()
-	await settle(.1)
+	await wait_until(trades_synced.bind(server))
 	check(a.trade_state.is_empty(), "Abandoned invitations and offers expire")
 	# Disconnecting after the partner confirmed a nonempty offer moves nothing.
 	var o := observer.session.combat
@@ -414,17 +440,14 @@ func run() -> void:
 	var stale_token: String = b.trade_state["token"]
 	var stale_version: int = b.trade_state["version"]
 	observer.session.disconnect_session("Test trade disconnect after confirmation")
-	deadline = Time.get_ticks_msec() + 5000
-	while (not b.trade_state.is_empty() or server.session.combat.trading.trades.has(bid)) and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return b.trade_state.is_empty() and not server.session.combat.trading.trades.has(bid))
 	check(b.trade_state.is_empty() and b.trade_message == "Trade cancelled: a pilot disconnected." and server.session.combat.trading.trades.is_empty(), "Partner disconnect cancels a confirmed trade for the remaining pilot")
-	b.trade_request.rpc_id(1, "confirm", stale_token, stale_version, {}, int(right.player.get_meta("life", 0)))
-	await settle(.1)
+	await raw_trade(right, "confirm", stale_token, stale_version, int(right.player.get_meta("life", 0)))
 	check(without_industry(store.pilots["pilot1"]) == without_industry(held["pilot1"]) and without_industry(store.pilots["pilot2"]) == without_industry(held["pilot2"]), "Disconnect leaves both wallets and items untouched, even after a late confirmation")
 	await delay_invite_ack(server, left, right)
 	left.session.disconnect_session("Test trade disconnect")
 	multiplayer_poll = true
-	await settle(.2)
+	await wait_until(func(): return not a.trade_pending and b.trade_state.is_empty() and server.session.combat.trading.trades.is_empty())
 	check(not a.trade_pending and a.trade_state.is_empty() and b.trade_state.is_empty() and server.session.combat.trading.trades.is_empty(), "Sender disconnect before acknowledgement releases both peers and the server")
 	# Test a real write blocker after all network checks. No production data or
 	# credentials are read: this store was provisioned by the inherited fixture.

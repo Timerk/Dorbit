@@ -9,7 +9,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24881))
-	await settle(0.6)
+	await wait_until(func(): return client.session.active and not client.session.combat.inventory.is_empty())
 	check(client.session.active and not client.session.combat.inventory.is_empty(), "Authenticated owner receives inventory")
 	if not client.session.active or client.session.combat.inventory.is_empty():
 		finish()
@@ -63,9 +63,9 @@ func run() -> void:
 	check(not server.session.player_state(id, false).has("credits"), "Observer state remains wallet-free")
 	session.disconnect_session("Wallet reconnect test")
 	check(combat.wallet_sequence == -1, "Disconnect clears wallet ordering for a new authority")
-	await settle()
+	await wait_until(func(): return server.session.ships.is_empty())
 	client.session.join("127.0.0.1", test_port(24881))
-	await settle(0.6)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	check(client.session.active, "Owner reconnects")
 	id = client.multiplayer.get_unique_id()
 	data = server.session.player_state(id, true)

@@ -47,7 +47,7 @@ func run() -> void:
 		clients[index].session.credential_id = "pilot%d" % index
 		clients[index].session.credential_token = test_token(index)
 		clients[index].session.join("127.0.0.1", test_port(24683))
-	await settle(0.6)
+	await wait_until(func(): return server.session.ships.size() == 2 and first.session.active and second.session.active)
 	check(server.session.ships.size() == 2, "Two authenticated pilots connect")
 	if server.session.ships.size() != 2:
 		await finish()
@@ -55,7 +55,7 @@ func run() -> void:
 	await replicate(server)
 	for client in [first, second]:
 		client.session.launch()
-	await settle()
+	await wait_until(func(): return not first.preflight and not second.preflight)
 	await replicate(server)
 	var session := server.session
 	var combat := session.combat
@@ -173,10 +173,10 @@ func run() -> void:
 	late.session.credential_id = "pilot2"
 	late.session.credential_token = test_token(2)
 	late.session.join("127.0.0.1", test_port(24683))
-	await settle(0.6)
+	await wait_until(admitted.bind(late), 8.0, "late is admitted")
 	await replicate(server)
 	late.session.launch()
-	await settle()
+	await wait_until(func(): return not late.preflight)
 	await replicate(server)
 	check(late.session.player_profiles.has(id) and late.session.player_profiles.has(other), "A late joiner receives profiles of pilots already flying")
 	check(late.session.ships[other].laser_damage == 4321.0 and late.aliens.values().all(func(each: Alien) -> bool: return each.home_position == server.world_aliens[each.alien_id].home_position), "A late joiner applies current fitting stats and alien homes")
@@ -189,10 +189,10 @@ func run() -> void:
 
 	# A docked pilot vanishes for viewers; relaunching restores it from cached profiles.
 	second.session.quit_to_menu()
-	await settle(0.3)
+	await wait_until(func(): return second.preflight and not first.session.ships.has(other))
 	check(not first.session.ships.has(other), "Viewers remove a docked pilot")
 	second.session.launch()
-	await settle(0.3)
+	await wait_until(func(): return not second.preflight)
 	await replicate(server)
 	check(first.session.ships.has(other) and first.session.goals.has(other) and first.session.ships[other].visible, "A relaunched pilot replicates again")
 
@@ -200,6 +200,7 @@ func run() -> void:
 	# the next visit to the map redelivers it.
 	first.session.player_profiles.erase(other)
 	var before: int = first.session.player_sequences.get(other, -1)
+	# Nothing should arrive, so send a fixed number of snapshots and look again.
 	for attempt in range(5):
 		session.send_snapshot()
 		await settle(0.05)
@@ -208,7 +209,7 @@ func run() -> void:
 		ship.position = SectorMaps.gate_position(ship.map_id, destination)
 		session.jump_until.erase(id)
 		check(session.jump(id, combat.records[id]["life"], destination).is_empty(), "Server transfers the pilot to M%d" % (destination + 1))
-		await settle(0.2)
+		await wait_until(func(): return first.map_id == destination)
 		await replicate(server)
 	check(first.session.player_profiles.has(other) and first.session.player_sequences.get(other, -1) > before, "Returning to a map redelivers profiles and resumes state")
 	check(first.session.ships[other].laser_damage == 4321.0, "Redelivered profiles apply to remote pilots")

@@ -27,7 +27,7 @@ func run() -> void:
 	observer.session.credential_id = "pilot1"
 	observer.session.credential_token = test_token(1)
 	observer.session.join("127.0.0.1", test_port(24736))
-	await settle(0.6)
+	await wait_until(admitted.bind(observer), 8.0, "observer is admitted")
 	await replicate(server)
 	check(client.session.active and observer.session.active, "Both pilots authenticate")
 	if not client.session.active or not observer.session.active:
@@ -69,7 +69,7 @@ func run() -> void:
 				client.shop.buys[model].pressed.emit()
 				check(client.session.combat.station_pending, "Ship Buy control sends the purchase request")
 				client.shop.buys[model].pressed.emit()
-				await settle(0.2)
+				await station_settled(client)
 				check(client.session.combat.inventory["ships"].size() == 2, "Repeated Buy clicks add the free Phoenix only once")
 				client.shop.close()
 			else:
@@ -96,7 +96,7 @@ func run() -> void:
 				await settle()
 				check(not client.equipment_menu.activate_button.disabled, "Owned-ship selector enables activation")
 				client.equipment_menu.activate_button.pressed.emit()
-				await settle(0.2)
+				await station_settled(client)
 			else:
 				await transaction(client, "switch_ship", owned)
 			check(remote.hull == 90000 and remote.energy == 42 and remote.shot_cooldown == 0.3 and remote.time_since_hit == 5, model + " switch grants no repair, boost or cooldown reset")
@@ -168,14 +168,14 @@ func run() -> void:
 	check(client.shop.quantities["prometium"].max_length == 4 and client.shop.selected["prometium"] == 1200, "Cargo controls support four-digit sale quantities")
 	var sale_balance: int = client.credits
 	client.shop.sells["prometium"].pressed.emit()
-	await settle(0.2)
+	await station_settled(client)
 	check(client.cargo.is_empty() and client.credits == sale_balance + 12000 and store.pilots["pilot0"]["cargo"]["starter"] == {"seprom": 2}, "Four-digit station sale pays exactly and preserves the inactive hull's cargo")
 	client.shop.close()
 	var late := make_sector("ShipLate")
 	late.session.credential_id = "pilot2"
 	late.session.credential_token = test_token(2)
 	late.session.join("127.0.0.1", test_port(24736))
-	await settle(0.5)
+	await wait_until(admitted.bind(late), 8.0, "late is admitted")
 	await replicate(server)
 	check(late.session.ships[id].ship_model == "goliath" and late.session.ships[id].max_hull == 356000, "Late join gets the current model and hull")
 	remote.take_damage(remote.max_hull + remote.max_shield + 1, server.alien)
@@ -185,12 +185,11 @@ func run() -> void:
 	var final: Dictionary = store.pilots["pilot0"].duplicate(true)
 	client.session.disconnect_session("Restart")
 	observer.session.disconnect_session("Restart")
-	late.session.disconnect_session("Restart")
-	await settle()
+	await leave(late, "Restart")
 	server.session.disconnect_session("Restart")
 	check(host_session(server, 24736) == OK, "Server restarts with all purchased hulls")
 	client.session.join("127.0.0.1", test_port(24736))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	check(without_industry(server.session.store.pilots["pilot0"]) == without_industry(final) and client.player.ship_model == "goliath" and client.session.combat.inventory["ships"].size() == 12, "Ownership, fittings, cargo, active hull and wallet survive restart while industry catches up")
 	finish()

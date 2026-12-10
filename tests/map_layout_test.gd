@@ -10,7 +10,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24683))
-	await settle(0.5)
+	await wait_until(func(): return client.session.active and server.session.ships.size() == 1)
 	check(server.session.ships.size() == 1, "Authenticated map pilot connects")
 	if server.session.ships.size() != 1:
 		await finish()
@@ -53,7 +53,7 @@ func run() -> void:
 	late.session.credential_id = "pilot1"
 	late.session.credential_token = test_token(1)
 	late.session.join("127.0.0.1", test_port(24683))
-	await settle(0.5)
+	await wait_until(admitted.bind(late), 8.0, "late is admitted")
 	await replicate(server)
 	check(late.aliens[1].home_position == enemy.home_position and late.aliens[1].life == enemy.life, "Late join receives current home and life")
 	check(SnapshotCodec.alien_profile(server.session.combat.pack_alien(enemy)) == [enemy.kind, enemy.home_position], "Random homes travel in the reliable alien profile")

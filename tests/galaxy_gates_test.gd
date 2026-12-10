@@ -83,7 +83,7 @@ func move_to(server: Sector, client: Sector, map: int) -> void:
 		elif not GalaxyGates.is_arena(current) and not GalaxyGates.is_arena(map):
 			hop = SectorMaps.first_hop(current, map)
 		server.session.transfer(id, hop)
-		await settle(0.08)
+		await wait_until(func(): return client.map_id == hop)
 
 
 ## Wait for the authoritative visit, life and fitting before sending. Keep the
@@ -190,9 +190,25 @@ func clear_wave(server: Sector, client: Sector) -> void:
 # Pilots on different maps never see each other, so wait for snapshots rather
 # than the shared-map convergence used by other suites.
 func sync(server: Sector) -> void:
-	for attempt in range(4):
+	var expected := server.session.snapshot_sequence + 1
+	var synced := func() -> bool:
+		for viewport in worlds:
+			var peer := viewport.get_child(0) as Sector
+			if peer != null and peer != server and peer.session.active and peer.session.player_sequences.get(peer.multiplayer.get_unique_id(), -1) < expected:
+				return false
+		return true
+	for attempt in range(160):
 		server.session.send_snapshot()
-		await settle(0.05)
+		await settle(0.05) # Resend interval, not a synchronization delay.
+		if synced.call():
+			break
+	check(synced.call(), "Every pilot receives its own state from a fresh snapshot")
+	# Reliable gate and loot events travel apart from snapshots; a round trip
+	# shows each pilot has received those the server sent earlier.
+	for viewport in worlds:
+		var peer := viewport.get_child(0) as Sector
+		if peer != null and peer != server and peer.session.active:
+			await server_round_trip(peer)
 
 
 func run() -> void:
@@ -353,7 +369,7 @@ func run() -> void:
 	check(first.is_empty() and second.is_empty(), "Pilots fly through the open gate")
 	check(server.session.ships[id].map_id == VMAP and gate.lives[pilot_id] == GalaxyGates.info(VASHAR)["lives"], "Entering joins the run with full lives")
 	gate.tick(1.0)
-	await settle(0.1)
+	await wait_until(func(): return pilot.hud.gate_countdown() > 0.0 and pilot.hud.gate_status().contains("WAVE 1 IN"))
 	var countdown: float = pilot.hud.gate_countdown()
 	check(countdown > 0.0 and countdown <= GalaxyGates.FIRST_WAVE_DELAY, "Entering shows the countdown to the first wave")
 	check(pilot.hud.gate_status().contains("WAVE 1 IN"), "The status line names the next wave and its countdown")
@@ -458,7 +474,7 @@ func run() -> void:
 	var partner_pilot_id: String = server.session.pilot_ids[partner_id]
 	check(retreating.is_empty() and gate.phase == "fighting" and gate.lives[partner_pilot_id] == GalaxyGates.info(VASHAR)["lives"], "A pilot joins the preview wave")
 	partner.session.quit_to_menu()
-	await settle(0.15)
+	await wait_until(func(): return server.session.ships[partner_id].get_meta("docked", false))
 	check(server.session.ships[partner_id].get_meta("docked", false) and gate.lives[partner_pilot_id] == GalaxyGates.info(VASHAR)["lives"] - 1, "Quitting to the station mid-wave costs a life")
 	var leftover := place_box(server, VMAP, SectorMaps.origin(VMAP), {VASHAR: 1}, {"prometium": 1})
 	gate.tick(GalaxyGates.ABANDON_TIME + 0.1)
@@ -500,7 +516,7 @@ func run_gate(server: Sector, pilot: Sector, gate_id: String) -> void:
 	check(not blocked.is_empty(), "A closed gate cannot be entered while another is open")
 	var entered: String = await enter(server, pilot, arena)
 	check(entered.is_empty() and server.session.ships[id].map_id == arena, "Pilots fly into the %s" % definition["arena"])
-	await settle(0.1)
+	await wait_until(func(): return pilot.hud.gate_status().begins_with("%s / WAVE 1 IN" % label.to_upper()))
 	check(pilot.hud.gate_status().begins_with("%s / WAVE 1 IN" % label.to_upper()), "The HUD names the %s and its countdown" % label)
 	var credits: int = store.pilots[pilot_id]["credits"]
 	var item: String = definition["reward"]["item"]

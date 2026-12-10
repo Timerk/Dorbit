@@ -102,7 +102,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24741))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	var id := client.multiplayer.get_unique_id()
 	var ship := server.session.ships[id]
 	var store := server.session.store
@@ -112,11 +112,9 @@ func run() -> void:
 	for slot in ["laser3", "laser4", "generator6"]:
 		sequence += 1
 		var item_id := "purchase-%d" % sequence
-		client.session.combat.station_request.rpc_id(1, sequence, "buy", "shield" if slot == "generator6" else "laser", "", "", 0)
-		await settle()
+		await station_reply(client, sequence, "buy", "shield" if slot == "generator6" else "laser")
 		sequence += 1
-		client.session.combat.station_request.rpc_id(1, sequence, "fit", item_id, "starter", slot, 0)
-		await settle()
+		await station_reply(client, sequence, "fit", item_id, "starter", slot, 0)
 	await replicate(server)
 	check(ship.laser_damage == 195 and ship.max_shield == 2000 and is_equal_approx(ship.shield_absorption, 0.4), "Server accepts fitting into the new laser and generator slots")
 	check(client.player.laser_damage == 195 and client.player.max_shield == 2000 and is_equal_approx(client.player.shield_absorption, 0.4), "Client receives authoritative capacity and absorption")
@@ -125,14 +123,11 @@ func run() -> void:
 	await replicate(server)
 	check(ship.shield == 960 and ship.hull == ship.max_hull - 60 and client.player.shield == ship.shield and client.player.hull == ship.hull, "40% starter split damage replicates exactly")
 	ship.time_since_hit = 6
-	client.session.combat.station_request.rpc_id(1, 7, "fit", "starter-shield", "", "", 0)
-	await settle()
-	client.session.combat.station_request.rpc_id(1, 8, "fit", "purchase-5", "", "", 0)
-	await settle()
+	await station_reply(client, 7, "fit", "starter-shield")
+	await station_reply(client, 8, "fit", "purchase-5")
 	await replicate(server)
 	check(ship.max_shield == 0 and ship.shield_absorption == 0 and client.player.shield_absorption == 0, "Removing all shields clears absorption on both peers")
-	client.session.disconnect_session("Restart expanded fitting")
-	await settle()
+	await leave(client, "Restart expanded fitting")
 	server.session.disconnect_session("Restart expanded fitting")
 	check(host_session(server, 24741) == OK, "Expanded fittings load after restart")
 	check(server.session.store.pilots["pilot0"]["equipment"]["items"]["purchase-3"]["slot"] == "laser4", "Restart preserves the fourth laser slot and existing items")

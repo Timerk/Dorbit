@@ -25,13 +25,6 @@ func close_offline(sector: Sector) -> void:
 	await settle(0.1)
 
 
-func wait_until(condition: Callable, seconds: float = 6.0) -> bool:
-	var deadline := Time.get_ticks_msec() + int(seconds * 1000)
-	while not condition.call() and Time.get_ticks_msec() < deadline:
-		await physics_frame
-	return condition.call()
-
-
 ## Emits a drawn frame each process frame until the condition holds.
 func draw_until(condition: Callable, frames: int = 600) -> bool:
 	for i in frames:
@@ -107,8 +100,8 @@ func run() -> void:
 	leader.rotation = Vector3.ZERO
 	wingman.ship.position = leader.position + Vector3(0, 0, 200)
 	isolate(server, 0, Vector3(0, 0, -4000))
-	await settle(5.0)
-	check(wingman.ship.position.distance_to(WingmanBrain.wing_position(leader.position, leader.rotation.y, OfflineWingman.FORMATION)) < 60.0, "It flies into formation at the pilot's wing")
+	var in_formation := func(): return wingman.ship.position.distance_to(WingmanBrain.wing_position(leader.position, leader.rotation.y, OfflineWingman.FORMATION)) < 60.0
+	check(await wait_until(in_formation, 8.0), "It flies into formation at the pilot's wing")
 
 	# Aliens target it like a pilot.
 	var enemy := isolate(server, 0, wingman.ship.position + Vector3(0, 0, -150))
@@ -124,7 +117,7 @@ func run() -> void:
 	var drops := server.loot.next_id
 	enemy.take_damage(1.0e9, wingman.ship)
 	check(not enemy.alive and server.loot.next_id == drops, "A kill by the wingman alone drops no loot")
-	await settle(0.3)
+	await wait_until(func(): return client.toast.contains("alone"))
 	check(client.credits == credits and client.toast.contains("alone"), "A kill by the wingman alone pays nothing, and the pilot is told why")
 	# With the pilot's damage it pays the pilot the full reward and drops loot.
 	var second := isolate(server, 0, wingman.ship.position + Vector3(0, 0, -150))
@@ -143,7 +136,7 @@ func run() -> void:
 	wingman.ship.take_damage(1.0e9, third)
 	check(not wingman.ship.alive and wingman.relaunch == OfflineWingman.RELAUNCH_DELAY and third.last_attacker != wingman.ship, "Destroyed, it waits to relaunch, and aliens forget it")
 	check(server.session.active and server.session.combat.records.has(id), "Its destruction is handled without touching session pilots")
-	await settle(0.3)
+	await wait_until(func(): return not view.ship.visible and client.toast.contains("relaunches"))
 	check(not view.ship.visible and client.toast.contains("relaunches"), "The client hides it and says it relaunches")
 	var countdown := wingman.relaunch
 	leader.take_damage(1.0e9, third)
@@ -200,13 +193,13 @@ func run() -> void:
 	await physics_frame
 	await physics_frame
 	server.session.transfer(id, 1)
-	await settle(0.3)
+	await wait_until(func(): return wingman.ship.get_meta("docked", false) and not wingman.targetable())
 	check(wingman.ship.map_id == 0 and not wingman.targetable() and wingman.ship.get_meta("docked", false) and wingman.ship.collision_layer == 0,
 		"With every arrival slot blocked, the wingman waits in transit, not targetable")
 	check(server.session.combat.choose_target(stray) != wingman.ship and stray.last_attacker == null, "Aliens on the map it left ignore it")
 	var hull_before := wingman.ship.hull
 	var ammo_before: Dictionary = wingman.ship.ammo.duplicate()
-	await settle(0.5)
+	await settle(0.5) # Nothing should change: watch the waiting wingman over a fixed window.
 	check(wingman.ship.alive and wingman.ship.hull == hull_before and hull_before < wingman.ship.max_hull and wingman.ship.ammo == ammo_before,
 		"Transit keeps its health and ammunition, without a refit")
 	check(await wait_until(func(): return not view.ship.visible), "The client hides it while in transit")
@@ -233,7 +226,7 @@ func run() -> void:
 	check(not client.settings.offline_wingman and ConfigFile.new().load(GameSettings.PATH) == OK, "The switch is saved")
 	session.launch()
 	check(await wait_until(func(): return not client.preflight), "The pilot launches alone")
-	await settle(0.5)
+	await settle(0.5) # Nothing should launch: watch over a fixed window.
 	check(not wingman.flying and not view.ship.visible, "With the switch off, no wingman launches")
 	session.quit_to_menu()
 	await wait_until(func(): return client.preflight and docked(client))

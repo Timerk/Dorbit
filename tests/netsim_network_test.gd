@@ -10,21 +10,19 @@ func run() -> void:
 	client.session.credential_token = test_token(0)
 	server.set_physics_process(true)
 	client.set_physics_process(true)
-	await settle()
+	await wait_until(func(): return server.session.active, 8.0, "the dedicated server opens its port")
 	client.session.use_net_simulator = true
 	client.session.net_simulator.set_seed(7)
 	client.session.net_simulator.set_round_trip(80.0, 10.0, 5.0, 5.0)
 	check(client.session.join("127.0.0.1", test_port(24901)) == OK, "Client joins through the simulator")
 	check(client.session.net_simulator.is_running(), "Joining starts the relay")
 	check(client.session.attempted_address == "127.0.0.1" and client.session.attempted_port == test_port(24901), "The session keeps the real server address")
-	var deadline := Time.get_ticks_msec() + 10000
-	while not client.session.received_snapshot and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return client.session.received_snapshot, 10.0)
 	check(client.session.active and client.session.received_snapshot, "Authentication and snapshots succeed through the relay")
 	var id := client.multiplayer.get_unique_id()
 	check(server.session.ships.has(id), "The server spawns the relayed pilot")
 	Input.action_press("forward")
-	await settle(3.0)
+	await settle(3.0) # A fixed flight window: the traffic checks below measure what it carries.
 	Input.action_release("forward")
 	var stats: Dictionary = client.session.net_simulator.stats()
 	var net := client.session.net_stats
@@ -39,9 +37,7 @@ func run() -> void:
 	check(net.snapshots_received > 30, "Snapshots keep arriving despite loss")
 	# ENet's smoothed RTT can carry a slow login sample into the flight window.
 	# Give fresh transport samples time to converge after the handshake.
-	deadline = Time.get_ticks_msec() + 8000
-	while (net.rtt_ms < 60.0 or net.rtt_ms >= 400.0) and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return net.rtt_ms >= 60.0 and net.rtt_ms < 400.0, 8.0, "", true)
 	check(net.rtt_ms >= 60.0 and net.rtt_ms < 400.0, "ENet measures the added round trip (%.1f ms)" % net.rtt_ms)
 	check(net.up_bytes_per_second > 0.0 and net.down_bytes_per_second > 0.0, "Client traffic rates are sampled")
 	var traffic := net.server_snapshot_traffic
@@ -74,9 +70,7 @@ func run() -> void:
 	var ghost_matches := func() -> bool:
 		return is_instance_valid(overlay.ghost) and overlay.ghost.visible and overlay.ghost.position.is_equal_approx(net.server_position)
 	# Network polling can deliver a new position before the overlay's process turn.
-	deadline = Time.get_ticks_msec() + 2000
-	while not ghost_matches.call() and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(ghost_matches, 2.0, "", true)
 	check(ghost_matches.call(), "The server ghost marks the authoritative position")
 	overlay.ghost_toggle.button_pressed = false
 	await process_frame
@@ -86,15 +80,11 @@ func run() -> void:
 	client.session.net_simulator.configure(NetSimulator.UP, 40.0, 5.0, 100.0)
 	client.session.disconnect_session("Test leave")
 	check(not client.session.net_simulator.is_running(), "Disconnecting stops the relay")
-	deadline = Time.get_ticks_msec() + 3000
-	while server.session.ships.has(id) and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return not server.session.ships.has(id), 3.0, "", true)
 	check(not server.session.ships.has(id), "The server sees the relayed pilot leave promptly")
 	client.session.use_net_simulator = false
 	check(client.session.join("127.0.0.1", test_port(24901)) == OK and not client.session.net_simulator.is_running(), "Normal joins bypass the relay")
-	deadline = Time.get_ticks_msec() + 10000
-	while not client.session.received_snapshot and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return client.session.received_snapshot, 10.0)
 	check(client.session.active and client.session.received_snapshot, "The client reconnects directly (%s)" % client.session.status)
 	await process_frame
 	check(overlay.note.visible, "The overlay asks to reconnect when the relay is not in the path")

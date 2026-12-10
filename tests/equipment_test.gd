@@ -7,10 +7,7 @@ func request(client: Sector, sequence: int, action: String, subject: String, shi
 	client.session.combat.station_request.rpc_id(1, sequence, action, subject, ship, slot, life)
 	# Slow imports or disk commits can take longer than a fixed settling delay.
 	# Rejected transactions also send a station result and clear this flag.
-	var deadline := Time.get_ticks_msec() + 5000
-	while client.session.combat.station_pending and Time.get_ticks_msec() < deadline:
-		await process_frame
-	check(not client.session.combat.station_pending, "Station reply arrives for %s %s" % [action, subject])
+	check(await wait_until(func(): return not client.session.combat.station_pending), "Station reply arrives for %s %s" % [action, subject])
 	# Let fitting controls rebuild before the next simulated UI interaction.
 	await settle(0.1)
 
@@ -148,7 +145,7 @@ func check_quick_equip() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24743))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	client.get_viewport().size = Vector2i(960, 600)
 	client.get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -229,7 +226,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24731))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	var id := client.multiplayer.get_unique_id()
 	var ship := server.session.ships[id]
@@ -285,7 +282,7 @@ func run() -> void:
 	client.audio.effects = 1.0
 	client.audio.last_played.clear()
 	client.shop.buys["laser"].pressed.emit()
-	await settle()
+	await station_settled(client)
 	await replicate(server)
 	check(client.credits == 30600 and combat.inventory["items"].has("purchase-1"), "Shop buy grants a distinct stored item and deducts its price")
 	check(client.audio.last_played.has("purchase"), "Successful server-confirmed purchase plays its sound")
@@ -340,7 +337,7 @@ func run() -> void:
 	check(fitting.stored.has("starter-shield") and fitting.slots["generator1"].item_id.is_empty(), "Dragging a fitted item into inventory empties its slot")
 	fitting.stored["starter-shield"].pressed.emit()
 	fitting.slots["generator1"].pressed.emit()
-	await settle()
+	await station_settled(client)
 	check(ship.max_shield == 1000 and ship.shield == 0, "Reinstalling shields does not refill them")
 	await request(client, 6, "buy", "g3n-3210")
 	await request(client, 7, "fit", "starter-shield")
@@ -381,11 +378,11 @@ func run() -> void:
 	server.session.combat.tick(3.1)
 	check(ship.alive and ship.laser_damage == 130 and ship.cruise_speed == 45, "Death and rescue preserve fitting")
 	client.session.disconnect_session("Restart test")
-	await settle()
+	await wait_until(func(): return server.session.ships.is_empty())
 	server.session.disconnect_session("Restart test")
 	check(host_session(server, 24731) == OK, "Migrated inventory reloads on restart")
 	client.session.join("127.0.0.1", test_port(24731))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	await request(client, 1, "buy", "laser")
 	check(combat.inventory["revision"] == 9 and combat.inventory["items"].size() == 7 and client.credits == 2590, "Restart retains fittings, rescue fee and duplicate protection without another starter grant")

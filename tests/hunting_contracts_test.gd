@@ -7,9 +7,7 @@ func connect_pilot(client: Sector, index: int) -> void:
 	client.session.credential_id = "pilot%d" % index
 	client.session.credential_token = test_token(index)
 	client.session.join("127.0.0.1", test_port(CONTRACT_PORT))
-	var deadline := Time.get_ticks_msec() + 8000
-	while not client.session.active and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	check(client.session.active, "Pilot authenticates within the timeout")
 	if client.session.active:
 		# These fixtures disable simulation ticks, so request the initial snapshot.
@@ -28,7 +26,8 @@ func station(server: Sector, client: Sector) -> void:
 
 func action(server: Sector, client: Sector, verb: String, offer: String = "") -> void:
 	client.session.combat.request_contract(verb, offer)
-	await settle(0.08)
+	# Refused requests change nothing, so wait for the server to have handled it.
+	await server_round_trip(client)
 	await replicate(server)
 
 func kill(server: Sector, kind: String, clients: Array[Sector]) -> void:
@@ -122,7 +121,7 @@ func run() -> void:
 	check(disk["pilots"]["pilot0"]["contracts"] == pilot.active_contracts and disk["pilots"]["pilot0"]["credits"] == pilot.credits, "All progress and kill credits commit together")
 	var saved := pilot.active_contracts.duplicate(true)
 	pilot.session.disconnect_session("Reconnect")
-	await settle(0.2)
+	await wait_until(func(): return not server.session.ships.has(id))
 	await connect_pilot(pilot, 0)
 	await replicate(server)
 	check(pilot.active_contracts == saved, "Reconnect restores all runs and progress")
@@ -153,8 +152,9 @@ func run() -> void:
 	var departing := server.session.ships[spectator.multiplayer.get_unique_id()]
 	departing.position = scout.home_position + Vector3(0, 0, 80)
 	scout.take_damage(1, departing)
+	var departing_id := spectator.multiplayer.get_unique_id()
 	spectator.session.disconnect_session("Leave before kill")
-	await settle(0.2)
+	await wait_until(func(): return not server.session.ships.has(departing_id))
 	scout.take_damage(scout.max_hull + scout.max_shield + 1.0, remote)
 	await connect_pilot(spectator, 2)
 	await replicate(server)
@@ -162,7 +162,7 @@ func run() -> void:
 	var paid_balance := pilot.credits
 	var remaining := pilot.active_contracts.duplicate(true)
 	server.session.disconnect_session("Restart")
-	await settle(0.3)
+	await wait_until(clients_inactive.bind(server))
 	check(host_session(server, CONTRACT_PORT) == OK, "Server reopens ledger")
 	await connect_pilot(pilot, 0)
 	await replicate(server)
@@ -173,7 +173,7 @@ func run() -> void:
 	check(pilot.active_contracts["scout"]["run"] != first["scout"]["run"], "Repeated hunt gets a fresh run identity")
 	pilot.session.combat.contract_request.rpc_id(1, 0, "abandon", "scout", first["scout"]["run"])
 	pilot.session.combat.contract_request.rpc_id(1, 0, "claim", "scout", first["scout"]["run"])
-	await settle(0.1)
+	await server_round_trip(pilot)
 	await replicate(server)
 	check(pilot.active_contracts.size() == 3 and pilot.credits == paid_balance, "Stale requests cannot alter repeated hunts or pay rewards")
 	await action(server, pilot, "abandon", "scout")
@@ -185,7 +185,7 @@ func run() -> void:
 	await kill(server, "Sentinel", [pilot])
 	check(HuntingContracts.ready(pilot.active_contracts["sentinel"]) and pilot.credits == PilotStore.MAX_CREDITS, "Full wallet retains the whole completed reward")
 	server.session.disconnect_session("Pending restart")
-	await settle(0.3)
+	await wait_until(clients_inactive.bind(server))
 	host_session(server, CONTRACT_PORT)
 	await connect_pilot(pilot, 0)
 	await replicate(server)
@@ -204,7 +204,7 @@ func run() -> void:
 		var code := OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--script", "res://tests/hunting_contracts_test.gd", "--", "--contract-save-failure=" + operation], output, true)
 		check(code == 1 and str(output).contains("CONTRACT_FAILURE_VERIFIED"), "Failed %s save publishes neither progress nor reward" % operation)
 	server.session.disconnect_session("Schema validation")
-	await settle(0.2)
+	await wait_until(clients_inactive.bind(server))
 	var ledger: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	var legacy := HuntingContracts.accept("scout")
 	legacy["reward"] = 90
@@ -224,7 +224,7 @@ func run() -> void:
 	await replicate(server)
 	check(pilot.active_contracts.is_empty() and pilot.credits == 190, "Legacy completed hunts pay automatically on connection")
 	server.session.disconnect_session("Legacy paid")
-	await settle(0.2)
+	await wait_until(clients_inactive.bind(server))
 	ledger["pilots"]["pilot0"].erase("contract")
 	var malformed := legacy.duplicate()
 	malformed["progress"] = 4
@@ -248,7 +248,7 @@ func failed_transaction(operation: String) -> void:
 	pilot.session.credential_id = "pilot0"
 	pilot.session.credential_token = test_token(0)
 	pilot.session.join("127.0.0.1", test_port(CONTRACT_PORT + 2))
-	await settle(0.5)
+	await wait_until(func(): return pilot.session.active and server.session.ships.size() == 1)
 	if server.session.ships.size() != 1:
 		quit(2)
 		return

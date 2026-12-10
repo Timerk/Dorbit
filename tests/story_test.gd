@@ -105,7 +105,7 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	var lab: Dictionary = store.pilots[pilot_id]["skylab"]
 	check(Research.learn_blocker(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating", lab["inventory"]).begins_with("Need Emberglass"), "A new pilot lacks the refined stock for a first research level")
 	pilot.session.combat.request_lab("upgrade", {"module": "enduriumCollector"})
-	await settle(0.1)
+	await station_settled(pilot)
 	await replicate(server)
 	check(saved(server, pilot)["step"] == 10 and pilot.session.combat.station_message == "Upgrade Basic first.", "Collectors cannot outgrow Basic, which the first step teaches")
 	var credits: int = store.pilots[pilot_id]["credits"]
@@ -113,7 +113,7 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	# Station menus stay open from the Skylab upgrade through the research level.
 	pilot.paused = true
 	pilot.session.combat.request_lab("upgrade", {"module": "basic"})
-	await settle(0.1)
+	await station_settled(pilot)
 	await replicate(server)
 	lab = store.pilots[pilot_id]["skylab"]
 	check(saved(server, pilot)["step"] == 11 and store.pilots[pilot_id]["credits"] == credits - 500 + 1000 and int(lab["inventory"]["prometid"]) == prometid + 50, "A Basic upgrade pays the step reward and lab stock with its cost")
@@ -122,12 +122,12 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	check(pilot.story_sites.comm_lines.size() == 2 and pilot.story_sites.comm_lines[1][0] == "sato", "Sato briefs the research step")
 	server.session.ships[id].position = Vector3(0, 0, 400)
 	pilot.session.combat.request_station("research", "reinforced_plating")
-	await settle(0.1)
+	await station_settled(pilot)
 	check(saved(server, pilot)["step"] == 11, "Research follows station service rules")
 	station(server, pilot)
 	var points: int = Research.state(store.pilots[pilot_id]["equipment"])["points"]
 	pilot.session.combat.request_station("research", "reinforced_plating")
-	await settle(0.1)
+	await station_settled(pilot)
 	await replicate(server)
 	check(saved(server, pilot)["step"] == 12 and Research.level(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating") == 1 and Research.state(store.pilots[pilot_id]["equipment"])["points"] == points, "Learning a level with the granted stock completes Countermeasures and refunds its point")
 	check(pilot.session.combat.station_message.ends_with("Countermeasures complete: +2,000 CR and +1 research points."), "The research confirmation reports the step reward")
@@ -143,14 +143,14 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 		await kill(server, "Scout", [pilot])
 	check(saved(server, pilot)["step"] == 13, "Three Scout kills complete the field test")
 	pilot.session.combat.request_lab("finish_upgrade", {"module": "basic"})
-	await settle(0.1)
+	await station_settled(pilot)
 	check(saved(server, pilot)["step"] == 13 and store.pilots[pilot_id]["skylab"]["modules"]["basic"]["level"] == 2, "Finishing Basic is not itself a story step")
 	pilot.session.combat.request_lab("upgrade", {"module": "terbiumCollector"})
-	await settle(0.1)
+	await station_settled(pilot)
 	await replicate(server)
 	check(saved(server, pilot)["step"] == 14 and store.pilots[pilot_id]["skylab"]["modules"]["terbiumCollector"]["upgrade"] != null, "A collector upgrade completes Raw Supply once Basic allows it")
 	pilot.session.combat.request_lab("ship", {"manifest": {"prometium": 10}})
-	await settle(0.1)
+	await station_settled(pilot)
 	await replicate(server)
 	check(saved(server, pilot)["step"] == 15 and store.pilots[pilot_id]["skylab"]["shipment"] != null, "Dispatching a shipment completes the supply line")
 	points = Research.state(store.pilots[pilot_id]["equipment"])["points"]
@@ -274,17 +274,17 @@ func run() -> void:
 	check(prometium >= 5, "Salvage provides Prometium for delivery")
 	server.session.ships[id].position = Vector3(0, 0, 400)
 	pilot.session.combat.request_station("story_deliver", "")
-	await settle(0.1)
+	await station_settled(pilot)
 	check(saved(server, pilot)["step"] == 7, "Delivery follows station service rules")
 	station(server, pilot)
 	credits = store.pilots[pilot_id]["credits"]
 	pilot.session.combat.request_station("story_deliver", "")
-	await settle(0.1)
+	await station_settled(pilot)
 	await replicate(server)
 	hold = store.pilots[pilot_id]["cargo"][store.pilots[pilot_id]["equipment"]["active_ship"]]
 	check(saved(server, pilot)["step"] == 8 and int(hold.get("prometium", 0)) == prometium - 5 and store.pilots[pilot_id]["credits"] == credits + 2000, "Delivery consumes cargo and pays in one transaction")
 	pilot.session.combat.request_station("story_deliver", "")
-	await settle(0.1)
+	await station_settled(pilot)
 	check(saved(server, pilot)["step"] == 8 and pilot.session.combat.station_message == "Nothing to deliver for this step.", "Repeated delivery cannot pay twice")
 	await reach(server, pilot, 6.1)
 	check(saved(server, pilot)["step"] == 9, "Holding at the beacon lights it")
@@ -317,17 +317,17 @@ func run() -> void:
 	await process_frame
 	await capture(partner, "story-board")
 	partner.session.combat.request_station("story_deliver", "")
-	await settle(0.1)
+	await station_settled(partner)
 	check(partner.session.combat.station_message == "Nothing to deliver for this step.", "Delivery is limited to delivery steps")
 	credits = store.pilots[partner_id]["credits"]
 	research = Research.state(store.pilots[partner_id]["equipment"])["points"]
 	partner.hud.act_on_story("story_skip")
-	await settle(0.1)
+	await station_settled(partner) # Returns at once when the press only arms confirmation.
 	check(saved(server, partner) == Story.empty() and partner.hud.story_skip.text.begins_with("CONFIRM") and partner.hud.story_skip_chapter == 0, "The first skip press only asks for confirmation")
 	# The prologue finishes before the armed confirmation is pressed, as when a hunt
 	# completes Standing Orders; the confirmation must not carry over to chapter 1.
 	partner.session.combat.request_station("story_skip", "0")
-	await settle(0.1)
+	await station_settled(partner)
 	await replicate(server)
 	check(saved(server, partner) == {"step": 10, "progress": 0} and store.pilots[partner_id]["credits"] == credits + 17300 and Research.state(store.pilots[partner_id]["equipment"])["points"] == research + 4, "Skipping completes the prologue and pays its remaining rewards")
 	check(partner.session.combat.station_message == "Prologue skipped. +17,300 CR and +4 research points.", "The skip confirmation names the prologue")
@@ -344,28 +344,28 @@ func run() -> void:
 	credits = store.pilots[partner_id]["credits"]
 	partner.hud.story_skip_chapter = 0
 	partner.hud.act_on_story("story_skip")
-	await settle(0.1)
+	await station_settled(partner) # Returns at once when the press only arms confirmation.
 	check(saved(server, partner) == {"step": 10, "progress": 0} and partner.hud.story_skip_chapter == 1 and partner.hud.story_skip.text.begins_with("CONFIRM"), "A confirmation armed for the prologue only re-arms for chapter 1")
 	partner.session.combat.request_station("story_skip", "0")
-	await settle(0.1)
+	await station_settled(partner)
 	check(saved(server, partner) == {"step": 10, "progress": 0} and store.pilots[partner_id]["credits"] == credits and partner.session.combat.station_message.begins_with("Story chapter changed."), "The server rejects a skip named for an earlier chapter")
 	var stock: Dictionary = store.pilots[partner_id]["skylab"]["inventory"].duplicate()
 	partner.hud.act_on_story("story_skip")
-	await settle(0.1)
+	await station_settled(partner) # Returns at once when the press only arms confirmation.
 	await replicate(server)
 	var lab: Dictionary = store.pilots[partner_id]["skylab"]["inventory"]
 	check(Story.complete(saved(server, partner)) and store.pilots[partner_id]["credits"] == credits + 11500 and int(lab["prometid"]) >= int(stock["prometid"]) + 50 and int(lab["duranium"]) >= int(stock["duranium"]) + 50, "Skipping chapter 1 pays its credits and lab stock")
 	partner.session.combat.request_station("story_skip", "1")
-	await settle(0.1)
+	await station_settled(partner)
 	check(store.pilots[partner_id]["credits"] == credits + 11500 and partner.session.combat.station_message == "Story already complete.", "A completed story cannot be skipped again")
 	server.session.disconnect_session("Restart")
-	await settle(0.3)
+	await wait_until(clients_inactive.bind(server))
 	check(server.session.host(test_port(CONTRACT_PORT)) == OK, "Server reopens the ledger")
 	await connect_pilot(pilot, 0)
 	await settle(0.1)
 	check(Story.complete(pilot.story_state()), "Restart restores the completed chapter")
 	server.session.disconnect_session("Schema validation")
-	await settle(0.2)
+	await wait_until(clients_inactive.bind(server))
 	var ledger: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(store.path))
 	ledger["pilots"]["pilot0"]["equipment"]["story"] = {"step": 17, "progress": 0}
 	write_ledger(store.path, ledger)

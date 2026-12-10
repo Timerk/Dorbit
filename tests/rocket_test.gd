@@ -20,7 +20,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24839))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	if not client.session.active:
 		check(false, "Rocket pilot authenticates")
@@ -54,7 +54,7 @@ func run() -> void:
 	await replicate(server)
 	var item := "purchase-%d" % combat.inventory["revision"]
 	combat.request_station("fit", item, "starter", "launcher1")
-	await settle()
+	await station_settled(client)
 	await replicate(server)
 	check(weapons.capacity == 5 and Equipment.valid(combat.inventory), "Owned Rook II fits the dedicated launcher slot")
 	var fitting := Equipment.starter()
@@ -65,7 +65,7 @@ func run() -> void:
 	client.main_menu.hide_pages()
 	client.set_paused(false)
 	client.session.launch()
-	await settle()
+	await wait_until(func(): return not client.preflight)
 	var enemy := server.alien
 	enemy.max_hull = 1_000_000
 	enemy.max_shield = 100_000
@@ -90,9 +90,9 @@ func run() -> void:
 	var expected: float = weapons.pending[0]["damage"]
 	check(expected >= 800 and expected <= 1000 and enemy.hull + enemy.shield == health_before, "Damage is an absolute 80-100% roll and waits for authoritative impact")
 	combat.request_ammo("plt-2021")
-	await settle()
+	await server_round_trip(client)
 	combat.request_rocket("single")
-	await settle()
+	await server_round_trip(client)
 	check(remote.ammo["plt-2021"] == before["plt-2021"] and weapons.single_cooldown > 0, "Ammo switching cannot bypass shared single cooldown")
 	client.select_target(client.aliens[1])
 	weapons.tick(0.7)
@@ -100,7 +100,7 @@ func run() -> void:
 	check(is_equal_approx(shield_before - enemy.shield, expected * enemy.shield_absorption), "Rocket damage follows existing shield absorption")
 	weapons.tick(2.1)
 	combat.request_ammo("r-310")
-	await settle()
+	await server_round_trip(client)
 	client.select_target(client.alien)
 	roll(weapons, false, 0.7)
 	health_before = enemy.hull + enemy.shield
@@ -110,13 +110,13 @@ func run() -> void:
 	weapons.tick(2.1)
 	check(remote.ammo["r-310"] == single_before - 1 and enemy.hull + enemy.shield == health_before, "Quickslot rocket command launches once; misses consume ammunition and deal zero damage")
 	combat.rocket_request.rpc_id(1, request_sequence, 0, "single", "", 0, enemy.life)
-	await settle()
+	await server_round_trip(client)
 	check(remote.ammo["r-310"] == single_before - 1 and weapons.pending.is_empty(), "Repeated request cannot launch again even after cooldown expires")
 	combat.request_ammo("plt-2021")
-	await settle()
+	await server_round_trip(client)
 	single_before = remote.ammo["r-310"]
 	await press(client, KEY_5)
-	await settle()
+	await server_round_trip(client)
 	check(weapons.single_type == "r-310" and remote.ammo["r-310"] == single_before - 1 and weapons.pending.size() == 1 and not client.auto_fire, "Rocket ammo quickslot with a locked alien selects and fires that rocket")
 	weapons.tick(2.1)
 	before = remote.ammo.duplicate()
@@ -135,7 +135,7 @@ func run() -> void:
 	check(weapons.activate(enemy) == "NO LAUNCHER EQUIPPED", "No launcher equipped gives clear feedback")
 	weapons.equip(5)
 	combat.request_ammo("hstrm-01")
-	await settle()
+	await server_round_trip(client)
 	client.select_target(null)
 	await press(client, KEY_G)
 	weapons.tick(0.9)
@@ -144,7 +144,7 @@ func run() -> void:
 	check(weapons.loaded == 2 and remote.ammo["hstrm-01"] == before["hstrm-01"] and weapons.available("hstrm-01") == before["hstrm-01"] - 2, "Loading reserves rounds without losing or charging them twice")
 	check(weapons.activate(null) == "INVALID TARGET" and weapons.loaded == 2, "Invalid partial firing preserves loaded rockets")
 	combat.request_ammo("eco-10")
-	await settle()
+	await server_round_trip(client)
 	check(weapons.loaded == 0 and weapons.available("hstrm-01") == before["hstrm-01"], "Changing launcher ammo returns all unfired reservations")
 	weapons.activate(null)
 	weapons.tick(2.1)
@@ -174,7 +174,7 @@ func run() -> void:
 	check(client.auto_fire, "Clicking the rocket button leaves Space available for laser combat")
 	await press(client, KEY_SPACE)
 	combat.request_rocket("launcher")
-	await settle()
+	await server_round_trip(client)
 	if DisplayServer.get_name() != "headless":
 		await replicate(server)
 		var visible_rockets := get_nodes_in_group("rocket_feedback").filter(func(node: Node): return node.get_parent() == client)
@@ -223,7 +223,7 @@ func run() -> void:
 	before = remote.ammo.duplicate()
 	combat.rocket_request_sequence += 1
 	combat.rocket_request.rpc_id(1, combat.rocket_request_sequence, 999, "single", "", 0, enemy.life)
-	await settle()
+	await server_round_trip(client)
 	check(remote.ammo == before and weapons.pending.is_empty(), "Old flight-life requests cannot fire after rescue or hull changes")
 	await failed_debit(server, remote, enemy)
 	check(not client.player.rockets.fire_single(client.alien).is_empty(), "Client cannot simulate firing or damage locally")
@@ -235,10 +235,11 @@ func run() -> void:
 	weapons.activate(null)
 	weapons.tick(2.1)
 	check(weapons.loaded == 2, "Prepare unfired reservations before disconnect")
+	var leaving := client.multiplayer.get_unique_id()
 	client.session.disconnect_session("Rocket reconnect check")
-	await settle()
+	await wait_until(func(): return not server.session.ships.has(leaving))
 	client.session.join("127.0.0.1", test_port(24839))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	check(client.player.ammo == before and client.player.rockets.loaded == 0, "Reconnect retains spent ammunition and releases reservations")
 	await boosted_rockets(server, client, server.session.ships[client.multiplayer.get_unique_id()], enemy)
@@ -259,7 +260,7 @@ func boosted_rockets(server: Sector, client: Sector, remote: Pilot, enemy: Alien
 	check(store.commit({}, {}, {"pilot0": cargo}), "Seed cargo for confirmed rocket update")
 	server.session.combat.cargo_holds[client.multiplayer.get_unique_id()] = cargo
 	server.session.combat.publish_inventory(client.multiplayer.get_unique_id())
-	await settle()
+	await wait_until(func(): return client.cargo.get("seprom", 0) == 1)
 	client.main_menu.select_page("refining")
 	var menu := client.resource_workshop
 	menu.select_tab("update")
@@ -273,7 +274,7 @@ func boosted_rockets(server: Sector, client: Sector, remote: Pilot, enemy: Alien
 	check(ResourceBoosts.remaining(remote.resource_boosts, "rockets") == 10 and not client.cargo.has("seprom"), "Confirmed rocket update spends one cargo unit and persists ten rounds")
 	client.set_paused(false)
 	client.session.launch()
-	await settle()
+	await wait_until(func(): return not client.preflight)
 	remote.position = Sector.STATION_POSITION + Vector3(0, Sector.PROTECTION_RADIUS + 80.0, 0)
 	remote.set_meta("docked", false)
 	enemy.position = remote.position + Vector3(0, 0, -70)
@@ -313,10 +314,11 @@ func boosted_rockets(server: Sector, client: Sector, remote: Pilot, enemy: Alien
 	weapons.launcher_cooldown = 0
 	await failed_debit(server, remote, enemy)
 	check(ResourceBoosts.remaining(remote.resource_boosts, "rockets") == 7, "Failed rocket debit preserves boost reserve")
+	var leaving := client.multiplayer.get_unique_id()
 	client.session.disconnect_session("Rocket boost reconnect")
-	await settle()
+	await wait_until(func(): return not server.session.ships.has(leaving))
 	client.session.join("127.0.0.1", test_port(24839))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	check(ResourceBoosts.remaining(client.player.resource_boosts, "rockets") == 7, "Reconnect restores remaining rocket boost")
 

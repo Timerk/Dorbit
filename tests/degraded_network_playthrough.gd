@@ -122,7 +122,7 @@ func admit_pilots() -> bool:
 		client.session.credential_token = test_token(index)
 		client.set_physics_process(true)
 	server.set_physics_process(true)
-	if not check_until(await wait_for(func() -> bool: return server.session.active), "Dedicated server opens its ENet port"):
+	if not check_until(await wait_until(func() -> bool: return server.session.active), "Dedicated server opens its ENet port"):
 		return false
 	# Establish one roster entry at a time. The next pilot joins after the
 	# previous one has authenticated and received its first playable state.
@@ -130,18 +130,18 @@ func admit_pilots() -> bool:
 		var client := clients[index]
 		if not check_until(client.session.join("127.0.0.1", test_port(PORT)) == OK, "Pilot %d starts joining through its relay" % index):
 			return false
-		var joined := await wait_for(func() -> bool:
-			return client.session.received_snapshot and not client.session.combat.inventory.is_empty(), 10000)
+		var joined := await wait_until(func() -> bool:
+			return client.session.received_snapshot and not client.session.combat.inventory.is_empty(), 10.0)
 		if not check_until(joined, "Pilot %d receives its initial snapshot and inventory (%s)" % [index, client.session.status]):
 			return false
 		var id := client.multiplayer.get_unique_id()
 		peer_ids.append(id)
 		check(server.session.pilot_ids.get(id) == "pilot%d" % index, "Server admits the expected pilot identity")
-	if not check_until(await wait_for(roster_ready), "Each authenticated client receives the full roster and flight state"):
+	if not check_until(await wait_until(roster_ready), "Each authenticated client receives the full roster and flight state"):
 		return false
 	for client: Sector in clients:
 		client.session.combat.request_contract("accept", "scout")
-	if not check_until(await wait_for(func() -> bool: return contracts_at_start()), "Every pilot accepts the same Scout hunt at Outpost 01"):
+	if not check_until(await wait_until(func() -> bool: return contracts_at_start()), "Every pilot accepts the same Scout hunt at Outpost 01"):
 		return false
 
 	var observer := clients[-1]
@@ -152,18 +152,18 @@ func admit_pilots() -> bool:
 	# The valid request follows on the same reliable channel, so its response
 	# establishes that the server processed the wrong-life request first.
 	observer.session.combat.request_contract("accept", "sentinel")
-	if not check_until(await wait_for(func() -> bool: return observer.active_contracts.has("sentinel")), "The valid follow-up contract request reaches the server"):
+	if not check_until(await wait_until(func() -> bool: return observer.active_contracts.has("sentinel")), "The valid follow-up contract request reaches the server"):
 		return false
 	check(progress_state(observer, peer_ids[-1]) == baseline, "Wrong-life contract request leaves the Scout hunt, wallet and health untouched")
 
 	Input.action_press("move_up")
-	var climbed := await wait_for(func() -> bool:
+	var climbed := await wait_until(func() -> bool:
 		for id: int in peer_ids:
 			if server.session.ships[id].position.y < 240.0:
 				return false
 		return true)
 	Input.action_release("move_up")
-	return check_until(climbed and await wait_for(stopped), "Pilots fly clear of station protection and brake before measurement")
+	return check_until(climbed and await wait_until(stopped), "Pilots fly clear of station protection and brake before measurement")
 
 
 func roster_ready() -> bool:
@@ -265,7 +265,7 @@ func measure_flight() -> Dictionary:
 
 
 func play_combat() -> Dictionary:
-	if not check_until(await wait_for(stopped), "Pilot formation brakes for the encounter"):
+	if not check_until(await wait_until(stopped), "Pilot formation brakes for the encounter"):
 		return {}
 	var first := server.session.ships[peer_ids[0]]
 	var second := server.session.ships[peer_ids[1]]
@@ -277,7 +277,7 @@ func play_combat() -> Dictionary:
 		health_before.append(Vector2(ship.hull, ship.shield))
 	var start := traffic_totals()
 	var start_usec := Time.get_ticks_usec()
-	var ready := await wait_for(func() -> bool:
+	var ready := await wait_until(func() -> bool:
 		for client: Sector in clients:
 			var enemy: Alien = client.aliens[SCOUT]
 			if not enemy.available() or enemy.life != scout.life:
@@ -335,7 +335,7 @@ func wait_for_outcomes(reward: int) -> bool:
 	var health_frames: Dictionary[int, Dictionary] = {}
 	var reward_notices: Array[bool] = [false, false]
 	var expected_notice := "Alien destroyed. Your share: +%d credits." % reward
-	return await wait_for(func() -> bool:
+	return await wait_until(func() -> bool:
 		var sequence := server.session.snapshot_sequence
 		# After the kill, shield regeneration can make the authority's current
 		# health differ from what it sent. Capture at the snapshot tick and
@@ -347,7 +347,7 @@ func wait_for_outcomes(reward: int) -> bool:
 			health_frames[sequence] = health
 		for index in SHOOTERS:
 			reward_notices[index] = reward_notices[index] or clients[index].toast == expected_notice
-		return outcomes_replicated(reward, health_frames, reward_notices), 5000)
+		return outcomes_replicated(reward, health_frames, reward_notices), 5.0)
 
 
 func outcomes_replicated(reward: int, health_frames: Dictionary[int, Dictionary], reward_notices: Array[bool]) -> bool:
@@ -400,13 +400,6 @@ func stopped() -> bool:
 		if server.session.ships[id].velocity.length() > 1.0:
 			return false
 	return true
-
-
-func wait_for(condition: Callable, timeout_ms: int = 7000) -> bool:
-	var deadline := Time.get_ticks_msec() + timeout_ms
-	while not condition.call() and Time.get_ticks_msec() < deadline:
-		await physics_frame
-	return condition.call()
 
 
 func check_until(condition: bool, description: String) -> bool:

@@ -49,14 +49,12 @@ func run() -> void:
 		peer.session.credential_token = test_token(index)
 	for peer: Sector in [server, observer, mover]:
 		peer.set_physics_process(true)
-	await settle()
+	await wait_until(func(): return server.session.active, 8.0, "the dedicated server opens its port")
 	observer.session.use_net_simulator = true
 	observer.session.net_simulator.set_seed(5)
 	observer.session.net_simulator.set_round_trip(150.0, 30.0, 5.0)
 	check(observer.session.join("127.0.0.1", test_port(PORT)) == OK and mover.session.join("127.0.0.1", test_port(PORT)) == OK, "Both pilots start joining")
-	var deadline := Time.get_ticks_msec() + 15000
-	while not (observer.session.received_snapshot and mover.session.received_snapshot) and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return observer.session.received_snapshot and mover.session.received_snapshot, 15.0)
 	mover_id = mover.multiplayer.get_unique_id()
 	check(observer.session.received_snapshot and mover.session.received_snapshot and server.session.ships.has(mover_id), "Both pilots join the dedicated server")
 	if failures > 0:
@@ -102,9 +100,7 @@ func run() -> void:
 
 	# Leaving forgets the remote pilot's buffer.
 	mover.session.disconnect_session("Test leave")
-	deadline = Time.get_ticks_msec() + 5000
-	while observer.session.ships.has(mover_id) and Time.get_ticks_msec() < deadline:
-		await process_frame
+	await wait_until(func(): return not observer.session.ships.has(mover_id), 5.0, "", true)
 	check(not observer.session.ships.has(mover_id) and not observer.session.remote_buffers.has(mover_id), "A departed pilot's interpolation buffer is cleared")
 	observer.session.disconnect_session("Test leave")
 	check(not observer.session.clock.synced and observer.session.remote_buffers.is_empty(), "Disconnecting resets the clock and buffers")

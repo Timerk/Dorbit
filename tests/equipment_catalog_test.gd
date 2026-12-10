@@ -27,7 +27,7 @@ func run() -> void:
 	client.session.credential_id = "pilot0"
 	client.session.credential_token = test_token(0)
 	client.session.join("127.0.0.1", test_port(24743))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	check(client.session.active, "Reference pilot authenticates")
 	if not client.session.active:
@@ -155,12 +155,11 @@ func run() -> void:
 	check(client.equipment_menu.ship_stats.text.contains("+26.25 damage against aliens") and client.equipment_menu.ship_stats.text.contains("12.50%"), "Fitting screen explains both special bonuses")
 	await screenshot(client, "catalog-fitting")
 	var saved: Dictionary = combat.inventory.duplicate(true)
-	client.session.disconnect_session("Reference restart")
-	await settle()
+	await leave(client, "Reference restart")
 	server.session.disconnect_session("Reference restart")
 	check(host_session(server, 24743) == OK, "Server restarts with the expanded catalog save")
 	client.session.join("127.0.0.1", test_port(24743))
-	await settle(0.5)
+	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	check(combat.inventory == saved and client.player.npc_laser_damage == 26.25 and client.player.shield_regen_bonus == 0.125 and client.player.cruise_speed == 51, "Restart preserves every catalog item, fitting and special bonus")
 	check(combat.inventory["items"]["legacy-laser"]["model"] == "lf-2" and combat.inventory["ships"]["starter"] == "pathfinder", "Restart preserves the original item and starter hull identifiers")

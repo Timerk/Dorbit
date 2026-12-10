@@ -64,7 +64,7 @@ func run() -> void:
 		client.session.credential_id = "pilot%d" % index
 		client.session.credential_token = test_token(index)
 		client.session.join("127.0.0.1", test_port(24851))
-	await settle(0.6)
+	await wait_until(func(): return server.session.ships.size() == 2 and owner.session.active and viewer.session.active)
 	check(server.session.ships.size() == 2, "Two authenticated pilots connect")
 	if server.session.ships.size() != 2:
 		finish()
@@ -72,7 +72,7 @@ func run() -> void:
 	await replicate(server)
 	for client in [owner, viewer]:
 		client.session.launch()
-	await settle()
+	await wait_until(func(): return not owner.preflight and not viewer.preflight)
 	await replicate(server)
 	check(not owner.preflight and not viewer.preflight, "Both pilots launch into flight")
 	var id := owner.multiplayer.get_unique_id()
@@ -108,7 +108,7 @@ func run() -> void:
 	await replicate(server)
 	owner.set_paused(false)
 	owner.session.request_jump()
-	await settle(0.3)
+	await wait_until(func(): return ship.map_id == 1 and owner.map_id == 1 and viewer.session.ships.has(id) and viewer.session.ships[id].map_id == 1)
 	check(ship.map_id == 1 and owner.map_id == 1, "Owner jumps to the next map")
 	check(viewer_log.received[id].size() > before and viewer.session.ships[id].map_id == 1, "Viewer learns of the map change")
 	check(private_free(viewer_log.received[id].slice(before)), "Map change acknowledgements omit private progress for viewers")
@@ -116,7 +116,7 @@ func run() -> void:
 
 	# Docking sends the owner its full state and other peers only public state.
 	owner.session.quit_to_menu()
-	await settle(0.3)
+	await wait_until(func(): return ship.get_meta("docked", false) and owner.preflight and not viewer.session.ships.has(id))
 	check(ship.get_meta("docked", false) and owner.preflight, "Owner docks from flight")
 	check(not viewer.session.ships.has(id), "Viewer removes the docked pilot")
 	check(owner.credits == 7777 and owner.kills == 4 and owner.active_contracts.size() == 2, "Docking preserves the owner's progress")

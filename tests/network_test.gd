@@ -13,6 +13,9 @@ func _initialize() -> void:
 	if not TestProfile.guard(self):
 		return
 	OS.unset_environment("DORBIT_PILOT_FILE")
+	# Condition waits send requests faster than any pilot can; only
+	# skylab_persistence_test checks the per-pilot request budget.
+	RequestBudget.enforced = false
 	run.call_deferred()
 
 
@@ -94,8 +97,41 @@ func test_token(index: int) -> String:
 	return ("test-pilot-%d" % index).sha256_text()
 
 
+## Waits a fixed time. Prefer wait_until when a test needs a state, such as a
+## join, reply or replicated value: keep settle only where elapsed time is
+## itself under test, or for checks that nothing happens without a signal.
 func settle(seconds: float = 0.15) -> void:
 	await create_timer(seconds).timeout
+
+
+## Polls the condition once per physics frame until it holds or timeout seconds
+## pass, and returns whether it held. Returns as soon as the state arrives, so
+## fast machines don't wait out a fixed delay and slow ones get the full budget.
+## A non-empty label records a failed check naming the wait on timeout. Leave it
+## empty when the caller checks the result itself.
+## Set each_frame for states that last only a few frames: the uncapped game can
+## run several process frames, and a whole in-process login, between two physics
+## frames.
+func wait_until(condition: Callable, timeout: float = 8.0, label: String = "", each_frame: bool = false) -> bool:
+	var deadline := Time.get_ticks_msec() + int(timeout * 1000)
+	while not condition.call():
+		if Time.get_ticks_msec() >= deadline:
+			if not label.is_empty():
+				check(false, "Timed out after %.1f s waiting until %s" % [timeout, label])
+			return false
+		if each_frame:
+			await process_frame
+		else:
+			await physics_frame
+	return true
+
+
+## Waits until a join attempt resolves, by admission or rejection. A rejected
+## login leaves no state of its own, but the session stops connecting once the
+## server closes the attempt. Times out as a failed check, so a following
+## "cannot join" check cannot pass while the attempt is still pending.
+func attempt_ended(client: Sector, label: String) -> bool:
+	return await wait_until(func(): return not client.session.connecting, 8.0, label)
 
 
 func run() -> void:
@@ -105,7 +141,7 @@ func run() -> void:
 	await settle()
 	check(host_session(host, 24678) == OK, "Host opens an ENet server")
 	check(client.session.join("127.0.0.1", test_port(24678)) == OK, "Client starts connecting")
-	await settle(0.5)
+	await wait_until(func(): return client.session.active and host.session.ships.size() == 2 and client.session.ships.size() == 2)
 	check(client.session.active, "Client connects to host")
 	check(host.session.ships.size() == 2 and client.session.ships.size() == 2, "Both peers receive the same roster")
 	if host.session.ships.size() != 2:
@@ -117,7 +153,7 @@ func run() -> void:
 	check(client.player.camera.current, "The local camera stays active after remote ships spawn")
 	var start := host.session.ships[id].position
 	client.session.send_command(Vector3(0, 0, -99), Vector3.ZERO, true)
-	await settle()
+	await wait_until(func(): return host.session.commands.get(id, {}).get("boost", false))
 	for frame in range(12):
 		host.session.tick(1.0 / 60.0)
 		await physics_frame
@@ -125,14 +161,14 @@ func run() -> void:
 	check(host.player.position.is_equal_approx(Sector.SPAWN_POSITION), "Client commands cannot move the host player")
 	check(host.session.commands[id]["movement"].length() <= 1.0, "Host bounds oversized movement commands")
 	check(host.session.ships[id].energy < 100, "Host controls boost consumption")
-	await settle()
+	await wait_until(func(): return client.session.received_snapshot and client.player.energy < 100)
 	check(client.session.received_snapshot, "Client receives authoritative snapshots")
 	check(client.player.energy < 100, "Host boost energy reaches the client")
 	# The server follows requested facing at a bounded rate instead of snapping to it.
 	var remote := host.session.ships[id]
 	remote.rotation = Vector3.ZERO
 	client.session.send_command(Vector3.ZERO, Vector3(0, PI, 0), false)
-	await settle(0.06)
+	await wait_until(command_arrived.bind(host, id, Vector3(0, PI, 0)))
 	host.session.tick(1.0 / 60.0)
 	var turn_limit := Pilot.MAX_TURN_RATE * (1.0 / 60.0 + Pilot.TURN_LATENCY_ALLOWANCE) + 0.001
 	check(absf(remote.rotation.y) <= turn_limit, "Host limits an instant 180-degree turn request")
@@ -144,48 +180,49 @@ func run() -> void:
 	for step in range(1, 9):
 		var angles := Vector3(clampf(0.25 * step, -1.48, 1.48), wrapf(PI + 0.4 * step, -PI, PI), 0)
 		client.session.send_command(Vector3.ZERO, angles, false)
-		await settle(0.06)
+		await wait_until(command_arrived.bind(host, id, angles))
 		for frame in range(3):
 			host.session.tick(1.0 / 60.0)
 		tracked = tracked and absf(angle_difference(remote.rotation.y, angles.y)) < 0.001 and absf(remote.rotation.x - angles.x) < 0.001
 	check(tracked, "Normal steering converges on every command without server lag")
 	client.session.send_command(Vector3.ZERO, Vector3.ZERO, false)
-	await settle(0.06)
+	await wait_until(command_arrived.bind(host, id, Vector3.ZERO))
 	var command_before: Dictionary = host.session.commands[id].duplicate()
 	var valid := FlightInput.encode(0, false, 0, -1, 0, [{"seq": 1 << 20, "movement": Vector3.ONE, "boost": true, "facing": Vector3.ZERO}])
 	client.session.flight_inputs.rpc_id(1, PackedByteArray([1, 2, 3]))
 	client.session.flight_inputs.rpc_id(1, valid + PackedByteArray([0]))
 	client.session.flight_inputs.rpc_id(1, valid.slice(0, valid.size() - 1))
+	# Rejected packets change nothing and the host sends no reply to wait for.
 	await settle()
 	check(host.session.commands[id] == command_before, "Host rejects malformed input packets")
 	client.session.send_command(Vector3(NAN, INF, -INF), Vector3(NAN, INF, 0), true)
-	await settle()
+	await wait_until(func(): return host.session.commands[id]["boost"])
 	var forged: Dictionary = host.session.commands[id]
 	check(forged["movement"].is_finite() and forged["movement"].length() <= 1.0 and forged["rotation"].is_finite() and absf(forged["rotation"].x) <= 1.48, "Non-finite inputs decode to finite, bounded values")
 	client.session.send_command(Vector3.ZERO, Vector3.ZERO, false)
-	await settle()
-	await settle(0.6)
+	# Input timeouts count server ticks, so the 30 ticks below need no wall-clock wait.
+	await wait_until(func(): return command_arrived(host, id, Vector3.ZERO) and not host.session.commands[id]["boost"])
 	for frame in range(30):
 		host.session.tick(1.0 / 60.0)
 	check(host.session.ships[id].velocity.is_zero_approx(), "Missing commands time out and brake the ship")
 	check(late.session.join("127.0.0.1", test_port(24678)) == OK, "A late player starts joining")
-	await settle(0.5)
+	await wait_until(func(): return host.session.ships.size() == 3 and client.session.ships.size() == 3 and late.session.ships.size() == 3)
 	check(host.session.ships.size() == 3 and client.session.ships.size() == 3 and late.session.ships.size() == 3, "Late join replicates all players to all peers")
 	host.set_paused(true)
 	client.session.send_command(Vector3(0, 1, 0), Vector3.ZERO, false)
-	await settle()
+	await wait_until(func(): return host.session.commands[id]["movement"].y > 0)
 	var before_pause := host.session.ships[id].position
 	host._physics_process(0.1)
 	check(host.session.ships[id].position.y > before_pause.y, "Host menu does not pause remote players")
 	client.session.disconnect_session("Test leave")
-	await settle()
+	await wait_until(func(): return host.session.ships.size() == 2 and late.session.ships.size() == 2)
 	check(host.session.ships.size() == 2 and late.session.ships.size() == 2, "Leaving removes the remote ship everywhere")
 	check(client.alien.alive and not client.session.active, "Leaving restores the solo encounter")
 	check(client.session.join("127.0.0.1", test_port(24678)) == OK, "A disconnected player can reconnect")
-	await settle(0.5)
+	await wait_until(func(): return host.session.ships.size() == 3 and client.session.ships.size() == 3)
 	check(host.session.ships.size() == 3 and client.session.ships.size() == 3, "Reconnect creates a fresh roster")
 	host.session.disconnect_session("Host leaving")
-	await settle(0.5)
+	await wait_until(func(): return not client.session.active and not late.session.active)
 	check(not client.session.active and not late.session.active, "Host disconnect returns all clients to solo")
 	check(client.session.menu.visible and client.alien.alive, "Host disconnect shows status and restores solo gameplay")
 	check(client.session.join("", test_port(24678)) == ERR_INVALID_PARAMETER, "An empty address is rejected")
@@ -193,6 +230,42 @@ func run() -> void:
 	client.session.tick(FlightSession.CONNECT_TIMEOUT + 1.0)
 	check(not client.session.connecting and client.session.menu.visible, "Unreachable host times out with a recoverable menu")
 	finish()
+
+
+## The server world that holds the client's ship, if any.
+func authority_for(client: Sector) -> Sector:
+	for viewport in worlds:
+		if not is_instance_valid(viewport) or viewport.get_child_count() == 0:
+			continue
+		var sector := viewport.get_child(0) as Sector
+		if sector != null and sector != client and sector.session.active and sector.multiplayer.is_server() and sector.session.ships.has(client.multiplayer.get_unique_id()):
+			return sector
+	return null
+
+
+## Whether the client has logged in and its server holds the pilot's ship.
+## A client session turns active at login, before the server spawns the ship
+## and, on a dedicated server, sends the pilot's inventory.
+func admitted(client: Sector) -> bool:
+	if not client.session.active:
+		return false
+	var server := authority_for(client)
+	return server != null and (not server.dedicated_server or not client.session.combat.inventory.is_empty())
+
+
+## Whether every client world has left its session, as after a server stops.
+func clients_inactive(server: Sector) -> bool:
+	for viewport in worlds:
+		var peer := viewport.get_child(0) as Sector
+		if peer != null and peer != server and peer.session.active:
+			return false
+	return true
+
+
+## Whether the host stores a client's latest command with this facing.
+func command_arrived(host: Sector, id: int, angles: Vector3) -> bool:
+	var rotation: Vector3 = host.session.commands.get(id, {}).get("rotation", Vector3.INF)
+	return rotation.is_equal_approx(FlightInput.quantize_facing(angles))
 
 
 func finish() -> void:
