@@ -13,6 +13,13 @@ var pitch := 0.55
 var distance := 9.2
 var dragging := false
 var frames_pending := 0
+## Overview: a slow orbit and gentle float, like a hangar display. Pauses for a
+## few seconds after the player rotates or zooms, and stops with Reduce motion.
+var idle_orbit := false
+var idle_time := 0.0
+var idle_hold := 0.0
+const IDLE_SPEED := 0.09
+const IDLE_HOLD := 5.0
 
 
 func _ready() -> void:
@@ -168,7 +175,15 @@ func request_render() -> void:
 	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if idle_orbit and not dragging and not MenuMotion.reduced and is_visible_in_tree() and is_instance_valid(hull):
+		idle_hold -= delta
+		if idle_hold <= 0.0:
+			idle_time += delta
+			yaw += delta * IDLE_SPEED
+			hull.position.y = sin(idle_time * 0.8) * 0.06
+			hull.rotation.z = sin(idle_time * 0.55) * 0.015
+			update_camera()
 	if frames_pending > 0:
 		frames_pending -= 1
 		if frames_pending == 0:
@@ -184,6 +199,7 @@ func update_camera() -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
+		idle_hold = IDLE_HOLD
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			dragging = event.pressed
 			if event.double_click:
@@ -196,6 +212,7 @@ func _gui_input(event: InputEvent) -> void:
 			update_camera()
 		accept_event()
 	elif event is InputEventMouseMotion and dragging:
+		idle_hold = IDLE_HOLD
 		yaw -= event.relative.x * .009
 		pitch = clampf(pitch + event.relative.y * .006, .10, 1.45)
 		update_camera()

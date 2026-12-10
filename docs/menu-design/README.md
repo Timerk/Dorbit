@@ -23,6 +23,50 @@ and the implementation define ownership, prices and configured controls.
 - Preserve existing functionality and accessible alternatives to dragging.
   Do not introduce equipment, settings or progression systems through mockups.
 
+## Front-end finish
+
+Motion and surfaces give the console a published-game feel without changing
+layouts, actions or input. They follow these rules:
+
+- Motion is short, eased and never blocks input. Pages cross-fade and slide in
+  about 0.25 s while their cards enter in a quick top-to-bottom stagger, and an
+  amber line sweeps down the content area. Controls stay clickable throughout,
+  because only modulation and the slide offset change.
+- The rail's amber edge glow glides between entries. Menu buttons, cards, tiles
+  and tabs share one hover or focus glow: an amber outline with a soft halo and
+  a lit bottom-right chamfer. It glides between items for mouse, keyboard and
+  controller alike and flashes briefly on press.
+- Wheel scrolling in menu lists eases rather than jumping.
+- The header wallet always holds the exact balance. A ticker counts toward a new
+  balance, and the wallet chip pulses amber on spending and green on income.
+  Station replies confirm with a chime, and refusals with a low buzz.
+- Cards use a shared glass material (`shaders/menu_glass.gdshader`): drifting
+  scanlines, faint grain and an occasional sheen, matching the flight HUD's
+  glass plates. The hangar backdrop drifts slowly with a slight pointer
+  parallax under a soft vignette. On Overview the live hull orbits slowly and
+  floats, pausing for five seconds after the player rotates or zooms it.
+- Desktop windows open on a boot screen: the brand reveal, a progress bar that
+  follows real start-up (menu built, pilot session, Start available) with
+  rotating tips, and a fade into the console. Any key or click skips it and
+  still reaches the console. The browser keeps its page loading screen.
+- Start opens hangar doors with a flash of light over the live flight view. The
+  flight view is already running underneath, so launch never waits on it.
+- Tooltips use one style: graphite glass, an amber edge, Rajdhani and a soft
+  shadow.
+- Interface sounds (hover, click, confirm, error and launch) are synthesized,
+  quiet and follow the master, effects and mute settings.
+- **Settings > Graphics > Interface > Reduce motion** turns off every
+  animation: transitions, glides, count-ups, the idle orbit, backdrop drift,
+  card shimmer, boot reveal and launch flash. Everything appears in its final
+  state at once. Sounds and the static finish remain.
+
+| Front end | Capture |
+| --- | --- |
+| Boot screen | [front-end-boot.webp](front-end-boot.webp) |
+| Overview, focus glow on Hangar | [front-end-overview.webp](front-end-overview.webp) |
+| Shop entering, rail glow gliding | [front-end-shop-entrance.webp](front-end-shop-entrance.webp) |
+| Reduce motion, hover glow and tooltip | [front-end-settings-interface.webp](front-end-settings-interface.webp) |
+
 The original menu images retain an illustrative outpost header. The written
 header and launch rules above take precedence over older images and prompts.
 

@@ -172,16 +172,7 @@ static func page_theme() -> Theme:
 	value.set_stylebox("hover", "PopupMenu", popup_hover)
 	value.set_color("font_hover_color", "PopupMenu", Color.WHITE)
 	value.set_constant("v_separation", "PopupMenu", 10)
-	var tip := chamfer(Color(SURFACE, 0.97), LINE, 0, 0)
-	tip.border_width_left = 3
-	tip.border_color = LINE
-	tip.content_margin_left = 12
-	tip.content_margin_right = 12
-	tip.content_margin_top = 6
-	tip.content_margin_bottom = 6
-	value.set_stylebox("panel", "TooltipPanel", tip)
-	value.set_color("font_color", "TooltipLabel", FlightHud.INK)
-	value.set_font_size("font_size", "TooltipLabel", 16)
+	tooltip(value)
 	# Slim sliders and scrollbars instead of engine defaults.
 	var track := StyleBoxFlat.new()
 	track.bg_color = Color("1c272e")
@@ -453,8 +444,45 @@ static func card(parent: Node) -> PanelContainer:
 		surface.set_content_margin_all(0)
 		cached["card"] = surface
 	panel.add_theme_stylebox_override("panel", cached["card"])
+	panel.material = glass()
 	parent.add_child(panel)
 	return panel
+
+
+## The shared card glass: drifting scanlines, grain and a passing sheen on the
+## card's own surface. Reduce motion freezes it through set_glass_motion().
+static func glass() -> ShaderMaterial:
+	if not cached.has("glass"):
+		var value := ShaderMaterial.new()
+		value.shader = preload("res://shaders/menu_glass.gdshader")
+		value.set_shader_parameter("motion", 0.0 if MenuMotion.reduced else 1.0)
+		cached["glass"] = value
+	return cached["glass"]
+
+
+static func set_glass_motion(enabled: bool) -> void:
+	glass().set_shader_parameter("motion", 1.0 if enabled else 0.0)
+
+
+## One tooltip style for every menu: graphite glass, an amber edge and Rajdhani.
+static func tooltip(value: Theme) -> void:
+	var tip := chamfer(Color(SURFACE, 0.97), LINE, 0, 8)
+	tip.border_width_left = 3
+	tip.border_color = Color(AMBER, 0.6)
+	tip.border_width_top = 1
+	tip.border_width_right = 1
+	tip.border_width_bottom = 1
+	tip.content_margin_left = 14
+	tip.content_margin_right = 14
+	tip.content_margin_top = 7
+	tip.content_margin_bottom = 8
+	tip.shadow_color = Color(0, 0, 0, 0.45)
+	tip.shadow_size = 10
+	tip.shadow_offset = Vector2(0, 4)
+	value.set_stylebox("panel", "TooltipPanel", tip)
+	value.set_font("font", "TooltipLabel", FONT)
+	value.set_color("font_color", "TooltipLabel", FlightHud.INK)
+	value.set_font_size("font_size", "TooltipLabel", 16)
 
 
 static func text(parent: Node, content: String, font_size: int = 14, color: Color = FlightHud.INK) -> Label:

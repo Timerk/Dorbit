@@ -472,6 +472,16 @@ navigation rail. The header shows the open page beside the brand. The rail
 uses tracked labels and marks the open page with an amber edge glow. Overview
 shades the hangar art behind its text and uses a chamfered specifications card
 and Start button.
+On 2026-12-10 the user requested an AAA front-end finish for the docked console,
+keeping every layout and function. Pages cross-fade and slide in with staggered
+cards; the rail glow and a shared hover/focus glow glide between items; wallet
+changes count up; cards use a shared glass material; the hangar backdrop drifts
+under a vignette; and the Overview hull orbits slowly. Desktop windows open on a
+boot screen with real start-up progress and tips, and Start plays a short
+launch transition over the live flight view. Quiet synthesized interface sounds
+follow the audio settings. Settings > Graphics > Interface > Reduce motion turns
+every animation off. None of this blocks input or delays launch. See the
+[front-end finish rules](docs/menu-design/README.md#front-end-finish).
 
 The [approved flight HUD](docs/hud-design/README.md) omits the full-width header,
 uses a shared small top margin for contracts/radar, and aligns ship, destination

@@ -55,6 +55,27 @@ var stat_dividers: Array[ColorRect] = []
 var home_shade: TextureRect
 var title_shade: TextureRect
 var fitting_stats := Equipment.StatsCache.new()
+## Front-end motion: effects layer, rail glow, page entrances and wallet count-up.
+var fx: MenuFx
+var rail_glow: Panel
+var rail_y := -1.0
+var rail_goal := -1.0
+var rail_tween: Tween
+var page_slide := 0.0
+var shown_page := ""
+var stagger_items: Array[Control] = []
+var intro := 1.0
+var wallet_ticker: Label
+var shown_credits := 0.0
+var credit_goal := -1
+var credit_tween: Tween
+var chip_tween: Tween
+var was_pending := false
+var pending_revision := -1
+var backdrop_material: ShaderMaterial
+var vignette: TextureRect
+var drift := Vector2.ZERO
+var drift_time := 0.0
 
 
 func _ready() -> void:
@@ -68,7 +89,10 @@ func _ready() -> void:
 	var menu_theme := Theme.new()
 	menu_theme.default_font = REGULAR
 	menu_theme.default_font_size = 18
+	StationUi.tooltip(menu_theme)
 	theme = menu_theme
+	MenuMotion.reduced = sector.settings.reduce_motion
+	StationUi.set_glass_motion(not MenuMotion.reduced)
 	canvas = Control.new()
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(canvas)
@@ -95,12 +119,23 @@ func _ready() -> void:
 	wallet = label(header, "", 26, AMBER, true)
 	wallet.add_theme_font_override("font", StationUi.tracked(true, 1))
 	wallet.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# Rolls through intermediate balances while the wallet label holds the exact one.
+	wallet_ticker = label(header, "", 26, AMBER, true)
+	wallet_ticker.add_theme_font_override("font", StationUi.tracked(true, 1))
+	wallet_ticker.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	wallet_ticker.hide()
 	sidebar = Panel.new()
 	sidebar.add_theme_stylebox_override("panel", edge(Color("0a1014"), "right"))
 	canvas.add_child(sidebar)
 	var kicker := label(sidebar, "STATION", 12, Color("60717e"), true)
 	kicker.add_theme_font_override("font", StationUi.tracked(true, 4))
 	kicker.position = Vector2(34, 8)
+	# The open page's amber edge glow glides between rail entries.
+	rail_glow = Panel.new()
+	rail_glow.name = "RailGlow"
+	rail_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rail_glow.add_theme_stylebox_override("panel", rail_style("pressed"))
+	sidebar.add_child(rail_glow)
 	build_navigation()
 	sidebar_rule = ColorRect.new()
 	sidebar_rule.color = LINE
@@ -132,7 +167,18 @@ func _ready() -> void:
 			compact.content_margin_left = 16
 			button.add_theme_stylebox_override(state, compact)
 	build_home()
+	fx = MenuFx.new()
+	fx.name = "MenuFx"
+	fx.sector = sector
+	sector.add_child(fx)
+	# Every time the console opens, its page plays its entrance again.
+	visibility_changed.connect(func(): shown_page = "")
 	hide()
+	# Only a desktop window's own game plays the boot screen; the browser page
+	# shows its own loading screen, and tests drive sectors in sub-viewports.
+	if not Sector.browser and sector.get_viewport() == sector.get_tree().root:
+		fx.boot.completed.connect(func(): shown_page = "")
+		fx.boot.start()
 
 
 func surface(background_color: Color, border: Color = LINE) -> StyleBoxFlat:
@@ -258,6 +304,9 @@ func build_navigation() -> void:
 			continue
 		var button := rail_button(entry[1], page, func(): select_page(page))
 		button.toggle_mode = true
+		# Page entries leave their highlight to the shared, gliding rail glow.
+		button.add_theme_stylebox_override("pressed", rail_style("selected"))
+		button.add_theme_stylebox_override("hover_pressed", rail_style("hover"))
 		navigation[page] = button
 
 
@@ -270,8 +319,26 @@ func build_home() -> void:
 	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop_material = ShaderMaterial.new()
+	backdrop_material.shader = preload("res://shaders/menu_backdrop.gdshader")
+	background.material = backdrop_material
 	canvas.add_child(background)
 	canvas.move_child(background, 0)
+	# A soft vignette frames the hangar on every page.
+	vignette = TextureRect.new()
+	var falloff := Gradient.new()
+	falloff.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	falloff.colors = PackedColorArray([Color(0.02, 0.03, 0.04, 0.0), Color(0.02, 0.03, 0.04, 0.12), Color(0.02, 0.03, 0.04, 0.62)])
+	var falloff_texture := GradientTexture2D.new()
+	falloff_texture.gradient = falloff
+	falloff_texture.fill = GradientTexture2D.FILL_RADIAL
+	falloff_texture.fill_from = Vector2(0.5, 0.45)
+	falloff_texture.fill_to = Vector2(1.05, 1.05)
+	vignette.texture = falloff_texture
+	vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(vignette)
+	canvas.move_child(vignette, 1)
 	# Pages dim the hangar so dense station data stays readable.
 	page_scrim = TextureRect.new()
 	var dim := Gradient.new()
@@ -320,6 +387,7 @@ func build_home() -> void:
 	home.add_child(ship_shadow)
 	ship_art = ShipHangarPreview.new()
 	ship_art.hull_only = true
+	ship_art.idle_orbit = true
 	home.add_child(ship_art)
 	ship_art.hide()
 	ship_title = label(home, "SYNCING PILOT", 48, INK, true)
@@ -348,6 +416,7 @@ func build_home() -> void:
 	card.shadow_color = Color(0, 0, 0, 0.35)
 	card.shadow_size = 16
 	specifications.add_theme_stylebox_override("panel", card)
+	specifications.material = StationUi.glass()
 	home.add_child(specifications)
 	var specs_heading := label(specifications, "SHIP SPECIFICATIONS", 14, MUTED, true)
 	specs_heading.add_theme_font_override("font", StationUi.tracked(true, 3))
@@ -513,7 +582,8 @@ func fit_panel(panel: Control, _preferred: Vector2) -> void:
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	panel.size = (area.size / scale_factor).max(minimum)
 	panel.scale = Vector2.ONE * scale_factor
-	panel.position = area.position
+	# Entering pages slide in from the right; modulation carries the fade.
+	panel.position = area.position + Vector2(page_slide * factor, 0)
 
 
 func build_wingman_toggle() -> void:
@@ -603,7 +673,7 @@ func layout() -> void:
 	ship_shadow.size = Vector2(home.size.x * 0.61, 100)
 	home_shade.size = home.size
 	title_shade.size = Vector2(home.size.x * 0.5, home.size.y)
-	ship_title.position = Vector2(60, home.size.y * 0.25)
+	ship_title.position = Vector2(60 - 30 * (1.0 - intro), home.size.y * 0.25)
 	ship_status.position = ship_title.position + Vector2(3, -18)
 	ship_ready.position = ship_title.position + Vector2(3, 62)
 	ship_accent.position = ship_title.position - Vector2(20, 14)
@@ -631,9 +701,14 @@ func layout() -> void:
 	wingman_caption.size = Vector2(wingman_toggle.size.x, 18)
 	notice.position = Vector2(24, home.size.y - 38)
 	notice.size = Vector2(home.size.x - 48, 36)
+	vignette.position = home.position
+	vignette.size = home.size
+	wallet_ticker.position = wallet.position
+	wallet_ticker.size = wallet.size
+	layout_rail()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not visible:
 		return
 	layout()
@@ -658,6 +733,9 @@ func _process(_delta: float) -> void:
 	# Keyboard shortcuts and the existing panels' links also switch pages.
 	if selected_page != "overview":
 		home.hide()
+	if selected_page != shown_page:
+		play_entrance()
+	update_drift(delta)
 	var offline := StationUi.offline_preview(sector)
 	var ready := offline or (sector.session.received_snapshot and not sector.session.combat.inventory.is_empty())
 	exit_buttons[0].disabled = not sector.session.active
@@ -677,7 +755,8 @@ func _process(_delta: float) -> void:
 			navigation[page].set_pressed_no_signal(selected_page == page)
 		if page in ["shop", "hangar", "cargo", "quests", "refining", "research"]:
 			navigation[page].disabled = not ready or (not offline and not sector.player.alive)
-	StationUi.set_text(wallet, StationShop.credits_text(sector.credits) + " CR")
+	update_wallet()
+	watch_station()
 	var current := navigation.get(selected_page) as Button
 	StationUi.set_text(page_name, current.text if current else "")
 	StationUi.set_text(ship_status, ("OFFLINE PREVIEW" if offline else "ACTIVE SHIP") if ready and sector.player.alive else ("RESCUE IN %d s" % ceili(sector.player_respawn) if ready else ("LOADING PILOT" if sector.session.local else "WAITING FOR SERVER")))
@@ -702,3 +781,135 @@ func _process(_delta: float) -> void:
 	for panel: Control in [sector.gate_menu, sector.shop, sector.equipment_menu, sector.resource_workshop, sector.research_menu, sector.hud.contract_panel]:
 		if panel.visible:
 			fit_panel(panel, Vector2(1150, 690))
+
+
+func layout_rail() -> void:
+	var current := navigation.get(selected_page) as Button
+	rail_glow.visible = current != null
+	if current == null:
+		return
+	rail_glow.size = current.size
+	if not is_equal_approx(rail_goal, current.position.y):
+		var first := rail_y < 0.0
+		rail_goal = current.position.y
+		if rail_tween != null:
+			rail_tween.kill()
+		rail_tween = null if first else MenuMotion.tween(self)
+		if rail_tween == null:
+			rail_y = rail_goal
+		else:
+			rail_tween.tween_property(self, "rail_y", rail_goal, MenuMotion.RAIL_GLIDE)
+	rail_glow.position = Vector2(current.position.x, rail_y)
+
+
+## The panel that draws the given page, or null for Overview.
+func page_node(page: String) -> Control:
+	match page:
+		"shop", "cargo": return sector.shop
+		"hangar": return sector.equipment_menu
+		"refining": return sector.resource_workshop
+		"research": return sector.research_menu
+		"quests": return sector.hud.contract_panel
+		"settings": return sector.settings_menu.panel
+		"connection": return sector.session.menu
+		"gates": return sector.gate_menu
+		"skylab": return sector.skylab_menu
+	return null
+
+
+## Pages cross-fade and slide in with staggered cards; Overview brings in the
+## ship title, specifications and Start in sequence. Input is never blocked:
+## only modulation and a short slide change while controls stay clickable.
+func play_entrance() -> void:
+	var previous := shown_page
+	shown_page = selected_page
+	# The shop and cargo pages share one panel; switching between them is a tab change.
+	if previous in ["shop", "cargo"] and selected_page in ["shop", "cargo"]:
+		return
+	if fx.boot.running:
+		return
+	var panel := page_node(selected_page)
+	if panel != null:
+		MenuMotion.fade_in(panel, MenuMotion.PAGE_FADE)
+		var slide := MenuMotion.tween(self)
+		page_slide = 0.0
+		if slide != null:
+			page_slide = MenuMotion.PAGE_SLIDE
+			slide.set_trans(Tween.TRANS_QUART)
+			slide.tween_property(self, "page_slide", 0.0, MenuMotion.PAGE_FADE + 0.06)
+		MenuMotion.stagger(panel, stagger_items)
+	else:
+		var delay := 0.0
+		for part: CanvasItem in [ship_art, ship_shadow, ship_status, ship_title, ship_ready, ship_accent, specifications, start_button, wingman_toggle]:
+			MenuMotion.fade_in(part, 0.34, delay)
+			delay += 0.05
+		var slide := MenuMotion.tween(self)
+		intro = 1.0
+		if slide != null:
+			intro = 0.0
+			slide.set_trans(Tween.TRANS_QUART)
+			slide.tween_property(self, "intro", 1.0, 0.5)
+	fx.page_sweep(content_rect())
+
+
+## The header wallet always holds the exact balance; changes seen in the
+## console roll through a ticker and pulse the wallet chip.
+func update_wallet() -> void:
+	var exact := StationShop.credits_text(sector.credits) + " CR"
+	if wallet.text != exact:
+		var previous := credit_goal
+		credit_goal = sector.credits
+		wallet.text = exact
+		if previous >= 0 and previous != credit_goal and is_visible_in_tree() and not MenuMotion.reduced:
+			if credit_tween == null or not credit_tween.is_running():
+				shown_credits = previous
+			if credit_tween != null:
+				credit_tween.kill()
+			credit_tween = MenuMotion.tween(self)
+			credit_tween.tween_property(self, "shown_credits", float(credit_goal), MenuMotion.COUNT_UP)
+			pulse_chip(Color(1.9, 1.35, 0.8) if credit_goal < previous else Color(1.0, 1.7, 1.0))
+	var counting := credit_tween != null and credit_tween.is_running()
+	wallet_ticker.visible = counting
+	wallet.self_modulate.a = 0.0 if counting else 1.0
+	if counting:
+		StationUi.set_text(wallet_ticker, StationShop.credits_text(roundi(shown_credits)) + " CR")
+
+
+func pulse_chip(color: Color) -> void:
+	if chip_tween != null:
+		chip_tween.kill()
+	chip_tween = MenuMotion.tween(wallet_chip)
+	if chip_tween == null:
+		wallet_chip.self_modulate = Color.WHITE
+		return
+	wallet_chip.self_modulate = color
+	chip_tween.tween_property(wallet_chip, "self_modulate", Color.WHITE, 0.7)
+
+
+## Station replies confirm with a chime, and refusals with a low buzz.
+func watch_station() -> void:
+	var combat := sector.session.combat
+	var pending := combat.station_pending
+	if pending and not was_pending:
+		pending_revision = int(combat.inventory.get("revision", -1))
+	elif was_pending and not pending:
+		var changed := int(combat.inventory.get("revision", -1)) != pending_revision
+		if changed:
+			fx.audio_cue("ui_confirm")
+			fx.pulse(1.2)
+		elif not combat.station_message.is_empty():
+			fx.audio_cue("ui_error")
+	was_pending = pending
+
+
+## The hangar backdrop floats slowly and leans a little toward the pointer.
+func update_drift(delta: float) -> void:
+	var goal := Vector2.ZERO
+	if not MenuMotion.reduced:
+		drift_time += delta
+		var pointer := get_viewport().get_mouse_position() / maxf(1.0, size.x) - Vector2(0.5, 0.5 * size.y / maxf(1.0, size.x))
+		goal = Vector2(sin(drift_time * 0.11), sin(drift_time * 0.07 + 1.3)) * 0.004 + pointer.clamp(Vector2(-0.5, -0.5), Vector2(0.5, 0.5)) * -0.01
+	var next := goal if MenuMotion.reduced else drift.lerp(goal, 1.0 - exp(-delta * 2.5))
+	if not next.is_equal_approx(drift):
+		drift = next
+		backdrop_material.set_shader_parameter("drift", drift)

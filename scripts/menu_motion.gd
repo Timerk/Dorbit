@@ -1,0 +1,80 @@
+class_name MenuMotion
+extends RefCounted
+## Shared timing for the docked console's motion. Every animation goes through
+## these helpers so the Reduce motion setting turns all of them off at once:
+## with it on, each helper applies the final state immediately and returns null.
+
+## Set from GameSettings.reduce_motion by the main menu and the Settings switch.
+static var reduced: bool = false
+
+const PAGE_FADE := 0.22
+const PAGE_SLIDE := 22.0
+const CARD_FADE := 0.26
+const CARD_STAGGER := 0.035
+## Cards beyond this many enter together, so long catalogs never wait.
+const STAGGER_LIMIT := 10
+const RAIL_GLIDE := 0.24
+const COUNT_UP := 0.55
+
+
+## A tween bound to node, or null when motion is reduced. Callers apply the
+## final state themselves when it is null.
+static func tween(node: Node) -> Tween:
+	if reduced or not node.is_inside_tree():
+		return null
+	var value := node.create_tween()
+	value.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	return value
+
+
+## Fades item in from transparent. Modulation never changes layout or input,
+## so a control can be clicked while it is still fading.
+static func fade_in(item: CanvasItem, duration: float = PAGE_FADE, delay: float = 0.0) -> Tween:
+	var motion := tween(item)
+	if motion == null:
+		item.modulate.a = 1.0
+		return null
+	item.modulate.a = 0.0
+	motion.tween_property(item, "modulate:a", 1.0, duration).set_delay(delay)
+	return motion
+
+
+## Staggers the entrance of a page's cards and tiles, top to bottom and left to
+## right. Returns how many items were animated.
+static func stagger(root: Control, items: Array[Control]) -> int:
+	items.clear()
+	if reduced:
+		return 0
+	collect_cards(root, items, 0)
+	items.sort_custom(func(a: Control, b: Control) -> bool:
+		var pa := a.global_position
+		var pb := b.global_position
+		return pa.y < pb.y - 4.0 or (absf(pa.y - pb.y) <= 4.0 and pa.x < pb.x))
+	for index in items.size():
+		fade_in(items[index], CARD_FADE, mini(index, STAGGER_LIMIT) * CARD_STAGGER + 0.05)
+	return items.size()
+
+
+## Cards are chamfered panels and toggle tiles: what a player reads as one item.
+static func collect_cards(node: Node, items: Array[Control], depth: int) -> void:
+	if depth > 9 or items.size() >= 48:
+		return
+	for child in node.get_children():
+		var control := child as Control
+		if control == null or not control.visible:
+			continue
+		if is_card(control):
+			items.append(control)
+			continue
+		collect_cards(control, items, depth + 1)
+
+
+static func is_card(control: Control) -> bool:
+	if control.has_meta("menu_card"):
+		return true
+	if control is EquipmentTile:
+		return true
+	if control is PanelContainer:
+		return control.get_theme_stylebox("panel") == StationUi.cached.get("card")
+	# Catalog entries are toggle buttons with their own art and price rows.
+	return control is Button and (control as Button).toggle_mode and control.get_child_count() > 0
