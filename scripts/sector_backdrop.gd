@@ -97,6 +97,10 @@ class Geometry:
 		return node
 
 
+static func sun_rotation(map: int) -> Vector3:
+	return SectorVisuals.OUTPOST_SUN_ROTATION if map == 0 else SectorVisuals.SUN_ROTATION
+
+
 static func build(parent: Node3D, map: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "DistantScenery" if map == 0 else "Map%dBackdrop" % (map+1)
@@ -105,7 +109,7 @@ static func build(parent: Node3D, map: int) -> Node3D:
 	var theme: Dictionary = THEMES[map]
 	var planet_position: Vector3 = theme["planet"]
 	var radius: float = theme["radius"]
-	var sun_direction := Basis.from_euler(SectorVisuals.SUN_ROTATION * PI / 180.0).z
+	var sun_direction := Basis.from_euler(sun_rotation(map) * PI / 180.0).z
 	planet(root, "ColonyPlanet", planet_position, radius, theme, float(map)*2.3, sun_direction,
 		1.0 if map == 0 else 0.0, 1.0 if map == 5 else 0.0)
 	var moon_theme: Dictionary = theme.duplicate()
@@ -179,6 +183,8 @@ static func activate(parent: Node3D, map: int) -> void:
 	# Match the metal and rock highlights to the sector's stellar light.
 	var sun := parent.get_node("Sun") as DirectionalLight3D
 	var fill := parent.get_node("Fill") as DirectionalLight3D
+	sun.rotation_degrees = sun_rotation(map)
+	surface.set_shader_parameter("sun_direction", sun.basis.z)
 	sun.light_color = Color("ffdfbd") if map == 0 else (theme["light"] as Color).lerp(Color.WHITE,0.45)
 	surface.set_shader_parameter("sun_color", sun.light_color)
 	fill.light_color = Color("6e9edb") if map == 0 else (theme["cool"] as Color).lerp(Color.WHITE,0.35)
@@ -193,6 +199,8 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 	shape.rings = 48
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("res://shaders/planet.gdshader")
+	var night_exposure := 0.16 if settlements > 0.0 else 1.0
+	surface.set_shader_parameter("night_exposure", night_exposure)
 	surface.set_shader_parameter("surface_map", load("res://assets/sector/colony-surface-war.png" if theme["water"] == 1.0 else "res://assets/sector/mineral-surface.png"))
 	surface.set_shader_parameter("war_damage", 1.0 if theme["water"] == 1.0 else 0.0)
 	var tint := Color.WHITE
@@ -226,6 +234,7 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 		haze.shader = preload("res://shaders/atmosphere.gdshader")
 		haze.set_shader_parameter("tint", theme["atmosphere"])
 		haze.set_shader_parameter("sun_direction", sun_direction)
+		haze.set_shader_parameter("night_exposure", night_exposure)
 		var atmosphere := SectorVisuals.mesh(parent, shell, location, haze)
 		atmosphere.name = "Atmosphere"
 		atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -458,7 +467,7 @@ static func landmark(parent: Node3D, model: String, label: String, location: Vec
 				finish.roughness_texture = load("res://assets/sector/gantry-roughness.png")
 				finish.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 				finish.uv1_triplanar = true
-				finish.uv1_scale = Vector3.ONE * 0.026
+				finish.uv1_scale = Vector3.ONE * 0.014
 				finish.metallic = 0.28
 				finish.roughness = 1.0
 	SectorVisuals.configure_texture_filtering(instance)

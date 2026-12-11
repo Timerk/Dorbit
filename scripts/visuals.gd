@@ -12,6 +12,7 @@ const STREAK_SHADER := preload("res://shaders/combat_streak.gdshader")
 const SPARK_HOT := Color("ffe2ac")
 const SPARK_COOL := Color(1.0, 0.25, 0.03, 0.0)
 const SUN_ROTATION := Vector3(-30, -35, 0)
+const OUTPOST_SUN_ROTATION := Vector3(-30, -45, 0)
 const FIREBALL_SHADER := preload("res://shaders/explosion_fireball.gdshader")
 const DEBRIS_SHADER := preload("res://shaders/explosion_debris.gdshader")
 
@@ -153,12 +154,12 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		parent.add_child(world)
 		var sun := DirectionalLight3D.new()
 		sun.name = "Sun"
-		sun.rotation_degrees = SUN_ROTATION
+		sun.rotation_degrees = OUTPOST_SUN_ROTATION
 		sun.light_color = Color("ffdfbd")
 		sun.light_energy = 2.1
 		sun.light_specular = 0.8
 		parent.add_child(sun)
-		sky_material.set_shader_parameter("sun_direction", Basis.from_euler(SUN_ROTATION * PI / 180.0).z)
+		sky_material.set_shader_parameter("sun_direction", sun.basis.z)
 		sky_material.set_shader_parameter("sun_color", sun.light_color)
 		var fill := DirectionalLight3D.new()
 		fill.name = "Fill"

@@ -3,6 +3,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled;
 
 uniform vec4 tint : source_color = vec4(0.15, 0.48, 0.85, 1.0);
 uniform vec3 sun_direction = vec3(-0.49, 0.5, 0.71);
+uniform float night_exposure = 1.0;
 varying vec3 direction;
 
 void vertex() {
@@ -25,4 +26,5 @@ void fragment() {
 	ALBEDO = mix(haze, vec3(0.98, 0.40, 0.13), twilight * 0.53);
 	ALPHA = thickness * (0.025 + 0.74 * smoothstep(-0.22, 0.41, day) + 0.27 * twilight
 		+ pow(forward, 8.0) * 0.18 * smoothstep(-0.18, 0.15, day));
+	ALPHA *= mix(night_exposure, 1.0, smoothstep(-0.14, 0.15, day));
 }

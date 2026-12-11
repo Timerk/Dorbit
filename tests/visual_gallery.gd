@@ -95,7 +95,7 @@ func run() -> void:
 	await capture("04-backdrop")
 	await pose(Vector3(-300, 60, 300), Vector3(600, -40, -700))
 	await capture("04a-clouds")
-	var sun_direction := Basis.from_euler(SectorVisuals.SUN_ROTATION * PI / 180.0).z
+	var sun_direction := (sector.get_node("Sun") as DirectionalLight3D).basis.z
 	await pose(Vector3(0, 10, 40), Vector3(0, 10, 40) + sun_direction * 100.0 + Vector3(0, -30, 0))
 	await capture("04b-sun")
 	if "--gallery-environment" in OS.get_cmdline_user_args():
@@ -165,9 +165,12 @@ func capture_outpost() -> void:
 	var backdrop := sector.get_node("DistantScenery")
 	var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
 	var gantry := backdrop.get_node("SupplyStaging") as Node3D
-	await pose(Vector3(550, 90, 400), Vector3(150, 300, -3400))
+	await pose(Sector.SPAWN_POSITION, Sector.SPAWN_POSITION + Vector3.FORWARD)
+	await capture("spawn")
+	await pose(Vector3(900, 90, 460), Vector3(-700, 410, -3400))
 	await capture("outpost")
 	await pose(Vector3(185, 140, -380), planet.position)
+	sector.player.camera.look_at(planet.global_position)
 	await capture("colony")
 	var finish := planet.material_override as ShaderMaterial
 	finish.set_shader_parameter("settlement_amount", 0.0)

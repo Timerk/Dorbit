@@ -133,7 +133,10 @@ func check_campaign_backdrops() -> void:
 		if map == 2:
 			check_freighter_finish(backdrop.get_node("DerelictFreighter"))
 		var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
-		check(planet.position.length()-(planet.mesh as SphereMesh).radius > Sector.MAP_RADIUS, "Colony planet is outside the entire flight volume")
+		var sphere := planet.mesh as SphereMesh
+		check(planet.position.length() - sphere.radius > Sector.MAP_RADIUS, "Colony planet is outside the entire flight volume")
+		check(is_equal_approx(sphere.height, 2.0 * sphere.radius) and planet.global_basis.get_scale().is_equal_approx(Vector3.ONE),
+			"Planet geometry and its world transform preserve a sphere")
 		var planet_material := planet.material_override as ShaderMaterial
 		var surface_map := planet_material.get_shader_parameter("surface_map") as Texture2D
 		check(surface_map != null and surface_map.get_width() >= 1700 and surface_map.get_width() == surface_map.get_height()*2, "Planet has its complete spherical surface texture")
@@ -148,8 +151,16 @@ func check_campaign_backdrops() -> void:
 			check(not backdrop.has_node("LostDefensePlatform") and not backdrop.has_node("ShatteredDefenses"),
 				"Orbital wreckage replaces the intact ring segments and foreground defense frame")
 			check_gantry_finish(backdrop.get_node("SupplyStaging"))
+			var haze := (backdrop.get_node("Atmosphere") as MeshInstance3D).material_override as ShaderMaterial
+			var exposure: float = planet_material.get_shader_parameter("night_exposure")
+			check(exposure < 0.25 and haze.get_shader_parameter("night_exposure") == exposure,
+				"The colony's night surface and atmospheric shell both suppress ambient light")
 		check(backdrop.get_node_or_null("Atmosphere") != null, "Planet has a separate atmosphere beyond the solid limb")
 		var sky := (flight.get_node("WorldEnvironment") as WorldEnvironment).environment.sky.sky_material as ShaderMaterial
+		var sun_direction := (flight.get_node("Sun") as DirectionalLight3D).basis.z
+		check(sun_direction.is_equal_approx(planet_material.get_shader_parameter("sun_direction"))
+			and sun_direction.is_equal_approx(sky.get_shader_parameter("sun_direction")),
+			"Planet terminator, sector light and sky share the same sun direction after map activation")
 		var panorama := sky.get_shader_parameter("nebula_panorama") as Texture2D
 		check(panorama != null and panorama.get_width() == panorama.get_height()*2, "Sky has its panoramic texture after map activation")
 		check(sky.get_shader_parameter("nebula_warm") == SectorBackdrop.THEMES[map]["warm"], "Map transfer updates its nebula palette")

@@ -40,13 +40,18 @@ and belt rocks both use the shared normal and packed mineral maps.
 - [Outpost 01 colony and orbital wreckage in Compatibility and Forward+](environment-outpost-belt.webp)
 - [Supply gantry in Compatibility and Forward+](environment-supply-gantry.webp)
 
-The colony planet uses the same linear-space earthshine in both renderers.
-The matched captures show faint terrain and cloud detail, visible city lights
-and a continuous atmospheric rim through the terminator. The nearby sky
-measured the same before and after within each renderer.
-Settlement emission now reaches zero at the geometric terminator in both
-renderers. The 2560 × 1440 Outpost gallery captures the colony both with and
-without settlement emission, along with a close view of the gantry.
+Outpost 01's sun lights the sky, scenery, and planets from the same
+direction. From the spawn camera, 26% of the projected colony disk lies
+past the twilight band where city lights begin to appear. The station
+obscures much of the planet at launch, so the 2560 × 1440 gallery also
+includes an unobstructed departure view and a centered lights-off and
+lights-on comparison. The centered spherical disk measures 684 by 684 pixels.
+
+The colony's surface and atmosphere use dimmer reflected light at night.
+City lights fade across the shadowed half of twilight and dim over brighter
+terrain. Fine cloud billows add detail at close range and fade as they
+approach the pixel footprint. The gantry's wider, staggered panel seams
+and chipped edges use matching albedo and roughness maps.
 
 To reproduce the views, run the gallery with a disposable profile.
 
@@ -69,9 +74,9 @@ Editable Blender scenes, review renders and full-size Godot captures are in
 | Foreground asteroids | 4,800 triangles and one surface per model, with Godot import LODs |
 | Belt asteroids | 320 triangles per model, 480 instances in three batches per map |
 | Derelict freighter | 4,768 triangles and two surfaces |
-| Supply gantry | 3,332 triangles and four surfaces |
+| Supply gantry | 3,200 triangles and four surfaces |
 
-The eight GLBs and six 512 px material maps total 2.65 MB of source data.
+The eight GLBs and six 512 px material maps total 2.68 MB of source data.
 They replace 5.59 MB of older meshes and textures. The six maps use VRAM
 compression and mipmaps. The planet and nebula source textures stay at
 1774 × 887 and the radiance cubemap stays at 512 px.

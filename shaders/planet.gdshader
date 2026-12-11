@@ -15,20 +15,26 @@ uniform float war_damage = 0.0;
 uniform float water_amount = 0.0;
 uniform float cloud_amount = 0.0;
 uniform float volcanic_amount = 0.0;
+uniform float night_exposure = 1.0;
 uniform vec3 sun_direction = vec3(-0.49, 0.5, 0.71);
 
 void vertex() {
 	local_position = VERTEX;
 }
 
-float cloud_cover(vec3 direction, vec3 seed) {
+float cloud_cover(vec3 direction, vec3 seed, float detail) {
 	vec3 latitudes = direction * vec3(7.5, 14.0, 7.5);
 	float shear = celestial_noise(direction * 4.1 + seed) - 0.5;
 	vec3 weather = latitudes + seed + vec3(shear * 4.7, shear * 2.4, -shear * 3.9);
 	float vapor = celestial_noise(weather) * 0.68
 		+ celestial_noise(weather * 2.19 + vec3(2.1, 3.7, 5.0)) * 0.24
 		+ celestial_noise(weather * 5.1) * 0.13;
-	return smoothstep(0.45, 0.71, vapor);
+	if (detail > 0.0) {
+		vec3 billows = direction * vec3(78.0, 110.0, 78.0) + vec3(shear * 4.0, 0.0, -shear * 3.0);
+		float wisps = celestial_noise(billows + seed) + 0.45 * celestial_noise(billows * 2.13);
+		vapor += (wisps - 0.725) * 0.24 * detail;
+	}
+	return smoothstep(0.45 + 0.02 * detail, 0.71 - 0.04 * detail, vapor);
 }
 
 vec3 srgb_to_linear(vec3 color) {
@@ -51,6 +57,14 @@ void fragment() {
 	painted = mix(painted, texture(surface_map, mirror).rgb, seam);
 	// A coarser mip hides the compression blocks in land/water classification and preserves coastlines.
 	vec3 mask = mix(textureLod(surface_map, uv, 2.8).rgb, textureLod(surface_map, mirror, 2.8).rgb, seam);
+	if (water_amount == 1.0) {
+		// Recover fine detail in the bright, low-saturation cloud cover baked into the colony map.
+		vec3 filtered = mix(textureLod(surface_map, uv, 1.65).rgb, textureLod(surface_map, mirror, 1.65).rgb, seam);
+		float minimum = min(mask.r, min(mask.g, mask.b));
+		float chroma = max(mask.r, max(mask.g, mask.b)) - minimum;
+		float cloud_highlights = smoothstep(0.26, 0.65, minimum) * (1.0 - smoothstep(0.06, 0.27, chroma));
+		painted = max(vec3(0.0), painted + (painted - filtered) * cloud_highlights * 0.72);
+	}
 	vec3 camera_offset = CAMERA_POSITION_WORLD - NODE_POSITION_WORLD;
 	float planet_distance = length(camera_offset) / length(local_position);
 	float near_view = 1.0 - smoothstep(2.6, 3.9, planet_distance);
@@ -89,10 +103,12 @@ void fragment() {
 	float cloud_shadow = 0.0;
 	float cloud_edge = 0.0;
 	if (cloud_amount > 0.0) {
-		float overhead = cloud_cover(d, seed);
+		float footprint = max(length(dFdx(d)), length(dFdy(d)));
+		float cloud_detail = step(1.0, water_amount) * (1.0 - smoothstep(0.007, 0.018, footprint));
+		float overhead = cloud_cover(d, seed, cloud_detail);
 		vec3 along_sun = sun_direction - d * lit;
 		vec3 shadow_ray = normalize(d + along_sun * (0.037 / max(0.27, lit + 0.19)));
-		float shifted = cloud_cover(shadow_ray, seed);
+		float shifted = cloud_cover(shadow_ray, seed, 0.0);
 		clouds = overhead * cloud_amount;
 		cloud_shadow = shifted * cloud_amount * daylight;
 		cloud_edge = max(overhead - shifted, 0.0) * cloud_amount;
@@ -122,19 +138,22 @@ void fragment() {
 		+ linear_air * rim * (0.045 + 0.16 * twilight);
 	vec3 planet_color = mix(day_color, OUTPUT_IS_SRGB ? linear_to_srgb(night_color) : night_color, night);
 
-	// City lights fade out before the surface normal faces the sun, even where twilight reaches farther.
-	float city_visibility = 1.0 - smoothstep(-0.15, 0.0, lit);
-	if (settlement_amount > 0.0 && city_visibility > 0.0) {
-		float settlements = celestial_noise(d * 26.0 + seed) * 0.74 + shelves * 0.26;
-		float inhabited = smoothstep(0.49, 0.74, settlements);
-		float windows = smoothstep(0.54, 0.85, celestial_noise(d * 232.0 + seed));
-		float streets = 1.0 - smoothstep(0.011, 0.047, abs(celestial_noise(d * 73.0 + seed) - 0.48));
-		float survival = smoothstep(0.034, 0.16, max(painted.r, max(painted.g, painted.b)));
-		float cities = inhabited * land * settlement_amount * mix(1.0, survival, war_damage);
-		vec3 city_light = vec3(1.0, 0.47, 0.13) * cities * city_visibility * (1.0 - excavation)
-			* (windows * 1.64 + streets * 0.49 + 0.077) * (1.0 - cloud_opacity);
+	if (night_exposure < 1.0 || settlement_amount > 0.0) {
 		vec3 linear_color = OUTPUT_IS_SRGB ? srgb_to_linear(planet_color) : planet_color;
-		linear_color += city_light;
+		linear_color *= mix(night_exposure, 1.0, smoothstep(-0.14, 0.15, lit));
+		// Fade the settlements into the darker half of twilight.
+		float city_visibility = 1.0 - smoothstep(-0.25, -0.10, lit);
+		city_visibility *= 1.0 - smoothstep(0.018, 0.045, dot(linear_color, vec3(0.2126, 0.7152, 0.0722)));
+		if (settlement_amount > 0.0 && city_visibility > 0.0) {
+			float settlements = celestial_noise(d * 26.0 + seed) * 0.74 + shelves * 0.26;
+			float inhabited = smoothstep(0.49, 0.74, settlements);
+			float windows = smoothstep(0.54, 0.85, celestial_noise(d * 232.0 + seed));
+			float streets = 1.0 - smoothstep(0.011, 0.047, abs(celestial_noise(d * 73.0 + seed) - 0.48));
+			float survival = smoothstep(0.034, 0.16, max(painted.r, max(painted.g, painted.b)));
+			float cities = inhabited * land * settlement_amount * mix(1.0, survival, war_damage);
+			linear_color += vec3(1.0, 0.47, 0.13) * cities * city_visibility * (1.0 - excavation)
+				* (windows * 1.48 + streets * 0.37 + 0.051) * (1.0 - cloud_opacity);
+		}
 		planet_color = OUTPUT_IS_SRGB ? linear_to_srgb(linear_color) : linear_color;
 	}
 	ALBEDO = planet_color;

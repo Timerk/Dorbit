@@ -73,7 +73,7 @@ def stone_textures():
             texture("rock-orm", np.stack((occlusion, roughness, veins), axis=-1), False))
 
 
-def panel_weathering():
+def hull_texture():
     rng = np.random.default_rng(4113)
     size = 512
     y, x = np.indices((size, size))
@@ -90,14 +90,41 @@ def panel_weathering():
     tone[edge | rivet] = .94
     tone[seam] = .13
     rgb = tone[:, :, None] * np.array([.89, .93, .97]) + stains[:, :, None] * [.12, .052, .017]
-    roughness = np.clip(.40 + .26 * stains + .12 * streaks + .17 * grain, .38, .92)
-    roughness[edge | rivet] = .27
-    roughness[seam] = .88
-    return rgb, roughness
+    return texture("freighter-panel-albedo", rgb, True)
 
 
-def hull_texture():
-    return texture("freighter-panel-albedo", panel_weathering()[0], True)
+def gantry_weathering():
+    rng = np.random.default_rng(59104)
+    size = 512
+    y, x = np.indices((size, size))
+    grain = periodic_field(rng, size, 106, 98)
+    scuffs = periodic_field(rng, size, 23, 72)
+    grime = periodic_field(rng, size, 17, 7) * periodic_field(rng, size, 5, 11)
+    tone = np.empty((size, size))
+    edge_distance = np.empty_like(tone)
+    for top, bottom, divisions in (
+        (0, 157, (0, 208, 512)),
+        (157, 241, (0, 328, 512)),
+        (241, 391, (0, 125, 380, 512)),
+        (391, 512, (0, 270, 512)),
+    ):
+        for left, right in zip(divisions[:-1], divisions[1:]):
+            area = np.s_[top:bottom, left:right]
+            edge_distance[area] = np.minimum.reduce([
+                x[area] - left, right - 1 - x[area], y[area] - top, bottom - 1 - y[area],
+            ])
+            runoff = 1 - (y[area] - top) / (bottom - top)
+            tone[area] = rng.uniform(.72, .87) - .13 * grime[area] * (1 + runoff)
+
+    chipped = (edge_distance >= 1) & (edge_distance < 1.5 + scuffs * 4.0)
+    wear = chipped * np.clip((scuffs * .7 + grain * .3 - .42) * 2.2, 0, 1)
+    seam = edge_distance == 0
+    tone = np.clip(tone + (grain - .5) * .10 + wear * .19, .40, 1)
+    tone[seam] *= .66
+    rgb = tone[:, :, None] * np.array([.94, .96, .98])
+    rgb += wear[:, :, None] * [.13, .095, .046]
+    roughness = np.clip(.45 + .22 * grime + .16 * grain - .26 * wear + .14 * seam, .24, .89)
+    return np.clip(rgb, 0, 1), roughness
 
 
 def clear():
@@ -414,9 +441,10 @@ def supply_stage():
     box("Cargo pod in transfer", (19, 18, 26), (23, 17, 24), cargo, 1.6)
     for z in (16, 36):
         box("Load restraint", (19, 18, z), (24, 18, 2), alloy, .3)
-    for x in (-46, -23, 0, 23, 46):
-        box("Spine access cover", (x, 80, 14.8), (20, 12, 2.6), armor, .9)
-        box("Sill access cover", (x, -47, 21), (18, 8, 2), armor, .6)
+    for x, width in ((-48, 21), (-19, 34), (11, 20), (43, 41)):
+        box("Spine access cover", (x, 80, 14.8), (width, 12, 2.6), armor, .9)
+    for x, width in ((-42, 34), (-7, 26), (31, 45)):
+        box("Sill access cover", (x, -47, 21), (width, 8, 2), armor, .6)
     for x in (-47, 43):
         box("Recessed lamp housing", (x, 64.8, 26), (15, 5, 5), shadow, .7)
         box("Loading floodlight", (x, 64.8, 28.6), (10, 1.4, .45), work, .15)
@@ -455,8 +483,8 @@ def supply_stage():
     finish = bake_panel_palette(parts, work, port, starboard)
     export("outpost-supply-stage", parts)
     # Godot uses the same triplanar tile and scale for the joined opaque surface.
-    rgb, roughness = panel_weathering()
-    paint = texture("gantry-panel-albedo", rgb * .56 + .37, True)
+    rgb, roughness = gantry_weathering()
+    paint = texture("gantry-panel-albedo", rgb, True)
     roughness_map = texture("gantry-roughness", np.repeat(roughness[:, :, None], 3, axis=2), False)
     nodes, links = finish.node_tree.nodes, finish.node_tree.links
     shader = nodes.get("Principled BSDF")
@@ -464,7 +492,7 @@ def supply_stage():
     coords = nodes.new("ShaderNodeTexCoord")
     scale = nodes.new("ShaderNodeVectorMath")
     scale.operation = "SCALE"
-    scale.inputs["Scale"].default_value = .026
+    scale.inputs["Scale"].default_value = .014
     links.new(coords.outputs["Object"], scale.inputs[0])
     for image in (paint, roughness_map):
         tile = nodes.new("ShaderNodeTexImage")

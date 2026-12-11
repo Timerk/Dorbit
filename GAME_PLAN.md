@@ -1240,7 +1240,8 @@ beyond the flight boundary. The runtime art supports Compatibility and
 dedicated servers build only obstacle physics. Editable Blender sources and
 review renders live under `art/environment-upgrade/` in the local archive.
 
-Colony settlement lights fade out on the dark side of the terminator. The
+The Outpost sun and dimmer reflected light give the colony a visible night
+crescent. Settlement lights fade out across the shadowed half of twilight. The
 colony's broken defenses form a debris belt with scattered deck sections and
 smaller fragments. The supply gantry uses weathered enamel, marked loading
 bays and recessed work lights.
