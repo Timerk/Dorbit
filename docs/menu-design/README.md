@@ -48,6 +48,15 @@ layouts, actions or input. They follow these rules:
   parallax under a soft edge vignette, at the original exposure. On Overview
   the live hull orbits slowly and
   floats, pausing for five seconds after the player rotates or zooms it.
+- The hero hull stands in the room. Overview and Hangar both show the live
+  hull, lit to match the painted hangar: a cool window key high on the right,
+  amber rim light from the wall lights behind on the left, a soft front fill
+  and a warm bounce off the deck. The lights turn with the view, so they keep
+  agreeing with the painting as the hull orbits. A shadow catcher, a soft
+  contact-occlusion pool and a faint mirrored reflection
+  (`shaders/hangar_contact.gdshader`, `shaders/hangar_reflection.gdshader`)
+  tie it to the deck. On the Hangar's plain card a soft light pool
+  (`shaders/hangar_pool.gdshader`) stands in for the painted floor.
 - Desktop windows open on a boot screen over a deeply dimmed hangar with a slow
   light sweep: the brand reveal, a progress bar that
   follows real start-up (menu built, pilot session, Start available) with
@@ -58,7 +67,23 @@ layouts, actions or input. They follow these rules:
 - Start opens hangar doors with a flash of light over the live flight view. The
   flight view is already running underneath, so launch never waits on it.
 - Item thumbnails key out the navy studio backdrop of the icon art, so items
-  sit straight on the card graphite.
+  sit straight on the card graphite. Lasers, shields and engines share one
+  render per role, so their tier (the name's closing numeral) recolours the
+  render's glow (II white, III green, IV cyan, V red, VI gold) and adds a rank
+  badge of amber pips to shop cards.
+- The shop's eight category filters sit in two even rows of four, so every
+  label keeps its padding. The product pane shows the item beside its bonus
+  and a comparison with what is fitted: the weakest fitted item of the same
+  role (the one an upgrade replaces), or the active hull for ships, with green
+  gains and red losses. A description of the item runs underneath. A shortfall
+  shows once, as the red "Need N more CR" line, and a disabled primary button
+  is graphite with slate text, legible at better than 4.5:1.
+- The docked console never shows flight-key hints. A hint raised while docked
+  (such as the sector map key) waits for launch and follows the launch notice;
+  the first-flight tutorial, which teaches navigation itself, drops it.
+- Counts take the right number ("1 SLOT", "2 SLOTS"), and the AI WINGMAN
+  caption speaks to the player; its tooltip says it is a bot and that the
+  online game has other pilots.
 - Tooltips use one style: graphite glass, an amber edge, Rajdhani and a soft
   shadow.
 - Interface sounds (hover, click, confirm, error and launch) are synthesized,
@@ -72,8 +97,9 @@ layouts, actions or input. They follow these rules:
 | Front end | Capture |
 | --- | --- |
 | Boot screen | [front-end-boot.webp](front-end-boot.webp) |
-| Overview, focus glow on Hangar | [front-end-overview.webp](front-end-overview.webp) |
-| Shop, settled: only the open page is marked | [front-end-shop.webp](front-end-shop.webp) |
+| Overview: the lit, grounded hero hull | [front-end-overview.webp](front-end-overview.webp) |
+| Hangar: the live hull in its light pool | [front-end-hangar.webp](front-end-hangar.webp) |
+| Shop: tier glows and badges, two tab rows, Tern III against the fitted Tern I | [front-end-shop.webp](front-end-shop.webp) |
 | Reduce motion, hover glow and tooltip | [front-end-settings-interface.webp](front-end-settings-interface.webp) |
 
 The original menu images retain an illustrative outpost header. The written

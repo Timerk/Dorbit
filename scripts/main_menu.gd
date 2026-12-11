@@ -613,10 +613,10 @@ func build_wingman_toggle() -> void:
 		wingman_toggle.add_theme_color_override(state, INK)
 	for state: String in ["font_pressed_color", "font_hover_pressed_color"]:
 		wingman_toggle.add_theme_color_override(state, AMBER)
-	wingman_toggle.tooltip_text = "Fly with an AI-controlled wingman. It is a bot, not another player: the full game is multiplayer, with other pilots on a dedicated server."
+	wingman_toggle.tooltip_text = "An AI escort launches with you, holds formation and engages aliens near you.\nIt is a bot. Connect to a server to fly with other pilots."
 	wingman_toggle.toggled.connect(set_wingman)
 	home.add_child(wingman_toggle)
-	wingman_caption = label(wingman_toggle, "A BOT / THE FULL GAME IS MULTIPLAYER", 11, MUTED, true)
+	wingman_caption = label(wingman_toggle, "AI ESCORT FLIES AT YOUR SIDE", 11, MUTED, true)
 	wingman_caption.add_theme_font_override("font", StationUi.tracked(true, 2))
 	wingman_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 

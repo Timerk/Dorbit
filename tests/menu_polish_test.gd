@@ -1,0 +1,158 @@
+extends "res://tests/shop_test.gd"
+## Docked console polish from the art-direction review: the grounded hero hull
+## on Overview and Hangar, shop tiers, tabs, comparison and purchase lines,
+## slot wording, flight hints held while docked, and the wingman caption.
+## Run with -- --offline.
+
+
+## WCAG contrast ratio between two opaque colours.
+static func contrast(a: Color, b: Color) -> float:
+	var light := maxf(a.srgb_to_linear().get_luminance(), b.srgb_to_linear().get_luminance())
+	var dark := minf(a.srgb_to_linear().get_luminance(), b.srgb_to_linear().get_luminance())
+	return (light + 0.05) / (dark + 0.05)
+
+
+func run() -> void:
+	await check_flight_hints()
+	var client := make_sector("PolishPilot")
+	client.get_viewport().size = Vector2i(1440, 900)
+	var menu := client.main_menu
+	await settle(0.6)
+	check(client.preflight and menu.home.visible, "Offline start opens the docked console")
+	check(not (client.toast_time > 0.0 and client.toast.contains("Press")), "The docked console shows no flight key hints")
+	check(client.flight_hint.contains("choose a destination") and client.flight_hint.contains(GameSettings.binding_text("sector_map")), "The sector map hint waits for launch, naming the bound key")
+
+	check_hero(menu.ship_art, "Overview")
+	check_caption(menu)
+	await check_shop(client)
+	menu.select_page("hangar")
+	await settle(0.6)
+	var hangar := client.equipment_menu
+	check(hangar.ship_art.is_visible_in_tree() and hangar.ship_art.model_id == menu.ship_art.model_id and hangar.ship_art.spotlight and is_instance_valid(hangar.ship_art.light_pool), "Hangar shows the live hull standing in a light pool")
+	check_hero(hangar.ship_art, "Hangar")
+	var headings: Array[String] = []
+	for child: Node in hangar.slot_rows.get_children():
+		if child is Label:
+			headings.append((child as Label).text)
+	check(headings.has("LAUNCHERS / 1 SLOT") and not headings.any(func(text: String) -> bool: return text.ends_with(" 1 SLOTS")), "Slot headings count one slot in the singular (%s)" % [headings])
+	check(StationUi.count(1, "extra slot") == "1 extra slot" and StationUi.count(2, "extra slot") == "2 extra slots", "Counts pluralise their noun")
+
+	menu.show_home()
+	await settle(0.4)
+	client.session.launch()
+	await wait_until(func() -> bool: return not client.preflight, 8.0, "Offline launch", true)
+	await process_frame
+	# A new pilot's first flight teaches navigation in its tutorial, so the hint
+	# is dropped there; otherwise it follows the launch notice.
+	var tutorial := client.hud.layout.shown("tutorial")
+	check(client.flight_hint.is_empty() and client.toast.begins_with("Launched at Outpost 01.") and client.toast.contains("choose a destination") != tutorial, "Launch releases the held hint, except under the first-flight tutorial (%s)" % client.toast)
+	finish()
+
+
+## A flight hint raised while docked waits for launch; in flight it shows at once.
+func check_flight_hints() -> void:
+	var probe := Sector.new()
+	probe.preflight = true
+	probe.toast = ""
+	probe.notify_flight("Press M to choose a destination.")
+	check(probe.toast.is_empty() and probe.flight_hint == "Press M to choose a destination.", "Docked, a flight hint is held")
+	probe.preflight = false
+	await process_frame
+	check(probe.toast == "Press M to choose a destination." and probe.toast_time > 0.0 and probe.flight_hint.is_empty(), "Undocking releases the held hint")
+	# A launch notice raised in the same step keeps its place, with the hint after it.
+	probe.preflight = true
+	probe.toast_time = 0.0
+	probe.notify_flight("Press M to choose a destination.")
+	probe.preflight = false
+	probe.notify("Launched at Outpost 01.")
+	await process_frame
+	check(probe.toast == "Launched at Outpost 01. Press M to choose a destination.", "The held hint joins the launch notice (%s)" % probe.toast)
+	# A launch notice raised just after the hint appears keeps the hint too.
+	probe.preflight = true
+	probe.toast_time = 0.0
+	probe.notify_flight("Press M to choose a destination.")
+	probe.preflight = false
+	await process_frame
+	probe.notify("Launched at Outpost 01.")
+	check(probe.toast == "Launched at Outpost 01. Press M to choose a destination.", "A launch notice right after the hint keeps it (%s)" % probe.toast)
+	probe.notify("Arrived at Map 2.")
+	check(probe.toast == "Arrived at Map 2.", "Later notices replace it as usual")
+	probe.notify_flight("Fly within 50 m of a gate.")
+	check(probe.toast == "Fly within 50 m of a gate.", "In flight, a hint shows at once")
+	probe.free()
+
+
+func check_hero(art: ShipHangarPreview, page: String) -> void:
+	check(art.hull_only and is_instance_valid(art.deck) and is_instance_valid(art.contact) and is_instance_valid(art.catcher), page + ": the hull stands on a deck with a contact shadow and a shadow catcher")
+	var bounds := art.hull_bounds()
+	check(art.floor_height < bounds.position.y and art.floor_height > bounds.position.y - 0.5, page + ": the deck sits just under the hull (%.2f under %.2f)" % [art.floor_height, bounds.position.y])
+	check((art.catcher.material_override as BaseMaterial3D).shadow_to_opacity and art.catcher.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, page + ": the catcher shows only the hull's shadow")
+	var window := art.light_rig.get_node("WindowKey") as DirectionalLight3D
+	check(window.shadow_enabled and art.light_rig.get_node_or_null("AmberRim") is DirectionalLight3D and art.light_rig.get_node_or_null("DeckBounce") is OmniLight3D, page + ": a shadowed window key, an amber rim and a deck bounce light the hull")
+	check(art.reflection.transform.basis.y.y < 0.0 and art.reflection.find_children("*", "Light3D", true, false).is_empty(), page + ": a mirrored, light-free copy reflects the hull")
+	var reflected := true
+	for node: GeometryInstance3D in art.reflection.find_children("*", "GeometryInstance3D", true, false):
+		reflected = reflected and node.material_override is ShaderMaterial and node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	check(reflected, page + ": the reflection draws as a faint sheen and casts no shadow")
+	# The lights stay fixed to the painted backdrop as the view orbits.
+	var yaw := art.yaw
+	art.yaw = yaw + 1.1
+	art.update_camera()
+	check(absf(angle_difference(art.light_rig.rotation.y, art.yaw - ShipHangarPreview.DEFAULT_YAW)) < 0.001, page + ": the light rig turns with the view")
+	art.yaw = yaw
+	art.update_camera()
+
+
+func check_caption(menu: MainMenu) -> void:
+	check(menu.wingman_caption.text == "AI ESCORT FLIES AT YOUR SIDE" and not menu.wingman_caption.text.contains("BOT"), "The wingman caption speaks to the player")
+
+
+func check_shop(client: Sector) -> void:
+	var menu := client.main_menu
+	var shop := client.shop
+	menu.select_page("shop")
+	await settle(0.8)
+	# Tabs: two even rows with real padding, no label squeezed.
+	var tabs := shop.categories["all"].get_parent() as GridContainer
+	check(tabs != null and tabs.columns == 4, "Shop categories sit in two rows of four")
+	var roomy := true
+	for id: String in shop.categories:
+		var tab := shop.categories[id]
+		roomy = roomy and tab.size.x >= tab.get_combined_minimum_size().x and tab.get_theme_stylebox("normal").content_margin_left >= 12
+	check(roomy, "Every category tab keeps its padding")
+
+	# Tiers that share one render read apart: glow and rank badge.
+	check(StationUi.tier("laser") == 1 and StationUi.tier("lf-2") == 3 and StationUi.tier("sg3n-b02") == 6 and StationUi.tier("fs-01") == 0 and StationUi.tier("rep-1") == 0 and StationUi.tier("hst-1") == 0, "Tiers come from the closing numeral of shared-render items")
+	var materials: Array = []
+	for model: String in ["laser", "mp-1", "lf-2", "lf-3", "lf-4"]:
+		var art := shop.cards[model].find_children("*", "TextureRect", true, false)[0] as TextureRect
+		var badge := art.get_node_or_null("TierBadge")
+		check(badge != null and badge.find_children("*", "ColorRect", true, false).size() == StationUi.tier(model), "%s carries %d rank pips" % [model, StationUi.tier(model)])
+		materials.append(art.material)
+	var distinct := true
+	for index in materials.size():
+		distinct = distinct and materials.find(materials[index]) == index
+	check(distinct, "Each Tern tier has its own glow")
+
+	# Comparison with what is fitted on the active ship.
+	var upgrade := shop.comparison("lf-3")
+	check(upgrade.get("title", "") == "VS EQUIPPED  /  TERN I" and upgrade["rows"][0] == ["Damage / shot", 65.0, 175.0, ""] and upgrade["rows"][1] == ["Alien damage", 0.0, 15.0, "%"], "A laser compares with the fitted Tern I (%s)" % [upgrade])
+	check(shop.comparison("lf-2")["rows"].size() == 1, "Statistics neither item has are left out")
+	var hull := shop.comparison("phoenix")
+	check(hull.get("title", "").begins_with("VS ACTIVE") and hull["rows"].size() == 6, "A hull compares with the active ship")
+	check(shop.comparison("rep-1").is_empty() and shop.comparison("x2").is_empty(), "Extras and ammunition show their description instead")
+	shop.select_model("lf-3")
+	await settle(0.2)
+	var cells: Array[String] = []
+	for cell: Node in shop.compare_grid.get_children():
+		cells.append((cell as Label).text)
+	check(shop.compare_title.visible and cells.has("FITTED") and cells.has("175  +110"), "The pane shows the comparison with its change (%s)" % [cells])
+	check(shop.summary.visible and shop.summary.text == shop.description and not shop.summary.text.is_empty(), "The pane describes the item")
+
+	# One shortfall line, and a disabled BUY that stays legible.
+	shop.select_model("laser")
+	await settle(0.2)
+	check(client.credits < 10000 and shop.availability.text.begins_with("Need ") and not shop.balance.visible, "A shortfall is stated once")
+	var buy := shop.buys["laser"]
+	var fill := (buy.get_theme_stylebox("disabled") as StyleBoxFlat).bg_color
+	check(buy.disabled and contrast(buy.get_theme_color("font_disabled_color"), fill) >= 4.5, "Disabled BUY text keeps at least 4.5:1 contrast (%.1f)" % contrast(buy.get_theme_color("font_disabled_color"), fill))

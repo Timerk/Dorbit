@@ -78,8 +78,8 @@ func run() -> void:
 	check(server.session.store.pilots.size() == 1, "The offline ledger holds only the guest pilot")
 	check(await wait_until(func(): return wingman.leader_id != 0), "The switch, on by default, asks the server for the wingman")
 	check(not wingman.flying and wingman.ship.get_meta("docked", false) and wingman.ship.collision_layer == 0, "While the pilot is docked, the wingman is docked too")
-	check(client.main_menu.wingman_toggle.visible and client.main_menu.wingman_toggle.button_pressed and client.main_menu.wingman_caption.text.contains("MULTIPLAYER"),
-		"Overview shows the AI WINGMAN switch, saying the full game is multiplayer")
+	check(client.main_menu.wingman_toggle.visible and client.main_menu.wingman_toggle.button_pressed and client.main_menu.wingman_caption.text == "AI ESCORT FLIES AT YOUR SIDE" and client.main_menu.wingman_toggle.tooltip_text.contains("fly with other pilots"),
+		"Overview shows the AI WINGMAN switch, with the online game named in its tooltip")
 
 	# Launch: the wingman launches at a clear slot beside the pilot.
 	session.launch()

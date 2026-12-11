@@ -60,6 +60,9 @@ high-resolution transparency, lossless imports and mipmap filtering.
 `tests/menu_motion_test.gd` covers the [front-end finish](README.md#front-end-finish):
 page entrances that never block input, the rail and hover glides, the wallet
 count-up, the idle orbit, the launch transition, the boot flow and Reduce motion.
+`tests/menu_polish_test.gd` covers the grounded hero hull on Overview and
+Hangar, shop tiers, tabs, comparison and purchase lines, slot wording, flight
+hints held while docked and the wingman caption.
 Focused fixtures cover docked and flight navigation, offline blocked actions,
 purchases, fitting, quest actions, settings persistence and connection behavior.
 Native layout checks cover 960 x 600, 1440 x 900 and 1920 x 1080. The export check

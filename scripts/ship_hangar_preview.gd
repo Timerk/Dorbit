@@ -11,6 +11,8 @@ var hull_only := false
 var yaw := -2.48
 var pitch := 0.55
 var distance := 9.2
+## Where double-click returns the zoom; each preview keeps its own framing.
+var rest_distance := 9.2
 var dragging := false
 var frames_pending := 0
 ## Overview: a slow orbit and gentle float, like a hangar display. Pauses for a
@@ -20,9 +22,23 @@ var idle_time := 0.0
 var idle_hold := 0.0
 const IDLE_SPEED := 0.09
 const IDLE_HOLD := 5.0
+const DEFAULT_YAW := -2.48
+## Over the painted backdrop (hull_only), the hull stands on an invisible deck:
+## lights matched to the painting turn with the view, and a contact shadow,
+## an occlusion pool and a faint reflection tie it to the floor.
+var light_rig: Node3D
+var deck: Node3D
+var contact: MeshInstance3D
+var catcher: MeshInstance3D
+var reflection: Node3D
+## On a plain card there is no painted floor, so a soft light pool stands in.
+var spotlight := false
+var light_pool: MeshInstance3D
+var floor_height := -1.0
 
 
 func _ready() -> void:
+	rest_distance = distance
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_SCALE
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -130,6 +146,140 @@ func build_room() -> void:
 		environment.background_mode = Environment.BG_CLEAR_COLOR
 		for node: MeshInstance3D in room.find_children("*", "MeshInstance3D", true, false):
 			node.hide()
+		for light: Light3D in [key, fill, rim]:
+			room.remove_child(light)
+			light.queue_free()
+		environment.ambient_light_energy = .22
+		build_stage_lights()
+		build_deck()
+
+
+## Lights placed to match the painted hangar as seen from the default view:
+## cool window light high on the right, amber wall lights behind on the left,
+## a soft front fill and a warm bounce off the deck. The rig turns with the
+## camera, so the painting and the hull always agree as the view orbits.
+func build_stage_lights() -> void:
+	light_rig = Node3D.new()
+	light_rig.name = "StageLights"
+	room.add_child(light_rig)
+	var ahead := Vector3(-sin(DEFAULT_YAW), 0, -cos(DEFAULT_YAW))
+	var right := ahead.cross(Vector3.UP)
+	var window := stage_light(right * 0.7 + ahead * 0.15 + Vector3.UP * 3.0, Color("d6e4ff"), 1.55)
+	window.name = "WindowKey"
+	window.shadow_enabled = true
+	window.shadow_blur = 2.5
+	window.shadow_opacity = 1.0
+	window.directional_shadow_max_distance = 30
+	stage_light(ahead * 1.0 - right * 0.9 + Vector3.UP * 0.5, Color("ffa64d"), 1.7).name = "AmberRim"
+	stage_light(-ahead - right * 0.5 + Vector3.UP * 0.4, Color("a9c4e6"), 0.35).name = "FrontFill"
+	var bounce := OmniLight3D.new()
+	bounce.name = "DeckBounce"
+	bounce.light_color = Color("ff9a4a")
+	bounce.light_energy = 0.55
+	bounce.omni_range = 6.0
+	bounce.position = Vector3(0, -1.5, 0) - ahead * 1.5
+	light_rig.add_child(bounce)
+
+
+func stage_light(source: Vector3, color: Color, energy: float) -> DirectionalLight3D:
+	var light := DirectionalLight3D.new()
+	light.basis = Basis.looking_at(-source.normalized(), Vector3.UP)
+	light.light_color = color
+	light.light_energy = energy
+	light_rig.add_child(light)
+	return light
+
+
+func build_deck() -> void:
+	deck = Node3D.new()
+	deck.name = "Deck"
+	room.add_child(deck)
+	# Transparent except where the hull shades it: a real, soft contact shadow.
+	catcher = MeshInstance3D.new()
+	catcher.name = "ShadowCatcher"
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(16, 16)
+	catcher.mesh = plane
+	var shade := StandardMaterial3D.new()
+	shade.shadow_to_opacity = true
+	shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shade.albedo_color = Color(0, 0, 0, 0.9)
+	catcher.material_override = shade
+	catcher.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	deck.add_child(catcher)
+	contact = MeshInstance3D.new()
+	contact.name = "ContactShadow"
+	contact.mesh = PlaneMesh.new()
+	var pool := ShaderMaterial.new()
+	pool.shader = preload("res://shaders/hangar_contact.gdshader")
+	contact.material_override = pool
+	contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if spotlight:
+		light_pool = MeshInstance3D.new()
+		light_pool.name = "LightPool"
+		light_pool.mesh = PlaneMesh.new()
+		var light := ShaderMaterial.new()
+		light.shader = preload("res://shaders/hangar_pool.gdshader")
+		light.render_priority = -1
+		light_pool.material_override = light
+		light_pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		deck.add_child(light_pool)
+	deck.add_child(contact)
+
+
+## Sits the deck just under the hull and mirrors the hull into it.
+func ground_hull() -> void:
+	if not hull_only or not is_instance_valid(deck):
+		return
+	var bounds := hull_bounds()
+	floor_height = bounds.position.y - 0.16
+	catcher.position = Vector3(bounds.get_center().x, floor_height, bounds.get_center().z)
+	contact.position = catcher.position + Vector3(0, 0.01, 0)
+	(contact.mesh as PlaneMesh).size = Vector2(bounds.size.x, bounds.size.z) * 1.45
+	if is_instance_valid(light_pool):
+		light_pool.position = catcher.position + Vector3(0, 0.005, 0)
+		var reach := maxf(bounds.size.x, bounds.size.z) * 2.4
+		(light_pool.mesh as PlaneMesh).size = Vector2(reach, reach)
+	if is_instance_valid(reflection):
+		room.remove_child(reflection)
+		reflection.queue_free()
+	reflection = hull.duplicate()
+	reflection.name = "HullReflection"
+	for node: Node in reflection.find_children("*", "", true, false):
+		if node is Light3D or node is GPUParticles3D or node is CPUParticles3D:
+			node.get_parent().remove_child(node)
+			node.queue_free()
+	var sheen := ShaderMaterial.new()
+	sheen.shader = preload("res://shaders/hangar_reflection.gdshader")
+	sheen.set_shader_parameter("floor_height", floor_height)
+	for node: GeometryInstance3D in reflection.find_children("*", "GeometryInstance3D", true, false):
+		node.material_override = sheen
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	room.add_child(reflection)
+	sync_reflection()
+
+
+func sync_reflection() -> void:
+	if is_instance_valid(reflection) and is_instance_valid(hull):
+		reflection.transform = Transform3D(Basis.from_scale(Vector3(1, -1, 1)), Vector3(0, 2.0 * floor_height, 0)) * hull.transform
+
+
+## The hull's bounds in room space, from every visual mesh in its scene.
+func hull_bounds() -> AABB:
+	var bounds := AABB()
+	var first := true
+	for mesh: VisualInstance3D in hull.find_children("*", "VisualInstance3D", true, false):
+		if mesh is Light3D:
+			continue
+		var local := mesh.transform
+		var node := mesh.get_parent()
+		while node != hull and node is Node3D:
+			local = (node as Node3D).transform * local
+			node = node.get_parent()
+		var box := hull.transform * local * mesh.get_aabb()
+		bounds = box if first else bounds.merge(box)
+		first = false
+	return bounds if not first else AABB(Vector3(-2, -0.8, -3), Vector3(4, 1.6, 6))
 
 
 func set_model(value: String) -> void:
@@ -143,6 +293,7 @@ func set_model(value: String) -> void:
 	hull = ShipCatalog.model_scene(value)
 	hull.name = "PreviewHull"
 	room.add_child(hull)
+	ground_hull()
 	apply_graphics()
 
 
@@ -183,6 +334,7 @@ func _process(delta: float) -> void:
 			yaw += delta * IDLE_SPEED
 			hull.position.y = sin(idle_time * 0.8) * 0.06
 			hull.rotation.z = sin(idle_time * 0.55) * 0.015
+			sync_reflection()
 			update_camera()
 	if frames_pending > 0:
 		frames_pending -= 1
@@ -194,6 +346,8 @@ func update_camera() -> void:
 	var target := Vector3(0, -.12, 0)
 	camera.position = target + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
 	camera.look_at(target)
+	if is_instance_valid(light_rig):
+		light_rig.rotation.y = yaw - DEFAULT_YAW
 	request_render()
 
 
@@ -205,7 +359,7 @@ func _gui_input(event: InputEvent) -> void:
 			if event.double_click:
 				yaw = -2.48
 				pitch = .55
-				distance = 9.2
+				distance = rest_distance
 				update_camera()
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			distance = clampf(distance + (-.6 if event.button_index == MOUSE_BUTTON_WHEEL_UP else .6), 7.5, 16)

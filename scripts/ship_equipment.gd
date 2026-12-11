@@ -26,7 +26,7 @@ var last_revision: int = -1
 var fitting_stats := Equipment.StatsCache.new()
 var drop_hint: String = ""
 var ship_title: Label
-var ship_art: TextureRect
+var ship_art: ShipHangarPreview
 var ship_choice: OptionButton
 var activate_button: Button
 var owned_ships: Array[String] = []
@@ -56,8 +56,17 @@ func _ready() -> void:
 	ship_title = StationUi.heading(ship_rows, ShipCatalog.info(starter_model)["name"].to_upper(), 30)
 	ship_choice = OptionButton.new()
 	ship_rows.add_child(ship_choice)
-	ship_art = StationUi.art(ship_rows, "ship", Vector2(0, 180))
+	# The live, lit hull on its deck, like the Overview, rather than a flat render.
+	ship_art = ShipHangarPreview.new()
+	ship_art.name = "HangarShip"
+	ship_art.hull_only = true
+	ship_art.idle_orbit = true
+	ship_art.distance = 7.8
+	ship_art.spotlight = true
+	ship_art.custom_minimum_size = Vector2(0, 180)
+	ship_art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ship_rows.add_child(ship_art)
 	activate_button = StationUi.button(ship_rows, "ACTIVE", activate_selected)
 	StationUi.primary(activate_button)
 	var fitting := StationUi.card(body)
@@ -188,7 +197,8 @@ func rebuild_slots(model_id: String) -> void:
 		child.queue_free()
 	slots.clear()
 	for kind: String in ["laser", "launcher", "generator", "extra"]:
-		StationUi.heading(slot_rows, "%s / %d SLOTS" % [kind.to_upper() + "S", available.values().count(kind)], 13, Color("f4c778") if kind == "laser" else FlightHud.CYAN)
+		var count: int = available.values().count(kind)
+		StationUi.heading(slot_rows, "%s / %d %s" % [kind.to_upper() + "S", count, "SLOT" if count == 1 else "SLOTS"], 13, Color("f4c778") if kind == "laser" else FlightHud.CYAN)
 		var group := GridContainer.new()
 		group.columns = 4
 		group.add_theme_constant_override("h_separation", 6)
@@ -246,7 +256,7 @@ func refresh_inventory() -> void:
 	var model_id: String = ShipCatalog.canonical(data["ships"][data["active_ship"]])
 	rebuild_slots(model_id)
 	ship_title.text = ShipCatalog.info(model_id)["name"].to_upper()
-	ship_art.texture = StationUi.texture(model_id)
+	ship_art.set_model(model_id)
 	ship_choice.clear()
 	owned_ships.clear()
 	for id: String in data["ships"]:
@@ -416,7 +426,7 @@ func show_proposal(id: String, slot: String) -> void:
 		preview.text += " / +%.2f alien damage" % values["npc_damage"]
 	if values["regen_bonus"] > 0.0:
 		preview.text += " / +%.2f%% shield regeneration" % (values["regen_bonus"] * 100)
-	preview.text += " / %d cargo / %d extra slots" % [CargoResources.capacity(proposed), Equipment.slots(proposed).values().count("extra")]
+	preview.text += " / %d cargo / %s" % [CargoResources.capacity(proposed), StationUi.count(Equipment.slots(proposed).values().count("extra"), "extra slot")]
 
 
 func valid_drag(data: Variant) -> bool:

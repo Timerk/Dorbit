@@ -13,6 +13,8 @@ const BOLD = preload("res://assets/ui/fonts/Rajdhani-Bold.ttf")
 const SYMBOLS = preload("res://assets/ui/fonts/NotoSansMath-UiSymbols.ttf")
 const DEEP := Color("070b0e")
 const CARD := Color(0.043, 0.067, 0.082, 0.9)
+const DISABLED_FILL := Color("1a242c")
+const DISABLED_INK := Color("aebccb")
 ## Offline station actions run on OfflineAuthority. These explain the preview
 ## left when it cannot store progress.
 const OFFLINE_BLOCKER := "Offline progress is unavailable. Reset progress in Settings, or connect to a server."
@@ -291,8 +293,9 @@ static func primary(button: Button) -> void:
 			value.shadow_size = 10
 		button.add_theme_stylebox_override(state, value)
 		button.add_theme_color_override("font_" + ("color" if state == "normal" else state + "_color"), SURFACE)
-	button.add_theme_stylebox_override("disabled", chamfer(Color(AMBER, 0.07), Color(AMBER, 0.3), 0, 12))
-	button.add_theme_color_override("font_disabled_color", Color(AMBER, 0.45))
+	# Unavailable reads as graphite with legible slate text, not a faded amber.
+	button.add_theme_stylebox_override("disabled", chamfer(DISABLED_FILL, Color("4a5a66"), 0, 12))
+	button.add_theme_color_override("font_disabled_color", DISABLED_INK)
 	button.add_theme_stylebox_override("focus", chamfer(Color.TRANSPARENT, Color("ffe1a3"), 0, 12))
 	button.add_theme_color_override("font_focus_color", SURFACE)
 	button.add_theme_font_override("font", tracked(true, 2))
@@ -465,12 +468,71 @@ static func set_glass_motion(enabled: bool) -> void:
 
 
 ## Keys out the navy studio backdrop baked into item renders.
-static func thumbnail() -> ShaderMaterial:
-	if not cached.has("thumbnail"):
+## Glow colours for tiers II-VI of items that share one render; tier I keeps
+## the render's own amber or cyan.
+const TIER_GLOWS: Array[Color] = [Color("f4f8ff"), Color("6ae9bb"), Color("66e2ee"), Color("ff6a5a"), Color("ffd36b")]
+
+
+static func thumbnail(level: int = 0) -> ShaderMaterial:
+	var key := "thumbnail:%d" % level
+	if not cached.has(key):
 		var value := ShaderMaterial.new()
 		value.shader = preload("res://shaders/menu_thumbnail.gdshader")
-		cached["thumbnail"] = value
-	return cached["thumbnail"]
+		if level >= 2:
+			value.set_shader_parameter("glow_tint", TIER_GLOWS[mini(level, TIER_GLOWS.size() + 1) - 2])
+			value.set_shader_parameter("tint", 1.0)
+		cached[key] = value
+	return cached[key]
+
+
+## The tier of a laser, shield or engine named with a closing Roman numeral
+## (Tern III is 3). These share one render per role, so the tier sets their
+## glow and badge. 0 for everything with its own art.
+static func tier(model: String) -> int:
+	if not Equipment.MODELS.has(model) or not Equipment.MODELS[model]["kind"] in ["laser", "generator"]:
+		return 0
+	var words: PackedStringArray = Equipment.MODELS[model]["name"].split(" ")
+	return ["I", "II", "III", "IV", "V", "VI"].find(words[words.size() - 1]) + 1
+
+
+## Shows a model on a thumbnail: its art, its tier glow and a tier badge.
+static func show_art(value: TextureRect, model: String, badge: bool = true) -> void:
+	value.texture = texture(model)
+	var level := tier(model)
+	value.material = thumbnail(level)
+	var old := value.get_node_or_null("TierBadge")
+	if old != null:
+		value.remove_child(old)
+		old.queue_free()
+	if badge and level > 0:
+		value.add_child(tier_badge(level))
+
+
+## A small graphite chip in the thumbnail's top-right corner with one amber
+## rank bar per tier, so tiers that share a render read apart at a glance.
+static func tier_badge(level: int) -> Control:
+	var chip := PanelContainer.new()
+	chip.name = "TierBadge"
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var frame_style := chamfer(Color(SURFACE, 0.85), LINE, 0, 4)
+	frame_style.content_margin_left = 6
+	frame_style.content_margin_right = 6
+	frame_style.content_margin_top = 4
+	frame_style.content_margin_bottom = 4
+	chip.add_theme_stylebox_override("panel", frame_style)
+	var pips := HBoxContainer.new()
+	pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pips.add_theme_constant_override("separation", 3)
+	chip.add_child(pips)
+	for index in level:
+		var pip := ColorRect.new()
+		pip.custom_minimum_size = Vector2(4, 10)
+		pip.color = AMBER
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pips.add_child(pip)
+	chip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	return chip
 
 
 ## One tooltip style for every menu: graphite glass, an amber edge and Rajdhani.
@@ -534,10 +596,14 @@ static func texture(model: String) -> Texture2D:
 	return value
 
 
+## "1 slot", "2 slots": a count with its noun in the right number.
+static func count(value: int, noun: String) -> String:
+	return "%d %s" % [value, noun if value == 1 else noun + "s"]
+
+
 static func art(parent: Node, model: String, minimum: Vector2) -> TextureRect:
 	var value := TextureRect.new()
-	value.texture = texture(model)
-	value.material = thumbnail()
+	show_art(value, model)
 	value.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	value.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	value.custom_minimum_size = minimum
