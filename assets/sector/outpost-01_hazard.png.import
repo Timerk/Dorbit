@@ -2,17 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b2086ktbekpjk"
-path.s3tc="res://.godot/imported/outpost-01_cobalt.png-60c8c9a43f9aae7b5686d665695c45fc.s3tc.ctex"
+uid="uid://cf020ik7r2d2p"
+path.s3tc="res://.godot/imported/outpost-01_hazard.png-2eb39b04d6e36c059468cd8fd2c3c853.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
+generator_parameters={
+"md5": "7a5829eea507fa28d684057171ecbcb5"
+}
 
 [deps]
 
-source_file="res://assets/sector/outpost-01_cobalt.png"
-dest_files=["res://.godot/imported/outpost-01_cobalt.png-60c8c9a43f9aae7b5686d665695c45fc.s3tc.ctex"]
+source_file="res://assets/sector/outpost-01_hazard.png"
+dest_files=["res://.godot/imported/outpost-01_hazard.png-2eb39b04d6e36c059468cd8fd2c3c853.s3tc.ctex"]
 
 [params]
 

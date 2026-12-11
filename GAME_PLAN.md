@@ -1265,6 +1265,12 @@ The static sky radiance uses a brighter reflection exposure while the visible
 background compensates for that exposure; this affects other reflective sector
 materials as well. These material settings remain open to visual playtesting.
 
+The hero art pass gives Outpost 01 a broad observation deck, an exposed coolant
+spine, and four truss wings carrying radiator and solar banks. The lowest
+hangar retains its +Z approach, with cyan lane lights and a striped sill.
+The approximately 294 by 170 m visual extents and the 53-box collision
+manifest carry over from the larger station.
+
 ### Realistic in-flight lighting and effects
 
 The user requested a more realistic in-flight look, leaving menus unchanged. This

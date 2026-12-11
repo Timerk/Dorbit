@@ -95,10 +95,14 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 					surface.albedo_color = Color(0.02, 0.85, 1.0)
 					surface.emission = Color(0.02, 0.4, 0.7)
 					surface.emission_energy_multiplier = 0.6
-				if surface.resource_name.begins_with("Cobalt armor") or surface.resource_name.begins_with("Blue secondary"):
-					surface.clearcoat_enabled = true
-					surface.clearcoat = 0.8
-					surface.clearcoat_roughness = 0.12
+				if surface.resource_name.begins_with("Amber navigation"):
+					var beacon := surface.duplicate() as BaseMaterial3D
+					part.set_surface_override_material(index, beacon)
+					var blink := root.create_tween().set_loops()
+					blink.tween_property(beacon, "emission_energy_multiplier", 0.25, 0.16)
+					blink.tween_interval(1.7)
+					blink.tween_property(beacon, "emission_energy_multiplier", 3.2, 0.09)
+					blink.tween_interval(0.13)
 		configure_texture_filtering(model)
 		root.add_child(model)
 	# Blender exports simple physics envelopes separately from the render mesh.
