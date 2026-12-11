@@ -40,7 +40,8 @@ The native HUD keeps this layout and palette and adds a published-game finish
   bottom-right corners, an accent edge that warms toward the top-left corner and
   a soft backdrop dim. Plate geometry is measured in UI units, so plates match
   their cards at every window size under the canvas_items stretch. Hits, low
-  hull and new notices brighten the accent glow.
+  hull and new notices brighten the accent glow. The small speed readout has
+  its own low plate, so it stays legible over bright station hulls at launch.
 - Cards share an 18 px inset, a 40 px header rule with a short accent lead and
   Rajdhani Bold tabular figures for changing values.
 - Shield, hull and boost use 20-segment bars. Losses show instantly with a pale

@@ -120,6 +120,11 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("ship"))), "A moved and scaled card's plate follows its saved layout")
+	check(drawn.any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("speed"))), "The speed readout has a glass plate")
+	hud.layout.entries["speed"] = {"position": Vector2(0.4, 0.3), "scale": 1.25, "visible": true}
+	await process_frame
+	await process_frame
+	check(not hud.layout.rect_for("speed").is_equal_approx(hud.layout.speed_rect()) and plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("speed"))), "The speed plate follows the readout's saved layout")
 	hud.layout.entries.clear()
 	# Under canvas_items stretch the plates stay in UI units, matching their cards.
 	var native := root.size

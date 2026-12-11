@@ -1160,11 +1160,14 @@ func draw_ship_panel() -> void:
 
 func draw_speed() -> void:
 	var player := sector.player
-	var origin := layout.default_rect("speed").position
-	value_at(origin + Vector2(62, 26), str(roundi(player.velocity.length())), 28, INK)
-	text_at(origin + Vector2(68, 26), "m/s", 14, MUTED)
-	draw_rect(Rect2(origin + Vector2(0, 34), Vector2(3, 14)), tone(AMBER if player.boosting else LINE))
-	text_at(origin + Vector2(9, 46), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, AMBER if player.boosting else MUTED)
+	var rect := layout.default_rect("speed")
+	# A low glass plate keeps the readout legible over bright station hulls.
+	panel(rect, AMBER if player.boosting else LINE, 0.3)
+	var origin := rect.position + Vector2(12, 0)
+	value_at(origin + Vector2(62, 27), str(roundi(player.velocity.length())), 28, INK)
+	text_at(origin + Vector2(68, 27), "m/s", 14, MUTED)
+	draw_rect(Rect2(origin + Vector2(0, 33), Vector2(3, 12)), tone(AMBER if player.boosting else LINE))
+	text_at(origin + Vector2(9, 44), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, AMBER if player.boosting else MUTED)
 
 
 func draw_target_panel() -> void:
