@@ -984,9 +984,15 @@ steps, collect and refine cargo, run Foundry and research, and open galaxy gates
   results are written at once. Ammo and boost use in combat is written at most
   about once a second, so a crash or closed tab can lose up to about a second of
   it; in the browser the IndexedDB copy follows each write by about a frame. A
-  write or IndexedDB failure ends the offline session with a message and is
-  never shown as saved. The dedicated server's `PilotStore`, journal and lock
-  are unchanged.
+  write failure ends the offline session with a message and is never shown as
+  saved. IndexedDB copies run one at a time, in order. A copy that fails is
+  retried with backoff, four tries in all, and a slow one is waited for, so slow
+  frames or a busy device do not end the session; later writes queue behind it.
+  Only failure on every try, or a copy unanswered for 60 s of play time, ends
+  the session, telling the player to reload to continue from the last stored
+  save. Play time advances with animation frames, at most 50 ms per frame, and
+  not in a background tab. The dedicated server's `PilotStore`, journal and
+  lock are unchanged.
 - **Damaged and unreadable saves.** A save that is invalid, or not this game's
   guest pilot, is kept as `pilots.json.corrupt` and a new pilot starts with a
   notice. A save that cannot be read is left alone, and that session plays

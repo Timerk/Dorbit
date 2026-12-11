@@ -5,6 +5,15 @@ extends RefCounted
 ## closes, without reporting failures to the game. This bridge runs those copies
 ## in order, records failures for OfflineAuthority, and bounds every step.
 ##
+## Slow frames (a software renderer, a busy device) delay IndexedDB's answers,
+## so one slow copy is not a failure. A copy that reports an error is retried
+## with backoff, and a copy still unanswered is waited for, never abandoned, so
+## copies never overlap or land out of order and later writes stay queued
+## behind it. Only an error on every attempt, or a copy unanswered for
+## STALL_MSEC of play time, is reported. Play time advances with animation
+## frames, at most FRAME_MSEC per frame, and not at all while the page draws no
+## frames (a background tab), so the limit stretches as the frame rate drops.
+##
 ## It also claims an origin-wide Web Lock: browser tabs share IndexedDB but not
 ## their in-memory files, so only the tab that gets the lock at once saves. Its
 ## copy of the save is reloaded from IndexedDB under the lock first. Other tabs
@@ -16,15 +25,24 @@ extends RefCounted
 const LOCK_NAME := "dorbit-offline-pilot"
 ## The browser must answer the lock request within this time.
 const CLAIM_MSEC := 5000
-## Each IndexedDB copy or reload must finish within this time.
-const TASK_MSEC := 10000
+## An IndexedDB copy or reload unanswered for this much play time fails.
+const STALL_MSEC := 60000
+## A copy slower than this much play time is logged to the console.
+const SLOW_MSEC := 10000
+## The most play time one animation frame adds.
+const FRAME_MSEC := 50
+## Attempts at a copy or reload whose storage reports an error.
+const ATTEMPTS := 4
+## The wait before the second attempt; each later wait is four times longer.
+const RETRY_MSEC := 500
 
 # Runs inside Godot's module scope (JavaScriptBridge.eval without the global
 # context), where Emscripten's FS and IDBFS and Godot's GodotFS are visible.
 const SCRIPT := """(function () {
 	if (window.dorbitStorage) { return "installed"; }
 	var FOLDER = /\\/%s(\\/|$)/;
-	var s = { error: "", lock: "none", detail: "", requested: 0, committed: 0 };
+	var STALL = %d, SLOW = %d, FRAME = %d, ATTEMPTS = %d, RETRY = %d;
+	var s = { error: "", lock: "none", detail: "", requested: 0, committed: 0, played: 0 };
 	window.dorbitStorage = s;
 	function text(error) { return String((error && (error.message || error.name)) || error); }
 	function mounts() {
@@ -74,26 +92,81 @@ const SCRIPT := """(function () {
 			} catch (e) { done(e); }
 		});
 	}
-	function bounded(promise) {
-		return new Promise(function (resolve) {
-			var timer = setTimeout(function () { resolve("browser storage did not answer"); }, %d);
-			promise.then(function (error) { clearTimeout(timer); resolve(error); });
-		});
-	}
-	var tail = Promise.resolve("");
-	var pending = null;
-	// Runs storage tasks one at a time, each bounded, resolving with an error
-	// text. `started` receives the request count when the task begins.
-	function enqueue(load, started) {
-		var task = tail.then(function () {
-			if (started) { started(s.requested); }
+	function copies(load) {
+		try {
 			var chain = Promise.resolve("");
 			mounts().forEach(function (mount) {
 				chain = chain.then(function (error) { return error || copy(mount, load); });
 			});
-			return bounded(chain);
-		}).catch(function (e) { return text(e); });
-		tail = task;
+			return chain.catch(text);
+		} catch (e) { return Promise.resolve(text(e)); }
+	}
+	// Play time (`s.played`) advances with animation frames, at most FRAME per
+	// frame, while a copy is waited for. Slow frames stretch the stall limit, and
+	// a page that draws no frames never reaches it.
+	var waiting = null, last = 0;
+	function frame(now) {
+		if (!waiting) { last = 0; return; }
+		if (last) { s.played += Math.min(Math.max(now - last, 0), FRAME); }
+		last = now;
+		var waited = s.played - waiting.since;
+		if (!waiting.slow && waited >= SLOW) {
+			waiting.slow = true;
+			console.warn("Dorbit: browser storage is slow; still waiting for it to save.");
+		}
+		if (waited >= STALL) {
+			var stalled = waiting;
+			waiting = null;
+			last = 0;
+			stalled.stall();
+			return;
+		}
+		requestAnimationFrame(frame);
+	}
+	function wait(stall) {
+		var start = !waiting;
+		waiting = { since: s.played, slow: false, stall: stall };
+		if (start) { last = 0; requestAnimationFrame(frame); }
+		return waiting;
+	}
+	var tail = Promise.resolve();
+	var pending = null;
+	// Runs storage tasks one at a time, resolving with an error text. A task
+	// retries an error after RETRY, 4 x RETRY... and reports it after ATTEMPTS
+	// tries. A try is never abandoned: one that has not answered after STALL of
+	// play time is reported, and later tasks still wait for its answer, so
+	// copies never overlap. `started` receives the request count as each try
+	// begins.
+	function enqueue(load, started) {
+		var report;
+		var task = new Promise(function (resolve) { report = resolve; });
+		tail = tail.then(function () {
+			return new Promise(function (finish) {
+				var tries = 0;
+				function attempt() {
+					tries += 1;
+					if (started) { started(s.requested); }
+					var stalled = false;
+					var watch = wait(function () {
+						stalled = true;
+						report("browser storage did not answer for " + Math.round(STALL / 1000) + " s");
+					});
+					copies(load).then(function (error) {
+						if (waiting === watch) { waiting = null; }
+						if (stalled) { finish(); return; }
+						if (error && tries < ATTEMPTS) {
+							console.warn("Dorbit: browser storage failed (" + error + "); trying again.");
+							setTimeout(attempt, RETRY * Math.pow(4, tries - 1));
+							return;
+						}
+						if (error && tries > 1) { error += " (tried " + tries + " times)"; }
+						report(error);
+						finish();
+					});
+				}
+				attempt();
+			});
+		});
 		return task;
 	}
 	// Each request gets a number; `committed` is the highest one whose copy,
@@ -102,7 +175,11 @@ const SCRIPT := """(function () {
 		s.requested += 1;
 		if (!pending) {
 			var covered = 0;
-			pending = enqueue(false, function (count) { pending = null; covered = count; }).then(function (error) {
+			var task = pending = enqueue(false, function (count) {
+				// Retries keep covering newer requests, but a newer task stays pending.
+				if (pending === task) { pending = null; }
+				covered = count;
+			}).then(function (error) {
 				if (error) { if (!s.error) { s.error = error; } }
 				else if (covered > s.committed) { s.committed = covered; }
 				return error || null;
@@ -165,7 +242,7 @@ static var installed := false
 static func install() -> bool:
 	if not installed and OS.has_feature("web"):
 		var folder := OfflineAuthority.DIRECTORY.trim_prefix("user://")
-		installed = str(JavaScriptBridge.eval(SCRIPT % [folder, TASK_MSEC, CLAIM_MSEC, LOCK_NAME], false)) == "installed"
+		installed = str(JavaScriptBridge.eval(SCRIPT % [folder, STALL_MSEC, SLOW_MSEC, FRAME_MSEC, ATTEMPTS, RETRY_MSEC, CLAIM_MSEC, LOCK_NAME], false)) == "installed"
 	return installed
 
 

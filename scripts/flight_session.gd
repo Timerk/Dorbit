@@ -1525,7 +1525,10 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 		open_offline_main_menu()
 		var failure := local_authority.failure() if is_instance_valid(local_authority) else ""
 		if was_local and not failure.is_empty():
-			sector.notify(failure + " Offline station actions are unavailable until progress is reset.")
+			# The stored save is intact after a browser storage failure: never
+			# point the player at Reset progress for it.
+			var storage := is_instance_valid(local_authority) and local_authority.storage_failed
+			sector.notify(failure if storage else failure + " Offline station actions are unavailable until progress is reset.")
 			sector.toast_time = 20.0
 			return
 		if reconnect_local and local_attempts >= MAX_LOCAL_ATTEMPTS:
