@@ -31,6 +31,16 @@ float cloud_cover(vec3 direction, vec3 seed) {
 	return smoothstep(0.45, 0.71, vapor);
 }
 
+vec3 srgb_to_linear(vec3 color) {
+	return mix(color / 12.92, pow((color + 0.055) / 1.055, vec3(2.4)),
+		step(vec3(0.04045), color));
+}
+
+vec3 linear_to_srgb(vec3 color) {
+	return mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055,
+		step(vec3(0.0031308), color));
+}
+
 void fragment() {
 	vec3 d = normalize(local_position);
 	vec2 uv = vec2(fract(atan(d.x, d.z) / TAU + 0.5 + surface_rotation),
@@ -109,6 +119,17 @@ void fragment() {
 	float rim = pow(1.0 - facing, 4.0);
 	float twilight = exp(-abs(lit + 0.035) * 9.0);
 	vec3 scattering = mix(atmosphere_color.rgb, vec3(0.91, 0.37, 0.13), twilight * 0.51);
-	ALBEDO = mix(ground, cloud_light, min(clouds * 1.28, 1.0))
+	float cloud_opacity = min(clouds * 1.28, 1.0);
+	vec3 day_color = mix(ground, cloud_light, cloud_opacity)
 		+ scattering * rim * (0.045 + 0.61 * daylight + 0.28 * twilight);
+
+	// Compute faint reflected light and the limb in linear space on both renderers.
+	vec3 linear_surface = OUTPUT_IS_SRGB ? srgb_to_linear(surface) : surface;
+	vec3 linear_air = OUTPUT_IS_SRGB ? srgb_to_linear(atmosphere_color.rgb) : atmosphere_color.rgb;
+	vec3 indirect_floor = vec3(0.0012, 0.0018, 0.0026);
+	vec3 earthshine = indirect_floor + linear_surface * vec3(0.062, 0.072, 0.084);
+	vec3 night_cloud = indirect_floor + linear_air * 0.08;
+	vec3 night_color = mix(earthshine + emission, night_cloud, cloud_opacity)
+		+ linear_air * rim * (0.045 + 0.16 * twilight);
+	ALBEDO = mix(day_color, OUTPUT_IS_SRGB ? linear_to_srgb(night_color) : night_color, night);
 }

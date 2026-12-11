@@ -33,6 +33,12 @@ and belt rocks both use the shared normal and packed mineral maps.
 - [Outer Patrol planet, rings and sky](environment-outer-patrol.webp)
 - [Debris Fields freighter](environment-derelict.webp)
 - [Colony terrain and sun-side sky detail](environment-integration-detail.webp)
+- [Colony night side before and after in Compatibility and Forward+](environment-planet-night-parity.webp)
+
+The colony planet uses the same linear-space earthshine in both renderers.
+The matched captures show faint terrain and cloud detail, visible city lights
+and a continuous atmospheric rim through the terminator. The nearby sky
+measured the same before and after within each renderer.
 
 To reproduce the views, run the gallery with a disposable profile.
 
