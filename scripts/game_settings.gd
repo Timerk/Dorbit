@@ -55,6 +55,8 @@ const SHORTCUTS := {
 
 var sensitivity: float = DEFAULT_SENSITIVITY
 var bindings: Dictionary = DEFAULT_BINDINGS.duplicate()
+## Accessibility: turns off menu transitions, idle motion and launch flashes.
+var reduce_motion: bool = false
 var fullscreen: bool = false
 var vsync: bool = false
 var frame_rate_limit: int = 0
@@ -74,8 +76,6 @@ var effects_quality: int = 2
 ## Offline solo encounter: fly with the AI wingman bot. On by default so the
 ## browser showcase shows cooperative combat; it is always labelled as a bot.
 var offline_wingman: bool = true
-## Accessibility: turns off menu transitions, idle motion and launch flashes.
-var reduce_motion: bool = false
 var save_failed: bool = false
 # Displayed binding labels, cleared whenever any action binding is installed.
 static var binding_labels: Dictionary[String, String] = {}
@@ -124,12 +124,12 @@ func load_from(path: String = PATH) -> void:
 func save(path: String = PATH) -> void:
 	var config := ConfigFile.new()
 	config.set_value("controls", "sensitivity", sensitivity)
+	config.set_value("interface", "reduce_motion", reduce_motion)
 	for action: String in ACTIONS:
 		config.set_value("bindings", action, bindings[action])
 	for setting in GRAPHICS_BOOLEANS + GRAPHICS_LEVELS.keys() + ["resolution", "frame_rate_limit"]:
 		config.set_value("graphics", setting, get(setting))
 	config.set_value("offline", "wingman", offline_wingman)
-	config.set_value("interface", "reduce_motion", reduce_motion)
 	save_failed = config.save(path) != OK
 	if path == PATH:
 		# GLES3 captures the hardware sampler maximum before scripts run. The
