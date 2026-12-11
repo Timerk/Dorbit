@@ -105,6 +105,9 @@ func flight_comparison() -> void:
 	sector.player.look_at(Sector.STATION_POSITION + Vector3(0, 61, 0))
 	sector.player.camera.current = true
 	await capture("godot-flight", root)
+	sector.player.position = Sector.STATION_POSITION + Vector3(-192, 154, 252)
+	sector.player.look_at(Sector.STATION_POSITION + Vector3(0, 60, 0))
+	await capture("godot-quarter", root)
 	sector.player.position = Sector.STATION_POSITION + Vector3(0, 0, 50)
 	sector.player.look_at(Sector.STATION_POSITION)
 	sector.player.velocity = Vector3.ZERO
@@ -118,9 +121,58 @@ func flight_comparison() -> void:
 		quit(1)
 		return
 	await capture("godot-dock", root)
+	sector.player.position = Sector.STATION_POSITION + Vector3(-150, 73, 330)
+	sector.player.look_at(Sector.STATION_POSITION + Vector3(0, 61, 0))
+	var sun := sector.get_node("Sun") as DirectionalLight3D
+	var world := sector.get_node("WorldEnvironment") as WorldEnvironment
+	var original_sun := sun.light_energy
+	var original_ambient := world.environment.ambient_light_energy
+	sun.light_energy = 0.045
+	world.environment.ambient_light_energy = 0.1
+	await capture("godot-night", root)
+	if "--collision-overlay" in OS.get_cmdline_user_args():
+		sun.light_energy = original_sun
+		world.environment.ambient_light_energy = original_ambient
+		sector.hud.hide()
+		sector.player.hide()
+		var review_camera := Camera3D.new()
+		review_camera.fov = 46.0
+		sector.add_child(review_camera)
+		review_camera.position = Sector.STATION_POSITION + Vector3(-211, 175, 289)
+		review_camera.look_at(Sector.STATION_POSITION + Vector3(0, 64, 0))
+		review_camera.make_current()
+		show_collision_envelope(sector)
+		await capture("godot-collision-envelope", root)
 	print("Rendered station flight and service approach (%.1f m from the service point)." %
 		final_distance)
 	quit()
+
+
+func show_collision_envelope(sector: Sector) -> void:
+	var lines := ImmediateMesh.new()
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(0.27, 0.93, 1.0, 0.65)
+	material.no_depth_test = true
+	lines.surface_begin(Mesh.PRIMITIVE_LINES, material)
+	var station := sector.get_node("Outpost01")
+	for collider: CollisionShape3D in station.find_children("*", "CollisionShape3D", true, false):
+		var half_size := (collider.shape as BoxShape3D).size * 0.5
+		for corner in range(8):
+			var start := Vector3(1 if corner & 1 else -1, 1 if corner & 2 else -1,
+				1 if corner & 4 else -1) * half_size
+			for axis in range(3):
+				if (corner & (1 << axis)) == 0:
+					var end := start
+					end[axis] = half_size[axis]
+					lines.surface_add_vertex(collider.to_global(start))
+					lines.surface_add_vertex(collider.to_global(end))
+	lines.surface_end()
+	var instance := MeshInstance3D.new()
+	instance.mesh = lines
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sector.add_child(instance)
 
 
 func update_camera() -> void:
@@ -159,7 +211,11 @@ func orbit_input(event: InputEvent) -> void:
 func capture(label: String, viewport: Viewport = null) -> void:
 	if viewport == null:
 		viewport = stage
+	var sector := current_scene as Sector
 	for frame in range(32):
+		# Desktop focus can change while a scripted review is running.
+		if is_instance_valid(sector) and sector.paused:
+			sector.set_paused(false)
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var error := viewport.get_texture().get_image().save_png(output.path_join(label + ".png"))

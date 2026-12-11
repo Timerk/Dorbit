@@ -7,8 +7,8 @@ Original models and textures generated for Dorbit by
   unit radius at most 0.98, scaled to each existing spherical collider.
 - `rock-albedo.png`, `rock-normal.png`: seamless 512 px procedural stone textures,
   applied with local triplanar mapping in Godot.
-- `outpost-01.glb`: Outpost 01's habitat, cargo bays, coolant spine and four
-  truss wings, packed as one mesh with eight material surfaces.
+- `outpost-01.glb`: Outpost 01's occupied decks, service hangar, offset tanks,
+  communications dish and panel wings. The mesh has nine material surfaces.
   Built by [tools/build_station.py](../../tools/build_station.py), also called by
   the sector generator. Editable source and engine renders live in
   `art/station-hero-landmark/README.md` in the art archive.

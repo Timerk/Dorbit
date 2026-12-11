@@ -16,8 +16,8 @@ func run() -> void:
 		return
 	var shape := (parts[0] as MeshInstance3D).mesh
 	var bounds := shape.get_aabb()
-	if shape.get_surface_count() != 8 or not bounds.size.is_equal_approx(Vector3(170.32, 293.625, 170.32)):
-		fail("Station must preserve its visual extents and eight material surfaces.")
+	if shape.get_surface_count() != 9 or not bounds.size.is_equal_approx(Vector3(172.09, 285.13, 172.09)):
+		fail("Station must preserve its visual extents and nine material surfaces.")
 		return
 	var triangles := 0
 	var textured_surfaces := 0
@@ -45,7 +45,7 @@ func run() -> void:
 				if texture == null or texture.get_width() > 512 or texture.get_height() > 512:
 					fail("Station surface %s is missing a budgeted PBR texture." % mat.resource_name)
 					return
-	if textured_surfaces != 5 or triangles > 150000:
+	if textured_surfaces != 6 or triangles > 150000:
 		fail("Station material or triangle budget changed (%d opaque surfaces, %d triangles)." %
 			[textured_surfaces, triangles])
 		return
@@ -53,7 +53,7 @@ func run() -> void:
 		fail("Station collision manifest is missing from the pack.")
 		return
 	room.free()
-	print("Station assets: %d triangles, eight portable finishes, PBR and AO maps, and 53 collision boxes." % triangles)
+	print("Station assets: %d triangles, nine portable finishes, PBR and AO maps, and 53 collision boxes." % triangles)
 	quit()
 
 
