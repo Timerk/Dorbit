@@ -237,6 +237,7 @@ static func draw_mesh(kind: String) -> Mesh:
 	var surface := ShaderMaterial.new()
 	if kind == "smoke":
 		surface.shader = SMOKE_SHADER
+		CombatVfx.tune_material("smoke_look", surface)
 		quad.size = Vector2.ONE * 2.6
 	else:
 		surface.shader = SPARK_SHADER
@@ -246,6 +247,7 @@ static func draw_mesh(kind: String) -> Mesh:
 		surface.set_shader_parameter("streak_length", shape.y)
 		surface.set_shader_parameter("round_shape", kind == "embers")
 		surface.set_shader_parameter("energy", {"sparks": 4.0, "shards": 3.0, "embers": 3.0, "debris": 3.0}[kind])
+		CombatVfx.tune_material("spark_look", surface)
 	quad.material = surface
 	_draw_meshes[kind] = quad
 	return quad

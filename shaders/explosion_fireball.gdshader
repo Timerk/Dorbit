@@ -5,6 +5,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 instance uniform float progress = 0.0;
 instance uniform float seed = 0.0;
 instance uniform float heat = 1.0;
+uniform float soot_gain = 1.0; // Renderer tuning: Compatibility lifts the cooled smoke off black space.
 
 varying float spin;
 
@@ -52,7 +53,7 @@ void fragment() {
 	float detail = fbm(p * 6.5 + warp * 2.0 + vec2(seed * 13.0, t * 2.5));
 	float inner = clamp(1.0 - radius / edge, 0.0, 1.0);
 	float temperature = clamp(inner * 1.6 * heat * (1.0 - t * 1.5) + (turbulence - 0.5) * 0.7 + (detail - 0.5) * 0.9 - t * 0.3 + 0.12, 0.0, 1.0);
-	vec3 soot = vec3(0.05, 0.045, 0.045) * (0.5 + turbulence + detail * 0.5);
+	vec3 soot = vec3(0.05, 0.045, 0.045) * (0.5 + turbulence + detail * 0.5) * soot_gain;
 	vec3 color = mix(vec3(0.3, 0.035, 0.01), vec3(0.95, 0.3, 0.05), smoothstep(0.12, 0.38, temperature));
 	color = mix(color, vec3(1.0, 0.68, 0.22), smoothstep(0.38, 0.62, temperature));
 	color = mix(color, vec3(1.0, 0.94, 0.8), smoothstep(0.68, 0.92, temperature));

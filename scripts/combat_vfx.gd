@@ -17,6 +17,41 @@ const SCORCH_COOLING: float = 2.4
 const SHIELD_TINT := Color("65dfff")
 const HULL_FLASH := Color("ffaf50")
 const FLASH_TINTS: Array[Color] = [Color("ffc46e"), Color("ffd59a"), Color("ffb35a")]
+const SHOCKWAVE_DURATION: float = 0.25
+# Forward+ tonemaps the whole HDR frame with ACES and spreads only very bright
+# sources, so additive cores need more energy and lasers a wider halo there.
+# Compatibility tonemaps per material and keeps the original tuning.
+const CINEMATIC_LASER_GAIN: float = 3.5
+const CINEMATIC_LASER_HALO: float = 1.9
+const CINEMATIC_SPARK_GAIN: float = 1.8
+const CINEMATIC_FLASH_SCALE: float = 2.3
+const CINEMATIC_FLASH_ENERGY: float = 1.6
+const COMPATIBILITY_SMOKE_OPACITY: float = 2.3
+const COMPATIBILITY_SMOKE_ALBEDO: float = 2.7
+const COMPATIBILITY_SOOT_GAIN: float = 2.8
+
+
+## True on Forward+ (the Cinematic renderer) and Mobile, false on Compatibility.
+static func cinematic() -> bool:
+	return RenderingServer.get_current_rendering_method() != "gl_compatibility"
+
+
+## Renderer-specific constants on a shared effect material; called once per material.
+static func tune_material(key: String, surface: ShaderMaterial) -> void:
+	var full := cinematic()
+	match key:
+		"laser_material":
+			surface.set_shader_parameter("hdr_gain", CINEMATIC_LASER_GAIN if full else 1.0)
+			surface.set_shader_parameter("halo_scale", CINEMATIC_LASER_HALO if full else 1.0)
+		"spark_look":
+			surface.set_shader_parameter("hdr_gain", CINEMATIC_SPARK_GAIN if full else 1.0)
+		"smoke_look":
+			surface.set_shader_parameter("opacity_gain", 1.0 if full else COMPATIBILITY_SMOKE_OPACITY)
+			surface.set_shader_parameter("albedo_gain", 1.0 if full else COMPATIBILITY_SMOKE_ALBEDO)
+		"fireball_material":
+			surface.set_shader_parameter("soot_gain", 1.0 if full else COMPATIBILITY_SOOT_GAIN)
+		"shockwave_material":
+			surface.set_shader_parameter("rim_gain", 1.6 if full else 1.0)
 
 
 static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String) -> void:
@@ -41,7 +76,7 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	var core := color.lerp(Color.WHITE, 0.35)
 	var length := start.distance_to(endpoint)
 	# One ribbon carries the white core, coloured falloff, energy noise and bolt head.
-	var beam := SectorVisuals.effect_mesh(effect, "glow", "laser_material", (endpoint - start) * 0.5, Vector3(1.2 if high else 0.9, length, 1.0))
+	var beam := SectorVisuals.effect_mesh(effect, "glow", "laser_material", (endpoint - start) * 0.5, Vector3((1.2 if high else 0.9) * (CINEMATIC_LASER_HALO if cinematic() else 1.0), length, 1.0))
 	beam.quaternion = Quaternion(Vector3.UP, direction)
 	beam.set_instance_shader_parameter("tint", core)
 	beam.set_instance_shader_parameter("beam_length", length)
@@ -54,7 +89,7 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	if high:
 		SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * 4.5, color, 0.06).set_instance_shader_parameter("energy", 0.6)
 	# Impact splash once the bolt head arrives.
-	var splash := SectorVisuals.glow(effect, endpoint - start, Vector2.ONE * (3.0 if high else 2.2), color, 0.12)
+	var splash := SectorVisuals.glow(effect, endpoint - start, Vector2.ONE * (2.2 if high else 1.8), color, 0.12)
 	splash.set_instance_shader_parameter("star", true)
 	splash.set_instance_shader_parameter("energy", 3.5)
 	if target != null:
@@ -91,14 +126,14 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 		pulse.set_instance_shader_parameter("shatter", 1.0 if shatter else 0.0)
 		pulse.create_tween().tween_method(func(value: float): pulse.set_instance_shader_parameter("progress", value), 0.0, 1.0, duration)
 		if quality > 1:
-			var flare := SectorVisuals.glow(effect, direction * radius, Vector2.ONE * 3.2, SHIELD_TINT, 0.16)
+			var flare := SectorVisuals.glow(effect, direction * radius, Vector2.ONE * 1.8, SHIELD_TINT, 0.14)
 			flare.set_instance_shader_parameter("star", true)
-			flare.set_instance_shader_parameter("energy", 2.5)
+			flare.set_instance_shader_parameter("energy", 1.8)
 		if shatter:
-			EffectParticles.burst(ship, "shards", location, Vector3.ZERO, radius * 0.45, Color.WHITE, 1.0)
+			EffectParticles.burst(ship, "shards", location + direction * radius * 0.5, direction, radius * 0.2, Color.WHITE, 0.5)
 			SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * radius * 3.0, SHIELD_TINT, 0.3).set_instance_shader_parameter("energy", 1.5)
 		elif quality > 1:
-			EffectParticles.burst(ship, "shards", location + direction * radius, direction, 0.35, Color.WHITE, 0.2)
+			EffectParticles.burst(ship, "shards", location + direction * radius, direction, 0.22, Color.WHITE, 0.2)
 		if local_pilot:
 			CameraShake.add(ship, 0.35 if shatter else 0.12, null, 120.0, -direction)
 	if hull_hit:
@@ -226,8 +261,9 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	# Stage 1: flash. A blinding core and a wide soft bloom that drops away fast.
 	var core := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 1.3, Color(1.0, 0.93, 0.8), 0.16)
 	core.set_instance_shader_parameter("energy", 6.0)
-	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 3.2, flash_tint, 0.45)
-	flash.set_instance_shader_parameter("energy", 2.5)
+	# ACES and HDR glow on Forward+ spread the soft bloom much wider, so it is kept tighter there.
+	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (CINEMATIC_FLASH_SCALE if cinematic() else 3.2), flash_tint, 0.45)
+	flash.set_instance_shader_parameter("energy", CINEMATIC_FLASH_ENERGY if cinematic() else 2.5)
 	effect.create_tween().tween_property(flash, "scale", flash.scale * 1.8, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	# Stage 2: overlapping turbulent puffs burn out from white-hot to drifting smoke.
 	var puffs := (6 + randi() % 3) if high else 3
@@ -255,10 +291,11 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 		ring.set_instance_shader_parameter("ring", true)
 		effect.create_tween().tween_property(ring, "scale", Vector3(size * 4.5, size * 4.5, 1.0), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	else:
-		var wave := SectorVisuals.effect_mesh(effect, "glow", "shockwave_material", Vector3.ZERO, Vector3.ONE * size * 5.5)
-		wave.set_instance_shader_parameter("strength", clampf(size / 10.0, 0.5, 1.2))
+		var wave := SectorVisuals.effect_mesh(effect, "glow", "shockwave_material", Vector3.ZERO, Vector3.ONE * size * 4.0)
+		wave.set_instance_shader_parameter("strength", clampf(size / 10.0, 0.6, 1.0))
+		wave.set_instance_shader_parameter("seed", randf())
 		var waves := wave.create_tween()
-		waves.tween_method(func(value: float): wave.set_instance_shader_parameter("progress", value), 0.0, 1.0, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		waves.tween_method(func(value: float): wave.set_instance_shader_parameter("progress", value), 0.0, 1.0, SHOCKWAVE_DURATION)
 		waves.tween_callback(wave.queue_free)
 		# Anamorphic streak across the flash.
 		SectorVisuals.glow(effect, Vector3.ZERO, Vector2(size * 5.0, size * 0.2), Color("ffd598"), 0.45).set_instance_shader_parameter("energy", 1.5)
@@ -325,6 +362,84 @@ static func pickup_sparkle(parent: Node3D, location: Vector3, color: Color) -> v
 	flare.set_instance_shader_parameter("energy", 2.5)
 	effect.create_tween().tween_property(flare, "scale", Vector3(10.0, 10.0, 1.0), 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	EffectParticles.burst(parent, "shards", location, Vector3.ZERO, 0.45, color.lerp(Color.WHITE, 0.4), 0.4)
+
+
+## Registers the warm-up probe with BrowserWarmup's probe factories, which #178's
+## Cinematic renderer adds, so desktop and browser loading passes draw every effect
+## material once. Builds without that hook skip it.
+static func _static_init() -> void:
+	var factories: Variant = (BrowserWarmup as GDScript).get("probe_factories")
+	if factories is Array and not (factories as Array).has(build_warm_probe):
+		(factories as Array).append(build_warm_probe)
+
+
+## An invisible probe that draws every combat-effect material and particle shader once,
+## so the renderer compiles them while loading instead of stalling on the first hit or
+## kill. Each part renders black, transparent or sub-millimetre. The caller adds it to
+## the scene in the camera's view and frees it after it has been drawn.
+static func build_warm_probe() -> Node3D:
+	var probe := Node3D.new()
+	probe.name = "CombatEffectsWarmup"
+	var parts := {
+		"glow_material": "opacity", "laser_material": "progress", "fireball_material": "progress",
+		"shockwave_material": "progress", "scorch_material": "heat", "streak_material": "tint",
+	}
+	for surface: String in parts:
+		var part := SectorVisuals.effect_mesh(probe, "glow", surface, Vector3.ZERO, Vector3.ONE)
+		part.set_instance_shader_parameter(parts[surface], Color.TRANSPARENT if parts[surface] == "tint" else (0.0 if parts[surface] != "progress" else 1.0))
+	for shell in ["shell_low", "shell_high"]:
+		SectorVisuals.effect_mesh(probe, shell, "shield_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
+	SectorVisuals.effect_mesh(probe, "debris", "debris_material", Vector3.ZERO, Vector3.ONE * 0.001).set_instance_shader_parameter("heat", 0.0)
+	for look in ["sparks", "embers", "debris", "shards", "smoke"]:
+		var particles := GPUParticles3D.new()
+		particles.amount = 1
+		particles.lifetime = 0.5
+		particles.process_material = EffectParticles.process_material(look)
+		particles.draw_pass_1 = EffectParticles.draw_mesh(look)
+		particles.local_coords = true
+		particles.scale = Vector3.ONE * 0.001
+		probe.add_child(particles)
+		particles.set_instance_shader_parameter("tint", Color.BLACK)
+		particles.set_instance_shader_parameter("size_scale", 0.001)
+	var trail := RocketEffect.smoke_trail()
+	trail.amount = 1
+	trail.scale = Vector3.ONE * 0.001
+	trail.local_coords = true
+	probe.add_child(trail)
+	var tunnel := WarpTransit.new()
+	probe.add_child(tunnel)
+	tunnel.ready.connect(func():
+		tunnel.set_progress(1.0)
+		tunnel.show())
+	return probe
+
+
+## Forward+ builds new pipeline variants for every effect material when the graphics
+## settings change (anti-aliasing, fog, shadows). Draw the warm-up probe for one frame
+## in front of the camera so that cost lands on the settings change, not the next kill.
+static func rewarm(parent: Node3D) -> void:
+	if not cinematic() or not parent is Sector or not parent.is_inside_tree() or SectorVisuals.effects_quality(parent) == 0:
+		return
+	var camera := parent.get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var probe := build_warm_probe()
+	parent.add_child(probe)
+	probe.global_position = camera.global_transform * Vector3(0.0, -4.0, -90.0)
+	# It draws for a few frames, then goes. A loading pass tracks every instance it
+	# hid, so the probe waits until no pass is running before it is freed.
+	var warmup := (parent as Sector).browser_warmup
+	var timer := Timer.new()
+	timer.wait_time = 0.1
+	timer.autostart = true
+	timer.timeout.connect(func():
+		if is_instance_valid(warmup) and warmup.busy():
+			probe.hide()
+		else:
+			# Leave the tree now, so a pass starting later this frame cannot collect it.
+			probe.get_parent().remove_child(probe)
+			probe.queue_free())
+	probe.add_child(timer)
 
 
 static func random_direction() -> Vector3:

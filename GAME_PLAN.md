@@ -1302,12 +1302,24 @@ without changing combat timing, damage, networking or server behaviour:
   them up, while filmic tonemapping keeps them from clipping in Compatibility.
   Additive light draws after fire and smoke so flashes are never buried in them.
 - Explosions run in stages: a white-hot flash with an anamorphic streak, domain-warped
-  fireballs that cool from white through orange to soot, a screen-distorting
-  shockwave (a soft ring on Low), cooling hull fragments, burning debris trails,
+  fireballs that cool from white through orange to soot, a thin, uneven 0.25-second
+  shockwave that only adds light and bends the scene right at its edge (a soft ring
+  on Low), cooling hull fragments, burning debris trails,
   embers and smoke that lingers for about three seconds. Puff count, offsets, flash
   tint and fragment count are randomized, and hulls larger than 8 m break up in one
   or two delayed secondary blasts. The 1.2-second root and loot timing are unchanged;
   particles outlive the root without delaying loot.
+- Shield hits keep the hex lattice local to the impact; the rest of the dome stays a
+  faint rim of about 25% that falls off towards the edges.
+- Effects tune a few constants per renderer on their shared materials
+  (`CombatVfx.tune_material`): on Forward+, laser cores are about 3.5 times hotter
+  with a wider soft halo, sparks are brighter and the flash bloom is tighter; on
+  Compatibility, smoke and cooled fireball soot are lighter and more opaque so they
+  read against black space.
+- Every effect material and particle shader is drawn once by an invisible probe
+  (`CombatVfx.build_warm_probe`) registered with `BrowserWarmup.probe_factories` (the
+  loading-pass hook from the Cinematic renderer work; builds without it skip it), and
+  again after each graphics change on Forward+, so first hits and kills do not stall.
 - Rockets carry a bright flickering engine, a hot ion streak and a world-space smoke
   trail that dissipates after the rocket ends. Hits detonate in a small blast; misses
   fizzle.

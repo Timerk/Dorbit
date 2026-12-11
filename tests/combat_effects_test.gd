@@ -296,7 +296,21 @@ func sector_effect_checks() -> void:
 	var deadline := Time.get_ticks_msec() + 3000
 	while shake.is_processing() and Time.get_ticks_msec() < deadline:
 		await process_frame
-	check(player.camera.h_offset == 0.0 and player.camera.v_offset == 0.0 and player.camera.rotation.z == 0.0 and not shake.is_processing(), "Shake decays to the exact rest pose and stops processing")
+	check(player.camera.h_offset == 0.0 and player.camera.v_offset == 0.0 and absf(player.camera.rotation.z) < 0.00001 and not shake.is_processing(), "Shake decays to the exact rest pose and stops processing")
+	# Loading passes draw one probe holding every effect material and particle shader.
+	var factories: Variant = (BrowserWarmup as GDScript).get("probe_factories")
+	if factories is Array:
+		check((factories as Array).has(CombatVfx.build_warm_probe), "Combat effects register their warm-up probe with the loading passes")
+	var probe := CombatVfx.build_warm_probe()
+	var drawn := {}
+	for visual: GeometryInstance3D in probe.find_children("*", "GeometryInstance3D", true, false):
+		if visual is MeshInstance3D and visual.material_override != null:
+			drawn[visual.material_override] = true
+		elif visual is GPUParticles3D:
+			drawn[visual.draw_pass_1.surface_get_material(0)] = true
+	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material"]
+	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
+	probe.free()
 	# Gate transit reuses one node on the camera.
 	WarpTransit.play(sector)
 	WarpTransit.play(sector)

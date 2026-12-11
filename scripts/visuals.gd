@@ -250,6 +250,7 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	if parent.get_meta("effects_quality", 2) != preferences.effects_quality:
 		CombatVfx.reset(parent)
 	parent.set_meta("effects_quality", preferences.effects_quality)
+	CombatVfx.rewarm(parent)
 
 
 static func effects_quality(parent: Node) -> int:
@@ -279,6 +280,7 @@ static func effect_light(parent: Node3D, location: Vector3, color: Color, reach:
 	light.omni_range = reach
 	light.light_energy = energy
 	light.shadow_enabled = false
+	light.light_volumetric_fog_energy = 0.0 # Flashes never pay for volumetric fog.
 	parent.add_child(light)
 	light.create_tween().tween_property(light, "light_energy", 0.0, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	return light
@@ -346,6 +348,7 @@ static func _create_effect_resource(key: String) -> Resource:
 	# Additive light draws after fire and smoke, so flashes and sparks are never buried in them.
 	if key in ["glow_material", "laser_material", "streak_material", "shield_material", "scorch_material"]:
 		surface.render_priority = 1
+	CombatVfx.tune_material(key, surface)
 	return surface
 
 

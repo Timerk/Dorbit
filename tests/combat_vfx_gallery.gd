@@ -1,12 +1,15 @@
 extends SceneTree
 ## Rendered combat-effect review shots; writes PNGs to build/validation/combat-vfx.
-## Usage: godot --path . --script res://tests/combat_vfx_gallery.gd -- [--gallery-tag=name] [--effects=0|1|2]
+## Usage: godot --path . [--rendering-method forward_plus|gl_compatibility] --script res://tests/combat_vfx_gallery.gd
+##   -- [--gallery-tag=name] [--effects=0|1|2] [--preset=0-3]
+## --preset applies a graphics preset (0 Low ... 3 Ultra) on builds that have them.
 
 const OUTPUT := "res://build/validation/combat-vfx"
 
 var sector: Sector
 var tag := "current"
 var effects := 2
+var preset := -1
 
 
 func _initialize() -> void:
@@ -15,6 +18,8 @@ func _initialize() -> void:
 			tag = argument.get_slice("=", 1)
 		elif argument.begins_with("--effects="):
 			effects = int(argument.get_slice("=", 1))
+		elif argument.begins_with("--preset="):
+			preset = int(argument.get_slice("=", 1))
 	run.call_deferred()
 
 
@@ -54,8 +59,11 @@ func run() -> void:
 	current_scene = sector
 	sector.set_physics_process(false)
 	sector.settings = GameSettings.new()
+	if preset >= 0 and sector.settings.has_method("apply_preset"):
+		sector.settings.call("apply_preset", preset)
 	sector.settings.bloom = true
 	sector.settings.effects_quality = effects
+	print("Combat gallery renderer: %s" % RenderingServer.get_current_rendering_method())
 	sector.apply_graphics(false)
 	sector.session.menu.hide()
 	if is_instance_valid(sector.main_menu):

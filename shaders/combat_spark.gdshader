@@ -6,6 +6,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 instance uniform vec4 tint : source_color = vec4(1.0);
 instance uniform float size_scale = 1.0; // Velocity alignment drops emitter scale; the burst size returns here.
 uniform float energy = 2.5;
+uniform float hdr_gain = 1.0; // Renderer tuning set on the shared material.
 uniform float streak_width = 0.08;
 uniform float streak_length = 1.0;
 uniform bool round_shape = false; // Soft glowing dot instead of a streak.
@@ -35,6 +36,6 @@ void fragment() {
 		tail = 1.0;
 	}
 	vec3 color = COLOR.rgb * tint.rgb;
-	ALBEDO = mix(color, vec3(1.0), core * 0.45) * shape * tail * COLOR.a * tint.a * energy;
+	ALBEDO = mix(color, vec3(1.0), core * 0.45) * shape * tail * COLOR.a * tint.a * energy * hdr_gain;
 	ALPHA = 1.0;
 }

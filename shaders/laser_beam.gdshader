@@ -9,6 +9,10 @@ instance uniform float progress = 0.0; // 0 when fired, 1 when the beam has fade
 instance uniform float beam_length = 10.0; // World metres, keeps noise scale constant.
 instance uniform float seed = 0.0;
 uniform float energy = 3.2; // Core brightness above 1.0 feeds HDR bloom.
+// Renderer tuning, set once on the shared material: Forward+ tonemaps the whole HDR
+// frame (ACES), so it needs a hotter core and a wider soft halo for bloom to catch.
+uniform float hdr_gain = 1.0;
+uniform float halo_scale = 1.0; // Ribbon width multiplier; the core keeps its width.
 
 varying float along;
 
@@ -36,8 +40,9 @@ void fragment() {
 	x /= width;
 	// Energy noise scrolls from muzzle to target.
 	float flow = wave(metres * 0.9 - TIME * 95.0 + seed * 21.0) * wave(metres * 2.3 - TIME * 61.0 + seed * 5.0);
-	float core = exp(-x * x * 160.0);
-	float inner = exp(-x * x * 18.0) * (0.75 + 0.5 * flow);
+	float tight = halo_scale * halo_scale;
+	float core = exp(-x * x * 160.0 * tight);
+	float inner = exp(-x * x * 18.0 * tight) * (0.75 + 0.5 * flow);
 	float halo = pow(max(0.0, 1.0 - x), 2.2) * (0.6 + 0.6 * flow);
 	// The bolt head reaches the target in the first fifth of the lifetime.
 	float head = clamp(t * 5.0, 0.0, 1.0);
@@ -47,7 +52,7 @@ void fragment() {
 	float ends = smoothstep(0.0, 0.03, along) * smoothstep(0.0, 0.02, 1.0 - along);
 	float fade = pow(1.0 - t, 1.6);
 	vec3 white = vec3(1.0, 0.98, 0.95);
-	vec3 color = white * core * energy + mix(tint.rgb, white, 0.2) * inner * energy * 0.55 + tint.rgb * halo * 0.9;
+	vec3 color = white * core * energy * hdr_gain + mix(tint.rgb, white, 0.2) * inner * energy * 0.55 * mix(1.0, hdr_gain, 0.6) + tint.rgb * halo * 0.9 * mix(1.0, hdr_gain, 0.3);
 	color += mix(tint.rgb, white, 0.6) * flare * (1.0 + core * 4.0) * exp(-x * x * 6.0) * 1.6;
 	ALBEDO = color * fade * ends * max(drawn, flare) * tint.a;
 	ALPHA = 1.0;

@@ -5,6 +5,10 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 
 uniform vec4 smoke_color : source_color = vec4(0.13, 0.12, 0.12, 1.0);
 uniform vec4 glow_color : source_color = vec4(1.0, 0.42, 0.12, 1.0);
+// Renderer tuning set on the shared material: Compatibility's per-material tonemap
+// crushes thin dark smoke, so it gets more opacity and a lighter albedo there.
+uniform float opacity_gain = 1.0;
+uniform float albedo_gain = 1.0;
 
 varying float puff_seed;
 varying float life;
@@ -47,8 +51,8 @@ void fragment() {
 	float body = 1.0 - smoothstep(0.35, 0.95, radius);
 	float shade = 0.55 + n * 0.9;
 	float heat = clamp(life, 0.0, 1.0);
-	vec3 color = smoke_color.rgb * shade;
+	vec3 color = smoke_color.rgb * shade * albedo_gain;
 	color = mix(color, glow_color.rgb * (1.4 + n * 1.6), heat * (1.0 - smoothstep(0.1, 0.75, radius)));
 	ALBEDO = color;
-	ALPHA = clamp(body * COLOR.a * (0.55 + n * 0.6), 0.0, 1.0);
+	ALPHA = clamp(body * COLOR.a * (0.55 + n * 0.6) * opacity_gain, 0.0, 1.0);
 }

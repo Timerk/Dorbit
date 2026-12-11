@@ -50,16 +50,20 @@ void fragment() {
 	float rim = pow(max(0.0, 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)))), 2.5);
 	float far_fade = smoothstep(-0.95, -0.6, facing);
 	float fade = pow(1.0 - t, 1.4);
-	float lattice = edges * (wave * 1.5 + wake * 1.4) + (wave * 0.18 + wake * 0.3) * (0.3 + 0.7 * cell_rand);
-	float flash = exp(-angle * angle * 30.0) * exp(-t * 9.0) * 3.0;
-	float intensity = (lattice * far_fade + rim * (0.16 + wave * 0.3) + flash) * fade;
+	// The lattice shows only around the impact; the rest of the dome stays a faint shell.
+	float local = exp(-angle * angle * 7.0);
+	float lattice = (edges * (wave * 1.1 + wake * 1.2) + (wave * 0.1 + wake * 0.15) * (0.3 + 0.7 * cell_rand)) * local;
+	float flash = exp(-angle * angle * 40.0) * exp(-t * 10.0) * 1.8;
+	float dome = rim * 0.25 * (0.4 + 0.6 * local);
+	float intensity = (lattice * far_fade + dome + wave * local * 0.08 + flash) * fade;
 	if (shatter > 0.5) {
 		// Each cell fails at a random moment with a hot edge, then is gone.
 		float fail = 0.15 + cell_rand * 0.6;
 		float alive = 1.0 - smoothstep(fail - 0.05, fail, t);
 		float since = (t - fail) * 18.0;
 		float burn = exp(-since * since);
-		intensity = ((edges * 1.4 + 0.35) * alive * (1.0 - t * 0.6) + burn * (edges * 3.0 + 1.0) + flash) * far_fade + rim * 0.25 * (1.0 - t);
+		float spread = exp(-angle * angle * 0.8); // Strongest around the breaking hit.
+		intensity = (((edges * 0.7 + 0.08) * alive * (1.0 - t * 0.6) + burn * (edges * 1.4 + 0.3)) * spread * 0.55 + flash) * far_fade + rim * 0.25 * (1.0 - t);
 	}
 	vec3 white = vec3(0.75, 0.95, 1.0);
 	ALBEDO = mix(tint.rgb, white, clamp(wave * 0.6 + flash * 0.3 + edges * 0.2, 0.0, 1.0)) * intensity;
