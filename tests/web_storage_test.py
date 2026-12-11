@@ -53,33 +53,62 @@ const SETTINGS = '/userfs/settings.cfg';
 
 function world() {
 	const local = {}, remote = {};
-	const plan = [];        // behaviours for the next copies: 'ok', 'error' or 'hold'
+	// Behaviours for the next copies: 'ok'; 'error' (nothing stored); 'hold'
+	// (answers when released); 'partial' (like IDBFS when one write fails: the
+	// error is reported at once, and the transaction stays open until released,
+	// then commits the save file only).
+	const plan = [];
 	const held = [];        // copies waiting for release()
-	const log = { copies: 0, overlap: 0, running: 0, warnings: [], remoteHistory: [] };
+	const open = [];        // copy transactions that are not over yet
+	const barriers = [];    // later read transactions, waiting for earlier copies
+	const log = { copies: 0, overlap: 0, warnings: [], remoteHistory: [], lockReleased: false };
 	const frames = [];
 	const mount = { type: null };
+	// IndexedDB starts a transaction only once every earlier one on its store is over.
+	function startBarriers() {
+		setImmediate(() => {
+			for (const barrier of barriers.splice(0)) {
+				if (barrier.after.some((tx) => open.includes(tx))) barriers.push(barrier);
+				else if (barrier.tx.oncomplete) barrier.tx.oncomplete({});
+			}
+		});
+	}
+	const db = {
+		transaction(names, mode) {
+			if (mode !== 'readonly') throw new Error('the bridge only reads');
+			const tx = { objectStore: () => ({ count() {} }) };
+			barriers.push({ tx, after: open.slice() });
+			startBarriers();
+			return tx;
+		},
+	};
 	const IDBFS = {
-		getRemoteSet(m, cb) { Promise.resolve().then(() => cb(null, { type: 'remote', entries: entries(remote) })); },
+		DB_STORE_NAME: 'FILE_DATA',
+		getRemoteSet(m, cb) { Promise.resolve().then(() => cb(null, { type: 'remote', db, entries: entries(remote) })); },
 		getLocalSet(m, cb) { Promise.resolve().then(() => cb(null, { type: 'local', entries: entries(local) })); },
 		reconcile(src, dst, cb) {
 			log.copies += 1;
-			log.running += 1;
-			if (log.running > 1) log.overlap += 1;
+			if (open.length) log.overlap += 1;
 			const from = src.type === 'local' ? local : remote, to = src.type === 'local' ? remote : local;
 			// Emscripten reads every file when the copy starts and stores them at the end.
 			const contents = {};
 			Object.keys(src.entries).forEach((path) => { contents[path] = from[path]; });
 			const behaviour = plan.length ? plan.shift() : 'ok';
-			const finish = (error) => {
-				log.running -= 1;
-				if (!error) {
-					Object.assign(to, contents);
-					if (to === remote) log.remoteHistory.push(remote[SAVE]);
-				}
-				cb(error ? new Error(error) : null);
+			const tx = {};
+			open.push(tx);
+			const close = (paths) => {
+				open.splice(open.indexOf(tx), 1);
+				paths.forEach((path) => { to[path] = contents[path]; });
+				if (to === remote && paths.length) log.remoteHistory.push(remote[SAVE]);
+				startBarriers();
 			};
-			if (behaviour === 'hold') held.push(finish);
-			else setImmediate(() => finish(behaviour === 'error' ? 'QuotaExceededError' : null));
+			const all = Object.keys(contents);
+			const error = () => new Error('QuotaExceededError');
+			if (behaviour === 'hold') held.push(() => { close(all); cb(null); });
+			else if (behaviour === 'partial') {
+				setImmediate(() => cb(error()));
+				held.push(() => close(all.filter((path) => path === SAVE)));
+			} else setImmediate(() => { close(behaviour === 'error' ? [] : all); cb(behaviour === 'error' ? error() : null); });
 		},
 	};
 	mount.type = IDBFS;
@@ -92,7 +121,11 @@ function world() {
 		FS: { root: { mount: {} }, getMounts: () => [mount] },
 		IDBFS,
 		GodotFS: {},
-		navigator: { locks: { request(name, options, cb) { return Promise.resolve(cb({ name })); } } },
+		navigator: { locks: { request(name, options, cb) {
+			const held = Promise.resolve(cb({ name }));
+			held.then(() => { log.lockReleased = true; });
+			return held;
+		} } },
 		requestAnimationFrame: (cb) => { frames.push(cb); },
 		setTimeout, clearTimeout, Promise, Object, Math, String, Date,
 		console: { warn: (text) => log.warnings.push(text), log() {}, error() {} },
@@ -148,7 +181,7 @@ function state(w, extra = {}) {
 		error: w.s.error, requested: w.s.requested, committed: w.s.committed, lock: w.s.lock,
 		save: w.remote[SAVE], settings: w.remote[SETTINGS], copies: w.log.copies, overlap: w.log.overlap,
 		history: w.log.remoteHistory, warnings: w.log.warnings, held: w.held(), frames: w.pendingFrames(),
-		played: w.s.played,
+		played: w.s.played, lockReleased: w.log.lockReleased,
 	}, extra);
 }
 
@@ -188,7 +221,10 @@ const scenarios = {
 		w.local[SAVE] = 'one';
 		const ticket = w.s.request();
 		await until(() => w.s.error || w.s.committed >= ticket);
-		return state(w, { ticket });
+		const failed = state(w, { ticket });
+		w.local[SAVE] = 'two';
+		const later = await w.s.sync();
+		return Object.assign(failed, { later, copiesAfter: w.log.copies });
 	},
 	// Storage never answers while the page keeps drawing at full speed.
 	async never_answers() {
@@ -197,16 +233,59 @@ const scenarios = {
 		w.local[SAVE] = 'one';
 		w.s.sync();
 		await settle();
-		await w.frames(4000, 16);
-		const stalled = state(w);
-		// A later write must still wait for the unanswered copy.
 		w.local[SAVE] = 'two';
-		w.s.sync();
-		await settle();
-		const queued = state(w);
+		const ticket = w.s.request();
+		await w.frames(4000, 16);
+		const stalled = state(w, { ticket });
+		// The unanswered copy lands late; the write queued behind it must not.
 		await w.release();
 		await settle();
-		return { stalled, queued, after: state(w) };
+		const late = state(w, { ticket });
+		w.local[SAVE] = 'three';
+		const later = await w.s.sync();
+		await settle();
+		return { stalled, late, after: state(w, { later }) };
+	},
+	// A settings copy that never answers blocks the save reload under the lock.
+	async stalled_claim() {
+		const w = world();
+		w.remote[SAVE] = 'stored';
+		w.plan.push('hold');
+		w.local[SETTINGS] = 'volume';
+		w.s.sync();
+		await settle();
+		w.s.claim();
+		await settle();
+		const loading = state(w);
+		await w.frames(4000, 16);
+		return { loading, after: state(w, { detail: w.s.detail, local: w.local[SAVE] }) };
+	},
+	// One write of a copy fails while its transaction stores another later.
+	async partial_once() {
+		const w = await claimed();
+		w.plan.push('partial');
+		w.local[SAVE] = 'one';
+		w.local[SETTINGS] = 'volume';
+		const ticket = w.s.request();
+		await until(() => w.held() > 0);
+		await settle(50);
+		const reported = state(w, { ticket });
+		await w.release();
+		await until(() => w.s.error || w.s.committed >= ticket);
+		return { reported, after: state(w, { ticket }) };
+	},
+	// A retry copies writes queued behind it; their own task has nothing left to copy.
+	async retry_covers_queue() {
+		const w = await claimed();
+		w.plan.push('error');
+		w.local[SAVE] = 'one';
+		w.s.sync();
+		for (let i = 0; i < 5; i++) await Promise.resolve();
+		w.local[SAVE] = 'two';
+		const ticket = w.s.request();
+		await until(() => w.s.error || w.s.committed >= ticket);
+		await settle(50);
+		return state(w, { ticket });
 	},
 	// A tab in the background draws no frames: waiting there is not a failure.
 	async background() {
@@ -289,18 +368,58 @@ class WebStorageTest(unittest.TestCase):
         self.assertIn("QuotaExceededError", result["error"])
         self.assertIn("tried %d times" % self.attempts, result["error"])
         self.assertEqual(result["copies"], self.attempts)
+        self.assertEqual(result["later"], result["error"], "nothing is copied after a final failure")
+        self.assertEqual(result["copiesAfter"], self.attempts)
         self.assertLess(result["committed"], result["ticket"])
         self.assertEqual(result["save"], "stored", "a failed copy must not count as stored")
 
-    def test_unanswered_copy_fails_closed_without_overlapping(self):
+    def test_unanswered_copy_fails_closed_and_stops_copying(self):
         result = self.run_scenario("never_answers")
-        stalled, queued, after = result["stalled"], result["queued"], result["after"]
-        self.assertEqual(stalled["error"], "browser storage did not answer for %d s" % (self.stall_msec // 1000))
+        stalled, late, after = result["stalled"], result["late"], result["after"]
+        stall = "browser storage did not answer for %d s" % (self.stall_msec // 1000)
+        self.assertEqual(stalled["error"], stall)
         self.assertGreaterEqual(stalled["played"], self.stall_msec)
         self.assertEqual(stalled["frames"], 0, "the stall ends frame watching")
-        self.assertEqual(queued["copies"], 1, "no copy may start while one is unanswered")
+        self.assertEqual(stalled["copies"], 1)
+        self.assertLess(stalled["committed"], stalled["ticket"])
+        # The unanswered copy may still land, but nothing queued or later follows it.
+        self.assertEqual(late["history"], ["one"])
+        self.assertEqual(late["copies"], 1)
+        self.assertLess(late["committed"], late["ticket"])
+        self.assertEqual(after["later"], stall)
+        self.assertEqual(after["copies"], 1)
         self.assertEqual(after["overlap"], 0)
-        self.assertEqual(after["history"], ["one", "two"])
+        self.assertEqual(after["save"], "one")
+
+    def test_stalled_copy_fails_the_save_reload_queued_behind_it(self):
+        result = self.run_scenario("stalled_claim")
+        self.assertEqual(result["loading"]["lock"], "loading")
+        after = result["after"]
+        self.assertEqual(after["lock"], "failed", "the tab must fall back to playing without saving")
+        self.assertIn("did not answer", after["detail"])
+        self.assertTrue(after["lockReleased"], "another tab must be able to take the save")
+        self.assertEqual(after["copies"], 1, "the reload never copied behind the unanswered copy")
+        self.assertIsNone(after.get("local"), "nothing was reloaded")
+
+    def test_partly_failed_copy_settles_when_its_transaction_ends(self):
+        result = self.run_scenario("partial_once")
+        reported = result["reported"]
+        self.assertEqual(reported["copies"], 1, "no retry while the failed copy's transaction is open")
+        self.assertEqual(reported["error"], "")
+        after = result["after"]
+        self.assertEqual(after["error"], "")
+        self.assertEqual(after["copies"], 2)
+        self.assertEqual(after["overlap"], 0)
+        self.assertGreaterEqual(after["committed"], after["ticket"])
+        self.assertEqual(after["history"], ["one", "one"])
+        self.assertEqual(after["settings"], "volume")
+
+    def test_retry_makes_a_queued_copy_unnecessary(self):
+        result = self.run_scenario("retry_covers_queue")
+        self.assertEqual(result["error"], "")
+        self.assertGreaterEqual(result["committed"], result["ticket"])
+        self.assertEqual(result["copies"], 2, "one failed try and one retry, without a repeat copy")
+        self.assertEqual(result["history"], ["two"])
 
     def test_background_tab_waits_without_failing(self):
         result = self.run_scenario("background")

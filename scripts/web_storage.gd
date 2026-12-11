@@ -9,10 +9,14 @@ extends RefCounted
 ## so one slow copy is not a failure. A copy that reports an error is retried
 ## with backoff, and a copy still unanswered is waited for, never abandoned, so
 ## copies never overlap or land out of order and later writes stay queued
-## behind it. Only an error on every attempt, or a copy unanswered for
-## STALL_MSEC of play time, is reported. Play time advances with animation
-## frames, at most FRAME_MSEC per frame, and not at all while the page draws no
-## frames (a background tab), so the limit stretches as the frame rate drops.
+## behind it. A copy settles only once its IndexedDB transaction is over, even
+## when IDBFS reported a failed write early. Only an error on every attempt, or
+## a copy unanswered for STALL_MSEC of play time, is reported. That failure is
+## final: the bridge copies nothing more until the page reloads, since the
+## unanswered copy may still land and no later copy may land after it. Play
+## time advances with animation frames, at most FRAME_MSEC per frame, and not
+## at all while the page draws no frames (a background tab), so the limit
+## stretches as the frame rate drops.
 ##
 ## It also claims an origin-wide Web Lock: browser tabs share IndexedDB but not
 ## their in-memory files, so only the tab that gets the lock at once saves. Its
@@ -72,20 +76,39 @@ const SCRIPT := """(function () {
 	// after. Reading the database first and then listing and reading local files
 	// in one task stores a single moment of the save. `load` copies the other way,
 	// for the offline save folder only.
+	// IDBFS reports the first failed request at once, but cancels its abort, so
+	// the copy's other writes may still commit afterwards. IndexedDB starts a
+	// transaction only after every earlier one on the same store has finished,
+	// so a later read waits until the failed copy's transaction is over.
+	function finished(db, then) {
+		try {
+			var transaction = db.transaction([IDBFS.DB_STORE_NAME], "readonly");
+			transaction.oncomplete = transaction.onabort = transaction.onerror = function (e) {
+				if (e && e.preventDefault) { e.preventDefault(); }
+				then();
+			};
+			transaction.objectStore(IDBFS.DB_STORE_NAME).count();
+		} catch (e) { then(); }
+	}
 	function copy(mount, load) {
 		return new Promise(function (resolve) {
 			function done(error) { resolve(error ? text(error) : ""); }
 			try {
 				IDBFS.getRemoteSet(mount, function (error, remote) {
 					if (error) { done(error); return; }
+					// Settles once the copy's transaction is over, whatever it stored.
+					function copied(copyError) {
+						if (copyError) { finished(remote.db, function () { done(copyError); }); }
+						else { done(null); }
+					}
 					try {
 						IDBFS.getLocalSet(mount, function (localError, local) {
 							if (localError) { done(localError); return; }
 							try {
-								if (load) { IDBFS.reconcile(only(remote, true), stale(only(local, true)), done); }
-								else if (s.lock === "held") { IDBFS.reconcile(local, stale(remote), done); }
-								else { IDBFS.reconcile(owned(local), owned(remote), done); }
-							} catch (e) { done(e); }
+								if (load) { IDBFS.reconcile(only(remote, true), stale(only(local, true)), copied); }
+								else if (s.lock === "held") { IDBFS.reconcile(local, stale(remote), copied); }
+								else { IDBFS.reconcile(owned(local), owned(remote), copied); }
+							} catch (e) { copied(e); }
 						});
 					} catch (e) { done(e); }
 				});
@@ -131,16 +154,30 @@ const SCRIPT := """(function () {
 	}
 	var tail = Promise.resolve();
 	var pending = null;
+	// Set by the first failure a task reports. Copying then stops for the life
+	// of the page: a copy that went unanswered may still land, and a later one
+	// must not land after the player was told their changes may be lost.
+	var failed = "";
+	function fail(error) {
+		if (!failed) {
+			failed = error;
+			console.error("Dorbit: browser storage stopped: " + error);
+		}
+		return failed;
+	}
 	// Runs storage tasks one at a time, resolving with an error text. A task
-	// retries an error after RETRY, 4 x RETRY... and reports it after ATTEMPTS
-	// tries. A try is never abandoned: one that has not answered after STALL of
-	// play time is reported, and later tasks still wait for its answer, so
-	// copies never overlap. `started` receives the request count as each try
-	// begins.
-	function enqueue(load, started) {
+	// retries an error after RETRY, 4 x RETRY... and fails after ATTEMPTS tries.
+	// A try still unanswered after STALL of play time fails without being
+	// abandoned. After a failure every queued and later task fails at once
+	// without copying, so copies never overlap or follow a failure. `started`
+	// receives the request count as each try begins; `skip` lets a task that
+	// has nothing left to copy succeed without copying.
+	function enqueue(load, started, skip) {
 		var report;
 		var task = new Promise(function (resolve) { report = resolve; });
 		tail = tail.then(function () {
+			if (failed) { report(failed); return; }
+			if (skip && skip()) { report(""); return; }
 			return new Promise(function (finish) {
 				var tries = 0;
 				function attempt() {
@@ -149,18 +186,19 @@ const SCRIPT := """(function () {
 					var stalled = false;
 					var watch = wait(function () {
 						stalled = true;
-						report("browser storage did not answer for " + Math.round(STALL / 1000) + " s");
+						report(fail("browser storage did not answer for " + Math.round(STALL / 1000) + " s"));
+						finish();
 					});
 					copies(load).then(function (error) {
 						if (waiting === watch) { waiting = null; }
-						if (stalled) { finish(); return; }
+						if (stalled) { return; }
 						if (error && tries < ATTEMPTS) {
 							console.warn("Dorbit: browser storage failed (" + error + "); trying again.");
 							setTimeout(attempt, RETRY * Math.pow(4, tries - 1));
 							return;
 						}
-						if (error && tries > 1) { error += " (tried " + tries + " times)"; }
-						report(error);
+						if (error) { report(fail(tries > 1 ? error + " (tried " + tries + " times)" : error)); }
+						else { report(""); }
 						finish();
 					});
 				}
@@ -179,6 +217,12 @@ const SCRIPT := """(function () {
 				// Retries keep covering newer requests, but a newer task stays pending.
 				if (pending === task) { pending = null; }
 				covered = count;
+			}, function () {
+				// An earlier task's retry may already have copied every request.
+				if (pending === task) { pending = null; }
+				if (s.committed < s.requested) { return false; }
+				covered = s.requested;
+				return true;
 			}).then(function (error) {
 				if (error) { if (!s.error) { s.error = error; } }
 				else if (covered > s.committed) { s.committed = covered; }

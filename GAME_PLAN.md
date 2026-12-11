@@ -988,10 +988,14 @@ steps, collect and refine cargo, run Foundry and research, and open galaxy gates
   saved. IndexedDB copies run one at a time, in order. A copy that fails is
   retried with backoff, four tries in all, and a slow one is waited for, so slow
   frames or a busy device do not end the session; later writes queue behind it.
-  Only failure on every try, or a copy unanswered for 60 s of play time, ends
-  the session, telling the player to reload to continue from the last stored
-  save. Play time advances with animation frames, at most 50 ms per frame, and
-  not in a background tab. The dedicated server's `PilotStore`, journal and
+  A copy counts as finished only once its IndexedDB transaction is over. Only
+  failure on every try, or a copy unanswered for 60 s of play time, ends the
+  session. That failure is final for the page: nothing more is copied, since
+  the unanswered copy may still land, and the player is told recent changes
+  may be lost and to reload to continue from what browser storage kept. A save
+  reload waiting behind such a copy fails, so the tab plays without saving and
+  releases the lock. Play time advances with animation frames, at most 50 ms
+  per frame, and not in a background tab. The dedicated server's `PilotStore`, journal and
   lock are unchanged.
 - **Damaged and unreadable saves.** A save that is invalid, or not this game's
   guest pilot, is kept as `pilots.json.corrupt` and a new pilot starts with a
