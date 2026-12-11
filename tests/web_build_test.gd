@@ -243,7 +243,9 @@ func check_browser_passes(sector: Sector) -> void:
 	var kinds := {}
 	for kind: String in SectorMaps.MAPS[sector.map_id]["aliens"]:
 		kinds[kind] = true
-	check(warmup.probes.size() == kinds.size(), "Each alien kind of the map is drawn during the warm-up")
+	# Other systems may register extra probes (WarmupExtra*); count only the alien models.
+	var aliens := warmup.probes.filter(func(probe: Node3D): return not probe.name.begins_with("WarmupExtra"))
+	check(aliens.size() == kinds.size(), "Each alien kind of the map is drawn during the warm-up")
 	for probe in warmup.probes:
 		check(sector.player.camera.is_position_in_frustum(probe.global_position), "%s is in the warm-up view" % probe.name)
 	var probes := warmup.probes.duplicate()
@@ -291,24 +293,35 @@ func check_browser_passes(sector: Sector) -> void:
 	sector.session.local = local
 	sector.session.received_snapshot = true
 	# Registered factories add on-demand materials, such as combat effects, to a pass.
+	# Other systems may have registered factories already; they must be drawn and freed too.
+	var registered := BrowserWarmup.probe_factories.duplicate()
 	BrowserWarmup.probe_factories.append(func() -> Node3D:
 		var effect := MeshInstance3D.new()
 		effect.mesh = SectorVisuals.effect_resource("glow")
 		effect.material_override = SectorVisuals.effect_resource("glow_material")
+		effect.set_meta("web_build_test_probe", true)
 		return effect)
 	warmup.request()
 	RenderingServer.frame_post_draw.emit()
 	await process_frame
 	var extras := warmup.probes.filter(func(probe: Node3D): return probe.name.begins_with("WarmupExtra"))
-	check(extras.size() == 1 and sector.player.camera.is_position_in_frustum(extras[0].global_position), "A registered warm-up factory is drawn in view during a pass")
+	var own := extras.filter(func(probe: Node3D): return probe.has_meta("web_build_test_probe"))
+	check(own.size() == 1 and sector.player.camera.is_position_in_frustum(own[0].global_position), "A registered warm-up factory is drawn in view during a pass")
+	var in_view := true
+	for probe: Node3D in extras:
+		in_view = in_view and sector.player.camera.is_position_in_frustum(probe.global_position)
+	check(extras.size() == registered.size() + 1 and in_view, "Every registered factory, including other systems', is drawn in view (%d of %d)" % [extras.size(), registered.size() + 1])
 	var frames_left := 500
 	while warmup.busy() and frames_left > 0:
 		RenderingServer.frame_post_draw.emit()
 		await process_frame
 		frames_left -= 1
 	await process_frame
-	check(not extras.is_empty() and not is_instance_valid(extras[0]), "The pass frees factory content afterwards")
-	BrowserWarmup.probe_factories.clear()
+	var freed := not extras.is_empty()
+	for probe: Variant in extras:
+		freed = freed and not is_instance_valid(probe)
+	check(freed, "The pass frees all factory content afterwards")
+	BrowserWarmup.probe_factories.assign(registered)
 	# Leaving the menu mid-pass shows the whole flight view at once.
 	warmup.request()
 	await process_frame
