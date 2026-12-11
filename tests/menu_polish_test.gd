@@ -12,6 +12,17 @@ static func contrast(a: Color, b: Color) -> float:
 	return (light + 0.05) / (dark + 0.05)
 
 
+## Sets the offline balance through the authority's save and record, then waits
+## for it to replicate. CI runs a suite group's checks in one profile, so an
+## earlier check may leave any balance in the offline save.
+func set_balance(client: Sector, value: int) -> void:
+	var authority := client.session.local_authority.server.session
+	var id: int = authority.combat.records.keys()[0]
+	check(authority.store.commit({authority.pilot_ids[id]: value}), "The offline save takes the balance %d" % value)
+	authority.combat.records[id]["credits"] = value
+	await wait_until(func() -> bool: return client.credits == value, 3.0, "the balance %d replicates" % value, true)
+
+
 func run() -> void:
 	await check_flight_hints()
 	var client := make_sector("PolishPilot")
@@ -151,8 +162,13 @@ func check_shop(client: Sector) -> void:
 
 	# One shortfall line, and a disabled BUY that stays legible.
 	shop.select_model("laser")
+	await set_balance(client, 4000)
 	await settle(0.2)
-	check(client.credits < 10000 and shop.availability.text.begins_with("Need ") and not shop.balance.visible, "A shortfall is stated once")
+	check(shop.availability.visible and shop.availability.text == "Need 6,000 more CR" and not shop.balance.visible, "A shortfall is stated once (%s / %s)" % [shop.availability.text, shop.balance.text])
 	var buy := shop.buys["laser"]
 	var fill := (buy.get_theme_stylebox("disabled") as StyleBoxFlat).bg_color
 	check(buy.disabled and contrast(buy.get_theme_color("font_disabled_color"), fill) >= 4.5, "Disabled BUY text keeps at least 4.5:1 contrast (%.1f)" % contrast(buy.get_theme_color("font_disabled_color"), fill))
+	# Affordable: the balance after purchase shows, and nothing is flagged.
+	await set_balance(client, 50000)
+	await settle(0.2)
+	check(not buy.disabled and shop.balance.visible and shop.balance.text == "After: 40,000 CR" and not shop.availability.visible, "An affordable item shows the balance after purchase (%s)" % shop.balance.text)
