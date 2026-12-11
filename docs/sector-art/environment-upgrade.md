@@ -7,7 +7,9 @@ collider sizes and positions. The outer belts use separately built low-detail
 meshes in the original three instanced batches. The derelict freighter has an
 asymmetric radiator silhouette, seam and grime detail over its painted armor,
 and recessed emergency lights. The reconstruction area has
-a Blender-built cargo gantry with navigation lamps.
+a Blender-built cargo gantry with enclosed service towers, a suspended trolley,
+weathered paint, diagonal safety markings, and recessed navigation and work lamps.
+Broken deck sections and smaller fragments form a loose belt around the colony.
 
 The planet shader retains the existing bombardment and extraction landmarks,
 then adds offset cloud shadows, ocean glint, surviving settlement lights
@@ -34,17 +36,27 @@ and belt rocks both use the shared normal and packed mineral maps.
 - [Debris Fields freighter](environment-derelict.webp)
 - [Colony terrain and sun-side sky detail](environment-integration-detail.webp)
 - [Colony night side before and after in Compatibility and Forward+](environment-planet-night-parity.webp)
+- [Colony terminator with settlement lights off and on](environment-colony-terminator.webp)
+- [Outpost 01 colony and orbital wreckage in Compatibility and Forward+](environment-outpost-belt.webp)
+- [Supply gantry in Compatibility and Forward+](environment-supply-gantry.webp)
 
 The colony planet uses the same linear-space earthshine in both renderers.
 The matched captures show faint terrain and cloud detail, visible city lights
 and a continuous atmospheric rim through the terminator. The nearby sky
 measured the same before and after within each renderer.
+Settlement emission now reaches zero at the geometric terminator in both
+renderers. The 2560 × 1440 Outpost gallery captures the colony both with and
+without settlement emission, along with a close view of the gantry.
 
 To reproduce the views, run the gallery with a disposable profile.
 
 ```powershell
 $env:APPDATA = Join-Path $PWD 'build/env-art-profile'
 rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/visual_gallery.gd -- --gallery-tag=review --gallery-environment
+$env:APPDATA = Join-Path $PWD 'build/env-art-outpost-gl'
+rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --rendering-method gl_compatibility --script res://tests/visual_gallery.gd -- --gallery-tag=compat --gallery-outpost
+$env:APPDATA = Join-Path $PWD 'build/env-art-outpost-vk'
+rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --rendering-method forward_plus --rendering-driver vulkan --script res://tests/visual_gallery.gd -- --gallery-tag=forward --gallery-outpost
 ```
 
 Editable Blender scenes, review renders and full-size Godot captures are in
@@ -57,9 +69,9 @@ Editable Blender scenes, review renders and full-size Godot captures are in
 | Foreground asteroids | 4,800 triangles and one surface per model, with Godot import LODs |
 | Belt asteroids | 320 triangles per model, 480 instances in three batches per map |
 | Derelict freighter | 4,768 triangles and two surfaces |
-| Supply gantry | 1,648 triangles and two surfaces |
+| Supply gantry | 3,332 triangles and four surfaces |
 
-The eight GLBs and four 512 px material maps total 2.14 MB of source data.
-They replace 5.59 MB of older meshes and textures. The four maps use VRAM
+The eight GLBs and six 512 px material maps total 2.65 MB of source data.
+They replace 5.59 MB of older meshes and textures. The six maps use VRAM
 compression and mipmaps. The planet and nebula source textures stay at
 1774 × 887 and the radiance cubemap stays at 512 px.

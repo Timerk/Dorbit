@@ -98,22 +98,11 @@ void fragment() {
 		cloud_edge = max(overhead - shifted, 0.0) * cloud_amount;
 	}
 
-	vec3 emission = vec3(0.0);
-	if (settlement_amount > 0.0) {
-		float settlements = celestial_noise(d * 26.0 + seed) * 0.74 + shelves * 0.26;
-		float inhabited = smoothstep(0.49, 0.74, settlements);
-		float windows = smoothstep(0.54, 0.85, celestial_noise(d * 232.0 + seed));
-		float streets = 1.0 - smoothstep(0.011, 0.047, abs(celestial_noise(d * 73.0 + seed) - 0.48));
-		float survival = smoothstep(0.034, 0.16, max(painted.r, max(painted.g, painted.b)));
-		float cities = inhabited * land * settlement_amount * mix(1.0, survival, war_damage);
-		emission = vec3(1.0, 0.47, 0.13) * cities * night * (1.0 - excavation)
-			* (windows * 1.64 + streets * 0.49 + 0.077);
-	}
 	float fissure = smoothstep(0.92, 0.995, ridges) * smoothstep(0.56, 0.86, shelves);
-	emission += vec3(1.15, 0.26, 0.034) * fissure * volcanic_amount * (0.15 + 0.85 * night);
+	vec3 lava = vec3(1.15, 0.26, 0.034) * fissure * volcanic_amount * (0.15 + 0.85 * night);
 
 	vec3 ground = surface * (0.072 + 1.0 * daylight) * (1.0 - 0.62 * cloud_shadow);
-	ground += emission + vec3(0.90, 0.94, 1.0) * glint * (1.0 - 0.82 * cloud_shadow);
+	ground += lava + vec3(0.90, 0.94, 1.0) * glint * (1.0 - 0.82 * cloud_shadow);
 	vec3 cloud_light = mix(atmosphere_color.rgb * 0.080, vec3(0.65, 0.76, 0.89), daylight);
 	cloud_light += vec3(1.0, 0.78, 0.63) * cloud_edge * daylight * 0.51;
 	float rim = pow(1.0 - facing, 4.0);
@@ -129,7 +118,24 @@ void fragment() {
 	vec3 indirect_floor = vec3(0.0012, 0.0018, 0.0026);
 	vec3 earthshine = indirect_floor + linear_surface * vec3(0.062, 0.072, 0.084);
 	vec3 night_cloud = indirect_floor + linear_air * 0.08;
-	vec3 night_color = mix(earthshine + emission, night_cloud, cloud_opacity)
+	vec3 night_color = mix(earthshine + lava, night_cloud, cloud_opacity)
 		+ linear_air * rim * (0.045 + 0.16 * twilight);
-	ALBEDO = mix(day_color, OUTPUT_IS_SRGB ? linear_to_srgb(night_color) : night_color, night);
+	vec3 planet_color = mix(day_color, OUTPUT_IS_SRGB ? linear_to_srgb(night_color) : night_color, night);
+
+	// City lights fade out before the surface normal faces the sun, even where twilight reaches farther.
+	float city_visibility = 1.0 - smoothstep(-0.15, 0.0, lit);
+	if (settlement_amount > 0.0 && city_visibility > 0.0) {
+		float settlements = celestial_noise(d * 26.0 + seed) * 0.74 + shelves * 0.26;
+		float inhabited = smoothstep(0.49, 0.74, settlements);
+		float windows = smoothstep(0.54, 0.85, celestial_noise(d * 232.0 + seed));
+		float streets = 1.0 - smoothstep(0.011, 0.047, abs(celestial_noise(d * 73.0 + seed) - 0.48));
+		float survival = smoothstep(0.034, 0.16, max(painted.r, max(painted.g, painted.b)));
+		float cities = inhabited * land * settlement_amount * mix(1.0, survival, war_damage);
+		vec3 city_light = vec3(1.0, 0.47, 0.13) * cities * city_visibility * (1.0 - excavation)
+			* (windows * 1.64 + streets * 0.49 + 0.077) * (1.0 - cloud_opacity);
+		vec3 linear_color = OUTPUT_IS_SRGB ? srgb_to_linear(planet_color) : planet_color;
+		linear_color += city_light;
+		planet_color = OUTPUT_IS_SRGB ? linear_to_srgb(linear_color) : linear_color;
+	}
+	ALBEDO = planet_color;
 }

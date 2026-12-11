@@ -1,18 +1,21 @@
 extends SceneTree
 ## Rendered in-flight gallery for visual review; writes PNGs to build/validation/gallery.
-## Usage: godot --path . --script res://tests/visual_gallery.gd -- [--gallery-tag=name] [--gallery-max] [--gallery-environment]
+## Usage: godot --path . --script res://tests/visual_gallery.gd -- [--gallery-tag=name] [--gallery-max] [--gallery-environment] [--gallery-outpost]
 
 const OUTPUT := "res://build/validation/gallery"
 
 var sector: Sector
 var tag := "current"
 var frame_delta: float = 1.0 / 60.0
+var resolution := Vector2i(1600, 900)
 
 
 func _initialize() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--gallery-tag="):
 			tag = argument.get_slice("=", 1)
+		if argument == "--gallery-outpost":
+			resolution = Vector2i(2560, 1440)
 	run.call_deferred()
 
 
@@ -35,7 +38,14 @@ func capture(label: String) -> void:
 		quit(1)
 		return
 	DirAccess.make_dir_recursive_absolute(OUTPUT)
-	root.get_texture().get_image().save_png(OUTPUT.path_join("%s-%s.png" % [tag, label]))
+	var frame := root.get_texture().get_image()
+	if "--gallery-outpost" in OS.get_cmdline_user_args() and frame.get_size() != resolution:
+		push_error("Expected %s for %s but captured %s" % [resolution, label, frame.get_size()])
+		quit(1)
+		return
+	if frame.save_png(OUTPUT.path_join("%s-%s.png" % [tag, label])) != OK:
+		push_error("Could not save gallery frame %s" % label)
+		quit(1)
 
 
 func pose(position: Vector3, look: Vector3) -> void:
@@ -50,7 +60,7 @@ func run() -> void:
 		push_error("Visual gallery requires a rendered window")
 		quit(1)
 		return
-	root.content_scale_size = Vector2i(1600, 900)
+	root.content_scale_size = resolution
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
 	root.add_child(sector)
@@ -62,13 +72,16 @@ func run() -> void:
 		sector.settings.ssao = true
 		sector.settings.shadow_quality = 3
 	sector.apply_graphics(false)
-	root.size = Vector2i(1600, 900)
+	root.size = resolution
 	sector.session.menu.hide()
 	sector.main_menu.hide()
 	sector.hud.hide()
 	await frames(30)
 	for enemy: Alien in sector.aliens.values():
 		enemy.set_physics_process(false)
+	if "--gallery-outpost" in OS.get_cmdline_user_args():
+		await capture_outpost()
+		return
 	# Station departure, facing the outpost.
 	await pose(Sector.STATION_POSITION + Vector3(60, 25, 90), Sector.STATION_POSITION + Vector3(0, 60, 0))
 	await capture("01-station")
@@ -143,6 +156,26 @@ func capture_environments() -> void:
 	await capture("wreck")
 	await pose(origin + Vector3(610, 105, -810), origin + Vector3(2200, 445, -2240))
 	await capture("freighter-detail")
+	sector.queue_free()
+	await process_frame
+	quit(0)
+
+
+func capture_outpost() -> void:
+	var backdrop := sector.get_node("DistantScenery")
+	var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
+	var gantry := backdrop.get_node("SupplyStaging") as Node3D
+	await pose(Vector3(550, 90, 400), Vector3(150, 300, -3400))
+	await capture("outpost")
+	await pose(Vector3(185, 140, -380), planet.position)
+	await capture("colony")
+	var finish := planet.material_override as ShaderMaterial
+	finish.set_shader_parameter("settlement_amount", 0.0)
+	await frames(2)
+	await capture("colony-lights-off")
+	finish.set_shader_parameter("settlement_amount", 1.0)
+	await pose(Vector3(825, -60, -835), gantry.position + Vector3(0, 20, 0))
+	await capture("gantry")
 	sector.queue_free()
 	await process_frame
 	quit(0)

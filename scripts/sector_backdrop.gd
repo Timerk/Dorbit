@@ -121,7 +121,7 @@ static func build(parent: Node3D, map: int) -> Node3D:
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
 	if map == 0:
-		human_ring(root, planet_position, radius*1.22, Vector3(0.18, -0.18, -0.35), false)
+		orbital_debris(root, planet_position, radius * 1.24)
 		derelict(root, Vector3(-1450, -240, -1600), Vector3(0.2, -0.45, 0.3), 2.2)
 		derelict(root, Vector3(1000, 430, 1700), Vector3(-0.3, 0.6, -0.2), 1.5)
 		reconstruction(root)
@@ -288,6 +288,37 @@ static func human_ring(parent: Node3D, location: Vector3, radius: float, rotatio
 			alien_collar(node, Vector3(cos(angle), sin(angle), 0)*radius, 150, Vector3(0.1, 0.2, angle), "OccupationClamp")
 
 
+static func orbital_debris(parent: Node3D, location: Vector3, radius: float) -> void:
+	var geometry := Geometry.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 18397
+	# Each breakup specifies a center angle, angular spread and fragment count.
+	for arc: Vector3 in [Vector3(-1.48, 0.57, 94), Vector3(-0.49, 0.46, 70),
+			Vector3(0.57, 0.61, 110), Vector3(2.6, 0.48, 76), Vector3(3.76, 0.63, 107)]:
+		for index in range(int(arc.z)):
+			var drift := clampf(rng.randfn(0.0, 0.4), -1.0, 1.0)
+			var angle := arc.x + arc.y * drift
+			var spread := lerpf(105.0, 52.0, absf(drift))
+			var orbit := radius + clampf(rng.randfn(0.0, spread * 0.55), -spread, spread)
+			var height := clampf(rng.randfn(0.0, spread * 0.7), -spread * 1.8, spread * 1.8)
+			var point := Vector3(cos(angle) * orbit, sin(angle) * orbit, height)
+			var size := lerpf(4.0, 48.0, pow(rng.randf(), 2.8))
+			var spin := Vector3(rng.randf_range(-PI, PI), rng.randf_range(-PI, PI), rng.randf_range(-PI, PI))
+			if index < 3:
+				# Broken deck sections retain a girder or machinery core.
+				var span := rng.randf_range(48.0, 91.0)
+				var basis := Basis.from_euler(spin)
+				geometry.box(point, Vector3(span, 12, 31), 0, spin)
+				geometry.box(point + basis * Vector3(-span * 0.18, 8, 2), Vector3(span * 0.38, 17, 26), 2, spin)
+				geometry.tube(point + basis * Vector3(-span * 0.58, -7, 9),
+					point + basis * Vector3(span * 0.42, -7, 9), 3.4, 1)
+			else:
+				var finish := 2 if size < 12.0 else rng.randi_range(0, 2)
+				geometry.box(point, Vector3(size, size * rng.randf_range(0.2, 0.58),
+					size * rng.randf_range(0.35, 0.92)), finish, spin)
+	geometry.finish(parent, "OrbitalDebris", location, Vector3(0.18, -0.18, -0.35), palette())
+
+
 static func human_relay(parent: Node3D, location: Vector3, scale_factor: float) -> void:
 	var geometry := Geometry.new()
 	geometry.box(Vector3.ZERO, Vector3(100, 45, 140), 0)
@@ -422,6 +453,14 @@ static func landmark(parent: Node3D, model: String, label: String, location: Vec
 				finish.uv1_scale = Vector3.ONE * 0.054
 				finish.metallic = 0.30
 				finish.roughness = 0.74
+			elif label == "SupplyStaging":
+				finish.albedo_texture = load("res://assets/sector/gantry-panel-albedo.png")
+				finish.roughness_texture = load("res://assets/sector/gantry-roughness.png")
+				finish.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+				finish.uv1_triplanar = true
+				finish.uv1_scale = Vector3.ONE * 0.026
+				finish.metallic = 0.28
+				finish.roughness = 1.0
 	SectorVisuals.configure_texture_filtering(instance)
 	parent.add_child(instance, true)
 
@@ -516,6 +555,8 @@ static func wreckage_field(parent: Node3D, map: int) -> void:
 				geometry.tube(point,point+Vector3(size*0.4,size*1.5,size*0.3),2.5,1)
 				geometry.box(point+Vector3(0,size*0.2,0),Vector3(size*0.5,2,2),3,rotation)
 		geometry.finish(parent,"BattlefieldDebris",Vector3(side*1800,-300,-2100),Vector3.ZERO,palette())
+	if map == 0:
+		return # The colony's broken defenses are visible in orbit.
 	# A large snapped patrol-defense frame supplies a foreground scale reference.
 	var frame := Geometry.new()
 	for level in range(9):

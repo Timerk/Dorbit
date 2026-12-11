@@ -27,8 +27,10 @@ Original models and textures generated for Dorbit by
   and a sheared radiator. Panel colors are baked into the lit surface, under
   the 512 px `freighter-panel-albedo.png` weathering tile. Recessed windows and
   running lights use the emissive surface.
-- `outpost-supply-stage.glb`: two-material cobalt cargo gantry beyond the
-  home flight boundary. Its source, the freighter and the rocks are in
+- `outpost-supply-stage.glb`: cobalt and graphite cargo gantry with hazard
+  markings, a transfer trolley, and three emissive lamp surfaces. Its painted
+  surface uses matching `gantry-panel-albedo.png` and `gantry-roughness.png`
+  triplanar maps. Its source, the freighter and the rocks are in
   `art/environment-upgrade/README.md` in the art archive.
 
 From the repository root in PowerShell:

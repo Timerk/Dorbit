@@ -143,6 +143,11 @@ func check_campaign_backdrops() -> void:
 			"Volcanic night terrain is specific to Korrath Bastion")
 		check(backdrop.has_node("PlanetDustRing") == (map in [1, 6]), "Dust rings mark the Outer Patrol and Sylith Hollow")
 		check(backdrop.has_node("SupplyStaging") == (map == 0), "Outpost 01 has a dedicated reconstruction gantry")
+		check(backdrop.has_node("OrbitalDebris") == (map == 0), "The Outpost colony has its own orbital debris field")
+		if map == 0:
+			check(not backdrop.has_node("LostDefensePlatform") and not backdrop.has_node("ShatteredDefenses"),
+				"Orbital wreckage replaces the intact ring segments and foreground defense frame")
+			check_gantry_finish(backdrop.get_node("SupplyStaging"))
 		check(backdrop.get_node_or_null("Atmosphere") != null, "Planet has a separate atmosphere beyond the solid limb")
 		var sky := (flight.get_node("WorldEnvironment") as WorldEnvironment).environment.sky.sky_material as ShaderMaterial
 		var panorama := sky.get_shader_parameter("nebula_panorama") as Texture2D
@@ -208,6 +213,23 @@ func check_freighter_finish(freighter: Node3D) -> void:
 			elif finish.emission_enabled:
 				lamp_surfaces += 1
 	check(hull_surfaces == 1 and lamp_surfaces == 1, "Freighter keeps a separate emergency light surface")
+
+
+func check_gantry_finish(gantry: Node3D) -> void:
+	var painted := 0
+	var lamps := 0
+	for part: MeshInstance3D in gantry.find_children("*", "MeshInstance3D", true, false):
+		var shape := part.mesh as ArrayMesh
+		for index in shape.get_surface_count():
+			var finish := part.get_active_material(index) as StandardMaterial3D
+			if finish.emission_enabled:
+				lamps += 1
+			else:
+				check(finish.vertex_color_use_as_albedo and finish.uv1_triplanar
+					and finish.albedo_texture is Texture2D and finish.roughness_texture is Texture2D,
+					"Gantry panels retain their vertex paint, weathering and roughness map")
+				painted += 1
+	check(painted == 1 and lamps == 3, "The gantry batches armor and each of its three lamp colors")
 
 
 func static_obstacles(node: Node) -> Array:

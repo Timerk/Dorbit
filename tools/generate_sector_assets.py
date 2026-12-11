@@ -1,7 +1,7 @@
 """Build original sector art with Blender in background mode.
 
-Use -- --render for archive turntable stills, or -- --station to rebuild the
-separate station source and its existing obstacle manifest.
+Use -- --render for archive stills, -- --supply-stage for the gantry alone,
+or -- --station to rebuild the station and its obstacle manifest.
 """
 from pathlib import Path
 import math
@@ -73,7 +73,7 @@ def stone_textures():
             texture("rock-orm", np.stack((occlusion, roughness, veins), axis=-1), False))
 
 
-def hull_texture():
+def panel_weathering():
     rng = np.random.default_rng(4113)
     size = 512
     y, x = np.indices((size, size))
@@ -90,7 +90,14 @@ def hull_texture():
     tone[edge | rivet] = .94
     tone[seam] = .13
     rgb = tone[:, :, None] * np.array([.89, .93, .97]) + stains[:, :, None] * [.12, .052, .017]
-    return texture("freighter-panel-albedo", rgb, True)
+    roughness = np.clip(.40 + .26 * stains + .12 * streaks + .17 * grain, .38, .92)
+    roughness[edge | rivet] = .27
+    roughness[seam] = .88
+    return rgb, roughness
+
+
+def hull_texture():
+    return texture("freighter-panel-albedo", panel_weathering()[0], True)
 
 
 def clear():
@@ -135,7 +142,7 @@ def export(name, objects):
                               export_lights=False)
 
 
-def bake_panel_palette(objects, lamp):
+def bake_panel_palette(objects, *lamps):
     """Keep hull colors while sharing one lit draw across the opaque panels."""
     finish = material("Painted freight panels", (1, 1, 1), .48)
     nodes, links = finish.node_tree.nodes, finish.node_tree.links
@@ -144,7 +151,7 @@ def bake_panel_palette(objects, lamp):
     links.new(colors.outputs["Color"], nodes.get("Principled BSDF").inputs["Base Color"])
     for obj in objects:
         original = obj.data.materials[0]
-        if original == lamp:
+        if original in lamps:
             continue
         paint = obj.data.color_attributes.new(name=colors.layer_name, type="FLOAT_COLOR", domain="CORNER")
         paint.data.foreach_set("color", original.diffuse_color[:] * len(paint.data))
@@ -386,28 +393,95 @@ def derelict():
 
 def supply_stage():
     clear()
-    armor = material("Cobalt enamel", (.052, .10, .17), .58)
-    steel = material("Trestle steel", (.22, .27, .32), .72)
-    cargo = material("Ceramic cargo shells", (.52, .35, .19), .35)
-    light = material("Running lamps", (.12, .58, .85), emission=1.6)
+    armor = material("Cobalt enamel", (.044, .105, .173))
+    alloy = material("Worn titanium", (.18, .22, .24))
+    steel = material("Graphite steel", (.057, .074, .089))
+    shadow = material("Exposed machinery", (.023, .033, .039))
+    cargo = material("Weathered red oxide", (.26, .095, .057))
+    stripe = material("Safety ochre", (.68, .36, .053))
+    work = material("Cool work lamps", (.42, .73, .94), emission=2.2)
+    port = material("Port marker", (.90, .10, .045), emission=2.8)
+    starboard = material("Starboard marker", (.10, .68, .32), emission=2.8)
+
+    box("Transfer spine", (0, 77, -8), (178, 23, 45), steel, 4)
+    box("Rear service deck", (0, 34, -22), (148, 79, 18), armor, 5)
+    box("Loading sill", (0, -47, -3), (161, 17, 48), steel, 3.2)
+    box("Suspended crane rail", (0, 63, 23), (153, 7, 7), alloy, 1)
+    box("Transfer trolley", (19, 58, 25), (29, 15, 20), armor, 2.8)
+    for x in (11, 27):
+        box("Crane guide rod", (x, 43, 26), (3, 24, 3), alloy, .45)
+    box("Cargo grip", (19, 30, 26), (24, 7, 17), steel, 1.1)
+    box("Cargo pod in transfer", (19, 18, 26), (23, 17, 24), cargo, 1.6)
+    for z in (16, 36):
+        box("Load restraint", (19, 18, z), (24, 18, 2), alloy, .3)
+    for x in (-46, -23, 0, 23, 46):
+        box("Spine access cover", (x, 80, 14.8), (20, 12, 2.6), armor, .9)
+        box("Sill access cover", (x, -47, 21), (18, 8, 2), armor, .6)
+    for x in (-47, 43):
+        box("Recessed lamp housing", (x, 64.8, 26), (15, 5, 5), shadow, .7)
+        box("Loading floodlight", (x, 64.8, 28.6), (10, 1.4, .45), work, .15)
+
     for side in (-1, 1):
-        x = side * 72
-        box("Trestle upright", (x, 18, 0), (12, 144, 16), steel, 1.2)
-        box("Winch housing", (x, 40, 4), (29, 61, 40), armor, 2.4)
-        box("Navigation strip", (x, 51, 25), (2, 30, 1), light)
-        for row in range(3):
-            box("Container", (x + side*29, row*22-16, 0), (25, 16, 39), cargo, 1.8)
-            for z in (-12, 0, 12):
-                box("Container band", (x + side*29, row*22-16, z), (26, 17, 1.6), armor)
-    for level in (-42, 3, 52, 94):
-        box("Open dock cross-member", (0, level, -10), (151, 6, 12), steel, .65)
-    box("Transfer gantry", (0, 100, -5), (181, 16, 30), armor, 2.2)
-    for x in range(-64, 65, 16):
-        box("Gantry running lamp", (x, 96, 11), (4, 2, 1), light, 0)
+        x = side * 68
+        box("Side tower", (x, 12, 1), (32, 140, 50), steel, 4.5)
+        box("Outboard shoulder", (side * 82, 45, -1), (34, 52, 54), armor, 6.5)
+        box("Armored base", (x, -39, 3), (38, 29, 54), armor, 4.2)
+        box("Front equipment plate", (x, 28, 27), (24, 53, 5), armor, 2)
+        box("Vented machinery recess", (x, 22, 30), (16, 25, 1.5), shadow, 1)
+        for y in range(13, 33, 4):
+            box("Recessed heat sink fin", (x, y, 31), (13, 1.25, 1.8), alloy, .2)
+        box("Safety stripe backing", (x, -11, 26.5), (26, 9.5, 2), shadow, .8)
+        for offset in (-8, -4, 0, 4, 8):
+            bar = box("Diagonal hazard stripe", (x + offset, -11, 27.6), (2.1, 8.7, .3), stripe, 0)
+            bar.rotation_euler.y = side * .52
+        box("Running light socket", (side * 89, 61, 26), (10, 6, 5), shadow, .9)
+        box("Navigation marker", (side * 89, 61, 28.7), (6.2, 2.4, .8),
+            port if side < 0 else starboard, .2)
+        box("Cargo cassette", (side * 91, -15, -3), (27, 38, 45), steel, 3)
+        for y in (-25, -5):
+            box("Cargo cassette skin", (side * 91, y, 20), (23, 15, 3), cargo, 1.4)
+            box("Cassette latch", (side * 91, y, 22), (8, 3, 1.3), alloy, .4)
+        box("Rear power bus", (side * 54, 25, -33), (5, 67, 6), alloy, .9)
+    box("Control cabin", (-68, 87, -4), (43, 19, 35), armor, 4)
+    box("Recessed observation glazing", (-68, 87, 14), (26, 6, 2), shadow, .8)
+    for x in (-77, -68, -59):
+        box("Cabin work light", (x, 87, 15.1), (5, 1.2, .4), work, .12)
+    box("Power module outrigger", (106, 20, -8), (31, 16, 23), steel, 2.8)
+    box("External power module", (119, 17, -8), (18, 30, 27), armor, 3.2)
+    for y in (9, 15, 21):
+        box("Power module heat sink", (122, y, 5.6), (11, 2, 1.8), alloy, .3)
+
     parts = list(bpy.context.scene.objects)
-    bake_panel_palette(parts, light)
+    finish = bake_panel_palette(parts, work, port, starboard)
     export("outpost-supply-stage", parts)
-    save_source("outpost-supply-stage", (170, -240, 145), (0, 0, 22), 272)
+    # Godot uses the same triplanar tile and scale for the joined opaque surface.
+    rgb, roughness = panel_weathering()
+    paint = texture("gantry-panel-albedo", rgb * .56 + .37, True)
+    roughness_map = texture("gantry-roughness", np.repeat(roughness[:, :, None], 3, axis=2), False)
+    nodes, links = finish.node_tree.nodes, finish.node_tree.links
+    shader = nodes.get("Principled BSDF")
+    shader.inputs["Metallic"].default_value = .28
+    coords = nodes.new("ShaderNodeTexCoord")
+    scale = nodes.new("ShaderNodeVectorMath")
+    scale.operation = "SCALE"
+    scale.inputs["Scale"].default_value = .026
+    links.new(coords.outputs["Object"], scale.inputs[0])
+    for image in (paint, roughness_map):
+        tile = nodes.new("ShaderNodeTexImage")
+        tile.image = image
+        tile.projection = "BOX"
+        tile.projection_blend = .14
+        links.new(scale.outputs["Vector"], tile.inputs["Vector"])
+        if image == roughness_map:
+            links.new(tile.outputs["Color"], shader.inputs["Roughness"])
+        else:
+            tint = nodes.new("ShaderNodeMixRGB")
+            tint.blend_type = "MULTIPLY"
+            tint.inputs[0].default_value = 1.0
+            links.new(shader.inputs["Base Color"].links[0].from_socket, tint.inputs[1])
+            links.new(tile.outputs["Color"], tint.inputs[2])
+            links.new(tint.outputs["Color"], shader.inputs["Base Color"])
+    save_source("outpost-supply-stage", (142, -265, 123), (0, 0, 24), 266)
 
 
 if "--station" in sys.argv:
@@ -415,8 +489,9 @@ if "--station" in sys.argv:
 else:
     ARCHIVE.mkdir(parents=True, exist_ok=True)
     (ARCHIVE.parent / ".gdignore").touch()
-    clear()
-    rocks()
-    derelict()
+    if "--supply-stage" not in sys.argv:
+        clear()
+        rocks()
+        derelict()
     supply_stage()
 print("Original sector assets generated in", OUT)
