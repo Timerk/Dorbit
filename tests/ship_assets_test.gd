@@ -38,7 +38,7 @@ func _initialize() -> void:
 			fail("Phoenix must be the smallest hull by bounding diameter and longest dimension: " + id)
 			return
 	print("Packaged ship assets: 12 centered hulls with finite geometry, previews and no studio; Phoenix is the smallest")
-	print("Roster finish: every hull retains UVs, 3 shared PBR atlases, coated paint and distinct smooth cockpit glass")
+	print("Roster finish: shared PBR atlases, coated armor, emissive glazing and position lights")
 	quit()
 
 
@@ -46,11 +46,14 @@ func check_finish(id: String, mesh: Mesh) -> bool:
 	var textures := {}
 	var glass: Array[Color] = []
 	var brightest_armor := 0.0
+	var triangles := 0
+	var lights := {}
 	for surface in mesh.get_surface_count():
 		var arrays := mesh.surface_get_arrays(surface)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var material := mesh.surface_get_material(surface) as BaseMaterial3D
 		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		triangles += (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 		if vertices.is_empty() or material == null or uv.size() != vertices.size():
 			return fail("Missing geometry, material or UVs: " + id)
 		for vertex in vertices:
@@ -63,6 +66,8 @@ func check_finish(id: String, mesh: Mesh) -> bool:
 			textures[texture.get_instance_id()] = true
 		if material.get_texture(BaseMaterial3D.TEXTURE_METALLIC) != material.get_texture(BaseMaterial3D.TEXTURE_ROUGHNESS):
 			return fail("Metal and roughness must share the ORM map: " + id)
+		if not material.ao_enabled or material.get_texture(BaseMaterial3D.TEXTURE_AMBIENT_OCCLUSION) != material.get_texture(BaseMaterial3D.TEXTURE_ROUGHNESS):
+			return fail("Cavity occlusion must share the ORM map: " + id)
 		var color := surface_texel(mesh, surface, BaseMaterial3D.TEXTURE_ALBEDO)
 		var orm := surface_texel(mesh, surface, BaseMaterial3D.TEXTURE_ROUGHNESS)
 		var glazing := material.resource_name.to_lower().contains("glass") or material.resource_name.to_lower().contains("glazing")
@@ -70,12 +75,20 @@ func check_finish(id: String, mesh: Mesh) -> bool:
 			glass.append(color)
 			if color.get_luminance() > .18 or orm.g > .14 or orm.b > .05:
 				return fail("Cockpit glass must retain a dark, smooth dielectric finish: " + id)
+			if not material.emission_enabled:
+				return fail("Cockpit glass must retain its instrument glow: " + id)
 		elif PAINT.has(material.resource_name):
 			brightest_armor = maxf(brightest_armor, color.get_luminance())
 			if not material.clearcoat_enabled or orm.b > .25 or orm.g < .20:
 				return fail("Colored armor must retain coated paint rather than bare metal: " + id)
-		if material.resource_name in ["Ion blue", "Green reactor lens"] and not material.emission_enabled:
-			return fail("Ship lights must preserve emission: " + id)
+		if material.resource_name in ["Ion blue", "Green reactor lens", "Port position light", "Starboard position light"]:
+			if not material.emission_enabled:
+				return fail("Ship lights must preserve emission: " + id)
+			lights[material.resource_name] = true
+	if not lights.has("Port position light") or not lights.has("Starboard position light") or lights.size() < 3:
+		return fail("Missing drive or position lights: " + id)
+	if triangles > 100_000:
+		return fail("Ship export exceeds its 100,000 triangle budget: " + id)
 	if textures.size() != 3 or glass.is_empty():
 		return fail("Each hull must share three atlases and retain cockpit glass: " + id)
 	for color in glass:

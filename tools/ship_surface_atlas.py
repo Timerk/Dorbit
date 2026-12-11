@@ -1,8 +1,7 @@
 """Deterministic ship PBR atlases, authored per editable Blender component.
 
 Run through export_ships.py inside Blender. Box-projected UVs keep every fitted
-part in its own padded tile; brush grain and roughness vary between panels.
-No lighting or view-dependent highlights are painted into these textures.
+part in its own padded tile, with wear, markings and cavities baked into it.
 """
 import hashlib
 import json
@@ -17,6 +16,34 @@ import numpy as np
 SIZE = 2048
 PAINT_MATERIALS = {'Blue grey armor', 'Muted green grey armor', 'Cobalt enamel',
                    'Aegis green enamel', 'Defcom green enamel', 'Phoenix red enamel'}
+PADDING = 8
+DIGITS = {
+    '0': ('111', '101', '101', '101', '111'),
+    '1': ('010', '110', '010', '010', '111'),
+    '2': ('111', '001', '111', '100', '111'),
+    '3': ('111', '001', '011', '001', '111'),
+    '4': ('101', '101', '111', '001', '001'),
+    '5': ('111', '100', '111', '001', '111'),
+    '6': ('111', '100', '111', '101', '111'),
+    '7': ('111', '001', '010', '010', '010'),
+    '8': ('111', '101', '111', '101', '111'),
+    '9': ('111', '101', '111', '001', '111'),
+}
+
+
+def stencil(u, v, serial):
+    """Hull ID, registration bars and a muted inspection stripe."""
+    digits = np.zeros_like(u, dtype=bool)
+    for column, digit in enumerate(serial):
+        for row, pattern in enumerate(DIGITS[digit]):
+            for stroke, active in enumerate(pattern):
+                if active == '1':
+                    x = .18 + column * .29 + stroke * .072
+                    y = .69 - row * .091
+                    digits |= (u > x) & (u < x + .070) & (v > y) & (v < y + .088)
+    bars = (u > .80) & (u < .86) & (v > .27) & (v < .78)
+    rule = (u > .18) & (u < .86) & (v > .15) & (v < .20)
+    return digits | bars, rule
 
 
 def write_manifest(path: Path, manifest: dict) -> None:
@@ -85,6 +112,9 @@ class SurfaceAtlas:
         normal[:, :, :2] = .5
         records = []
         y, x = np.mgrid[0:self.cell, 0:self.cell]
+        u = np.clip((x - PADDING) / (self.cell - 2 * PADDING), 0, 1)
+        v = np.clip((y - PADDING) / (self.cell - 2 * PADDING), 0, 1)
+        edge = np.minimum.reduce([u, v, 1 - u, 1 - v])
         for obj in objects:
             slot = self.slots[obj.name]
             row, col = divmod(slot, self.grid)
@@ -92,41 +122,68 @@ class SurfaceAtlas:
             bsdf = mat.node_tree.nodes.get('Principled BSDF')
             seed = int.from_bytes(hashlib.sha256(obj.name.encode()).digest()[:8], 'little')
             rng = np.random.default_rng(seed)
-            painted = mat.name in PAINT_MATERIALS
+            painted = mat.name in PAINT_MATERIALS or obj.get('hero_surface') == 'serial'
             metal = mat.name in {'Brushed titanium', 'Satin silver armor',
                                 'Pale metal details', 'Gunmetal', 'Muted copper fittings'}
             glass = 'glass' in mat.name.lower() or 'glazing' in mat.name.lower()
             emissive = bsdf.inputs['Emission Strength'].default_value > 0
             metallic = .18 if painted else (.95 if metal else .35)
-            roughness = (.29 if painted else .25 if metal else .43) + rng.uniform(-.035, .035)
+            roughness = (.36 if painted else .33 if metal else .45) + rng.uniform(-.055, .055)
             if glass or emissive:
                 metallic, roughness = .0, .11 if glass else .35
-            grain = rng.random((self.cell, self.cell), dtype=np.float32) - .5
-            brush = np.repeat(rng.uniform(-1, 1, (self.cell, 1)), self.cell, axis=1)
-            streak = np.sin(x * .06 + np.sin(y * .12))
-            finish = np.clip(.975 + grain * .015 + brush * .006 + streak * .008, .94, 1)
-            finish *= rng.uniform(.97, 1.0)
-            r = np.clip(roughness + grain * .012 + brush * (.025 if metal else .008), .16, .62)
-            height = grain * .008 + brush * (.02 if metal else .004)
-            dy, dx = np.gradient(height)
-            n = np.stack((-dx, -dy, np.ones_like(dx)), axis=2)
-            n /= np.linalg.norm(n, axis=2, keepdims=True)
             region = np.s_[row * self.cell:(row + 1) * self.cell,
                            col * self.cell:(col + 1) * self.cell]
             color = np.array(bsdf.inputs['Base Color'].default_value[:3])
             if glass:
                 # Retain each canopy's tint while separating it from colored armor.
                 color *= min(1.0, .020 / max(float(color.max()), 1e-6))
-            albedo[region][:, :, :3] = finish[:, :, None] * color
-            orm[region][:, :, 0] = 1  # No invented ambient occlusion.
-            orm[region][:, :, 1] = r
-            orm[region][:, :, 2] = metallic
-            normal[region][:, :, :3] = n * .5 + .5
             if glass or emissive:
                 albedo[region][:, :, :3] = color
                 normal[region][:, :, :3] = (.5, .5, 1)
-                if glass:
-                    orm[region][:, :, 1] = roughness
+                orm[region][:, :, 1] = roughness
+                orm[region][:, :, 2] = metallic
+            else:
+                # Break up wear by component so neighboring panels age independently.
+                grain = rng.random((self.cell, self.cell), dtype=np.float32) - .5
+                brush = rng.uniform(-1, 1, (self.cell, 1))
+                phases = rng.uniform(0, math.tau, 4)
+                patches = (np.sin(26 * u + 11 * v + phases[0])
+                           * np.cos(13 * v - 4 * u + phases[1]) + 1) * .5
+                runoff = (np.sin(43 * u + 2.5 * v + phases[2])
+                          * np.sin(17 * u + phases[3])) ** 2
+                seam = np.exp(-edge * 29)
+                recess = obj.get('hero_surface') == 'recess' or any(
+                    part in obj.name.lower() for part in ('recess', 'well', 'groove', 'gasket'))
+                soil = (.18 + .20 * recess) * seam * (.28 + .72 * patches)
+                soil += .13 * runoff * patches * v
+                panel_tint = rng.uniform(.86, 1.07) if painted or metal else .97
+                finish = panel_tint + grain * .014 + brush * .008 - soil
+                tile = finish[..., None] * color
+                r = roughness + .31 * soil + grain * .010 + brush * (.018 if metal else .008)
+                m = np.full_like(r, metallic)
+                height = grain * .026 + brush * (.064 if metal else .024) - .4 * soil
+                if painted:
+                    fragment = np.sin(121 * u + 42 * v + phases[1]) * np.sin(139 * v - 27 * u + phases[0])
+                    coating_loss = (edge < .028 + patches * .032) & (fragment + grain * .5 > .64)
+                    exposed = np.clip((fragment - .52) * 1.75, .0, .66) * coating_loss
+                    tile = tile * (1 - exposed[..., None]) + np.array((.23, .25, .26)) * exposed[..., None]
+                    r += .12 * exposed
+                    m += .55 * exposed
+                    height -= .22 * exposed
+                if serial := obj.get('hero_serial'):
+                    digits, stripe = stencil(u, v, serial)
+                    worn = .83 - .34 * (grain > .40) - .40 * soil
+                    tile[digits] = worn[digits, None] * np.array((.72, .68, .54))
+                    tile[stripe] = worn[stripe, None] * np.array((.53, .25, .065))
+                    r[digits | stripe] = .45
+                dy, dx = np.gradient(height)
+                n = np.stack((-dx, -dy, np.ones_like(dx)), axis=2)
+                n /= np.linalg.norm(n, axis=2, keepdims=True)
+                albedo[region][:, :, :3] = tile
+                orm[region][:, :, 0] = 1 - (.23 if recess else .07) * seam
+                orm[region][:, :, 1] = np.clip(r, .16, .72)
+                orm[region][:, :, 2] = m
+                normal[region][:, :, :3] = n * .5 + .5
             records.append({'part': obj.name, 'tile': slot, 'material': mat.name,
                             'role': 'glass' if glass else 'emissive' if emissive else 'paint' if painted else 'metal' if metal else 'structure',
                             'base_color_linear': [round(float(value), 6) for value in color],
@@ -141,11 +198,11 @@ class SurfaceAtlas:
             image.colorspace_settings.name = 'sRGB' if name == 'albedo' else 'Non-Color'
             self.images[name] = image
         write_manifest(directory / 'manifest.json', {
-            'size': SIZE, 'grid': self.grid, 'padding_pixels': 8,
+            'size': SIZE, 'grid': self.grid, 'padding_pixels': PADDING,
             'source': 'tools/ship_surface_atlas.py; deterministic per-component finish',
-            'channels': {'albedo': 'sRGB hull colors and subtle finish variation',
-                         'orm': 'R: 1 (no AO bake), G: roughness, B: metallic',
-                         'normal': 'tangent-space +Y micrograin; no baked lighting'},
+            'channels': {'albedo': 'sRGB hull colors, finish wear and markings',
+                         'orm': 'R: authored cavity occlusion, G: roughness, B: metallic',
+                         'normal': 'tangent-space +Y brushed metal and coating chips'},
             'parts': records})
 
     def coordinates(self, obj, mesh) -> list[tuple[float, float]]:
@@ -162,8 +219,8 @@ class SurfaceAtlas:
             for index in polygon.vertices:
                 p = points[index]
                 u, v = [(p[axis] - low[axis]) / max(span[axis], 1e-6) for axis in axes]
-                uv.append(((col * self.cell + 8 + u * (self.cell - 16)) / SIZE,
-                           (row * self.cell + 8 + v * (self.cell - 16)) / SIZE))
+                uv.append(((col * self.cell + PADDING + u * (self.cell - 2 * PADDING)) / SIZE,
+                           (row * self.cell + PADDING + v * (self.cell - 2 * PADDING)) / SIZE))
         return uv
 
     def apply_material(self, material) -> None:
@@ -183,8 +240,15 @@ class SurfaceAtlas:
         links.new(textures['orm'].outputs['Color'], channels.inputs[0])
         links.new(channels.outputs['Green'], bsdf.inputs['Roughness'])
         links.new(channels.outputs['Blue'], bsdf.inputs['Metallic'])
+        settings = bpy.data.node_groups.get('glTF Material Output')
+        if settings is None:
+            settings = bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree')
+            settings.interface.new_socket('Occlusion', socket_type='NodeSocketFloat', in_out='INPUT')
+        output = nodes.new('ShaderNodeGroup')
+        output.node_tree = settings
+        links.new(channels.outputs['Red'], output.inputs['Occlusion'])
         normal = nodes.new('ShaderNodeNormalMap')
         links.new(textures['normal'].outputs['Color'], normal.inputs['Color'])
         links.new(normal.outputs['Normal'], bsdf.inputs['Normal'])
         bsdf.inputs['Coat Weight'].default_value = .32 if material.name in PAINT_MATERIALS else 0
-        bsdf.inputs['Coat Roughness'].default_value = .22
+        bsdf.inputs['Coat Roughness'].default_value = .30

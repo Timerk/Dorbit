@@ -17,8 +17,10 @@ func _post_import(scene: Node) -> Object:
 					material.set_texture(channel, shared[channel])
 				else:
 					shared[channel] = material.get_texture(channel)
+			if material.ao_enabled:
+				material.set_texture(BaseMaterial3D.TEXTURE_AMBIENT_OCCLUSION, shared[BaseMaterial3D.TEXTURE_ROUGHNESS])
 			if material.resource_name in ["Blue grey armor", "Muted green grey armor", "Cobalt enamel", "Aegis green enamel", "Defcom green enamel", "Phoenix red enamel"]:
 				material.clearcoat_enabled = true
 				material.clearcoat = .32
-				material.clearcoat_roughness = .22
+				material.clearcoat_roughness = .30
 	return scene
