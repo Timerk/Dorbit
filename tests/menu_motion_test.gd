@@ -4,6 +4,26 @@ extends "res://tests/shop_test.gd"
 ## the Reduce motion setting that turns all of them off. Run with -- --offline.
 
 
+## The offline authority's pilot id and record behind this client.
+func authority_id(client: Sector) -> int:
+	return client.session.local_authority.server.session.combat.records.keys()[0]
+
+
+func authority_record(client: Sector) -> Dictionary:
+	return client.session.local_authority.server.session.combat.records[authority_id(client)]
+
+
+## Offline snapshots from the local authority rewrite the client balance, so a
+## new balance goes through the authority's save and record. Waiting for a
+## snapshot that carries it means no older snapshot in flight can roll it back.
+func set_balance(client: Sector, value: int) -> void:
+	var authority := client.session.local_authority.server.session
+	check(authority.store.commit({authority.pilot_ids[authority_id(client)]: value}), "The offline save takes the balance %d" % value)
+	authority_record(client)["credits"] = value
+	await wait_until(func() -> bool: return client.credits == value, 3.0, "the balance %d replicates" % value, true)
+	client.main_menu.update_wallet()
+
+
 func hover(client: Sector, control: Control) -> void:
 	var event := InputEventMouseMotion.new()
 	event.position = control.get_global_rect().get_center()
@@ -80,9 +100,7 @@ func run() -> void:
 	menu.show_home()
 	await settle(0.2)
 	var before := client.credits
-	client.credits = before + 5000
-	await process_frame
-	await process_frame
+	await set_balance(client, before + 5000)
 	check(menu.wallet.text == StationShop.credits_text(before + 5000) + " CR", "The wallet label holds the exact balance at once")
 	check(menu.wallet_ticker.visible and menu.wallet_ticker.text != menu.wallet.text, "A ticker rolls through intermediate balances")
 	await settle(0.8)
@@ -98,6 +116,13 @@ func run() -> void:
 	await settle(0.3)
 	var toggle := client.settings_menu.reduce_motion
 	check(toggle != null and toggle.is_inside_tree() and not toggle.button_pressed, "Settings offers Reduce motion, off by default")
+	# The glow lights the hovered tab of a tab bar, not the whole bar.
+	var bar := client.settings_menu.tabs.get_tab_bar()
+	var tab_event := InputEventMouseMotion.new()
+	tab_event.position = bar.get_global_transform() * bar.get_tab_rect(1).get_center()
+	client.get_viewport().push_input(tab_event)
+	await wait_until(func() -> bool: return fx.target == bar, 2.0, "the glow targets the settings tab bar", true)
+	check(fx.target == bar and fx.target_tab == 1, "The hover glow lights the hovered settings tab (%d)" % fx.target_tab)
 	toggle.button_pressed = true
 	check(MenuMotion.reduced and client.settings.reduce_motion, "Reduce motion applies immediately")
 	var saved := GameSettings.new()
@@ -119,7 +144,7 @@ func run() -> void:
 	await process_frame
 	check(is_equal_approx(menu.ship_title.modulate.a, 1.0) and menu.intro == 1.0, "Overview appears instantly with Reduce motion")
 	before = client.credits
-	client.credits = before - 1000
+	await set_balance(client, before - 1000)
 	await process_frame
 	check(not menu.wallet_ticker.visible and menu.wallet.self_modulate.a == 1.0, "Credits change without a count-up")
 	yaw = menu.ship_art.yaw
@@ -188,13 +213,16 @@ func run() -> void:
 	await settle(0.4)
 
 	# READY is never latched: Start becoming unavailable brings back a waiting state.
+	# Hold the authority's rescue timer, or it revives the ship on its next tick.
 	boot.start()
 	await process_frame
-	client.player.alive = false
-	await process_frame
-	await process_frame
+	var authority := client.session.local_authority.server.session
+	authority_record(client)["respawn"] = 30.0
+	authority.ships[authority_id(client)].alive = false
+	await wait_until(func() -> bool: return boot.phase == "WAITING FOR RESCUE", 3.0, "the boot screen waits for rescue", true)
 	check(boot.running and not boot.done and boot.phase == "WAITING FOR RESCUE" and boot.status.text != "READY", "Boot waits instead of reporting READY while Start is unavailable (%s)" % boot.phase)
-	client.player.alive = true
+	authority_record(client)["respawn"] = 0.0
+	await wait_until(func() -> bool: return client.player.alive, 3.0, "the rescue completes", true)
 	deadline = Time.get_ticks_msec() + 12000
 	while boot.running and Time.get_ticks_msec() < deadline:
 		await process_frame
@@ -261,9 +289,7 @@ func check_reduce_mid_motion(client: Sector) -> void:
 	menu.show_home()
 	await settle(0.6)
 	var toggle := client.settings_menu.reduce_motion
-	client.credits += 7000
-	await process_frame
-	await process_frame
+	await set_balance(client, client.credits + 7000)
 	menu.select_page("cargo")
 	await process_frame
 	await process_frame
@@ -273,8 +299,7 @@ func check_reduce_mid_motion(client: Sector) -> void:
 	check(menu.page_slide == 0.0 and is_equal_approx(client.shop.modulate.a, 1.0) and menu.fx.sweep == 1.0, "Reduce motion ends a running page entrance")
 	for item: Control in menu.stagger_items:
 		check(is_equal_approx(item.modulate.a, 1.0), "Reduce motion finishes staggered cards")
-	client.credits += 1234
-	await process_frame
+	await set_balance(client, client.credits + 1234)
 	await process_frame
 	check(menu.wallet.text == StationShop.credits_text(client.credits) + " CR" and not menu.wallet_ticker.visible, "The wallet shows the newest balance at once with Reduce motion")
 	# Sounds follow hover without the glow.

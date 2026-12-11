@@ -183,7 +183,7 @@ func _process(_delta: float) -> void:
 		var tab := -1
 		if candidate is TabBar:
 			var bar := candidate as TabBar
-			tab = bar.get_hovered_tab() if pointer_mode else bar.current_tab
+			tab = bar.get_tab_idx_at_point(bar.get_local_mouse_position()) if pointer_mode else bar.current_tab
 			if tab < 0:
 				candidate = null
 		retarget(candidate, tab)
