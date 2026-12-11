@@ -2,32 +2,33 @@
 
 ## Hero finish
 
-The twelve player hulls add beveled service covers, recessed cooling louvers,
-painted hull numbers and red and green position lights. Chipped coating and
-cavity grime are baked into the shared albedo, normal and ORM atlases. Cockpit
-glazing has a low instrument glow alongside the existing drive lenses.
+The twelve player hulls use satin livery over primer and exposed metal.
+Roughness varies between panels, with darker seams, rivets, chipped edges and
+streaking around cooling and drive assemblies. Dorsal hull IDs and safety bands
+cross individual plates. Cockpit instrument strips, red and green running
+lights, white tail lights and recessed engine throats are emissive.
 
-- [Waymark in the docked overview and from aft](feedback/ship-hero-waymark.webp)
+- [Waymark in the game menus and in flight, Compatibility](feedback/ship-hero-waymark.webp)
+- [Waymark in the game menus and in flight, Forward+](feedback/ship-hero-waymark-forward.webp)
 - [Pinhole, Longwake, Driftward, Watchpost and Crosswind](feedback/ship-hero-early-roster.webp)
 - [Ballast, Farreach, Breakline, Parallax, Longspan and Havenframe](feedback/ship-hero-late-roster.webp)
 
-The images pair the same Compatibility-renderer camera and lighting before and
-after the finish. The additional geometry is in the editable
+The Waymark images pair the live Overview, equipment Hangar and chase camera
+before and after the second pass. The roster images compare the original
+material pass with the final finish in Compatibility. The added service parts
+are in the editable
 `Hero finish | service access and position lights` collection. The art archive
 contains the fitting script, Blender files, maps and Godot renders under
 `ship-review/`. Use the export steps below with those Blender files to regenerate
 the game assets.
 
-Each GLB adds 312 triangles and still uses three shared 2048 × 2048 atlases.
-Waymark has the largest mesh at 98,540 triangles. Ballast has the largest GLB at
-11.7 MB. The twelve desktop GLBs total 126.2 MB, up from 81.4 MB for the original
-material pass. The Web preset includes Waymark's GLB and downsamples its atlases
-to 512 × 512.
-
-In a fixed Compatibility scene with five Waymarks and five Longspans on the
-RX 6800, near-view triangles rose from 218,700 to 219,640 and far-view
-triangles rose from 131,890 to 132,940 with automatic LODs. Both views went from
-100 to 140 draw calls. Godot reported 44.1 MB of texture memory in both builds.
+Each GLB has 312 additional triangles and three shared 2048 × 2048 atlases.
+Waymark is the largest at 98,540 triangles and 8.8 MB. The desktop roster totals
+83.6 MB. The original roster was 81.4 MB and the first hero pass was 126.2 MB,
+with 44.5 MB of growth in the three embedded PNG channels across the roster.
+The second pass uses smoother masks, quantized channels and lossless PNG row
+filters. Cockpit emission samples the same color atlas. The Web preset includes
+Waymark's GLB and downsamples its atlases to 512 × 512.
 
 ## Original material review
 

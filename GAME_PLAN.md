@@ -1122,11 +1122,12 @@ scale used in flight, the hangar and shop previews. Catalog `visual_diameter`
 controls export size independently of the shared gameplay collision sphere.
 
 The hero finish adds fitted service covers, recessed cooling grilles and
-position lights to the twelve existing hulls. Shared 2K atlases carry chipped
-paint, grime, hull IDs and cavity occlusion. Cockpit glazing has a low instrument
-glow and recessed drive emitters light the throats. The original hull geometry,
-catalog dimensions and exhaust coordinates define the fit. Compare the
-[Godot before-and-after views](docs/ship-materials.md#hero-finish).
+position lights to the twelve existing hulls. Satin livery, primer and exposed
+metal separate the panels under dock and flight lighting. Shared 2K atlases
+carry chipped paint, streaks, hatch seams, rivets and registration marks.
+Cockpit instruments, running lights and the recessed drive throats are emissive.
+The original hull geometry, catalog dimensions and exhaust coordinates define
+the fit. Compare the [Godot before-and-after views](docs/ship-materials.md#hero-finish).
 
 The user requested an exhaust animation when ships accelerate, styled as a
 futuristic drive rather than a chemical rocket. Every modeled nozzle emits a

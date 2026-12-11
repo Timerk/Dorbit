@@ -68,24 +68,24 @@ func check_finish(id: String, mesh: Mesh) -> bool:
 			return fail("Metal and roughness must share the ORM map: " + id)
 		if not material.ao_enabled or material.get_texture(BaseMaterial3D.TEXTURE_AMBIENT_OCCLUSION) != material.get_texture(BaseMaterial3D.TEXTURE_ROUGHNESS):
 			return fail("Cavity occlusion must share the ORM map: " + id)
-		var color := surface_texel(mesh, surface, BaseMaterial3D.TEXTURE_ALBEDO)
-		var orm := surface_texel(mesh, surface, BaseMaterial3D.TEXTURE_ROUGHNESS)
+		var color := surface_average(mesh, surface, BaseMaterial3D.TEXTURE_ALBEDO)
+		var orm := surface_average(mesh, surface, BaseMaterial3D.TEXTURE_ROUGHNESS)
 		var glazing := material.resource_name.to_lower().contains("glass") or material.resource_name.to_lower().contains("glazing")
 		if glazing:
 			glass.append(color)
 			if color.get_luminance() > .18 or orm.g > .14 or orm.b > .05:
 				return fail("Cockpit glass must retain a dark, smooth dielectric finish: " + id)
-			if not material.emission_enabled:
+			if not material.emission_enabled or material.emission_texture != material.albedo_texture:
 				return fail("Cockpit glass must retain its instrument glow: " + id)
 		elif PAINT.has(material.resource_name):
 			brightest_armor = maxf(brightest_armor, color.get_luminance())
-			if not material.clearcoat_enabled or orm.b > .25 or orm.g < .20:
-				return fail("Colored armor must retain coated paint rather than bare metal: " + id)
-		if material.resource_name in ["Ion blue", "Green reactor lens", "Port position light", "Starboard position light"]:
+			if not material.clearcoat_enabled or material.clearcoat > .20 or orm.b > .32 or orm.g < .35:
+				return fail("Colored armor must retain a satin painted finish: " + id)
+		if material.resource_name in ["Ion blue", "Green reactor lens", "Port position light", "Starboard position light", "Tail position light"]:
 			if not material.emission_enabled:
 				return fail("Ship lights must preserve emission: " + id)
 			lights[material.resource_name] = true
-	if not lights.has("Port position light") or not lights.has("Starboard position light") or lights.size() < 3:
+	if not lights.has("Port position light") or not lights.has("Starboard position light") or not lights.has("Tail position light") or lights.size() < 4:
 		return fail("Missing drive or position lights: " + id)
 	if triangles > 100_000:
 		return fail("Ship export exceeds its 100,000 triangle budget: " + id)
@@ -98,16 +98,24 @@ func check_finish(id: String, mesh: Mesh) -> bool:
 	return true
 
 
-func surface_texel(mesh: Mesh, surface: int, channel: int) -> Color:
+func surface_average(mesh: Mesh, surface: int, channel: int) -> Color:
 	var arrays := mesh.surface_get_arrays(surface)
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	var sample_uv := (uv[indices[0]] + uv[indices[1]] + uv[indices[2]]) / 3.0
 	var material := mesh.surface_get_material(surface) as BaseMaterial3D
 	var pixels := material.get_texture(channel).get_image()
 	if pixels.is_compressed():
 		pixels.decompress()
-	return pixels.get_pixelv(Vector2i(sample_uv * Vector2(pixels.get_size())))
+	# Sample across the surface so a single chip or lit window strip cannot
+	# be mistaken for the underlying material.
+	var total := Color(0, 0, 0, 0)
+	var triangle_count := indices.size() / 3
+	var count := mini(31, triangle_count)
+	for sample in count:
+		var offset := 3 * mini(triangle_count - 1, int((sample + .5) * triangle_count / count))
+		var point := (uv[indices[offset]] + uv[indices[offset + 1]] + uv[indices[offset + 2]]) / 3.0
+		total += pixels.get_pixelv(Vector2i(point * Vector2(pixels.get_size())))
+	return total / count
 
 
 func fail(message: String) -> bool:
