@@ -3,15 +3,26 @@ extends RefCounted
 ## Renderer-specific lighting, grading and post-processing for the flight view.
 ## Forward+ ("Cinematic") adds ACES tonemapping, HDR bloom, SSAO/SSIL, SSR,
 ## volumetric light shafts, temporal antialiasing and soft sun shadows. The
-## Compatibility renderer (browser and fallback) keeps its cheaper Filmic look
-## with the shared colour adjustments.
+## Compatibility renderer (browser and fallback) uses the same tonemapper and a
+## parity LUT so its sky and hulls sit close to the Cinematic look.
 
 const LUT_SIZE := 32
 const POST_SHADER := preload("res://shaders/film_post.gdshader")
 const SHADOW_SIZES := [1024, 2048, 4096]
 const SHADOW_DISTANCES := [180.0, 300.0, 500.0]
 
-static var _grade_lut: ImageTexture3D
+## Per-channel output curves (17 points over 0..1) that move the Compatibility
+## image onto the Cinematic one. They come from histogram-matching both
+## renderers' gallery captures of the field, backdrop and sun views: Compatibility
+## lacked Forward+'s blurred-bloom navy lift in the shadows (blue) and its
+## highlights read cyan rather than white (red).
+const COMPATIBILITY_CURVES := [
+	[0.000, 0.071, 0.122, 0.169, 0.216, 0.275, 0.357, 0.435, 0.502, 0.561, 0.624, 0.694, 0.796, 0.875, 0.945, 0.984, 1.000],
+	[0.008, 0.071, 0.122, 0.176, 0.239, 0.302, 0.365, 0.435, 0.498, 0.561, 0.627, 0.694, 0.753, 0.812, 0.875, 0.949, 1.000],
+	[0.020, 0.114, 0.173, 0.227, 0.290, 0.345, 0.408, 0.467, 0.522, 0.580, 0.635, 0.698, 0.761, 0.820, 0.878, 0.945, 1.000],
+]
+
+static var _luts: Dictionary[String, ImageTexture3D] = {}
 
 
 static func cinematic() -> bool:
@@ -62,9 +73,15 @@ static func configure_environment(settings: Environment) -> void:
 		settings.volumetric_fog_sky_affect = 0.0
 		settings.volumetric_fog_temporal_reprojection_enabled = true
 		settings.volumetric_fog_temporal_reprojection_amount = 0.9
+		settings.adjustment_contrast = 1.05
+		settings.adjustment_saturation = 1.08
+	else:
+		# Tonemapper parity with Cinematic; the parity LUT does the rest, so the
+		# Compatibility adjustments stay neutral.
+		settings.tonemap_mode = Environment.TONE_MAPPER_ACES
+		settings.tonemap_exposure = 1.15
+		settings.tonemap_white = 6.0
 	settings.adjustment_enabled = true
-	settings.adjustment_contrast = 1.05 if cinematic() else 1.04
-	settings.adjustment_saturation = 1.08 if cinematic() else 1.05
 
 
 static func configure_sun(sun: DirectionalLight3D) -> void:
@@ -87,7 +104,7 @@ static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences:
 	environment.ssil_enabled = full and preferences.ssil
 	environment.ssr_enabled = full and preferences.ssr
 	environment.volumetric_fog_enabled = full and preferences.volumetric_fog
-	environment.adjustment_color_correction = grade_lut() if preferences.color_grade else null
+	environment.adjustment_color_correction = grade_lut(full, preferences.color_grade)
 	if full:
 		# Half-size screen-space passes keep the cost down; the highest shadow
 		# level (Ultra) also runs them at full size and quality.
@@ -136,23 +153,45 @@ static func preview_msaa(viewport: Viewport) -> Viewport.MSAA:
 	return viewport.msaa_3d
 
 
-## A subtle filmic split-tone: cool shadows and warm highlights. Built once in code so no LUT file ships with the game.
-static func grade_lut() -> ImageTexture3D:
-	if _grade_lut != null:
-		return _grade_lut
+## The colour-correction LUT for a renderer, or null when it would be identity.
+## Cinematic applies only the optional split-tone grade; Compatibility always
+## applies its parity curves after it. Built once in code; no LUT file ships.
+static func grade_lut(full: bool, split_tone: bool) -> ImageTexture3D:
+	if full and not split_tone:
+		return null
+	var key := "%s-%s" % [full, split_tone]
+	if _luts.has(key):
+		return _luts[key]
 	var layers: Array[Image] = []
 	for b in LUT_SIZE:
 		var image := Image.create_empty(LUT_SIZE, LUT_SIZE, false, Image.FORMAT_RGB8)
 		for g in LUT_SIZE:
 			for r in LUT_SIZE:
 				# Texel centres: the renderer samples the LUT with linear filtering.
-				image.set_pixel(r, g, grade((Color(r, g, b) + Color(0.5, 0.5, 0.5)) / float(LUT_SIZE)))
+				var color := Color((r + 0.5) / LUT_SIZE, (g + 0.5) / LUT_SIZE, (b + 0.5) / LUT_SIZE)
+				if split_tone:
+					color = grade(color)
+				if not full:
+					color = compatibility_parity(color)
+				image.set_pixel(r, g, color)
 		layers.append(image)
-	_grade_lut = ImageTexture3D.new()
-	_grade_lut.create(Image.FORMAT_RGB8, LUT_SIZE, LUT_SIZE, LUT_SIZE, false, layers)
-	return _grade_lut
+	var lut := ImageTexture3D.new()
+	lut.create(Image.FORMAT_RGB8, LUT_SIZE, LUT_SIZE, LUT_SIZE, false, layers)
+	_luts[key] = lut
+	return lut
 
 
+static func compatibility_parity(color: Color) -> Color:
+	var result := Color()
+	for channel in 3:
+		var curve: Array = COMPATIBILITY_CURVES[channel]
+		var position := clampf(color[channel], 0.0, 1.0) * (curve.size() - 1)
+		var index := mini(int(position), curve.size() - 2)
+		result[channel] = lerpf(curve[index], curve[index + 1], position - index)
+	return result
+
+
+## A subtle filmic split-tone: cool shadows and warm highlights.
 static func grade(color: Color) -> Color:
 	var luma := color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722
 	var shadows := 1.0 - smoothstep(0.0, 0.45, luma)

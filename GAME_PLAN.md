@@ -1311,8 +1311,12 @@ uses Compatibility; the dedicated server stays headless.
   reflections on polished hulls and station armour, faint volumetric nebula dust
   that scatters sunlight into shafts, soft PCSS-style sun shadows that widen with
   distance, TAA or FSR 2 with sharpening, and FSR upscaling below 100% render scale.
-- Both renderers apply a small contrast/saturation adjustment and an optional
-  generated 3D colour-grade LUT (cool shadows, warm highlights).
+- Cinematic adds a small contrast/saturation adjustment and an optional generated
+  3D colour-grade LUT (cool shadows, warm highlights). Compatibility, which the
+  browser also uses, keeps the same ACES exposure and always applies a parity LUT
+  fitted to the Cinematic captures. It lifts blacks towards navy and softens the
+  cyan nebula, so the two renderers read as one look. The planet's night side
+  still differs, because the planet shader lights it differently in each renderer.
 - A restrained lens and film layer (vignette, edge colour fringing, mid-tone grain)
   sits between the 3D view and the HUD on desktop. It is on by default and toggleable.
 - Quality presets (Low, Medium, High, Ultra, or Custom after any change) set every
@@ -1324,7 +1328,9 @@ uses Compatibility; the dedicated server stays headless.
 - Forward+ compiles each preset's effect pipelines on first use. Rendered desktop
   clients therefore draw the flight view once behind the opening menu, as the
   browser build already did, and again after a graphics change made in the menu.
-  Preset changes show "Compiling shaders..." until that pass has drawn.
+  Preset changes show "Compiling shaders..." until that pass has drawn. Effects
+  that only exist on demand register a `BrowserWarmup.probe_factories` callable
+  that returns a node for the pass to draw in view and then free.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
   see `PERFORMANCE.md` for the integrated-GPU results.
 

@@ -78,12 +78,20 @@ func run() -> void:
 	menu.graphics_toggles.film_effects.button_pressed = true
 	check(sector.settings.preset_index() == 3, "Restoring the option matches Ultra again")
 	menu.graphics_toggles.color_grade.button_pressed = false
-	check(environment.adjustment_color_correction == null, "The colour grade toggles off immediately")
+	check((environment.adjustment_color_correction == null) == (GameSettings.active_renderer() == "cinematic"), "The colour grade toggles off immediately; Compatibility keeps its parity LUT")
 	menu.graphics_toggles.color_grade.button_pressed = true
 
 	# The LUT is close to identity: a grade, not a recolour.
-	var lut := RenderPipeline.grade_lut()
+	var lut := RenderPipeline.grade_lut(true, true)
 	check(lut.get_width() == RenderPipeline.LUT_SIZE and lut.get_depth() == RenderPipeline.LUT_SIZE, "The grade LUT has the expected size")
+	check(RenderPipeline.grade_lut(true, false) == null, "Cinematic without the grade needs no LUT")
+	check(RenderPipeline.grade_lut(false, false) is ImageTexture3D and RenderPipeline.grade_lut(false, true) != RenderPipeline.grade_lut(true, true), "Compatibility always applies its parity LUT")
+	# Parity lifts Compatibility's blacks toward Forward+'s navy and whitens cyan highlights.
+	var black := RenderPipeline.compatibility_parity(Color.BLACK)
+	check(black.b > 0.01 and black.b > black.r, "Parity lifts the blacks toward navy")
+	var cyan := RenderPipeline.compatibility_parity(Color(0.8, 0.9, 0.95))
+	check(cyan.r > 0.82, "Parity whitens bright cyan highlights")
+	check(RenderPipeline.compatibility_parity(Color.WHITE).is_equal_approx(Color.WHITE), "Parity keeps white")
 	for sample: Color in [Color(0.5, 0.5, 0.5), Color(0.1, 0.2, 0.6), Color(0.9, 0.8, 0.3)]:
 		var graded := RenderPipeline.grade(sample)
 		check(absf(graded.r - sample.r) < 0.03 and absf(graded.g - sample.g) < 0.03 and absf(graded.b - sample.b) < 0.03, "The grade shifts colours by under 3%")

@@ -28,6 +28,12 @@ const SNAPSHOT_WAIT_MSEC := 15000
 
 enum State { IDLE, DRAWING, FINAL }
 
+## Extra content to draw during each pass, for materials that only exist on
+## demand (combat effects, for example). Each Callable takes no arguments and
+## returns a new Node3D; the pass places it in the camera's view next to the
+## alien probes and frees it afterwards.
+static var probe_factories: Array[Callable] = []
+
 var sector: Sector
 var state: State = State.IDLE
 ## A pass is wanted: at start-up and when the first offline snapshot adds ships and aliens.
@@ -137,6 +143,14 @@ func add_probes() -> void:
 		sector.add_child(probe)
 		probe.global_position = view * (PROBE_VIEW + Vector3((i - (kinds.size() - 1) * 0.5) * PROBE_SPACING, 0.0, 0.0))
 		probes.append(probe)
+	for i in probe_factories.size():
+		var extra := probe_factories[i].call() as Node3D
+		if extra == null:
+			continue
+		extra.name = "WarmupExtra%d" % i
+		sector.add_child(extra)
+		extra.global_position = view * (PROBE_VIEW + Vector3((i - (probe_factories.size() - 1) * 0.5) * PROBE_SPACING * 0.5, PROBE_SPACING * 0.5, 0.0))
+		probes.append(extra)
 
 
 func free_probes() -> void:

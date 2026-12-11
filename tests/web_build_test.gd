@@ -290,6 +290,25 @@ func check_browser_passes(sector: Sector) -> void:
 	check(warmup.settled(), "The game reports ready anyway once the snapshot is long overdue")
 	sector.session.local = local
 	sector.session.received_snapshot = true
+	# Registered factories add on-demand materials, such as combat effects, to a pass.
+	BrowserWarmup.probe_factories.append(func() -> Node3D:
+		var effect := MeshInstance3D.new()
+		effect.mesh = SectorVisuals.effect_resource("glow")
+		effect.material_override = SectorVisuals.effect_resource("glow_material")
+		return effect)
+	warmup.request()
+	RenderingServer.frame_post_draw.emit()
+	await process_frame
+	var extras := warmup.probes.filter(func(probe: Node3D): return probe.name.begins_with("WarmupExtra"))
+	check(extras.size() == 1 and sector.player.camera.is_position_in_frustum(extras[0].global_position), "A registered warm-up factory is drawn in view during a pass")
+	var frames_left := 500
+	while warmup.busy() and frames_left > 0:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames_left -= 1
+	await process_frame
+	check(not extras.is_empty() and not is_instance_valid(extras[0]), "The pass frees factory content afterwards")
+	BrowserWarmup.probe_factories.clear()
 	# Leaving the menu mid-pass shows the whole flight view at once.
 	warmup.request()
 	await process_frame

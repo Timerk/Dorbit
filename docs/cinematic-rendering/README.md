@@ -7,5 +7,9 @@ with the High preset (`--gallery-preset=high`). Both were captured by
 
 - [station-sun-before-after.jpg](station-sun-before-after.jpg): station departure and the sun view.
 - [combat-before-after.jpg](combat-before-after.jpg): laser combat and a ship explosion.
+- [compatibility-parity.jpg](compatibility-parity.jpg), 11 December 2026: the asteroid
+  field, nebula backdrop and sun view (rows) on `main`'s Compatibility renderer, the new
+  Compatibility parity grade, and Cinematic (columns), all with the High preset. The
+  Compatibility path is also what the browser build uses.
 
 Measured frame rates are in [PERFORMANCE.md](../../PERFORMANCE.md#cinematic-renderer-10-december-2026).
