@@ -336,6 +336,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	if not editing:
 		return
+	if event is InputEventMouse:
+		# Viewport coordinates to HUD units, through the HUD layer's scale.
+		event = make_input_local(event)
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if not event.pressed:
 			drag_id = ""

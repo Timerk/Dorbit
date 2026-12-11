@@ -92,7 +92,9 @@ Graphics also includes 3D render scale (Off/native, 85%, 75%, 50%), anisotropic
 filtering (Off/2x/4x/8x/16x), bloom/glow and ambient occlusion toggles, shadows
 (Off/Low/Medium/High), and combat effects (Off/Low/High). Antialiasing offers
 Off/2x/4x/8x MSAA. Settings save on this device. Reduced render scale keeps the
-HUD and menus sharp.
+HUD and menus sharp. HUD scale (Auto, 80%, 90%, 115%, 130%) sizes the flight HUD:
+Auto keeps it the same share of the screen at any resolution, and the steps make
+it smaller or larger.
 Combat effects Off removes existing and future laser/impact/explosion meshes;
 audio and gameplay continue. Low simplifies effects and caps them at 32 effect
 roots with fewer child meshes.

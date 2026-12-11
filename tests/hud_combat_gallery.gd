@@ -4,11 +4,15 @@ extends "res://tests/encounter_test.gd"
 ## godot --path . --script res://tests/hud_combat_gallery.gd -- [--hud-size=1920x1080] [--hud-stretch]
 ## --hud-stretch keeps the 1440 x 900 UI base, as players see at other window sizes,
 ## and checks that glass plates line up with their cards on screen.
+## --hud-scale=1.3 applies a HUD scale step (HudScale.STEPS).
 
 const OUTPUT := "res://build/validation/hud"
 
 var pixels := Vector2i(1920, 1080)
 var stretch := false
+## HUD scale step (HudScale.STEPS) and the filename suffix for these options.
+var hud_step := HudScale.AUTO
+var tag := ""
 
 
 func capture(label: String) -> void:
@@ -40,11 +44,15 @@ func run() -> void:
 			var parts := argument.get_slice("=", 1).split("x")
 			pixels = Vector2i(int(parts[0]), int(parts[1]))
 		stretch = stretch or argument == "--hud-stretch"
+		if argument.begins_with("--hud-scale="):
+			hud_step = float(argument.get_slice("=", 1))
+	tag = ("-stretch" if stretch else "") + ("" if hud_step == HudScale.AUTO else "-scale%d" % roundi(hud_step * 100))
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
 	root.add_child(sector)
 	sector.set_physics_process(false)
 	sector.settings.configure_input()
+	sector.settings.hud_scale = hud_step
 	sector.show_performance = false
 	sector.toast_time = 0
 	root.size = pixels
@@ -86,7 +94,7 @@ func run() -> void:
 		if second != null and shot == 2:
 			second.take_damage(90.0, null)
 		await wait(0.13)
-	await capture("hud-combat-%d%s" % [pixels.x, "-stretch" if stretch else ""])
+	await capture("hud-combat-%d%s" % [pixels.x, tag])
 	check_plate_edge(hud)
 	# Under fire: shields broken, hull critical and a new notice sliding in.
 	await wait(1.2)
@@ -101,13 +109,13 @@ func run() -> void:
 	sector.auto_fire = true
 	sector.weapon_status = ""
 	await wait(0.16)
-	await capture("hud-critical-%d%s" % [pixels.x, "-stretch" if stretch else ""])
+	await capture("hud-critical-%d%s" % [pixels.x, tag])
 	# Launch entrance, part-way through.
 	player.hull = player.max_hull
 	player.shield = player.max_shield
 	hud.intro_time = 0.0
 	await wait(0.32)
-	await capture("hud-entrance-%d%s" % [pixels.x, "-stretch" if stretch else ""])
+	await capture("hud-entrance-%d%s" % [pixels.x, tag])
 	sector.queue_free()
 	await process_frame
 	print("HUD gallery: %d passed, %d failed" % [checks - failures, failures])
@@ -119,7 +127,7 @@ func run() -> void:
 ## that differs from it: the rim, which must sit on the card edge.
 func check_plate_edge(hud: FlightHud) -> void:
 	var image := root.get_texture().get_image()
-	var to_screen := root.get_final_transform()
+	var to_screen := root.get_final_transform() * (hud.get_parent() as CanvasLayer).transform
 	var card := hud.target_rect()
 	# Just below the header rule, clear of text and bars.
 	var expected := to_screen * Vector2(card.end.x, card.position.y + 47.0)
@@ -133,4 +141,6 @@ func check_plate_edge(hud: FlightHud) -> void:
 			edge = x
 			break
 	print("Plate edge at x=%d, card edge at x=%.1f (scale %.2f)" % [edge, expected.x, scale])
-	check(edge >= 0 and absf(edge - expected.x) <= 2.5, "The glass plate edge lines up with the card edge on screen")
+	# The detector lands on the rim's inner, antialiased side, about 1.3 UI units in:
+	# allow 2 units (at least 2.5 px). A misplaced plate is off by (scale - 1) * 14 px.
+	check(edge >= 0 and absf(edge - expected.x) <= maxf(2.5, 2.0 * scale), "The glass plate edge lines up with the card edge on screen")

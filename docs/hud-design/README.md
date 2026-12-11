@@ -79,10 +79,29 @@ The native HUD keeps this layout and palette and adds a published-game finish
 | --- | --- |
 | ![Shields down with critical hull](flight-hud-critical.webp) | ![Panels sliding in on launch](flight-hud-entrance.webp) |
 
+### Resolution and HUD scale
+
+The HUD keeps the same share of the screen at every resolution. `HudScale`
+derives its size from the window height: 1.0 at 1080p, 1.33 at 1440p and 2.0 at
+2160p, relative to the 1080p look (1.2 screen pixels per UI unit on the
+1440 x 900 base). On 16:9 screens the project's canvas_items stretch already
+provides this, so the HUD layer adds no scale at Auto; on narrower windows the
+layer makes up the difference. Settings > Graphics > HUD scale offers Auto, 80%,
+90%, 115% and 130% of the automatic size. Larger steps stop where the HUD would
+have less than 960 x 600 UI units of room. Only the flight HUD layer scales;
+menus keep the window stretch. Text, meters, plates, damage numbers, quickslot
+tiles and notices render at the final resolution, so they stay sharp.
+
+![Flight HUD at 2560 x 1440](flight-hud-1440p.webp)
+
+At 2560 x 1440 (above) the HUD draws at 1.6 pixels per unit. Captures that set
+`content_scale_size` to the window turn the stretch off and show the HUD at 1:1
+UI units; they look small at 1440p and above but are not what players see.
+
 Captures come from `tests/hud_combat_gallery.gd` in a rendered window. With
 `--hud-stretch` it keeps the 1440 x 900 UI base and checks on screen that the
-target card's plate edge sits on the card edge, for example at 960 x 600 and
-2560 x 1080.
+target card's plate edge sits on the card edge, for example at 960 x 600,
+2560 x 1440 and 3840 x 2160. `--hud-scale=1.3` applies a HUD scale step.
 Animation state lives in `HudMeter` and `HudFeedback`. Steady flight creates no
 additional engine objects per frame. The HUD editor shows every panel at full
 opacity; plates follow saved positions and sizes.

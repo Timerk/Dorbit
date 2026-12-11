@@ -128,7 +128,10 @@ func _get_tooltip(_at_position: Vector2) -> String:
 func _get_drag_data(_position: Vector2) -> Variant:
 	if not bar.slot_editing or action_id.is_empty():
 		return null
-	set_drag_preview(make_drag_preview())
+	var preview := make_drag_preview()
+	# Previews are drawn outside the HUD layer; match its scale.
+	preview.scale = Vector2.ONE * bar.sector.hud.ui_scale
+	set_drag_preview(preview)
 	return {"bar": bar, "slot": slot, "action": action_id}
 
 

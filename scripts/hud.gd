@@ -47,6 +47,8 @@ static var combat_digits: FontVariation
 static var fitted: Dictionary[String, Array] = {}
 
 var sector: Sector
+## HUD layer scale from HudScale; 1 when the window stretch already sizes the HUD.
+var ui_scale := 1.0
 var font: Font = StationUi.FONT
 var background: StyleBoxFlat
 var marker_labels: Array[Rect2] = []
@@ -168,8 +170,36 @@ func _exit_tree() -> void:
 	plates.release()
 
 
+## Scales the HUD layer for the window resolution and the player's HUD scale,
+## and sizes the HUD to the UI area that leaves. Projected 3D points go through
+## project(), which divides by the same scale.
+func apply_scale() -> void:
+	var viewport := get_viewport()
+	var room := viewport.get_visible_rect().size
+	var stretch := viewport.get_final_transform().get_scale().y
+	var step: float = sector.settings.hud_scale if is_instance_valid(sector) and sector.settings != null else HudScale.AUTO
+	var base := float(get_tree().root.content_scale_size.y) if get_tree().root.content_scale_size.y > 0 else room.y * stretch
+	var next := HudScale.layer_scale(room * stretch, stretch, step, base)
+	var layer := get_parent() as CanvasLayer
+	if next != ui_scale or (layer != null and layer.scale.x != next):
+		ui_scale = next
+		if layer != null:
+			layer.scale = Vector2(next, next)
+	var area := room / ui_scale
+	if not size.is_equal_approx(area):
+		set_anchors_preset(Control.PRESET_TOP_LEFT)
+		position = Vector2.ZERO
+		size = area
+
+
+## A world position in HUD units.
+func project(location: Vector3) -> Vector2:
+	return sector.player.camera.unproject_position(location) / ui_scale
+
+
 func _process(delta: float) -> void:
 	clock += delta
+	apply_scale()
 	if not is_instance_valid(sector) or not is_instance_valid(sector.player):
 		return
 	var player := sector.player
@@ -1228,7 +1258,7 @@ func draw_boundary_warning() -> void:
 
 func marker(location: Vector3, label: String, color: Color, selected: bool, teammate: Pilot = null, priority: bool = true) -> void:
 	var camera := sector.player.camera
-	var point := camera.unproject_position(location)
+	var point := project(location)
 	var behind := camera.is_position_behind(location)
 	var bounds := Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - 245)
 	var distance := sector.player.global_position.distance_to(location)
@@ -1306,17 +1336,17 @@ func draw_combat_feedback() -> void:
 		var age := feedback.age[index]
 		if age < 0.0 or camera.is_position_behind(feedback.world[index]):
 			continue
-		draw_damage_number(camera.unproject_position(feedback.world[index]) + feedback.offset(index), index)
+		draw_damage_number(project(feedback.world[index]) + feedback.offset(index), index)
 	if feedback.hit_time > 0.0 and not camera.is_position_behind(feedback.hit_world):
 		var hit := feedback.hit_time / HudFeedback.HIT_TIME
-		var center := camera.unproject_position(feedback.hit_world)
+		var center := project(feedback.hit_world)
 		var reach := 7.0 + 5.0 * hit
 		for corner: Vector2 in CORNERS:
 			var direction := corner.normalized()
 			draw_line(center + direction * reach, center + direction * (reach + 7.0), Color(Color.WHITE, hit), 2.0, true)
 	if feedback.kill_time > 0.0 and not camera.is_position_behind(feedback.kill_world):
 		var kill := feedback.kill_time / HudFeedback.KILL_TIME
-		var center := camera.unproject_position(feedback.kill_world)
+		var center := project(feedback.kill_world)
 		draw_arc(center, 18.0 + 34.0 * (1.0 - kill), 0, TAU, 40, Color(AMBER, kill * 0.8), 2.0, true)
 		for corner: Vector2 in CORNERS:
 			var direction := corner.normalized()

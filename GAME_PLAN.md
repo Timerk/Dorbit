@@ -360,6 +360,9 @@ Bars are segmented, with damage trails, hit flashes, shield-break and low-hull w
 locked target has an animated lock, a hit marker and pooled floating damage numbers.
 Off-screen arrows, the radar sweep and staggered entrances on launch, rescue and jumps
 complete the finish; see [its native finish](docs/hud-design/README.md#native-finish).
+On 2026-12-11 the HUD gained resolution-aware scaling: Auto keeps the HUD the same share of
+the screen height (1.0 at 1080p, 1.33 at 1440p, 2.0 at 2160p), and a Graphics HUD scale
+setting offers 80%, 90%, 115% and 130% steps. Only the flight HUD layer scales.
 Lasers are hit-scan, so there is no lead indicator. Presentation reads authoritative health
 only and changes no tuning, rules or protocol.
 

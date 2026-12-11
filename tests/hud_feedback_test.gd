@@ -5,6 +5,7 @@ extends "res://tests/encounter_test.gd"
 
 func run() -> void:
 	check_edge_markers()
+	check_scale()
 	check_meter()
 	check_pool()
 	check_merging()
@@ -135,6 +136,34 @@ func run() -> void:
 	await process_frame
 	check(hud.size.is_equal_approx(Vector2(1440, 900)) and plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.ship_rect())), "Stretched to 960 x 600, plates keep the cards' UI rects")
 	check(HudPlates.material.shader.code.contains("MODEL_MATRIX"), "The plate shader measures its rect in UI units")
+	# Resolution-aware HUD scale at 1080p, 1440p and 2160p, Auto and largest step,
+	# under the shipped stretch and with stretch disabled (as capture harnesses do).
+	var layer := hud.get_parent() as CanvasLayer
+	for window in [Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]:
+		for stretched in [true, false]:
+			for step: float in [HudScale.AUTO, HudScale.STEPS[-1]]:
+				sector.settings.hud_scale = step
+				root.content_scale_size = Vector2i(1440, 900) if stretched else window
+				root.size = window
+				await process_frame
+				await process_frame
+				var label := "%dp %s %s" % [window.y, "stretched" if stretched else "native", HudScale.LABELS[HudScale.STEPS.find(step)]]
+				var stretch := root.get_final_transform().get_scale().y
+				var on_screen := stretch * layer.scale.x
+				check(is_equal_approx(layer.scale.x, hud.ui_scale) and (hud.size * on_screen).distance_to(Vector2(window)) < 2.0, "The scaled HUD fills the %s window" % label)
+				var expected := HudScale.screen_scale(Vector2(window), step, float(root.content_scale_size.y))
+				check(absf(on_screen - expected) < 0.01, "The %s HUD draws at %.2f screen pixels per unit (got %.2f)" % [label, expected, on_screen])
+				var area := Rect2(Vector2.ZERO, hud.size)
+				var cards: Array[Rect2] = [hud.objectives_rect(), hud.navigation.radar_rect(), hud.ship_rect(), hud.navigation.guidance_rect(), hud.target_rect(), hud.ammo_bar.get_rect(), hud.layout.rect_for("speed"), hud.layout.rect_for("controls")]
+				var fits := cards.all(func(card: Rect2): return area.encloses(card))
+				var apart := true
+				for first in range(cards.size()):
+					for second in range(first + 1, cards.size()):
+						apart = apart and not cards[first].intersects(cards[second])
+				check(fits and apart, "Flight cards fit without overlap at %s" % label)
+				var keys := hud.ammo_bar.tiles.all(func(tile: QuickslotTile): return tile.key_label.size.x > 0.0 and tile.get_global_rect().grow(0.01).encloses(tile.key_label.get_global_rect()))
+				check(keys, "Quickslot keys stay visible inside their tiles at %s" % label)
+	sector.settings.hud_scale = HudScale.AUTO
 	root.size = native
 	root.content_scale_size = base
 	await process_frame
@@ -147,6 +176,32 @@ func run() -> void:
 	await process_frame
 	print("HUD feedback: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_scale() -> void:
+	check(is_equal_approx(HudScale.auto(1080), 1.0) and is_equal_approx(HudScale.auto(1440), 4.0 / 3.0) and is_equal_approx(HudScale.auto(2160), 2.0), "Auto HUD size is 1.0 at 1080p, 1.33 at 1440p and 2.0 at 2160p")
+	# The shipped 1440 x 900 canvas_items stretch already scales with height on 16:9.
+	for height in [1080, 1440, 2160]:
+		var window := Vector2(height * 16.0 / 9.0, height)
+		check(is_equal_approx(HudScale.layer_scale(window, height / 900.0), 1.0), "Auto adds no layer scale over the stretch at %dp" % height)
+		check(is_equal_approx(HudScale.layer_scale(window, height / 900.0, 1.15), 1.15), "A step scales the stretched HUD at %dp" % height)
+	# A width-limited window (stretch below height / 900) still gets the height's size.
+	check(is_equal_approx(HudScale.layer_scale(Vector2(1280, 1024), 1280.0 / 1440.0), 1.28), "Auto grows the HUD on a narrow 1280 x 1024 window")
+	# Harnesses that make the UI base the window size keep 1:1 units at Auto.
+	check(is_equal_approx(HudScale.layer_scale(Vector2(2560, 1440), 1.0, HudScale.AUTO, 1440), 1.0), "A 1:1 UI base keeps Auto at 1.0")
+	check(is_equal_approx(HudScale.layer_scale(Vector2(960, 600), 1.0), 1.0), "Auto never shrinks a small window's HUD below its stretch")
+	# Growth stops where the HUD would get less than 960 x 600 units of room.
+	check(is_equal_approx(HudScale.layer_scale(Vector2(1280, 720), 1.0, 1.3, 720), 1.2), "Large steps stop at the minimum HUD area")
+	check(is_equal_approx(HudScale.layer_scale(Vector2(1920, 1080), 1.2, 0.8), 0.8), "Small steps shrink the HUD")
+	check(HudScale.valid_step(1.15) and not HudScale.valid_step(1.7) and not HudScale.valid_step("1"), "Only listed steps load from settings")
+	var settings := GameSettings.new()
+	var path := OS.get_user_data_dir().path_join("hud-scale-test.cfg")
+	settings.hud_scale = 1.3
+	settings.save(path)
+	var loaded := GameSettings.new()
+	loaded.load_from(path)
+	DirAccess.remove_absolute(path)
+	check(loaded.hud_scale == 1.3, "The HUD scale setting persists")
 
 
 func check_edge_markers() -> void:
