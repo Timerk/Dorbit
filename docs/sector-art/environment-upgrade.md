@@ -37,6 +37,7 @@ and belt rocks both use the shared normal and packed mineral maps.
 - [Colony terrain and sun-side sky detail](environment-integration-detail.webp)
 - [Colony night side before and after in Compatibility and Forward+](environment-planet-night-parity.webp)
 - [Colony terminator with settlement lights off and on](environment-colony-terminator.webp)
+- [Cloud and city detail from matched 4K crops](environment-colony-4k-detail.webp)
 - [Outpost 01 colony and orbital wreckage in Compatibility and Forward+](environment-outpost-belt.webp)
 - [Supply gantry in Compatibility and Forward+](environment-supply-gantry.webp)
 
@@ -48,10 +49,13 @@ includes an unobstructed departure view and a centered lights-off and
 lights-on comparison. The centered spherical disk measures 684 by 684 pixels.
 
 The colony's surface and atmosphere use dimmer reflected light at night.
-City lights fade across the shadowed half of twilight and dim over brighter
-terrain. Fine cloud billows add detail at close range and fade as they
-approach the pixel footprint. The gantry's wider, staggered panel seams
-and chipped edges use matching albedo and roughness maps.
+Shorelines and inland corridors guide the density of small, rounded light
+clusters. The clusters fade into a faint glow at distance and across the
+shadowed half of twilight. Smooth cloud octaves add wisps without sharpening
+the baked surface. The colony uses high-quality VRAM compression, linear
+mip sampling and longitude gradients that keep the mip level consistent
+across the seam. The gantry's wider, staggered panel seams and chipped
+edges use matching albedo and roughness maps.
 
 To reproduce the views, run the gallery with a disposable profile.
 
@@ -63,6 +67,9 @@ rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --renderin
 $env:APPDATA = Join-Path $PWD 'build/env-art-outpost-vk'
 rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --rendering-method forward_plus --rendering-driver vulkan --script res://tests/visual_gallery.gd -- --gallery-tag=forward --gallery-outpost
 ```
+
+Use `--gallery-outpost-4k` in place of `--gallery-outpost` for the
+3840 × 2160 captures.
 
 Editable Blender scenes, review renders and full-size Godot captures are in
 `art/environment-upgrade/README.md` in the local art archive.

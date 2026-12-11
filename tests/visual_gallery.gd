@@ -1,6 +1,6 @@
 extends SceneTree
 ## Rendered in-flight gallery for visual review; writes PNGs to build/validation/gallery.
-## Usage: godot --path . --script res://tests/visual_gallery.gd -- [--gallery-tag=name] [--gallery-max] [--gallery-environment] [--gallery-outpost]
+## Usage: godot --path . --script res://tests/visual_gallery.gd -- [--gallery-tag=name] [--gallery-max] [--gallery-environment] [--gallery-outpost | --gallery-outpost-4k]
 
 const OUTPUT := "res://build/validation/gallery"
 
@@ -8,6 +8,7 @@ var sector: Sector
 var tag := "current"
 var frame_delta: float = 1.0 / 60.0
 var resolution := Vector2i(1600, 900)
+var outpost_review := false
 
 
 func _initialize() -> void:
@@ -15,7 +16,11 @@ func _initialize() -> void:
 		if argument.begins_with("--gallery-tag="):
 			tag = argument.get_slice("=", 1)
 		if argument == "--gallery-outpost":
+			outpost_review = true
 			resolution = Vector2i(2560, 1440)
+		if argument == "--gallery-outpost-4k":
+			outpost_review = true
+			resolution = Vector2i(3840, 2160)
 	run.call_deferred()
 
 
@@ -39,7 +44,7 @@ func capture(label: String) -> void:
 		return
 	DirAccess.make_dir_recursive_absolute(OUTPUT)
 	var frame := root.get_texture().get_image()
-	if "--gallery-outpost" in OS.get_cmdline_user_args() and frame.get_size() != resolution:
+	if outpost_review and frame.get_size() != resolution:
 		push_error("Expected %s for %s but captured %s" % [resolution, label, frame.get_size()])
 		quit(1)
 		return
@@ -79,7 +84,7 @@ func run() -> void:
 	await frames(30)
 	for enemy: Alien in sector.aliens.values():
 		enemy.set_physics_process(false)
-	if "--gallery-outpost" in OS.get_cmdline_user_args():
+	if outpost_review:
 		await capture_outpost()
 		return
 	# Station departure, facing the outpost.

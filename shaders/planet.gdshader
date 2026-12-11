@@ -18,6 +18,10 @@ uniform float volcanic_amount = 0.0;
 uniform float night_exposure = 1.0;
 uniform vec3 sun_direction = vec3(-0.49, 0.5, 0.71);
 
+const mat3 CLOUD_OCTAVE_BASIS = mat3(
+	vec3(0.0, 0.8, 0.6), vec3(-0.8, 0.36, -0.48), vec3(-0.6, -0.48, 0.64)
+);
+
 void vertex() {
 	local_position = VERTEX;
 }
@@ -30,11 +34,32 @@ float cloud_cover(vec3 direction, vec3 seed, float detail) {
 		+ celestial_noise(weather * 2.19 + vec3(2.1, 3.7, 5.0)) * 0.24
 		+ celestial_noise(weather * 5.1) * 0.13;
 	if (detail > 0.0) {
-		vec3 billows = direction * vec3(78.0, 110.0, 78.0) + vec3(shear * 4.0, 0.0, -shear * 3.0);
-		float wisps = celestial_noise(billows + seed) + 0.45 * celestial_noise(billows * 2.13);
-		vapor += (wisps - 0.725) * 0.24 * detail;
+		vec3 billows = CLOUD_OCTAVE_BASIS * weather * 7.3 + seed;
+		float wisps = celestial_noise(billows) - 0.5;
+		float curls = celestial_noise(CLOUD_OCTAVE_BASIS * billows * 2.01 + vec3(8.7, 3.1, 2.4)) - 0.5;
+		vapor += (wisps * 0.14 + curls * 0.058) * detail;
 	}
-	return smoothstep(0.45 + 0.02 * detail, 0.71 - 0.04 * detail, vapor);
+	return smoothstep(0.43, 0.74, vapor);
+}
+
+float settlement_points(vec2 uv, vec2 grid, vec2 dx, vec2 dy, float density, float variation) {
+	vec2 tile = uv * grid;
+	vec2 index = floor(tile);
+	vec3 key = vec3(mod(index.x, grid.x), index.y, variation);
+	vec2 center = mix(vec2(0.21), vec2(0.79), vec2(
+		celestial_hash(key + vec3(2.1, 7.4, 0.9)),
+		celestial_hash(key + vec3(5.2, 1.8, 8.3))
+	));
+	float footprint = max(length(dx * grid), length(dy * grid));
+	float resolved = 1.0 - smoothstep(0.22, 0.85, footprint);
+	float priority = celestial_hash(key + vec3(1.7, 8.2, 4.0));
+	float occupied = smoothstep(priority - 0.08, priority + 0.08, density);
+	float radius = mix(0.075, 0.13, celestial_hash(key + vec3(3.2, 5.3, 7.8))) + min(0.042, footprint * 0.095);
+	// Circular kernels fit inside their cells. The unresolved limit is a continuous local glow.
+	float distance_to_center = length(fract(tile) - center);
+	float core = 1.0 - smoothstep(radius * 0.35, radius, distance_to_center);
+	float halo = 1.0 - smoothstep(radius * 0.52, 0.21, distance_to_center);
+	return mix(0.016 * density, (core + halo * 0.23) * occupied, resolved);
 }
 
 vec3 srgb_to_linear(vec3 color) {
@@ -49,22 +74,20 @@ vec3 linear_to_srgb(vec3 color) {
 
 void fragment() {
 	vec3 d = normalize(local_position);
-	vec2 uv = vec2(fract(atan(d.x, d.z) / TAU + 0.5 + surface_rotation),
+	vec2 raw_uv = vec2(atan(d.x, d.z) / TAU + 0.5 + surface_rotation,
 		acos(clamp(d.y, -1.0, 1.0)) / PI);
+	vec2 uv = vec2(fract(raw_uv.x), raw_uv.y);
+	vec2 dx = dFdx(raw_uv);
+	vec2 dy = dFdy(raw_uv);
+	// Measure the short distance across the longitude seam for mip selection.
+	dx.x -= round(dx.x);
+	dy.x -= round(dy.x);
 	vec2 mirror = vec2(1.0 - uv.x, uv.y);
-	vec3 painted = texture(surface_map, uv).rgb;
+	vec3 painted = textureGrad(surface_map, uv, dx, dy).rgb;
 	float seam = 0.5 * (1.0 - smoothstep(0.0, 0.018, min(uv.x, 1.0 - uv.x)));
-	painted = mix(painted, texture(surface_map, mirror).rgb, seam);
-	// A coarser mip hides the compression blocks in land/water classification and preserves coastlines.
+	painted = mix(painted, textureGrad(surface_map, mirror, dx * vec2(-1.0, 1.0), dy * vec2(-1.0, 1.0)).rgb, seam);
+	// Classify land and water from a lower mip to soften transitions at the coast.
 	vec3 mask = mix(textureLod(surface_map, uv, 2.8).rgb, textureLod(surface_map, mirror, 2.8).rgb, seam);
-	if (water_amount == 1.0) {
-		// Recover fine detail in the bright, low-saturation cloud cover baked into the colony map.
-		vec3 filtered = mix(textureLod(surface_map, uv, 1.65).rgb, textureLod(surface_map, mirror, 1.65).rgb, seam);
-		float minimum = min(mask.r, min(mask.g, mask.b));
-		float chroma = max(mask.r, max(mask.g, mask.b)) - minimum;
-		float cloud_highlights = smoothstep(0.26, 0.65, minimum) * (1.0 - smoothstep(0.06, 0.27, chroma));
-		painted = max(vec3(0.0), painted + (painted - filtered) * cloud_highlights * 0.72);
-	}
 	vec3 camera_offset = CAMERA_POSITION_WORLD - NODE_POSITION_WORLD;
 	float planet_distance = length(camera_offset) / length(local_position);
 	float near_view = 1.0 - smoothstep(2.6, 3.9, planet_distance);
@@ -104,7 +127,7 @@ void fragment() {
 	float cloud_edge = 0.0;
 	if (cloud_amount > 0.0) {
 		float footprint = max(length(dFdx(d)), length(dFdy(d)));
-		float cloud_detail = step(1.0, water_amount) * (1.0 - smoothstep(0.007, 0.018, footprint));
+		float cloud_detail = water_amount * (1.0 - smoothstep(0.005, 0.016, footprint));
 		float overhead = cloud_cover(d, seed, cloud_detail);
 		vec3 along_sun = sun_direction - d * lit;
 		vec3 shadow_ray = normalize(d + along_sun * (0.037 / max(0.27, lit + 0.19)));
@@ -146,13 +169,17 @@ void fragment() {
 		city_visibility *= 1.0 - smoothstep(0.018, 0.045, dot(linear_color, vec3(0.2126, 0.7152, 0.0722)));
 		if (settlement_amount > 0.0 && city_visibility > 0.0) {
 			float settlements = celestial_noise(d * 26.0 + seed) * 0.74 + shelves * 0.26;
-			float inhabited = smoothstep(0.49, 0.74, settlements);
-			float windows = smoothstep(0.54, 0.85, celestial_noise(d * 232.0 + seed));
-			float streets = 1.0 - smoothstep(0.011, 0.047, abs(celestial_noise(d * 73.0 + seed) - 0.48));
-			float survival = smoothstep(0.034, 0.16, max(painted.r, max(painted.g, painted.b)));
+			float inhabited = smoothstep(0.40, 0.73, settlements);
+			float corridors = 1.0 - smoothstep(0.012, 0.083, abs(celestial_noise(d * 61.0 + seed) - 0.48));
+			float shore = 1.0 - smoothstep(0.02, 0.20, abs(mask.r - mask.b));
+			float density = inhabited * (0.32 + 0.37 * shore + 0.48 * corridors);
+			float points = settlement_points(uv, vec2(576.0, 288.0), dx, dy, density, 3.0)
+				+ 0.68 * settlement_points(uv + vec2(0.037, 0.021), vec2(952.0, 476.0), dx, dy, density, 9.0);
+			float survival = smoothstep(0.034, 0.16, max(mask.r, max(mask.g, mask.b)));
 			float cities = inhabited * land * settlement_amount * mix(1.0, survival, war_damage);
-			linear_color += vec3(1.0, 0.47, 0.13) * cities * city_visibility * (1.0 - excavation)
-				* (windows * 1.48 + streets * 0.37 + 0.051) * (1.0 - cloud_opacity);
+			float glow = (0.015 + 0.022 * corridors) * density;
+			linear_color += vec3(1.0, 0.54, 0.22) * cities * city_visibility * (1.0 - excavation)
+				* (points * 1.7 + glow) * (1.0 - cloud_opacity);
 		}
 		planet_color = OUTPUT_IS_SRGB ? linear_to_srgb(linear_color) : linear_color;
 	}
