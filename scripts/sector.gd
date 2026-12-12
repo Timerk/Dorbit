@@ -835,7 +835,7 @@ func build_map_visuals(map: int) -> void:
 		rocks.position = SectorMaps.origin(map)
 		add_child(rocks)
 		map_scenery[map].append(rocks)
-		var surface := SectorVisuals.asteroid_surface()
+		var surfaces := SectorVisuals.asteroid_surfaces(map)
 		for index in map_terrain[map].get_child_count():
 			var body := map_terrain[map].get_child(index) as StaticBody3D
 			var radius := (body.get_child(0).shape as SphereShape3D).radius
@@ -843,7 +843,7 @@ func build_map_visuals(map: int) -> void:
 			model.position = body.position
 			model.scale = Vector3.ONE * radius
 			model.rotation = Vector3(index*0.71, index*1.13, index*0.37)
-			SectorVisuals.apply_surface(model, surface)
+			SectorVisuals.apply_surface(model, surfaces[index % 3])
 			rocks.add_child(model)
 	var gates := Node3D.new()
 	gates.name = "Map%dGates" % (map + 1)

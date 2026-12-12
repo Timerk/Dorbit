@@ -17,6 +17,10 @@ const THEMES := [
 
 
 const CLOUD_COUNT: int = 40
+const ROCK_TINTS := [
+	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("9395b3"),
+	Color("a28eac"), Color("b4876c"), Color("8caaa8"),
+]
 
 # Merge repeated model parts by material, keeping each landmark to four draw calls.
 class Geometry:
@@ -93,6 +97,10 @@ class Geometry:
 		return node
 
 
+static func sun_rotation(map: int) -> Vector3:
+	return SectorVisuals.OUTPOST_SUN_ROTATION if map == 0 else SectorVisuals.SUN_ROTATION
+
+
 static func build(parent: Node3D, map: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "DistantScenery" if map == 0 else "Map%dBackdrop" % (map+1)
@@ -101,18 +109,23 @@ static func build(parent: Node3D, map: int) -> Node3D:
 	var theme: Dictionary = THEMES[map]
 	var planet_position: Vector3 = theme["planet"]
 	var radius: float = theme["radius"]
-	planet(root, "ColonyPlanet", planet_position, radius, theme, float(map)*2.3)
+	var sun_direction := Basis.from_euler(sun_rotation(map) * PI / 180.0).z
+	planet(root, "ColonyPlanet", planet_position, radius, theme, float(map)*2.3, sun_direction,
+		1.0 if map == 0 else 0.0, 1.0 if map == 5 else 0.0)
 	var moon_theme: Dictionary = theme.duplicate()
 	moon_theme["water"] = 0.0
 	moon_theme["clouds"] = 0.0
 	moon_theme["mining"] = 0.0
 	moon_theme["land"] = Color("555861")
-	planet(root, "DistantMoon", Vector3(-planet_position.x*0.45, 1250, -4600), 280.0, moon_theme, 13.0, 0.0)
+	planet(root, "DistantMoon", Vector3(-planet_position.x*0.45, 1250, -4600), 280.0, moon_theme,
+		13.0, sun_direction)
+	if map in [1, 6]:
+		dust_ring(root, planet_position, radius, theme["atmosphere"], sun_direction)
 	asteroid_belt(root, map)
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
 	if map == 0:
-		human_ring(root, planet_position, radius*1.22, Vector3(0.18, -0.18, -0.35), false)
+		orbital_debris(root, planet_position, radius * 1.24)
 		derelict(root, Vector3(-1450, -240, -1600), Vector3(0.2, -0.45, 0.3), 2.2)
 		derelict(root, Vector3(1000, 430, 1700), Vector3(-0.3, 0.6, -0.2), 1.5)
 		reconstruction(root)
@@ -124,7 +137,7 @@ static func build(parent: Node3D, map: int) -> Node3D:
 	elif map == 2:
 		planet_collectors(root, planet_position, radius, 1)
 		var wreck := Vector3(1550, 160, -2300)
-		derelict(root, wreck, Vector3(0.2, -1.15, 0.3), 10.0)
+		derelict(root, wreck + Vector3(650, 285, 60), Vector3(0.2, -0.85, 0.3), 7.5)
 		salvage_rig(root, wreck + Vector3(150, 80, 180))
 		carrier(root, wreck, Vector3(0.15, -1.3, 0.22))
 		human_relay(root, Vector3(-1450, -280, -1500), 1.5)
@@ -170,12 +183,15 @@ static func activate(parent: Node3D, map: int) -> void:
 	# Match the metal and rock highlights to the sector's stellar light.
 	var sun := parent.get_node("Sun") as DirectionalLight3D
 	var fill := parent.get_node("Fill") as DirectionalLight3D
+	sun.rotation_degrees = sun_rotation(map)
+	surface.set_shader_parameter("sun_direction", sun.basis.z)
 	sun.light_color = Color("ffdfbd") if map == 0 else (theme["light"] as Color).lerp(Color.WHITE,0.45)
 	surface.set_shader_parameter("sun_color", sun.light_color)
 	fill.light_color = Color("6e9edb") if map == 0 else (theme["cool"] as Color).lerp(Color.WHITE,0.35)
 
 
-static func planet(parent: Node3D, label: String, location: Vector3, radius: float, theme: Dictionary, seed_value: float, settlements: float = 1.0) -> void:
+static func planet(parent: Node3D, label: String, location: Vector3, radius: float, theme: Dictionary,
+		seed_value: float, sun_direction: Vector3, settlements: float = 0.0, volcanic: float = 0.0) -> void:
 	var shape := SphereMesh.new()
 	shape.radius = radius
 	shape.height = radius*2.0
@@ -183,6 +199,8 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 	shape.rings = 48
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("res://shaders/planet.gdshader")
+	var night_exposure := 0.16 if settlements > 0.0 else 1.0
+	surface.set_shader_parameter("night_exposure", night_exposure)
 	surface.set_shader_parameter("surface_map", load("res://assets/sector/colony-surface-war.png" if theme["water"] == 1.0 else "res://assets/sector/mineral-surface.png"))
 	surface.set_shader_parameter("war_damage", 1.0 if theme["water"] == 1.0 else 0.0)
 	var tint := Color.WHITE
@@ -198,22 +216,41 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 	surface.set_shader_parameter("mining_amount", theme["mining"])
 	surface.set_shader_parameter("terrain_seed", seed_value)
 	surface.set_shader_parameter("settlement_amount", settlements)
+	surface.set_shader_parameter("water_amount", theme["water"])
+	surface.set_shader_parameter("cloud_amount", theme["clouds"])
+	surface.set_shader_parameter("sun_direction", sun_direction)
+	surface.set_shader_parameter("volcanic_amount", volcanic)
 	var instance := SectorVisuals.mesh(parent, shape, location, surface)
 	instance.name = label
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# A separate thin shell carries the luminous atmosphere beyond the solid limb.
 	if label == "ColonyPlanet":
 		var shell := SphereMesh.new()
-		shell.radius = radius*1.018
+		shell.radius = radius*1.032
 		shell.height = shell.radius*2.0
 		shell.radial_segments = 96
 		shell.rings = 48
 		var haze := ShaderMaterial.new()
 		haze.shader = preload("res://shaders/atmosphere.gdshader")
 		haze.set_shader_parameter("tint", theme["atmosphere"])
+		haze.set_shader_parameter("sun_direction", sun_direction)
+		haze.set_shader_parameter("night_exposure", night_exposure)
 		var atmosphere := SectorVisuals.mesh(parent, shell, location, haze)
 		atmosphere.name = "Atmosphere"
 		atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static func dust_ring(parent: Node3D, location: Vector3, radius: float, tint: Color, sun_direction: Vector3) -> void:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * radius * 3.2
+	var surface := ShaderMaterial.new()
+	surface.shader = preload("res://shaders/planet_rings.gdshader")
+	surface.set_shader_parameter("tint", tint.lerp(Color("aeada7"), 0.55))
+	surface.set_shader_parameter("sun_direction", sun_direction)
+	var ring := SectorVisuals.mesh(parent, plane, location, surface)
+	ring.name = "PlanetDustRing"
+	ring.rotation = Vector3(0.27, 0.12, -0.21)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 static func palette(alien: bool = false) -> Array[Material]:
@@ -258,6 +295,37 @@ static func human_ring(parent: Node3D, location: Vector3, radius: float, rotatio
 	if captured:
 		for angle: float in [0.5, 2.3, 3.6, 5.4]:
 			alien_collar(node, Vector3(cos(angle), sin(angle), 0)*radius, 150, Vector3(0.1, 0.2, angle), "OccupationClamp")
+
+
+static func orbital_debris(parent: Node3D, location: Vector3, radius: float) -> void:
+	var geometry := Geometry.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 18397
+	# Each breakup specifies a center angle, angular spread and fragment count.
+	for arc: Vector3 in [Vector3(-1.48, 0.57, 94), Vector3(-0.49, 0.46, 70),
+			Vector3(0.57, 0.61, 110), Vector3(2.6, 0.48, 76), Vector3(3.76, 0.63, 107)]:
+		for index in range(int(arc.z)):
+			var drift := clampf(rng.randfn(0.0, 0.4), -1.0, 1.0)
+			var angle := arc.x + arc.y * drift
+			var spread := lerpf(105.0, 52.0, absf(drift))
+			var orbit := radius + clampf(rng.randfn(0.0, spread * 0.55), -spread, spread)
+			var height := clampf(rng.randfn(0.0, spread * 0.7), -spread * 1.8, spread * 1.8)
+			var point := Vector3(cos(angle) * orbit, sin(angle) * orbit, height)
+			var size := lerpf(4.0, 48.0, pow(rng.randf(), 2.8))
+			var spin := Vector3(rng.randf_range(-PI, PI), rng.randf_range(-PI, PI), rng.randf_range(-PI, PI))
+			if index < 3:
+				# Broken deck sections retain a girder or machinery core.
+				var span := rng.randf_range(48.0, 91.0)
+				var basis := Basis.from_euler(spin)
+				geometry.box(point, Vector3(span, 12, 31), 0, spin)
+				geometry.box(point + basis * Vector3(-span * 0.18, 8, 2), Vector3(span * 0.38, 17, 26), 2, spin)
+				geometry.tube(point + basis * Vector3(-span * 0.58, -7, 9),
+					point + basis * Vector3(span * 0.42, -7, 9), 3.4, 1)
+			else:
+				var finish := 2 if size < 12.0 else rng.randi_range(0, 2)
+				geometry.box(point, Vector3(size, size * rng.randf_range(0.2, 0.58),
+					size * rng.randf_range(0.35, 0.92)), finish, spin)
+	geometry.finish(parent, "OrbitalDebris", location, Vector3(0.18, -0.18, -0.35), palette())
 
 
 static func human_relay(parent: Node3D, location: Vector3, scale_factor: float) -> void:
@@ -368,52 +436,79 @@ static func cargo_pods(parent: Node3D, location: Vector3, seed_value: int) -> vo
 
 
 static func derelict(parent: Node3D, location: Vector3, rotation: Vector3, scale_factor: float) -> void:
-	var wreck := (load("res://assets/sector/derelict.glb") as PackedScene).instantiate() as Node3D
-	wreck.position = location
-	wreck.rotation = rotation
-	wreck.scale = Vector3.ONE*scale_factor
-	SectorVisuals.configure_texture_filtering(wreck)
-	for part: MeshInstance3D in wreck.find_children("*", "MeshInstance3D", true, false):
+	landmark(parent, "res://assets/sector/derelict.glb", "DerelictFreighter", location, rotation, scale_factor)
+
+
+static func landmark(parent: Node3D, model: String, label: String, location: Vector3,
+		rotation: Vector3, scale_factor: float = 1.0) -> void:
+	var instance := (load(model) as PackedScene).instantiate() as Node3D
+	instance.name = label
+	instance.position = location
+	instance.rotation = rotation
+	instance.scale = Vector3.ONE * scale_factor
+	for part: MeshInstance3D in instance.find_children("*", "MeshInstance3D", true, false):
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(wreck)
+		var mesh := part.mesh as ArrayMesh
+		for index in mesh.get_surface_count():
+			if (mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR) == 0:
+				continue
+			var finish := part.get_active_material(index) as StandardMaterial3D
+			finish.vertex_color_use_as_albedo = true
+			finish.vertex_color_is_srgb = false
+			if label == "DerelictFreighter":
+				finish.albedo_color = Color("e0e5eb")
+				finish.albedo_texture = load("res://assets/sector/freighter-panel-albedo.png")
+				finish.uv1_triplanar = true
+				finish.uv1_scale = Vector3.ONE * 0.054
+				finish.metallic = 0.30
+				finish.roughness = 0.74
+			elif label == "SupplyStaging":
+				finish.albedo_texture = load("res://assets/sector/gantry-panel-albedo.png")
+				finish.roughness_texture = load("res://assets/sector/gantry-roughness.png")
+				finish.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+				finish.uv1_triplanar = true
+				finish.uv1_scale = Vector3.ONE * 0.014
+				finish.metallic = 0.28
+				finish.roughness = 1.0
+	SectorVisuals.configure_texture_filtering(instance)
+	parent.add_child(instance, true)
 
 
 static func reconstruction(parent: Node3D) -> void:
-	# Beyond the boundary, this is a supply staging silhouette, not a new service dock.
-	var geometry := Geometry.new()
-	for side: float in [-1,1]:
-		for level in range(4):
-			geometry.tube(Vector3(side*85,level*40,-40),Vector3(side*85,(level+1)*40,-40),3,1)
-			geometry.tube(Vector3(-85,level*40,-40),Vector3(85,(level+1)*40,-40),2,1)
-		geometry.box(Vector3(side*105,60,0),Vector3(40,100,70),0)
-		geometry.box(Vector3(side*105,60,36),Vector3(4,65,2),3)
-	geometry.box(Vector3(0,145,0),Vector3(165,20,65),0)
-	geometry.finish(parent,"SupplyStaging",Vector3(1250,-220,-1100),Vector3(0,-0.5,0),palette())
+	landmark(parent, "res://assets/sector/outpost-supply-stage.glb", "SupplyStaging",
+		Vector3(1250, -220, -1100), Vector3(0, -0.5, 0))
 
 
 static func asteroid_belt(parent: Node3D, map: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4671+map*41
-	var surface := SectorVisuals.asteroid_surface()
-	surface.albedo_texture = load("res://assets/sector/belt-rock.png")
-	surface.albedo_color = Color("778698")
-	surface.normal_scale = 1.3
-	surface.uv1_scale = Vector3.ONE*0.8
 	for variant in range(3):
-		var source := (load("res://assets/sector/asteroid-%d.glb" % variant) as PackedScene).instantiate()
+		var surface := SectorVisuals.asteroid_surface(map, variant)
+		surface.ao_enabled = false
+		surface.normal_scale = 1.12
+		surface.uv1_scale = Vector3.ONE * 0.8
+		surface.vertex_color_use_as_albedo = true
+		var source := (load("res://assets/sector/asteroid-belt-%d.glb" % variant) as PackedScene).instantiate()
 		var shape := (source.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D).mesh
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.use_colors = true
 		instances.mesh = shape
 		instances.instance_count = 160
 		for index in range(instances.instance_count):
 			var angle := rng.randf_range(0,TAU)
 			var distance := rng.randf_range(1950,2600)
 			var location := Vector3(cos(angle)*distance,rng.randf_range(-640,-220)+sin(angle*2.0)*140.0,sin(angle)*distance)
-			var radius := rng.randf_range(8,45) if index % 16 != 0 else rng.randf_range(65,110)
+			var size_roll := rng.randf()
+			var radius := lerpf(5.5, 65.0, size_roll * size_roll)
+			if index % 23 == 0:
+				radius = lerpf(90.0, 138.0, size_roll)
 			var basis := Basis.from_euler(Vector3(rng.randf(),rng.randf(),rng.randf())).scaled(Vector3.ONE*radius)
 			instances.set_instance_transform(index,Transform3D(basis,location))
+			var shade := lerpf(0.39, 1.0, rng.randf())
+			instances.set_instance_color(index, Color(shade, shade, shade))
 		var belt := MultiMeshInstance3D.new()
+		belt.name = "AsteroidBelt%d" % variant
 		belt.multimesh = instances
 		belt.material_override = surface
 		belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -469,6 +564,8 @@ static func wreckage_field(parent: Node3D, map: int) -> void:
 				geometry.tube(point,point+Vector3(size*0.4,size*1.5,size*0.3),2.5,1)
 				geometry.box(point+Vector3(0,size*0.2,0),Vector3(size*0.5,2,2),3,rotation)
 		geometry.finish(parent,"BattlefieldDebris",Vector3(side*1800,-300,-2100),Vector3.ZERO,palette())
+	if map == 0:
+		return # The colony's broken defenses are visible in orbit.
 	# A large snapped patrol-defense frame supplies a foreground scale reference.
 	var frame := Geometry.new()
 	for level in range(9):

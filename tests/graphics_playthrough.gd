@@ -126,7 +126,7 @@ func run() -> void:
 	await frames(20)
 	var filtered := await capture("asteroid-filtering-16x")
 	check(world_pixels(unfiltered) != world_pixels(filtered), "Anisotropic filtering changes textured asteroid pixels")
-	check(SectorVisuals.asteroid_surface().albedo_texture.get_image().has_mipmaps(), "Asteroid texture imports include mipmaps required for filtering")
+	check(SectorVisuals.asteroid_surface(0, 0).albedo_texture.get_image().has_mipmaps(), "Asteroid texture imports include mipmaps required for filtering")
 	sector.settings.bloom = true
 	sector.settings.ssao = true
 	sector.settings.shadow_quality = 3
