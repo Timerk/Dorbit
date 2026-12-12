@@ -11,7 +11,32 @@ extends Node
 ## WebGL context (window.dorbitShaders), which fills the browser's program cache
 ## in parallel; a pass waits for that so it does not compile them twice.
 ##
-## Only Sector.browser builds create this node; desktop draws nothing extra.
+## Browser builds and rendered desktop clients create this node. On desktop
+## it draws the flight view once behind the menu so Forward+ compiles the
+## preset's pipelines during loading rather than at START; page reports only
+## happen in the browser. Headless runs create none.
+##
+## The first desktop start for a game version, renderer and graphics driver
+## then sweeps the presets up to this machine's recommended one (or the
+## player's, if higher): its first pass draws the scene again with each of
+## them (and FSR 2 on Cinematic when TAA is included) before restoring the
+## player's settings. An integrated GPU therefore sweeps Low and Medium only. Like the main pass, each variant hides the scene and reveals one
+## material group per frame, so pipeline compiles spread over many short
+## frames. One step cannot be split: the first frame with TAA (or FSR 2) makes
+## Godot compile its motion-vector shader group for every loaded shader at
+## once, about 6 s on a Vega 8 iGPU from a cold cache, even with the scene
+## hidden. The progress label is drawn before that frame, so it stays on screen.
+## A higher preset chosen later in Settings compiles there instead, behind a
+## "Preparing graphics..." notice (SettingsMenu.select_preset), and is recorded
+## so neither path compiles it again.
+## sweep_progressed (and sweep_progress) report variants done for a boot screen;
+## until one connects, a small "Preparing graphics" label shows it. Godot keeps compiled shaders and pipelines in its on-disk shader
+## and pipeline caches (both on by default), so the cold cache pays this once
+## behind the menu instead of freezing the first flight after a preset switch.
+## SWEEP_PATH records the variants swept so later starts skip them: some integrated GPUs
+## recompile TAA's motion-vector pipelines on every start whatever the cache,
+## and sweeping would then hold every opening menu for seconds. Later passes,
+## after a change in the menu, draw only the chosen settings.
 
 ## Where each alien kind of the current map waits in the player camera's frame
 ## during a pass, so its materials compile even when no alien is in view.
@@ -23,7 +48,19 @@ const PRELINK_WAIT_MSEC := 30000
 ## Report ready this long after a pass even if the offline session never delivered a snapshot.
 const SNAPSHOT_WAIT_MSEC := 15000
 
-enum State { IDLE, DRAWING, FINAL }
+const SWEEP_PATH := "user://shader-warmup.cfg"
+
+enum State { IDLE, DRAWING, FINAL, SWEEP }
+
+## Variants done and total while a preset sweep runs; emitted at its start, after
+## each variant and at its end (done == total). A boot screen can follow this.
+signal sweep_progressed(done: int, total: int)
+
+## Extra content to draw during each pass, for materials that only exist on
+## demand (combat effects, for example). Each Callable takes no arguments and
+## returns a new Node3D; the pass places it in the camera's view next to the
+## alien probes and frees it afterwards.
+static var probe_factories: Array[Callable] = []
 
 var sector: Sector
 var state: State = State.IDLE
@@ -44,6 +81,21 @@ var total_groups: int = 0
 var drawn: bool = false
 var requested_msec: int = 0
 var finished_msec: int = -1
+## Desktop: settings still to draw for a frame each in the first pass's sweep,
+## whether that sweep has started, and how many variants it has drawn.
+var sweep: Dictionary[String, GameSettings] = {}
+var sweep_current: String = ""
+var swept: bool = false
+var swept_variants: int = 0
+## Variants done / total of the running or last sweep; (0, 0) before any.
+var sweep_progress: Vector2i = Vector2i.ZERO
+## The next group the current variant reveals; -1 while the progress shown
+## for the coming variant gets a frame on screen first.
+var sweep_group: int = 0
+## Show the built-in progress label during a sweep. A boot screen that shows
+## sweep_progressed itself sets this to false.
+var show_sweep_label: bool = true
+var sweep_label: Label
 ## The last progress, readiness and game state reported to the page; tests read these.
 var reported: Vector2i = Vector2i(-1, -1)
 var reported_ready: bool = false
@@ -104,7 +156,25 @@ func _process(_delta: float) -> void:
 					state = State.FINAL
 		State.FINAL:
 			if drawn:
-				finish()
+				if wants_sweep():
+					begin_sweep()
+				else:
+					finish()
+		State.SWEEP:
+			if drawn:
+				if sweep_group < 0:
+					sweep_next()
+				elif sweep_group < groups.size():
+					reveal_group(groups[sweep_group])
+					sweep_group += 1
+					drawn = false
+				else:
+					# Show the new count for a frame before the next variant's
+					# first frame, which may block while it compiles.
+					record_variants(PackedStringArray([sweep_current]))
+					report_sweep(sweep_progress.x + 1)
+					sweep_group = -1
+					drawn = false
 
 
 func begin() -> void:
@@ -134,6 +204,14 @@ func add_probes() -> void:
 		sector.add_child(probe)
 		probe.global_position = view * (PROBE_VIEW + Vector3((i - (kinds.size() - 1) * 0.5) * PROBE_SPACING, 0.0, 0.0))
 		probes.append(probe)
+	for i in probe_factories.size():
+		var extra := probe_factories[i].call() as Node3D
+		if extra == null:
+			continue
+		extra.name = "WarmupExtra%d" % i
+		sector.add_child(extra)
+		extra.global_position = view * (PROBE_VIEW + Vector3((i - (probe_factories.size() - 1) * 0.5) * PROBE_SPACING * 0.5, PROBE_SPACING * 0.5, 0.0))
+		probes.append(extra)
 
 
 func free_probes() -> void:
@@ -211,12 +289,109 @@ static func material_key(instance: GeometryInstance3D) -> String:
 ## revealing several at once risked frames long enough to look like a stall.
 func reveal_next() -> void:
 	if shown_groups < total_groups:
-		for instance: GeometryInstance3D in groups[shown_groups]:
-			if is_instance_valid(instance):
-				RenderingServer.instance_set_visible(instance.get_instance(), instance.is_visible_in_tree())
+		reveal_group(groups[shown_groups])
 		shown_groups += 1
 	drawn = false
 	state = State.DRAWING
+
+
+func wants_sweep() -> bool:
+	if swept or sector.browser or OS.has_feature("web"):
+		return false
+	return not pending_variants().is_empty()
+
+
+## The highest preset a start sweeps: this machine's recommendation, or the
+## player's own preset if higher.
+func sweep_ceiling() -> int:
+	return maxi(GameSettings.recommended_preset(), sector.settings.preset_index())
+
+
+func pending_variants() -> Dictionary[String, GameSettings]:
+	var variants := RenderPipeline.warmup_variants(sweep_ceiling())
+	for name in recorded_variants():
+		variants.erase(name)
+	return variants
+
+
+## Variants already compiled for this game version, renderer and driver.
+static func recorded_variants() -> PackedStringArray:
+	var record := ConfigFile.new()
+	if record.load(SWEEP_PATH) != OK or record.get_value("warmup", "key", "") != sweep_key():
+		return PackedStringArray()
+	var names: Variant = record.get_value("warmup", "variants", PackedStringArray())
+	return PackedStringArray(names) if names is PackedStringArray or names is Array else PackedStringArray()
+
+
+static func record_variants(names: PackedStringArray) -> void:
+	var recorded := recorded_variants()
+	for name in names:
+		if not name in recorded:
+			recorded.append(name)
+	var record := ConfigFile.new()
+	record.set_value("warmup", "key", sweep_key())
+	record.set_value("warmup", "variants", recorded)
+	record.save(SWEEP_PATH)
+
+
+## Changes whenever the cached shaders and pipelines may no longer apply.
+static func sweep_key() -> String:
+	return "|".join([Engine.get_version_info().string, RenderingServer.get_current_rendering_method(),
+		RenderingServer.get_video_adapter_name(), ",".join(OS.get_video_adapter_driver_info()),
+		str(ProjectSettings.get_setting("application/config/version", ""))])
+
+
+func begin_sweep() -> void:
+	swept = true
+	sweep = pending_variants()
+	state = State.SWEEP
+	if show_sweep_label:
+		var layer := CanvasLayer.new()
+		layer.name = "SweepProgress"
+		layer.layer = 100
+		sweep_label = Label.new()
+		sweep_label.add_theme_font_size_override("font_size", 15)
+		sweep_label.add_theme_color_override("font_color", Color("ffb15c"))
+		sweep_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+		sweep_label.position += Vector2(24, -40)
+		layer.add_child(sweep_label)
+		add_child(layer)
+	report_sweep(0)
+	sweep_group = -1
+	drawn = false
+
+
+func report_sweep(done: int) -> void:
+	sweep_progress = Vector2i(done, done + sweep.size() if done == 0 else sweep_progress.y)
+	if is_instance_valid(sweep_label):
+		sweep_label.text = "Preparing graphics... %d/%d (a step can take a few seconds)" % [sweep_progress.x, sweep_progress.y]
+	sweep_progressed.emit(sweep_progress.x, sweep_progress.y)
+
+
+## Applies the next preset variant and hides the scene again, so the following
+## frames reveal it one material group at a time; then restores the player's settings.
+func sweep_next() -> void:
+	drawn = false
+	if sweep.is_empty():
+		finish()
+		return
+	sweep_current = sweep.keys()[0]
+	RenderPipeline.apply_view(sector, sweep[sweep_current])
+	sweep.erase(sweep_current)
+	swept_variants += 1
+	restore()
+	for group: Array in groups:
+		for instance: GeometryInstance3D in group:
+			if is_instance_valid(instance):
+				hidden.append(instance)
+				RenderingServer.instance_set_visible(instance.get_instance(), false)
+	sweep_group = 0
+
+
+func reveal_group(group: Array) -> void:
+	for instance: GeometryInstance3D in group:
+		if is_instance_valid(instance):
+			RenderingServer.instance_set_visible(instance.get_instance(), instance.is_visible_in_tree())
 
 
 func restore() -> void:
@@ -227,6 +402,13 @@ func restore() -> void:
 
 
 func finish() -> void:
+	if state == State.SWEEP:
+		restore()
+		sweep.clear()
+		if is_instance_valid(sweep_label):
+			sweep_label.get_parent().queue_free()
+		sweep_label = null
+		RenderPipeline.apply_view(sector, sector.settings)
 	for group: Array in groups:
 		if not group.is_empty() and is_instance_valid(group[0]):
 			seen[material_key(group[0])] = true

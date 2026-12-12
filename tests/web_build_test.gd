@@ -30,6 +30,7 @@ func run() -> void:
 	check_no_area_lights()
 	await check_networking()
 	await check_flight_view_warmup()
+	await check_desktop_preset_sweep()
 	print("Web build: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -200,10 +201,122 @@ func check_networking() -> void:
 	Sector.browser = incoming
 
 
+## A rendered desktop start draws every preset's effects for a frame behind the
+## menu, so a later preset switch does not compile pipelines mid-flight. Headless
+## desktop runs create no warm-up, so the test adds the node a rendered start would.
+func check_desktop_preset_sweep() -> void:
+	var incoming := Sector.browser
+	Sector.browser = false
+	var sector: Sector = preload("res://scenes/sector.tscn").instantiate()
+	sector.offline = true
+	root.add_child(sector)
+	await process_frame
+	var warmup := BrowserWarmup.new()
+	warmup.name = "BrowserWarmup"
+	warmup.sector = sector
+	sector.browser_warmup = warmup
+	sector.add_child(warmup)
+	sector.settings.apply_preset(0)
+	sector.apply_graphics(false)
+	var environment := (sector.get_node("WorldEnvironment") as WorldEnvironment).environment
+	var viewport := sector.get_viewport()
+	var cinematic := GameSettings.active_renderer() == "cinematic"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(BrowserWarmup.SWEEP_PATH))
+	# Headless reports no dedicated GPU, so this machine's default is Medium.
+	check(GameSettings.recommended_preset() == 1 and warmup.sweep_ceiling() == 1, "Without a dedicated GPU the sweep stops at Medium")
+	check(RenderPipeline.warmup_variants(1).keys() == ["low", "medium"], "Sweeping up to Medium covers Low and Medium only")
+	check(RenderPipeline.warmup_variants(3).keys() == (["low", "medium", "high", "ultra", "fsr2"] if cinematic else ["low", "medium", "high", "ultra"]), "Sweeping up to Ultra adds High, Ultra and, on Cinematic, FSR 2")
+	check(warmup.wants_sweep(), "A desktop start without a sweep record sweeps the presets")
+	var reports: Array[Vector2i] = []
+	warmup.sweep_progressed.connect(func(done: int, total: int): reports.append(Vector2i(done, total)))
+	warmup.request()
+	var saw_taa := false
+	var saw_fsr2 := false
+	var saw_ssao := false
+	var saw_label := false
+	var sweep_frames := 0
+	var frames := 0
+	while warmup.busy() and frames < 2000:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames += 1
+		if warmup.state == BrowserWarmup.State.SWEEP:
+			sweep_frames += 1
+			saw_label = saw_label or (is_instance_valid(warmup.sweep_label) and warmup.sweep_label.text.begins_with("Preparing graphics"))
+		saw_taa = saw_taa or viewport.use_taa
+		saw_fsr2 = saw_fsr2 or viewport.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2
+		saw_ssao = saw_ssao or environment.ssao_enabled
+	check(not warmup.busy() and warmup.swept_variants == 2, "The first desktop pass draws Low and Medium (%d variants)" % warmup.swept_variants)
+	check(saw_ssao and not saw_taa and not saw_fsr2, "The sweep reaches Medium's effects but never TAA or FSR 2 on a machine that defaults to Medium")
+	check(sweep_frames > 4 and sweep_frames >= 2 * warmup.total_groups, "Each variant reveals the scene one material group per frame (%d frames for %d groups)" % [sweep_frames, warmup.total_groups])
+	check(reports.size() == 3 and reports[0] == Vector2i(0, 2) and reports[-1] == Vector2i(2, 2) and warmup.sweep_progress == Vector2i(2, 2), "The sweep reports its progress from 0/2 to 2/2 (%s)" % str(reports))
+	# A boot screen that shows the sweep itself (MenuBoot) turns the built-in label off.
+	check(saw_label == warmup.show_sweep_label and not is_instance_valid(warmup.sweep_label) and warmup.get_node_or_null("SweepProgress") == null, "The progress label shows during the sweep unless a boot screen shows it, and is removed afterwards")
+	check(warmup.hidden.is_empty(), "The sweep leaves no instance hidden")
+	check(not environment.ssao_enabled and not environment.glow_enabled and viewport.msaa_3d == Viewport.MSAA_DISABLED, "The sweep restores the player's Low settings")
+	check(BrowserWarmup.recorded_variants() == PackedStringArray(["low", "medium"]), "The sweep records the variants it compiled")
+	warmup.request()
+	frames = 0
+	while warmup.busy() and frames < 2000:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames += 1
+	check(not warmup.busy() and warmup.swept_variants == 2, "Later passes draw only the chosen settings")
+	var later := BrowserWarmup.new()
+	later.sector = sector
+	check(not later.wants_sweep(), "Later starts with the same game, renderer and driver skip the sweep")
+	# A higher preset chosen in Settings compiles there, behind its notice, and is recorded.
+	var menu := sector.settings_menu
+	var choosing := {"done": false}
+	var choose := func() -> void:
+		await menu.select_preset(3)
+		choosing.done = true
+	choose.call()
+	var saw_notice := menu.compile_status.visible
+	frames = 0
+	while not choosing.done and frames < 2000:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames += 1
+	check(saw_notice and choosing.done and not menu.compile_status.visible and (menu.compile_status as Label).text == "Preparing graphics...", "Choosing Ultra in Settings shows Preparing graphics until it has drawn")
+	check(warmup.swept_variants == 2, "Choosing a preset in Settings compiles only that preset")
+	check(BrowserWarmup.recorded_variants() == PackedStringArray(["low", "medium", "ultra"]), "The preset chosen in Settings is recorded")
+	check(later.sweep_ceiling() == 3 and later.pending_variants().keys() == (["high", "fsr2"] if cinematic else ["high"]), "A player on Ultra later sweeps only what is still missing")
+	var stale := ConfigFile.new()
+	stale.set_value("warmup", "key", "an older driver")
+	stale.set_value("warmup", "variants", PackedStringArray(["low", "medium", "high", "ultra", "fsr2"]))
+	stale.save(BrowserWarmup.SWEEP_PATH)
+	check(later.wants_sweep() and later.pending_variants().size() == RenderPipeline.warmup_variants(3).size(), "A changed driver, renderer or game version sweeps again")
+	later.free()
+	# Leaving the menu mid-sweep restores the player's settings too.
+	sector.settings.apply_preset(0)
+	sector.apply_graphics(false)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(BrowserWarmup.SWEEP_PATH))
+	warmup.swept = false
+	warmup.request()
+	frames = 0
+	while warmup.state != BrowserWarmup.State.SWEEP and frames < 500:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames += 1
+	for i in 3:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+	sector.main_menu.hide()
+	await process_frame
+	check(warmup.state == BrowserWarmup.State.IDLE and not environment.ssao_enabled and viewport.msaa_3d == Viewport.MSAA_DISABLED and warmup.hidden.is_empty(), "Leaving the menu mid-sweep restores the player's settings and scene")
+	await process_frame
+	check(warmup.get_node_or_null("SweepProgress") == null, "Leaving the menu mid-sweep removes the progress label")
+	sector.queue_free()
+	await process_frame
+	Sector.browser = incoming
+
+
 ## The browser build draws the flight view behind the opening menu so START
 ## does not stall on first-use shader compilation, a few materials per frame so
-## the page keeps updating; desktop never does. Headless runs never draw, so the
-## test emits the draw signal itself.
+## the page keeps updating. Rendered desktop clients run the same pass, but
+## headless desktop runs create none. Headless runs never draw, so the test
+## emits the draw signal itself.
 func check_flight_view_warmup() -> void:
 	var incoming := Sector.browser
 	for web in [false, true]:
@@ -213,7 +326,7 @@ func check_flight_view_warmup() -> void:
 		sector.offline = true
 		root.add_child(sector)
 		var viewport := sector.get_viewport()
-		check((sector.browser_warmup != null) == web, "Only the %s build has a warm-up" % label)
+		check((sector.browser_warmup != null) == web, "Only the %s build has a warm-up when headless" % label)
 		check(sector.main_menu.visible and viewport.disable_3d and not sector.warming_flight_view,
 			"The %s opening menu's first draw skips the flight view" % label)
 		await process_frame
@@ -224,7 +337,7 @@ func check_flight_view_warmup() -> void:
 		await process_frame
 		check(sector.session.ownership != null, "The %s offline session claims the save after a draw" % label)
 		if not web:
-			check(viewport.disable_3d and not sector.warming_flight_view, "The desktop menu never draws the flight view")
+			check(viewport.disable_3d and not sector.warming_flight_view, "The headless desktop menu never draws the flight view")
 		else:
 			await check_browser_passes(sector)
 		sector.queue_free()
@@ -242,7 +355,9 @@ func check_browser_passes(sector: Sector) -> void:
 	var kinds := {}
 	for kind: String in SectorMaps.MAPS[sector.map_id]["aliens"]:
 		kinds[kind] = true
-	check(warmup.probes.size() == kinds.size(), "Each alien kind of the map is drawn during the warm-up")
+	# Other systems may register extra probes (WarmupExtra*); count only the alien models.
+	var aliens := warmup.probes.filter(func(probe: Node3D): return not probe.name.begins_with("WarmupExtra"))
+	check(aliens.size() == kinds.size(), "Each alien kind of the map is drawn during the warm-up")
 	for probe in warmup.probes:
 		check(sector.player.camera.is_position_in_frustum(probe.global_position), "%s is in the warm-up view" % probe.name)
 	var probes := warmup.probes.duplicate()
@@ -289,6 +404,36 @@ func check_browser_passes(sector: Sector) -> void:
 	check(warmup.settled(), "The game reports ready anyway once the snapshot is long overdue")
 	sector.session.local = local
 	sector.session.received_snapshot = true
+	# Registered factories add on-demand materials, such as combat effects, to a pass.
+	# Other systems may have registered factories already; they must be drawn and freed too.
+	var registered := BrowserWarmup.probe_factories.duplicate()
+	BrowserWarmup.probe_factories.append(func() -> Node3D:
+		var effect := MeshInstance3D.new()
+		effect.mesh = SectorVisuals.effect_resource("glow")
+		effect.material_override = SectorVisuals.effect_resource("glow_material")
+		effect.set_meta("web_build_test_probe", true)
+		return effect)
+	warmup.request()
+	RenderingServer.frame_post_draw.emit()
+	await process_frame
+	var extras := warmup.probes.filter(func(probe: Node3D): return probe.name.begins_with("WarmupExtra"))
+	var own := extras.filter(func(probe: Node3D): return probe.has_meta("web_build_test_probe"))
+	check(own.size() == 1 and sector.player.camera.is_position_in_frustum(own[0].global_position), "A registered warm-up factory is drawn in view during a pass")
+	var in_view := true
+	for probe: Node3D in extras:
+		in_view = in_view and sector.player.camera.is_position_in_frustum(probe.global_position)
+	check(extras.size() == registered.size() + 1 and in_view, "Every registered factory, including other systems', is drawn in view (%d of %d)" % [extras.size(), registered.size() + 1])
+	var frames_left := 500
+	while warmup.busy() and frames_left > 0:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames_left -= 1
+	await process_frame
+	var freed := not extras.is_empty()
+	for probe: Variant in extras:
+		freed = freed and not is_instance_valid(probe)
+	check(freed, "The pass frees all factory content afterwards")
+	BrowserWarmup.probe_factories.assign(registered)
 	# Leaving the menu mid-pass shows the whole flight view at once.
 	warmup.request()
 	await process_frame

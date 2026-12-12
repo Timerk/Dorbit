@@ -4,7 +4,7 @@
     {"name": "checkpoint_trace", "checks": [["checkpoint_trace_test.gd"], ["tests/checkpoint_report_test.py"]]},
     {"name": "asset_budgets_test", "checks": [["asset_budgets_test.gd"]]},
     {"name": "web_build_test", "checks": [["web_build_test.gd"]]},
-    {"name": "test_profile_test", "checks": [["test_profile_test.gd"]]},
+    {"name": "test_profile_test", "checks": [["test_profile_test.gd"], ["game_boot_test.gd"]]},
     {"name": "web_shader_hook", "checks": [["tests/web_shader_hook_test.py"]]},
     {"name": "web_shell", "checks": [["tests/web_shell_test.py"], ["tests/web_storage_test.py"]]},
     {"name": "browser_menus_test", "checks": [["browser_menus_test.gd"]]},
@@ -70,7 +70,7 @@
     {"name": "skylab_persistence_test", "checks": [["skylab_persistence_test.gd"]]},
     {"name": "skylab_ui_test", "checks": [["skylab_ui_test.gd"], ["skylab_layout_test.gd", "--", "--offline"]]},
     {"name": "flight_playthrough", "checks": [["flight_playthrough.gd"]]},
-    {"name": "settings", "checks": [["connection_menu_test.gd"], ["connection_menu_test.gd", "--", "--restart"], ["display_test.gd"], ["display_test.gd", "--", "--restart"], ["graphics_test.gd"], ["graphics_test.gd", "--", "--restart"], ["graphics_test.gd", "--", "--filter-restart", "2"], ["graphics_test.gd", "--", "--filter-restart", "3"], ["graphics_test.gd", "--", "--filter-restart", "4"]]}
+    {"name": "settings", "checks": [["connection_menu_test.gd"], ["connection_menu_test.gd", "--", "--restart"], ["display_test.gd"], ["display_test.gd", "--", "--restart"], ["graphics_test.gd"], ["graphics_test.gd", "--", "--restart"], ["graphics_test.gd", "--", "--filter-restart", "2"], ["graphics_test.gd", "--", "--filter-restart", "3"], ["graphics_test.gd", "--", "--filter-restart", "4"], ["renderer_choice_test.gd"], ["renderer_choice_test.gd", "--", "--restart"]]}
   ],
   "linux": [
     {"name": "ui_glyphs_test", "checks": [["ui_glyphs_test.gd"]]},
@@ -78,7 +78,7 @@
     {"name": "checkpoint_trace", "checks": [["checkpoint_trace_test.gd"], ["tests/checkpoint_report_test.py"]]},
     {"name": "asset_budgets_test", "checks": [["asset_budgets_test.gd"]]},
     {"name": "web_build_test", "checks": [["web_build_test.gd"]]},
-    {"name": "test_profile_test", "checks": [["test_profile_test.gd"]]},
+    {"name": "test_profile_test", "checks": [["test_profile_test.gd"], ["game_boot_test.gd"]]},
     {"name": "web_shader_hook", "checks": [["tests/web_shader_hook_test.py"]]},
     {"name": "web_shell", "checks": [["tests/web_shell_test.py"], ["tests/web_storage_test.py"]]},
     {"name": "benchmark_packet_accounting", "checks": [["tests/benchmark_server_test.py"]]},

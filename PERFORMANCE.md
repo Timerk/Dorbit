@@ -64,6 +64,198 @@ The [19 October measurements and paired screenshots](docs/asset-budgets-2026-10-
 record a 32.6% texture-memory reduction in the controlled busy scene and confirm
 that automatic LODs reduce submitted primitives in Compatibility.
 
+## Cinematic renderer, 10 December 2026
+
+`tests/render_benchmark.gd` flies a fixed 8-second loop around the station and the
+rock field while lasers fire and explosions go off every 2 seconds. It runs every preset
+and the fresh-profile defaults ("Default") on the running renderer. Before sampling,
+each preset waits for 30 steady frames, so that first-use pipeline compilation is
+excluded. VSync was off and the frame rate uncapped. The figures are Time.get_ticks_usec
+frame intervals.
+
+The only available machine was an AMD Ryzen 7 5700U laptop with Radeon Vega 8
+integrated graphics, 16 GB shared RAM, a 1920 × 1080 screen and Vulkan 1.3.260.
+This is **not** the RX 7600 reference PC, so the 1440p, 60 FPS target remains
+unverified. Its window cannot exceed 1440 × 900, so the "1440p-class" rows render
+the 3D view at 2560 × 1600 inside that window (3D render scale 1.78, bilinear).
+That is 11% more 3D pixels than 2560 × 1440. FSR 2 cannot supersample, so Ultra
+uses TAA in those rows.
+
+| Preset | Cinematic 1440 × 900 | Compatibility 1440 × 900 | Cinematic 2560 × 1600 3D | Compatibility 2560 × 1600 3D |
+| --- | ---: | ---: | ---: | ---: |
+| Default (pre-preset profile values) | 92.8 fps (p99 12.5 ms) | 96.3 fps (p99 15.3 ms) | 41.8 fps (p99 27.3 ms) | 44.4 fps (p99 63.0 ms) |
+| Low | 156.9 fps (p99 8.7 ms) | 220.4 fps (p99 7.0 ms) | 61.4 fps (p99 20.3 ms) | 76.7 fps (p99 16.5 ms) |
+| Medium | 60.4 fps (p99 23.1 ms) | 95.0 fps (p99 12.4 ms) | 31.2 fps (p99 36.3 ms) | 43.1 fps (p99 28.8 ms) |
+| High | 44.0 fps (p99 30.3 ms) | 95.7 fps (p99 12.1 ms) | 18.3 fps (p99 61.2 ms) | 43.5 fps (p99 26.3 ms) |
+| Ultra | 22.3 fps (p99 47.1 ms) | 89.6 fps (p99 12.7 ms) | 11.7 fps (p99 93.5 ms) | 41.5 fps (p99 27.2 ms) |
+
+Compatibility presets differ little, because it ignores the Cinematic-only options
+(temporal AA, SSIL, SSR and volumetric fog). With identical settings ("Default"),
+Forward+ costs 4–6% on this iGPU. Medium is the recommended first-start preset for
+integrated GPUs and holds 60 fps at 1440 × 900 here. High (SSIL, TAA, 4x-filtered
+shadows) and Ultra (at the time full-size SSAO/SSIL, SSR, volumetric light, FSR 2;
+trimmed on 12 December, below) are meant for dedicated GPUs. The RX 7600 has roughly five to six times this iGPU's shader
+throughput. Scaling the 2560 × 1600 rows by that factor suggests High near or above
+60 fps and Ultra below it, but this is an estimate, not a measurement. Measure on
+the reference PC before treating High as the 1440p default there.
+
+Forward+ compiles each preset's effect pipelines on first use. In the first benchmark
+run, a cold switch from Low to Medium stalled for about 20 seconds on this iGPU.
+Rendered desktop clients now draw the flight view once behind the opening menu,
+reusing the browser warm-up pass, and again after menu graphics changes. Each run
+below used a fresh profile with High saved and pressed START once the menu was ready:
+
+| Run | Longest frame behind the opening menu | Longest frame in the 4 s after START |
+| --- | ---: | ---: |
+| Desktop warm-up (first, cold caches) | 6,097 ms | 50 ms |
+| Warm-up removed (afterwards; the GPU driver's own cache was warm) | 614 ms | 5,630 ms |
+
+The compile cost therefore moves from flight into loading. The opening menu still
+shows one multi-second frame on a cold start on this iGPU. Later runs reuse Godot's
+and the driver's shader caches.
+
+### RX 6800 findings and the 12 December changes
+
+A benchmark of the merged build on an RX 6800 at 2560 × 1440 (VSync off, warm
+cache, median of two 10 s runs) held 60 fps on every preset: Cinematic Default 416,
+Low 607, Medium 320, High 235 and Ultra 134 fps; Compatibility 411, 650, 344, 342 and
+333 fps. It found two problems, addressed below. **An RX 6800 re-check of these
+changes is still pending**; the numbers below are from the Vega 8 laptop.
+
+**Ultra trimmed.** Ultra cost about 75% more frame time than High there with no
+visible difference. It now uses TAA with 2x MSAA instead of FSR 2 at native
+scale, and the same half-size SSAO/SSIL as High; it keeps four-split 4096 shadows,
+SSR and volumetric dust. `render_benchmark.gd` at 1440 × 900, Cinematic, same laptop
+(other agents' headless tests were running, so Default and Low varied between runs):
+
+| Preset | Before | After |
+| --- | ---: | ---: |
+| High | 44.4 fps (p95 24.1 ms) | 43.2 fps (p95 29.7 ms) |
+| Ultra | 24.5 fps (p95 46.9 ms) | 35.5 fps (p95 32.2 ms) |
+
+Ultra's extra frame time over High fell from about 82% to about 22%.
+
+**Preset pipelines compiled at the first start.** A cold switch to a preset first
+compiled its effect pipelines mid-flight (5.4 s on the RX 6800's first Ultra). The
+first start for a game version, renderer and driver now also draws one frame of
+every preset, and FSR 2 on Cinematic, behind the opening menu. A harness started
+from a profile saved on Low, waited for the menu, pressed START, then switched to
+Medium, High, Ultra and FSR 2 in flight, 3 s each. Worst frame / p95 in ms; "cold"
+is a fresh temporary profile and shader cache, "warm" a second start on it. The
+GPU driver's own cache could not be cleared, so every run after the first had it warm.
+
+| Cinematic | Longest menu frame | START | Medium | High | Ultra | FSR 2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before, cold | 760 | 60 / 43 | 448 / 35 | 6,431 / 6,431 | 956 / 231 | 443 / 96 |
+| Before, warm | 626 | 59 / 42 | 381 / 37 | 4,064 / 4,064 | 490 / 222 | 320 / 93 |
+| After, cold, one frame per variant (two profiles) | 6,394 and 5,643 | 65 / 23 | 555 / 42 | 273 / 36 | 220 / 52 | 351 / 51 |
+| After, cold, sweep split by material group (two profiles) | 6,235 and 5,062 | 58 / 14 | 457 / 25 | 189 / 31 | 206 / 38 | 381 / 46 |
+| After, warm (no sweep) | 380 | 38 / 17 | 215 / 22 | 2,719 / 2,719 | 230 / 45 | 261 / 45 |
+
+| Compatibility | Longest menu frame | START | Medium | High | Ultra |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before, cold | 909 | 95 / 10 | 569 / 88 | 21 / 17 | 494 / 20 |
+| Before, warm | 230 | 136 / 30 | 202 / 147 | 49 / 27 | 203 / 55 |
+| After, cold | 1,711 | 81 / 10 | 420 / 19 | 30 / 27 | 431 / 27 |
+| After, warm | 244 | 54 / 9 | 59 / 18 | 28 / 23 | 102 / 41 |
+
+- The multi-second High switch was TAA. Turning on TAA alone, mid-flight, cost
+  4.9 s on this iGPU even on a warm Godot shader and pipeline cache: its
+  motion-vector pipelines are rebuilt on every start here. The sweep therefore runs
+  once per game version, renderer and driver (`user://shader-warmup.cfg`), not every
+  start. On this iGPU a later start that switched to a TAA preset in flight still
+  stalled (2.7 s above); the RX 6800's warm runs showed no such freeze. Presets
+  are now chosen in Settings, which compiles them there (below).
+- **Sweep split across frames.** The first version drew each variant in a single
+  frame, and its longest menu frame was 6,394 ms. Each variant now hides the scene
+  and reveals one material group per frame, and the progress label gets a frame
+  on screen before each variant. Sweeping every preset then took 9.3 s cold, with
+  every frame under 0.7 s except one of 5,062 ms (6,235 ms in another run). That
+  frame is TAA's first, and it happens even with the scene hidden: Godot compiles
+  its motion-vector ("advanced") shader group for every loaded shader at once,
+  which a script cannot split. It sits at Windows' 5 s "Not responding" threshold.
+- **Sweep limited to the machine's default.** A start therefore sweeps only the
+  presets up to the recommended one (Medium on this iGPU, High with a dedicated
+  GPU), or the player's own if higher, plus FSR 2 once TAA is included. A higher
+  preset chosen later in Settings compiles there, while Settings stays open behind
+  "Preparing graphics...". `user://shader-warmup.cfg` records every variant
+  compiled either way. Measured on this laptop, Low saved, fresh profile and cache:
+
+  | Step | Longest frame | Notes |
+  | --- | ---: | --- |
+  | First start, opening menu | 685 ms | Sweep of Low and Medium: 1.1 s (8.6–9.7 s after launch) |
+  | Choose Medium in Settings, in flight | 272 ms | Then 33 ms worst in 3 s of flight |
+  | Choose High in Settings, in flight | 5,894 ms | The TAA frame, with "Preparing graphics..." on screen; then 40 ms worst |
+  | Choose Ultra in Settings, in flight | 281 ms | Then 53 ms worst |
+  | Second start, now on Ultra | 3,378 ms | The player's own TAA preset, drawn by the main warm-up pass; the sweep added only FSR 2 (525 ms frame) |
+  | Second start, choosing Medium, High, Ultra | 325, 178, 244 ms | All recorded; flight afterwards at most 59 ms |
+
+  A player whose own preset uses TAA still pays that frame behind the opening menu
+  on each start on this iGPU, as before this PR. Removing it would need an engine
+  change or a separate render thread, which this PR does not attempt.
+- Switches still cost 0.2–0.6 s in both versions, warm or cold: the render
+  buffers, MSAA targets and shadow atlas are reallocated.
+- Compatibility's cold compile was already paid behind the menu by the warm-up (the
+  1.7 s menu frame); START stayed under 100 ms. The RX 6800's 1.8 s Compatibility
+  freeze was not reproduced here. If it came from combat effects, #180's warm-up
+  probe covers it.
+
+### Desktop start-up, 12 December 2026
+
+A cold boot of #181 merged with this branch showed a 7.5 s first frame on the
+Vega 8 laptop, past Windows' 5 s "Not responding" threshold. A temporary
+autoload probe (loaded through an untracked `override.cfg`) timed launch to the
+first drawn frame, and the longest frame in the 25 s after it. Each case used a
+fresh temporary profile and then a second, warm start on it. The AMD driver's
+own pipeline cache under LocalAppData could not be cleared. Other agents' tests
+were running, so absolute times varied between rounds by up to a third.
+
+| Build | Launch to first frame, cold / warm | Longest later frame, cold / warm |
+| --- | ---: | ---: |
+| `main`, Compatibility | 13.9 s / 10.5 s (12.7 / 7.7 in an earlier round) | 64 / 64 ms |
+| This branch before, Compatibility | 14.6 s / 10.5 s | 95 / 56 ms |
+| This branch before, Cinematic | 15.3 s / 13.3 s | 123 / 38 ms |
+| This branch now, Compatibility | 1.2 s / 1.0 s | 3,739 / 1,181 ms |
+| This branch now, Cinematic | 2.2 s / 1.2 s | 3,259 / 2,930 ms |
+
+`main` already had the stall on Compatibility; Forward+ added about 2–3 s. Timing
+`Sector._ready` showed where it went (warm, Cinematic): the engine reached the
+main scene after about 3 s (loading `sector.tscn` and the scripts it preloads),
+then the sector's setup took 6 s, 3.9 s of it creating every map's aliens.
+Loading their 15 GLB models was 3.6 s of that; instantiating them with the models
+cached took 0.12 s.
+
+The main scene is now `scenes/boot.tscn` (`GameBoot`). It draws a dark "DORBIT /
+Loading..." frame, loads `sector.tscn` and the alien, station, backdrop and
+console art (`assets/aliens`, `assets/sector`, `assets/ui`) on worker threads with
+`ResourceLoader.load_threaded_request` while frames keep running, then adds the
+sector and keeps the art referenced for ten frames. The sector's setup and first
+frame (environment 0.8 s, consoles 0.8 s, shader compiles) remain one block of
+1.2–3.7 s, under the threshold but still a hitch. Splitting `Sector._ready`
+itself across frames would be the follow-up. The browser and dedicated servers
+still load the sector directly; headless runs preload only the scene, because
+the placeholder renderer cannot create textures on worker threads.
+
+After merging `main` at 3d66a79 (#180's combat effects and their warm-up probe, and
+the #183/#184 assets), cold offline starts on Cinematic still drew the boot frame in
+2.1–2.2 s. The preset sweep finished 10.7–20.8 s after launch. Three of four
+fresh-profile runs had no frame over 3.5 s; that frame is the sector's setup, as
+above. The first run after the merge had one 5.5 s frame during the warm-up pass,
+most likely #180's new shaders meeting a cold GPU driver cache. Later fresh profiles
+found that driver cache warm and could not reproduce it, so the frame could not
+be attributed to a group. A cold Compatibility start peaked at 1.0 s.
+
+Reproduce (one rendered process at a time; isolated `APPDATA` recommended):
+
+```
+godot --path . --rendering-method forward_plus --script res://tests/render_benchmark.gd
+godot --path . --rendering-method forward_plus --script res://tests/render_benchmark.gd -- --bench-pixels=2560x1440
+godot --path . --rendering-method gl_compatibility --script res://tests/render_benchmark.gd
+```
+
+Results go to `build/validation/render-benchmark-<renderer>.json`. Visual comparisons
+are in [docs/cinematic-rendering](docs/cinematic-rendering/README.md).
+
 ## Dedicated server performance workload
 
 The current workload measures one Linux dedicated server with ten independent headless clients, either spread over M1–M4 as 3/3/2/2 pilots or together on M1. Both simulate four maps and twenty aliens, with lasers, single rockets, launcher, rewards, loot collection, extras automation, Foundry and the schema-8 combat journal. September results remain below as historical evidence and do not describe this content.
