@@ -17,7 +17,9 @@ const SCORCH_COOLING: float = 2.4
 const SHIELD_TINT := Color("65dfff")
 const HULL_FLASH := Color("ffaf50")
 const FLASH_TINTS: Array[Color] = [Color("ffc46e"), Color("ffd59a"), Color("ffb35a")]
-const SHOCKWAVE_DURATION: float = 0.25
+const SHOCKWAVE_DURATION: float = 0.3
+const BOOST_BURST_INTERVAL_MSEC: int = 1500
+const SHOCKWAVE_MIN_SIZE: float = 4.5 # Rocket blasts and the smallest hulls skip the heat ring.
 # Forward+ tonemaps the whole HDR frame with ACES and spreads only very bright
 # sources, so additive cores need more energy and lasers a wider halo there.
 # Compatibility tonemaps per material and keeps the original tuning.
@@ -27,7 +29,7 @@ const CINEMATIC_SPARK_GAIN: float = 1.8
 const CINEMATIC_FLASH_SCALE: float = 2.3
 const CINEMATIC_FLASH_ENERGY: float = 1.6
 const COMPATIBILITY_SMOKE_OPACITY: float = 2.3
-const COMPATIBILITY_SMOKE_ALBEDO: float = 2.7
+const COMPATIBILITY_SMOKE_ALBEDO: float = 2.0
 const COMPATIBILITY_SOOT_GAIN: float = 2.8
 
 
@@ -124,6 +126,8 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 		var pulse := SectorVisuals.effect_mesh(effect, "shell_low" if quality == 1 else "shell_high", "shield_material", Vector3.ZERO, Vector3.ONE * radius * (1.04 if shatter else 1.0))
 		pulse.set_instance_shader_parameter("hit_direction", direction)
 		pulse.set_instance_shader_parameter("shatter", 1.0 if shatter else 0.0)
+		if ship is SpaceShip and ship.max_shield > 0.0:
+			pulse.set_instance_shader_parameter("charge", clampf(ship.shield / ship.max_shield, 0.0, 1.0))
 		pulse.create_tween().tween_method(func(value: float): pulse.set_instance_shader_parameter("progress", value), 0.0, 1.0, duration)
 		if quality > 1:
 			var flare := SectorVisuals.glow(effect, direction * radius, Vector2.ONE * 1.8, SHIELD_TINT, 0.14)
@@ -131,7 +135,7 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 			flare.set_instance_shader_parameter("energy", 1.8)
 		if shatter:
 			EffectParticles.burst(ship, "shards", location + direction * radius * 0.5, direction, radius * 0.2, Color.WHITE, 0.5)
-			SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * radius * 3.0, SHIELD_TINT, 0.3).set_instance_shader_parameter("energy", 1.5)
+			SectorVisuals.glow(effect, direction * radius, Vector2.ONE * radius * 0.9, SHIELD_TINT, 0.25).set_instance_shader_parameter("energy", 1.5)
 		elif quality > 1:
 			EffectParticles.burst(ship, "shards", location + direction * radius, direction, 0.22, Color.WHITE, 0.2)
 		if local_pilot:
@@ -285,18 +289,20 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 			pop.create_tween().tween_method(func(value: float): pop.set_instance_shader_parameter("opacity", value), 1.0, 0.0, 0.3).set_delay(delay)
 			fire_puff(effect, offset, size * randf_range(0.5, 0.7), 0.9, delay)
 			EffectParticles.burst(parent, "blast_sparks", location + offset, Vector3.ZERO, size * 0.08, Color.WHITE, 0.5)
-	# Stage 3: shockwave. High bends the scene behind a bright rim.
-	if not high:
-		var ring := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size, Color(1.0, 0.78, 0.55, 0.45), 0.55)
+	# Stage 3: a heat ring sized to the fireball (about 1.4 times its radius); small
+	# kills and rocket blasts skip it. High bends the scene; Low shows a soft ring.
+	if size >= SHOCKWAVE_MIN_SIZE and not high:
+		var ring := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size, Color(1.0, 0.78, 0.55, 0.3), 0.45)
 		ring.set_instance_shader_parameter("ring", true)
-		effect.create_tween().tween_property(ring, "scale", Vector3(size * 4.5, size * 4.5, 1.0), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	else:
-		var wave := SectorVisuals.effect_mesh(effect, "glow", "shockwave_material", Vector3.ZERO, Vector3.ONE * size * 4.0)
+		effect.create_tween().tween_property(ring, "scale", Vector3(size * 2.8, size * 2.8, 1.0), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	elif size >= SHOCKWAVE_MIN_SIZE:
+		var wave := SectorVisuals.effect_mesh(effect, "glow", "shockwave_material", Vector3.ZERO, Vector3.ONE * size * 3.0)
 		wave.set_instance_shader_parameter("strength", clampf(size / 10.0, 0.6, 1.0))
 		wave.set_instance_shader_parameter("seed", randf())
 		var waves := wave.create_tween()
 		waves.tween_method(func(value: float): wave.set_instance_shader_parameter("progress", value), 0.0, 1.0, SHOCKWAVE_DURATION)
 		waves.tween_callback(wave.queue_free)
+	if high:
 		# Anamorphic streak across the flash.
 		SectorVisuals.glow(effect, Vector3.ZERO, Vector2(size * 5.0, size * 0.2), Color("ffd598"), 0.45).set_instance_shader_parameter("energy", 1.5)
 		SectorVisuals.effect_light(effect, Vector3.ZERO, Color("ffa04a"), maxf(size * 6.0, 20.0), 6.0, 0.7)
@@ -328,26 +334,25 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 	tween.chain().tween_callback(puff.queue_free)
 
 
-## Ion flash and expanding ring at each nozzle when boost engages.
+## A short ion flash at each nozzle when boost engages, in the engine's own blue.
+## Rate-limited per ship, since remote boost state flickers with snapshot energy.
 static func boost_burst(exhaust: ShipExhaust) -> void:
 	var ship := exhaust.ship
 	if not is_instance_valid(ship) or SectorVisuals.sector_of(ship) == null:
 		return
+	var now := Time.get_ticks_msec()
+	if now - int(exhaust.get_meta("boost_burst_msec", -BOOST_BURST_INTERVAL_MSEC)) < BOOST_BURST_INTERVAL_MSEC:
+		return
+	exhaust.set_meta("boost_burst_msec", now)
 	var world := ship.get_parent() as Node3D
-	var effect := SectorVisuals.feedback_root(world, ship.global_position, 0.4)
+	var effect := SectorVisuals.feedback_root(world, ship.global_position, 0.3)
 	if effect == null:
 		return
 	effect.follow = weakref(ship)
-	var high := SectorVisuals.effects_quality(ship) > 1
 	for nozzle in exhaust.nozzles:
 		var offset := exhaust.to_global(Vector3(nozzle.x, nozzle.y, nozzle.z + nozzle.w)) - ship.global_position
-		var flare := SectorVisuals.glow(effect, offset, Vector2.ONE * nozzle.w * 12.0, ShipExhaust.BOOST_GLOW_TINT, 0.22)
-		flare.set_instance_shader_parameter("star", true)
-		flare.set_instance_shader_parameter("energy", 3.0)
-		if high:
-			var ring := SectorVisuals.glow(effect, offset, Vector2.ONE * nozzle.w * 3.0, Color(0.7, 0.6, 1.0, 0.7), 0.35)
-			ring.set_instance_shader_parameter("ring", true)
-			effect.create_tween().tween_property(ring, "scale", Vector3.ONE * nozzle.w * 16.0, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		var flare := SectorVisuals.glow(effect, offset, Vector2.ONE * nozzle.w * 6.0, ShipExhaust.BOOST_GLOW_TINT, 0.2)
+		flare.set_instance_shader_parameter("energy", 2.2)
 	if SectorVisuals.sector_of(ship).player == ship:
 		CameraShake.add(ship, 0.16)
 
@@ -389,7 +394,8 @@ static func build_warm_probe() -> Node3D:
 		part.set_instance_shader_parameter(parts[surface], Color.TRANSPARENT if parts[surface] == "tint" else (0.0 if parts[surface] != "progress" else 1.0))
 	for shell in ["shell_low", "shell_high"]:
 		SectorVisuals.effect_mesh(probe, shell, "shield_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
-	SectorVisuals.effect_mesh(probe, "debris", "debris_material", Vector3.ZERO, Vector3.ONE * 0.001).set_instance_shader_parameter("heat", 0.0)
+	for variant in 3:
+		SectorVisuals.effect_mesh(probe, "debris_%d" % variant, "debris_material", Vector3.ZERO, Vector3.ONE * 0.001).set_instance_shader_parameter("heat", 0.0)
 	for look in ["sparks", "embers", "debris", "shards", "smoke"]:
 		var particles := GPUParticles3D.new()
 		particles.amount = 1
@@ -440,6 +446,49 @@ static func rewarm(parent: Node3D) -> void:
 			probe.get_parent().remove_child(probe)
 			probe.queue_free())
 	probe.add_child(timer)
+
+
+## Irregular, flat-shaded hull fragment: variant 0 is a torn plate, 1 a long shard and
+## 2 a thick chunk. Side faces carry COLOR.r = 1, so the debris shader lights the torn
+## edges; the broad faces stay dark metal. Built once per variant and shared.
+static func hull_fragment(variant: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7919 + variant * 104729
+	var corners: int = [6, 4, 5][variant]
+	var stretch: Vector2 = [Vector2(1.0, 0.8), Vector2(1.9, 0.45), Vector2(0.85, 0.75)][variant]
+	var thickness: float = [0.12, 0.1, 0.28][variant]
+	var outline: Array[Vector2] = []
+	for index in corners:
+		var angle := TAU * (index + rng.randf_range(-0.3, 0.3)) / corners
+		outline.append(Vector2(cos(angle), sin(angle)) * stretch * rng.randf_range(0.45, 0.62))
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_smooth_group(-1) # Flat shading: every face catches light on its own.
+	# A slight bend through the middle keeps plates from reading as flat cards.
+	var bend := func(point: Vector2, side: float) -> Vector3:
+		return Vector3(point.x, side * thickness * 0.5 + absf(point.x) * 0.18 * (1.0 if variant != 2 else 0.0), point.y)
+	for side in [1.0, -1.0]:
+		tool.set_color(Color(0.0, 0.0, 0.0))
+		for index in corners:
+			var a: Vector2 = outline[index]
+			var b: Vector2 = outline[(index + 1) % corners]
+			var points := [bend.call(Vector2.ZERO, side), bend.call(a, side), bend.call(b, side)]
+			if side < 0.0:
+				points.reverse()
+			for point: Vector3 in points:
+				tool.add_vertex(point)
+	tool.set_color(Color(1.0, 0.0, 0.0))
+	for index in corners:
+		var a: Vector2 = outline[index]
+		var b: Vector2 = outline[(index + 1) % corners]
+		var top_a: Vector3 = bend.call(a, 1.0)
+		var top_b: Vector3 = bend.call(b, 1.0)
+		var low_a: Vector3 = bend.call(a, -1.0)
+		var low_b: Vector3 = bend.call(b, -1.0)
+		for point: Vector3 in [top_a, low_a, top_b, top_b, low_a, low_b]:
+			tool.add_vertex(point)
+	tool.generate_normals()
+	return tool.commit()
 
 
 static func random_direction() -> Vector3:

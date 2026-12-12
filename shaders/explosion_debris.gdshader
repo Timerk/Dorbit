@@ -1,15 +1,45 @@
 shader_type spatial;
-render_mode cull_back, shadows_disabled;
-// Lit hull fragment: dark scorched metal whose torn edges glow and cool with the instance heat.
+render_mode cull_disabled, shadows_disabled;
+// Charred hull fragment. Broad faces are dark, rough scorched metal with a few glowing
+// cracks; torn edges (COLOR.r = 1) glow white-hot and cool through orange to dull red
+// and finally black as the instance heat drains.
 
 instance uniform float heat = 1.0;
+instance uniform float seed = 0.0;
+varying vec3 local_position;
+varying float edge;
+
+float hash3(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+float noise3(vec3 p) {
+	vec3 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+void vertex() {
+	local_position = VERTEX;
+	edge = COLOR.r;
+}
 
 void fragment() {
-	float rim = pow(max(0.0, 1.0 - abs(dot(NORMAL, VIEW))), 2.0);
 	float h = clamp(heat, 0.0, 1.0);
-	ALBEDO = vec3(0.07, 0.065, 0.07);
-	METALLIC = 0.7;
-	ROUGHNESS = 0.5;
-	vec3 hot = mix(vec3(1.0, 0.3, 0.05), vec3(1.0, 0.75, 0.4), h * h);
-	EMISSION = hot * h * h * (0.25 + rim * 3.5) * 2.0;
+	vec3 p = local_position * 7.0 + seed * 37.0;
+	float grain = noise3(p);
+	float soot = noise3(p * 2.7 + 5.0);
+	// Charred metal: near-black with a faint gunmetal sheen where the paint burnt off.
+	ALBEDO = mix(vec3(0.018, 0.016, 0.016), vec3(0.075, 0.07, 0.068), smoothstep(0.45, 0.85, soot));
+	METALLIC = 0.15;
+	ROUGHNESS = 0.8 + grain * 0.2;
+	SPECULAR = 0.25;
+	// Thin cracks across the faces glow only while the fragment is hot.
+	float crack = 1.0 - smoothstep(0.0, 0.025, abs(grain - 0.5));
+	float glow = max(edge * (0.55 + 0.45 * soot), crack * 0.3);
+	// Hot ramp: orange torn edges, cooling through dull red to black.
+	vec3 hot = mix(vec3(0.55, 0.05, 0.01), vec3(1.0, 0.32, 0.05), smoothstep(0.3, 0.85, h));
+	EMISSION = hot * glow * h * h * 2.4;
 }

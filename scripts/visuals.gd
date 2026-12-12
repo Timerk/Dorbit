@@ -339,10 +339,8 @@ static func _create_effect_resource(key: String) -> Resource:
 			shell.radial_segments = 16 if key == "shell_low" else 32
 			shell.rings = 8 if key == "shell_low" else 16
 			return shell
-		"debris":
-			var chunk := BoxMesh.new()
-			chunk.size = Vector3.ONE
-			return chunk
+		"debris_0", "debris_1", "debris_2":
+			return CombatVfx.hull_fragment(int(key.right(1)))
 	var surface := ShaderMaterial.new()
 	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "fireball_material": FIREBALL_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER}[key]
 	# Additive light draws after fire and smoke, so flashes and sparks are never buried in them.
@@ -368,15 +366,21 @@ static func explosion(parent: Node3D, location: Vector3, diameter: float = 9.7) 
 
 
 static func debris(parent: Node3D, size: float) -> void:
-	# Tumbling hull fragments glow hot, then cool to dark metal as they fly apart.
+	# Charred hull plates and shards tumble apart; their torn edges glow, then cool to dark metal.
+	var offset := randi() % 3 # Every kill mixes all three fragment shapes.
 	for index in range(5 + randi() % 4):
-		var chunk := effect_mesh(parent, "debris", "debris_material", Vector3.ZERO, Vector3(randf_range(0.6, 1.4), randf_range(0.25, 0.6), randf_range(0.4, 1.0)) * size * 0.09)
+		var scale := size * 0.11 * randf_range(0.45, 1.5)
+		var chunk := effect_mesh(parent, "debris_%d" % ((index + offset) % 3), "debris_material", Vector3.ZERO, Vector3(randf_range(0.8, 1.25), randf_range(0.8, 1.25), randf_range(0.8, 1.25)) * scale)
+		chunk.rotation = Vector3(randf_range(-PI, PI), randf_range(-PI, PI), randf_range(-PI, PI))
 		var direction := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized()
+		var life := randf_range(0.95, 1.15)
 		chunk.set_instance_shader_parameter("heat", 1.0)
+		chunk.set_instance_shader_parameter("seed", randf())
 		var tween := chunk.create_tween().set_parallel(true)
-		tween.tween_property(chunk, "position", direction * size * randf_range(1.6, 3.2), 1.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tween.tween_property(chunk, "rotation", Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9)), 1.15)
-		tween.tween_method(func(value: float): chunk.set_instance_shader_parameter("heat", value), 1.0, 0.0, 0.9)
+		tween.tween_property(chunk, "position", direction * size * randf_range(1.4, 3.2), life).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		var spin := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * randf_range(4.0, 12.0)
+		tween.tween_property(chunk, "rotation", chunk.rotation + spin, life)
+		tween.tween_method(func(value: float): chunk.set_instance_shader_parameter("heat", value), 1.0, 0.0, life)
 
 
 static func destruction_size(ship: SpaceShip) -> float:

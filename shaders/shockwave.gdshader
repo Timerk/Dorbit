@@ -1,17 +1,28 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
-// Camera-facing pressure wave: a thin, uneven ring whose bright leading edge fades as it
-// expands. It only ever adds light: the refraction is the brightening side of the scene
-// bent at the ring, so the wave never darkens or tints the flash inside it. That matters
-// on Forward+, where the screen copy is taken before the transparent pass and holds no
-// fire or flash; replacing pixels with it would cut a dark disc out of the explosion.
+// Camera-facing heat ring around the fireball: a thick, noise-eroded band of hot air
+// that bends the scene and fades as it expands. It only adds light (the brightening
+// side of the bent scene plus a faint warm haze), so it never darkens or tints the
+// flash. On Forward+ the screen copy is taken before the transparent pass and holds
+// no fire, so replacing pixels with it would cut a dark disc out of the explosion.
 
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 instance uniform float progress = 0.0;
 instance uniform float strength = 1.0;
 instance uniform float seed = 0.0;
-uniform vec4 rim_color : source_color = vec4(1.0, 0.92, 0.8, 1.0);
+uniform vec4 rim_color : source_color = vec4(1.0, 0.78, 0.55, 1.0);
 uniform float rim_gain = 1.0; // Renderer tuning set on the shared material.
+
+float hash2(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0)), f.x), f.y);
+}
 
 void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
@@ -25,21 +36,19 @@ void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float radius = length(p);
 	float t = clamp(progress, 0.0, 1.0);
-	float front = mix(0.25, 0.95, 1.0 - (1.0 - t) * (1.0 - t));
-	// Uneven thickness and brightness around the ring so it never reads as a perfect decal.
-	float angle = atan(p.y, p.x);
-	float n = sin(angle * 5.0 + seed * 6.28) * sin(angle * 3.0 - seed * 11.0 + t * 2.0) + 0.45 * sin(angle * 13.0 + seed * 23.0);
-	float uneven = mix(0.12, 1.0, smoothstep(-0.7, 0.9, n));
-	float thickness = 0.018 * (0.6 + 0.8 * uneven);
-	float gap = (radius - front) / thickness;
-	// Sharp leading edge outside the front, a short fading wake inside it.
-	float band = gap > 0.0 ? exp(-gap * gap * 3.0) : exp(-gap * gap * 0.35);
-	float fade = (1.0 - t) * (1.0 - t) * strength * step(radius, 1.0);
+	float front = mix(0.35, 0.92, 1.0 - (1.0 - t) * (1.0 - t));
+	// Polar noise erodes the band into uneven, broken arcs of hot air.
+	float angle = atan(p.y, p.x) / 6.2831853 + 0.5;
+	vec2 polar = vec2(angle * 9.0 + seed * 13.0, radius * 3.0 - t * 1.5);
+	float n = noise2(polar) * 0.6 + noise2(polar * 2.3 + 7.1) * 0.4;
+	float thickness = 0.09 * (0.6 + 0.8 * n);
+	float gap = (radius - front + (n - 0.5) * 0.06) / thickness;
+	float band = exp(-gap * gap * 1.6) * smoothstep(0.25, 0.65, n);
+	float fade = (1.0 - t) * (1.0 - t) * strength * (1.0 - smoothstep(0.9, 1.0, radius));
 	vec2 normal = radius > 0.001 ? p / radius : vec2(0.0);
-	vec2 bend = normal * band * fade * 0.01 * vec2(1.0, -1.0);
+	vec2 bend = normal * band * fade * 0.018 * vec2(1.0, -1.0);
 	vec3 straight = texture(screen_texture, SCREEN_UV).rgb;
 	vec3 bent = texture(screen_texture, SCREEN_UV - bend).rgb;
 	vec3 refraction = max(bent - straight, vec3(0.0)) * 1.5;
-	float edge = exp(-gap * gap * 2.5) * uneven * fade;
-	ALBEDO = refraction + rim_color.rgb * edge * 0.55 * rim_gain;
+	ALBEDO = refraction + rim_color.rgb * band * fade * 0.18 * rim_gain;
 }

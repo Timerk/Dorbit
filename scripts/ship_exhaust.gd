@@ -12,7 +12,7 @@ const FALL_RATE: float = 3.0
 const BOOST_HOLD: float = 0.25 # Remote energy only updates with each snapshot.
 const TELEPORT_SPEED: float = 400.0 # Rescues, jumps and corrections reset tracking.
 const GLOW_TINT := Color(0.45, 0.85, 1.0)
-const BOOST_GLOW_TINT := Color(0.8, 0.55, 1.0)
+const BOOST_GLOW_TINT := Color(0.62, 0.9, 1.0) # Hotter, whiter blue; stays in the engine's family.
 
 var ship: Pilot
 var throttle: float = IDLE_THROTTLE

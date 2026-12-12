@@ -3,10 +3,11 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, 
 
 // One shared material and unit sphere; each ripple sets its own direction and progress.
 // A hexagonal energy lattice lights up around the hit and rides the expanding wave.
-// With shatter set, the whole shell flares and its cells burn out one by one.
+// With shatter set, the cells around the breaking hit burn out one by one.
 instance uniform vec3 hit_direction = vec3(0.0, 0.0, 1.0);
 instance uniform float progress = 0.0;
 instance uniform float shatter = 0.0;
+instance uniform float charge = 1.0; // Remaining shield fraction; a weak shield shows a fainter dome.
 instance uniform vec4 tint : source_color = vec4(0.15, 0.55, 1.0, 1.0);
 varying vec3 shell_direction;
 
@@ -54,7 +55,7 @@ void fragment() {
 	float local = exp(-angle * angle * 7.0);
 	float lattice = (edges * (wave * 1.1 + wake * 1.2) + (wave * 0.1 + wake * 0.15) * (0.3 + 0.7 * cell_rand)) * local;
 	float flash = exp(-angle * angle * 40.0) * exp(-t * 10.0) * 1.8;
-	float dome = rim * 0.25 * (0.4 + 0.6 * local);
+	float dome = rim * 0.25 * (0.4 + 0.6 * local) * mix(0.2, 1.0, clamp(charge, 0.0, 1.0));
 	float intensity = (lattice * far_fade + dome + wave * local * 0.08 + flash) * fade;
 	if (shatter > 0.5) {
 		// Each cell fails at a random moment with a hot edge, then is gone.
@@ -62,8 +63,9 @@ void fragment() {
 		float alive = 1.0 - smoothstep(fail - 0.05, fail, t);
 		float since = (t - fail) * 18.0;
 		float burn = exp(-since * since);
-		float spread = exp(-angle * angle * 0.8); // Strongest around the breaking hit.
-		intensity = (((edges * 0.7 + 0.08) * alive * (1.0 - t * 0.6) + burn * (edges * 1.4 + 0.3)) * spread * 0.55 + flash) * far_fade + rim * 0.25 * (1.0 - t);
+		// Only the patch around the breaking hit fails; no full dome, since the shield is gone.
+		float spread = exp(-angle * angle * 9.0);
+		intensity = (((edges * 0.45 + 0.04) * alive * (1.0 - t * 0.8) + burn * (edges * 1.4 + 0.3)) * spread * 0.55 + flash) * far_fade;
 	}
 	vec3 white = vec3(0.75, 0.95, 1.0);
 	ALBEDO = mix(tint.rgb, white, clamp(wave * 0.6 + flash * 0.3 + edges * 0.2, 0.0, 1.0)) * intensity;

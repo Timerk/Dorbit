@@ -1,11 +1,16 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled;
 // Camera-facing turbulent puff: white-hot core, orange flame, then dark smoke as it cools.
+// Premultiplied alpha lets burning gas add light like an additive HDR core while cooled
+// soot still occludes. A round, noise-eroded mask keeps the quad's edges invisible, and
+// a depth fade softens it where it cuts through hulls.
 
 instance uniform float progress = 0.0;
 instance uniform float seed = 0.0;
 instance uniform float heat = 1.0;
 uniform float soot_gain = 1.0; // Renderer tuning: Compatibility lifts the cooled smoke off black space.
+uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
+uniform float soft_distance = 2.5; // Metres over which the puff fades into geometry behind it.
 
 varying float spin;
 
@@ -39,18 +44,34 @@ void vertex() {
 	spin = seed * 6.2831853;
 }
 
+// 0 where the puff meets geometry, 1 once the scene is soft_distance behind it.
+float soft_fade(vec2 screen_uv, vec3 vertex, mat4 inv_projection) {
+	float depth = texture(depth_texture, screen_uv).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec3 ndc = vec3(screen_uv, depth) * 2.0 - 1.0;
+#else
+	vec3 ndc = vec3(screen_uv * 2.0 - 1.0, depth);
+#endif
+	vec4 view = inv_projection * vec4(ndc, 1.0);
+	float scene = -view.z / view.w;
+	return clamp((scene + vertex.z) / soft_distance, 0.0, 1.0);
+}
+
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
+	// Round mask from the unrotated quad position, so no straight edge can ever show.
+	float round_mask = 1.0 - smoothstep(0.62, 0.98, length(p));
 	p = mat2(vec2(cos(spin), sin(spin)), vec2(-sin(spin), cos(spin))) * p;
 	float t = clamp(progress, 0.0, 1.0);
 	// Domain-warped billows roll outward as the puff expands.
 	vec2 warp = vec2(fbm(p * 1.7 + seed * 11.0), fbm(p * 1.7 + vec2(5.2, 1.3) + seed * 7.0)) - 0.5;
 	float turbulence = fbm(p * 2.4 + warp * 1.6 + vec2(seed * 31.0, seed * 17.0) - p * t * 1.5);
-	float radius = length(p) + (turbulence - 0.5) * 0.6;
-	float edge = 0.45 + 0.4 * sqrt(t);
-	float body = 1.0 - smoothstep(edge - 0.25, edge, radius);
-	// Heat drains from the outside in; fine detail breaks the flame into licks and soot.
+	float radius = length(p) + (turbulence - 0.5) * 0.5;
+	float edge = 0.4 + 0.3 * sqrt(t);
+	// Fine detail erodes the rim into wisps that thin out instead of ending in a cut line.
 	float detail = fbm(p * 6.5 + warp * 2.0 + vec2(seed * 13.0, t * 2.5));
+	float body = (1.0 - smoothstep(edge - 0.35, edge + 0.05, radius)) * round_mask;
+	body *= smoothstep(0.0, 0.35, body + (detail - 0.5) * 0.5);
 	float inner = clamp(1.0 - radius / edge, 0.0, 1.0);
 	float temperature = clamp(inner * 1.6 * heat * (1.0 - t * 1.5) + (turbulence - 0.5) * 0.7 + (detail - 0.5) * 0.9 - t * 0.3 + 0.12, 0.0, 1.0);
 	vec3 soot = vec3(0.05, 0.045, 0.045) * (0.5 + turbulence + detail * 0.5) * soot_gain;
@@ -59,8 +80,11 @@ void fragment() {
 	color = mix(color, vec3(1.0, 0.94, 0.8), smoothstep(0.68, 0.92, temperature));
 	// HDR: hot regions exceed 1.0 so bloom catches them; filmic keeps them from clipping.
 	color *= 0.8 + temperature * temperature * 3.2;
-	float glowing = smoothstep(0.03, 0.2, temperature);
-	ALBEDO = mix(soot, color, glowing);
-	float smoke_alpha = 0.9 * (1.0 - smoothstep(0.55, 1.0, t)) * (0.6 + detail * 0.5);
-	ALPHA = clamp(body * mix(smoke_alpha, 1.0, glowing), 0.0, 1.0);
+	float glowing = smoothstep(0.03, 0.3, temperature);
+	float smoke_alpha = 0.85 * (1.0 - smoothstep(0.5, 1.0, t)) * (0.55 + detail * 0.5);
+	float soft = soft_fade(SCREEN_UV, VERTEX, INV_PROJECTION_MATRIX);
+	float coverage = body * soft;
+	// Burning gas mostly adds light (low alpha); cooled soot mostly blocks it.
+	ALBEDO = (soot * smoke_alpha * (1.0 - glowing) + color * glowing) * coverage;
+	ALPHA = clamp(coverage * mix(smoke_alpha, 0.55, glowing), 0.0, 1.0);
 }

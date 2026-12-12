@@ -214,8 +214,8 @@ static func process_material(kind: String) -> ParticleProcessMaterial:
 			process.angular_velocity_min = -25.0
 			process.angular_velocity_max = 25.0
 			ramp.set_color(0, Color(1.0, 0.0, 0.0, 0.0))
-			ramp.add_point(0.06, Color(0.8, 0.0, 0.0, 0.55))
-			ramp.add_point(0.3, Color(0.0, 0.0, 0.0, 0.42))
+			ramp.add_point(0.06, Color(0.8, 0.0, 0.0, 0.7))
+			ramp.add_point(0.3, Color(0.0, 0.0, 0.0, 0.55))
 			ramp.set_color(ramp.get_point_count() - 1, Color(0.0, 0.0, 0.0, 0.0))
 			scale.add_point(Vector2(0, 0.45))
 			scale.add_point(Vector2(1, 1.6))

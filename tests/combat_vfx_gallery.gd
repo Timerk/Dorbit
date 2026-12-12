@@ -1,7 +1,7 @@
 extends SceneTree
 ## Rendered combat-effect review shots; writes PNGs to build/validation/combat-vfx.
 ## Usage: godot --path . [--rendering-method forward_plus|gl_compatibility] --script res://tests/combat_vfx_gallery.gd
-##   -- [--gallery-tag=name] [--effects=0|1|2] [--preset=0-3]
+##   -- [--gallery-tag=name] [--effects=0|1|2] [--preset=0-3] [--gallery-size=2560x1440]
 ## --preset applies a graphics preset (0 Low ... 3 Ultra) on builds that have them.
 
 const OUTPUT := "res://build/validation/combat-vfx"
@@ -10,6 +10,7 @@ var sector: Sector
 var tag := "current"
 var effects := 2
 var preset := -1
+var size := Vector2i(1600, 900)
 
 
 func _initialize() -> void:
@@ -20,6 +21,9 @@ func _initialize() -> void:
 			effects = int(argument.get_slice("=", 1))
 		elif argument.begins_with("--preset="):
 			preset = int(argument.get_slice("=", 1))
+		elif argument.begins_with("--gallery-size="):
+			var parts := argument.get_slice("=", 1).split("x")
+			size = Vector2i(int(parts[0]), int(parts[1]))
 	run.call_deferred()
 
 
@@ -51,8 +55,9 @@ func run() -> void:
 		quit(1)
 		return
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	root.size = Vector2i(1600, 900)
-	root.content_scale_size = Vector2i(1600, 900)
+	DisplayServer.window_set_size(size)
+	root.size = size
+	root.content_scale_size = size
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
 	root.add_child(sector)
@@ -131,6 +136,23 @@ func run() -> void:
 	await create_timer(0.5).timeout
 	await capture("06-explosion-smoke")
 	await create_timer(1.5).timeout
+	clear_effects()
+	# The hit that empties a shield breaks it locally; a shield at zero shows no dome.
+	enemy.reset_health()
+	enemy.show()
+	enemy.shield = 0.0
+	SectorVisuals.laser(sector, muzzle, enemy.position, false)
+	enemy.present_impact(true, true, true)
+	await create_timer(0.12).timeout
+	await capture("07-shield-break")
+	await create_timer(0.8).timeout
+	clear_effects()
+	# Boost: the plume and nozzle flash stay in the engine's blue.
+	player.boosting = true
+	await create_timer(0.35).timeout
+	await capture("08-boost")
+	player.boosting = false
+	await create_timer(0.5).timeout
 	clear_effects()
 	sector.queue_free()
 	await process_frame

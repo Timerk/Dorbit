@@ -252,6 +252,7 @@ func sector_effect_checks() -> void:
 	combat.apply_health(enemy, snapshot)
 	shell = (get_nodes_in_group("transient_feedback")[-1] as CombatEffect).get_child(0) as MeshInstance3D
 	check(float(shell.get_instance_shader_parameter("shatter")) == 0.0, "A replicated partial shield hit ripples without shattering")
+	check(is_equal_approx(float(shell.get_instance_shader_parameter("charge")), 30.0 / enemy.max_shield), "A weak shield's ripple carries its remaining charge, so the dome is fainter")
 	# The authority path breaks the shield through take_damage.
 	enemy.reset_health()
 	enemy.take_damage(enemy.shield / maxf(enemy.shield_absorption, 0.01) + 1.0, null)
@@ -311,6 +312,28 @@ func sector_effect_checks() -> void:
 	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material"]
 	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
 	probe.free()
+	# Blasts below the heat-ring size skip it; ship kills get one, and charred fragments fly.
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	var effect_meshes := func(surface: String) -> Array:
+		var found := []
+		for effect: Node in get_nodes_in_group("transient_feedback"):
+			for visual: MeshInstance3D in effect.find_children("*", "MeshInstance3D", true, false):
+				if visual.material_override == SectorVisuals.effect_resource(surface):
+					found.append(visual)
+		return found
+	SectorVisuals.explosion(sector, enemy.position, CombatVfx.SHOCKWAVE_MIN_SIZE - 1.0)
+	check(effect_meshes.call("shockwave_material").is_empty(), "Small blasts skip the shockwave")
+	SectorVisuals.explosion(sector, enemy.position + Vector3(20, 0, 0), 8.0)
+	var waves: Array = effect_meshes.call("shockwave_material")
+	check(waves.size() == 1 and (waves[0] as MeshInstance3D).scale.x <= 8.0 * 3.0 + 0.01, "Ship kills get one heat ring sized to the fireball")
+	var fragments: Array = effect_meshes.call("debris_material")
+	var shapes := {}
+	for fragment: MeshInstance3D in fragments:
+		shapes[fragment.mesh] = true
+	check(fragments.size() >= 5 and fragments.all(func(fragment: MeshInstance3D) -> bool: return fragment.mesh is ArrayMesh) and shapes.size() == 3, "Kill debris uses varied, irregular hull fragments rather than boxes")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
 	# Gate transit reuses one node on the camera.
 	WarpTransit.play(sector)
 	WarpTransit.play(sector)
@@ -322,6 +345,8 @@ func sector_effect_checks() -> void:
 		var before := get_nodes_in_group("transient_feedback").size()
 		CombatVfx.boost_burst(exhaust)
 		check(get_nodes_in_group("transient_feedback").size() == before + 1, "Boost engagement adds one nozzle burst")
+		CombatVfx.boost_burst(exhaust)
+		check(get_nodes_in_group("transient_feedback").size() == before + 1, "Boost bursts are rate-limited, so flickering boost state cannot stack flashes")
 	# Changing the effect level clears everything outside the effect roots as well.
 	SectorVisuals.explosion(sector, enemy.position, 10.0)
 	enemy.present_impact(false, true)
