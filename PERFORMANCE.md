@@ -236,6 +236,15 @@ itself across frames would be the follow-up. The browser and dedicated servers
 still load the sector directly; headless runs preload only the scene, because
 the placeholder renderer cannot create textures on worker threads.
 
+After merging `main` at 3d66a79 (#180's combat effects and their warm-up probe, and
+the #183/#184 assets), cold offline starts on Cinematic still drew the boot frame in
+2.1–2.2 s. The preset sweep finished 10.7–20.8 s after launch. Three of four
+fresh-profile runs had no frame over 3.5 s; that frame is the sector's setup, as
+above. The first run after the merge had one 5.5 s frame during the warm-up pass,
+most likely #180's new shaders meeting a cold GPU driver cache. Later fresh profiles
+found that driver cache warm and could not reproduce it, so the frame could not
+be attributed to a group. A cold Compatibility start peaked at 1.0 s.
+
 Reproduce (one rendered process at a time; isolated `APPDATA` recommended):
 
 ```
