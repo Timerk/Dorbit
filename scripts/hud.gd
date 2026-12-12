@@ -117,6 +117,8 @@ var metered_target: SpaceShip
 var lock_time := LOCK_TIME
 ## Seconds since the flight instruments last started their entrance.
 var intro_time := INTRO_TIME
+var objective_step := -1
+var objective_age := 0.0
 var flight_key := Vector3i(-1, -1, -1)
 ## Opacity of the panel being drawn, from its entrance animation.
 var fade := 1.0
@@ -219,6 +221,11 @@ func _process(delta: float) -> void:
 			feedback.remember(sector.aliens[alien_id])
 		return
 	intro_time = minf(intro_time + delta, INTRO_TIME)
+	var step := sector.story_sites.seen_step if is_instance_valid(sector.story_sites) else -1
+	if step != objective_step:
+		objective_step = step
+		objective_age = 0.0
+	objective_age = minf(1.0, objective_age + delta)
 	lock_time = minf(lock_time + delta, LOCK_TIME)
 	hit_flash = maxf(0.0, hit_flash - delta)
 	var shield_lost := ship_shield.update(player.shield, player.max_shield, delta)
@@ -690,7 +697,12 @@ func draw_story(rect: Rect2) -> void:
 	var step := Story.current(story)
 	var chapter := Story.chapter(int(story["step"]))
 	var start := Story.chapter_start(chapter)
-	text_at(rect.position + Vector2(18, 66), "%d / %d  %s" % [int(story["step"]) - start + 1, Story.chapter_end(chapter) - start, str(step["title"]).to_upper()], 16, GOLD, 244)
+	var current := int(story["step"]) - start + 1
+	var count := Story.chapter_end(chapter) - start
+	value_at(rect.position + Vector2(262, 28), "%02d / %02d" % [current, count], 15, GOLD)
+	var reveal_step := objective_reveal()
+	draw_rect(Rect2(rect.position + Vector2(18, 39), Vector2(244.0 * (current - 1 + reveal_step) / count, 2)), tone(GOLD))
+	text_at(rect.position + Vector2(18, 66), str(step["title"]).to_upper(), 20, INK, 244)
 	text_at(rect.position + Vector2(18, 90), Story.objective(story, sector.story_sites.scan_seconds), 15, INK, 244)
 	paragraph(rect.position + Vector2(18, 112), story_hint, 244, 14, MUTED)
 
@@ -818,6 +830,13 @@ func draw_controls() -> void:
 		point.x += hint[3] + 20
 
 
+func show_toast() -> bool:
+	# Only suppress the redundant acknowledgement. A steering reminder,
+	# station reply, error or appended navigation hint must always get through.
+	var transmitting := is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0
+	return sector.toast_time > 0.0 and not (sector.toast == FlightSession.LAUNCH_CONFIRMATION and transmitting)
+
+
 func draw_context() -> void:
 	if not layout.begin_draw(self, "context"):
 		return
@@ -871,7 +890,7 @@ func draw_context() -> void:
 	if CargoResources.units(sector.cargo) >= sector.cargo_capacity:
 		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
 		ids.append("cargo_full")
-	if sector.toast_time > 0:
+	if show_toast():
 		messages.append(sector.toast)
 		ids.append("toast")
 		# Each toast is a new notification: a restarted timer or new text replays the entrance.
@@ -879,7 +898,7 @@ func draw_context() -> void:
 			notice_since.erase("toast")
 		toast_text = sector.toast
 	toast_seen = sector.toast_time
-	if sector.wingman != null and sector.wingman.notice_time > 0.0:
+	if sector.wingman != null and sector.wingman.notice_time > 0.0 and sector.wingman.notice_delay <= 0.0:
 		messages.append(OfflineWingman.NOTICE)
 		ids.append("wingman")
 	if sector.client_only and not sector.session.active:
@@ -1060,19 +1079,26 @@ func draw_flight() -> void:
 		draw_reticle(center)
 		layout.end_draw(self)
 	cards_reserved = marker_labels.size()
+	# Reserve space for the locked contact ahead of scenery and loot labels.
+	if is_instance_valid(sector.target) and sector.target is Alien:
+		alien_marker(sector.target as Alien)
 	draw_gate_parts()
-	if sector.map_id == 0:
-		marker(Sector.STATION_POSITION, "OUTPOST 01", GREEN, false)
 	var site := Story.site(sector.story_state(), sector.map_id)
 	if not site.is_empty():
-		marker(Story.site_position(site), "OBJECTIVE / " + str(site["site"]).to_upper(), GOLD, false)
-	for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
-		marker(SectorMaps.gate_position(sector.map_id, destination), SectorMaps.gate_label(destination), SectorMaps.MAPS[destination]["color"], false, null, false)
-	if is_instance_valid(sector.target):
-		alien_marker(sector.target as Alien)
+		draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
+	# Keep the distant gate label off the rendezvous. Restore navigation on
+	# leaving the starting area, even if the pilot ignores the tutorial.
+	var rendezvous := focus_rendezvous(site)
+	if not rendezvous:
+		if sector.map_id == 0:
+			marker(Sector.STATION_POSITION, "OUTPOST 01", GREEN, false)
+		for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
+			marker(SectorMaps.gate_position(sector.map_id, destination), SectorMaps.gate_label(destination), SectorMaps.MAPS[destination]["color"], false, null, false)
 	for alien_id: int in sector.aliens:
 		var enemy := sector.aliens[alien_id]
 		if enemy != sector.target and enemy.alive and enemy.visible:
+			if rendezvous and player.position.distance_to(enemy.position) > float(enemy.tuning()["detection"]):
+				continue
 			alien_marker(enemy)
 	if sector.session.active:
 		for id: int in sector.session.ships:
@@ -1256,11 +1282,41 @@ func draw_boundary_warning() -> void:
 		marker(safe_point, "RETURN TO SAFE SPACE", RED, false)
 
 
+func focus_rendezvous(site: Dictionary) -> bool:
+	return site.get("id", "") == "comms_check" and not layout.editing and sector.player.position.distance_to(Sector.STATION_POSITION) < 260.0
+
+
+func objective_reveal() -> float:
+	return 1.0 if sector.settings.reduce_motion or layout.editing else ease(objective_age, 0.3)
+
+
+func draw_objective_marker(location: Vector3, title: String) -> void:
+	var point := project(location)
+	if sector.player.camera.is_position_behind(location) or not marker_bounds().has_point(point):
+		marker(location, title, GOLD, false)
+		return
+	# A hollow, outlined diamond closes on the site once per operation.
+	# Offset the label to leave the reticle clear when flying straight at it.
+	var radius := 15.0 + 14.0 * (1.0 - objective_reveal())
+	var diamond := PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
+		point + Vector2.DOWN * radius, point + Vector2.LEFT * radius, point + Vector2.UP * radius])
+	draw_polyline(diamond, Color(0.02, 0.03, 0.04, 0.9), 5.0, true)
+	draw_polyline(diamond, GOLD, 2.0, true)
+	var caption := "%s  /  %d m" % [title, sector.player.global_position.distance_to(location)]
+	var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var side := 1.0 if point.x + width + 60.0 < size.x else -1.0
+	marker_caption(point + Vector2(side * (radius + 12.0 + width * 0.5), 4), caption, GOLD, true)
+
+
+func marker_bounds() -> Rect2:
+	return Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - 245)
+
+
 func marker(location: Vector3, label: String, color: Color, selected: bool, teammate: Pilot = null, priority: bool = true) -> void:
 	var camera := sector.player.camera
 	var point := project(location)
 	var behind := camera.is_position_behind(location)
-	var bounds := Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - 245)
+	var bounds := marker_bounds()
 	var distance := sector.player.global_position.distance_to(location)
 	if behind or not bounds.has_point(point):
 		if teammate != null or not priority:
@@ -1295,8 +1351,10 @@ func draw_lock(point: Vector2, color: Color) -> float:
 	var line := Color(color, lerpf(0.4, 1.0, progress))
 	for corner: Vector2 in CORNERS:
 		var start: Vector2 = point + (corner * radius).rotated(spin)
-		draw_line(start, start - Vector2(corner.x * arm, 0).rotated(spin), line, 2.0)
-		draw_line(start, start - Vector2(0, corner.y * arm).rotated(spin), line, 2.0)
+		var bracket := PackedVector2Array([start - Vector2(corner.x * arm, 0).rotated(spin),
+			start, start - Vector2(0, corner.y * arm).rotated(spin)])
+		draw_polyline(bracket, Color(DAMAGE_OUTLINE, line.a * 0.9), 5.0, true)
+		draw_polyline(bracket, line, 2.0, true)
 	if progress >= 1.0:
 		var orbit := clock * 0.8
 		for index in 3:
