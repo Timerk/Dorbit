@@ -5,14 +5,26 @@ extends Control
 ## then a fade into the console. It never takes input: any key or click skips
 ## it and still reaches the console underneath. The browser page has its own
 ## loading screen, so only a desktop window's own sector plays this.
+##
+## On a cold profile the graphics warm-up (BrowserWarmup, where it reports a
+## preset sweep) compiles every preset's pipelines before the first launch; the
+## boot screen shows that sweep as a readiness step and waits for it. It reads
+## the warm-up by its signal and methods, so builds without a sweep keep the
+## plain start-up steps.
 
 signal completed
 
 const AMBER := Color("ff880b")
 const DESIGN := Vector2(1440, 900)
 const MINIMUM := 1.6
-## After this long the console takes over and shows its own waiting state.
+## After this long the console takes over and shows its own waiting state,
+## unless the graphics warm-up is still progressing.
 const LIMIT := 12.0
+## Past LIMIT, a warm-up that reports no progress for this long (in responsive
+## frame time) no longer holds the boot screen.
+const STALL := 6.0
+## A frame blocked by a shader compile counts at most this much toward STALL.
+const STALL_STEP := 0.25
 const TIP_SECONDS := 3.2
 const BAR_WIDTH := 560.0
 
@@ -44,6 +56,12 @@ var reveal_tween: Tween
 ## The current start-up step and whether the console can take over.
 var phase := "INITIALIZING SYSTEMS"
 var done := false
+## The warm-up whose preset sweep this boot screen shows, and the sweep's
+## variants done and total; (0, 0) before it starts.
+var warmup: Object
+var sweep := Vector2i.ZERO
+## Responsive time since the warm-up last progressed.
+var stall := 0.0
 
 
 func _ready() -> void:
@@ -158,6 +176,9 @@ func start() -> void:
 	tip.text = tips()[tip_index]
 	done = false
 	phase = "INITIALIZING SYSTEMS"
+	stall = 0.0
+	if is_instance_valid(warmup) and "show_sweep_label" in warmup:
+		warmup.set("show_sweep_label", false)
 	fade_tween = MenuMotion.stop(fade_tween)
 	reveal_tween = MenuMotion.stop(reveal_tween)
 	modulate.a = 1.0
@@ -180,6 +201,42 @@ func start() -> void:
 	motion.tween_property(brand_font, "spacing_glyph", 12, 1.0).set_trans(Tween.TRANS_EXPO)
 	motion.tween_property(rule, "scale:x", 1.0, 0.8).set_delay(0.35).set_trans(Tween.TRANS_EXPO)
 	motion.tween_property(kicker, "modulate:a", 1.0, 0.5).set_delay(0.6)
+
+
+## Shows source's preset sweep (a warm-up with sweep_progressed) on this boot
+## screen instead of its own label. False, and nothing changes, for a warm-up
+## without a sweep or no warm-up at all.
+func use_warmup(source: Object) -> bool:
+	if is_instance_valid(warmup) and warmup.is_connected("sweep_progressed", on_sweep):
+		warmup.disconnect("sweep_progressed", on_sweep)
+	warmup = null
+	sweep = Vector2i.ZERO
+	if not is_instance_valid(source) or not source.has_signal("sweep_progressed"):
+		return false
+	warmup = source
+	warmup.connect("sweep_progressed", on_sweep)
+	if "show_sweep_label" in warmup and running:
+		warmup.set("show_sweep_label", false)
+	if "sweep_progress" in warmup:
+		sweep = warmup.get("sweep_progress")
+	stall = 0.0
+	return true
+
+
+func on_sweep(variants_done: int, total: int) -> void:
+	sweep = Vector2i(variants_done, total)
+	stall = 0.0
+
+
+## The warm-up still has graphics to prepare before the first launch: it is
+## drawing, or a sweep is due and the console it draws behind is open.
+func warming() -> bool:
+	if not is_instance_valid(warmup):
+		return false
+	if warmup.has_method("busy") and warmup.call("busy"):
+		return true
+	var menu_open := is_instance_valid(sector.main_menu) and sector.main_menu.is_visible_in_tree()
+	return menu_open and warmup.has_method("wants_sweep") and warmup.call("wants_sweep")
 
 
 ## Start-up as it really stands, measured every frame and never latched:
@@ -228,6 +285,18 @@ func measure() -> void:
 	else:
 		progress = 0.25
 		phase = "INITIALIZING SYSTEMS"
+	if not warming():
+		return
+	# Graphics share the bar with the session and hold the console back until
+	# they are prepared; a running sweep names its step.
+	var graphics := 0.1
+	if sweep.y > 0 and sweep.x < sweep.y:
+		graphics = 0.2 + 0.8 * float(sweep.x) / float(sweep.y)
+		phase = "PREPARING GRAPHICS... %d/%d" % [sweep.x, sweep.y]
+	elif done:
+		phase = "PREPARING GRAPHICS..."
+	progress = progress * 0.6 + graphics * 0.4
+	done = false
 
 
 func _input(event: InputEvent) -> void:
@@ -245,6 +314,9 @@ func _process(delta: float) -> void:
 		finish(0.0)
 		return
 	elapsed += delta
+	if warmup == null and is_instance_valid(sector.browser_warmup):
+		use_warmup(sector.browser_warmup)
+	stall += minf(delta, STALL_STEP)
 	measure()
 	# The bar eases toward the real progress, with a slow creep while waiting.
 	var goal := progress if done else minf(progress + 0.08 * (1.0 - exp(-elapsed)), 0.95)
@@ -258,7 +330,8 @@ func _process(delta: float) -> void:
 	layout()
 	StationUi.set_text(status, phase)
 	StationUi.set_text(percent, "%d%%" % roundi(shown_progress * 100.0))
-	if (done and shown_progress >= 0.999 and elapsed >= (0.6 if MenuMotion.reduced else MINIMUM)) or elapsed >= LIMIT:
+	var timed_out := elapsed >= LIMIT and (stall >= STALL or not warming())
+	if (done and shown_progress >= 0.999 and elapsed >= (0.6 if MenuMotion.reduced else MINIMUM)) or timed_out:
 		finish(0.5)
 
 
@@ -325,6 +398,9 @@ func finish(duration: float) -> void:
 		return
 	running = false
 	finished = true
+	# A sweep that has not started yet shows its own label in the console.
+	if is_instance_valid(warmup) and sweep.y == 0 and "show_sweep_label" in warmup:
+		warmup.set("show_sweep_label", true)
 	completed.emit()
 	fade_tween = MenuMotion.stop(fade_tween)
 	fade_tween = MenuMotion.tween(self) if duration > 0.0 else null

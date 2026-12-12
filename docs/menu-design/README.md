@@ -64,6 +64,11 @@ layouts, actions or input. They follow these rules:
   still reaches the console. The browser keeps its page loading screen.
   A sector whose console is hidden, such as a rendered review script, ends the
   boot screen at once.
+  When the graphics warm-up compiles each preset on a cold profile, the boot
+  screen shows that sweep as `PREPARING GRAPHICS... n/N` in place of the
+  warm-up's own label, and waits for it past the usual 12 s limit while it
+  progresses. A warm-up that reports nothing for 6 s of responsive frames
+  releases the screen, and any key still skips it.
 - Start opens hangar doors with a flash of light over the live flight view. The
   flight view is already running underneath, so launch never waits on it.
 - Item thumbnails key out the navy studio backdrop of the icon art, so items

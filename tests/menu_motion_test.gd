@@ -231,6 +231,7 @@ func run() -> void:
 
 	await check_rapid_entry(client)
 	await check_reduce_mid_motion(client)
+	await check_warmup_sweep(client)
 
 	# A fresh offline start shows its real progress while the session is pending.
 	var fresh := make_sector("BootPilot")
@@ -250,6 +251,113 @@ func run() -> void:
 	check(phases.find("READY") == phases.size() - 1, "READY comes only after the pending steps (%s)" % [phases])
 	await check_hidden_console()
 	finish()
+
+
+## A graphics warm-up that reports a preset sweep, as BrowserWarmup does on
+## builds that compile every preset before the first launch.
+class SweepWarmup extends Node:
+	signal sweep_progressed(done: int, total: int)
+	var sweep_progress := Vector2i.ZERO
+	var show_sweep_label := true
+	var sweeping := false
+	var due := true
+
+	func busy() -> bool:
+		return sweeping
+
+	func wants_sweep() -> bool:
+		return due
+
+	func report(done: int, total: int) -> void:
+		sweep_progress = Vector2i(done, total)
+		sweep_progressed.emit(done, total)
+
+
+## A warm-up without a sweep, as on builds before it existed.
+class PlainWarmup extends Node:
+	func busy() -> bool:
+		return true
+
+
+## The boot screen shows a cold profile's preset sweep as a readiness step,
+## outlasts LIMIT while the sweep progresses, lets a stalled one go, and ignores
+## warm-ups that have no sweep.
+func check_warmup_sweep(client: Sector) -> void:
+	var boot := client.main_menu.fx.boot
+	var warmup := SweepWarmup.new()
+	client.add_child(warmup)
+	boot.start()
+	check(boot.use_warmup(warmup) and not warmup.show_sweep_label, "The boot screen takes over the sweep's progress label")
+	await settle(MenuBoot.MINIMUM + 0.4)
+	check(boot.running and not boot.done and boot.phase == "PREPARING GRAPHICS...", "A sweep that is due holds the boot screen before it starts (%s)" % boot.phase)
+	warmup.due = false
+	warmup.sweeping = true
+	warmup.report(0, 3)
+	await process_frame
+	await process_frame
+	check(boot.status.text == "PREPARING GRAPHICS... 0/3" and boot.progress < 1.0, "The sweep's first step is shown (%s)" % boot.status.text)
+	var before := boot.progress
+	warmup.report(2, 3)
+	await process_frame
+	await process_frame
+	check(boot.status.text == "PREPARING GRAPHICS... 2/3" and boot.progress > before, "The bar follows the sweep (%s, %.2f)" % [boot.status.text, boot.progress])
+	# Past LIMIT a progressing sweep still holds the boot screen.
+	boot.elapsed = MenuBoot.LIMIT + 4.0
+	await settle(0.3)
+	warmup.report(2, 3)
+	await process_frame
+	await process_frame
+	check(boot.running and not boot.done, "A progressing sweep outlasts the time limit")
+	warmup.report(3, 3)
+	warmup.sweeping = false
+	var deadline := Time.get_ticks_msec() + 4000
+	while boot.running and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(boot.finished and boot.phase == "READY", "The console takes over once the sweep is done (%s)" % boot.phase)
+	await settle(0.7)
+
+	# A stalled warm-up never traps the player: past LIMIT it holds only until
+	# it has reported nothing for STALL.
+	warmup.sweeping = true
+	boot.start()
+	boot.use_warmup(warmup)
+	warmup.report(1, 4)
+	boot.elapsed = MenuBoot.LIMIT + 1.0
+	await settle(0.3)
+	check(boot.running and boot.phase == "PREPARING GRAPHICS... 1/4", "A sweep step in progress holds the boot screen past the limit")
+	boot.stall = MenuBoot.STALL - 0.05
+	await settle(0.3)
+	check(boot.finished, "A stalled sweep releases the boot screen")
+	await settle(0.7)
+	# Skipping still works mid-sweep, and a sweep the boot screen did not show
+	# keeps its own label for the console.
+	warmup.sweeping = false
+	warmup.due = true
+	warmup.sweep_progress = Vector2i.ZERO
+	boot.start()
+	boot.use_warmup(warmup)
+	await process_frame
+	var key := InputEventKey.new()
+	key.keycode = KEY_A
+	key.pressed = true
+	client.get_viewport().push_input(key)
+	await process_frame
+	check(boot.finished and warmup.show_sweep_label, "Skipping before the sweep starts hands the label back to the warm-up")
+	await settle(0.4)
+	check(not boot.use_warmup(null) and boot.warmup == null, "The boot screen lets go of the warm-up")
+	warmup.queue_free()
+
+	# Without a sweep signal (builds before the sweep), boot is unchanged.
+	var plain := PlainWarmup.new()
+	client.add_child(plain)
+	boot.start()
+	check(not boot.use_warmup(plain) and boot.warmup == null, "A warm-up without sweep progress is ignored")
+	deadline = Time.get_ticks_msec() + 4000
+	while boot.running and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(boot.finished and boot.phase == "READY", "Boot completes as before without a sweep (%s)" % boot.phase)
+	plain.queue_free()
+	await settle(0.7)
 
 
 ## Shop -> Hangar -> Shop before the stagger finishes: each card fades in once,
