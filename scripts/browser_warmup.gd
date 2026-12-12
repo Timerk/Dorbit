@@ -17,19 +17,23 @@ extends Node
 ## happen in the browser. Headless runs create none.
 ##
 ## The first desktop start for a game version, renderer and graphics driver
-## then sweeps the other presets: its first pass draws the scene again with each
-## preset's effects (and FSR 2 on Cinematic) before restoring the player's
-## settings. Like the main pass, each variant hides the scene and reveals one
+## then sweeps the presets up to this machine's recommended one (or the
+## player's, if higher): its first pass draws the scene again with each of
+## them (and FSR 2 on Cinematic when TAA is included) before restoring the
+## player's settings. An integrated GPU therefore sweeps Low and Medium only. Like the main pass, each variant hides the scene and reveals one
 ## material group per frame, so pipeline compiles spread over many short
 ## frames. One step cannot be split: the first frame with TAA (or FSR 2) makes
 ## Godot compile its motion-vector shader group for every loaded shader at
 ## once, about 6 s on a Vega 8 iGPU from a cold cache, even with the scene
 ## hidden. The progress label is drawn before that frame, so it stays on screen.
+## A higher preset chosen later in Settings compiles there instead, behind a
+## "Preparing graphics..." notice (SettingsMenu.select_preset), and is recorded
+## so neither path compiles it again.
 ## sweep_progressed (and sweep_progress) report variants done for a boot screen;
 ## until one connects, a small "Preparing graphics" label shows it. Godot keeps compiled shaders and pipelines in its on-disk shader
 ## and pipeline caches (both on by default), so the cold cache pays this once
 ## behind the menu instead of freezing the first flight after a preset switch.
-## SWEEP_PATH records the sweep so later starts skip it: some integrated GPUs
+## SWEEP_PATH records the variants swept so later starts skip them: some integrated GPUs
 ## recompile TAA's motion-vector pipelines on every start whatever the cache,
 ## and sweeping would then hold every opening menu for seconds. Later passes,
 ## after a change in the menu, draw only the chosen settings.
@@ -79,7 +83,8 @@ var requested_msec: int = 0
 var finished_msec: int = -1
 ## Desktop: settings still to draw for a frame each in the first pass's sweep,
 ## whether that sweep has started, and how many variants it has drawn.
-var sweep: Array[GameSettings] = []
+var sweep: Dictionary[String, GameSettings] = {}
+var sweep_current: String = ""
 var swept: bool = false
 var swept_variants: int = 0
 ## Variants done / total of the running or last sweep; (0, 0) before any.
@@ -166,6 +171,7 @@ func _process(_delta: float) -> void:
 				else:
 					# Show the new count for a frame before the next variant's
 					# first frame, which may block while it compiles.
+					record_variants(PackedStringArray([sweep_current]))
 					report_sweep(sweep_progress.x + 1)
 					sweep_group = -1
 					drawn = false
@@ -292,8 +298,40 @@ func reveal_next() -> void:
 func wants_sweep() -> bool:
 	if swept or sector.browser or OS.has_feature("web"):
 		return false
+	return not pending_variants().is_empty()
+
+
+## The highest preset a start sweeps: this machine's recommendation, or the
+## player's own preset if higher.
+func sweep_ceiling() -> int:
+	return maxi(GameSettings.recommended_preset(), sector.settings.preset_index())
+
+
+func pending_variants() -> Dictionary[String, GameSettings]:
+	var variants := RenderPipeline.warmup_variants(sweep_ceiling())
+	for name in recorded_variants():
+		variants.erase(name)
+	return variants
+
+
+## Variants already compiled for this game version, renderer and driver.
+static func recorded_variants() -> PackedStringArray:
 	var record := ConfigFile.new()
-	return record.load(SWEEP_PATH) != OK or record.get_value("warmup", "swept", "") != sweep_key()
+	if record.load(SWEEP_PATH) != OK or record.get_value("warmup", "key", "") != sweep_key():
+		return PackedStringArray()
+	var names: Variant = record.get_value("warmup", "variants", PackedStringArray())
+	return PackedStringArray(names) if names is PackedStringArray or names is Array else PackedStringArray()
+
+
+static func record_variants(names: PackedStringArray) -> void:
+	var recorded := recorded_variants()
+	for name in names:
+		if not name in recorded:
+			recorded.append(name)
+	var record := ConfigFile.new()
+	record.set_value("warmup", "key", sweep_key())
+	record.set_value("warmup", "variants", recorded)
+	record.save(SWEEP_PATH)
 
 
 ## Changes whenever the cached shaders and pipelines may no longer apply.
@@ -305,7 +343,7 @@ static func sweep_key() -> String:
 
 func begin_sweep() -> void:
 	swept = true
-	sweep = RenderPipeline.warmup_variants()
+	sweep = pending_variants()
 	state = State.SWEEP
 	if show_sweep_label:
 		var layer := CanvasLayer.new()
@@ -335,12 +373,11 @@ func report_sweep(done: int) -> void:
 func sweep_next() -> void:
 	drawn = false
 	if sweep.is_empty():
-		var record := ConfigFile.new()
-		record.set_value("warmup", "swept", sweep_key())
-		record.save(SWEEP_PATH)
 		finish()
 		return
-	RenderPipeline.apply_view(sector, sweep.pop_front())
+	sweep_current = sweep.keys()[0]
+	RenderPipeline.apply_view(sector, sweep[sweep_current])
+	sweep.erase(sweep_current)
 	swept_variants += 1
 	restore()
 	for group: Array in groups:

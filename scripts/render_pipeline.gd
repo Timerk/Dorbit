@@ -136,22 +136,23 @@ static func apply_view(sector: Node3D, preferences: GameSettings) -> void:
 		apply(world, sun, preferences)
 
 
-## Settings whose effect pipelines a desktop start compiles behind the menu:
-## every preset on the running renderer (Low covers FSR 1) and, on Cinematic,
-## FSR 2, which no preset uses.
-static func warmup_variants() -> Array[GameSettings]:
-	var variants: Array[GameSettings] = []
-	for index in GameSettings.PRESETS.size():
+## Settings whose effect pipelines a desktop start may compile behind the menu,
+## by name: the presets up to `highest` on the running renderer (Low covers
+## FSR 1) and, on Cinematic once a TAA preset is included, FSR 2, which no
+## preset uses.
+static func warmup_variants(highest: int) -> Dictionary[String, GameSettings]:
+	var variants: Dictionary[String, GameSettings] = {}
+	for index in clampi(highest, 0, GameSettings.PRESETS.size() - 1) + 1:
 		var preset := GameSettings.new()
 		preset.apply_preset(index)
-		variants.append(preset)
-	if cinematic():
+		variants[GameSettings.PRESET_NAMES[index].to_lower()] = preset
+	if cinematic() and highest >= 2:
 		var fsr2 := GameSettings.new()
-		fsr2.apply_preset(GameSettings.PRESETS.size() - 1)
+		fsr2.apply_preset(highest)
 		fsr2.temporal_aa = 2
 		fsr2.normalize_antialiasing()
 		fsr2.render_scale = 0.75
-		variants.append(fsr2)
+		variants["fsr2"] = fsr2
 	return variants
 
 

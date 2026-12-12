@@ -90,7 +90,7 @@ func _ready() -> void:
 		tabs.set_tab_title(index, tabs.get_tab_title(index).to_upper())
 	var footer := HBoxContainer.new()
 	rows.add_child(footer)
-	compile_status = label(footer, "Compiling shaders...", 14)
+	compile_status = label(footer, "Preparing graphics...", 14)
 	compile_status.add_theme_color_override("font_color", StationUi.AMBER)
 	compile_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	compile_status.hide()
@@ -556,6 +556,10 @@ func select_preset(index: int) -> void:
 	await get_tree().process_frame
 	while is_instance_valid(sector.browser_warmup) and sector.browser_warmup.busy():
 		await get_tree().process_frame
+	# The flight view or the warm-up pass has now drawn this preset; a later
+	# start need not sweep it. In flight the view behind Settings draws it.
+	if not sector.browser and not OS.has_feature("web"):
+		BrowserWarmup.record_variants(PackedStringArray([GameSettings.PRESET_NAMES[index].to_lower()]))
 	compile_status.hide()
 
 

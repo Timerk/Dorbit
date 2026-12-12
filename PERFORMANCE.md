@@ -163,21 +163,36 @@ GPU driver's own cache could not be cleared, so every run after the first had it
   4.9 s on this iGPU even on a warm Godot shader and pipeline cache: its
   motion-vector pipelines are rebuilt on every start here. The sweep therefore runs
   once per game version, renderer and driver (`user://shader-warmup.cfg`), not every
-  start. On this iGPU a later start that switches to a TAA preset in flight still
-  stalls (2.7 s above); the RX 6800's warm runs showed no such freeze.
+  start. On this iGPU a later start that switched to a TAA preset in flight still
+  stalled (2.7 s above); the RX 6800's warm runs showed no such freeze. Presets
+  are now chosen in Settings, which compiles them there (below).
 - **Sweep split across frames.** The first version drew each variant in a single
   frame, and its longest menu frame was 6,394 ms. Each variant now hides the scene
   and reveals one material group per frame, and the progress label gets a frame
-  on screen before each variant. Cold, on a fresh profile: the sweep took 9.3 s
-  (7.8–17.1 s after launch). Every frame stayed under 0.7 s except one of 5,062 ms
-  (6,235 ms in an earlier run). That frame is TAA's first, and it happens with the
-  scene hidden: Godot then compiles its motion-vector ("advanced") shader group for
-  every loaded shader at once, which a script cannot split. It was already paid
-  this way, behind the menu, by any player starting on High (6,097 ms above), and
-  mid-flight by anyone switching to a TAA preset. It sits right at Windows' 5 s
-  "Not responding" threshold on this iGPU. Removing it would need an engine change
-  or a separate render thread (`rendering/driver/threads/thread_model`), which this
-  PR does not attempt.
+  on screen before each variant. Sweeping every preset then took 9.3 s cold, with
+  every frame under 0.7 s except one of 5,062 ms (6,235 ms in another run). That
+  frame is TAA's first, and it happens even with the scene hidden: Godot compiles
+  its motion-vector ("advanced") shader group for every loaded shader at once,
+  which a script cannot split. It sits at Windows' 5 s "Not responding" threshold.
+- **Sweep limited to the machine's default.** A start therefore sweeps only the
+  presets up to the recommended one (Medium on this iGPU, High with a dedicated
+  GPU), or the player's own if higher, plus FSR 2 once TAA is included. A higher
+  preset chosen later in Settings compiles there, while Settings stays open behind
+  "Preparing graphics...". `user://shader-warmup.cfg` records every variant
+  compiled either way. Measured on this laptop, Low saved, fresh profile and cache:
+
+  | Step | Longest frame | Notes |
+  | --- | ---: | --- |
+  | First start, opening menu | 685 ms | Sweep of Low and Medium: 1.1 s (8.6–9.7 s after launch) |
+  | Choose Medium in Settings, in flight | 272 ms | Then 33 ms worst in 3 s of flight |
+  | Choose High in Settings, in flight | 5,894 ms | The TAA frame, with "Preparing graphics..." on screen; then 40 ms worst |
+  | Choose Ultra in Settings, in flight | 281 ms | Then 53 ms worst |
+  | Second start, now on Ultra | 3,378 ms | The player's own TAA preset, drawn by the main warm-up pass; the sweep added only FSR 2 (525 ms frame) |
+  | Second start, choosing Medium, High, Ultra | 325, 178, 244 ms | All recorded; flight afterwards at most 59 ms |
+
+  A player whose own preset uses TAA still pays that frame behind the opening menu
+  on each start on this iGPU, as before this PR. Removing it would need an engine
+  change or a separate render thread, which this PR does not attempt.
 - Switches still cost 0.2–0.6 s in both versions, warm or cold: the render
   buffers, MSAA targets and shadow atlas are reallocated.
 - Compatibility's cold compile was already paid behind the menu by the warm-up (the
