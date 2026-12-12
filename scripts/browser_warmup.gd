@@ -17,9 +17,16 @@ extends Node
 ## happen in the browser. Headless runs create none.
 ##
 ## The first desktop start for a game version, renderer and graphics driver
-## then sweeps the other presets: its first pass draws one frame with each
+## then sweeps the other presets: its first pass draws the scene again with each
 ## preset's effects (and FSR 2 on Cinematic) before restoring the player's
-## settings. Godot keeps compiled shaders and pipelines in its on-disk shader
+## settings. Like the main pass, each variant hides the scene and reveals one
+## material group per frame, so pipeline compiles spread over many short
+## frames. One step cannot be split: the first frame with TAA (or FSR 2) makes
+## Godot compile its motion-vector shader group for every loaded shader at
+## once, about 6 s on a Vega 8 iGPU from a cold cache, even with the scene
+## hidden. The progress label is drawn before that frame, so it stays on screen.
+## sweep_progressed (and sweep_progress) report variants done for a boot screen;
+## until one connects, a small "Preparing graphics" label shows it. Godot keeps compiled shaders and pipelines in its on-disk shader
 ## and pipeline caches (both on by default), so the cold cache pays this once
 ## behind the menu instead of freezing the first flight after a preset switch.
 ## SWEEP_PATH records the sweep so later starts skip it: some integrated GPUs
@@ -40,6 +47,10 @@ const SNAPSHOT_WAIT_MSEC := 15000
 const SWEEP_PATH := "user://shader-warmup.cfg"
 
 enum State { IDLE, DRAWING, FINAL, SWEEP }
+
+## Variants done and total while a preset sweep runs; emitted at its start, after
+## each variant and at its end (done == total). A boot screen can follow this.
+signal sweep_progressed(done: int, total: int)
 
 ## Extra content to draw during each pass, for materials that only exist on
 ## demand (combat effects, for example). Each Callable takes no arguments and
@@ -71,6 +82,15 @@ var finished_msec: int = -1
 var sweep: Array[GameSettings] = []
 var swept: bool = false
 var swept_variants: int = 0
+## Variants done / total of the running or last sweep; (0, 0) before any.
+var sweep_progress: Vector2i = Vector2i.ZERO
+## The next group the current variant reveals; -1 while the progress shown
+## for the coming variant gets a frame on screen first.
+var sweep_group: int = 0
+## Show the built-in progress label during a sweep. A boot screen that shows
+## sweep_progressed itself sets this to false.
+var show_sweep_label: bool = true
+var sweep_label: Label
 ## The last progress, readiness and game state reported to the page; tests read these.
 var reported: Vector2i = Vector2i(-1, -1)
 var reported_ready: bool = false
@@ -132,15 +152,23 @@ func _process(_delta: float) -> void:
 		State.FINAL:
 			if drawn:
 				if wants_sweep():
-					swept = true
-					sweep = RenderPipeline.warmup_variants()
-					state = State.SWEEP
-					sweep_next()
+					begin_sweep()
 				else:
 					finish()
 		State.SWEEP:
 			if drawn:
-				sweep_next()
+				if sweep_group < 0:
+					sweep_next()
+				elif sweep_group < groups.size():
+					reveal_group(groups[sweep_group])
+					sweep_group += 1
+					drawn = false
+				else:
+					# Show the new count for a frame before the next variant's
+					# first frame, which may block while it compiles.
+					report_sweep(sweep_progress.x + 1)
+					sweep_group = -1
+					drawn = false
 
 
 func begin() -> void:
@@ -255,9 +283,7 @@ static func material_key(instance: GeometryInstance3D) -> String:
 ## revealing several at once risked frames long enough to look like a stall.
 func reveal_next() -> void:
 	if shown_groups < total_groups:
-		for instance: GeometryInstance3D in groups[shown_groups]:
-			if is_instance_valid(instance):
-				RenderingServer.instance_set_visible(instance.get_instance(), instance.is_visible_in_tree())
+		reveal_group(groups[shown_groups])
 		shown_groups += 1
 	drawn = false
 	state = State.DRAWING
@@ -277,7 +303,35 @@ static func sweep_key() -> String:
 		str(ProjectSettings.get_setting("application/config/version", ""))])
 
 
-## Draws the next preset variant for a frame, then restores the player's settings.
+func begin_sweep() -> void:
+	swept = true
+	sweep = RenderPipeline.warmup_variants()
+	state = State.SWEEP
+	if show_sweep_label:
+		var layer := CanvasLayer.new()
+		layer.name = "SweepProgress"
+		layer.layer = 100
+		sweep_label = Label.new()
+		sweep_label.add_theme_font_size_override("font_size", 15)
+		sweep_label.add_theme_color_override("font_color", Color("ffb15c"))
+		sweep_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+		sweep_label.position += Vector2(24, -40)
+		layer.add_child(sweep_label)
+		add_child(layer)
+	report_sweep(0)
+	sweep_group = -1
+	drawn = false
+
+
+func report_sweep(done: int) -> void:
+	sweep_progress = Vector2i(done, done + sweep.size() if done == 0 else sweep_progress.y)
+	if is_instance_valid(sweep_label):
+		sweep_label.text = "Preparing graphics... %d/%d (a step can take a few seconds)" % [sweep_progress.x, sweep_progress.y]
+	sweep_progressed.emit(sweep_progress.x, sweep_progress.y)
+
+
+## Applies the next preset variant and hides the scene again, so the following
+## frames reveal it one material group at a time; then restores the player's settings.
 func sweep_next() -> void:
 	drawn = false
 	if sweep.is_empty():
@@ -288,6 +342,19 @@ func sweep_next() -> void:
 		return
 	RenderPipeline.apply_view(sector, sweep.pop_front())
 	swept_variants += 1
+	restore()
+	for group: Array in groups:
+		for instance: GeometryInstance3D in group:
+			if is_instance_valid(instance):
+				hidden.append(instance)
+				RenderingServer.instance_set_visible(instance.get_instance(), false)
+	sweep_group = 0
+
+
+func reveal_group(group: Array) -> void:
+	for instance: GeometryInstance3D in group:
+		if is_instance_valid(instance):
+			RenderingServer.instance_set_visible(instance.get_instance(), instance.is_visible_in_tree())
 
 
 func restore() -> void:
@@ -299,7 +366,11 @@ func restore() -> void:
 
 func finish() -> void:
 	if state == State.SWEEP:
+		restore()
 		sweep.clear()
+		if is_instance_valid(sweep_label):
+			sweep_label.get_parent().queue_free()
+		sweep_label = null
 		RenderPipeline.apply_view(sector, sector.settings)
 	for group: Array in groups:
 		if not group.is_empty() and is_instance_valid(group[0]):

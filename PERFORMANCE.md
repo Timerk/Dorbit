@@ -148,7 +148,8 @@ GPU driver's own cache could not be cleared, so every run after the first had it
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Before, cold | 760 | 60 / 43 | 448 / 35 | 6,431 / 6,431 | 956 / 231 | 443 / 96 |
 | Before, warm | 626 | 59 / 42 | 381 / 37 | 4,064 / 4,064 | 490 / 222 | 320 / 93 |
-| After, cold (two profiles) | 6,394 and 5,643 | 65 / 23 | 555 / 42 | 273 / 36 | 220 / 52 | 351 / 51 |
+| After, cold, one frame per variant (two profiles) | 6,394 and 5,643 | 65 / 23 | 555 / 42 | 273 / 36 | 220 / 52 | 351 / 51 |
+| After, cold, sweep split by material group (two profiles) | 6,235 and 5,062 | 58 / 14 | 457 / 25 | 189 / 31 | 206 / 38 | 381 / 46 |
 | After, warm (no sweep) | 380 | 38 / 17 | 215 / 22 | 2,719 / 2,719 | 230 / 45 | 261 / 45 |
 
 | Compatibility | Longest menu frame | START | Medium | High | Ultra |
@@ -164,6 +165,19 @@ GPU driver's own cache could not be cleared, so every run after the first had it
   once per game version, renderer and driver (`user://shader-warmup.cfg`), not every
   start. On this iGPU a later start that switches to a TAA preset in flight still
   stalls (2.7 s above); the RX 6800's warm runs showed no such freeze.
+- **Sweep split across frames.** The first version drew each variant in a single
+  frame, and its longest menu frame was 6,394 ms. Each variant now hides the scene
+  and reveals one material group per frame, and the progress label gets a frame
+  on screen before each variant. Cold, on a fresh profile: the sweep took 9.3 s
+  (7.8–17.1 s after launch). Every frame stayed under 0.7 s except one of 5,062 ms
+  (6,235 ms in an earlier run). That frame is TAA's first, and it happens with the
+  scene hidden: Godot then compiles its motion-vector ("advanced") shader group for
+  every loaded shader at once, which a script cannot split. It was already paid
+  this way, behind the menu, by any player starting on High (6,097 ms above), and
+  mid-flight by anyone switching to a TAA preset. It sits right at Windows' 5 s
+  "Not responding" threshold on this iGPU. Removing it would need an engine change
+  or a separate render thread (`rendering/driver/threads/thread_model`), which this
+  PR does not attempt.
 - Switches still cost 0.2–0.6 s in both versions, warm or cold: the render
   buffers, MSAA targets and shadow atlas are reallocated.
 - Compatibility's cold compile was already paid behind the menu by the warm-up (the

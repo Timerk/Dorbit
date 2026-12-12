@@ -1336,10 +1336,13 @@ uses Compatibility; the dedicated server stays headless.
   clients therefore draw the flight view once behind the opening menu, as the
   browser build already did, and again after a graphics change made in the menu.
   Preset changes show "Compiling shaders..." until that pass has drawn. The first
-  start for a game version, renderer and graphics driver also draws one frame of
-  every preset (and FSR 2) behind the menu, so a later switch finds its pipelines
-  in Godot's shader and pipeline caches; `user://shader-warmup.cfg` records that
-  sweep so later starts skip it. Effects
+  start for a game version, renderer and graphics driver also draws the scene with
+  every preset (and FSR 2) behind the menu, one material group per frame, so a later
+  switch finds its pipelines in Godot's shader and pipeline caches;
+  `user://shader-warmup.cfg` records that sweep so later starts skip it. A
+  "Preparing graphics n/N" label, or a boot screen following
+  `BrowserWarmup.sweep_progressed`, shows its progress. The first TAA frame still
+  compiles Godot's motion-vector shaders in one long frame. Effects
   that only exist on demand register a `BrowserWarmup.probe_factories` callable
   that returns a node for the pass to draw in view and then free.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;

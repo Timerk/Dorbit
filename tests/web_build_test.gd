@@ -223,25 +223,36 @@ func check_desktop_preset_sweep() -> void:
 	var cinematic := GameSettings.active_renderer() == "cinematic"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(BrowserWarmup.SWEEP_PATH))
 	check(warmup.wants_sweep(), "A desktop start without a sweep record sweeps the presets")
+	var reports: Array[Vector2i] = []
+	warmup.sweep_progressed.connect(func(done: int, total: int): reports.append(Vector2i(done, total)))
 	warmup.request()
 	var saw_fog := false
 	var saw_fsr2 := false
 	var saw_four_splits := false
+	var saw_label := false
+	var sweep_frames := 0
 	var frames := 0
-	while warmup.busy() and frames < 500:
+	while warmup.busy() and frames < 2000:
 		RenderingServer.frame_post_draw.emit()
 		await process_frame
 		frames += 1
+		if warmup.state == BrowserWarmup.State.SWEEP:
+			sweep_frames += 1
+			saw_label = saw_label or (is_instance_valid(warmup.sweep_label) and warmup.sweep_label.text.begins_with("Preparing graphics"))
 		saw_fog = saw_fog or environment.volumetric_fog_enabled
 		saw_fsr2 = saw_fsr2 or viewport.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2
 		saw_four_splits = saw_four_splits or (sector.get_node("Sun") as DirectionalLight3D).directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	var expected := GameSettings.PRESETS.size() + int(cinematic)
 	check(not warmup.busy() and warmup.swept_variants == expected, "The first desktop pass draws every preset variant (%d of %d)" % [warmup.swept_variants, expected])
 	check(saw_four_splits and saw_fog == cinematic and saw_fsr2 == cinematic, "The sweep reaches Ultra's shadows and, on Cinematic, its fog and FSR 2")
+	check(sweep_frames > expected * 2 and sweep_frames >= expected * warmup.total_groups, "Each variant reveals the scene one material group per frame (%d frames for %d groups)" % [sweep_frames, warmup.total_groups])
+	check(reports.size() == expected + 1 and reports[0] == Vector2i(0, expected) and reports[-1] == Vector2i(expected, expected) and warmup.sweep_progress == Vector2i(expected, expected), "The sweep reports its progress from 0/%d to %d/%d (%s)" % [expected, expected, expected, str(reports)])
+	check(saw_label and not is_instance_valid(warmup.sweep_label) and warmup.get_node_or_null("SweepProgress") == null, "A progress label shows during the sweep and is removed afterwards")
+	check(warmup.hidden.is_empty(), "The sweep leaves no instance hidden")
 	check(not environment.volumetric_fog_enabled and not environment.glow_enabled and viewport.scaling_3d_mode != Viewport.SCALING_3D_MODE_FSR2 and viewport.msaa_3d == Viewport.MSAA_DISABLED, "The sweep restores the player's Low settings")
 	warmup.request()
 	frames = 0
-	while warmup.busy() and frames < 500:
+	while warmup.busy() and frames < 2000:
 		RenderingServer.frame_post_draw.emit()
 		await process_frame
 		frames += 1
@@ -266,7 +277,9 @@ func check_desktop_preset_sweep() -> void:
 	await process_frame
 	sector.main_menu.hide()
 	await process_frame
-	check(warmup.state == BrowserWarmup.State.IDLE and not environment.glow_enabled and viewport.msaa_3d == Viewport.MSAA_DISABLED, "Leaving the menu mid-sweep restores the player's settings")
+	check(warmup.state == BrowserWarmup.State.IDLE and not environment.glow_enabled and viewport.msaa_3d == Viewport.MSAA_DISABLED and warmup.hidden.is_empty(), "Leaving the menu mid-sweep restores the player's settings and scene")
+	await process_frame
+	check(warmup.get_node_or_null("SweepProgress") == null, "Leaving the menu mid-sweep removes the progress label")
 	sector.queue_free()
 	await process_frame
 	Sector.browser = incoming
