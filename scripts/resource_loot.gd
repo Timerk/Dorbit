@@ -12,6 +12,8 @@ var next_id := 0
 var collect_clock := 0.0
 
 func clear() -> void:
+	for mesh: MeshInstance3D in meshes.values():
+		mesh.hide() # A wholesale reset is not a pickup; skip the sparkle.
 	for id: int in drops.keys():
 		apply_drop(id, {})
 	collect_clock = 0.0
@@ -44,6 +46,8 @@ func apply_drop(id: int, data: Dictionary) -> void:
 	if data.is_empty():
 		drops.erase(id)
 		if meshes.has(id):
+			if meshes[id].visible:
+				CombatVfx.pickup_sparkle(sector, meshes[id].global_position, (meshes[id].material_override as StandardMaterial3D).albedo_color)
 			meshes[id].queue_free()
 			meshes.erase(id)
 		return
@@ -57,6 +61,9 @@ func apply_drop(id: int, data: Dictionary) -> void:
 		mesh.mesh = shape
 		add_child(mesh)
 		meshes[id] = mesh
+		# A soft pulsing halo makes drops easy to spot; it hides with the box.
+		var halo := SectorVisuals.effect_mesh(mesh, "glow", "glow_material", Vector3.ZERO, Vector3(8, 8, 1))
+		halo.name = "Halo"
 	var richest := "prometium"
 	for resource: String in CargoResources.TYPES:
 		if data["resources"].has(resource):
@@ -70,6 +77,7 @@ func apply_drop(id: int, data: Dictionary) -> void:
 	material.emission = material.albedo_color
 	material.emission_energy_multiplier = 1.8
 	meshes[id].material_override = material
+	(meshes[id].get_node("Halo") as MeshInstance3D).set_instance_shader_parameter("tint", material.albedo_color)
 	meshes[id].position = data["position"]
 	meshes[id].visible = not SectorVisuals.explosion_active(sector, meshes[id].global_position)
 
@@ -81,6 +89,9 @@ func _process(delta: float) -> void:
 		var mesh := meshes[id]
 		mesh.visible = int(drops[id].get("map", 0)) == sector.map_id and not SectorVisuals.explosion_active(sector, mesh.global_position)
 		mesh.rotate_y(delta * 0.7)
+		var halo := mesh.get_node("Halo") as MeshInstance3D
+		halo.visible = SectorVisuals.effects_quality(sector) > 0
+		halo.set_instance_shader_parameter("opacity", 0.4 + 0.18 * sin(Time.get_ticks_msec() * 0.003 + id))
 
 func tick(delta: float) -> void:
 	for id: int in drops.keys():

@@ -226,7 +226,7 @@ Implemented for Scout, Sentinel and Heavy encounters during Milestone 3:
 
 - The selected target has larger lock brackets, its type and slot number, distance, shield and hull readouts. Friendly contacts say FRIEND with their peer ID; enemies say HOSTILE with their type and slot number. Station and selected-target captions are placed first. Secondary enemy and friendly captions are suppressed when they overlap; their off-screen labels and duplicate 3D labels are omitted.
 - Automatic fire distinguishes no target, disabled fire, active fire, out of range, outside the firing arc and blocked line of sight. Feedback consumes the existing `SpaceShip.firing_blocker` result used by shot validation. A client's interpolated geometry can briefly differ from the server under latency; the server still decides whether a shot fires.
-- Lasers have a narrow bright core, a soft camera-facing halo and brief muzzle/contact flashes, cyan for pilots and orange-red for aliens. Shield hits produce a localized ripple across a translucent curved shell; hull hits produce a hot flash and outward-moving, cooling sparks. Destruction produces a larger flash and radial debris streaks. Shield effects follow moving ships and remain at the final position on death. Clients observe authoritative health decreases without replaying damage. The existing reward message reports the local pilot's actual awarded share.
+- Lasers are layered bolts in the cartridge colour (orange-red for aliens): a white-hot core, coloured falloff, scrolling energy noise and a bright bolt head, with a star-shaped muzzle flash and an impact splash with sparks. Shield hits light a hexagonal energy lattice around the hit point and ride an expanding ripple; the hit that empties a shield breaks only the cells around it, and a shield at zero shows no dome. Hull hits add a hot flash, a spark burst, small glowing debris and a molten spot that sticks to the hull and cools. Destruction is a multi-stage blast (see Realistic in-flight lighting and effects). Shield effects follow moving ships and remain at the final position on death. Clients observe authoritative health decreases without replaying damage. The existing reward message reports the local pilot's actual awarded share.
 - Outpost 01 retains its distance marker, with a labeled edge arrow when outside the view. Station and target captions take priority over friendly captions.
 - Original procedural laser, shield, hull, destruction and confirmed station-service sounds use a six-voice pool, distance attenuation and repetition limits. Settings > Audio contains master/effects sliders and mute, saved locally in `user://audio.cfg`. Dedicated servers create no audio node and no impact meshes. Presentation never changes damage, prices or rewards.
 
@@ -1328,8 +1328,70 @@ than the development laptop:
 - A screen-space sun flare adds glare, a horizontal lens streak and ghosts. A physics
   ray hides it when asteroids, the station or ships block the sun.
 - On High effects, each pilot's drive lights its aft hull in the plume colour,
-  brightening with thrust and boost. Laser hits briefly light the target in the beam
-  colour, capped at 12 simultaneous laser lights.
+  brightening with thrust and boost. Laser hits and blasts briefly light nearby
+  surfaces, sharing a cap of 12 simultaneous effect lights.
+
+The December combat effects overhaul aims for a premium look on both renderers
+without changing combat timing, damage, networking or server behaviour:
+
+- Bright cores are HDR (above 1.0), so the Forward+ cinematic path's bloom picks
+  them up, while filmic tonemapping keeps them from clipping in Compatibility.
+  Additive light draws after fire and smoke so flashes are never buried in them.
+- Explosions run in stages: a white-hot flash with an anamorphic streak, domain-warped
+  fireballs that cool from white through orange to soot, a short heat ring (about
+  0.3 seconds, ending near 1.4 times the fireball's radius) that is thick, noise-broken
+  and faded, only adds light and bends the scene (a soft ring on Low; blasts under
+  4.5 m skip it), charred hull fragments, burning debris trails,
+  embers and smoke that lingers for about three seconds. Puff count, offsets, flash
+  tint and fragment count are randomized, and hulls larger than 8 m break up in one
+  or two delayed secondary blasts. The 1.2-second root and loot timing are unchanged;
+  particles outlive the root without delaying loot.
+- Shield hits keep the hex lattice local to the impact; the rest of the dome stays a
+  faint rim of about 25% that falls off towards the edges and fades further as the
+  shield runs low.
+- Kill debris is irregular charred hull plates and shards (three flat-shaded mesh
+  variants, every kill mixing all three) with varied size and spin. Torn edges glow
+  orange and cool through dull red to black within about a second.
+- Fireballs and smoke are round, noise-eroded sprites with no visible quad edges.
+  They use premultiplied alpha, so burning gas adds HDR light while cooled soot
+  occludes, and fade softly where they cut through hulls (depth fade on both renderers).
+- Effects tune a few constants per renderer on their shared materials
+  (`CombatVfx.tune_material`): on Forward+, laser cores are about 3.5 times hotter
+  with a wider soft halo, sparks are brighter and the flash bloom is tighter; on
+  Compatibility, smoke and cooled fireball soot are lighter and more opaque so they
+  read against black space.
+- Every effect material and particle shader is drawn once by an invisible probe
+  (`CombatVfx.build_warm_probe`) registered with `BrowserWarmup.probe_factories` (the
+  loading-pass hook from the Cinematic renderer work; builds without it skip it), and
+  again after each graphics change on Forward+, so first hits and kills do not stall.
+- Rockets carry a bright flickering engine, a hot ion streak and a world-space smoke
+  trail that dissipates after the rocket ends. Hits detonate in a small blast; misses
+  fizzle.
+- Engaging boost flashes each nozzle briefly (at most once every 1.5 s per ship);
+  boost runs the plume hotter blue, in the engine's own colour family. Arriving through a gate
+  plays a decelerating streak tunnel, a flash and a field-of-view kick on the local
+  camera. Loot boxes have a soft pulsing halo and sparkle when they disappear.
+- The chase camera shakes slightly on local shield and hull hits, nearby blasts,
+  boost and gate arrival, with a brief directional kick on hits. Shake offsets the
+  lens only; aim, flight and simulation are untouched. It reuses the effects level:
+  full on High, half on Low, none on Off. Amplitude is capped (0.22 m, 0.7 degrees).
+- Sparks, embers, debris, shards and smoke come from one pooled set of GPUParticles3D
+  emitters per rendered sector, reused round-robin, so steady fighting allocates no
+  particle nodes, buffers or materials. Low emits 40% of the particles and drops
+  dynamic lights, distortion and fragments. Hulls keep at most three molten spots.
+  Hit bursts and long-lived destruction bursts use separate emitter slots, so rapid
+  fire never cuts off a kill's embers or smoke. Dedicated servers create no roots,
+  pools, shake or transit effects.
+- Changing the effects level, jumping, disconnecting or starting a session clears
+  every effect root, pooled particle, detached rocket trail, molten mark and camera
+  shake, tunnel and field-of-view kick; rescues and respawns clear that ship's marks.
+  Replicated health updates pass the incoming shield, so a shield emptied by a
+  snapshot shatters just as it does on the authority.
+
+`tests/combat_vfx_gallery.gd` renders fixed shield, hull, hostile-fire and explosion
+review shots to `build/validation/combat-vfx`; `docs/combat-vfx/` keeps before/after
+comparisons. Shake strength, particle counts and blast timing remain playtesting
+settings.
 
 Brightness, dust density, cloud density, streak length, flare strength and explosion
 intensity remain visual playtesting settings. `tests/visual_gallery.gd` renders a fixed set of in-flight
