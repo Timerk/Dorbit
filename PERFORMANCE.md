@@ -200,6 +200,42 @@ GPU driver's own cache could not be cleared, so every run after the first had it
   freeze was not reproduced here. If it came from combat effects, #180's warm-up
   probe covers it.
 
+### Desktop start-up, 12 December 2026
+
+A cold boot of #181 merged with this branch showed a 7.5 s first frame on the
+Vega 8 laptop, past Windows' 5 s "Not responding" threshold. A temporary
+autoload probe (loaded through an untracked `override.cfg`) timed launch to the
+first drawn frame, and the longest frame in the 25 s after it. Each case used a
+fresh temporary profile and then a second, warm start on it. The AMD driver's
+own pipeline cache under LocalAppData could not be cleared. Other agents' tests
+were running, so absolute times varied between rounds by up to a third.
+
+| Build | Launch to first frame, cold / warm | Longest later frame, cold / warm |
+| --- | ---: | ---: |
+| `main`, Compatibility | 13.9 s / 10.5 s (12.7 / 7.7 in an earlier round) | 64 / 64 ms |
+| This branch before, Compatibility | 14.6 s / 10.5 s | 95 / 56 ms |
+| This branch before, Cinematic | 15.3 s / 13.3 s | 123 / 38 ms |
+| This branch now, Compatibility | 1.2 s / 1.0 s | 3,739 / 1,181 ms |
+| This branch now, Cinematic | 2.2 s / 1.2 s | 3,259 / 2,930 ms |
+
+`main` already had the stall on Compatibility; Forward+ added about 2–3 s. Timing
+`Sector._ready` showed where it went (warm, Cinematic): the engine reached the
+main scene after about 3 s (loading `sector.tscn` and the scripts it preloads),
+then the sector's setup took 6 s, 3.9 s of it creating every map's aliens.
+Loading their 15 GLB models was 3.6 s of that; instantiating them with the models
+cached took 0.12 s.
+
+The main scene is now `scenes/boot.tscn` (`GameBoot`). It draws a dark "DORBIT /
+Loading..." frame, loads `sector.tscn` and the alien, station, backdrop and
+console art (`assets/aliens`, `assets/sector`, `assets/ui`) on worker threads with
+`ResourceLoader.load_threaded_request` while frames keep running, then adds the
+sector and keeps the art referenced for ten frames. The sector's setup and first
+frame (environment 0.8 s, consoles 0.8 s, shader compiles) remain one block of
+1.2–3.7 s, under the threshold but still a hitch. Splitting `Sector._ready`
+itself across frames would be the follow-up. The browser and dedicated servers
+still load the sector directly; headless runs preload only the scene, because
+the placeholder renderer cannot create textures on worker threads.
+
 Reproduce (one rendered process at a time; isolated `APPDATA` recommended):
 
 ```

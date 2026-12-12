@@ -1349,6 +1349,9 @@ uses Compatibility; the dedicated server stays headless.
   `BrowserWarmup.sweep_progressed`, shows the sweep's progress. Effects
   that only exist on demand register a `BrowserWarmup.probe_factories` callable
   that returns a node for the pass to draw in view and then free.
+- Desktop clients start in a light boot scene that draws a loading frame within
+  about a second, then loads the sector and its art on worker threads, so the
+  window keeps answering. The browser and dedicated servers load the sector directly.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
   see `PERFORMANCE.md` for the integrated-GPU results.
 
