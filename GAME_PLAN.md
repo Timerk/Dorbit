@@ -485,6 +485,21 @@ navigation rail. The header shows the open page beside the brand. The rail
 uses tracked labels and marks the open page with an amber edge glow. Overview
 shades the hangar art behind its text and uses a chamfered specifications card
 and Start button.
+On 2026-12-10 the user requested an AAA front-end finish for the docked console,
+keeping every layout and function. Pages cross-fade and slide in with staggered
+cards; the rail glow and a shared hover/focus glow glide between items; wallet
+changes count up; cards use a shared glass material; the hangar backdrop drifts
+under a vignette; and the Overview hull orbits slowly. Desktop windows open on a
+boot screen with real start-up progress and tips, and Start plays a short
+launch transition over the live flight view. Quiet synthesized interface sounds
+follow the audio settings. Settings > Graphics > Interface > Reduce motion turns
+every animation off. None of this blocks input or delays launch. See the
+[front-end finish rules](docs/menu-design/README.md#front-end-finish).
+An art-direction review on 2026-12-11 grounded the hero hull: Overview and
+Hangar both show the live hull, lit to match the painted hangar, with a contact
+shadow and a faint floor reflection. Shop tiers that share one render get a
+tier glow and rank badge, and the product pane compares the item with what is
+fitted. The docked console holds flight-key hints until launch.
 
 The [approved flight HUD](docs/hud-design/README.md) omits the full-width header,
 uses a shared small top margin for contracts/radar, and aligns ship, destination
@@ -1237,6 +1252,10 @@ approach the former four-map allocation after visiting all of them. First visits
 use a brief gate-transit cover while geometry and the first frame render. All map
 colliders, gate range/protection data, arrival positions and alien populations
 exist from startup, including on dedicated servers, which build no visual scenery.
+Each distant asteroid belt uses three 160-instance batches of 320-triangle
+meshes. Foreground rocks use Godot's imported mesh LODs. The seven maps reuse
+the same three 512 px compressed, mipmapped material maps and the existing
+512 px sky radiance cubemap.
 
 ## Art and tools
 
@@ -1252,21 +1271,27 @@ The twelve ship meshes and model previews live under `assets/ships` and `assets/
 
 ### Outpost 01 environment art
 
-The sector uses blue/violet nebulae, a starfield, an ocean planet with cloud cover and atmospheric shading, textured irregular asteroids, an industrial docking station and distant derelict freighters. The visual research is recorded under `docs/research`.
+Outpost 01 looks out on a blue and teal nebula and the war-damaged colony
+ocean world. Surface shading adds coastal variation, sun glint, layered cloud
+cover with offset shadows, surviving night settlements and a luminous atmospheric
+limb. Broad nebula glow gives way to narrow dust lanes and emission filaments.
+Star clusters, distant galaxies and a structured solar corona enrich the sky.
+The corona tracks the flight light and the existing lens flare.
 
-Blender-generated GLBs and seamless stone textures are committed with their
-generator. Godot remains the runtime; the scenery renders on both the Cinematic
-(Forward+) and Compatibility renderers (see [cinematic rendering](#cinematic-renderer-and-graphics-presets)).
-Static nebula calculations bake into the sky cubemap; the background asteroid belt
-uses three instanced meshes. Distant scenery has no collision or interaction and
-now sits beyond the enlarged safe sector. Dedicated servers create only the existing
-obstacle physics. The original 24 asteroid positions/radii, station colliders and
-station services remain unchanged; sector size, radiation and random alien homes
-are described above.
+Blender supplies three asteroid families with narrow fracture bevels, deep impact
+craters and shared basalt, regolith and mineral seam maps. Derelict freighters
+have exposed frames, stained paneling, emergency lights and a sheared radiator. An external
+supply gantry with cargo racks dresses the station's reconstruction area
+beyond the flight boundary. The runtime art renders on both the Cinematic
+(Forward+) and Compatibility renderers (see [cinematic rendering](#cinematic-renderer-and-graphics-presets)),
+and dedicated servers build only obstacle physics. Editable Blender sources and
+review renders live under `art/environment-upgrade/` in the local archive.
 
-This visual pass covered the home sector. Connected maps, jump gates,
-new ships and encounters were implemented separately, as described in this plan. Visual density and performance on
-the group's devices still need human playtesting.
+The Outpost sun and dimmer reflected light give the colony a visible night
+crescent. Settlement lights fade out across the shadowed half of twilight. The
+colony's broken defenses form a debris belt with scattered deck sections and
+smaller fragments. The supply gantry uses weathered enamel, marked loading
+bays and recessed work lights.
 
 ### Larger Outpost 01 station
 
@@ -1556,6 +1581,11 @@ plus three additional maps reached through gates placed in the sectors. The
 reclamation campaign below revises the original simultaneous-access direction:
 maps can become available over time through campaign progress and content releases.
 Available maps have no individual level or equipment-upgrade requirements.
+
+The foreground rocks and distant belts use seven mineral palettes across the
+connected maps and gate arenas. Their planets share the surface shader with
+map-specific cloud cover and tint. The Outer Patrol and Sylith Hollow have
+dust rings, and Korrath Bastion shows lava fissures along the night side.
 
 Dorbit currently has no factions. This expansion adds no faction selection or
 separate faction territories. Reconsider factions only if a larger player

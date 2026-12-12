@@ -3,10 +3,13 @@
 Original models and textures generated for Dorbit by
 [tools/generate_sector_assets.py](../../tools/generate_sector_assets.py).
 
-- `asteroid-0/1/2.glb`: three irregular cratered rocks, 1,280 triangles each;
-  unit radius at most 0.98, scaled to each existing spherical collider.
-- `rock-albedo.png`, `rock-normal.png`: seamless 512 px procedural stone textures,
-  applied with local triplanar mapping in Godot.
+- `asteroid-0/1/2.glb`: three fractured, cratered families at up to 4,800 triangles
+  each with imported LODs. A maximum radius of 0.98 keeps them inside the
+  existing spherical collision envelopes.
+- `asteroid-belt-0/1/2.glb`: 320-triangle distant versions of the same families.
+- `rock-albedo.png`, `rock-normal.png` and `rock-orm.png`: 512 px triplanar
+  bakes shared across all maps. The packed map uses red for cavity occlusion,
+  green for perceptual roughness and blue for mineral reflectivity.
 - `outpost-01.glb`: Outpost 01's occupied decks, service hangar, offset tanks,
   communications dish and panel wings. The mesh has nine material surfaces.
   Built by [tools/build_station.py](../../tools/build_station.py), also called by
@@ -20,14 +23,21 @@ Original models and textures generated for Dorbit by
   UV set, baked by Blender for readable recesses even with runtime shadows off.
 - `station-panels.png`, `outpost-01_station-panels.png`: legacy ring-station maps,
   retained for existing references; the new station does not use them.
-- `derelict.glb`: damaged freighter with exposed ribs and unpowered engines,
-  placed beyond the playable sector; four material groups.
+- `derelict.glb`: damaged freighter with exposed ribs, detached hull fragments
+  and a sheared radiator. Panel colors are baked into the lit surface, under
+  the 512 px `freighter-panel-albedo.png` weathering tile. Recessed windows and
+  running lights use the emissive surface.
+- `outpost-supply-stage.glb`: cobalt and graphite cargo gantry with hazard
+  markings, a transfer trolley, and three emissive lamp surfaces. Its painted
+  surface uses matching `gantry-panel-albedo.png` and `gantry-roughness.png`
+  triplanar maps. Its source, the freighter and the rocks are in
+  `art/environment-upgrade/README.md` in the art archive.
 
 From the repository root in PowerShell:
 
 ```powershell
-& 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe' --background --python tools/generate_sector_assets.py
-powershell -ExecutionPolicy Bypass -File tools/dev.ps1 check
+rtk proxy 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe' -b --factory-startup --python-exit-code 1 --python tools/generate_sector_assets.py -- --render
+rtk proxy powershell -ExecutionPolicy Bypass -File tools/dev.ps1 check
 ```
 
 Blender 5.2.2 LTS was used. The script uses Blender's bundled Python/NumPy.
@@ -35,17 +45,16 @@ Commit regenerated GLBs, textures and Godot `.import` metadata. Runtime scripts
 load render resources only on clients; server obstacle generation consumes the
 original fixed random sequence for asteroids and the shared station box manifest.
 
-The background uses [space.gdshader](../../shaders/space.gdshader), with a detailed
-panorama sampled at screen resolution, sharp procedural stars and a separate
-radiance exposure for reflections. [planet.gdshader](../../shaders/planet.gdshader)
-wraps dedicated surface textures onto real spheres and draws a terminator,
-surviving city lights and the collector excavation. A thin additive atmosphere
-shell extends beyond the solid limb. The [texture sources and full prompts](campaign-textures.md)
-document the generated original artwork; it is separate from the Blender assets.
+The [sky shader](../../shaders/space.gdshader) shades the panorama at screen
+resolution with dust lanes, stars, galaxies and a solar corona. The reflection
+cubemap keeps a lower-frequency lighting pass. The [planet shader](../../shaders/planet.gdshader)
+adds ocean glint, layered clouds, settlement lights, volcanic fissures and a
+terminator to the existing surface maps. A thin atmosphere shell extends beyond
+the solid limb. See the [original texture sources](campaign-textures.md).
 
 The [campaign backdrop builder](../../scripts/sector_backdrop.gd) composes all
-four sectors from original procedural geometry and the existing asteroid,
-derelict and metal-panel assets. Beveled human modules, broken defense rings,
+seven maps and arenas from procedural geometry and the Blender meshes.
+Beveled human modules, broken defense rings,
 segmented alien collectors, salvage arms and relay pylons merge by material
 instead of creating a draw call for each component. Distant belts use three
 MultiMeshes per map, with 480 rocks of varied sizes. Planets have detailed terrain,
@@ -56,8 +65,8 @@ animates resource flow without particles or simulation nodes.
 
 These landmarks are outside the flight boundary and have no colliders or
 navigation contacts. Only the current map's backdrop is visible; dedicated
-servers create none of it. The outer maps reuse the original textured asteroid
-meshes inside their unchanged spherical physics envelopes. See the
+servers create none of it. Foreground rocks use the map's mineral palette
+inside the existing spherical physics envelopes. See the
 approved concepts (`art/map-background-concepts/README.md` in the art archive) and
 [rendered campaign review](../../docs/sector-art/campaign-backgrounds.md).
 

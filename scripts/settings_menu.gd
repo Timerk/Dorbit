@@ -54,6 +54,7 @@ var recover_lock_button: Button
 var recover_lock_armed_msec: int = -1
 var pending_action: String = ""
 var from_connection: bool = false
+var reduce_motion: CheckButton
 
 
 func _ready() -> void:
@@ -86,7 +87,9 @@ func _ready() -> void:
 	rows.add_child(tabs)
 	build_controls(page("Controls"))
 	build_audio(page("Audio"))
-	build_graphics(page("Graphics"))
+	var graphics := page("Graphics")
+	build_graphics(graphics)
+	build_interface(graphics)
 	for index in tabs.get_tab_count():
 		tabs.set_tab_title(index, tabs.get_tab_title(index).to_upper())
 	var footer := HBoxContainer.new()
@@ -773,3 +776,23 @@ func _process(_delta: float) -> void:
 			reset_progress_armed_msec = -1
 			reset_progress_button.text = RESET_PROGRESS
 		save_status.add_theme_color_override("font_color", FlightHud.RED if sector.settings.save_failed or sector.audio.save_failed else FlightHud.GREEN)
+
+
+## Interface preferences, in their own card after the graphics options.
+func build_interface(page_rows: VBoxContainer) -> void:
+	var rows := section(page_rows, "INTERFACE")
+	reduce_motion = checkbox(rows, "Reduce motion", func(value: bool):
+		set_reduce_motion(value)
+		sector.settings.save())
+	reduce_motion.tooltip_text = "Turns off menu transitions, hover glides, the idle hangar orbit, backdrop drift, card shimmer and the launch flash."
+	label(rows, "Pages and changes appear instantly, without animation.", 14)
+	panel.visibility_changed.connect(func(): reduce_motion.set_pressed_no_signal(sector.settings.reduce_motion))
+
+
+func set_reduce_motion(value: bool) -> void:
+	sector.settings.reduce_motion = value
+	MenuMotion.reduced = value
+	StationUi.set_glass_motion(not value)
+	# Running transitions, count-ups and flashes end in their final state now.
+	if value and is_instance_valid(sector.main_menu):
+		sector.main_menu.snap_motion()

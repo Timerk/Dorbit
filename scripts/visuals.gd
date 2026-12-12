@@ -12,6 +12,7 @@ const STREAK_SHADER := preload("res://shaders/combat_streak.gdshader")
 const SPARK_HOT := Color("ffe2ac")
 const SPARK_COOL := Color(1.0, 0.25, 0.03, 0.0)
 const SUN_ROTATION := Vector3(-30, -35, 0)
+const OUTPOST_SUN_ROTATION := Vector3(-30, -45, 0)
 const FIREBALL_SHADER := preload("res://shaders/explosion_fireball.gdshader")
 const DEBRIS_SHADER := preload("res://shaders/explosion_debris.gdshader")
 const LASER_SHADER := preload("res://shaders/laser_beam.gdshader")
@@ -168,13 +169,13 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		parent.add_child(world)
 		var sun := DirectionalLight3D.new()
 		sun.name = "Sun"
-		sun.rotation_degrees = SUN_ROTATION
+		sun.rotation_degrees = OUTPOST_SUN_ROTATION
 		sun.light_color = Color("ffdfbd")
 		sun.light_energy = 2.1
 		sun.light_specular = 0.8
 		RenderPipeline.configure_sun(sun)
 		parent.add_child(sun)
-		sky_material.set_shader_parameter("sun_direction", Basis.from_euler(SUN_ROTATION * PI / 180.0).z)
+		sky_material.set_shader_parameter("sun_direction", sun.basis.z)
 		sky_material.set_shader_parameter("sun_color", sun.light_color)
 		var fill := DirectionalLight3D.new()
 		fill.name = "Fill"
@@ -191,9 +192,9 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		distant_scenery(parent)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7301
-	var rock_surface: StandardMaterial3D
+	var rock_surfaces: Array[StandardMaterial3D] = []
 	if render:
-		rock_surface = asteroid_surface()
+		rock_surfaces = asteroid_surfaces(0)
 	for index in range(24):
 		var body := StaticBody3D.new()
 		body.name = "Asteroid%d" % index
@@ -206,7 +207,7 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 			var rock := (load("res://assets/sector/asteroid-%d.glb" % (index % 3)) as PackedScene).instantiate() as Node3D
 			rock.scale = Vector3.ONE * radius
 			rock.rotation = angles
-			apply_surface(rock, rock_surface)
+			apply_surface(rock, rock_surfaces[index % 3])
 			body.add_child(rock)
 		var collider := CollisionShape3D.new()
 		var shape := SphereShape3D.new()
@@ -294,17 +295,38 @@ static func effect_light(parent: Node3D, location: Vector3, color: Color, reach:
 	return light
 
 
-static func asteroid_surface() -> StandardMaterial3D:
-	# Real asteroids are dark; a low albedo leaves room for a bright sunlit rim.
-	var surface := material(Color("7a7774"))
-	surface.metallic = 0.0
-	surface.roughness = 1.0
+static func asteroid_surfaces(map: int) -> Array[StandardMaterial3D]:
+	var result: Array[StandardMaterial3D] = []
+	for variant in range(3):
+		result.append(asteroid_surface(map, variant))
+	return result
+
+
+static func asteroid_surface(map: int, variant: int) -> StandardMaterial3D:
+	var tint: Color = SectorBackdrop.ROCK_TINTS[map]
+	var cool := map in [0, 3, 4, 6]
+	var hues := [tint,
+		tint.lerp(Color("587eaa") if cool else Color("8f5043"), 0.65),
+		tint.lerp(Color("c3e3ed") if cool else Color("e6c6a0"), 0.64)]
+	var surface := material(hues[variant])
+	# Ice in Sylith Hollow keeps sharp glints from roughness without metal tinting.
+	surface.metallic = 0.0 if map == 6 else (0.72 if variant == 1 else 0.32)
+	surface.roughness = [0.98, 0.73, 0.89][variant]
+	surface.metallic_specular = 0.57
 	surface.albedo_texture = load("res://assets/sector/rock-albedo.png")
 	surface.normal_enabled = true
 	surface.normal_texture = load("res://assets/sector/rock-normal.png")
-	surface.normal_scale = 1.1
+	surface.normal_scale = 1.55
+	var packed := load("res://assets/sector/rock-orm.png") as Texture2D
+	surface.ao_enabled = true
+	surface.ao_texture = packed
+	surface.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	surface.roughness_texture = packed
+	surface.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	surface.metallic_texture = packed
+	surface.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 	surface.uv1_triplanar = true
-	surface.uv1_scale = Vector3.ONE * 2.5
+	surface.uv1_scale = Vector3.ONE * 0.93
 	return surface
 
 

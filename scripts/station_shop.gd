@@ -51,6 +51,10 @@ var purchase_decrease: Button
 var purchase_increase: Button
 var purchase_quantity: int = 1
 var purchase_quantity_label: Label
+var summary: Label
+var compare_title: Label
+var compare_grid: GridContainer
+var compared := ""
 
 
 static func ammo_description(kind: String) -> String:
@@ -204,23 +208,28 @@ func edit_quantity(resource: String, value: String) -> void:
 		quantities[resource].caret_column = mini(caret, quantities[resource].text.length())
 
 
+## Eight filters in two even rows of four, so every label keeps its padding and
+## tracking at the console's narrowest width instead of crowding one row.
 func build_categories(parent: Node) -> void:
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 2)
+	var tabs := GridContainer.new()
+	tabs.name = "Categories"
+	tabs.columns = 4
+	tabs.add_theme_constant_override("h_separation", 6)
+	tabs.add_theme_constant_override("v_separation", 4)
 	parent.add_child(tabs)
 	for id: String in CATEGORIES:
 		var entry := button(tabs, "All" if id == "all" else CATEGORIES[id], func(): select_category(id))
 		entry.add_theme_font_size_override("font_size", 15)
+		entry.custom_minimum_size.y = 34
 		entry.toggle_mode = true
 		entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		StationUi.tab(entry)
-		entry.add_theme_font_override("font", StationUi.tracked(true, 1))
-		entry.add_theme_constant_override("h_separation", 0)
+		entry.add_theme_font_override("font", StationUi.tracked(true, 2))
 		for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
-			var narrow := entry.get_theme_stylebox(state).duplicate() as StyleBoxFlat
-			narrow.content_margin_left = 4
-			narrow.content_margin_right = 4
-			entry.add_theme_stylebox_override(state, narrow)
+			var roomy := entry.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+			roomy.content_margin_left = 12
+			roomy.content_margin_right = 12
+			entry.add_theme_stylebox_override(state, roomy)
 		categories[id] = entry
 
 
@@ -265,9 +274,30 @@ func build_product(parent: Node) -> void:
 	product_rows = column(parent, 360, true)
 	product_title = text(product_rows, "", 32)
 	product_title.add_theme_font_override("font", StationUi.tracked(true, 2))
-	product_art = StationUi.art(product_rows, "laser", Vector2(0, 160))
+	# The product sits beside its numbers and a comparison with what is fitted.
+	var showcase := HBoxContainer.new()
+	showcase.name = "Showcase"
+	showcase.add_theme_constant_override("separation", 16)
+	showcase.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	product_rows.add_child(showcase)
+	product_art = StationUi.art(showcase, "laser", Vector2(150, 170))
 	product_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bonus = text(product_rows, "", 22)
+	var facts := VBoxContainer.new()
+	facts.name = "Facts"
+	facts.add_theme_constant_override("separation", 8)
+	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facts.size_flags_stretch_ratio = 1.15
+	facts.alignment = BoxContainer.ALIGNMENT_CENTER
+	showcase.add_child(facts)
+	bonus = text(facts, "", 20)
+	compare_title = StationUi.heading(facts, "", 12, StationUi.MUTED)
+	compare_grid = GridContainer.new()
+	compare_grid.name = "Comparison"
+	compare_grid.columns = 3
+	compare_grid.add_theme_constant_override("h_separation", 14)
+	compare_grid.add_theme_constant_override("v_separation", 3)
+	facts.add_child(compare_grid)
+	summary = text(product_rows, "", 15, StationUi.MUTED)
 
 
 func build_order(parent: Node) -> void:
@@ -400,7 +430,7 @@ func select_model(model: String) -> void:
 	for key: String in cards:
 		cards[key].set_pressed_no_signal(key == model)
 	var available := not model.is_empty()
-	product_art.texture = StationUi.texture(model if available else "ship")
+	StationUi.show_art(product_art, model if available else "ship", false)
 	product_title.text = catalog()[model]["name"] if available else "No selection"
 	var is_ship := ShipCatalog.MODELS.has(model)
 	if Ammunition.ROCKETS.has(model):
@@ -415,7 +445,7 @@ func select_model(model: String) -> void:
 		description = "An owned hull with its own fitting and cargo. Purchases do not switch your active ship."
 		var entry := ShipCatalog.info(model)
 		bonus.text = "%s hull\n%d m/s base cruise\n%d cargo units" % [credits_text(int(entry["hull"])), entry["speed"] * ShipCatalog.SPEED_SCALE, entry["cargo"]]
-		slot_hint = "%d laser / %d shared generator / %d extra slots" % [entry["lasers"], entry["generators"], entry["extras"]]
+		slot_hint = "%d laser / %d shared generator / %s" % [entry["lasers"], entry["generators"], StationUi.count(int(entry["extras"]), "extra slot")]
 	elif available:
 		description = "A rocket launcher for dedicated Rook ammunition. Loads one rocket per second and fires all loaded rounds together." if Equipment.MODELS[model]["kind"] == "launcher" else DESCRIPTIONS[Equipment.category(model)]
 		bonus.text = StationUi.bonus(model)
@@ -427,7 +457,104 @@ func select_model(model: String) -> void:
 		description = ""
 		bonus.text = ""
 		slot_hint = ""
+	summary.text = description
 	refresh()
+
+
+## The role an item fills on a ship; items of one role compare with each other.
+static func role(model: String) -> String:
+	if not Equipment.MODELS.has(model):
+		return ""
+	var info: Dictionary = Equipment.MODELS[model]
+	if info["kind"] == "generator":
+		return "shield" if info["shield"] > 0.0 else "engine"
+	return info["kind"] if info["kind"] in ["laser", "launcher"] else ""
+
+
+## [label, value, unit] for each compared statistic of an item or hull.
+static func stat_rows(model: String) -> Array:
+	if ShipCatalog.MODELS.has(model):
+		var entry := ShipCatalog.info(model)
+		return [["Hull", float(entry["hull"]), ""], ["Cruise", entry["speed"] * ShipCatalog.SPEED_SCALE, " m/s"], ["Cargo", float(entry["cargo"]), ""],
+			["Laser slots", float(entry["lasers"]), ""], ["Generator slots", float(entry["generators"]), ""], ["Extra slots", float(entry["extras"]), ""]]
+	var info: Dictionary = Equipment.MODELS.get(model, {})
+	match role(model):
+		"laser":
+			return [["Damage / shot", info["damage"], ""], ["Alien damage", info.get("npc_bonus", 0.0) * 100.0, "%"]]
+		"shield":
+			return [["Shield", info["shield"], ""], ["Absorption", info["absorption"] * 100.0, "%"], ["Regeneration", info.get("regen_bonus", 0.0) * 100.0, "%"]]
+		"engine":
+			return [["Speed", info["speed"], " m/s"]]
+		"launcher":
+			return [["Rockets / volley", float(info["capacity"]), ""]]
+	return []
+
+
+## Compares the selection with the active ship, or with its weakest fitted item
+## of the same role (the one an upgrade would replace). Empty when there is
+## nothing meaningful to compare, such as ammunition, extras or the active hull.
+func comparison(model: String) -> Dictionary:
+	var inventory := StationUi.inventory(sector)
+	var proposed := stat_rows(model)
+	if proposed.is_empty() or inventory.is_empty() or not inventory.get("ships", {}).has(inventory.get("active_ship", "")):
+		return {}
+	var against := ""
+	var current: Array = []
+	if ShipCatalog.MODELS.has(model):
+		against = ShipCatalog.canonical(inventory["ships"][inventory["active_ship"]])
+		if against == model:
+			return {}
+		current = stat_rows(against)
+	else:
+		for item: Dictionary in inventory.get("items", {}).values():
+			var fitted: String = item["model"]
+			if item["ship"] == inventory["active_ship"] and role(fitted) == role(model) and (against.is_empty() or stat_rows(fitted)[0][1] < stat_rows(against)[0][1]):
+				against = fitted
+		current = stat_rows(against) if not against.is_empty() else []
+	var rows: Array = []
+	for index in proposed.size():
+		var now: float = current[index][1] if not current.is_empty() else 0.0
+		# Rows where neither side has the statistic would only add noise.
+		if is_zero_approx(now) and is_zero_approx(proposed[index][1]) and index > 0:
+			continue
+		rows.append([proposed[index][0], now, proposed[index][1], proposed[index][2]])
+	var fitted_name: String = "" if against.is_empty() else (ShipCatalog.info(against)["name"] if ShipCatalog.MODELS.has(against) else Equipment.MODELS[against]["name"])
+	return {"title": ("VS ACTIVE  /  " if ShipCatalog.MODELS.has(model) else "VS EQUIPPED  /  ") + (fitted_name.to_upper() if not fitted_name.is_empty() else "NONE FITTED"), "fitted": not fitted_name.is_empty(), "rows": rows}
+
+
+static func stat_text(value: float, unit: String) -> String:
+	var whole := absf(value - roundf(value)) < 0.005
+	return (credits_text(roundi(value)) if whole else ("%.2f" % value).rstrip("0").rstrip(".")) + unit
+
+
+func update_comparison() -> void:
+	var inventory := StationUi.inventory(sector)
+	var key := "%s|%s|%s|%s" % [selected_model, inventory.get("revision", 0), inventory.get("active_ship", ""), inventory.get("items", {}).size()]
+	if key == compared:
+		return
+	compared = key
+	for child in compare_grid.get_children():
+		compare_grid.remove_child(child)
+		child.queue_free()
+	var result := comparison(selected_model)
+	compare_title.visible = not result.is_empty()
+	compare_grid.visible = not result.is_empty()
+	if result.is_empty():
+		return
+	compare_title.text = result["title"]
+	for caption: String in ["", "FITTED" if not ShipCatalog.MODELS.has(selected_model) else "ACTIVE", "THIS ITEM" if not ShipCatalog.MODELS.has(selected_model) else "THIS HULL"]:
+		var head := StationUi.heading(compare_grid, caption, 11, StationUi.MUTED)
+		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if caption in ["FITTED", "ACTIVE"] else HORIZONTAL_ALIGNMENT_LEFT
+	for row: Array in result["rows"]:
+		text(compare_grid, row[0], 15, StationUi.MUTED).autowrap_mode = TextServer.AUTOWRAP_OFF
+		var now := text(compare_grid, stat_text(row[1], row[3]) if result["fitted"] else "-", 15, FlightHud.INK)
+		now.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		now.autowrap_mode = TextServer.AUTOWRAP_OFF
+		var delta: float = row[2] - row[1]
+		var change := "" if is_zero_approx(delta) else "  %s%s" % ["+" if delta > 0 else "-", stat_text(absf(delta), row[3])]
+		var value := text(compare_grid, stat_text(row[2], row[3]) + change, 16, FlightHud.GREEN if delta > 0.0 else (FlightHud.RED if delta < 0.0 else FlightHud.INK))
+		value.add_theme_font_override("font", StationUi.BOLD)
+		value.autowrap_mode = TextServer.AUTOWRAP_OFF
 
 
 func purchase(model: String) -> void:
@@ -491,6 +618,12 @@ func purchase_blocker(model: String) -> String:
 		return "Ammunition limit reached."
 	var shortfall := purchase_total(model) - sector.credits
 	return "Need %s more CR" % credits_text(shortfall) if shortfall > 0 else ""
+
+
+## The balance after an affordable purchase. A shortfall is shown once, by the
+## red availability line ("Need N more CR"), so this stays empty then.
+static func after_text(remaining: int) -> String:
+	return "After: %s CR" % credits_text(remaining) if remaining >= 0 else ""
 
 
 func select_cargo(cargo: bool) -> void:
@@ -588,7 +721,7 @@ func refresh() -> void:
 		ownership.text = "%s shots held / shared across ships" % credits_text(int(sector.player.ammo[selected_model]))
 		delivery = "%s shots to ammunition inventory" % credits_text(purchase_quantity * Ammunition.BATCH_SIZE) if for_sale else "Future quests and special rewards"
 		var remaining := sector.credits - purchase_total(selected_model)
-		balance.text = "After: %s" % ("%s CR" % credits_text(remaining) if remaining >= 0 else "Insufficient funds") if for_sale else ""
+		balance.text = after_text(remaining) if for_sale else ""
 		var reason := purchase_blocker(selected_model)
 		availability.text = reason if not reason.is_empty() else "Ready to purchase"
 		availability.add_theme_color_override("font_color", FlightHud.RED if not reason.is_empty() else FlightHud.GREEN)
@@ -597,7 +730,7 @@ func refresh() -> void:
 		ownership.text = "Not owned" if owned.is_empty() else ("Active ship" if owned == inventory.get("active_ship") else "Owned / available to activate")
 		delivery = "Empty hull to hangar\nActivate and fit in Ship equipment."
 		var remaining := sector.credits - ShipCatalog.price(selected_model)
-		balance.text = "" if not owned.is_empty() else "After: %s" % ("%s CR" % credits_text(remaining) if remaining >= 0 else "Insufficient funds")
+		balance.text = "" if not owned.is_empty() else after_text(remaining)
 		var reason := purchase_blocker(selected_model)
 		availability.text = reason if not reason.is_empty() else "Ready to purchase"
 		availability.add_theme_color_override("font_color", FlightHud.MUTED if not owned.is_empty() else (FlightHud.RED if not reason.is_empty() else FlightHud.GREEN))
@@ -614,7 +747,7 @@ func refresh() -> void:
 					installed += 1
 		ownership.text = "OWNED %d   /   %d in storage   /   %d installed" % [stored + installed, stored, installed]
 		var remaining := sector.credits - purchase_total(selected_model)
-		balance.text = "After: %s" % ("%s CR" % credits_text(remaining) if remaining >= 0 else "Insufficient funds") if for_sale else ""
+		balance.text = after_text(remaining) if for_sale else ""
 		var reason := purchase_blocker(selected_model)
 		availability.text = reason if not reason.is_empty() else "Ready to purchase"
 		availability.add_theme_color_override("font_color", FlightHud.RED if not reason.is_empty() else FlightHud.GREEN)
@@ -623,4 +756,5 @@ func refresh() -> void:
 	availability.visible = not selected_model.is_empty() and not purchase_blocker(selected_model).is_empty()
 	balance.visible = not balance.text.is_empty()
 	product_title.tooltip_text = description + "\n" + slot_hint + "\n" + delivery
+	update_comparison()
 	product_title.mouse_filter = Control.MOUSE_FILTER_PASS

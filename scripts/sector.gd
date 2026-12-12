@@ -73,7 +73,18 @@ var settings_menu: SettingsMenu
 var spawn_rng := RandomNumberGenerator.new()
 var main_menu: MainMenu
 var skylab_menu: SkylabMenu
-var preflight: bool = false
+## Docked at the station console. Launching releases any held flight hint.
+var preflight: bool = false:
+	set(value):
+		preflight = value
+		if value:
+			released_hint = ""
+		elif not flight_hint.is_empty():
+			release_flight_hint.call_deferred()
+## A flight hint raised while docked waits here for launch.
+var flight_hint := ""
+## The hint just shown at launch; a launch notice moments later keeps it.
+var released_hint := ""
 var autopilot := FlightAutopilot.new()
 ## True while the browser build draws the flight view behind the opening menu.
 var warming_flight_view: bool = false
@@ -805,8 +816,34 @@ func story_state() -> Dictionary:
 
 
 func notify(message: String) -> void:
+	if not preflight and not released_hint.is_empty() and toast == released_hint and toast_time > 5.0 and message != released_hint:
+		message += " " + released_hint
+	released_hint = ""
 	toast = message
 	toast_time = 7.0
+
+
+## Hints about flight controls wait while docked, so the station console never
+## tells the pilot to press flight keys; they appear once the pilot launches.
+func notify_flight(message: String) -> void:
+	if preflight:
+		flight_hint = message
+	else:
+		notify(message)
+
+
+## After launch, the held hint joins the launch notice rather than replacing it.
+## The first-flight tutorial teaches navigation itself, so it drops the hint.
+func release_flight_hint() -> void:
+	if preflight or flight_hint.is_empty():
+		return
+	var hint := flight_hint
+	flight_hint = ""
+	if is_instance_valid(hud) and hud.layout.shown("tutorial"):
+		return
+	var fresh := toast_time > 6.0 and not toast.is_empty() and toast != hint
+	notify(toast + " " + hint if fresh else hint)
+	released_hint = "" if fresh else hint
 
 
 func build_maps() -> void:
@@ -845,7 +882,7 @@ func build_map_visuals(map: int) -> void:
 		rocks.position = SectorMaps.origin(map)
 		add_child(rocks)
 		map_scenery[map].append(rocks)
-		var surface := SectorVisuals.asteroid_surface()
+		var surfaces := SectorVisuals.asteroid_surfaces(map)
 		for index in map_terrain[map].get_child_count():
 			var body := map_terrain[map].get_child(index) as StaticBody3D
 			var radius := (body.get_child(0).shape as SphereShape3D).radius
@@ -853,7 +890,7 @@ func build_map_visuals(map: int) -> void:
 			model.position = body.position
 			model.scale = Vector3.ONE * radius
 			model.rotation = Vector3(index*0.71, index*1.13, index*0.37)
-			SectorVisuals.apply_surface(model, surface)
+			SectorVisuals.apply_surface(model, surfaces[index % 3])
 			rocks.add_child(model)
 	var gates := Node3D.new()
 	gates.name = "Map%dGates" % (map + 1)

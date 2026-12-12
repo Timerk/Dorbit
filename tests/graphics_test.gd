@@ -122,7 +122,7 @@ func run() -> void:
 		check(loaded.bloom == enabled and loaded.ssao == enabled, "Environment toggles save immediately")
 		menu.sync_controls()
 		check(menu.bloom.button_pressed == enabled and menu.ssao.button_pressed == enabled, "Environment toggles reflect saved state")
-	var surface := SectorVisuals.asteroid_surface()
+	var surface := SectorVisuals.asteroid_surface(0, 0)
 	check(surface.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC, "Asteroid materials support anisotropic filtering")
 	var station := Node3D.new()
 	SectorVisuals.station(station, Vector3.ZERO)

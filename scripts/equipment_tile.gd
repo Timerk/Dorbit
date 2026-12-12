@@ -65,7 +65,7 @@ func refresh() -> void:
 		caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		caption.add_theme_font_size_override("font_size", 12)
 		artwork.modulate = Color.WHITE
-		artwork.texture = StationUi.texture(model)
+		StationUi.show_art(artwork, model, false)
 		var info: Dictionary = Equipment.MODELS[model]
 		caption.text = info.get("short_name", info["name"])
 		tooltip_text = "%s\n%s\n%s" % [info["name"], StationUi.bonus(model), "In inventory / Shift-click to equip" if slot.is_empty() else slot.capitalize()]

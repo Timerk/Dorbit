@@ -182,7 +182,7 @@ func begin() -> void:
 	gate.reset()
 	gate_summary = {"active": false}
 	part_rng.randomize()
-	sector.notify("Alien contacts scattered across the sector. Press M to choose a destination.")
+	sector.notify_flight("Alien contacts scattered across the sector. Press %s to choose a destination." % GameSettings.binding_text("sector_map"))
 
 
 func add_player(id: int, location: Vector3) -> void:
