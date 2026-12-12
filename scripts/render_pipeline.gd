@@ -106,11 +106,10 @@ static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences:
 	environment.volumetric_fog_enabled = full and preferences.volumetric_fog
 	environment.adjustment_color_correction = grade_lut(full, preferences.color_grade)
 	if full:
-		# Half-size screen-space passes keep the cost down; the highest shadow
-		# level (Ultra) also runs them at full size and quality.
-		var ultra := preferences.shadow_quality == 3
-		RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_HIGH if ultra else RenderingServer.ENV_SSAO_QUALITY_MEDIUM, not ultra, 0.5, 2, 50.0, 300.0)
-		RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_HIGH if ultra else RenderingServer.ENV_SSIL_QUALITY_MEDIUM, not ultra, 0.5, 4, 50.0, 300.0)
+		# Half-size medium-quality passes at every level. Full-size high quality
+		# made Ultra much slower with no difference visible in the gallery.
+		RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 50.0, 300.0)
+		RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_MEDIUM, true, 0.5, 4, 50.0, 300.0)
 	sun.shadow_enabled = preferences.shadow_quality > 0
 	if sun.shadow_enabled:
 		var level := preferences.shadow_quality - 1
@@ -122,6 +121,38 @@ static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences:
 	var post := world.get_parent().get_node_or_null("FilmPost") as FilmPost
 	if post != null:
 		post.enabled = preferences.film_effects
+
+
+## Applies image-quality preferences to a sector's viewport and environment
+## only, without window or preview changes. The warm-up uses it to draw other
+## presets' pipelines for a frame each and then to restore the player's own.
+static func apply_view(sector: Node3D, preferences: GameSettings) -> void:
+	var viewport := sector.get_viewport()
+	apply_viewport(viewport, preferences)
+	viewport.anisotropic_filtering_level = preferences.anisotropic_filtering as Viewport.AnisotropicFiltering
+	var world := sector.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	var sun := sector.get_node_or_null("Sun") as DirectionalLight3D
+	if world != null and sun != null:
+		apply(world, sun, preferences)
+
+
+## Settings whose effect pipelines a desktop start compiles behind the menu:
+## every preset on the running renderer (Low covers FSR 1) and, on Cinematic,
+## FSR 2, which no preset uses.
+static func warmup_variants() -> Array[GameSettings]:
+	var variants: Array[GameSettings] = []
+	for index in GameSettings.PRESETS.size():
+		var preset := GameSettings.new()
+		preset.apply_preset(index)
+		variants.append(preset)
+	if cinematic():
+		var fsr2 := GameSettings.new()
+		fsr2.apply_preset(GameSettings.PRESETS.size() - 1)
+		fsr2.temporal_aa = 2
+		fsr2.normalize_antialiasing()
+		fsr2.render_scale = 0.75
+		variants.append(fsr2)
+	return variants
 
 
 ## Antialiasing and upscaling. Temporal modes are Forward+ only.

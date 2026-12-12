@@ -30,6 +30,7 @@ func run() -> void:
 	check_no_area_lights()
 	await check_networking()
 	await check_flight_view_warmup()
+	await check_desktop_preset_sweep()
 	print("Web build: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -195,6 +196,77 @@ func check_networking() -> void:
 	check(sector.multiplayer.multiplayer_peer is LoopbackPeer and sector.session.local and (sector.session.active or sector.session.connecting),
 		"Refused networking keeps the offline pilot on its in-process server")
 	check(sector.find_children("*", "AreaLight3D", true, false).is_empty(), "The browser sector contains no area light")
+	sector.queue_free()
+	await process_frame
+	Sector.browser = incoming
+
+
+## A rendered desktop start draws every preset's effects for a frame behind the
+## menu, so a later preset switch does not compile pipelines mid-flight. Headless
+## desktop runs create no warm-up, so the test adds the node a rendered start would.
+func check_desktop_preset_sweep() -> void:
+	var incoming := Sector.browser
+	Sector.browser = false
+	var sector: Sector = preload("res://scenes/sector.tscn").instantiate()
+	sector.offline = true
+	root.add_child(sector)
+	await process_frame
+	var warmup := BrowserWarmup.new()
+	warmup.name = "BrowserWarmup"
+	warmup.sector = sector
+	sector.browser_warmup = warmup
+	sector.add_child(warmup)
+	sector.settings.apply_preset(0)
+	sector.apply_graphics(false)
+	var environment := (sector.get_node("WorldEnvironment") as WorldEnvironment).environment
+	var viewport := sector.get_viewport()
+	var cinematic := GameSettings.active_renderer() == "cinematic"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(BrowserWarmup.SWEEP_PATH))
+	check(warmup.wants_sweep(), "A desktop start without a sweep record sweeps the presets")
+	warmup.request()
+	var saw_fog := false
+	var saw_fsr2 := false
+	var saw_four_splits := false
+	var frames := 0
+	while warmup.busy() and frames < 500:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames += 1
+		saw_fog = saw_fog or environment.volumetric_fog_enabled
+		saw_fsr2 = saw_fsr2 or viewport.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2
+		saw_four_splits = saw_four_splits or (sector.get_node("Sun") as DirectionalLight3D).directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	var expected := GameSettings.PRESETS.size() + int(cinematic)
+	check(not warmup.busy() and warmup.swept_variants == expected, "The first desktop pass draws every preset variant (%d of %d)" % [warmup.swept_variants, expected])
+	check(saw_four_splits and saw_fog == cinematic and saw_fsr2 == cinematic, "The sweep reaches Ultra's shadows and, on Cinematic, its fog and FSR 2")
+	check(not environment.volumetric_fog_enabled and not environment.glow_enabled and viewport.scaling_3d_mode != Viewport.SCALING_3D_MODE_FSR2 and viewport.msaa_3d == Viewport.MSAA_DISABLED, "The sweep restores the player's Low settings")
+	warmup.request()
+	frames = 0
+	while warmup.busy() and frames < 500:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames += 1
+	check(not warmup.busy() and warmup.swept_variants == expected, "Later passes draw only the chosen settings")
+	var later := BrowserWarmup.new()
+	later.sector = sector
+	check(not later.wants_sweep(), "Later starts with the same game, renderer and driver skip the sweep")
+	var stale := ConfigFile.new()
+	stale.set_value("warmup", "swept", "an older driver")
+	stale.save(BrowserWarmup.SWEEP_PATH)
+	check(later.wants_sweep(), "A changed driver, renderer or game version sweeps again")
+	later.free()
+	# Leaving the menu mid-sweep restores the player's settings too.
+	warmup.swept = false
+	warmup.request()
+	frames = 0
+	while warmup.state != BrowserWarmup.State.SWEEP and frames < 500:
+		RenderingServer.frame_post_draw.emit()
+		await process_frame
+		frames += 1
+	RenderingServer.frame_post_draw.emit()
+	await process_frame
+	sector.main_menu.hide()
+	await process_frame
+	check(warmup.state == BrowserWarmup.State.IDLE and not environment.glow_enabled and viewport.msaa_3d == Viewport.MSAA_DISABLED, "Leaving the menu mid-sweep restores the player's settings")
 	sector.queue_free()
 	await process_frame
 	Sector.browser = incoming

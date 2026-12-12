@@ -15,6 +15,17 @@ extends Node
 ## it draws the flight view once behind the menu so Forward+ compiles the
 ## preset's pipelines during loading rather than at START; page reports only
 ## happen in the browser. Headless runs create none.
+##
+## The first desktop start for a game version, renderer and graphics driver
+## then sweeps the other presets: its first pass draws one frame with each
+## preset's effects (and FSR 2 on Cinematic) before restoring the player's
+## settings. Godot keeps compiled shaders and pipelines in its on-disk shader
+## and pipeline caches (both on by default), so the cold cache pays this once
+## behind the menu instead of freezing the first flight after a preset switch.
+## SWEEP_PATH records the sweep so later starts skip it: some integrated GPUs
+## recompile TAA's motion-vector pipelines on every start whatever the cache,
+## and sweeping would then hold every opening menu for seconds. Later passes,
+## after a change in the menu, draw only the chosen settings.
 
 ## Where each alien kind of the current map waits in the player camera's frame
 ## during a pass, so its materials compile even when no alien is in view.
@@ -26,7 +37,9 @@ const PRELINK_WAIT_MSEC := 30000
 ## Report ready this long after a pass even if the offline session never delivered a snapshot.
 const SNAPSHOT_WAIT_MSEC := 15000
 
-enum State { IDLE, DRAWING, FINAL }
+const SWEEP_PATH := "user://shader-warmup.cfg"
+
+enum State { IDLE, DRAWING, FINAL, SWEEP }
 
 ## Extra content to draw during each pass, for materials that only exist on
 ## demand (combat effects, for example). Each Callable takes no arguments and
@@ -53,6 +66,11 @@ var total_groups: int = 0
 var drawn: bool = false
 var requested_msec: int = 0
 var finished_msec: int = -1
+## Desktop: settings still to draw for a frame each in the first pass's sweep,
+## whether that sweep has started, and how many variants it has drawn.
+var sweep: Array[GameSettings] = []
+var swept: bool = false
+var swept_variants: int = 0
 ## The last progress, readiness and game state reported to the page; tests read these.
 var reported: Vector2i = Vector2i(-1, -1)
 var reported_ready: bool = false
@@ -113,7 +131,16 @@ func _process(_delta: float) -> void:
 					state = State.FINAL
 		State.FINAL:
 			if drawn:
-				finish()
+				if wants_sweep():
+					swept = true
+					sweep = RenderPipeline.warmup_variants()
+					state = State.SWEEP
+					sweep_next()
+				else:
+					finish()
+		State.SWEEP:
+			if drawn:
+				sweep_next()
 
 
 func begin() -> void:
@@ -236,6 +263,33 @@ func reveal_next() -> void:
 	state = State.DRAWING
 
 
+func wants_sweep() -> bool:
+	if swept or sector.browser or OS.has_feature("web"):
+		return false
+	var record := ConfigFile.new()
+	return record.load(SWEEP_PATH) != OK or record.get_value("warmup", "swept", "") != sweep_key()
+
+
+## Changes whenever the cached shaders and pipelines may no longer apply.
+static func sweep_key() -> String:
+	return "|".join([Engine.get_version_info().string, RenderingServer.get_current_rendering_method(),
+		RenderingServer.get_video_adapter_name(), ",".join(OS.get_video_adapter_driver_info()),
+		str(ProjectSettings.get_setting("application/config/version", ""))])
+
+
+## Draws the next preset variant for a frame, then restores the player's settings.
+func sweep_next() -> void:
+	drawn = false
+	if sweep.is_empty():
+		var record := ConfigFile.new()
+		record.set_value("warmup", "swept", sweep_key())
+		record.save(SWEEP_PATH)
+		finish()
+		return
+	RenderPipeline.apply_view(sector, sweep.pop_front())
+	swept_variants += 1
+
+
 func restore() -> void:
 	for instance in hidden:
 		if is_instance_valid(instance):
@@ -244,6 +298,9 @@ func restore() -> void:
 
 
 func finish() -> void:
+	if state == State.SWEEP:
+		sweep.clear()
+		RenderPipeline.apply_view(sector, sector.settings)
 	for group: Array in groups:
 		if not group.is_empty() and is_instance_valid(group[0]):
 			seen[material_key(group[0])] = true

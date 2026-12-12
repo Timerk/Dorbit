@@ -17,7 +17,7 @@ func run() -> void:
 		check(GameSettings.startup_renderer() == "compatibility", "Startup reports the requested Compatibility renderer")
 		check(sector.settings.renderer == "compatibility" and menu.renderer.selected == 1, "The renderer choice survives restarting")
 		check(sector.settings.preset_index() == 3 and menu.preset.selected == 3, "The Ultra preset survives restarting")
-		check(sector.settings.ssil and sector.settings.ssr and sector.settings.volumetric_fog and sector.settings.temporal_aa == 2, "Cinematic options survive restarting")
+		check(sector.settings.ssil and sector.settings.ssr and sector.settings.volumetric_fog and sector.settings.temporal_aa == 1, "Cinematic options survive restarting")
 		# Leave the profile on the desktop default for later runs.
 		select(menu.renderer, 0)
 		var override := ConfigFile.new()
@@ -39,6 +39,12 @@ func run() -> void:
 	check(GameSettings.renderer_notice("cinematic", "cinematic", "compatibility").begins_with("Cinematic could not start"), "A Forward+ start that fell back is explained")
 	check(GameSettings.renderer_notice("compatibility", "cinematic", "compatibility") == "Active: Compatibility.", "Choosing Compatibility after a fallback clears the warning")
 
+	# Compatibility recognises graphics cards by name, since OpenGL reports no adapter type.
+	for adapter: String in ["AMD Radeon RX 6800", "NVIDIA GeForce RTX 4060 Laptop GPU", "Intel(R) Arc(TM) A770 Graphics", "Radeon Pro W6600", "Quadro P2000"]:
+		check(GameSettings.discrete_adapter_name(adapter), "%s counts as a dedicated GPU" % adapter)
+	for adapter: String in ["AMD Radeon(TM) Graphics", "AMD Radeon Vega 8 Graphics", "Intel(R) UHD Graphics 620", "Intel(R) Iris(R) Xe Graphics", "Intel(R) Arc(TM) Graphics", "AMD Radeon 780M", "llvmpipe (LLVM 15.0.7, 256 bits)", ""]:
+		check(not GameSettings.discrete_adapter_name(adapter), "%s counts as integrated" % adapter)
+
 	# Presets round-trip and any later change reads as Custom.
 	for index in GameSettings.PRESETS.size():
 		await select_preset(menu, index)
@@ -46,10 +52,13 @@ func run() -> void:
 		loaded.load_from()
 		check(loaded.preset_index() == index and menu.preset.selected == index, "%s preset applies and saves" % GameSettings.PRESET_NAMES[index])
 		check(environment.glow_enabled == loaded.bloom and environment.ssao_enabled == loaded.ssao, "%s preset updates the live environment" % GameSettings.PRESET_NAMES[index])
-	check(menu.graphics_options.temporal_aa.selected == 2 and menu.graphics_toggles.ssr.button_pressed, "Ultra shows its options in the menu")
+	check(menu.graphics_options.temporal_aa.selected == 1 and menu.graphics_toggles.ssr.button_pressed, "Ultra shows its options in the menu")
 	check(not menu.compile_status.visible, "The compiling notice clears after a preset change")
 	if GameSettings.active_renderer() == "cinematic":
+		check(root.use_taa and root.msaa_3d == Viewport.MSAA_2X and root.scaling_3d_mode != Viewport.SCALING_3D_MODE_FSR2, "Ultra uses TAA with 2x MSAA, not FSR 2 at native scale")
 		# FSR 2 owns antialiasing: the MSAA selector shows Off and is disabled.
+		select(menu.graphics_options.temporal_aa, 2)
+		check(root.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2 and root.msaa_3d == Viewport.MSAA_DISABLED, "FSR 2 replaces MSAA")
 		check(menu.quality.disabled and menu.quality.selected == 0 and sector.settings.msaa_3d == 0, "FSR 2 disables the MSAA selector, which shows Off")
 		var key := InputEventAction.new()
 		key.action = "quality"
@@ -60,13 +69,14 @@ func run() -> void:
 		check(not menu.quality.disabled and menu.graphics_options.temporal_aa.selected == 1, "The menu reflects the F4 change")
 		select(menu.graphics_options.temporal_aa, 2)
 		check(sector.settings.msaa_3d == 0 and menu.quality.selected == 0 and menu.quality.disabled, "Choosing FSR 2 turns MSAA off visibly")
+		select(menu.graphics_options.temporal_aa, 1)
+		select(menu.quality, 1)
 		check(sector.settings.preset_index() == 3, "Ultra is restored after the round trip")
-	# Compatibility ignores temporal AA; its Ultra keeps 2x MSAA instead of a hidden fallback.
+	# Ultra's 2x MSAA also antialiases Compatibility, which ignores temporal AA.
 	var compatibility_ultra := GameSettings.PRESETS[3].duplicate()
-	check(compatibility_ultra.msaa_3d == 0 and compatibility_ultra.temporal_aa == 2, "Ultra relies on FSR 2 on Cinematic")
+	check(compatibility_ultra.msaa_3d == 1 and compatibility_ultra.temporal_aa == 1, "Ultra uses TAA with 2x MSAA")
 	if GameSettings.active_renderer() == "cinematic":
 		check(environment.ssil_enabled and environment.ssr_enabled and environment.volumetric_fog_enabled, "Ultra enables SSIL, SSR and volumetric light")
-		check(root.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2 and root.msaa_3d == Viewport.MSAA_DISABLED, "FSR 2 replaces MSAA")
 		check(environment.tonemap_mode == Environment.TONE_MAPPER_ACES and environment.glow_blend_mode == Environment.GLOW_BLEND_MODE_MIX, "Cinematic uses ACES and energy-conserving bloom")
 		check(not menu.graphics_toggles.ssil.disabled, "Cinematic effects are available on Forward+")
 	check(environment.adjustment_enabled and environment.adjustment_color_correction is ImageTexture3D, "The colour grade applies a generated 3D LUT")

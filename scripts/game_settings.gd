@@ -39,8 +39,11 @@ const PRESETS := [
 	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 3, "shadow_quality": 2, "effects_quality": 2,
 		"temporal_aa": 1, "bloom": true, "ssao": true, "ssil": true, "ssr": false, "volumetric_fog": false,
 		"color_grade": true, "film_effects": true},
-	{"render_scale": 1.0, "msaa_3d": 0, "anisotropic_filtering": 4, "shadow_quality": 3, "effects_quality": 2,
-		"temporal_aa": 2, "bloom": true, "ssao": true, "ssil": true, "ssr": true, "volumetric_fog": true,
+	# Ultra adds what shows on screen (sharper four-split shadows, SSR on hulls,
+	# sunlit dust shafts) to High. FSR 2 at native scale and full-size SSAO/SSIL
+	# cost much more than TAA and half-size passes without a visible difference.
+	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 4, "shadow_quality": 3, "effects_quality": 2,
+		"temporal_aa": 1, "bloom": true, "ssao": true, "ssil": true, "ssr": true, "volumetric_fog": true,
 		"color_grade": true, "film_effects": true},
 ]
 const ACTIONS := {
@@ -233,7 +236,21 @@ static func renderer_notice(requested: String, startup: String, active: String) 
 
 ## First-start preset: High on a dedicated GPU, Medium on integrated or unknown GPUs.
 static func recommended_preset() -> int:
-	return 2 if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else 1
+	var discrete := RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU
+	return 2 if discrete or discrete_adapter_name(RenderingServer.get_video_adapter_name()) else 1
+
+
+## OpenGL drivers do not report the adapter type, so Compatibility recognises
+## desktop graphics cards by name: GeForce, Radeon RX/Pro, Intel Arc, Quadro.
+## Integrated parts ("AMD Radeon(TM) Graphics", Vega, Intel UHD/Iris, Arc in a
+## Core Ultra's "Arc Graphics") stay on Medium.
+static func discrete_adapter_name(adapter: String) -> bool:
+	var name := adapter.to_lower()
+	for integrated: String in ["radeon(tm) graphics", "radeon graphics", "vega", "uhd", "iris", "arc(tm) graphics", "arc graphics", "780m", "760m", "680m", "660m"]:
+		if integrated in name:
+			return false
+	var pattern := RegEx.create_from_string("geforce|quadro|nvidia rtx|radeon (\\(tm\\) )?(rx|pro)|intel\\(r\\) arc|intel arc")
+	return pattern.search(name) != null
 
 
 ## A preset's values on the running renderer.

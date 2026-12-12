@@ -93,8 +93,8 @@ Compatibility presets differ little, because it ignores the Cinematic-only optio
 (temporal AA, SSIL, SSR and volumetric fog). With identical settings ("Default"),
 Forward+ costs 4–6% on this iGPU. Medium is the recommended first-start preset for
 integrated GPUs and holds 60 fps at 1440 × 900 here. High (SSIL, TAA, 4x-filtered
-shadows) and Ultra (full-size SSAO/SSIL, SSR, volumetric light, FSR 2) are meant
-for dedicated GPUs. The RX 7600 has roughly five to six times this iGPU's shader
+shadows) and Ultra (at the time full-size SSAO/SSIL, SSR, volumetric light, FSR 2;
+trimmed on 12 December, below) are meant for dedicated GPUs. The RX 7600 has roughly five to six times this iGPU's shader
 throughput. Scaling the 2560 × 1600 rows by that factor suggests High near or above
 60 fps and Ultra below it, but this is an estimate, not a measurement. Measure on
 the reference PC before treating High as the 1440p default there.
@@ -113,6 +113,63 @@ below used a fresh profile with High saved and pressed START once the menu was r
 The compile cost therefore moves from flight into loading. The opening menu still
 shows one multi-second frame on a cold start on this iGPU. Later runs reuse Godot's
 and the driver's shader caches.
+
+### RX 6800 findings and the 12 December changes
+
+A benchmark of the merged build on an RX 6800 at 2560 × 1440 (VSync off, warm
+cache, median of two 10 s runs) held 60 fps on every preset: Cinematic Default 416,
+Low 607, Medium 320, High 235 and Ultra 134 fps; Compatibility 411, 650, 344, 342 and
+333 fps. It found two problems, addressed below. **An RX 6800 re-check of these
+changes is still pending**; the numbers below are from the Vega 8 laptop.
+
+**Ultra trimmed.** Ultra cost about 75% more frame time than High there with no
+visible difference. It now uses TAA with 2x MSAA instead of FSR 2 at native
+scale, and the same half-size SSAO/SSIL as High; it keeps four-split 4096 shadows,
+SSR and volumetric dust. `render_benchmark.gd` at 1440 × 900, Cinematic, same laptop
+(other agents' headless tests were running, so Default and Low varied between runs):
+
+| Preset | Before | After |
+| --- | ---: | ---: |
+| High | 44.4 fps (p95 24.1 ms) | 43.2 fps (p95 29.7 ms) |
+| Ultra | 24.5 fps (p95 46.9 ms) | 35.5 fps (p95 32.2 ms) |
+
+Ultra's extra frame time over High fell from about 82% to about 22%.
+
+**Preset pipelines compiled at the first start.** A cold switch to a preset first
+compiled its effect pipelines mid-flight (5.4 s on the RX 6800's first Ultra). The
+first start for a game version, renderer and driver now also draws one frame of
+every preset, and FSR 2 on Cinematic, behind the opening menu. A harness started
+from a profile saved on Low, waited for the menu, pressed START, then switched to
+Medium, High, Ultra and FSR 2 in flight, 3 s each. Worst frame / p95 in ms; "cold"
+is a fresh temporary profile and shader cache, "warm" a second start on it. The
+GPU driver's own cache could not be cleared, so every run after the first had it warm.
+
+| Cinematic | Longest menu frame | START | Medium | High | Ultra | FSR 2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before, cold | 760 | 60 / 43 | 448 / 35 | 6,431 / 6,431 | 956 / 231 | 443 / 96 |
+| Before, warm | 626 | 59 / 42 | 381 / 37 | 4,064 / 4,064 | 490 / 222 | 320 / 93 |
+| After, cold (two profiles) | 6,394 and 5,643 | 65 / 23 | 555 / 42 | 273 / 36 | 220 / 52 | 351 / 51 |
+| After, warm (no sweep) | 380 | 38 / 17 | 215 / 22 | 2,719 / 2,719 | 230 / 45 | 261 / 45 |
+
+| Compatibility | Longest menu frame | START | Medium | High | Ultra |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before, cold | 909 | 95 / 10 | 569 / 88 | 21 / 17 | 494 / 20 |
+| Before, warm | 230 | 136 / 30 | 202 / 147 | 49 / 27 | 203 / 55 |
+| After, cold | 1,711 | 81 / 10 | 420 / 19 | 30 / 27 | 431 / 27 |
+| After, warm | 244 | 54 / 9 | 59 / 18 | 28 / 23 | 102 / 41 |
+
+- The multi-second High switch was TAA. Turning on TAA alone, mid-flight, cost
+  4.9 s on this iGPU even on a warm Godot shader and pipeline cache: its
+  motion-vector pipelines are rebuilt on every start here. The sweep therefore runs
+  once per game version, renderer and driver (`user://shader-warmup.cfg`), not every
+  start. On this iGPU a later start that switches to a TAA preset in flight still
+  stalls (2.7 s above); the RX 6800's warm runs showed no such freeze.
+- Switches still cost 0.2–0.6 s in both versions, warm or cold: the render
+  buffers, MSAA targets and shadow atlas are reallocated.
+- Compatibility's cold compile was already paid behind the menu by the warm-up (the
+  1.7 s menu frame); START stayed under 100 ms. The RX 6800's 1.8 s Compatibility
+  freeze was not reproduced here. If it came from combat effects, #180's warm-up
+  probe covers it.
 
 Reproduce (one rendered process at a time; isolated `APPDATA` recommended):
 

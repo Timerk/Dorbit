@@ -5,8 +5,7 @@ extends SceneTree
 ## Writes build/validation/render-benchmark-<renderer>.json. Requires a window;
 ## run with VSync off and no --max-fps so frame times are not capped.
 ## --bench-pixels renders the 3D view at that resolution inside a smaller window
-## (3D render scale above 100%), for displays smaller than the target. FSR 2
-## cannot supersample, so Ultra then measures TAA instead.
+## (3D render scale above 100%), for displays smaller than the target.
 
 const OUTPUT := "res://build/validation"
 

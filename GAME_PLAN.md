@@ -1325,10 +1325,21 @@ uses Compatibility; the dedicated server stays headless.
   exclusive: with FSR 2 the MSAA selector shows Off and is disabled, and F4 turns
   MSAA back on by switching temporal AA to TAA. A first desktop start picks High
   on a dedicated GPU and Medium otherwise; saved profiles keep their settings.
+  OpenGL does not report the adapter type, so Compatibility recognises graphics
+  cards by name (GeForce, Radeon RX/Pro, Intel Arc, Quadro).
+- Ultra is High plus what shows on screen: four-split 4096 shadows, SSR and the
+  sunlit dust. It was trimmed rather than made heavier: FSR 2 at native scale and
+  full-size high-quality SSAO/SSIL made Ultra cost about 75% more frame time than
+  High on an RX 6800 with no visible difference, so Ultra uses TAA with 2x MSAA and
+  the same half-size passes as High. FSR 2 stays selectable as a custom option.
 - Forward+ compiles each preset's effect pipelines on first use. Rendered desktop
   clients therefore draw the flight view once behind the opening menu, as the
   browser build already did, and again after a graphics change made in the menu.
-  Preset changes show "Compiling shaders..." until that pass has drawn. Effects
+  Preset changes show "Compiling shaders..." until that pass has drawn. The first
+  start for a game version, renderer and graphics driver also draws one frame of
+  every preset (and FSR 2) behind the menu, so a later switch finds its pipelines
+  in Godot's shader and pipeline caches; `user://shader-warmup.cfg` records that
+  sweep so later starts skip it. Effects
   that only exist on demand register a `BrowserWarmup.probe_factories` callable
   that returns a node for the pass to draw in view and then free.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
