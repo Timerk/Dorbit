@@ -83,6 +83,7 @@ func run() -> void:
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Non-rendering ships do not allocate hit presentation")
 	world.free()
 	await destruction_checks()
+	await sector_effect_checks()
 	print("Combat effect checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -97,8 +98,8 @@ func shared_resource_checks() -> void:
 			meshes[visual.mesh] = true
 			materials[visual.material_override] = true
 			instances += 1
-	check(instances > 300, "Shared resource check inspects many live effect meshes")
-	check(meshes.size() == 4 and materials.size() == 3, "Repeated shots and hits reuse one beam, spark, glow and shell mesh with three materials")
+	check(instances > 150, "Shared resource check inspects many live effect meshes")
+	check(meshes.size() == 2 and materials.size() == 3, "Repeated shots and hits reuse one quad and one shell mesh with beam, glow and shield materials")
 	var shell := SectorVisuals.effect_resource("shell_high")
 	check(meshes.has(shell) and materials.has(SectorVisuals.effect_resource("shield_material")), "Shield hits use the cached unit shell and material")
 	var objects := Performance.get_monitor(Performance.OBJECT_COUNT)
@@ -201,3 +202,188 @@ func destruction_checks() -> void:
 	check(not sector.loot.meshes.has(id), "Removing a drop cannot resurrect its visual")
 	sector.queue_free()
 	await process_frame
+
+
+func sector_effect_checks() -> void:
+	sector = preload("res://scenes/sector.tscn").instantiate()
+	sector.client_only = false
+	root.add_child(sector)
+	sector.set_physics_process(false)
+	sector.settings.effects_quality = 2
+	var player := sector.player
+	var enemy := sector.alien
+	player.position = Vector3(200, 100, 50)
+	enemy.position = player.position + Vector3(0, 0, -30)
+	enemy.home_position = enemy.position
+	await process_frame
+	# Pooled particles: bursts reuse a fixed set of emitters and allocate nothing once warm.
+	SectorVisuals.laser(sector, player.position, enemy.position, false)
+	enemy.present_impact(false, true)
+	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -15), 10.0)
+	var pool := sector.get_node_or_null(EffectParticles.POOL_NAME) as EffectParticles
+	check(pool != null, "Rendered sectors create one particle pool on first use")
+	var emitters := pool.get_child_count()
+	var expected := 0
+	for kind: String in EffectParticles.KINDS:
+		expected += int(EffectParticles.KINDS[kind]["emitters"])
+	check(emitters == expected, "The pool holds a fixed emitter count per particle kind")
+	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
+	var objects := Performance.get_monitor(Performance.OBJECT_COUNT)
+	for index in range(200):
+		EffectParticles.burst(sector, "sparks", enemy.position, Vector3.UP, 1.0)
+		EffectParticles.burst(sector, "smoke", enemy.position, Vector3.ZERO, 1.0)
+	check(Performance.get_monitor(Performance.OBJECT_COUNT) == objects and pool.get_child_count() == emitters, "Repeated particle bursts reuse pooled emitters without allocating")
+	# Hull hits leave a bounded set of molten marks that are reused.
+	for index in range(10):
+		enemy.present_impact(false, true)
+	var marks: Array = enemy.get_meta("scorch_marks", [])
+	check(marks.size() == CombatVfx.SCORCH_MARKS and enemy.find_children("Scorch*", "MeshInstance3D", false, false).size() == CombatVfx.SCORCH_MARKS, "Hull scorch marks are capped and recycled per ship")
+	# Replicated snapshots present before assigning health; a 10 -> 0 shield update must still shatter.
+	var combat := sector.session.combat
+	enemy.reset_health()
+	enemy.shield = 10.0
+	enemy.set_meta("feedback_health_received", true)
+	var snapshot := {"hull": enemy.hull, "shield": 0.0, "alive": true, "since_hit": 0.0}
+	combat.apply_health(enemy, snapshot)
+	var shell := (get_nodes_in_group("transient_feedback")[-1] as CombatEffect).get_child(0) as MeshInstance3D
+	check(float(shell.get_instance_shader_parameter("shatter")) == 1.0 and enemy.shield == 0.0, "A replicated snapshot that empties the shield plays the shatter")
+	enemy.shield = 30.0
+	snapshot["shield"] = 20.0
+	combat.apply_health(enemy, snapshot)
+	shell = (get_nodes_in_group("transient_feedback")[-1] as CombatEffect).get_child(0) as MeshInstance3D
+	check(float(shell.get_instance_shader_parameter("shatter")) == 0.0, "A replicated partial shield hit ripples without shattering")
+	check(is_equal_approx(float(shell.get_instance_shader_parameter("charge")), 30.0 / enemy.max_shield), "A weak shield's ripple carries its remaining charge, so the dome is fainter")
+	# The authority path breaks the shield through take_damage.
+	enemy.reset_health()
+	enemy.take_damage(enemy.shield / maxf(enemy.shield_absorption, 0.01) + 1.0, null)
+	shell = (get_nodes_in_group("transient_feedback")[-1] as CombatEffect).get_child(0) as MeshInstance3D
+	check(enemy.alive and float(shell.get_instance_shader_parameter("shatter")) == 1.0, "Direct damage that empties the shield shatters it")
+	enemy.reset_health()
+	check(marks.all(func(mark: MeshInstance3D): return not mark.visible), "Rescue and respawn clear molten hull marks")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	# A kill's lingering embers survive any number of later hull hits.
+	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -15), 10.0)
+	var blast_starts := pool.started["embers"].duplicate()
+	var blast_smoke := pool.started["smoke"].duplicate()
+	for index in range(40):
+		enemy.present_impact(false, true)
+		SectorVisuals.laser(sector, player.position, enemy.position, false)
+	check(pool.started["embers"] == blast_starts and pool.started["smoke"] == blast_smoke, "Hull hits and lasers never restart a kill's embers or smoke")
+	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -15), 10.0)
+	var reused := 0
+	for index in range(blast_starts.size()):
+		if pool.started["embers"][index] != blast_starts[index]:
+			reused += 1
+			check(blast_starts[index] < 0, "A new kill takes a free ember slot before cutting a live one")
+	check(reused == 1, "Each kill starts exactly one ember burst")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	# Effect lights share one cap across lasers and blasts, and a busy fight saturates it.
+	for index in range(30):
+		SectorVisuals.explosion(sector, enemy.position + Vector3(index * 3, 0, 0), 8.0)
+		SectorVisuals.laser(sector, player.position, enemy.position, false)
+	check(get_nodes_in_group("effect_lights").size() == SectorVisuals.EFFECT_LIGHT_LIMIT, "Laser and blast lights fill, but never exceed, the 12-light cap")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	# Camera shake follows hits on the local pilot and settles back to the rest pose.
+	player.present_impact(false, true)
+	var shake := player.camera.get_node_or_null(CameraShake.NODE_NAME) as CameraShake
+	check(shake != null and shake.trauma > 0.0, "Hull hits on the local pilot shake the chase camera")
+	var trauma := shake.trauma
+	enemy.present_impact(false, true)
+	enemy.present_impact(true, false)
+	check(trauma > 0.0 and is_equal_approx(shake.trauma, trauma), "Hits on other ships do not shake the local camera")
+	var deadline := Time.get_ticks_msec() + 3000
+	while shake.is_processing() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(player.camera.h_offset == 0.0 and player.camera.v_offset == 0.0 and absf(player.camera.rotation.z) < 0.00001 and not shake.is_processing(), "Shake decays to the exact rest pose and stops processing")
+	# Loading passes draw one probe holding every effect material and particle shader.
+	var factories: Variant = (BrowserWarmup as GDScript).get("probe_factories")
+	if factories is Array:
+		check((factories as Array).has(CombatVfx.build_warm_probe), "Combat effects register their warm-up probe with the loading passes")
+	var probe := CombatVfx.build_warm_probe()
+	var drawn := {}
+	for visual: GeometryInstance3D in probe.find_children("*", "GeometryInstance3D", true, false):
+		if visual is MeshInstance3D and visual.material_override != null:
+			drawn[visual.material_override] = true
+		elif visual is GPUParticles3D:
+			drawn[visual.draw_pass_1.surface_get_material(0)] = true
+	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material"]
+	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
+	probe.free()
+	# Blasts below the heat-ring size skip it; ship kills get one, and charred fragments fly.
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	var effect_meshes := func(surface: String) -> Array:
+		var found := []
+		for effect: Node in get_nodes_in_group("transient_feedback"):
+			for visual: MeshInstance3D in effect.find_children("*", "MeshInstance3D", true, false):
+				if visual.material_override == SectorVisuals.effect_resource(surface):
+					found.append(visual)
+		return found
+	SectorVisuals.explosion(sector, enemy.position, CombatVfx.SHOCKWAVE_MIN_SIZE - 1.0)
+	check(effect_meshes.call("shockwave_material").is_empty(), "Small blasts skip the shockwave")
+	SectorVisuals.explosion(sector, enemy.position + Vector3(20, 0, 0), 8.0)
+	var waves: Array = effect_meshes.call("shockwave_material")
+	check(waves.size() == 1 and (waves[0] as MeshInstance3D).scale.x <= 8.0 * 3.0 + 0.01, "Ship kills get one heat ring sized to the fireball")
+	var fragments: Array = effect_meshes.call("debris_material")
+	var shapes := {}
+	for fragment: MeshInstance3D in fragments:
+		shapes[fragment.mesh] = true
+	check(fragments.size() >= 5 and fragments.all(func(fragment: MeshInstance3D) -> bool: return fragment.mesh is ArrayMesh) and shapes.size() == 3, "Kill debris uses varied, irregular hull fragments rather than boxes")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	# Gate transit reuses one node on the camera.
+	WarpTransit.play(sector)
+	WarpTransit.play(sector)
+	check(player.camera.find_children("*", "WarpTransit", false, false).size() == 1, "Repeated gate transits reuse one tunnel")
+	check(player.camera.fov > 80.0, "Gate transit kicks the field of view")
+	# Boost engagement flashes the nozzles once.
+	var exhaust := player.model.find_child("Exhaust", true, false) as ShipExhaust
+	if exhaust != null:
+		var before := get_nodes_in_group("transient_feedback").size()
+		CombatVfx.boost_burst(exhaust)
+		check(get_nodes_in_group("transient_feedback").size() == before + 1, "Boost engagement adds one nozzle burst")
+		CombatVfx.boost_burst(exhaust)
+		check(get_nodes_in_group("transient_feedback").size() == before + 1, "Boost bursts are rate-limited, so flickering boost state cannot stack flashes")
+	# Changing the effect level clears everything outside the effect roots as well.
+	SectorVisuals.explosion(sector, enemy.position, 10.0)
+	enemy.present_impact(false, true)
+	player.present_impact(true, true)
+	WarpTransit.play(sector)
+	var transit := player.camera.get_node(WarpTransit.NODE_NAME) as WarpTransit
+	var trail := RocketEffect.smoke_trail()
+	sector.add_child(trail)
+	trail.add_to_group("rocket_trails")
+	sector.settings.effects_quality = 1
+	SectorVisuals.apply_graphics(sector, sector.settings)
+	await process_frame
+	check(get_nodes_in_group("transient_feedback").is_empty() and get_nodes_in_group("rocket_trails").is_empty(), "Effect-level changes free effect roots and detached rocket trails")
+	check(sector.get_node_or_null(EffectParticles.POOL_NAME) == null, "Effect-level changes drop live pooled particles")
+	check(enemy.get_meta("scorch_marks", []).all(func(mark: MeshInstance3D): return not mark.visible), "Effect-level changes hide molten hull marks")
+	check(shake.trauma == 0.0 and player.camera.h_offset == 0.0 and not transit.visible and player.camera.fov <= 83.0, "Effect-level changes settle shake, transit and the field-of-view kick")
+	# Off creates no roots, particles or shake.
+	sector.settings.effects_quality = 0
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	shake.trauma = 0.0
+	SectorVisuals.laser(sector, player.position, enemy.position, false)
+	enemy.present_impact(true, true)
+	SectorVisuals.explosion(sector, enemy.position, 10.0)
+	check(get_nodes_in_group("transient_feedback").is_empty() and EffectParticles.pool(sector) == null and shake.trauma == 0.0, "Effects Off creates no roots, particles or camera shake")
+	check(WarpTransit.play(sector) == null, "Effects Off skips the gate transit effect")
+	sector.free()
+	# Dedicated servers build no presentation, even with High effects selected.
+	sector = preload("res://scenes/sector.tscn").instantiate()
+	sector.client_only = false
+	sector.dedicated_server = true
+	root.add_child(sector)
+	sector.set_physics_process(false)
+	sector.settings.effects_quality = 2
+	SectorVisuals.laser(sector, Vector3.ZERO, Vector3(0, 0, -30), false)
+	SectorVisuals.explosion(sector, Vector3(0, 0, -30), 10.0)
+	CombatVfx.rocket_blast(sector, Vector3(0, 0, -30), true)
+	CameraShake.add(sector, 1.0)
+	check(get_nodes_in_group("transient_feedback").is_empty() and sector.get_node_or_null(EffectParticles.POOL_NAME) == null, "Dedicated servers create no effect roots or particle pools")
+	sector.free()

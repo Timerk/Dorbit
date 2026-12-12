@@ -67,6 +67,8 @@ func reset_health() -> void:
 	velocity = Vector3.ZERO
 	show()
 	set_collision_layer_value(2, true)
+	if render_enabled:
+		CombatVfx.clear_ship(self) # Rescued and respawned hulls start without molten marks.
 
 
 func take_damage(amount: float, attacker: SpaceShip) -> void:
@@ -78,7 +80,7 @@ func take_damage(amount: float, attacker: SpaceShip) -> void:
 	var absorbed := minf(shield, amount * clampf(shield_absorption, 0.0, 1.0))
 	shield -= absorbed
 	hull = maxf(0.0, hull - (amount - absorbed))
-	present_impact(absorbed > 0.0, amount > absorbed)
+	present_impact(absorbed > 0.0, amount > absorbed, absorbed > 0.0 and shield <= 0.0)
 	damaged.emit(self, attacker)
 	if hull <= 0.0:
 		alive = false
@@ -88,9 +90,10 @@ func take_damage(amount: float, attacker: SpaceShip) -> void:
 		destroyed.emit(self, attacker)
 
 
-func present_impact(shield_hit: bool, hull_hit: bool) -> void:
+## `shield_broke` marks the hit that emptied the shield, so it shatters instead of rippling.
+func present_impact(shield_hit: bool, hull_hit: bool, shield_broke: bool = false) -> void:
 	if render_enabled and (shield_hit or hull_hit):
-		SectorVisuals.impact(self, global_position, shield_hit, hull_hit)
+		SectorVisuals.impact(self, global_position, shield_hit, hull_hit, shield_broke)
 
 
 func firing_blocker(target: SpaceShip) -> String:

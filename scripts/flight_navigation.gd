@@ -3,7 +3,10 @@ extends Control
 ## Navigation display and autopilot status. Combat selection keeps its authoritative rules.
 
 const RANGES: Array[float] = [250.0, 500.0, 1000.0, 2400.0]
-const RADAR_RINGS := [31, 62]
+const RADAR_RINGS := [21, 42]
+const SCOPE := 62.0
+const SWEEP_SECONDS := 3.2
+const SWEEP_TRAIL := 1.1
 var sector: Sector
 var range_index: int = 1
 var waypoint_key := "station"
@@ -34,7 +37,6 @@ var contact_cache_map := -1
 var contact_builds := 0
 var contact_buttons_build := -1
 var safe_contact := {"key": "safe", "name": "Safe space", "position": Vector3.ZERO, "color": FlightHud.RED, "ship": null}
-var card_style := FlightHud.panel_style()
 var sector_style := StationUi.style(StationUi.SURFACE, FlightHud.LINE)
 var radar_title := ""
 var radar_title_state := Vector2i(-1, -1)
@@ -45,6 +47,10 @@ var info_alert := false
 var radar_buttons: Array[Button] = []
 var range_buttons: Array[Button] = []
 var drew_instruments := true
+var plates: HudPlates
+var sweep_points := PackedVector2Array()
+var sweep_colors := PackedColorArray()
+var icon_points := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 
 
 class NetworkPlot extends Control:
@@ -234,6 +240,9 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = StationUi.menu_theme()
+	plates = HudPlates.new(self)
+	sweep_points.resize(14)
+	sweep_colors.resize(14)
 	range_less = StationUi.button(self, "-", func(): change_range(-1))
 	range_more = StationUi.button(self, "+", func(): change_range(1))
 	map_button = StationUi.button(self, "Map [M]", open_overview)
@@ -537,8 +546,11 @@ func _process(_delta: float) -> void:
 	autopilot_status.scale = Vector2.ONE * (status_rect.size.x / layout.default_rect("autopilot").size.x)
 	var flight := not sector.preflight and sector.player.alive and not sector.paused and (not sector.client_only or sector.session.active)
 	autopilot_status.visible = (flight and sector.autopilot.enabled or layout.editing) and layout.shown("autopilot")
+	var entrance := sector.hud.reveal("radar")
 	for button in radar_buttons:
 		button.visible = (flight or layout.editing) and layout.shown("radar")
+		button.modulate.a = entrance
+	autopilot_status.modulate.a = entrance
 	range_less.disabled = range_index == 0
 	range_more.disabled = range_index == RANGES.size() - 1
 	# Moving contacts need a redraw every frame; hidden instruments need one clear.
@@ -549,7 +561,7 @@ func _process(_delta: float) -> void:
 
 
 func label_at(canvas: Control, point: Vector2, content: String, pixels: int = 12, color: Color = FlightHud.INK) -> void:
-	canvas.draw_string(font, point, content, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
+	canvas.draw_string(font, point, content, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, sector.hud.tone(color))
 
 
 func radar_rect() -> Rect2:
@@ -561,11 +573,12 @@ func guidance_rect() -> Rect2:
 
 
 func card(rect: Rect2, title: String, accent: Color = FlightHud.AMBER) -> void:
-	draw_style_box(card_style, rect)
-	draw_line(rect.position + Vector2(2, 2), rect.position + Vector2(2, 40), accent, 3)
+	var hud := sector.hud
+	plates.add(hud.layout.to_screen(rect), accent, 0.5, hud.fade)
 	var width := 174.0 if rect == radar_rect() else rect.size.x - 24
-	label_at(self, rect.position + Vector2(14, 27), title, FlightHud.fit_pixels(title, 18, width), accent)
-	draw_line(rect.position + Vector2(14, 40), Vector2(rect.end.x - 14, rect.position.y + 40), FlightHud.LINE)
+	label_at(self, rect.position + Vector2(14, 28), title, FlightHud.fit_pixels(title, 18, width), accent)
+	draw_line(rect.position + Vector2(14, 40), Vector2(rect.end.x - 14, rect.position.y + 40), hud.tone(FlightHud.LINE))
+	draw_line(rect.position + Vector2(14, 40), rect.position + Vector2(42, 40), hud.tone(accent), 2.0)
 
 
 func draws_instruments() -> bool:
@@ -573,6 +586,16 @@ func draws_instruments() -> bool:
 
 
 func _draw() -> void:
+	plates.begin()
+	draw_instruments()
+	plates.finish()
+
+
+func _exit_tree() -> void:
+	plates.release()
+
+
+func draw_instruments() -> void:
 	var layout := sector.hud.layout
 	if not draws_instruments():
 		return
@@ -587,6 +610,7 @@ func _draw() -> void:
 
 
 func draw_radar() -> void:
+	var hud := sector.hud
 	var origin := radar_rect().position
 	var title_state := Vector2i(sector.map_id, range_index)
 	if title_state != radar_title_state:
@@ -594,71 +618,142 @@ func draw_radar() -> void:
 		radar_title = "%s / RADAR / %s m" % [SectorMaps.code(sector.map_id), FlightHud.number(RANGES[range_index])]
 	card(radar_rect(), radar_title)
 	var center := origin + Vector2(84, 108)
-	draw_circle(center, 62, Color("111a20"))
+	draw_circle(center, SCOPE + 2.0, hud.tone(Color(0.02, 0.035, 0.045, 0.92)))
+	# Rotating sweep: a fan whose leading edge is brightest.
+	var sweep := fmod(hud.clock * TAU / SWEEP_SECONDS, TAU)
+	sweep_points[0] = center
+	sweep_colors[0] = hud.tone(Color(FlightHud.CYAN, 0.02))
+	for index in range(1, sweep_points.size()):
+		var share := float(index - 1) / (sweep_points.size() - 2)
+		var angle := sweep - share * SWEEP_TRAIL
+		sweep_points[index] = center + Vector2(cos(angle), sin(angle)) * SCOPE
+		sweep_colors[index] = hud.tone(Color(FlightHud.CYAN, 0.2 * (1.0 - share) * (1.0 - share)))
+	draw_polygon(sweep_points, sweep_colors)
+	draw_line(center, center + Vector2(cos(sweep), sin(sweep)) * SCOPE, hud.tone(Color(FlightHud.CYAN, 0.45)), 1.0, true)
 	for radius: int in RADAR_RINGS:
-		draw_arc(center, radius, 0, TAU, 64, Color(FlightHud.MUTED, 0.4), 1, true)
-	draw_line(center - Vector2(62, 0), center + Vector2(62, 0), Color(FlightHud.MUTED, 0.2))
-	draw_line(center - Vector2(0, 62), center + Vector2(0, 62), Color(FlightHud.MUTED, 0.2))
-	label_at(self, center + Vector2(-17, -46), "FWD", 10, FlightHud.MUTED)
+		draw_arc(center, radius, 0, TAU, 48, hud.tone(Color(FlightHud.MUTED, 0.22)), 1, true)
+	draw_arc(center, SCOPE, 0, TAU, 64, hud.tone(Color(FlightHud.MUTED, 0.55)), 1.5, true)
+	# Bezel ticks every 15 degrees, longer every 90.
+	for index in 24:
+		var angle := index * TAU / 24.0
+		var direction := Vector2(cos(angle), sin(angle))
+		var length := 5.0 if index % 6 == 0 else 2.5
+		draw_line(center + direction * (SCOPE + 1.0), center + direction * (SCOPE + 1.0 + length), hud.tone(Color(FlightHud.MUTED, 0.6 if index % 6 == 0 else 0.3)), 1.0)
+	draw_line(center - Vector2(SCOPE, 0), center + Vector2(SCOPE, 0), hud.tone(Color(FlightHud.MUTED, 0.12)))
+	draw_line(center - Vector2(0, SCOPE), center + Vector2(0, SCOPE), hud.tone(Color(FlightHud.MUTED, 0.12)))
+	label_at(self, center + Vector2(-10, -46), "FWD", 10, FlightHud.MUTED)
 	var selected := destination()
+	var pulse := 0.5 + 0.5 * sin(hud.clock * TAU * 1.2)
 	for contact in contacts():
 		var local := relative_position(sector.player.global_transform, contact["position"])
 		if local.length() > RANGES[range_index]:
 			continue
-		var point := center + Vector2(local.x, local.z) / RANGES[range_index] * 58
+		var floor_point := center + Vector2(local.x, local.z) / RANGES[range_index] * 58
+		# Elevation stem from the contact's plane position up or down to the contact.
+		var lift := clampf(-local.y / RANGES[range_index] * 58.0, -16.0, 16.0)
+		var point := floor_point + Vector2(0, lift)
 		var color: Color = contact["color"]
-		draw_circle(point, 3, color)
-		if contact.get("bot", false):
-			# A square frame sets the AI wingman apart from human pilots.
-			draw_rect(Rect2(point - Vector2(5, 5), Vector2(10, 10)), color, false, 1.5)
+		var bearing := atan2(floor_point.y - center.y, floor_point.x - center.x)
+		var lit := exp(-wrapf(sweep - bearing, 0.0, TAU) * 1.4)
+		if absf(lift) > 2.0:
+			draw_line(floor_point, point, hud.tone(Color(color, 0.55)), 1.0)
+			draw_line(floor_point - Vector2(2, 0), floor_point + Vector2(2, 0), hud.tone(Color(color, 0.7)), 1.0)
 		if absf(local.y) > 15:
+			# Height arrow on the far end of the stem, pointing up or down.
 			var sign_y := -1.0 if local.y > 0 else 1.0
-			var tip := point + Vector2(0, sign_y * 10)
-			draw_line(point + Vector2(0, sign_y * 4), tip, color)
-			draw_line(tip, tip + Vector2(-3, -sign_y * 3), color)
-			draw_line(tip, tip + Vector2(3, -sign_y * 3), color)
+			var tip := point + Vector2(0, sign_y * 7)
+			draw_line(tip, tip + Vector2(-2.5, -sign_y * 2.5), hud.tone(color))
+			draw_line(tip, tip + Vector2(2.5, -sign_y * 2.5), hud.tone(color))
+		if lit > 0.05:
+			draw_circle(point, 4.0 + 4.0 * lit, hud.tone(Color(color, 0.28 * lit)))
+		contact_icon(point, contact, hud.tone(color.lerp(Color.WHITE, lit * 0.35)))
 		if contact["key"] == selected["key"]:
-			draw_arc(point, 6, 0, TAU, 24, FlightHud.AMBER, 1.5, true)
+			draw_arc(point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5, true)
 	var local_goal := relative_position(sector.player.global_transform, selected["position"])
 	if local_goal.length() > RANGES[range_index] or selected["key"] == "safe":
 		var direction := Vector2(local_goal.x, local_goal.z).normalized()
 		if direction.length_squared() > 0.01:
-			var tip := center + direction * 59
+			var tip := center + direction * (SCOPE - 3.0)
 			var side := direction.orthogonal() * 4
-			draw_colored_polygon(PackedVector2Array([tip, tip - direction * 8 + side, tip - direction * 8 - side]), selected["color"])
-	draw_colored_polygon(PackedVector2Array([center + Vector2(0, -6), center + Vector2(-4, 4), center + Vector2(4, 4)]), Color.WHITE)
+			draw_colored_polygon(PackedVector2Array([tip, tip - direction * 8 + side, tip - direction * 8 - side]), hud.tone(selected["color"]))
+	icon_points[0] = center + Vector2(0, -7)
+	icon_points[1] = center + Vector2(5, 5)
+	icon_points[2] = center + Vector2(0, 3)
+	icon_points[3] = center + Vector2(-5, 5)
+	draw_colored_polygon(icon_points, hud.tone(Color.WHITE))
 	label_at(self, origin + Vector2(163, 61), "↑↓  HEIGHT", 13, FlightHud.MUTED)
-	draw_arc(origin + Vector2(168, 78), 4, 0, TAU, 20, FlightHud.AMBER, 1.5, true)
+	draw_arc(origin + Vector2(168, 78), 4, 0, TAU, 20, hud.tone(FlightHud.AMBER), 1.5, true)
 	label_at(self, origin + Vector2(180, 82), "WAYPOINT", 13, FlightHud.MUTED)
-	draw_circle(origin + Vector2(168, 100), 3, FlightHud.GREEN)
+	draw_rect(Rect2(origin + Vector2(165, 97), Vector2(6, 6)), hud.tone(FlightHud.GREEN))
 	label_at(self, origin + Vector2(180, 104), "GATE / BASE", 13, FlightHud.MUTED)
-	draw_circle(origin + Vector2(168, 120), 3, FlightHud.RED)
+	diamond(origin + Vector2(168, 120), 4.0, hud.tone(FlightHud.RED))
 	label_at(self, origin + Vector2(180, 124), "HOSTILE", 13, FlightHud.MUTED)
 
 
+## Radar icons: diamonds for aliens and objectives, squares for the outpost,
+## rings for gates, dots for pilots and a framed square for the AI wingman.
+func contact_icon(point: Vector2, contact: Dictionary, color: Color) -> void:
+	var key: String = contact["key"]
+	if key.begins_with("alien"):
+		diamond(point, 4.0, color)
+	elif key == "station":
+		draw_rect(Rect2(point - Vector2(3, 3), Vector2(6, 6)), color)
+	elif key.begins_with("gate"):
+		draw_arc(point, 3.5, 0, TAU, 16, color, 1.5, true)
+	elif key.begins_with("story_"):
+		diamond(point, 5.0, color)
+		diamond(point, 2.0, Color(0.02, 0.035, 0.045, color.a))
+	else:
+		draw_circle(point, 3, color)
+	if contact.get("bot", false):
+		# A square frame sets the AI wingman apart from human pilots.
+		draw_rect(Rect2(point - Vector2(5, 5), Vector2(10, 10)), color, false, 1.5)
+
+
+func diamond(point: Vector2, radius: float, color: Color) -> void:
+	icon_points[0] = point + Vector2(0, -radius)
+	icon_points[1] = point + Vector2(radius, 0)
+	icon_points[2] = point + Vector2(0, radius)
+	icon_points[3] = point + Vector2(-radius, 0)
+	draw_colored_polygon(icon_points, color)
+
+
 func draw_guidance(selected: Dictionary, local: Vector3) -> void:
+	var hud := sector.hud
 	var origin := guidance_rect().position
 	var color := FlightHud.RED if selected["key"] == "safe" else FlightHud.AMBER
 	if selected["name"] != guidance_name:
 		guidance_name = selected["name"]
 		guidance_title = "DESTINATION / " + guidance_name.to_upper()
 	card(guidance_rect(), guidance_title, color)
-	var center := origin + Vector2(43, 68)
-	draw_arc(center, 26, 0, TAU, 48, FlightHud.MUTED, 1, true)
-	draw_line(center - Vector2(6, 0), center + Vector2(6, 0), FlightHud.MUTED)
-	draw_line(center - Vector2(0, 6), center + Vector2(0, 6), FlightHud.MUTED)
+	var center := origin + Vector2(43, 70)
+	draw_circle(center, 27, hud.tone(Color(0.02, 0.035, 0.045, 0.9)))
+	draw_arc(center, 26, 0, TAU, 48, hud.tone(Color(FlightHud.MUTED, 0.6)), 1, true)
+	draw_arc(center, 13, 0, TAU, 32, hud.tone(Color(FlightHud.MUTED, 0.2)), 1, true)
+	for index in 8:
+		var direction := Vector2.RIGHT.rotated(index * TAU / 8.0)
+		draw_line(center + direction * 26.0, center + direction * (21.0 if index % 2 == 0 else 23.5), hud.tone(Color(FlightHud.MUTED, 0.5)), 1.0)
 	var dot := center + compass_point(local) * 22
+	draw_line(center, dot, hud.tone(Color(color, 0.35)), 1.0)
 	if local.z > 0:
-		draw_arc(dot, 4, 0, TAU, 20, color, 2, true)
+		draw_arc(dot, 4, 0, TAU, 20, hud.tone(color), 2, true)
 	else:
-		draw_circle(dot, 4, color)
+		draw_circle(dot, 6, hud.tone(Color(color, 0.2)))
+		draw_circle(dot, 3.5, hud.tone(color))
 	var hint := turn_hint(local)
 	if selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
 		hint = "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
 		hint = GameSettings.binding_text("jump_gate") + " / JUMP THROUGH GATE"
-	label_at(self, origin + Vector2(82, 65), hint, FlightHud.fit_pixels(hint, 16, 186), color)
-	label_at(self, origin + Vector2(82, 91), "%.0f m / %+.0f m" % [local.length(), local.y], 16)
+	label_at(self, origin + Vector2(82, 66), hint, FlightHud.fit_pixels(hint, 16, 186), color)
+	var distance := "%.0f m" % local.length()
+	canvas_value(origin + Vector2(82, 94), distance, 18, FlightHud.INK)
+	var width := FlightHud.digits.get_string_size(distance, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	label_at(self, origin + Vector2(88 + width, 94), "%+.0f m HEIGHT" % local.y, 13, FlightHud.MUTED)
+
+
+func canvas_value(point: Vector2, text: String, pixels: int, color: Color) -> void:
+	draw_string(FlightHud.digits, point, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, sector.hud.tone(color))
 
 
 func plot_point(location: Vector3) -> Vector2:

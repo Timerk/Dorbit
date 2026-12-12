@@ -141,6 +141,8 @@ func resolve_rocket(id: String, location: Vector3, hit: bool, visit: int = -1) -
 
 func begin() -> void:
 	var sector := session.sector
+	if not sector.dedicated_server:
+		CombatVfx.reset(sector) # A new session world starts without leftover presentation.
 	sector.active_contracts = {}
 	solo = {"credits": sector.credits, "kills": sector.kills, "stage": sector.objective_stage, "cargo": sector.cargo.duplicate(true)}
 	if not sector.dedicated_server:
@@ -831,7 +833,11 @@ func pack_alien(alien: Alien) -> Dictionary:
 func apply_health(ship: SpaceShip, data: Dictionary) -> void:
 	# Only decreases in authoritative snapshots produce feedback; initial joins and rescue do not.
 	if ship.alive and bool(ship.get_meta("feedback_health_received", false)):
-		ship.present_impact(float(data["shield"]) < ship.shield, float(data["hull"]) < ship.hull)
+		# Present before assigning, but tell it the incoming shield so a 10 -> 0 update shatters.
+		var shield_hit := float(data["shield"]) < ship.shield
+		ship.present_impact(shield_hit, float(data["hull"]) < ship.hull, shield_hit and float(data["shield"]) <= 0.0)
+	elif not ship.alive and bool(data["alive"]) and ship.render_enabled:
+		CombatVfx.clear_ship(ship) # A rescue or respawn starts clean.
 	ship.set_meta("feedback_health_received", true)
 	ship.hull = data["hull"]
 	ship.shield = data["shield"]

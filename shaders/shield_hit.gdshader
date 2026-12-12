@@ -1,21 +1,73 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
 // One shared material and unit sphere; each ripple sets its own direction and progress.
+// A hexagonal energy lattice lights up around the hit and rides the expanding wave.
+// With shatter set, the cells around the breaking hit burn out one by one.
 instance uniform vec3 hit_direction = vec3(0.0, 0.0, 1.0);
 instance uniform float progress = 0.0;
+instance uniform float shatter = 0.0;
+instance uniform float charge = 1.0; // Remaining shield fraction; a weak shield shows a fainter dome.
+instance uniform vec4 tint : source_color = vec4(0.15, 0.55, 1.0, 1.0);
 varying vec3 shell_direction;
+
+const vec2 HEX = vec2(1.0, 1.7320508);
+
+float hash2(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+// Returns the local position inside the nearest hexagon (xy) and its cell id (zw).
+vec4 hex_cell(vec2 p) {
+	vec4 centers = floor(vec4(p, p - vec2(0.5, 1.0)) / HEX.xyxy) + 0.5;
+	vec4 offsets = vec4(p - centers.xy * HEX, p - (centers.zw + 0.5) * HEX);
+	return dot(offsets.xy, offsets.xy) < dot(offsets.zw, offsets.zw) ? vec4(offsets.xy, centers.xy) : vec4(offsets.zw, centers.zw + 0.5);
+}
 
 void vertex() {
 	shell_direction = normalize(VERTEX);
 }
 
 void fragment() {
-	float angle = acos(clamp(dot(normalize(shell_direction), hit_direction), -1.0, 1.0));
-	float wave = exp(-pow((angle - progress * 2.5) / 0.09, 2.0));
-	float wake = exp(-angle * 2.8) * exp(-progress * 5.0);
-	float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 3.0);
-	float fade = pow(1.0 - progress, 1.5);
-	ALBEDO = mix(vec3(0.15, 0.55, 1.0), vec3(0.65, 0.95, 1.0), wave);
-	ALPHA = (wave * 0.65 + wake * 0.55 + rim * 0.13) * fade;
+	vec3 d = normalize(shell_direction);
+	vec3 hit = normalize(hit_direction);
+	float facing = dot(d, hit);
+	float angle = acos(clamp(facing, -1.0, 1.0));
+	// Stereographic projection from the far side keeps cells even around the hit.
+	vec3 tangent = normalize(abs(hit.y) < 0.95 ? cross(hit, vec3(0.0, 1.0, 0.0)) : cross(hit, vec3(1.0, 0.0, 0.0)));
+	vec3 bitangent = cross(hit, tangent);
+	vec2 plane = vec2(dot(d, tangent), dot(d, bitangent)) / max(1.0 + facing, 0.05);
+	vec4 cell = hex_cell(plane * 7.0);
+	vec2 a = abs(cell.xy);
+	float edge_distance = 0.5 - max(dot(a, HEX * 0.5), a.x);
+	float edges = exp(-edge_distance * 26.0);
+	float cell_rand = hash2(cell.zw);
+	float t = clamp(progress, 0.0, 1.0);
+	float front = (angle - t * 2.6) / 0.16;
+	float wave = exp(-front * front);
+	float wake = exp(-angle * 3.2) * exp(-t * 4.0);
+	float rim = pow(max(0.0, 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)))), 2.5);
+	float far_fade = smoothstep(-0.95, -0.6, facing);
+	float fade = pow(1.0 - t, 1.4);
+	// The lattice shows only around the impact; the rest of the dome stays a faint shell.
+	float local = exp(-angle * angle * 7.0);
+	float lattice = (edges * (wave * 1.1 + wake * 1.2) + (wave * 0.1 + wake * 0.15) * (0.3 + 0.7 * cell_rand)) * local;
+	float flash = exp(-angle * angle * 40.0) * exp(-t * 10.0) * 1.8;
+	float dome = rim * 0.25 * (0.4 + 0.6 * local) * mix(0.2, 1.0, clamp(charge, 0.0, 1.0));
+	float intensity = (lattice * far_fade + dome + wave * local * 0.08 + flash) * fade;
+	if (shatter > 0.5) {
+		// Each cell fails at a random moment with a hot edge, then is gone.
+		float fail = 0.15 + cell_rand * 0.6;
+		float alive = 1.0 - smoothstep(fail - 0.05, fail, t);
+		float since = (t - fail) * 18.0;
+		float burn = exp(-since * since);
+		// Only the patch around the breaking hit fails; no full dome, since the shield is gone.
+		float spread = exp(-angle * angle * 9.0);
+		intensity = (((edges * 0.45 + 0.04) * alive * (1.0 - t * 0.8) + burn * (edges * 1.4 + 0.3)) * spread * 0.55 + flash) * far_fade;
+	}
+	vec3 white = vec3(0.75, 0.95, 1.0);
+	ALBEDO = mix(tint.rgb, white, clamp(wave * 0.6 + flash * 0.3 + edges * 0.2, 0.0, 1.0)) * intensity;
+	ALPHA = 1.0;
 }

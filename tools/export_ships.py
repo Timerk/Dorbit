@@ -72,6 +72,7 @@ for source in sources:
     data = bpy.data.meshes.new(source.stem)
     data.from_pydata([rotation @ ((vertex - center) * scale) for vertex in vertices], [], faces)
     data.update()
+    atlas.bake()
     for material in materials:
         # Replace studio-only procedural detail with portable surface maps.
         atlas.apply_material(material)
