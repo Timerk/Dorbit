@@ -90,6 +90,12 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	var locked: bool = not bar.slot_editing and (bar.sector.hud.layout.editing or not state.get("available", true))
 	var count: String = state.get("compact", state.get("count", "")).replace("\n", " ") if compact else state.get("count", "")
 	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected]
+	if slot >= 0 and not bar.slot_editing:
+		if action_id.is_empty():
+			next[1] = ""
+		elif action_id in ["rocket:launcher", "rocket:unload"] and not state.get("available", true):
+			next[3] = ""
+			next[5] = FlightHud.MUTED
 	# Clicks toggle the button itself, so its pressed state is checked separately.
 	if next == shown and button_pressed == active:
 		return
@@ -97,7 +103,7 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	key_label.text = shortcut
 	title.text = next[1]
 	art.texture = next[2]
-	amount.text = count
+	amount.text = next[3]
 	if font_size != (11 if compact else 13):
 		font_size = 11 if compact else 13
 		amount.add_theme_font_size_override("font_size", font_size)

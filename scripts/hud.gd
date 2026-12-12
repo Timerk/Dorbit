@@ -1322,7 +1322,9 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, team
 		if teammate != null or not priority:
 			return
 		var edge := HudFeedback.edge_marker(point, behind, size * 0.5, bounds)
-		point = Vector2(edge.x, edge.y)
+		point = clear_edge_point(Vector2(edge.x, edge.y), bounds)
+		if point == Vector2.INF:
+			return
 		draw_edge_arrow(point, Vector2(edge.z, edge.w), color, selected)
 		marker_caption(point + Vector2(0, 26), "%s / %d m" % [label, distance], color, true)
 		return
@@ -1331,7 +1333,9 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, team
 		radius = draw_lock(point, color)
 	else:
 		# Small brackets behind a HUD card would read as part of that card.
-		if teammate == null and not priority and over_card(Rect2(point - Vector2(radius, radius), Vector2(radius, radius) * 2.0)):
+		if over_card(Rect2(point - Vector2(radius, radius), Vector2(radius, radius) * 2.0)):
+			if priority:
+				marker_caption(point, "%s / %d m" % [label, distance], color, true)
 			return
 		for corner: Vector2 in CORNERS:
 			var start: Vector2 = point + corner * radius
@@ -1373,6 +1377,21 @@ func draw_lock(point: Vector2, color: Color) -> float:
 		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.ghost, 3)), Color(1.0, 0.93, 0.85, 0.6))
 		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.shown, 3)), RED)
 	return radius
+
+
+## Slide along the same edge, keeping the bearing and leaving room for the halo.
+func clear_edge_point(point: Vector2, bounds: Rect2) -> Vector2:
+	var horizontal := is_equal_approx(point.y, bounds.position.y) or is_equal_approx(point.y, bounds.end.y)
+	var axis := Vector2.RIGHT if horizontal else Vector2.DOWN
+	var span := bounds.size.x if horizontal else bounds.size.y
+	for step in range(1 + 2 * ceili(span / 24.0)):
+		var offset := ceilf(step / 2.0) * 24.0 * (1 if step % 2 == 1 else -1)
+		var candidate := point + axis * offset
+		var area := Rect2(candidate, Vector2.ZERO).grow(26.0)
+		if bounds.grow(0.1).has_point(candidate) and not occupied(area):
+			marker_labels.append(area)
+			return candidate
+	return Vector2.INF
 
 
 ## Filled chevron with a soft halo at the screen edge, pointing toward the contact.
@@ -1440,7 +1459,7 @@ func marker_caption(point: Vector2, caption: String, color: Color, priority: boo
 	for step in range(1 + ceili(bounds.size.y / 28) * 2 if priority else 1):
 		var offset := ceilf(step / 2.0) * 28 * (1 if step % 2 == 1 else -1)
 		var rect := Rect2(origin + Vector2(0, offset), text_size + Vector2(12, 6))
-		if not bounds.encloses(rect) or occupied(rect):
+		if not bounds.encloses(rect) or occupied(rect.grow(5.0)):
 			continue
 		marker_labels.append(rect)
 		draw_style_box(background, rect)
