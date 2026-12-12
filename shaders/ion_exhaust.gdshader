@@ -4,7 +4,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 
 uniform vec4 core_color : source_color = vec4(0.78, 0.97, 1.0, 1.0);
 uniform vec4 plume_color : source_color = vec4(0.18, 0.5, 1.0, 1.0);
-uniform vec4 boost_color : source_color = vec4(0.72, 0.38, 1.0, 1.0);
+uniform vec4 boost_color : source_color = vec4(0.45, 0.78, 1.0, 1.0); // Boost runs hotter blue, not a new hue.
 uniform float throttle : hint_range(0.0, 1.0) = 0.0;
 uniform float boost : hint_range(0.0, 1.0) = 0.0;
 

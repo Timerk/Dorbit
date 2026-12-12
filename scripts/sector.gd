@@ -7,6 +7,8 @@ const SPAWN_POSITION := Vector3(0.0, 0.0, 45.0)
 const REPAIR_RADIUS: float = 120.0
 const PROTECTION_RADIUS: float = REPAIR_RADIUS
 const RESPAWN_FEE: int = 10
+## Seconds from destruction to rescue at the outpost.
+const RESPAWN_SECONDS: float = 3.0
 const MAP_RADIUS: float = 1200.0
 const BOUNDARY_WARNING_DISTANCE: float = 120.0
 const RADIATION_BASE_RATE: float = 0.01
@@ -727,7 +729,7 @@ func on_destroyed(ship: SpaceShip, attacker: SpaceShip) -> void:
 	else:
 		var fee := mini(credits, RESPAWN_FEE)
 		credits -= fee
-		player_respawn = 3.0
+		player_respawn = RESPAWN_SECONDS
 		auto_fire = false
 		target = null
 		player.release_mouse()

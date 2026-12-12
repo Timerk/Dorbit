@@ -21,10 +21,15 @@ func chord(pressed: bool = true, echo: bool = false, control_last: bool = false)
 	await process_frame
 
 
+## HUD units to viewport coordinates, through the HUD layer's resolution scale.
+func view(point: Vector2) -> Vector2:
+	return point * sector.hud.ui_scale
+
+
 func pointer(point: Vector2, pressed: bool) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = point
+	event.position = view(point)
 	event.pressed = pressed
 	root.push_input(event)
 	await process_frame
@@ -32,7 +37,7 @@ func pointer(point: Vector2, pressed: bool) -> void:
 
 func click(point: Vector2) -> void:
 	var motion := InputEventMouseMotion.new()
-	motion.position = point
+	motion.position = view(point)
 	root.push_input(motion)
 	await process_frame
 	await pointer(point, true)
@@ -42,8 +47,8 @@ func click(point: Vector2) -> void:
 func drag(start: Vector2, finish: Vector2) -> void:
 	await pointer(start, true)
 	var event := InputEventMouseMotion.new()
-	event.position = finish
-	event.relative = finish - start
+	event.position = view(finish)
+	event.relative = view(finish) - view(start)
 	event.button_mask = MOUSE_BUTTON_MASK_LEFT
 	root.push_input(event)
 	await process_frame

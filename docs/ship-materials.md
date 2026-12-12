@@ -1,5 +1,37 @@
 # Ship material review
 
+## Hero finish
+
+The twelve player hulls use satin livery over primer and exposed metal.
+Roughness varies between panels, with darker seams, rivets, chipped edges and
+streaking around cooling and drive assemblies. Dorsal hull IDs and safety bands
+cross individual plates. Cockpit instrument strips, red and green running
+lights, white tail lights and recessed engine throats are emissive.
+
+- [Waymark in the game menus and in flight, Compatibility](feedback/ship-hero-waymark.webp)
+- [Waymark in the game menus and in flight, Forward+](feedback/ship-hero-waymark-forward.webp)
+- [Pinhole, Longwake, Driftward, Watchpost and Crosswind](feedback/ship-hero-early-roster.webp)
+- [Ballast, Farreach, Breakline, Parallax, Longspan and Havenframe](feedback/ship-hero-late-roster.webp)
+
+The Waymark images pair the live Overview, equipment Hangar and chase camera
+before and after the second pass. The roster images compare the original
+material pass with the final finish in Compatibility. The added service parts
+are in the editable
+`Hero finish | service access and position lights` collection. The art archive
+contains the fitting script, Blender files, maps and Godot renders under
+`ship-review/`. Use the export steps below with those Blender files to regenerate
+the game assets.
+
+Each GLB has 312 additional triangles and three shared 2048 × 2048 atlases.
+Waymark is the largest at 98,540 triangles and 8.8 MB. The desktop roster totals
+83.6 MB. The original roster was 81.4 MB and the first hero pass was 126.2 MB,
+with 44.5 MB of growth in the three embedded PNG channels across the roster.
+The second pass uses smoother masks, quantized channels and lossless PNG row
+filters. Cockpit emission samples the same color atlas. The Web preset includes
+Waymark's GLB and downsamples its atlases to 512 × 512.
+
+## Original material review
+
 All twelve playable ships now use the approved Waymark material treatment in
 flight, the docked overview and their shop thumbnails. Each ship retains its
 colors and geometry. Coated colored armor, exposed satin metal, dark structure

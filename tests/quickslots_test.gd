@@ -215,6 +215,9 @@ func run() -> void:
 		check(not bar.get_global_rect().intersects(bar.picker.get_global_rect()), "Default picker does not cover quickslots at %s" % pixels)
 		for tile: QuickslotTile in bar.tiles:
 			check(tile.get_global_rect().encloses((tile.get_child(0) as Control).get_global_rect()), "Horizontal contents fit their tile at %s" % pixels)
+			var key := tile.key_label
+			var key_width := key.get_theme_font("font").get_string_size(key.text, HORIZONTAL_ALIGNMENT_LEFT, -1, key.get_theme_font_size("font_size")).x
+			check(key.is_visible_in_tree() and key.text != "" and key.size.x > 0.0 and key.size.x + 0.5 >= key_width and not key.get_global_rect().intersects(tile.title.get_global_rect()), "Key %s shows in full beside its title at %s: %.1f / %.1f" % [key.text, pixels, key.size.x, key_width])
 		for tile: QuickslotTile in bar.picker_tiles:
 			if tile.action_id in ["ammo:x1", "ammo:x2", "ammo:x3", "ammo:x4"]:
 				var clip := (bar.tabs.get_current_tab_control() as Control).get_global_rect()

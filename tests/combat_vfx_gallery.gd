@@ -1,0 +1,159 @@
+extends SceneTree
+## Rendered combat-effect review shots; writes PNGs to build/validation/combat-vfx.
+## Usage: godot --path . [--rendering-method forward_plus|gl_compatibility] --script res://tests/combat_vfx_gallery.gd
+##   -- [--gallery-tag=name] [--effects=0|1|2] [--preset=0-3] [--gallery-size=2560x1440]
+## --preset applies a graphics preset (0 Low ... 3 Ultra) on builds that have them.
+
+const OUTPUT := "res://build/validation/combat-vfx"
+
+var sector: Sector
+var tag := "current"
+var effects := 2
+var preset := -1
+var size := Vector2i(1600, 900)
+
+
+func _initialize() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--gallery-tag="):
+			tag = argument.get_slice("=", 1)
+		elif argument.begins_with("--effects="):
+			effects = int(argument.get_slice("=", 1))
+		elif argument.begins_with("--preset="):
+			preset = int(argument.get_slice("=", 1))
+		elif argument.begins_with("--gallery-size="):
+			var parts := argument.get_slice("=", 1).split("x")
+			size = Vector2i(int(parts[0]), int(parts[1]))
+	run.call_deferred()
+
+
+func _process(_delta: float) -> bool:
+	if is_instance_valid(sector):
+		sector.set_paused(false)
+	return false
+
+
+func frames(count: int) -> void:
+	for index in range(count):
+		await process_frame
+
+
+func capture(label: String) -> void:
+	await RenderingServer.frame_post_draw
+	DirAccess.make_dir_recursive_absolute(OUTPUT)
+	root.get_texture().get_image().save_png(OUTPUT.path_join("%s-%s.png" % [tag, label]))
+
+
+func clear_effects() -> void:
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+
+
+func run() -> void:
+	if DisplayServer.get_name() == "headless":
+		push_error("Combat effect gallery requires a rendered window")
+		quit(1)
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	DisplayServer.window_set_size(size)
+	root.size = size
+	root.content_scale_size = size
+	sector = preload("res://scenes/sector.tscn").instantiate()
+	sector.client_only = false
+	root.add_child(sector)
+	current_scene = sector
+	sector.set_physics_process(false)
+	sector.settings = GameSettings.new()
+	if preset >= 0 and sector.settings.has_method("apply_preset"):
+		sector.settings.call("apply_preset", preset)
+	sector.settings.bloom = true
+	sector.settings.effects_quality = effects
+	print("Combat gallery renderer: %s" % RenderingServer.get_current_rendering_method())
+	sector.apply_graphics(false)
+	sector.session.menu.hide()
+	if is_instance_valid(sector.main_menu):
+		sector.main_menu.hide()
+	sector.preflight = false
+	sector.hud.hide()
+	sector.show_performance = false
+	for enemy: Alien in sector.aliens.values():
+		enemy.set_physics_process(false)
+		if enemy != sector.alien:
+			enemy.alive = false
+			enemy.hide()
+	var player := sector.player
+	player.position = Vector3(200, 100, 50)
+	player.velocity = Vector3.ZERO
+	var enemy := sector.alien
+	enemy.position = player.position + Vector3(4, 2, -15)
+	enemy.home_position = enemy.position
+	player.look_at(enemy.position + Vector3(-3, -2, 0))
+	enemy.look_at(player.position)
+	await frames(30)
+	# Warm every effect shader before timing the screenshots.
+	SectorVisuals.laser(sector, player.position, enemy.position, false)
+	SectorVisuals.impact(enemy, enemy.position, true, true)
+	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -20), 4.0)
+	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.3).timeout
+	clear_effects()
+	seed(1234)
+	var muzzle := player.position + player.global_basis * Vector3(0.9, -0.4, -2.5)
+	var muzzle_b := player.position + player.global_basis * Vector3(-0.9, -0.4, -2.5)
+	# Shield hit from a short volley.
+	enemy.reset_health()
+	SectorVisuals.laser(sector, muzzle_b, enemy.position, false)
+	enemy.present_impact(true, false)
+	await create_timer(0.07).timeout
+	SectorVisuals.laser(sector, muzzle, enemy.position, false)
+	enemy.present_impact(true, false)
+	await create_timer(0.03).timeout
+	await capture("01-shield")
+	await create_timer(0.6).timeout
+	clear_effects()
+	# Hull hit with sparks and scorch.
+	enemy.shield = 0.0
+	for index in range(3):
+		SectorVisuals.laser(sector, muzzle if index % 2 == 0 else muzzle_b, enemy.position, false, "x2")
+		enemy.present_impact(false, true)
+		await create_timer(0.09).timeout
+	await capture("02-hull")
+	await create_timer(0.6).timeout
+	clear_effects()
+	# Incoming hostile fire.
+	SectorVisuals.laser(sector, enemy.position, player.position + Vector3(2, -1, 4), true)
+	await create_timer(0.03).timeout
+	await capture("03-hostile")
+	await create_timer(0.4).timeout
+	clear_effects()
+	# Destruction sequence.
+	var size := SectorVisuals.destruction_size(enemy)
+	enemy.hide()
+	SectorVisuals.explosion(sector, enemy.position, size)
+	await create_timer(0.08).timeout
+	await capture("04-explosion-flash")
+	await create_timer(0.22).timeout
+	await capture("05-explosion-fireball")
+	await create_timer(0.5).timeout
+	await capture("06-explosion-smoke")
+	await create_timer(1.5).timeout
+	clear_effects()
+	# The hit that empties a shield breaks it locally; a shield at zero shows no dome.
+	enemy.reset_health()
+	enemy.show()
+	enemy.shield = 0.0
+	SectorVisuals.laser(sector, muzzle, enemy.position, false)
+	enemy.present_impact(true, true, true)
+	await create_timer(0.12).timeout
+	await capture("07-shield-break")
+	await create_timer(0.8).timeout
+	clear_effects()
+	# Boost: the plume and nozzle flash stay in the engine's blue.
+	player.boosting = true
+	await create_timer(0.35).timeout
+	await capture("08-boost")
+	player.boosting = false
+	await create_timer(0.5).timeout
+	clear_effects()
+	sector.queue_free()
+	await process_frame
+	quit(0)
