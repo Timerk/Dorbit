@@ -159,6 +159,17 @@ func run() -> void:
 		check(layout.shown(id), "The first flight keeps the %s panel" % id)
 	check(not await panel_drawn(client, "target"), "No target card is drawn before First Contact")
 	check(client.toast == "Launched at Outpost 01." and client.story_sites.tips == Story.CONTROLS["comms_check"], "The launch notice leaves steering to the Controls pop-up")
+	check(not hud.show_toast(), "The briefing takes precedence over a redundant launch confirmation")
+	client.notify("Cargo full")
+	check(hud.show_toast(), "An actionable message still appears during the briefing")
+	check(hud.focus_rendezvous(Story.site(client.story_state(), client.map_id)), "Comms Check clears the gate and station labels near spawn")
+	check(client.player.model.get_node_or_null("HullFill") is OmniLight3D, "The local hull carries the chase-view fill")
+	check(client.player.arm.position.x < Pilot.ARM_POSITION.x and client.player.arm.position.y > 3, "The chase camera looks past the pier at launch")
+	hud.objective_age = 0.25
+	client.settings.reduce_motion = true
+	check(hud.objective_reveal() == 1.0, "Reduced motion presents the objective immediately")
+	client.settings.reduce_motion = false
+	check(hud.objective_reveal() > 0.0 and hud.objective_reveal() < 1.0, "Normal motion eases the objective into place")
 	check(Story.hint(Story.current(client.story_state())).contains(GameSettings.binding_text("steer")), "The Operations card also teaches steering")
 	# The quickslot bar keeps only what the first steps use, packed and centred.
 	var bar := hud.ammo_bar
@@ -245,6 +256,7 @@ func run() -> void:
 	ship.position = Sector.STATION_POSITION + Vector3(0, 0, 60)
 	await settle(0.3)
 	check(layout.shown("radar") and layout.shown("guidance") and layout.shown("controls") and not layout.shown("station") and not layout.shown("target"), "Survey Run brings back the radar, destination card and control hints")
+	check(not hud.focus_rendezvous(Story.site(client.story_state(), client.map_id)), "Survey Run restores navigation markers at the outpost")
 	check(client.session.launch_notice().contains(GameSettings.binding_text("steer")), "Without a steering pop-up the launch notice teaches steering")
 	check(navigation.map_button.visible, "The revealed radar's buttons work again")
 	check(hud.tutorial_rect().position.y > navigation.guidance_rect().end.y, "Controls tips return below the destination card")

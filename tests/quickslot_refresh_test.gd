@@ -16,6 +16,8 @@ func run() -> void:
 	player.ammo["x2"] = 5000
 	bar.refresh_tiles()
 	var tile := bar.tiles[1]
+	check(bar.tiles[9].title.text.is_empty() and not bar.tiles[9].key_label.text.is_empty(), "An unassigned flight slot shows just its binding")
+	check(bar.tiles[8].amount.text.is_empty(), "An idle unload action does not advertise zero rounds")
 	var notices := [0]
 	tile.amount.theme_changed.connect(func(): notices[0] += 1)
 	var styles := [0]
@@ -68,6 +70,7 @@ func run() -> void:
 	bar.refresh_tiles()
 	check(picker_tile.amount.text == shown_before, "Hidden picker tiles are not refreshed")
 	bar.begin_editing()
+	check(bar.tiles[9].title.text == "Empty", "Editing identifies the free slot")
 	check(picker_tile.amount.text == "777" and tile.amount.text == "777", "Opening the picker refreshes its tiles")
 	bar.close_picker()
 	bar.config.reset_slots()

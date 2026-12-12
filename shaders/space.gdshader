@@ -81,7 +81,11 @@ void sky() {
 		nebula += gas * pow(value, 1.29) * (0.24 + 0.31 * cloud_light);
 		nebula += core_color * (pow(value, 2.85) * cloud_light * 0.67 + filaments * 0.22);
 		nebula *= 1.0 - lane * 0.63;
-		background += nebula * poles * corridor;
+		// Hold back bright gas in the chase view, leaving the sun, stars and
+		// cubemap lighting independent of the screen-space composition.
+		vec2 aim = (SCREEN_UV - vec2(0.5, 0.54)) * vec2(1.35, 1.0);
+		float focus = smoothstep(0.06, 0.48, length(aim));
+		background += nebula * poles * corridor * mix(0.52, 1.0, focus);
 		float disc = smoothstep(0.99961, 0.99974, sun_angle);
 		float corona = pow(sun_angle, 1250.0) * (0.84 + swell * 0.47)
 			+ pow(sun_angle, 112.0) * 0.25 + pow(sun_angle, 13.0) * 0.07;

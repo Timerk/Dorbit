@@ -144,6 +144,10 @@ func check_shop(client: Sector) -> void:
 	for index in materials.size():
 		distinct = distinct and materials.find(materials[index]) == index
 	check(distinct, "Each Tern tier has its own glow")
+	for rank in range(1, 7):
+		var finish := StationUi.thumbnail(rank)
+		check(finish.get_shader_parameter("rank") == float(rank) and finish.get_shader_parameter("glow_tint") == StationUi.TIER_COLORS[rank - 1], "Tier %d has a matching stripe count and accent" % rank)
+	check(StationUi.thumbnail().get_shader_parameter("rank") == 0.0, "Standalone renders have no tier markings")
 
 	# Comparison with what is fitted on the active ship.
 	var upgrade := shop.comparison("lf-3")

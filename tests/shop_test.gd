@@ -268,7 +268,7 @@ func run() -> void:
 	check(client.credits == 4000 and combat.inventory["items"].size() == before["items"].size() + 1, "A double click sends one committed purchase")
 	check(combat.inventory["items"]["purchase-1"] == {"model": "shield", "ship": "", "slot": ""}, "Bought equipment goes into storage")
 	check(Equipment.stats(combat.inventory) == Equipment.stats(before), "Buying never installs equipment or changes ship stats")
-	check(shop.ownership.text.contains("OWNED 2") and shop.ownership.text.contains("1 in storage"), "Server inventory refreshes the displayed ownership count")
+	check(shop.ownership.text.contains("Owned 2") and shop.ownership.text.contains("1 in storage"), "Server inventory refreshes the displayed ownership count")
 	shop.categories["ships"].pressed.emit()
 	await settle()
 	check(shop.models_in_category("ships").size() == 12 and shop.grid.visible and not shop.empty_catalog.visible, "Ships lists all twelve purchasable hulls")

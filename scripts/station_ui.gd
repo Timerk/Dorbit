@@ -467,10 +467,9 @@ static func set_glass_motion(enabled: bool) -> void:
 	glass().set_shader_parameter("motion", 1.0 if enabled else 0.0)
 
 
-## Keys out the navy studio backdrop baked into item renders.
-## Glow colours for tiers II-VI of items that share one render; tier I keeps
-## the render's own amber or cyan.
-const TIER_GLOWS: Array[Color] = [Color("f4f8ff"), Color("6ae9bb"), Color("66e2ee"), Color("ff6a5a"), Color("ffd36b")]
+## Consistent across the armour bands, lights and rank pips. The pips
+## still encode the full rank when players cannot distinguish the colours.
+const TIER_COLORS: Array[Color] = [Color("a7b9cc"), Color("68ddad"), Color("56bcff"), Color("bc95ff"), Color("ff8761"), Color("ffce58")]
 
 
 static func thumbnail(level: int = 0) -> ShaderMaterial:
@@ -478,9 +477,9 @@ static func thumbnail(level: int = 0) -> ShaderMaterial:
 	if not cached.has(key):
 		var value := ShaderMaterial.new()
 		value.shader = preload("res://shaders/menu_thumbnail.gdshader")
-		if level >= 2:
-			value.set_shader_parameter("glow_tint", TIER_GLOWS[mini(level, TIER_GLOWS.size() + 1) - 2])
-			value.set_shader_parameter("tint", 1.0)
+		value.set_shader_parameter("rank", float(level))
+		if level > 0:
+			value.set_shader_parameter("glow_tint", TIER_COLORS[level - 1])
 		cached[key] = value
 	return cached[key]
 
@@ -508,13 +507,14 @@ static func show_art(value: TextureRect, model: String, badge: bool = true) -> v
 		value.add_child(tier_badge(level))
 
 
-## A small graphite chip in the thumbnail's top-right corner with one amber
+## A small graphite chip in the thumbnail's top-right corner with one coloured
 ## rank bar per tier, so tiers that share a render read apart at a glance.
 static func tier_badge(level: int) -> Control:
 	var chip := PanelContainer.new()
 	chip.name = "TierBadge"
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var frame_style := chamfer(Color(SURFACE, 0.85), LINE, 0, 4)
+	var accent := TIER_COLORS[level - 1]
+	var frame_style := chamfer(Color(SURFACE, 0.95), accent.darkened(0.55), 0, 4)
 	frame_style.content_margin_left = 6
 	frame_style.content_margin_right = 6
 	frame_style.content_margin_top = 4
@@ -526,8 +526,8 @@ static func tier_badge(level: int) -> Control:
 	chip.add_child(pips)
 	for index in level:
 		var pip := ColorRect.new()
-		pip.custom_minimum_size = Vector2(4, 10)
-		pip.color = AMBER
+		pip.custom_minimum_size = Vector2(5, 12)
+		pip.color = accent
 		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pips.add_child(pip)
 	chip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
