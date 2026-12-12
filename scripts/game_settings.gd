@@ -55,6 +55,8 @@ const SHORTCUTS := {
 
 var sensitivity: float = DEFAULT_SENSITIVITY
 var bindings: Dictionary = DEFAULT_BINDINGS.duplicate()
+## Accessibility: turns off menu transitions, idle motion and launch flashes.
+var reduce_motion: bool = false
 var fullscreen: bool = false
 var vsync: bool = false
 var frame_rate_limit: int = 0
@@ -93,6 +95,9 @@ func load_from(path: String = PATH) -> void:
 		value = config.get_value("bindings", action, bindings[action])
 		if value is int and valid_binding(value):
 			rebind(action, value)
+	value = config.get_value("interface", "reduce_motion", reduce_motion)
+	if value is bool:
+		reduce_motion = value
 	for setting in GRAPHICS_BOOLEANS:
 		value = config.get_value("graphics", setting, get(setting))
 		if value is bool:
@@ -124,6 +129,7 @@ func load_from(path: String = PATH) -> void:
 func save(path: String = PATH) -> void:
 	var config := ConfigFile.new()
 	config.set_value("controls", "sensitivity", sensitivity)
+	config.set_value("interface", "reduce_motion", reduce_motion)
 	for action: String in ACTIONS:
 		config.set_value("bindings", action, bindings[action])
 	for setting in GRAPHICS_BOOLEANS + GRAPHICS_LEVELS.keys() + ["resolution", "frame_rate_limit"]:

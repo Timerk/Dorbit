@@ -37,6 +37,12 @@ func save_preferences() -> void:
 		push_warning("Could not save audio preferences.")
 	for voice in voices:
 		voice.volume_linear = 0.0 if muted else master * effects
+	# Interface cues follow volume and mute at once, even mid-sound.
+	for voice in ui_voices:
+		if muted or master * effects <= 0.0:
+			voice.stop()
+		else:
+			voice.volume_linear = master * effects * float(voice.get_meta("gain", 0.3))
 
 
 func play(cue: String, location: Vector3) -> void:
@@ -91,5 +97,88 @@ static func synthesize(cue: String) -> AudioStreamWAV:
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = 22050
+	stream.data = samples
+	return stream
+
+
+## Interface cues for the docked console: hover, click, confirm, error and
+## launch. They are non-positional, quieter than combat and follow the same
+## master, effects and mute settings.
+const UI_CUES := {"ui_hover": 0.12, "ui_click": 0.3, "ui_confirm": 0.42, "ui_error": 0.38, "ui_launch": 0.5}
+var ui_voices: Array[AudioStreamPlayer] = []
+
+
+func play_ui(cue: String) -> void:
+	if muted or master * effects <= 0.0 or not UI_CUES.has(cue) or not is_inside_tree():
+		return
+	if not clips.has(cue):
+		clips[cue] = synthesize_ui(cue)
+	var now := Time.get_ticks_msec()
+	if now - last_played.get(cue, -1000) < (45 if cue == "ui_hover" else 70):
+		return
+	if ui_voices.is_empty():
+		for index in range(3):
+			var voice := AudioStreamPlayer.new()
+			add_child(voice)
+			ui_voices.append(voice)
+	last_played[cue] = now
+	# Reuse the quietest idle voice; a new hover may cut an older hover short.
+	var chosen := ui_voices[0]
+	for voice in ui_voices:
+		if not voice.playing:
+			chosen = voice
+			break
+	chosen.stream = clips[cue]
+	chosen.set_meta("gain", UI_CUES[cue])
+	chosen.volume_linear = master * effects * float(UI_CUES[cue])
+	chosen.play()
+
+
+static func synthesize_ui(cue: String) -> AudioStreamWAV:
+	var duration: float = {"ui_hover": 0.035, "ui_click": 0.06, "ui_confirm": 0.34, "ui_error": 0.22, "ui_launch": 1.1}[cue]
+	var rate := 22050
+	var count := int(rate * duration)
+	var samples := PackedByteArray()
+	samples.resize(count * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 907
+	var phase := 0.0
+	var second := 0.0
+	var noise := 0.0
+	for index in range(count):
+		var t := float(index) / rate
+		var progress := float(index) / count
+		var sample := 0.0
+		var envelope := minf(progress * 60.0, 1.0) * pow(1.0 - progress, 2.0)
+		match cue:
+			"ui_hover":
+				# A soft, high glass tick.
+				phase += TAU * 2600.0 / rate
+				sample = sin(phase) * 0.5
+			"ui_click":
+				phase += TAU * lerpf(1500, 820, progress) / rate
+				sample = sin(phase) * 0.8 + rng.randf_range(-1, 1) * 0.12 * (1.0 - progress)
+			"ui_confirm":
+				# Two rising notes with a fifth above, like a terminal acknowledging.
+				var frequency := 740.0 if t < 0.09 else 1108.7
+				phase += TAU * frequency / rate
+				second += TAU * frequency * 1.5 / rate
+				sample = sin(phase) * 0.7 + sin(second) * 0.18
+				envelope = minf(progress * 50.0, 1.0) * pow(1.0 - progress, 1.6)
+			"ui_error":
+				# A low double buzz.
+				phase += TAU * (196.0 if t < 0.1 else 165.0) / rate
+				sample = clampf(sin(phase) * 2.2, -1, 1) * 0.55
+				envelope *= 0.3 if absf(t - 0.1) < 0.012 else 1.0
+			"ui_launch":
+				# Filtered noise sweeping up over a low engine tone.
+				noise = lerpf(noise, rng.randf_range(-1, 1), lerpf(0.04, 0.5, progress))
+				phase += TAU * lerpf(55, 110, progress) / rate
+				sample = noise * 0.9 + sin(phase) * 0.35
+				envelope = smoothstep(0.0, 0.35, progress) * pow(1.0 - progress, 1.4)
+		samples.encode_s16(index * 2, int(clampf(sample * envelope, -1, 1) * 9000))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
 	stream.data = samples
 	return stream
