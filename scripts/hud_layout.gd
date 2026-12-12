@@ -49,6 +49,9 @@ var snap := true
 var save_path := PATH
 var selected_id := ""
 var rail_toggle: Button
+## Transform of the panel being drawn: screen = draw_origin + local * draw_factor.
+var draw_origin := Vector2.ZERO
+var draw_factor := 1.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -200,12 +203,25 @@ func begin_draw(canvas: Control, id: String, always: bool = false) -> bool:
 	var base := default_rect(id)
 	var actual := rect_for(id)
 	var factor := actual.size.x / base.size.x
-	canvas.draw_set_transform(actual.position - base.position * factor, 0, Vector2.ONE * factor)
+	# Launches and jumps slide each panel in from its nearest edge while it fades up.
+	var amount := hud.reveal(id)
+	hud.fade = amount
+	draw_origin = actual.position - base.position * factor + hud.reveal_offset(actual, amount)
+	draw_factor = factor
+	canvas.draw_set_transform(draw_origin, 0, Vector2.ONE * factor)
 	return true
 
 
 func end_draw(canvas: Control) -> void:
 	canvas.draw_set_transform(Vector2.ZERO)
+	draw_origin = Vector2.ZERO
+	draw_factor = 1.0
+	hud.fade = 1.0
+
+
+## A rect drawn in the current panel's local space, in screen space.
+func to_screen(rect: Rect2) -> Rect2:
+	return Rect2(draw_origin + rect.position * draw_factor, rect.size * draw_factor)
 
 
 func transform_rect(id: String, drawn_rect: Rect2) -> Rect2:
@@ -320,6 +336,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	if not editing:
 		return
+	if event is InputEventMouse:
+		# Viewport coordinates to HUD units, through the HUD layer's scale.
+		event = make_input_local(event)
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if not event.pressed:
 			drag_id = ""

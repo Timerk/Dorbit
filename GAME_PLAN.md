@@ -354,6 +354,18 @@ in the station menus. The sector overview uses the same presentation while
 preserving contact colors and navigation behavior. This work changes neither
 gameplay tuning nor network rules.
 
+The user requested a published-game finish for the flight HUD on 2026-12-10, keeping the
+palette and layout. Panels use shader glass plates with chamfered corners and accent glow.
+Bars are segmented, with damage trails, hit flashes, shield-break and low-hull warnings. The
+locked target has an animated lock, a hit marker and pooled floating damage numbers.
+Off-screen arrows, the radar sweep and staggered entrances on launch, rescue and jumps
+complete the finish; see [its native finish](docs/hud-design/README.md#native-finish).
+On 2026-12-11 the HUD gained resolution-aware scaling: Auto keeps the HUD the same share of
+the screen height (1.0 at 1080p, 1.33 at 1440p, 2.0 at 2160p), and a Graphics HUD scale
+setting offers 80%, 90%, 115% and 130% steps. Only the flight HUD layer scales.
+Lasers are hit-scan, so there is no lead indicator. Presentation reads authoritative health
+only and changes no tuning, rules or protocol.
+
 The sector overview supports direct clicks on contact markers, names and height lines, with hover feedback. A left click selects on release; holding left mouse and dragging at least six pixels rotates the view horizontally and vertically without selecting. Right-mouse drag also rotates. Mouse wheel zooms around the pointer from 0.6× to 3× without requiring a modifier key, with clipping inside the map panel. Reset view restores the original angle, zoom and center. These controls affect presentation only.
 
 M opens a larger sector overview with a rotatable height projection and contact list. Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 19).
