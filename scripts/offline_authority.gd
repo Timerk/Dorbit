@@ -13,6 +13,7 @@ const DIRECTORY := "user://offline-pilot"
 const PILOT := "guest"
 ## IndexedDB failures are read this often in the browser.
 const STORAGE_CHECK_SECONDS := 0.5
+const STORAGE_FAILED := "browser storage did not confirm it (%s), so recent changes may be lost when this page closes. Saving in this page has stopped; reload the page to continue from what browser storage kept."
 
 var server: Sector
 var peer: LoopbackPeer
@@ -22,6 +23,8 @@ var notice: String = ""
 ## Set when the offline server could not start.
 var error: String = ""
 var storage_clock := 0.0
+## Set when browser storage failed, which a reload recovers from.
+var storage_failed := false
 
 
 ## The guest's credential. It guards nothing: the save is the player's own file.
@@ -89,8 +92,10 @@ func _process(delta: float) -> void:
 	storage_clock = 0.0
 	var failure := WebStorage.take_error()
 	if not failure.is_empty():
-		# The game kept running on memory the browser did not store.
-		store.fail("the browser did not store it (%s). Changes since the last stored save will be lost when this page closes." % failure)
+		# The game kept running on memory the browser may not have stored.
+		# WebStorage already retried, and has stopped copying for this page.
+		storage_failed = true
+		store.fail(STORAGE_FAILED % failure)
 		server.session.stop_for_save_failure()
 
 
