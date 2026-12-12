@@ -250,7 +250,8 @@ func check_desktop_preset_sweep() -> void:
 	check(saw_ssao and not saw_taa and not saw_fsr2, "The sweep reaches Medium's effects but never TAA or FSR 2 on a machine that defaults to Medium")
 	check(sweep_frames > 4 and sweep_frames >= 2 * warmup.total_groups, "Each variant reveals the scene one material group per frame (%d frames for %d groups)" % [sweep_frames, warmup.total_groups])
 	check(reports.size() == 3 and reports[0] == Vector2i(0, 2) and reports[-1] == Vector2i(2, 2) and warmup.sweep_progress == Vector2i(2, 2), "The sweep reports its progress from 0/2 to 2/2 (%s)" % str(reports))
-	check(saw_label and not is_instance_valid(warmup.sweep_label) and warmup.get_node_or_null("SweepProgress") == null, "A progress label shows during the sweep and is removed afterwards")
+	# A boot screen that shows the sweep itself (MenuBoot) turns the built-in label off.
+	check(saw_label == warmup.show_sweep_label and not is_instance_valid(warmup.sweep_label) and warmup.get_node_or_null("SweepProgress") == null, "The progress label shows during the sweep unless a boot screen shows it, and is removed afterwards")
 	check(warmup.hidden.is_empty(), "The sweep leaves no instance hidden")
 	check(not environment.ssao_enabled and not environment.glow_enabled and viewport.msaa_3d == Viewport.MSAA_DISABLED, "The sweep restores the player's Low settings")
 	check(BrowserWarmup.recorded_variants() == PackedStringArray(["low", "medium"]), "The sweep records the variants it compiled")
