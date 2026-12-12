@@ -55,8 +55,9 @@ func run() -> void:
 	check(clean["error_p95"] <= CLEAN_P95_ERROR and clean["error_max"] <= CLEAN_MAX_ERROR, "Without added delay the replay matches the prediction (p95 %.4f m, max %.3f m)" % [clean["error_p95"], clean["error_max"]])
 	check(clean["inputs"]["lost"] == 0 and clean["inputs"]["applied"] > 300, "Every input is applied without delay or loss")
 
-	# Collisions replay identically: fly into Outpost 01's collision envelope.
-	client.player.look_at(Sector.STATION_POSITION, Vector3.UP)
+	# Aim at the solid lower hub so the open service approach cannot shorten contact.
+	var lower_hub := Sector.STATION_POSITION + Vector3(0, -27, 0)
+	client.player.look_at(lower_hub, Vector3.UP)
 	var aim := client.player.rotation
 	# The server turns the ship at a bounded rate; fly only once it faces the station.
 	await wait_until(func(): return absf(angle_difference(remote.rotation.y, aim.y)) < 0.01 and absf(remote.rotation.x - aim.x) < 0.01,
