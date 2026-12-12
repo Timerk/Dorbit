@@ -234,11 +234,14 @@ export async function capture(directory, options = {}) {
 	// Chromium's recipe for SwiftShader WebGL in headless mode.
 	const args = ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run',
 		'--no-default-browser-check', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-		// Sources do not depend on the window size. Software rendering a small
-		// window is much faster, and at 640 x 360 its frames still took about
-		// 0.5 s, which starved the offline save's browser storage tasks until
-		// their time limit stopped the offline server in about half the plays.
-		'--window-size=320,180', '--mute-audio', 'about:blank'];
+		// Sources do not depend on the window size, and software rendering a
+		// small window is much faster: at 640 x 360 its frames took about 0.5 s.
+		'--window-size=320,180', '--mute-audio',
+		// A headless page counts as hidden to some of Chrome's power savings.
+		// Keep its timers and frames at full rate, so browser storage answers
+		// and the offline save's frame-timed limits advance as for a visitor.
+		'--disable-renderer-backgrounding', '--disable-background-timer-throttling',
+		'--disable-backgrounding-occluded-windows', 'about:blank'];
 	// Ubuntu runners restrict the user namespaces Chrome's sandbox needs; the page is our own build.
 	if (process.platform === 'linux') args.unshift('--no-sandbox');
 	const child = spawn(command[0], command.slice(1).concat(args), { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
@@ -279,10 +282,9 @@ export async function capture(directory, options = {}) {
 			const check = (what) => {
 				if (Date.now() > deadline) throw new Error(`${label}: ${what} within ${settings.loadTimeoutMsec / 1000} s`);
 			};
-			// Each play is a first visit. A stored save would make the game reload
-			// it from IndexedDB under the save lock, which with software rendering's
-			// slow frames often misses the storage time limit and stops the offline
-			// server. Leaving the page first releases that lock and the database.
+			// Each play is a first visit, as most of the record's users are, and
+			// does not wait for a stored save to reload from IndexedDB under the
+			// save lock. Leaving the page first releases that lock and the database.
 			const origin = `http://127.0.0.1:${server.address().port}`;
 			await run('Page.navigate', { url: 'about:blank' });
 			await sleep(500);
@@ -335,8 +337,8 @@ export async function capture(directory, options = {}) {
 					break;
 				} catch (err) {
 					// Offline play can stall on a slow software renderer, for example
-					// when browser storage misses its time limit and the offline
-					// server stops. A fresh load usually flies.
+					// if browser storage stops answering and the offline server stops.
+					// A fresh load usually flies.
 					if (!err.retry || attempt >= settings.attempts) throw err;
 					console.error(`${err.message}\nReloading (attempt ${attempt + 1} of ${settings.attempts}).`);
 				}

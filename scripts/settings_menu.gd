@@ -26,6 +26,7 @@ var ssao: CheckButton
 var performance: CheckButton
 var net_simulator: CheckButton
 var resolution: OptionButton
+var hud_scale: OptionButton
 var resolutions: Array[Vector2i] = []
 var binding_buttons: Dictionary[String, Button] = {}
 var binding_help: Label
@@ -377,6 +378,20 @@ func build_graphics(rows: VBoxContainer) -> void:
 	frame_rate_help = label(rows, frame_rate_note(), 14)
 	frame_rate_limit.text_submitted.connect(func(_text: String): apply_frame_rate_limit())
 	frame_rate_limit.focus_exited.connect(apply_frame_rate_limit)
+	var hud_scale_row := HBoxContainer.new()
+	rows.add_child(hud_scale_row)
+	var hud_scale_label := label(hud_scale_row, "HUD scale")
+	hud_scale_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_scale_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hud_scale = OptionButton.new()
+	hud_scale.custom_minimum_size = Vector2(220, 36)
+	for text: String in HudScale.LABELS:
+		hud_scale.add_item(text)
+	hud_scale_row.add_child(hud_scale)
+	hud_scale.item_selected.connect(func(index: int):
+		sector.settings.hud_scale = HudScale.STEPS[index]
+		sector.settings.save())
+	label(rows, "Auto sizes the flight HUD to your resolution. Steps make it smaller or larger.", 14)
 	graphics_choice(rows, "msaa_3d", "Antialiasing", ["Off", "2x MSAA", "4x MSAA", "8x MSAA"],
 		"Smooths geometry edges. Higher levels increase GPU and memory use.")
 	quality = graphics_options.msaa_3d
@@ -530,6 +545,7 @@ func sync_controls() -> void:
 	frame_rate_help.add_theme_color_override("font_color", FlightHud.MUTED)
 	for setting: String in graphics_options:
 		graphics_options[setting].select(GameSettings.GRAPHICS_LEVELS[setting].find(sector.settings.get(setting)))
+	hud_scale.select(HudScale.STEPS.find(sector.settings.hud_scale))
 	sync_filtering_status()
 	bloom.set_pressed_no_signal(sector.settings.bloom)
 	ssao.set_pressed_no_signal(sector.settings.ssao)

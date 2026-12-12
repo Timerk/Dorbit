@@ -156,6 +156,12 @@ func run() -> void:
 	sector.auto_fire = true
 	menu.open()
 	check(not player.steering and not sector.auto_fire and player.pending_look.is_zero_approx(), "Opening settings clears steering and fire")
+	check(menu.hud_scale.item_count == HudScale.STEPS.size() and menu.hud_scale.get_item_text(menu.hud_scale.selected) == "Auto", "HUD scale offers Auto and its steps, starting at Auto")
+	menu.hud_scale.item_selected.emit(HudScale.STEPS.find(1.15))
+	await process_frame
+	check(sector.settings.hud_scale == 1.15 and sector.hud.ui_scale > 1.14 and is_equal_approx((sector.hud.get_parent() as CanvasLayer).scale.x, sector.hud.ui_scale), "Choosing a HUD scale step rescales the flight HUD layer")
+	menu.hud_scale.item_selected.emit(HudScale.STEPS.find(HudScale.AUTO))
+	await process_frame
 	mouse = mouse.duplicate()
 	mouse.pressed = false
 	Input.parse_input_event(mouse)

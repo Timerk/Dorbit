@@ -22,8 +22,11 @@ var font_color := Color.TRANSPARENT
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	toggle_mode = true
-	selected_style = StationUi.style(Color("172b3b"), FlightHud.AMBER)
-	normal_style = StationUi.style(Color("0c141e"), FlightHud.LINE)
+	# Flight tiles share the HUD glass: translucent graphite with a chamfered corner.
+	selected_style = StationUi.chamfer(Color(0.09, 0.17, 0.23, 0.9), FlightHud.AMBER, 0, 6)
+	selected_style.shadow_color = Color(FlightHud.AMBER, 0.25)
+	selected_style.shadow_size = 4
+	normal_style = StationUi.chamfer(Color(0.035, 0.052, 0.066, 0.84), FlightHud.LINE, 0, 6)
 	if picker:
 		# Picker entries use the station item tiles; the flight bar keeps its HUD style.
 		selected_style = EquipmentTile.tile_style("selected")
@@ -44,14 +47,17 @@ func _ready() -> void:
 	var header := HBoxContainer.new()
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_child(header)
+	header.add_theme_constant_override("separation", 4)
+	# The key takes only its own width; the title fills the rest and trims with an ellipsis.
 	key_label = StationUi.text(header, "", 12, FlightHud.MUTED)
-	key_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	key_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	title = StationUi.text(header, "", 12)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.size_flags_stretch_ratio = 3.0
-	for label: Label in [key_label, title]:
-		label.autowrap_mode = TextServer.AUTOWRAP_OFF
-		label.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Only the title clips: a clipped label has no minimum width, so the key would collapse to nothing.
+	key_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title.clip_text = true
 	art = TextureRect.new()
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -122,7 +128,10 @@ func _get_tooltip(_at_position: Vector2) -> String:
 func _get_drag_data(_position: Vector2) -> Variant:
 	if not bar.slot_editing or action_id.is_empty():
 		return null
-	set_drag_preview(make_drag_preview())
+	var preview := make_drag_preview()
+	# Previews are drawn outside the HUD layer; match its scale.
+	preview.scale = Vector2.ONE * bar.sector.hud.ui_scale
+	set_drag_preview(preview)
 	return {"bar": bar, "slot": slot, "action": action_id}
 
 

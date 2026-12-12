@@ -10,15 +10,15 @@ Original models and textures generated for Dorbit by
 - `rock-albedo.png`, `rock-normal.png` and `rock-orm.png`: 512 px triplanar
   bakes shared across all maps. The packed map uses red for cavity occlusion,
   green for perceptual roughness and blue for mineral reflectivity.
-- `outpost-01.glb`: concept-guided cobalt tower, six recessed hangars, armored
-  buttresses, command crown and four docking blades; eight material surfaces.
+- `outpost-01.glb`: Outpost 01's occupied decks, service hangar, offset tanks,
+  communications dish and panel wings. The mesh has nine material surfaces.
   Built by [tools/build_station.py](../../tools/build_station.py), also called by
-  the sector generator with `-- --station`. Editable source and engine renders live in
-  `art/station-review/README.md` in the art archive.
-- `outpost-01-collision.json`: 53 simple physics boxes exported with the model;
+  the sector generator. Editable source and engine renders live in
+  `art/station-hero-landmark/README.md` in the art archive.
+- `outpost-01-collision.json`: the station's 53 gameplay collision boxes,
   loaded identically by clients and dedicated servers, included in both packs.
-- `outpost-01_cobalt/blue/graphite/titanium/normal.png`: portable surface textures
-  extracted by Godot from the GLB. Source textures are packed in the `.blend`.
+- `outpost-01_*.png`: Godot extracts the station's 512 px albedo, normal and
+  roughness/metallic maps from the GLB. Source textures are packed in the `.blend`.
 - `outpost-01_occlusion.png`: geometry-derived ambient occlusion in a separate
   UV set, baked by Blender for readable recesses even with runtime shadows off.
 - `station-panels.png`, `outpost-01_station-panels.png`: legacy ring-station maps,
