@@ -9,7 +9,9 @@ const MIN_INERTIA_RATIO: float = 0.3
 # 180° flick in that time, so honest steering is not visibly delayed.
 const MAX_TURN_RATE: float = TAU * 2.0
 const TURN_LATENCY_ALLOWANCE: float = 0.05 # One command interval absorbs jittered packets.
-const ARM_POSITION := Vector3(0.0, 2.5, 0.0)
+# Look past the port shoulder. The starter hull clears the launch pier and
+# sits below the aiming line without rotating the pilot or the firing axis.
+const ARM_POSITION := Vector3(-2.2, 3.2, 0.0)
 
 @export var cruise_speed: float = 41.0
 @export var boost_speed: float = 83.0
@@ -92,6 +94,19 @@ func attach_model() -> void:
 	add_child(model)
 	SectorVisuals.configure_texture_filtering(model, SectorVisuals.texture_filtering_enabled(self))
 	exhaust = ShipExhaust.attach(model, self)
+	# One short-range fill for the local hull. Attach it to the visual model
+	# so it follows prediction smoothing and leaves with the old ship.
+	var sector := get_parent() as Sector
+	if sector != null and sector.player == self:
+		var fill := OmniLight3D.new()
+		fill.name = "HullFill"
+		fill.position = Vector3(-3.2, 3.8, 2.8)
+		fill.light_color = Color("a6d9ff")
+		fill.light_energy = 1.15
+		fill.light_specular = 0.45
+		fill.light_volumetric_fog_energy = 0.0
+		fill.omni_range = 9.0
+		model.add_child(fill)
 
 
 func _ready() -> void:
@@ -103,9 +118,9 @@ func _ready() -> void:
 	model.queue_free()
 	attach_model()
 	arm = SpringArm3D.new()
-	arm.position = ARM_POSITION
+	arm.position = chase_position()
 	arm.rotation.x = -0.12
-	arm.spring_length = 16.0
+	arm.spring_length = 14.0
 	arm.margin = 0.5
 	arm.collision_mask = 1
 	arm.add_excluded_object(get_rid())
@@ -118,9 +133,20 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	if render_enabled and camera.current:
+		arm.position = chase_position() + model.position
 	if render_enabled and robot_repairing and not is_instance_valid(repair_visual):
 		repair_visual = RepairBotVisual.new()
 		add_child(repair_visual)
+
+
+func chase_position() -> Vector3:
+	# Clear the pier in the launch shot, then ease back towards centre
+	# with distance travelled. Standing still never moves the camera.
+	if map_id != 0:
+		return ARM_POSITION
+	var departure := smoothstep(5.0, 110.0, position.distance_to(Sector.SPAWN_POSITION))
+	return ARM_POSITION + Vector3.LEFT * 3.6 * (1.0 - departure)
 
 
 func reset_health() -> void:
@@ -254,4 +280,4 @@ func set_visual_offset(offset: Vector3) -> void:
 	var local := global_basis.inverse() * offset
 	model.position = local
 	if is_instance_valid(arm):
-		arm.position = ARM_POSITION + local
+		arm.position = chase_position() + local
