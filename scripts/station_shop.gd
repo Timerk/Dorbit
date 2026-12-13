@@ -303,16 +303,18 @@ func build_product(parent: Node) -> void:
 func build_order(parent: Node) -> void:
 	parent.add_child(HSeparator.new())
 	purchase_controls = HBoxContainer.new()
+	purchase_controls.add_theme_constant_override("separation", 6)
 	parent.add_child(purchase_controls)
 	purchase_quantity_label = text(purchase_controls, "Quantity", 16, StationUi.MUTED)
 	purchase_quantity_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	purchase_quantity_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	purchase_decrease = quantity_button(purchase_controls, "-", func(): set_purchase_quantity(purchase_quantity - 1))
 	purchase_decrease.tooltip_text = "Decrease purchase quantity by one"
 	purchase_input = LineEdit.new()
 	purchase_input.text = "1"
 	purchase_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	purchase_input.add_theme_constant_override("minimum_character_width", 3)
-	purchase_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	purchase_input.custom_minimum_size.x = 116
 	purchase_input.max_length = 10
 	purchase_input.select_all_on_focus = true
 	purchase_input.tooltip_text = "Quantity to buy (1–%d)" % Equipment.MAX_PURCHASE_QUANTITY
@@ -321,6 +323,10 @@ func build_order(parent: Node) -> void:
 	purchase_input.focus_exited.connect(func(): set_purchase_quantity(maxi(1, purchase_quantity)))
 	purchase_increase = quantity_button(purchase_controls, "+", func(): set_purchase_quantity(purchase_quantity + 1))
 	purchase_increase.tooltip_text = "Increase purchase quantity by one"
+	for stepper: Button in [purchase_decrease, purchase_increase]:
+		stepper.custom_minimum_size = Vector2(40, 36)
+		stepper.add_theme_font_size_override("font_size", 22)
+		stepper.add_theme_color_override("font_color", StationUi.AMBER)
 	price = text(parent, "", 30, StationUi.AMBER)
 	price.add_theme_font_override("font", StationUi.BOLD)
 	ownership = text(parent, "", 16, StationUi.MUTED)
@@ -745,7 +751,7 @@ func refresh() -> void:
 					stored += 1
 				else:
 					installed += 1
-		ownership.text = "OWNED %d   /   %d in storage   /   %d installed" % [stored + installed, stored, installed]
+		ownership.text = "Owned %d   /   %d in storage   /   %d installed" % [stored + installed, stored, installed]
 		var remaining := sector.credits - purchase_total(selected_model)
 		balance.text = after_text(remaining) if for_sale else ""
 		var reason := purchase_blocker(selected_model)

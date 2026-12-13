@@ -177,24 +177,14 @@ matching client/server builds for online play.
 
 The helper downloads the official Godot 4.7.2 editor and verifies its SHA-256 checksum. Building also downloads the matching export-template archive, about 1.3 GB, and extracts only the Windows templates. Tools and generated builds stay out of Git.
 
-Run from the repository root with PowerShell and RTK:
-
-```powershell
-rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 setup
-rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 check
-rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 build
-```
-
-Use `run` to play from source or `editor` to open Godot. You can also import `project.godot` into an existing Godot 4.7.2 installation. RTK is a command wrapper, not a game dependency.
-
-If RTK is not installed, run these directly in PowerShell from the checkout:
+Run from the repository root in PowerShell:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 setup
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 run
 ```
 
-Setup is needed only once. To produce `build/windows/Dorbit.exe`, replace `run` with `build`. To run the automated checks, replace it with `check`. Running from source does not need export templates or a separate build.
+Setup is needed only once. To produce `build/windows/Dorbit.exe`, replace `run` with `build`. To run the automated checks, replace it with `check`. Running from source does not need export templates or a separate build. Use `editor` to open Godot, or import `project.godot` into an existing Godot 4.7.2 installation.
 
 ### Playtest bot
 
@@ -216,7 +206,7 @@ ENet's UDP sockets. See [browser controls](docs/PLAYING.md#browser-controls) for
 playing in the browser. Build it after `setup`:
 
 ```powershell
-rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 web
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 web
 ```
 
 The `web` task extracts the no-threads Web templates from the export-template
@@ -314,7 +304,7 @@ Settings review captures at the minimum window size: [Controls](docs/feedback/se
 For a rendered hunt-and-return replay:
 
 ```powershell
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/flight_playthrough.gd
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/flight_playthrough.gd
 ```
 
 The replay opens a 2560 x 1440 window, disables VSync for measurement, and saves screenshots under `build/validation`. Its scripted hunt ignores focus loss from capture tools; normal play still pauses input and disables fire on focus loss. These changes apply only to the replay. VSync is off by default and can be enabled in Settings > Graphics.

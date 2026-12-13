@@ -312,7 +312,19 @@ panels shown, hidden or moved keep their saved state, and the sidebar can reopen
 any instrument. Reset layout returns to the tutorial defaults. Existing layout
 files are unchanged.
 
-The same request asked for the tutorial to teach HUD customization. Ring Scan,
+On 2026-12-12 the user requested clearer flight composition and fewer
+simultaneous prompts. The chase camera looks over the port shoulder, with a
+local hull fill and less nebula glare behind the reticle. The locked target
+gets first choice of caption space. Operations shows chapter progress and an
+outlined diamond for the current site. Reduce motion skips the diamond's
+entrance. During Comms Check within 260 m of Outpost 01 the rendezvous takes
+priority over station and gate markers and distant, unselected contacts
+outside their detection range. A transmission replaces the plain
+launch confirmation, while warnings and control reminders still appear.
+The wingman's bot label stays visible and its explanatory notice waits five
+seconds of flight before starting its normal reading time.
+
+The December 4 request also covered teaching HUD customization. Ring Scan,
 where the pilot holds still for the scan, carries the lesson: its hint and
 Controls pop-up name the Ctrl + Alt chord through `GameSettings.binding_text`,
 and the row ticks when the pilot opens the editor. This adds no story step, so
@@ -499,6 +511,8 @@ Hangar both show the live hull, lit to match the painted hangar, with a contact
 shadow and a faint floor reflection. Shop tiers that share one render get a
 tier glow and rank badge, and the product pane compares the item with what is
 fitted. The docked console holds flight-key hints until launch.
+Equipment tiers now share a consistent colour across the lights, paint
+stripes and rank badge. Stripe and pip counts show rank without relying on hue.
 
 The [approved flight HUD](docs/hud-design/README.md) omits the full-width header,
 uses a shared small top margin for contracts/radar, and aligns ship, destination

@@ -4,6 +4,7 @@ extends Node
 
 const PORT: int = 24567
 const MAX_PLAYERS: int = 10
+const LAUNCH_CONFIRMATION := "Launched at Outpost 01."
 ## Server ticks a pilot's latest fire intent stays valid without new input packets.
 const INPUT_TIMEOUT_TICKS: int = InputBuffer.TIMEOUT_TICKS
 const CONNECT_TIMEOUT: float = 10.0
@@ -909,8 +910,8 @@ func flight_launched(id: int) -> void:
 func launch_notice() -> String:
 	var sites := sector.story_sites
 	if is_instance_valid(sites) and is_instance_valid(sector.hud) and sector.hud.layout.shown("tutorial") and sites.tips.any(func(row: Array) -> bool: return "steer" in row[0]):
-		return "Launched at Outpost 01."
-	return "Launched at Outpost 01. Hold %s to steer." % GameSettings.binding_text("steer")
+		return LAUNCH_CONFIRMATION
+	return LAUNCH_CONFIRMATION + " Hold %s to steer." % GameSettings.binding_text("steer")
 
 
 func peer_left(id: int) -> void:

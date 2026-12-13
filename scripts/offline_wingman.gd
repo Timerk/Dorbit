@@ -16,7 +16,8 @@ const LABEL := "WINGMAN-BOT / AI"
 const RADAR_NAME := "Wingman-bot (AI)"
 ## Violet-blue, apart from human pilots' cyan and the alien hull colours.
 const COLOR := Color("9d8cff")
-const NOTICE := "AI wingman launched. It is a bot: the full game is multiplayer, with other pilots on a dedicated server."
+const NOTICE := "AI wingman online. This escort is a bot. Fly with other pilots in multiplayer."
+const NOTICE_DELAY := 5.0
 const NOTICE_SECONDS := 10.0
 const RELAUNCH_DELAY := 8.0
 ## The starter Waymark cruises at 41 m/s, the same as the player's. A little
@@ -75,6 +76,7 @@ var remote: Dictionary = {}
 var requested: Variant = null
 ## Seconds the HUD still shows NOTICE.
 var notice_time: float = 0.0
+var notice_delay: float = 0.0
 
 
 ## Whether this sector may run the wingman's server half: only the offline
@@ -353,6 +355,7 @@ func state(data: Dictionary) -> void:
 	if bool(data["flying"]) and not notice_shown:
 		notice_shown = true
 		notice_time = NOTICE_SECONDS
+		notice_delay = NOTICE_DELAY
 
 
 ## Whether the client draws the wingman now.
@@ -369,7 +372,13 @@ func render(render_tick: float) -> void:
 func _process(delta: float) -> void:
 	if server():
 		return
-	notice_time = maxf(0.0, notice_time - delta)
+	# Give the opening transmission the first few seconds. Paused and docked
+	# time must not consume the pilot's chance to read the disclosure.
+	if not sector.paused and not sector.preflight:
+		if notice_delay > 0.0:
+			notice_delay = maxf(0.0, notice_delay - delta)
+		else:
+			notice_time = maxf(0.0, notice_time - delta)
 	if not available():
 		requested = null
 		remote = {}

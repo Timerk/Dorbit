@@ -17,6 +17,14 @@ func run() -> void:
 	sector.settings.configure_input()
 	await sync_physics()
 	var hud := sector.hud
+	var bounds := Rect2(38, 24, 1364, 630)
+	var operations := Rect2(32, 24, 280, 160)
+	hud.marker_labels.assign([operations])
+	var arrow := hud.clear_edge_point(Vector2(312, 24), bounds)
+	check(arrow.y == 24 and arrow.x >= operations.end.x + 26, "A chevron clears the Operations corner on the same edge")
+	var next_arrow := hud.clear_edge_point(arrow, bounds)
+	check(next_arrow.y == 24 and absf(next_arrow.x - arrow.x) >= 52, "Two chevrons reserve separate space")
+	hud.marker_labels.clear()
 	var alien: Alien = sector.aliens[1]
 	alien.home_position = alien.position
 	sector.player.position = alien.position + Vector3(0, 0, 80)
@@ -243,6 +251,8 @@ func check_meter() -> void:
 	check(is_equal_approx(meter.shown, 1.0), "Gains reach the value")
 	meter.update(0, 1000, 1.0 / 60.0)
 	check(meter.broken > 0.0, "Emptying the bar triggers the break pulse")
+	meter.update(1000, 1000, 0.01)
+	check(meter.broken == 0.0, "Restoring shields immediately clears the break warning")
 	meter.snap(500, 1000)
 	check(meter.shown == 0.5 and meter.ghost == 0.5 and meter.broken == 0.0, "Snapping skips feedback")
 	check(HudMeter.fraction(5, 0) == 1.0 and HudMeter.fraction(-5, 10) == 0.0, "Fractions stay within the bar")

@@ -75,6 +75,8 @@ func update(value: float, maximum: float, delta: float) -> bool:
 			flash = FLASH_TIME
 			since_hit = 0.0
 	target = next
+	if target > 0.0:
+		broken = 0.0
 	# Losses read instantly; gains (regeneration, repair) fill smoothly.
 	if target < shown:
 		shown = target
