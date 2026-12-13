@@ -2,27 +2,26 @@
 
 ## Chase view
 
-[All twelve ships before and after the livery change](feedback/ship-chase.webp).
-Each pair shows the previous hull on the left and the new hull on the right.
-The images are native-size crops from 2560 × 1440 Forward+ High on an RX 6800.
-Read across each row in hull number order, beginning with Waymark and Pinhole.
+[All twelve ships before and after at idle and cruise](feedback/ship-chase.webp).
+Each row pairs the previous finish and the current finish at both throttle
+settings. The images are native-size crops from the live chase camera at
+2560 × 1440 in Forward+ High with bloom on an RX 6800.
 
 The exporter used to project large ID numbers across curved armor. The chase
-camera saw them upside down and the seams split some of the digits. Each
-number now sits on the top of a single fitted service cover, oriented for the
-pilot looking forward. Paired ivory and amber chevrons follow the nose on
-the larger armor panels. More saturated satin paint separates armor from
-bare metal in shadow. The meshes, lights and chase camera are unchanged.
-The livery pass totaled 84.09 MB. Its editable sources are in
-`ship-review/chase-finish/` in the desktop art archive.
+camera saw them upside down and the seams split some of the digits. Paired
+ivory and amber chevrons now follow the nose on the larger armor panels, and
+the fitted service covers use amber paint tabs. The source models retain their
+serial metadata. More saturated satin paint separates armor from bare metal
+in shadow.
 
-The aft finish gives the drive throats a bright core, a softer inner ring
-and a dark edge inside the existing housings. The idle flare leaves the
-nozzle detail visible and reaches its previous strength at cruise. Brighter
-machined lips and Waymark fin edges help separate the hull from space.
+The aft finish gives the drive throats a small bright core, a softer colored ring
+and a dark edge inside the existing housings. A narrower plume and gentler
+flare preserve the nozzle vanes at cruise. The plume and trail contribute less
+light when viewed along their axes. Brighter machined lips and Waymark fin
+edges help separate the hull from space.
 [Compare Waymark's drive throats in Forward+ and Compatibility](feedback/waymark-drive-throats.webp).
 The lens gradients share the mipmapped color atlas. The twelve GLBs total
-84.10 MB, with the same triangle positions across the roster. See
+83.98 MB, with the same triangle positions across the roster. See
 `dorbit-ship-art-out-v3/README.md` on the desktop for the editable models
 and renderer comparisons.
 

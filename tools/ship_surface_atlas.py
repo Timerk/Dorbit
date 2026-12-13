@@ -39,31 +39,6 @@ REGISTRY = {
     'goliath': ('11', .73, .68, .18, .16, .40),
     'aegis': ('12', .64, .83, .26, .15, .68),
 }
-DIGITS = {
-    '0': ('111', '101', '101', '101', '111'),
-    '1': ('010', '110', '010', '010', '111'),
-    '2': ('111', '001', '111', '100', '111'),
-    '3': ('111', '001', '011', '001', '111'),
-    '4': ('101', '101', '111', '001', '001'),
-    '5': ('111', '100', '111', '001', '111'),
-    '6': ('111', '100', '111', '101', '111'),
-    '7': ('111', '001', '010', '010', '010'),
-    '8': ('111', '101', '111', '101', '111'),
-    '9': ('111', '101', '111', '001', '111'),
-}
-
-
-def stencil(u, v, serial):
-    """Rasterize two block-stencil digits in unit coordinates."""
-    digits = np.zeros_like(u, dtype=bool)
-    for column, digit in enumerate(serial):
-        for row, pattern in enumerate(DIGITS[digit]):
-            for stroke, active in enumerate(pattern):
-                if active == '1':
-                    x = .04 + column * .48 + stroke * .125
-                    y = .82 - row * .182
-                    digits |= (u >= x) & (u < x + .127) & (v >= y) & (v < y + .183)
-    return digits
 
 
 def write_manifest(path: Path, manifest: dict) -> None:
@@ -140,8 +115,7 @@ class SurfaceAtlas:
         self.low = np.min(source_points, axis=0)
         self.span = np.maximum(np.ptp(source_points, axis=0), 1e-6)
         self.registry = REGISTRY[directory.name]
-        # Older studies predate the fitted covers. Baking one would silently
-        # remove the only remaining hull ID.
+        # Older studies predate the fitted covers and their painted service tabs.
         covers = [obj['hero_serial'] for obj in self.objects if obj.get('hero_serial')]
         if covers != [self.registry[0]]:
             raise ValueError(f'{directory.name}: expected one service cover numbered {self.registry[0]}, got {covers}')
@@ -196,7 +170,6 @@ class SurfaceAtlas:
         su = (x - cx) / width + .5
         sv = (y - cy) / length + .5
         # A paired noseward chevron tolerates clipping across curved armor.
-        # Reserve lettering for the separate, flat service cover.
         offset = abs(su - .5)
         sweep = sv - .82 * offset
         lead = (offset < .43) & (sweep > .04) & (sweep < .27)
@@ -269,10 +242,10 @@ class SurfaceAtlas:
                         # The dark outside edge separates the lens from the housing.
                         # An inner annulus sits between it and the hot core.
                         radius = 2 * np.hypot(u - .5, v - .5)
-                        core = np.clip(1 - radius / .72, 0, 1) ** 1.4
-                        ring = np.exp(-((radius - .57) / .16) ** 2)
-                        albedo[region] = color * (.025 + .78 * core + .24 * ring)[..., None]
-                        albedo[region] += (.27 * core ** 2)[..., None]
+                        core = np.clip(1 - radius / .65, 0, 1) ** 1.35
+                        ring = np.exp(-((radius - .49) / .13) ** 2)
+                        albedo[region] = color * (.022 + .72 * core + .27 * ring)[..., None]
+                        albedo[region] += (.24 * core ** 2)[..., None]
                     elif mat.name in DRIVE_LENSES:
                         albedo[region] = .55 * color
                     orm[region] = (1, roughness, metallic)
@@ -320,11 +293,14 @@ class SurfaceAtlas:
                     r = r * (1 - bare) + .43 * bare
                     m = m * (1 - bare) + .79 * bare
                     relief -= .25 * primer
-                if dorsal and (serial := obj.get('hero_serial')):
-                    # The exporter rotates the nose 180 degrees for Godot.
-                    mask = stencil(1 - u, 1 - v, serial)
-                    tile[mask] = (.39, .38, .32)
-                    r[mask] = .62
+                if dorsal and obj.get('hero_serial'):
+                    # A single broad tab stays recognizable even after the
+                    # fitted cover shrinks to a handful of pixels.
+                    offset = abs(u - .5)
+                    sweep = v - .65 * offset
+                    tab = (offset < .36) & (sweep > .24) & (sweep < .61)
+                    tile[tab] = (.38, .20, .06)
+                    r[tab] = .58
                 elif dorsal:
                     self.paint_livery(tile, r, m, u, v, obj, grime)
                 dy, dx = np.gradient(relief)
@@ -356,7 +332,7 @@ class SurfaceAtlas:
             'size': SIZE, 'grid': self.grid, 'padding_pixels': PADDING,
             'source': 'tools/ship_surface_atlas.py; deterministic per-component finish',
             'registry': self.registry[0],
-            'channels': {'albedo': 'sRGB livery, primer, exposed alloy and registration ink',
+            'channels': {'albedo': 'sRGB livery, primer, exposed alloy, service tabs and drive glow',
                          'orm': 'R: cavity occlusion, G: roughness, B: metallic',
                          'normal': 'tangent-space +Y panel seams, fasteners and chips'},
             'parts': records})

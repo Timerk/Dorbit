@@ -23,7 +23,7 @@ varying float along;
 varying float side;
 varying float heat;
 varying float boost;
-varying float near_fade;
+varying float view_fade;
 
 float hash1(float x) {
 	return fract(sin(x * 127.1) * 43758.5453);
@@ -43,7 +43,9 @@ void vertex() {
 	vec3 toward = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	vec3 to_camera = CAMERA_POSITION_WORLD - center;
 	vec3 across = cross(toward, to_camera);
-	across = length(across) > 0.0001 ? normalize(across) : INV_VIEW_MATRIX[0].xyz;
+	float across_length = length(across);
+	float side_view = across_length / max(length(to_camera), 0.0001);
+	across = across_length > 0.0001 ? across / across_length : INV_VIEW_MATRIX[0].xyz;
 	float half_width = UV2.x;
 	// Turbulence frays the older gas sideways; the nozzle end stays collimated.
 	float drift = (noise1(along * 3.1 - TIME * 5.0 + seed * 13.0) - 0.5) * 2.0;
@@ -52,8 +54,9 @@ void vertex() {
 	center += (across * drift + lift * sway) * half_width * 1.6 * along * along;
 	vec3 world = center + across * side * half_width;
 	vec4 view = VIEW_MATRIX * vec4(world, 1.0);
-	// A guard against gas right at the lens.
-	near_fade = smoothstep(1.0, 4.0, -view.z);
+	// A ribbon stacking end-on over the drive throat contributes very little.
+	// Sections that curl out to the side stay visible.
+	view_fade = smoothstep(1.0, 4.0, -view.z) * mix(0.14, 1.0, smoothstep(0.12, 0.65, side_view));
 	POSITION = PROJECTION_MATRIX * view;
 }
 
@@ -76,6 +79,6 @@ void fragment() {
 	vec3 hot = mix(core_color.rgb, body, smoothstep(0.0, 0.35, along));
 	vec3 cool = mix(body, tail_color.rgb, smoothstep(0.15, 0.8, along));
 	vec3 color = hot * core * 0.9 + cool * sheath * 0.32 * mix(1.0, tail_gain, along);
-	ALBEDO = color * energy * fade * breakup * flicker * pulse * heat * near_fade;
+	ALBEDO = color * energy * fade * breakup * flicker * pulse * heat * view_fade;
 	ALPHA = 1.0;
 }

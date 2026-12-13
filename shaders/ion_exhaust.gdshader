@@ -40,8 +40,10 @@ void vertex() {
 void fragment() {
 	// Bright through the middle and soft at the silhouette, like a glowing gas column.
 	float facing = abs(dot(NORMAL, VIEW));
-	// Looking down the axis from the chase camera, the view crosses the whole column.
-	float body = max(pow(facing, 1.6), pow(abs(dot(axis, VIEW)), 2.0) * 0.8);
+	// Along the exhaust axis the tube layers overlap in the chase view. Keep the
+	// gas faint there so the lens and cooling vanes stay visible behind it.
+	float end_on = smoothstep(0.70, 0.98, abs(dot(axis, VIEW)));
+	float body = max(pow(facing, 1.6), 0.26);
 	// Fades in at the nozzle and dissolves softly toward the tail.
 	float fade = pow(1.0 - along, 2.2) * smoothstep(0.0, 0.04, along);
 	// Pulses travel down the plume and spread as it stretches; boost packs them tighter and faster.
@@ -54,5 +56,6 @@ void fragment() {
 	vec3 tail = mix(plume_color.rgb, boost_color.rgb, boost);
 	ALBEDO = mix(core_color.rgb, tail, smoothstep(0.0, 0.45, along));
 	float glow = body * filaments * 0.8 + pulse * (0.3 + 0.5 * body);
-	ALPHA = clamp(glow * fade * wisps * flicker * throttle * (1.0 + 0.5 * boost), 0.0, 1.0);
+	float opacity = throttle * (1.0 + 0.5 * boost) * mix(1.0, 0.24, end_on);
+	ALPHA = clamp(glow * fade * wisps * flicker * opacity, 0.0, 1.0);
 }
