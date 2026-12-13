@@ -180,6 +180,132 @@ def mesh(name, vertices, faces, material):
     return obj
 
 
+def bay_surfaces():
+    """Paint the bay across its full width and depth at a fixed UV scale."""
+    size = 1024
+    y, x = np.indices((size, size), dtype=np.float32)
+    u, v = (x + .5) / size, (y + .5) / size
+    rng = np.random.default_rng(413)
+    noise = rng.normal(0, .011, u.shape).astype(np.float32)
+    cloud = (.47*np.sin(8*u + 5*v) + .28*np.cos(19*u - 13*v)
+             + .15*np.sin(38*u + 21*v) + .10*np.cos(63*u - 28*v))
+    for deck in (False, True):
+        layout = (
+            [(0, .18, [.17, .41, .70, .83]), (.18, .63, [.19, .81]),
+             (.63, .80, [.19, .48, .81]), (.80, 1, [.15, .34, .57, .81])]
+            if deck else
+            [(0, .20, [.18, .32, .54, .74, .91]), (.20, .43, [.14, .49, .69, .88]),
+             (.43, .83, [.24, .58, .86]), (.83, 1, [.10, .42, .69, .80])]
+        )
+        distance = np.empty_like(u)
+        tone = np.empty_like(u)
+        for bottom, top, cuts in layout:
+            for left, right in zip([0, *cuts], [*cuts, 1]):
+                region = (u >= left) & (u < right) & (v >= bottom) & (v < top)
+                edge = np.minimum.reduce((u-left, right-u, v-bottom, top-v))
+                distance[region] = edge[region]
+                tone[region] = rng.uniform(-.135, .12)
+
+        seam = distance < .0016
+        edge = (distance >= .0016) & (distance < .006)
+        scuffs = edge & (cloud + .19*np.sin(164*u + 212*v) + noise > .22)
+        pitting = .5 + .5*np.sin(173*u + 61*v) * np.cos(138*v - 34*u)
+        grime = np.exp(-distance/.017) * (.44 + .35*cloud) * pitting
+        if not deck:
+            for center, source in ((.17, .46), (.35, .76), (.596, .64), (.757, .64), (.88, .40)):
+                drip = np.exp(-((u-center)/.026)**2) * np.exp(-np.maximum(source-v, 0)*7)
+                strands = .27 + .73*np.sin(890*u + 19*v)**4
+                grime += drip * strands * (v < source) * .68
+
+        # Baked corner contacts and fixture spill are tied to the room, so
+        # they also read on Compatibility with graphics options at default.
+        corners = np.minimum(u, 1-u)
+        near_floor = np.minimum(v, 1-v)
+        occlusion = .92 - .40*np.exp(-corners/.052) - .32*np.exp(-near_floor/.065)
+        base = np.array((.36, .38, .36) if deck else (.20, .28, .36), dtype=np.float32)
+        diffuse = (.91 + tone + .20*cloud + noise - .40*grime - .53*seam) * occlusion
+        paint = diffuse[:, :, None] * base
+        paint[scuffs] += (.14, .14, .12)
+        if deck:
+            pool = np.exp(-((u-.50)/.22)**2 - ((v-.33)/.22)**2)
+            paint += pool[:, :, None] * np.array((.12, .13, .12))
+            pad = (abs(u-.50) > .198) & (abs(u-.50) < .209)
+            pad &= ((v > .20) & (v < .32)) | ((v > .54) & (v < .63))
+            hazard = (abs(u-.50) > .365) & (abs(u-.50) < .405) & (v < .20)
+            paint[pad] = (.45, .47, .41)
+            paint[hazard & ((u*13+v*15) % 1 < .52)] = (.54, .34, .09)
+            stencil_mark(paint, u, v, "LZ", (.477, .61), (.0043, .0070))
+        else:
+            spill = np.exp(-((v-.41)/.067)**2) * (.68 + .32*np.cos(18*u)**2)
+            paint += spill[:, :, None] * np.array((.006, .032, .046))
+            stencil_mark(paint, u, v, "A1", (.61, .65), (.0055, .012))
+            stencil_mark(paint, u, v, "L1", (.31, .29), (.0025, .005))
+
+        height = np.clip(distance/.007, 0, 1)*.43 - seam*.12 + noise*.12 - grime*.03
+        dy, dx = np.gradient(height)
+        normals = np.stack((-dx*2.7, -dy*2.7, np.ones_like(dx)), axis=-1)
+        normals /= np.linalg.norm(normals, axis=-1)[:, :, None]
+        pixels = np.ones((*u.shape, 4), dtype=np.float32)
+        pixels[:, :, :3] = np.clip(paint, 0, 1)
+        suffix = 'deck' if deck else 'wall'
+        albedo = image(f'bay-{suffix}', pixels)
+        pixels[:, :, :3] = normals*.5+.5
+        normal = image(f'bay-{suffix}-normal', pixels, False)
+        pixels[:, :, 0] = 1
+        pixels[:, :, 1] = np.clip(.70 + .15*cloud + .26*tone + .16*grime - .23*scuffs, 0, 1)
+        pixels[:, :, 2] = .21 + .30*scuffs
+        finish = image(f'bay-{suffix}-finish', pixels, False)
+
+        name = 'Bay deck' if deck else 'Bay cladding'
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        shader = nodes.get('Principled BSDF')
+        color_tex = nodes.new('ShaderNodeTexImage')
+        color_tex.image = albedo
+        links.new(color_tex.outputs['Color'], shader.inputs['Base Color'])
+        normal_tex = nodes.new('ShaderNodeTexImage')
+        normal_tex.image = normal
+        mapping = nodes.new('ShaderNodeNormalMap')
+        links.new(normal_tex.outputs['Color'], mapping.inputs['Color'])
+        links.new(mapping.outputs['Normal'], shader.inputs['Normal'])
+        finish_tex = nodes.new('ShaderNodeTexImage')
+        finish_tex.image = finish
+        channels = nodes.new('ShaderNodeSeparateColor')
+        links.new(finish_tex.outputs['Color'], channels.inputs['Color'])
+        links.new(channels.outputs['Green'], shader.inputs['Roughness'])
+        links.new(channels.outputs['Blue'], shader.inputs['Metallic'])
+        MATERIALS[name] = mat
+
+
+def stencil_mark(paint, u, v, text, origin, scale):
+    glyphs = {
+        'A': ('01110', '11011', '11011', '11011', '11111', '11011', '11011'),
+        '1': ('00110', '01110', '00110', '00110', '00110', '00110', '01111'),
+        'L': ('11000', '11000', '11000', '11000', '11000', '11000', '11111'),
+        'Z': ('11111', '00011', '00110', '01100', '11000', '11000', '11111'),
+    }
+    x, y = origin
+    width, height = scale
+    for index, character in enumerate(text):
+        for row, pattern in enumerate(reversed(glyphs[character])):
+            for col, cell in enumerate(pattern):
+                if cell == '1':
+                    left = x + (index*6 + col)*width
+                    bottom = y + row*height
+                    mask = (u >= left) & (u < left+width) & (v >= bottom) & (v < bottom+height)
+                    paint[mask] = .25*paint[mask] + (.39, .41, .36)
+
+
+def bay_skin(name, center, across, up, material):
+    center, across, up = Vector(center), Vector(across), Vector(up)
+    corners = ((0, 0), (1, 0), (1, 1), (0, 1))
+    panel = mesh(name, [tuple(center + (u-.5)*across + (v-.5)*up) for u, v in corners],
+                 [(0, 1, 2, 3)], material)
+    for loop, uv in zip(panel.data.uv_layers.active.data, corners):
+        loop.uv = uv
+
+
 def box(name, center, size, material='Graphite machinery', bevel=0):
     x, y, z = center
     sx, sy, sz = (d / 2 for d in size)
@@ -336,10 +462,14 @@ def service_bay(y):
         for x in (-7.6, 0, 7.6):
             box('Dock threshold closure', (x, height, 14.59), (6.6, 1.18, .18), ALLOY, .07)
     box('Hangar rear pressure wall', (0, y, -12.5), (26, 18, 3), DARK, .12)
+    bay_skin('Hangar rear skin', (0, y, -10.97), (26, 0, 0), (0, 18, 0), 'Bay cladding')
+    bay_skin('Hangar deck skin', (0, y-8.97, 1.75), (26, 0, 0), (0, 0, -25.5), 'Bay deck')
     box('Inner pressure hatch', (0, y-1, -11.12), (6.8, 11, .38), SLATE, .12)
     box('Hatch safety threshold', (0, y-6.1, -10.92), (6.3, .7, .07), HAZARD)
     box('Hatch split seal', (0, y-1, -10.9), (.16, 10.1, .06), DARK)
     box('Hatch lintel', (0, y+5, -11.01), (9.25, .71, .35), ALLOY, .087)
+    fixture('Hatch overhead work light', (0, y+5.73, -10.93),
+            4.65, .61, (1, 0, 0), (0, 0, 1), WORK)
     for side in (-1, 1):
         box('Hatch latch post', (side*3.86, y-.75, -11.02), (.77, 11.7, .34), ALLOY, .12)
         for offset in (-4.65, 2.9):
@@ -352,13 +482,20 @@ def service_bay(y):
         x = side*14
         box('Hangar jamb', (x, y, 0), (2, 22, 29), SLATE, .12)
         box('Dock entrance armor', (x, y, 14.04), (2.12, 21, .92), SLATE, .24)
-        for z in (-8.6, -2.95, 2.7, 8.35, 12.35):
-            depth = 3.1 if z > 10 else 5.36
-            box('Hangar inner wall cassette', (side*13.025, y+1.6, z),
-                (.24, 11.6, depth), SLATE, .10)
-            for h in (-5.85, 7.1):
-                box('Hangar wall cassette closure', (side*13.04, y+h, z),
-                    (.24, 1.4, depth-.4), ALLOY, .075)
+        bay_skin('Hangar full wall skin', (side*12.964, y, 1.75),
+                 (0, 0, side*25.5), (0, 18, 0), 'Bay cladding')
+        vent_z = -4.8 if side == -1 else 4.2
+        box('Bay side extraction grille', (side*12.92, y+3.45, vent_z),
+            (.25, 2.05, 4.3), DARK, .075)
+        for offset in (-.64, -.21, .21, .64):
+            box('Bay side grille slat', (side*12.81, y+3.45+offset, vent_z),
+                (.13, .17, 3.8), ALLOY, .023)
+        box('Bay wall utility enclosure', (side*12.92, y-4.9, -5.5),
+            (.18, 3.9, 3.55), ALLOY, .07)
+        box('Bay utility recessed face', (side*12.818, y-4.9, -5.5),
+            (.05, 3.5, 3.14), DARK, .017)
+        box('Bay utility hazard tag', (side*12.78, y-3.68, -5.5),
+            (.045, .34, 1.75), HAZARD)
         for h in (-7.37, -2.46, 2.45, 7.36):
             box('Dock entrance ceramic cassette', (x, y+h, 14.48), (1.80, 4.65, .27), PEARL, .11)
             box('Dock entrance exposed hinge', (x-side*.81, y+h-1.6, 14.60),
@@ -368,22 +505,21 @@ def service_bay(y):
         for offset in (-7.15, 7.15):
             box('Jamb buffer', (x, y+offset, 14.61), (1.45, 1.8, .13), SLATE, .04)
             fixture('Jamb aim point', (x, y+offset, 14.63), 1.12, .36, (1, 0, 0), (0, 0, 1))
-        for z in (-8.5, -4, 1.5, 7.5, 12.5):
+        for z in (-9.3, .7, 12.35):
             box('Hangar wall rib', (side*13.005, y, z), (.27, 17.45, .55), ALLOY, .075)
+        for z in (-8.5, -3.4, 3.5, 8.4, 12.5):
             box('Tie-down rail', (side*7.2, y-9.035, z), (1.68, .16, 3.2), DARK, .03)
             fixture('Deck approach lights', (side*7.2, y-8.95, z), 2.78, .60, (0, 0, 1), (0, 1, 0))
             fixture('Hangar work lamps', (side*8.6, y+8.91, z), 2.7, .58, (1, 0, 0), (0, -1, 0), WORK)
-        for z in (-9.9, -3.4, 3.1, 9.6):
-            box('Deck treads', (side*3.25, y-8.995, z), (6.37, .16, 6.37), ALLOY, .045)
+        for z, depth in ((-7.5, 6.35), (1.25, 10.63), (10.7, 7.5)):
             box('Overhead fire partition', (side*5.25, y+9.01, z),
-                (10.12, .28, 6.26), SLATE, .10)
+                (10.12, .28, depth), SLATE, .10)
         for k in range(3):
             load_x = side*(7.8+k*1.52)
             box('Flush cargo services', (load_x, y-7+k*.25, -11.69),
                 (1.4, 2.7 + k*.5, 1.64), SLATE, .18)
             box('Cargo services locking bar', (load_x, y-7+k*.25, -10.86),
                 (.14, 1.6, .055), ALLOY)
-        box('Service strip', (side*9.65, y-8.985, 8), (1.4, .11, 11.6), HAZARD)
         for z in (-8, -4.4, -.8, 2.8, 6.4, 10):
             fixture('Recessed wall guide diffuser', (side*12.86, y-1, z),
                     3.42, .76, (0, 0, 1), (-side, 0, 0))
@@ -612,7 +748,8 @@ def wing(radiator):
 
 DISTANT_PARTS = (
     'Dock structural deck', 'Dock threshold beam', 'Dock mouth diffuser', 'Striped approach sill',
-    'Hangar jamb', 'Hangar rear pressure wall', 'Dock entrance armor', 'Jamb aim point',
+    'Hangar jamb', 'Hangar rear pressure wall', 'Hangar rear skin', 'Hangar full wall skin',
+    'Hangar deck skin', 'Dock entrance armor', 'Jamb aim point',
     'Transfer deck pillars', 'Transfer deck deckplate', 'Transfer deck fascia',
     'Transfer deck cargo wall', 'Cargo pressure shutter', 'Occupied pressure bulkhead',
     'Occupied cabin', 'Inset service edge', 'Bulkhead brow',
@@ -805,6 +942,7 @@ def build():
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete(use_global=False)
     surfaces()
+    bay_surfaces()
     scene = bpy.context.scene.collection
     for label, build_section in (('Cargo decks and hangars', dock_stack),
                                  ('Habitat and comms', habitat),
