@@ -166,8 +166,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\play.ps1
 
 `play.ps1` installs the pinned Godot engine if missing, builds
 `build/windows/Dorbit.exe`, and launches it with `-- --offline`. Run the same
-command after changing code. Existing tools and imported assets are reused;
-each new worktree gets its own tools on the first run. Setup or build errors
+command after changing code. Worktrees share the pinned Godot editor and keep
+their own export templates and imported assets. Setup or build errors
 stop the script before launch. The script also works from another directory
 when invoked by its full path.
 
@@ -175,7 +175,7 @@ Offline play keeps a single-player pilot on this PC, separate from online
 pilots; see [offline mode](docs/PLAYING.md#offline-mode). Use the deployment workflow and
 matching client/server builds for online play.
 
-The helper downloads the official Godot 4.7.2 editor and verifies its SHA-256 checksum. Building also downloads the matching export-template archive, about 1.3 GB, and extracts only the Windows templates. Tools and generated builds stay out of Git.
+The helper installs the official Godot 4.7.2 editor in `%LOCALAPPDATA%\Programs\Godot\4.7.2-stable` after verifying the download's SHA-256 checksum. All local worktrees launch the same executable, so a Windows Firewall rule for that path covers them. Building also downloads the matching export-template archive, about 1.3 GB, and extracts only the Windows templates. Tools and generated builds stay out of Git.
 
 Run from the repository root in PowerShell:
 
@@ -282,7 +282,8 @@ which give every group a temporary profile. To run one test directly, point
 for example in Git Bash:
 
 ```sh
-APPDATA="$(mktemp -d)" .tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tests/browser_menus_test.gd
+godot="$(cygpath -u "$LOCALAPPDATA")/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe"
+APPDATA="$(mktemp -d)" "$godot" --headless --path . --script res://tests/browser_menus_test.gd
 ```
 
 A runner that isolates the profile somewhere other than the temporary directory
@@ -304,7 +305,7 @@ Settings review captures at the minimum window size: [Controls](docs/feedback/se
 For a rendered hunt-and-return replay:
 
 ```powershell
-.tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/flight_playthrough.gd
+& "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe" --path . --script res://tests/flight_playthrough.gd
 ```
 
 The replay opens a 2560 x 1440 window, disables VSync for measurement, and saves screenshots under `build/validation`. Its scripted hunt ignores focus loss from capture tools; normal play still pauses input and disables fire on focus loss. These changes apply only to the replay. VSync is off by default and can be enabled in Settings > Graphics.
