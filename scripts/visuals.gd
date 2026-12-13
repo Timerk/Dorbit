@@ -146,6 +146,20 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 		pad_light.light_energy = 5.0
 		pad_light.light_specular = 0.13
 		root.add_child(pad_light)
+		# Aim work light into the cargo recess so the shutter and container
+		# ribs stay legible in the launch shot, including on Compatibility.
+		var transfer_light := SpotLight3D.new()
+		transfer_light.name = "TransferDeckWorkLight"
+		transfer_light.position = Vector3(-3.0, 34.3, -6.7)
+		transfer_light.rotation.x = deg_to_rad(-43.0)
+		transfer_light.spot_range = 12.5
+		transfer_light.spot_angle = 43.0
+		transfer_light.spot_angle_attenuation = 1.8
+		transfer_light.light_color = Color("ffc19a")
+		transfer_light.light_energy = 12.0
+		transfer_light.light_specular = 0.15
+		transfer_light.light_volumetric_fog_energy = 0.0
+		root.add_child(transfer_light)
 	# Blender exports simple physics envelopes separately from the render mesh.
 	# The same manifest is loaded by clients and servers; hangar throats stay open.
 	var boxes: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sector/outpost-01-collision.json"))

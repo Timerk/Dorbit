@@ -835,6 +835,13 @@ def dock_stack():
             for z in (-8.2, 1.2, 10.6):
                 box('Transfer soffit seam cover', (x, y-1.12, z), (4.55, .21, .53), ALLOY, .05)
             fixture('Transfer service marker', (x, y, 14.56), 2.0, .35, (1, 0, 0), (0, 0, 1))
+    for x, z, length in ((-4.9, -6.7, 5.6), (5.7, 2.6, 3.8)):
+        fixture('Transfer overhead work light', (x, 35.88, z), length, .62,
+                (1, 0, 0), (0, -1, 0), WORK)
+    for offset in (0, .51):
+        x = -6.63 + offset
+        conduit('Transfer soffit cable feed', [(x, 35.83, -12.7), (x, 35.83, -7.3),
+                (x-1.6, 35.83, -5.7), (x-1.6, 35.83, 9.3)], .17, ALLOY)
     box('Transfer deck cargo wall', (0, 28, -12.12), (26, 16, 2.24), DARK, .14)
     box('Cargo pressure shutter', (2.4, 27, -11.04), (17, 12, .28), SLATE, .08)
     for offset in (-5, -3.25, -1.5, .25, 2.0, 3.75, 5.5):
