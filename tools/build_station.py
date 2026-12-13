@@ -86,11 +86,12 @@ def surfaces():
     palette = {
         'Pearl ceramic armor': ((.60, .65, .66), 0),
         'Slate service armor': ((.27, .36, .46), 0),
+        'Cobalt enamel': ((.063, .21, .46), 0),
         'Titanium trim': ((.46, .50, .51), 0),
         'Graphite machinery': ((.22, .27, .29), 0),
         'Solar laminate': ((.075, .14, .30), 0),
         'Hazard markings': ((.87, .53, .16), 0),
-        'Cyan guidance': ((.055, .46, .65), 1.65),
+        'Cyan guidance': ((.065, .60, .85), 2.45),
         'Habitat windows': ((.73, .40, .16), .75),
         'Amber navigation': ((1, .21, .045), 3.2),
         'Hull stencil': ((.025, .042, .059), 0),
@@ -137,6 +138,12 @@ def surfaces():
             if name == 'Hazard markings':
                 black_stripes = (x + y) % 128 < 64
                 paint[black_stripes] *= (.20, .28, .49)
+            if name == 'Cobalt enamel':
+                # Brush the primer through at panel corners, with a thin
+                # witness line around the lower access strip.
+                paint[lower_lip] *= .38
+                paint[(sy == 107) & (sx > 29) & (sx < 226)] = (.53, .63, .67)
+                paint[scuffs] = (.35, .39, .42)
             if name == 'Solar laminate':
                 paint = np.asarray(color) * (.79 + .18*mottling + .05*((x//96+y//64) % 3))[:, :, None]
                 paint[cell_gaps] = (.037, .058, .079)
@@ -346,6 +353,7 @@ def beam(name, start, finish, width=.35, material='Titanium trim'):
 
 
 PEARL = 'Pearl ceramic armor'
+COBALT = 'Cobalt enamel'
 SLATE = 'Slate service armor'
 SOLAR = 'Solar laminate'
 ALLOY = 'Titanium trim'
@@ -534,7 +542,7 @@ def service_bay(y):
 def occupied_deck(y, shell, bands, windows):
     """Face a solid rear collider with armor, keeping the open volume ahead clear."""
     width = 25.9 if y < 70 else 23.9
-    box('Occupied pressure bulkhead', (0, y, -12.5), (width, 15.92, 3), shell, .1)
+    box('Occupied pressure bulkhead', (0, y, -12.12), (width, 15.92, 2.24), shell, .1)
     for x, offset, w, h, material in bands:
         box('Habitat armor panel', (x, y+offset, -11.10), (w, h, .41), material, .13)
         for sign in (-1, 1):
@@ -551,8 +559,72 @@ def occupied_deck(y, shell, bands, windows):
             box('Habitat return vent', (x, y+offset, -10.91), (2.3, .26, .14), DARK)
 
 
+def tower_facades():
+    """Recessed galleries behind asymmetric, load-bearing side trusses.
+
+    Every sloping spar stays inside its own jamb or deck. Keep the middle
+    clear all the way to each pressure wall, including the transfer bay.
+    """
+    for level, (y, port, starboard) in enumerate(((28, 14, 14), (54, 9, 14),
+                                                 (80, 14, 3), (106, 5, 12), (132, 11, 6))):
+        half = 14 if y <= 54 else 13
+        # A beveled bulkhead cap and recessed window strip on the aft face.
+        box('Gallery aft shield', (0, y, -13.35), (2*half-2.22, 15.6, 1.24), COBALT, .42)
+        rear = -14.02
+        box('Gallery aft chase', (0, y+2.55, rear), (2*half-3, 3.2, .23), DARK, .07)
+        for side in (-1, 1):
+            for i in range(3 + (level+side) % 3):
+                box('Gallery aft light', (side*(1.9+i*1.72), y+2.55, -14.17),
+                    (1.22, .72, .10), WINDOW)
+            beam('Gallery aft rib', (side*3, y-7, rear), (side*(half-2), y-.25, rear), .38)
+        rake = -1 if level % 2 else 1
+        for sign, depth in ((-1, port), (1, starboard)):
+            x = sign*half
+            # The tanks and central spire have different cross sections.
+            # Carry the blue livery around the exterior without covering
+            # the light clusters on the recessed front bulkhead.
+            box('Spine fairing', (x, y, -8.6), (2.12, 19.7, 11.6), COBALT, .55)
+            if level == 0:
+                continue
+            # Sweep one end back to the pressure wall. Stagger the open
+            # sides so the decks read as distinct terraces at a distance.
+            start = (x, y-9*rake, depth-.9)
+            end = (x, y+9*rake, -3.4)
+            beam('Spine buttress', start, end, 2.15, COBALT if depth < 10 else PEARL)
+            beam('Spine running lamp', (x, y-8*rake, depth-.26),
+                 (x, y-6*rake, depth-.26-(depth+2.5)/9), .36, WINDOW)
+            outer = x+sign*1.04
+            beam('Spine outrigger', (outer, y, -5.7), (outer, y-9*rake, depth-.8), .43, ALLOY)
+            beam('Spine chord', (x, y-9*rake, -13.8), start, 1.48, COBALT)
+        if y == 28:
+            # Cargo lane lights distinguish this open mouth from the cyan
+            # service berth, even when the far wall is in shadow.
+            for sign in (-1, 1):
+                fixture('Transfer side lamp', (sign*14, y, 14.54), 9.2, .96,
+                        (0, 1, 0), (0, 0, 1), WORK)
+                for z in (-6, 1, 8):
+                    box('Transfer lane', (sign*9, y-7.94, z), (.35, .09, 5.2), WINDOW)
+                    box('Transfer service rail', (sign*12.81, y+1.6, z),
+                        (.12, .39, 5.7), WINDOW)
+            continue
+        # Project the four brows to different depths. An angled leading
+        # edge sweeps from the short buttress to the long one.
+        h = -9*rake
+        if level != 2:
+            a, b = (-half, y+h, port-.65), (half, y+h, starboard-.65)
+            beam('Gallery leading spar', a, b, 1.86, COBALT if h < 0 else PEARL)
+            for index in range(3):
+                t = .16+index*.31
+                x = (2*t-1)*half
+                z = port+(starboard-port)*t
+                beam('Gallery inset rail', (x-2.9, y+h, z+.28+(port-starboard)*2.9/(2*half)),
+                     (x+2.9, y+h, z+.28-(port-starboard)*2.9/(2*half)), .29,
+                     WINDOW if h > 0 else ALLOY)
+
+
 def dock_stack():
     service_bay(0)
+    tower_facades()
     # The transfer deck stays open, with dark framing and a recessed cargo wall.
     for x in (-14, 14):
         box('Transfer deck pillars', (x, 28, 0), (2, 20, 28.9), DARK, .25)
@@ -570,7 +642,7 @@ def dock_stack():
             for z in (-8.2, 1.2, 10.6):
                 box('Transfer soffit seam cover', (x, y-1.12, z), (4.55, .21, .53), ALLOY, .05)
             fixture('Transfer service marker', (x, y, 14.56), 2.0, .35, (1, 0, 0), (0, 0, 1))
-    box('Transfer deck cargo wall', (0, 28, -12.5), (26, 16, 3), DARK, .14)
+    box('Transfer deck cargo wall', (0, 28, -12.12), (26, 16, 2.24), DARK, .14)
     box('Cargo pressure shutter', (2.4, 27, -11.04), (17, 12, .28), SLATE, .08)
     for offset in (-5, -3.25, -1.5, .25, 2.0, 3.75, 5.5):
         box('Cargo shutter louver', (2.4, 27+offset, -10.88), (16.5, .25, .085), ALLOY)
@@ -602,6 +674,14 @@ def dock_stack():
             (brow_width, 1.85, depth), SLATE, .16)
     for side, tanks in ((-1, ((5, 49), (65, 65))), (1, ((-5, 36), (46, 44), (86, 39)))):
         x = side*23.5
+        # A continuous aft feed and alternating insulation jackets join
+        # the separate tank lobes into two vertical spines.
+        box('Tank backbone', (x, 43, -6.1), (5.7, 131.5, 3.5), COBALT, .73)
+        for base, length in ((-19, 13), (13, 16), (42, 8), (74, 20)):
+            hull('Tank insulation', (x, base, 1), [(0, 2.95), (1.3, 3.4),
+                 (length-1, 3.4), (length, 3.1)], 20, COBALT, (.99, 2.65), smooth=True)
+            hull('Tank safety band', (x, base+2, 1), [(0, 3.44), (1.24, 3.44)],
+                 20, PEARL, (.99, 2.65), smooth=True)
         for y, length in tanks:
             half = length/2
             hull('Offset pressure tank', (x, y, 1), [(-half, 1.85), (-half+.62, 2.49),
@@ -683,6 +763,10 @@ def transform_parts(first, transform):
 
 
 def power_deck():
+    hull('Power hub neck', (0, 0, 0), [(-21.8, 16.35), (-20, 16.6),
+         (-17.5, 16.12), (-16.3, 15.78)], 32, COBALT, smooth=True)
+    hull('Power hub status belt', (0, 0, 0), [(-18.7, 16.52), (-18.18, 16.52)],
+         32, WINDOW)
     hull('Lower power hub', (0, 0, 0), [(-41, 12.2), (-38, 16.5), (-23, 16.7),
          (-16, 15.2), (-13, 13)], 32, SLATE, smooth=True)
     hull('Power hub ceramic collar', (0, 0, 0), [(-34, 16.38), (-32, 16.95),
@@ -747,6 +831,7 @@ def wing(radiator):
 
 
 DISTANT_PARTS = (
+    'Spine buttress', 'Gallery leading spar', 'Tank backbone', 'Spine chord',
     'Dock structural deck', 'Dock threshold beam', 'Dock mouth diffuser', 'Striped approach sill',
     'Hangar jamb', 'Hangar rear pressure wall', 'Hangar rear skin', 'Hangar full wall skin',
     'Hangar deck skin', 'Dock entrance armor', 'Jamb aim point',
@@ -767,6 +852,10 @@ DISTANT_PARTS = (
 
 def lod_membership(obj):
     name = obj.name.split('.')[0]
+    # The unbroken tank shells already carry the silhouette. Drop their
+    # jackets and inset aft fittings once the paint bands go subpixel.
+    if name.startswith(('Tank insulation', 'Tank safety band', 'Gallery aft ', 'Power hub neck')):
+        return False, False
     far = name.startswith(DISTANT_PARTS) and not name.endswith((' lip', ' end cap', ' housing'))
     longest, width, _ = sorted(obj.dimensions, reverse=True)
     mid = far or (longest >= 4 and width >= .75) or obj.data.materials[0] == MATERIALS[WINDOW]

@@ -16,14 +16,15 @@ func run() -> void:
 		return
 	var shape := (parts[0] as MeshInstance3D).mesh
 	var bounds := shape.get_aabb()
-	if shape.get_surface_count() != 13 or not bounds.size.is_equal_approx(Vector3(172.09, 285.13, 172.09)):
-		fail("Station must preserve its visual extents and thirteen material surfaces.")
+	if shape.get_surface_count() != 14 or not bounds.size.is_equal_approx(Vector3(172.09, 285.13, 172.09)):
+		fail("Station must preserve its visual extents and fourteen material surfaces.")
 		return
 	var triangles := 0
 	var textured_surfaces := 0
 	var fixture_surfaces := 0
 	var bay_surfaces := 0
 	var has_stencil := false
+	var has_enamel := false
 	for surface in shape.get_surface_count():
 		var mat := shape.surface_get_material(surface) as BaseMaterial3D
 		if mat == null or mat.ao_texture == null:
@@ -51,6 +52,7 @@ func run() -> void:
 			has_stencil = true
 			continue
 		if not mat.emission_enabled:
+			has_enamel = has_enamel or finish == "Cobalt enamel"
 			textured_surfaces += 1
 			var bay := finish in ["Bay cladding", "Bay deck"]
 			if bay:
@@ -67,7 +69,7 @@ func run() -> void:
 	if fixture_surfaces != 2 or not has_stencil:
 		fail("Station is missing its guide lenses, work lights or painted geometry.")
 		return
-	if textured_surfaces != 8 or bay_surfaces != 2 or triangles > 150000:
+	if not has_enamel or textured_surfaces != 9 or bay_surfaces != 2 or triangles > 150000:
 		fail("Station material or triangle budget changed (%d opaque surfaces, %d triangles)." %
 			[textured_surfaces, triangles])
 		return
@@ -75,7 +77,7 @@ func run() -> void:
 		fail("Station collision manifest is missing from the pack.")
 		return
 	room.free()
-	print("Station assets: %d triangles, thirteen portable finishes, mipmapped lenses and 53 collision boxes." % triangles)
+	print("Station assets: %d triangles, fourteen portable finishes, mipmapped lenses and 53 collision boxes." % triangles)
 	quit()
 
 

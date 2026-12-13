@@ -1,5 +1,17 @@
 # Outpost 01 station review
 
+## Tower and transfer decks
+
+[Compare the second pass (left) with the finished tower (right)](tower-finish.webp).
+The top row shows launch, the bottom row shows the upper bays. Both views use
+Forward+ High on an RX 6800 at 2560 × 1440, scaled down for this sheet.
+
+Raked supports break up the stacked decks. Cobalt tank jackets and lit transfer
+lanes carry the launch bay colors up the tower. The existing lights cast a
+wider pool over the approach, deck and service hatch. The 53 collision boxes
+are unchanged. The new 14.95 MB model has 66,907 triangles at full detail,
+26,249 at medium distance and 10,981 at long range.
+
 ## Launch bay finish
 
 The top row of each comparison uses the launch camera from #186 on main at
