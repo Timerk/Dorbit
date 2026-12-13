@@ -8,14 +8,26 @@ counter. Sidewall ribs and recessed service panels add depth, with cyan and
 warm falloff baked into the room-scale cladding to carry through on both
 renderers. The opening rendezvous keeps its ring and HUD marker.
 
-The upper structure has swept canopies, staggered side armor and asymmetric
+The upper structure has swept canopies, staggered buttresses and asymmetric
 heat exchangers below a 48-sided command crown. The generator keeps visual
-parts within 0.275 m of the existing 53 collision boxes. The GLB is 15.24 MB
-with 64,223 triangles at full detail, 26,697 in the medium LOD and 10,565
+parts within 0.275 m of the existing 53 collision boxes. The GLB is 15.79 MB
+with 68,303 triangles at full detail, 27,085 in the medium LOD and 10,425
 in the far LOD.
 
 Use the visual gallery with `--gallery-station` to capture the approach and
 station silhouettes at roughly 400 m and 880 m.
+
+## Previous tower and transfer-deck review
+
+[Compare the second pass (left) with the finished tower (right)](tower-finish.webp).
+The top row shows launch, the bottom row shows the upper bays. Both views use
+Forward+ High on an RX 6800 at 2560 × 1440, scaled down for this sheet.
+
+Raked supports break up the stacked decks. Cobalt tank jackets and lit transfer
+lanes carry the launch bay colors up the tower. The existing lights cast a
+wider pool over the approach, deck and service hatch. The 53 collision boxes
+are unchanged. The new 14.95 MB model has 66,907 triangles at full detail,
+26,249 at medium distance and 10,981 at long range.
 
 ## Previous launch bay finish
 
