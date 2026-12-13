@@ -26,6 +26,7 @@ func run() -> void:
 	check(next_arrow.y == 24 and absf(next_arrow.x - arrow.x) >= 52, "Two chevrons reserve separate space")
 	hud.marker_labels.clear()
 	check_contact_captions(hud)
+	check_damage_clearance(hud)
 	hud.damage_labels.clear()
 	var hit_point := Vector2(700, 300)
 	var digits := Vector2(54, 24)
@@ -169,6 +170,9 @@ func run() -> void:
 				check(is_equal_approx(layer.scale.x, hud.ui_scale) and (hud.size * on_screen).distance_to(Vector2(window)) < 2.0, "The scaled HUD fills the %s window" % label)
 				var expected := HudScale.screen_scale(Vector2(window), step, float(root.content_scale_size.y))
 				check(absf(on_screen - expected) < 0.01, "The %s HUD draws at %.2f screen pixels per unit (got %.2f)" % [label, expected, on_screen])
+				var contact_size: float = window.y / 900.0 * step
+				check(absf(hud.caption_pixels * on_screen - 16 * contact_size) <= 1.0, "Caption text scales once at %s" % label)
+				check(absf(hud.contact_scale * on_screen - contact_size) < 0.01, "Brackets track the caption scale at %s" % label)
 				var area := Rect2(Vector2.ZERO, hud.size)
 				var cards: Array[Rect2] = [hud.objectives_rect(), hud.navigation.radar_rect(), hud.ship_rect(), hud.navigation.guidance_rect(), hud.target_rect(), hud.ammo_bar.get_rect(), hud.layout.rect_for("speed"), hud.layout.rect_for("controls")]
 				var fits := cards.all(func(card: Rect2): return area.encloses(card))
@@ -235,7 +239,29 @@ func check_contact_captions(hud: FlightHud) -> void:
 	var locked := hud.caption_rect(below, true)
 	check(locked.has_area() and not locked.intersects(gate) and not locked.intersects(above), "A priority caption finds a clear row past both obstacles")
 	hud.marker_labels.clear()
+	hud.reticle_bounds = Rect2(674, 340, 32, 32)
+	hud.marker_symbols.assign([hud.reticle_bounds])
+	var shifted := hud.caption_rect(below, false)
+	check(shifted.has_area() and shifted.end.x < hud.reticle_bounds.position.x and shifted.position.y == below.position.y, "A wide gate label clears the reticle without leaving its bracket")
+	hud.reticle_bounds = Rect2()
 	hud.marker_symbols.clear()
+
+
+func check_damage_clearance(hud: FlightHud) -> void:
+	# Recreate the Sentinel overlap and add a second hit in the same column.
+	var digits := Vector2(48, 20)
+	hud.marker_symbols.assign([Rect2(688, 294, 24, 24)])
+	hud.marker_labels.assign([Rect2(610, 262, 180, 26)])
+	hud.damage_labels.clear()
+	var hit := hud.damage_position(Vector2(700, 294), digits)
+	check(hit != Vector2.INF and hit.y + 16 < 262, "Damage clears both the bracket and the caption above it")
+	var next := hud.damage_position(Vector2(700, 295), digits)
+	check(next != Vector2.INF and next.y + 32 < hit.y, "Another hit clears the caption and the newer hit")
+	hud.marker_labels.assign([Rect2(600, 0, 200, 320)])
+	check(hud.damage_position(Vector2(700, 300), digits) == Vector2.INF, "A blocked column never sends damage above the screen")
+	hud.marker_labels.clear()
+	hud.marker_symbols.clear()
+	hud.damage_labels.clear()
 
 
 func check_edge_markers() -> void:
