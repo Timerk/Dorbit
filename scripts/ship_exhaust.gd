@@ -181,7 +181,9 @@ func present() -> void:
 	plume_surface.set_shader_parameter("throttle", throttle)
 	plume_surface.set_shader_parameter("boost", boost)
 	var tint := GLOW_TINT.lerp(BOOST_GLOW_TINT, boost)
-	var opacity := 0.35 + 0.65 * throttle
+	# Keep the flare inside the throat at cruise. The lens supplies the hot core.
+	var opacity := lerpf(0.07, 0.52, throttle) + 0.16 * boost
+	var flare_energy := lerpf(0.55, 1.05, throttle) + 0.25 * boost
 	if engine_light != null:
 		engine_light.visible = SectorVisuals.effects_quality(self) > 1
 		engine_light.light_color = tint
@@ -190,14 +192,15 @@ func present() -> void:
 		var nozzle := nozzles[index]
 		# The cone is only the hot, collimated neck; the trail ribbon carries the length.
 		var length := nozzle.w * (2.5 + 9.5 * throttle) * (1.0 + 0.3 * boost)
-		var width := nozzle.w * (0.85 + 0.3 * throttle) * (1.0 + 0.15 * boost)
+		var width := nozzle.w * (0.54 + 0.19 * throttle) * (1.0 + 0.12 * boost)
 		plumes[index].position = Vector3(nozzle.x, nozzle.y, nozzle.z + length * 0.5)
 		plumes[index].scale = Vector3(width, length, width)
 		plumes[index].set_instance_shader_parameter("bend", tail_offset(length) / width)
 		plumes[index].set_instance_shader_parameter("seed", index * 0.37)
-		flares[index].scale = Vector3.ONE * nozzle.w * (3.0 + 5.0 * throttle) * (1.0 + 0.4 * boost)
+		flares[index].scale = Vector3.ONE * nozzle.w * (2.4 + 2.2 * throttle) * (1.0 + 0.2 * boost)
 		flares[index].set_instance_shader_parameter("tint", tint)
 		flares[index].set_instance_shader_parameter("opacity", opacity)
+		flares[index].set_instance_shader_parameter("energy", flare_energy)
 	build_trail()
 
 

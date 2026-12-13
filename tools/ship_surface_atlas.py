@@ -22,7 +22,8 @@ COAT_WEIGHT = .10
 COAT_ROUGHNESS = .55
 METALS = {'Brushed titanium', 'Satin silver armor', 'Pale metal details',
           'Gunmetal', 'Muted copper fittings'}
-# Dorsal registry positions in normalized hull coordinates, chosen for the
+DRIVE_LENSES = {'Ion blue', 'Green reactor lens'}
+# Dorsal livery positions in normalized hull coordinates, chosen for the
 # individual deck layouts. Blender points toward -Y and has +Z up.
 REGISTRY = {
     'liberator': ('01', .50, .865, .154, .107, .45),
@@ -38,31 +39,6 @@ REGISTRY = {
     'goliath': ('11', .73, .68, .18, .16, .40),
     'aegis': ('12', .64, .83, .26, .15, .68),
 }
-DIGITS = {
-    '0': ('111', '101', '101', '101', '111'),
-    '1': ('010', '110', '010', '010', '111'),
-    '2': ('111', '001', '111', '100', '111'),
-    '3': ('111', '001', '011', '001', '111'),
-    '4': ('101', '101', '111', '001', '001'),
-    '5': ('111', '100', '111', '001', '111'),
-    '6': ('111', '100', '111', '101', '111'),
-    '7': ('111', '001', '010', '010', '010'),
-    '8': ('111', '101', '111', '101', '111'),
-    '9': ('111', '101', '111', '001', '111'),
-}
-
-
-def stencil(u, v, serial):
-    """Rasterize two block-stencil digits in unit coordinates."""
-    digits = np.zeros_like(u, dtype=bool)
-    for column, digit in enumerate(serial):
-        for row, pattern in enumerate(DIGITS[digit]):
-            for stroke, active in enumerate(pattern):
-                if active == '1':
-                    x = .04 + column * .48 + stroke * .125
-                    y = .82 - row * .182
-                    digits |= (u >= x) & (u < x + .127) & (v >= y) & (v < y + .183)
-    return digits
 
 
 def write_manifest(path: Path, manifest: dict) -> None:
@@ -139,6 +115,10 @@ class SurfaceAtlas:
         self.low = np.min(source_points, axis=0)
         self.span = np.maximum(np.ptp(source_points, axis=0), 1e-6)
         self.registry = REGISTRY[directory.name]
+        # Older studies predate the fitted covers and their painted service tabs.
+        covers = [obj['hero_serial'] for obj in self.objects if obj.get('hero_serial')]
+        if covers != [self.registry[0]]:
+            raise ValueError(f'{directory.name}: expected one service cover numbered {self.registry[0]}, got {covers}')
         self.bounds = {}
         charts = []
         for obj in self.objects:
@@ -150,6 +130,8 @@ class SurfaceAtlas:
         self.cell = SIZE // self.grid
 
     def has_dorsal_chart(self, obj) -> bool:
+        if obj.get('hero_serial'):
+            return True
         mat = obj.data.materials[0]
         if mat.name not in PAINT_MATERIALS | METALS:
             return False
@@ -162,11 +144,16 @@ class SurfaceAtlas:
         span = np.maximum(np.ptp(points, axis=0), 1e-6)
         self.bounds[obj.name] = (low, span)
         normal_matrix = obj.matrix_world.to_3x3().inverted().transposed()
+        axial_lens = obj.get('aft_lens', False)
         uv = []
         for polygon in mesh.polygons:
             normal = (normal_matrix @ polygon.normal).normalized()
             dorsal = normal.z > .42 and (obj.name, True) in self.slots
-            dominant = 2 if dorsal else max(range(3), key=lambda axis: abs(normal[axis]))
+            # Keep the whole throat, including its bevel, on one axial projection.
+            if axial_lens:
+                dominant = 1
+            else:
+                dominant = 2 if dorsal else max(range(3), key=lambda axis: abs(normal[axis]))
             axes = [axis for axis in range(3) if axis != dominant]
             row, col = divmod(self.slots[obj.name, dorsal], self.grid)
             for index in polygon.vertices:
@@ -175,24 +162,26 @@ class SurfaceAtlas:
                            (row * self.cell + PADDING + v * (self.cell - 2 * PADDING)) / SIZE))
         return uv
 
-    def paint_registry(self, tile, roughness, metallic, u, v, obj, wear) -> None:
-        serial, cx, cy, width, length, stripe_y = self.registry
+    def paint_livery(self, tile, roughness, metallic, u, v, obj, wear) -> None:
+        _, cx, cy, width, length, stripe_y = self.registry
         low, span = self.bounds[obj.name]
         x = (low[0] + u * span[0] - self.low[0]) / self.span[0]
         y = (low[1] + v * span[1] - self.low[1]) / self.span[1]
         su = (x - cx) / width + .5
         sv = (y - cy) / length + .5
-        digits = stencil(su, sv, serial)
+        # A paired noseward chevron tolerates clipping across curved armor.
+        offset = abs(su - .5)
+        sweep = sv - .82 * offset
+        lead = (offset < .43) & (sweep > .04) & (sweep < .27)
+        trail = (offset < .33) & (sweep > .38) & (sweep < .50)
         # Safety bars cross individual plates at the same physical station.
         angled = y - .10 * (abs(x - .5) - .25) - stripe_y
         bars = ((abs(angled) < .024) | ((angled > .038) & (angled < .052))) & (abs(x - .5) > .070)
-        # The small bars next to the ID repeat the stripe without mirroring text.
-        ticks = (su > 1.03) & (su < 1.18) & ((abs(sv - .27) < .05) | (abs(sv - .44) < .05))
-        plate = (su > -.09) & (su < .98) & (sv > -.10) & (sv < 1.06)
-        hazard = (bars | ticks) & ~plate
-        tile[hazard] = np.array((.42, .25, .085)) * (1 - .42 * wear[hazard, None])
-        tile[plate] = np.array((.027, .038, .046)) * (1 - .23 * wear[plate, None])
-        tile[digits] = np.array((.49, .47, .39)) * (1 - .34 * wear[digits, None])
+        plate = (offset < .50) & (sweep > -.08) & (sweep < .64 - .30 * offset)
+        hazard = (bars & ~plate) | trail
+        tile[plate] = np.array((.015, .034, .065)) * (1 - .23 * wear[plate, None])
+        tile[hazard] = np.array((.60, .26, .048)) * (1 - .42 * wear[hazard, None])
+        tile[lead] = np.array((.57, .61, .58)) * (1 - .34 * wear[lead, None])
         marked = plate | hazard
         roughness[marked] = .57
         metallic[marked] = .06
@@ -222,9 +211,12 @@ class SurfaceAtlas:
             if glass:
                 color *= min(1.0, .020 / max(float(color.max()), 1e-6))
             if painted:
-                color = .70 * (.68 * color + .32 * np.dot(color, (.2126, .7152, .0722)))
+                color = .86 * (.84 * color + .16 * np.dot(color, (.2126, .7152, .0722)))
             elif metal:
                 color *= .74 if mat.name in {'Satin silver armor', 'Pale metal details'} else .86
+            trim = obj.get('aft_trim')
+            if trim:
+                color = np.array(trim)
             finish = rng.uniform(.86, 1.14)
             metallic = .06 if painted else (.82 if metal else .25)
             roughness = (.52 if painted else .47 if metal else .64) + rng.uniform(-.10, .10)
@@ -246,6 +238,16 @@ class SurfaceAtlas:
                         indicators = strip & (np.sin(55 * v) > -.32)
                         albedo[region][strip] = color + np.array((.004, .022, .042))
                         albedo[region][indicators] = color + np.array((.014, .080, .11))
+                    elif obj.get('aft_lens'):
+                        # The dark outside edge separates the lens from the housing.
+                        # An inner annulus sits between it and the hot core.
+                        radius = 2 * np.hypot(u - .5, v - .5)
+                        core = np.clip(1 - radius / .65, 0, 1) ** 1.35
+                        ring = np.exp(-((radius - .49) / .13) ** 2)
+                        albedo[region] = color * (.022 + .72 * core + .27 * ring)[..., None]
+                        albedo[region] += (.24 * core ** 2)[..., None]
+                    elif mat.name in DRIVE_LENSES:
+                        albedo[region] = .55 * color
                     orm[region] = (1, roughness, metallic)
                     continue
 
@@ -291,12 +293,16 @@ class SurfaceAtlas:
                     r = r * (1 - bare) + .43 * bare
                     m = m * (1 - bare) + .79 * bare
                     relief -= .25 * primer
-                if dorsal:
-                    self.paint_registry(tile, r, m, u, v, obj, grime)
-                if serial := obj.get('hero_serial'):
-                    mask = stencil(u, v, serial)
-                    tile[mask] = (.39, .38, .32)
-                    r[mask] = .62
+                if dorsal and obj.get('hero_serial'):
+                    # A single broad tab stays recognizable even after the
+                    # fitted cover shrinks to a handful of pixels.
+                    offset = abs(u - .5)
+                    sweep = v - .65 * offset
+                    tab = (offset < .36) & (sweep > .24) & (sweep < .61)
+                    tile[tab] = (.38, .20, .06)
+                    r[tab] = .58
+                elif dorsal:
+                    self.paint_livery(tile, r, m, u, v, obj, grime)
                 dy, dx = np.gradient(relief)
                 n = np.stack((-dx, -dy, np.ones_like(dx)), axis=2)
                 n /= np.linalg.norm(n, axis=2, keepdims=True)
@@ -326,7 +332,7 @@ class SurfaceAtlas:
             'size': SIZE, 'grid': self.grid, 'padding_pixels': PADDING,
             'source': 'tools/ship_surface_atlas.py; deterministic per-component finish',
             'registry': self.registry[0],
-            'channels': {'albedo': 'sRGB livery, primer, exposed alloy and registration ink',
+            'channels': {'albedo': 'sRGB livery, primer, exposed alloy, service tabs and drive glow',
                          'orm': 'R: cavity occlusion, G: roughness, B: metallic',
                          'normal': 'tangent-space +Y panel seams, fasteners and chips'},
             'parts': records})
@@ -345,7 +351,7 @@ class SurfaceAtlas:
             textures[name] = node
         links.new(textures['albedo'].outputs['Color'], bsdf.inputs['Base Color'])
         name = material.name.lower()
-        if 'glass' in name or 'glazing' in name:
+        if 'glass' in name or 'glazing' in name or material.name in DRIVE_LENSES:
             links.new(textures['albedo'].outputs['Color'], bsdf.inputs['Emission Color'])
         channels = nodes.new('ShaderNodeSeparateColor')
         links.new(textures['orm'].outputs['Color'], channels.inputs[0])
