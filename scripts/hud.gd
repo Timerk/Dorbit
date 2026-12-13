@@ -1678,7 +1678,9 @@ func draw_flight() -> void:
 	var rendezvous := focus_rendezvous(site)
 	tower_bounds = projected_tower() if sector.map_id == 0 and not rendezvous else Rect2()
 	var destination_contact := navigation.destination()
-	if navigation.survey_key.z in [1, 3] and navigation.survey_key.y == sector.map_id and not navigation.survey_notice.is_empty():
+	if is_instance_valid(sector.story_sites) and sector.story_sites.memory.visible and player.position.distance_to(sector.story_sites.memory.position) < 135.0:
+		draw_objective_marker(sector.story_sites.memory.position, "MEMORY")
+	elif navigation.survey_key.z in [1, 3] and navigation.survey_key.y == sector.map_id and not navigation.survey_notice.is_empty():
 		draw_objective_marker(ExpeditionSites.point(sector.map_id, navigation.survey_key.z) + ExpeditionSites.ART_OFFSET, "AIM")
 	elif str(destination_contact["key"]).begins_with("field"):
 		marker(destination_contact["position"], str(destination_contact["name"]).to_upper(), destination_contact["color"], false)

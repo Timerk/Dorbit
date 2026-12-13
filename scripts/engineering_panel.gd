@@ -80,7 +80,8 @@ func refresh() -> void:
 	var blocked := StationUi.blocker(screen.sector)
 	var intel := int(inventory.get("expedition", {}).get("intel", 0))
 	var level := int(item.get("level", 0))
-	var display := [screen.selected_item, level, item.get("model"), item.get("specialization"), path, credits, stock, blocked, intel]
+	var discount := ExpeditionSites.discount(Expedition.state(inventory))
+	var display := [screen.selected_item, level, item.get("model"), item.get("specialization"), path, credits, stock, blocked, intel, discount]
 	if display == last_display:
 		return
 	last_display = display
@@ -115,8 +116,8 @@ func refresh() -> void:
 	var proposed := item.duplicate()
 	proposed.merge({"specialization": path, "level": level + 1}, true)
 	preview.text = "Now   %s\n+%s      %s" % [bonus(item), target, bonus(proposed)]
-	var bill := Rules.cost(item)
-	var lines := ["COST   /   HELD", "%s CR   /   %s" % [StationShop.credits_text(bill["credits"]), StationShop.credits_text(credits)]]
+	var bill := Rules.cost(item, inventory)
+	var lines := ["COST   /   HELD" + ("    -%d%% CR" % discount if discount > 0 else ""), "%s CR   /   %s" % [StationShop.credits_text(bill["credits"]), StationShop.credits_text(credits)]]
 	for resource: String in bill["stock"]:
 		lines.append("%d %s   /   %d" % [bill["stock"][resource], CargoResources.TYPES[resource]["name"], stock.get(resource, 0)])
 	costs.text = "\n".join(lines)

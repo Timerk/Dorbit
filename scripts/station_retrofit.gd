@@ -58,34 +58,25 @@ func build(stages: PackedByteArray) -> ArrayMesh:
 	return mesh
 
 
-# The upper maintenance decks have short floors. Extend the trusses into
-# the unoccupied front of the existing floor, brow and jamb boxes only.
+# Flush sensor arrays on the forward and aft habitat belts. Leave the
+# observation windows, flank stripe and central registration clear.
 func sensor_wing() -> void:
-	for y in [106.0, 132.0]:
+	for side: int in [-1, 1]:
+		var mount := Basis(Vector3.UP, PI if side < 0 else 0.0)
 		for edge: int in [-1, 1]:
-			var rail := Vector3(0, y + edge * 9, 13)
-			box(rail, Vector3(28, 1.8, 2.8), STEEL)
-			box(rail + Vector3(0, 0, 1.42), Vector3(15, 1, .2), light_color)
-			var x := 13.0 * edge
-			box(Vector3(x, y, 13), Vector3(1.7, 17, 1.7), OCHRE if building else FRAME)
-			for post in [-13, 13]:
-				box(Vector3(post, y + edge * 9, 2), Vector3(1.8, 1.7, 20), FRAME)
-			if building:
-				box(Vector3(x, y, 6), Vector3(1, 17, 1), STEEL)
-				box(Vector3(x, y, 9.5), Vector3(.9, 17, .9), OCHRE, Basis(Vector3.RIGHT, .4))
-				continue
-			box(Vector3(x, y, 8), Vector3(1.95, 16.4, 11.8), CERAMIC)
-			box(Vector3(x, y, 14), Vector3(2, 11, .8), light_color)
-			var face := Vector3(edge * 14.04, y, 7.9)
-			box(face, Vector3(.18, 12, 10.6), FRAME)
+			var face := Vector3(11.5 * edge, 146.6, -4 + 31 * side)
+			box(face, Vector3(8.4, 8.4, .18), FRAME, mount)
 			for i in 16:
-				var radial := Basis(Vector3.RIGHT, TAU * i / 16)
-				box(face + radial * Vector3(edge * .13, 4.3, 0), Vector3(.14, 1.2, 1.51),
-					STEEL if i % 4 == 0 else light_color, radial)
-			box(face + Vector3(edge * .13, 0, 0), Vector3(.14, 3.5, 3.5),
-				light_color, Basis(Vector3.RIGHT, PI / 4))
-		if not building:
-			box(Vector3(0, y - 9, 2), Vector3(24.4, 1.6, 20), CERAMIC)
+				var radial := mount * Basis(Vector3.BACK, TAU * i / 16)
+				box(face + radial * Vector3(0, 3.65, .12), Vector3(1.34, .6, .1),
+					light_color if i % 4 == 0 else STEEL, radial)
+				if building and i % 4:
+					continue
+				box(face + radial * Vector3(0, 2.64, .15), Vector3(.9, 1.1, .12),
+					OCHRE if building else light_color, radial)
+			if not building:
+				box(face + mount.z * .16, Vector3(2.6, 2.6, .12), CERAMIC, mount * Basis(Vector3.BACK, PI / 4))
+				box(face + mount.z * .22, Vector3(1.3, 1.3, .04), light_color, mount)
 
 
 func supply_racks() -> void:
@@ -134,7 +125,7 @@ func engineering() -> void:
 func decoder() -> void:
 	# Offset companion reflector beside the original command dish.
 	for x in [6, 10, 14]:
-		box(Vector3(x, 168, 4), Vector3(1, 16, 1), STEEL)
+		box(Vector3(x, 169, 4), Vector3(1, 14, 1), STEEL)
 		box(Vector3(x, 176, 4), Vector3(1.2, 1.5, 1.2), light_color)
 	box(Vector3(9, 169, 4), Vector3(11, 2, 2), OCHRE if building else FRAME)
 	box(Vector3(9, 170, 5), Vector3(2, 2, 2.5), FRAME)

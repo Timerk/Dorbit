@@ -15,6 +15,8 @@ func capture(label: String) -> void:
 	DirAccess.make_dir_recursive_absolute(output)
 	var frame := root.get_texture().get_image()
 	check(frame.save_png(output.path_join(label + ".png")) == OK, "Save " + label)
+	if label.begins_with("landmark") or label == "archive":
+		check(frame.save_webp(output.path_join(label + ".webp"), true, 0.94) == OK, "Compress " + label)
 
 
 func press(action: String) -> void:
@@ -45,6 +47,7 @@ func run() -> void:
 		alien.laser_damage = 0.0
 	session.launch()
 	await wait_until(func(): return not client.preflight, 8, "released from dock")
+	await wait_until(func(): return client.departure == null, 8, "departure returns control to the flight HUD")
 	await create_timer(1.0).timeout
 	var nav := client.hud.navigation
 	var dimensions := Vector2i(960, 600)
@@ -86,13 +89,35 @@ func run() -> void:
 	check(journal.headline.text == "Last boat out" and not journal.rows[1].disabled, "The journal decodes a record and exposes the next lead")
 	await press("field_journal")
 	if DisplayServer.get_name() != "headless":
+		# Present a populated local journal at minimum size before staging the
+		# inspection cameras. The server still owns the discovery tested above.
+		client.set_physics_process(false)
+		server.set_physics_process(false)
+		var chart := Expedition.state(session.combat.inventory).duplicate(true)
+		chart.merge({"intel": 4, "archive": 15, "signals": 15}, true)
+		session.combat.inventory["expedition"] = chart
+		client.set_construction(PackedByteArray([2, 2, 2, 2]))
+		await press("field_journal")
+		journal.select(Expedition.SEARCH)
+		await capture("search")
+		check(journal.rows.back().visible and Rect2(Vector2.ZERO, Vector2(dimensions)).encloses(nav.overview.get_global_rect()), "Hidden lead fits the smallest journal")
+		journal.select(Expedition.HUB)
+		await capture("assignment")
+		await press("field_journal")
 		dimensions = Vector2i(1440, 900)
 		root.size = dimensions
 		root.content_scale_size = dimensions
 		DisplayServer.window_set_size(dimensions)
-		client.set_physics_process(false)
-		server.set_physics_process(false)
-		client.set_construction(PackedByteArray([2, 2, 2, 2]))
+		client.player.position = ExpeditionSites.memory(0) + Vector3(15, 20, 91)
+		client.player.look_at(ExpeditionSites.memory(0))
+		client.player.sim_rotation = client.player.rotation
+		await capture("memory")
+		client.player.position = Sector.STATION_POSITION + Vector3(50, 45, 114)
+		client.player.look_at(Sector.STATION_POSITION)
+		client.player.sim_rotation = client.player.rotation
+		client.hud.hide()
+		await capture("retrofit")
+		client.hud.show()
 		for map in SectorMaps.network_maps():
 			client.player.map_id = map
 			client.activate_map(map)

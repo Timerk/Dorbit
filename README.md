@@ -52,8 +52,9 @@ for offline or multiplayer play. See the [player guide](docs/PLAYING.md) to get 
 ### Current compatibility
 
 The current network schema is **28** (`FlightSession.NETWORK_SCHEMA`), including
-four-map membership, transfers, Twin Tidal Docks collision and launch positions, owner-only pilot
-progress and batched binary world snapshots. Clients and servers must use
+four-map membership, transfers, Twin Tidal Docks collision and launch positions,
+local relays, shared construction, cruise prediction, owner-only pilot progress and
+batched binary world snapshots. Clients and servers must use
 matching builds and protocol fingerprints; the connection handshake rejects
 incompatible builds before gameplay. **Save schema 8** governs the pilot snapshot
 and combat journal. Update the provisioning tool alongside the server and back up

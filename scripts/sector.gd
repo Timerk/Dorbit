@@ -1142,6 +1142,7 @@ func update_hub(map: int) -> void:
 	var hub := site_node(root, "Hub", ExpeditionSites.hub(map))
 	ExpeditionLandmarks.decorate(hub, map, construction[map])
 	FieldActivity.decorate(hub, map, construction[map])
+	preload("res://scripts/facility_detail.gd").decorate(hub, map, construction[map])
 	if construction[map] >= 2:
 		var beacon := site_node(hub, "Beacon", ExpeditionSites.relay(map) - hub.position)
 		SurveyArt.relay(beacon)

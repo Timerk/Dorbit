@@ -2261,6 +2261,9 @@ through fitting, storage and player trades. Personal research stays separate.
 The current build has 46 story steps including the original 16. The four
 restoration chapters have two construction milestones each. The finale crosses
 the network. A pilot can encounter 16 discoveries independently of the campaign.
+Two local records reveal a rough fix for one of four lost memories. These
+hidden flight pickups tell a second story, Return Address. Recovering a memory
+reduces personal Engineering credit fees by 5%, up to 20%.
 After three records the pilot can engineer items beyond +5. The [player
 guide](docs/PLAYING.md#reclamation-and-surveys) covers the journal, travel,
 field assignments and specialization choices.

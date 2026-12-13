@@ -21,6 +21,24 @@ const SAMPLE_SPEED := 15.0
 const SAMPLE_SECONDS := 3.0
 const RELAY_RANGE := 65.0
 const SLOTS := 4
+# Each search plots a rough fix in open space. Find the actual memory by eye
+# among the broken girders, the Kepler vein, an engine bank and a reed tip.
+const MEMORIES := [
+	[Vector3(3068, 189, -1342), Vector3(-350, 50, 25), "The courier",
+		"Look below the last broken girder, farthest from Outpost 01.",
+		"The courier carries no freight. A bundle of frozen roots has been sewn into the lining of her flight suit. Someone on the far side paid for passage in advance."],
+	[Vector3(-1440, -125, -2540), Vector3(80, 190, 310), "A second spring",
+		"Search just above the largest rock in this knot of the belt.",
+		"A root pressed against the grey seam has put out a second set of leaves inside the stone. The rock remembers a spring that never came to Kepler."],
+	[Vector3(647, -282, 1483), Vector3(-40, 310, 120), "Empty seats",
+		"Find the detached engine above the other three. Check the exhaust end.",
+		"A transport left Ashfall with nineteen seats and no cabin. Its engines ran for eight seconds. The yard charged the colony for a voyage of thirty years."],
+	[Vector3(-2868, 895, 2119), Vector3(280, 125, 180), "The invitation",
+		"Follow the broken row of spires. Fly above the shortest tip.",
+		"The relay plays a greeting in the courier's voice. Behind it, wind rustles through a field of wheat. Sato plays it again. The wind stops and something holds its breath."],
+]
+const MEMORY_RADIUS := 20.0
+const RECEIVER_RANGE := 465.0
 const CATALOG := [
 	[
 		["Last boat out", Vector3(-1280, 340, -1310), "Flight crew",
@@ -60,6 +78,22 @@ const CATALOG := [
 			"The lens bends a strip of starlight into a circle. In the stillness at its centre, a woman reads the names of the seed varieties from the winter garden. At the end she asks if it is safe to plant."],
 	],
 ]
+
+
+static func memory(map: int) -> Vector3:
+	return SectorMaps.origin(map) + MEMORIES[map][0]
+
+
+static func recovered(data: Dictionary, map: int) -> bool:
+	return (int(data.get("memories", 0)) & (1 << map)) != 0
+
+
+static func discount(data: Dictionary) -> int:
+	var percent := 0
+	for map in HUBS.size():
+		if recovered(data, map):
+			percent += 5
+	return percent
 
 
 static func point(map: int, slot: int) -> Vector3:
