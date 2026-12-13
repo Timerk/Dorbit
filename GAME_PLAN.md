@@ -1437,8 +1437,9 @@ uses Compatibility; the dedicated server stays headless.
 - Cinematic adds a small contrast/saturation adjustment and an optional generated
   3D colour-grade LUT (cool shadows, warm highlights). Compatibility, which the
   browser also uses, keeps the same ACES exposure and always applies a parity LUT
-  fitted to the Cinematic captures. It lifts blacks towards navy and softens the
-  cyan nebula, so the two renderers read as one look. The planet's night side
+  fitted to the Cinematic captures. It lifts blacks towards navy and deepens the
+  pale cyan nebula, so the two renderers read as one look. Warm colours (rock, alien
+  hulls) keep their hue and take only the brightness change. The planet's night side
   still differs, because the planet shader lights it differently in each renderer.
 - A restrained lens and film layer (vignette, edge colour fringing, mid-tone grain)
   sits between the 3D view and the HUD on desktop. It is on by default and toggleable.

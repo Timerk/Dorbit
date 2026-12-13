@@ -225,8 +225,10 @@ then the sector's setup took 6 s, 3.9 s of it creating every map's aliens.
 Loading their 15 GLB models was 3.6 s of that; instantiating them with the models
 cached took 0.12 s.
 
-The main scene is now `scenes/boot.tscn` (`GameBoot`). It draws a dark "DORBIT /
-Loading..." frame, loads `sector.tscn` and the alien, station, backdrop and
+The main scene is now `scenes/boot.tscn` (`GameBoot`). Its first frame is the
+menu's boot screen with the reveal finished (brand, hangar backdrop, progress bar
+and a tip), built from two fonts, one image and the glass shader, so it needs no
+game scripts. It loads `sector.tscn` and the alien, station, backdrop and
 console art (`assets/aliens`, `assets/sector`, `assets/ui`) on worker threads with
 `ResourceLoader.load_threaded_request` while frames keep running, then adds the
 sector and keeps the art referenced for ten frames. The sector's setup and first
@@ -244,6 +246,27 @@ above. The first run after the merge had one 5.5 s frame during the warm-up pass
 most likely #180's new shaders meeting a cold GPU driver cache. Later fresh profiles
 found that driver cache warm and could not reproduce it, so the frame could not
 be attributed to a group. A cold Compatibility start peaked at 1.0 s.
+
+On 13 December, after #177 rebuilt the sector art, a laptop review saw about 10 s
+without frames on a cold Compatibility start. The probe on a fresh profile showed
+two frames of the warm-up pass, revealing the colony planet and the distant moon,
+taking 8.7 s and 6.6 s. They were not shader compiles: a trivial planet shader
+still took 5 s, and a standalone scene drew the same material in 0.36 s. The cost
+came from the planet maps (VRAM-compressed `assets/sector` textures) having been
+loaded on worker threads, which the Compatibility renderer cannot upload from.
+Leaving only that folder to the main thread on Compatibility removed it. Loading
+nothing ahead brought back a 7.3 s block, because the alien models then load
+during the sector's setup.
+
+| Cold Compatibility start | Longest later frame | Planet / moon reveal |
+| --- | ---: | ---: |
+| Threaded preload of all three folders | 8,685 ms | 8,685 / 6,569 ms |
+| Sector scene only | 7,335 ms | 1,289 / 959 ms |
+| Aliens and console art only (now) | 1,460–2,471 ms | 930–1,471 / 674–1,144 ms |
+
+The boot screen fills its bar to 20 % with the threaded loads, then hands its
+progress and tip to the menu's boot screen, which continues it without replaying
+its reveal.
 
 Reproduce (one rendered process at a time; isolated `APPDATA` recommended):
 

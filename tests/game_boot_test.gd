@@ -22,6 +22,18 @@ func run() -> void:
 	var paths := GameBoot.preload_paths()
 	check(paths.has("res://assets/aliens/scout.glb") and paths.has("res://assets/sector/outpost-01.glb") and paths.has("res://assets/ui/menu/hangar-background.png"), "The boot scene loads the alien, station and console art ahead (%d files)" % paths.size())
 	check(not paths.has("res://assets/ui/README.md") and paths.size() == Array(paths).filter(func(p: String): return ResourceLoader.exists(p)).size(), "Only loadable resources are requested")
+	var compatibility := GameBoot.preload_paths(true)
+	check(compatibility.has("res://assets/aliens/scout.glb") and not compatibility.has("res://assets/sector/outpost-01.glb") and not compatibility.has("res://assets/sector/mineral-surface.png"), "Compatibility loads the sector art on the main thread, where its textures upload without a stall")
+	# The boot frame is MenuBoot's screen with its reveal finished, so the
+	# hand-over keeps the layout, the tip and the bar.
+	var menu_boot := MenuBoot.new()
+	check(GameBoot.HANDOFF == MenuBoot.HANDOFF and GameBoot.DESIGN == MenuBoot.DESIGN and GameBoot.BAR_WIDTH == MenuBoot.BAR_WIDTH and GameBoot.AMBER == MenuBoot.AMBER, "The boot frame shares MenuBoot's layout and hand-over key")
+	check(menu_boot.tips()[GameBoot.TIP_INDEX] == GameBoot.TIP, "The boot frame shows the tip MenuBoot continues with")
+	menu_boot.free()
+	var styled := GameBoot.new()
+	styled.build_screen()
+	check(styled.brand.text == "DORBIT" and styled.status.text == "LOADING ASSETS" and styled.tip.text == GameBoot.TIP, "The boot frame draws the brand, the load status and a tip")
+	styled.free()
 	var boot: GameBoot = preload("res://scenes/boot.tscn").instantiate()
 	var seen := {"sector": null}
 	boot.sector_loaded.connect(func(sector: Node):

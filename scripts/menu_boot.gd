@@ -27,6 +27,8 @@ const STALL := 6.0
 const STALL_STEP := 0.25
 const TIP_SECONDS := 3.2
 const BAR_WIDTH := 560.0
+## Engine metadata GameBoot leaves when it drew this screen before the sector.
+const HANDOFF := "dorbit_boot_handoff"
 
 var sector: Sector
 var running := false
@@ -183,6 +185,23 @@ func start() -> void:
 	reveal_tween = MenuMotion.stop(reveal_tween)
 	modulate.a = 1.0
 	show()
+	# GameBoot drew this same screen while the sector loaded: continue it
+	# (bar, tip, light sweep) instead of replaying the brand reveal.
+	if Engine.has_meta(HANDOFF):
+		var handoff: Dictionary = Engine.get_meta(HANDOFF)
+		Engine.remove_meta(HANDOFF)
+		shown_progress = float(handoff.get("progress", 0.0))
+		tip_index = int(handoff.get("tip", tip_index)) % tips().size()
+		tip.text = tips()[tip_index]
+		brand.modulate.a = 1.0
+		brand_font.spacing_glyph = 12
+		rule.scale.x = 1.0
+		kicker.modulate.a = 1.0
+		# This frame may draw before the first _process: lay it out now.
+		StationUi.set_text(status, "LOADING ASSETS")
+		StationUi.set_text(percent, "%d%%" % roundi(shown_progress * 100.0))
+		layout()
+		return
 	var motion := MenuMotion.tween(self)
 	reveal_tween = motion
 	if motion == null:

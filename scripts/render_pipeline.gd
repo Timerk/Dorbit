@@ -12,14 +12,14 @@ const SHADOW_SIZES := [1024, 2048, 4096]
 const SHADOW_DISTANCES := [180.0, 300.0, 500.0]
 
 ## Per-channel output curves (17 points over 0..1) that move the Compatibility
-## image onto the Cinematic one. They come from histogram-matching both
-## renderers' gallery captures of the field, backdrop and sun views: Compatibility
-## lacked Forward+'s blurred-bloom navy lift in the shadows (blue) and its
-## highlights read cyan rather than white (red).
+## image onto the Cinematic one. They come from histogram-matching the cool and
+## neutral pixels of both renderers' gallery captures (Forward+ at High) after
+## the sector art rebuild: Compatibility lacked Forward+'s blurred-bloom navy
+## lift in the shadows, and its nebula read brighter and paler cyan.
 const COMPATIBILITY_CURVES := [
-	[0.000, 0.071, 0.122, 0.169, 0.216, 0.275, 0.357, 0.435, 0.502, 0.561, 0.624, 0.694, 0.796, 0.875, 0.945, 0.984, 1.000],
-	[0.008, 0.071, 0.122, 0.176, 0.239, 0.302, 0.365, 0.435, 0.498, 0.561, 0.627, 0.694, 0.753, 0.812, 0.875, 0.949, 1.000],
-	[0.020, 0.114, 0.173, 0.227, 0.290, 0.345, 0.408, 0.467, 0.522, 0.580, 0.635, 0.698, 0.761, 0.820, 0.878, 0.945, 1.000],
+	[0.000, 0.016, 0.051, 0.090, 0.129, 0.161, 0.196, 0.243, 0.302, 0.380, 0.463, 0.573, 0.686, 0.769, 0.827, 0.915, 1.000],
+	[0.008, 0.086, 0.133, 0.176, 0.216, 0.251, 0.286, 0.322, 0.361, 0.400, 0.447, 0.502, 0.580, 0.706, 0.800, 0.925, 1.000],
+	[0.024, 0.153, 0.208, 0.259, 0.302, 0.341, 0.376, 0.408, 0.443, 0.475, 0.510, 0.553, 0.612, 0.698, 0.800, 0.929, 1.000],
 ]
 
 static var _luts: Dictionary[String, ImageTexture3D] = {}
@@ -213,14 +213,33 @@ static func grade_lut(full: bool, split_tone: bool) -> ImageTexture3D:
 	return lut
 
 
+## The curves match the blue nebula and black space, which fill most of every
+## view. Applied alone they also lifted blue into every dark warm pixel, so
+## brown asteroids read grey and the red alien hull salmon. Warm colours keep
+## their hue and take only the curves' brightness change; cool and neutral
+## colours take the full curves.
 static func compatibility_parity(color: Color) -> Color:
-	var result := Color()
+	var curved := Color()
 	for channel in 3:
-		var curve: Array = COMPATIBILITY_CURVES[channel]
-		var position := clampf(color[channel], 0.0, 1.0) * (curve.size() - 1)
-		var index := mini(int(position), curve.size() - 2)
-		result[channel] = lerpf(curve[index], curve[index + 1], position - index)
-	return result
+		curved[channel] = parity_curve(channel, color[channel])
+	var luma := color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722
+	if luma <= 0.0:
+		return curved
+	var lifted := 0.0
+	for channel in 3:
+		lifted += parity_curve(channel, luma) * [0.2126, 0.7152, 0.0722][channel]
+	var held := Color(color.r, color.g, color.b) * (lifted / luma)
+	held = Color(clampf(held.r, 0.0, 1.0), clampf(held.g, 0.0, 1.0), clampf(held.b, 0.0, 1.0))
+	var peak := maxf(color.r, maxf(color.g, color.b))
+	var warmth := smoothstep(-0.02, 0.12, (color.r - color.b) / maxf(peak, 0.02))
+	return curved.lerp(held, warmth)
+
+
+static func parity_curve(channel: int, value: float) -> float:
+	var curve: Array = COMPATIBILITY_CURVES[channel]
+	var position := clampf(value, 0.0, 1.0) * (curve.size() - 1)
+	var index := mini(int(position), curve.size() - 2)
+	return lerpf(curve[index], curve[index + 1], position - index)
 
 
 ## A subtle filmic split-tone: cool shadows and warm highlights.

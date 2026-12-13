@@ -96,12 +96,16 @@ func run() -> void:
 	check(lut.get_width() == RenderPipeline.LUT_SIZE and lut.get_depth() == RenderPipeline.LUT_SIZE, "The grade LUT has the expected size")
 	check(RenderPipeline.grade_lut(true, false) == null, "Cinematic without the grade needs no LUT")
 	check(RenderPipeline.grade_lut(false, false) is ImageTexture3D and RenderPipeline.grade_lut(false, true) != RenderPipeline.grade_lut(true, true), "Compatibility always applies its parity LUT")
-	# Parity lifts Compatibility's blacks toward Forward+'s navy and whitens cyan highlights.
+	# Parity lifts Compatibility's blacks toward Forward+'s navy and deepens its
+	# pale cyan nebula, but warm colours keep their hue.
 	var black := RenderPipeline.compatibility_parity(Color.BLACK)
 	check(black.b > 0.01 and black.b > black.r, "Parity lifts the blacks toward navy")
-	var cyan := RenderPipeline.compatibility_parity(Color(0.8, 0.9, 0.95))
-	check(cyan.r > 0.82, "Parity whitens bright cyan highlights")
+	var cyan := RenderPipeline.compatibility_parity(Color(0.55, 0.75, 0.85))
+	check(cyan.r < 0.5 and saturation(cyan) > saturation(Color(0.55, 0.75, 0.85)), "Parity deepens the pale cyan nebula")
 	check(RenderPipeline.compatibility_parity(Color.WHITE).is_equal_approx(Color.WHITE), "Parity keeps white")
+	for warm: Color in [Color(0.3, 0.2, 0.12), Color(0.12, 0.07, 0.04), Color(0.8, 0.25, 0.15)]:
+		var held := RenderPipeline.compatibility_parity(warm)
+		check(absf(held.h - warm.h) < 0.01 and absf(saturation(held) - saturation(warm)) < 0.02, "Parity keeps the hue of warm colours such as rock and alien hulls (%s -> %s)" % [warm, held])
 	for sample: Color in [Color(0.5, 0.5, 0.5), Color(0.1, 0.2, 0.6), Color(0.9, 0.8, 0.3)]:
 		var graded := RenderPipeline.grade(sample)
 		check(absf(graded.r - sample.r) < 0.03 and absf(graded.g - sample.g) < 0.03 and absf(graded.b - sample.b) < 0.03, "The grade shifts colours by under 3%")
@@ -184,3 +188,8 @@ func finish() -> void:
 	sector.queue_free()
 	await process_frame
 	quit(0 if failures == 0 else 1)
+
+
+func saturation(color: Color) -> float:
+	var peak := maxf(color.r, maxf(color.g, color.b))
+	return 0.0 if peak <= 0.0 else (peak - minf(color.r, minf(color.g, color.b))) / peak
