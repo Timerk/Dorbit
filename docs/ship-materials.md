@@ -112,11 +112,11 @@ the maps and UVs without adding triangles or material surfaces.
 From the repository root, using Blender 5.2.2 and Godot 4.7.2 (adjust paths):
 
 ```powershell
-rtk proxy "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --background --factory-startup --python-exit-code 1 --python tools/export_ships.py
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --editor --import
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script tools/render_ship_preview.gd -- --review
-rtk proxy python tools/build_ship_material_review.py
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --editor --import
+"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --background --factory-startup --python-exit-code 1 --python tools/export_ships.py
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --editor --import
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script tools/render_ship_preview.gd -- --review
+python tools/build_ship_material_review.py
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --editor --import
 ```
 
 Without ship IDs the exporter and thumbnail renderer process the whole roster.

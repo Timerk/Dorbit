@@ -61,11 +61,11 @@ To reproduce the views, run the gallery with a disposable profile.
 
 ```powershell
 $env:APPDATA = Join-Path $PWD 'build/env-art-profile'
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/visual_gallery.gd -- --gallery-tag=review --gallery-environment
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/visual_gallery.gd -- --gallery-tag=review --gallery-environment
 $env:APPDATA = Join-Path $PWD 'build/env-art-outpost-gl'
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --rendering-method gl_compatibility --script res://tests/visual_gallery.gd -- --gallery-tag=compat --gallery-outpost
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --rendering-method gl_compatibility --script res://tests/visual_gallery.gd -- --gallery-tag=compat --gallery-outpost
 $env:APPDATA = Join-Path $PWD 'build/env-art-outpost-vk'
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --rendering-method forward_plus --rendering-driver vulkan --script res://tests/visual_gallery.gd -- --gallery-tag=forward --gallery-outpost
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --rendering-method forward_plus --rendering-driver vulkan --script res://tests/visual_gallery.gd -- --gallery-tag=forward --gallery-outpost
 ```
 
 Use `--gallery-outpost-4k` in place of `--gallery-outpost` for the

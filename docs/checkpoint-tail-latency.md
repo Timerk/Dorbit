@@ -54,10 +54,10 @@ Use a new Linux-native output directory, a unique `DORBIT_TEST_PORT_OFFSET`,
 and the existing runner's per-process disposable profiles. Run sequentially:
 
 ```sh
-rtk proxy python3 tools/benchmark_server.py --scenario single-map --seconds 120 --warmup 15 --output /var/tmp/dorbit-checkpoint-single-01
-rtk proxy python3 tools/checkpoint_report.py /var/tmp/dorbit-checkpoint-single-01/results.json
-rtk proxy python3 tools/benchmark_server.py --scenario spread --seconds 120 --warmup 15 --output /var/tmp/dorbit-checkpoint-spread-01
-rtk proxy python3 tools/checkpoint_report.py /var/tmp/dorbit-checkpoint-spread-01/results.json
+python3 tools/benchmark_server.py --scenario single-map --seconds 120 --warmup 15 --output /var/tmp/dorbit-checkpoint-single-01
+python3 tools/checkpoint_report.py /var/tmp/dorbit-checkpoint-single-01/results.json
+python3 tools/benchmark_server.py --scenario spread --seconds 120 --warmup 15 --output /var/tmp/dorbit-checkpoint-spread-01
+python3 tools/checkpoint_report.py /var/tmp/dorbit-checkpoint-spread-01/results.json
 ```
 
 Packet capture needs root or CAP_NET_RAW. These commands use the source/editor

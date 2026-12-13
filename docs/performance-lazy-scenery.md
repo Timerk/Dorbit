@@ -98,10 +98,10 @@ viewport captures; original PNGs remain in `build/validation`.
 With the pinned runtime and completed imports:
 
 ```powershell
-rtk proxy python tools/benchmark_scenery.py .tools/godot/Godot_v4.7.2-stable_win64_console.exe build/validation/scenery.json
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tests/sector_visuals_test.gd
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tests/connected_maps_test.gd
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/connected_maps_playthrough.gd
+python tools/benchmark_scenery.py .tools/godot/Godot_v4.7.2-stable_win64_console.exe build/validation/scenery.json
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tests/sector_visuals_test.gd
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tests/connected_maps_test.gd
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/connected_maps_playthrough.gd
 ```
 
 Use an isolated device profile for direct test/replay commands, as the existing

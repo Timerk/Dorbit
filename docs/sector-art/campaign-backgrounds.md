@@ -53,9 +53,9 @@ Run validation sequentially with a disposable profile. This preserves player pre
 
 ```powershell
 $env:APPDATA = Join-Path $PWD 'build/backdrop-review-profile'
-rtk proxy powershell -ExecutionPolicy Bypass -File tools/dev.ps1 check
-rtk proxy .tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/sector_art_preview.gd
-rtk proxy powershell -ExecutionPolicy Bypass -File tools/dev.ps1 build
+powershell -ExecutionPolicy Bypass -File tools/dev.ps1 check
+.tools/godot/Godot_v4.7.2-stable_win64_console.exe --path . --script res://tests/sector_art_preview.gd
+powershell -ExecutionPolicy Bypass -File tools/dev.ps1 build
 ```
 
 The preview writes captures and the frame report to `build/validation/sector-art`. The render fixture launches the offline development encounter and then visits the four map backgrounds. Headless checks do not test the final appearance.
