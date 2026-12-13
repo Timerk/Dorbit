@@ -114,6 +114,16 @@ func run() -> void:
 			second.take_damage(90.0, null)
 		await wait(0.13)
 	await capture("hud-combat-%d%s" % [pixels.x, tag])
+	check(not hud.damage_labels.is_empty(), "Combat shows floating damage")
+	var clear := true
+	for damage in hud.damage_labels:
+		for obstacle in hud.marker_labels:
+			if damage.intersects(obstacle):
+				clear = false
+		for symbol in hud.marker_symbols:
+			if damage.intersects(symbol):
+				clear = false
+	check(clear, "Damage clears captions, symbols and instruments")
 	check_plate_edge(hud)
 	# Under fire: shields broken, hull critical and a new notice sliding in.
 	await wait(1.2)

@@ -13,6 +13,7 @@ const PORTRAIT := 64.0
 const TOP_MARGIN := 24.0
 const SIDE_MARGIN := 32.0
 const BOTTOM_MARGIN := 71.0
+const CONTACT_RADIUS := 12.0
 ## Ship and target status cards in the bottom corners.
 const CARD_WIDTH := 290.0
 const CARD_HEIGHT := 174.0
@@ -49,12 +50,15 @@ static var fitted: Dictionary[String, Array] = {}
 var sector: Sector
 ## HUD layer scale from HudScale; 1 when the window stretch already sizes the HUD.
 var ui_scale := 1.0
+var contact_scale := 1.0
+var caption_pixels := 16
 var font: Font = StationUi.FONT
 var background: StyleBoxFlat
 var marker_labels: Array[Rect2] = []
 ## A later contact can project under an earlier caption. Place text only once
 ## every fixed symbol is known, in the original order (locked target first).
 var marker_symbols: Array[Rect2] = []
+var reticle_bounds := Rect2()
 var pending_captions: Array[Callable] = []
 var damage_labels: Array[Rect2] = []
 ## Leading marker_labels entries that are HUD cards rather than world captions.
@@ -186,6 +190,10 @@ func apply_scale() -> void:
 	var stretch := viewport.get_final_transform().get_scale().y
 	var step: float = sector.settings.hud_scale if is_instance_valid(sector) and sector.settings != null else HudScale.AUTO
 	var base := float(get_tree().root.content_scale_size.y) if get_tree().root.content_scale_size.y > 0 else room.y * stretch
+	# Native canvases can have more than 900 logical rows. Stretch and the
+	# player's HUD step already magnify the design canvas independently.
+	contact_scale = maxf(1.0, base / HudScale.BASE_HEIGHT)
+	caption_pixels = roundi(16 * contact_scale)
 	var next := HudScale.layer_scale(room * stretch, stretch, step, base)
 	var layer := get_parent() as CanvasLayer
 	if next != ui_scale or (layer != null and layer.scale.x != next):
@@ -1101,8 +1109,10 @@ func draw_flight() -> void:
 		draw_controls()
 		layout.end_draw(self)
 	var center := size * 0.5
+	reticle_bounds = Rect2()
 	if layout.begin_draw(self, "reticle"):
 		draw_reticle(center)
+		marker_symbols.append(reticle_bounds)
 		layout.end_draw(self)
 	cards_reserved = marker_labels.size()
 	reserve_player_hull()
@@ -1149,7 +1159,9 @@ func draw_reticle(center: Vector2) -> void:
 	# Keep only the aim point while the rendezvous ring is the navigation cue.
 	if objective_step == 0 and not is_instance_valid(sector.target) and not layout.editing and not layout.entries.has("reticle"):
 		draw_circle(center, 2.0, tone(AMBER))
+		reticle_bounds = layout.to_screen(Rect2(center, Vector2.ZERO).grow(2))
 		return
+	reticle_bounds = layout.to_screen(Rect2(center, Vector2.ZERO).grow(16))
 	var engaged := sector.auto_fire and is_instance_valid(sector.target) and sector.target.alive and sector.weapon_status.is_empty()
 	var ring := Color(AMBER, 0.85) if engaged else Color(INK, 0.28)
 	for index in 4:
@@ -1337,7 +1349,7 @@ func draw_objective_marker(location: Vector3, title: String) -> void:
 	draw_polyline(diamond, Color(0.02, 0.03, 0.04, 0.9), 5.0, true)
 	draw_polyline(diamond, GOLD, 2.0, true)
 	var caption := "%s  /  %d m" % [title, sector.player.global_position.distance_to(location)]
-	var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_pixels).x
 	var side := 1.0 if point.x + width + 60.0 < size.x else -1.0
 	marker_caption(point + Vector2(side * (radius + 12.0 + width * 0.5), 4), caption, GOLD, true)
 
@@ -1362,7 +1374,7 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, team
 		draw_edge_arrow(point, Vector2(edge.z, edge.w), color, selected)
 		marker_caption(point + Vector2(0, 26), "%s / %d m" % [label, distance], color, true)
 		return
-	var radius := 12.0
+	var radius := CONTACT_RADIUS * contact_scale
 	if selected:
 		radius = draw_lock(point, color)
 	else:
@@ -1371,50 +1383,52 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, team
 			if priority:
 				marker_caption(point, "%s / %d m" % [label, distance], color, true)
 			return
+		var stroke := 1.5 * contact_scale
 		for corner: Vector2 in CORNERS:
 			var start: Vector2 = point + corner * radius
-			draw_line(start, start - Vector2(corner.x * 6, 0), Color(color, 0.85), 1.5)
-			draw_line(start, start - Vector2(0, corner.y * 6), Color(color, 0.85), 1.5)
-		draw_circle(point, 1.5, Color(color, 0.7))
+			draw_line(start, start - Vector2(corner.x * radius * 0.5, 0), Color(color, 0.85), stroke)
+			draw_line(start, start - Vector2(0, corner.y * radius * 0.5), Color(color, 0.85), stroke)
+		draw_circle(point, stroke, Color(color, 0.7))
 	var symbol := Rect2(point, Vector2.ZERO).grow(radius)
 	if selected:
 		# The orbit extends past the corners, and two health bars sit below.
-		symbol = symbol.grow_individual(7, 7, 7, 14)
+		var orbit := 7 * contact_scale
+		symbol = symbol.grow_individual(orbit, orbit, orbit, 2 * orbit)
 	marker_symbols.append(symbol)
-	marker_caption(point + Vector2(0, radius + (34 if selected else 20)), "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority and teammate == null)
+	marker_caption(Vector2(point.x, symbol.end.y + 20), "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority and teammate == null)
 
 
 ## Lock-on brackets close in and square up after a new lock, then hold with a
 ## slow orbiting ring and compact shield/hull bars. Returns the bracket radius.
 func draw_lock(point: Vector2, color: Color) -> float:
 	var progress := ease(lock_time / LOCK_TIME, 0.35)
-	var radius := lerpf(64.0, 25.0, progress)
+	var radius := lerpf(64.0, 25.0, progress) * contact_scale
 	var spin := (1.0 - progress) * PI * 0.5
-	var arm := lerpf(18.0, 9.0, progress)
+	var arm := lerpf(18.0, 9.0, progress) * contact_scale
 	var line := Color(color, lerpf(0.4, 1.0, progress))
 	for corner: Vector2 in CORNERS:
 		var start: Vector2 = point + (corner * radius).rotated(spin)
 		var bracket := PackedVector2Array([start - Vector2(corner.x * arm, 0).rotated(spin),
 			start, start - Vector2(0, corner.y * arm).rotated(spin)])
-		draw_polyline(bracket, Color(DAMAGE_OUTLINE, line.a * 0.9), 5.0, true)
-		draw_polyline(bracket, line, 2.0, true)
+		draw_polyline(bracket, Color(DAMAGE_OUTLINE, line.a * 0.9), 5.0 * contact_scale, true)
+		draw_polyline(bracket, line, 2.0 * contact_scale, true)
 	if progress >= 1.0:
 		var orbit := clock * 0.8
 		for index in 3:
 			var angle := orbit + index * TAU / 3.0
-			draw_arc(point, radius + 7.0, angle, angle + 0.6, 8, Color(color, 0.45), 1.2, true)
-		draw_circle(point, 2.0, color)
+			draw_arc(point, radius + 7.0 * contact_scale, angle, angle + 0.6, 8, Color(color, 0.45), 1.2 * contact_scale, true)
+		draw_circle(point, 2.0 * contact_scale, color)
 	else:
 		# The lock confirms with a ring that snaps inward.
 		draw_arc(point, radius + 10.0 * (1.0 - progress), 0, TAU, 40, Color(color, 0.5 * (1.0 - progress)), 1.5, true)
-	var bars := Rect2(point + Vector2(-radius, radius + 6), Vector2(radius * 2.0, 3))
+	var bars := Rect2(point + Vector2(-radius, radius + 6 * contact_scale), Vector2(radius * 2.0, 3 * contact_scale))
 	if is_instance_valid(metered_target) and metered_target.alive:
 		draw_rect(bars, Color(LINE, 0.8))
-		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_shield.shown, 3)), CYAN)
-		bars.position.y += 5
+		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_shield.shown, bars.size.y)), CYAN)
+		bars.position.y += 5 * contact_scale
 		draw_rect(bars, Color(LINE, 0.8))
-		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.ghost, 3)), Color(1.0, 0.93, 0.85, 0.6))
-		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.shown, 3)), RED)
+		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.ghost, bars.size.y)), Color(1.0, 0.93, 0.85, 0.6))
+		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.shown, bars.size.y)), RED)
 	return radius
 
 
@@ -1450,18 +1464,25 @@ func draw_edge_arrow(at: Vector2, direction: Vector2, color: Color, selected: bo
 func damage_position(point: Vector2, extent: Vector2) -> Vector2:
 	var rect := Rect2(point - extent * 0.5, extent).grow(6.0)
 	var start := rect.position.y
-	for attempt in damage_labels.size() + 1:
+	# Every move clears at least one obstacle. Recheck all groups because
+	# clearing a bracket can put the number on a caption directly above it.
+	while rect.position.y >= maxf(0.0, start - 84.0 * contact_scale):
 		var before := rect.position.y
-		for newer in damage_labels:
-			if rect.intersects(newer):
-				rect.position.y = newer.position.y - rect.size.y - 1.0
+		rect = lift_damage(rect, marker_symbols)
+		rect = lift_damage(rect, marker_labels)
+		rect = lift_damage(rect, damage_labels)
 		if rect.position.y == before:
 			damage_labels.append(rect)
 			return rect.get_center()
-		if start - rect.position.y > 84.0:
-			break
 	# Don't move an old hit so far that it appears to belong to another ship.
 	return Vector2.INF
+
+
+func lift_damage(rect: Rect2, obstacles: Array[Rect2]) -> Rect2:
+	for obstacle in obstacles:
+		if rect.intersects(obstacle):
+			rect.position.y = obstacle.position.y - rect.size.y - 1.0
+	return rect
 
 
 ## Floating damage numbers, the hit marker on the locked target and kill confirmations.
@@ -1539,7 +1560,7 @@ func draw_pending_captions() -> void:
 
 
 func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool) -> void:
-	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_pixels)
 	var origin := Vector2(clampf(point.x - text_size.x * 0.5 - 5, 12, size.x - text_size.x - 22), point.y - 16)
 	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority)
 	if not rect.has_area():
@@ -1547,7 +1568,7 @@ func draw_marker_caption(point: Vector2, caption: String, color: Color, priority
 	marker_labels.append(rect)
 	draw_style_box(background, rect)
 	draw_rect(Rect2(rect.position + Vector2(1, 4), Vector2(2, rect.size.y - 8)), color)
-	text_at(rect.position + Vector2(7, 16), caption, 14, color)
+	text_at(rect.position + Vector2(7, 3 + font.get_ascent(caption_pixels)), caption, caption_pixels, color)
 
 
 func caption_rect(preferred: Rect2, priority: bool) -> Rect2:
@@ -1558,8 +1579,15 @@ func caption_rect(preferred: Rect2, priority: bool) -> Rect2:
 	for step in range(1 + ceili(bounds.size.y / 28) * 2 if priority else 2):
 		var offset := ceilf(step / 2.0) * 28 * (1 if step % 2 == 1 else -1)
 		if not priority and step == 1:
-			offset = -preferred.size.y - 32.0
+			offset = -preferred.size.y - 2.0 * (CONTACT_RADIUS * contact_scale + 4.0)
 		var rect := Rect2(preferred.position + Vector2(0, offset), preferred.size)
+		# Let a wide caption slide slightly along its bracket to clear the
+		# crosshair. Keep the bracket over the middle half of the label.
+		if reticle_bounds.has_area() and rect.grow(3).intersects(reticle_bounds):
+			var left := rect.get_center().x < reticle_bounds.get_center().x
+			var x := reticle_bounds.position.x - rect.size.x - 4 if left else reticle_bounds.end.x + 4
+			if absf(x - rect.position.x) <= rect.size.x * 0.25:
+				rect.position.x = x
 		if not bounds.encloses(rect) or occupied(rect.grow(10.0)):
 			continue
 		var clear := true
