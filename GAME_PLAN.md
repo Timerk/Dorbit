@@ -1396,7 +1396,9 @@ without changing combat timing, damage, networking or server behaviour:
   particles draw the same fragment meshes, lit, each tumbling about its own axis, so
   no debris draws as a glowing streak that could read as a laser bolt.
 - Fireballs are round, noise-eroded sprites with no visible quad edges. They use
-  premultiplied alpha, so burning gas adds HDR light while cooled soot occludes.
+  premultiplied alpha, so burning gas adds HDR light while cooled soot occludes. Over
+  the second half of each puff's burn the flame cools into soot, so no flat orange
+  patches outlive the fire.
   Smoke puffs are lit by the sun and effect lights through a rounded, noise-bumped
   normal, so each puff has a lit and a shadowed side, plus a floor of scattered light
   so smoke seen against the sun still reads. Fresh smoke glows from the fire for about
@@ -1404,12 +1406,13 @@ without changing combat timing, damage, networking or server behaviour:
   fade softly where they cut through hulls (depth fade on both renderers).
 - Effects tune a few constants per renderer on their shared materials
   (`CombatVfx.tune_material`): on Forward+, laser cores are about 3.5 times hotter
-  with a wider soft halo, sparks are brighter and the flash bloom is tighter. On
-  Compatibility, cooled fireball soot is lighter and more opaque, and smoke gets more
-  scattered light and opacity, so they read against black space. Compatibility
+  with a wider soft halo, sparks are brighter and the flash bloom is tighter. On both
+  renderers cooled fireball soot is lifted off black and smoke gets extra scattered
+  light, opacity and albedo, so they read against black space; Forward+ needs it too,
+  since ACES crushes dark grey towards black. Compatibility
   tonemaps each additive material alone, which bleached hostile lasers into a thin
   pale line, so there the beam keeps its hue in the core, resaturates its tint and
-  draws a wider, brighter halo. Engine trails run a cooler core and a brighter tail there.
+  draws a wider, brighter halo. Engine trails run more energy and a brighter tail there.
 - Every effect material and particle shader is drawn once by an invisible probe
   (`CombatVfx.build_warm_probe`) registered with `BrowserWarmup.probe_factories` (the
   loading-pass hook from the Cinematic renderer work; builds without it skip it), and
@@ -1455,16 +1458,20 @@ without changing combat timing, damage, networking or server behaviour:
   shader's lattice). A white starburst, a blue bloom and a brief crackle of arcs run
   over the bubble, then the shot reaches the hull in sparks about 0.09 s later.
   Nothing stays after 0.65 s, so a 0 shield still shows no dome.
-- Each nozzle has a short hot plume and a camera-facing engine trail ribbon built from
-  the nozzle's world-space history (`ShipExhaust`), so the trail curves along the path
-  actually flown and sideways drift leaves it behind. The trail tapers to under a fifth
-  of its width and fades from a white-cyan core to a deep blue tail that frays into
-  flickering wisps. Its length follows thrust (about 8 nozzle radii idle and 80 at full
-  thrust, nearly doubled on boost), not the ship's speed. Gas heading towards the
-  camera fades out from about half of the nozzle's depth, so the chase view shows a
-  short tapering plume rather than two beams reaching down to the screen edge, while
-  side views and turns show the full curve. Rescues and jumps clear the history. Both
-  renderers draw the same geometry, so the trail length matches.
+- Each nozzle has a short, intense plume and a short, faint camera-facing engine trail
+  ribbon (`ShipExhaust`). The ribbon steps back from the nozzle along the direction
+  each sample of gas left in over the last 0.5 s, so straight flight gives a straight
+  trail and a turn gives a scaled-down copy of the arc just flown, bending to the
+  inside of the turn by the turn rate times 0.5 s. It depends only on attitude
+  history, so speed estimates and snapshot corrections never distort it. A hot core
+  continues the plume for the first stretch; the body is dim gas with soft edges and
+  patchy, drifting breakup that fades out well before its tip. Its length follows
+  thrust (about 6 nozzle radii idle and 48 at full thrust, 1.6 times on boost: about
+  10 m on a boosting Driftward), not the ship's speed. On screen it also fades out
+  within 30% of the screen height from its nozzle, so from the chase camera it covers
+  roughly 15-25% of the height and never reaches the screen edge, even when a turn
+  swings it sideways. Rescues and jumps clear the history. Both renderers draw the same
+  geometry; Compatibility gives the ribbon more energy since it has no bloom.
 - On Compatibility, the sky blends a blurred copy of the nebula painting into its gas
   structure and trims the gas brightness, since without bloom, TAA and volumetric haze
   the painted dust lanes read as hard cut-outs. Asteroids there use less metal and

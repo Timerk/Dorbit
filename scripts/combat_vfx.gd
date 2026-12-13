@@ -38,6 +38,12 @@ const COMPATIBILITY_SMOKE_OPACITY: float = 1.25
 const COMPATIBILITY_SMOKE_ALBEDO: float = 1.0
 const COMPATIBILITY_SMOKE_SCATTER: float = 0.9
 const COMPATIBILITY_SOOT_GAIN: float = 2.8
+# Forward+ smoke goes through ACES, which crushes dark grey towards black: lift it so
+# Cinematic kill smoke reads as clearly as Compatibility's.
+const CINEMATIC_SOOT_GAIN: float = 2.4
+const CINEMATIC_SMOKE_OPACITY: float = 1.3
+const CINEMATIC_SMOKE_ALBEDO: float = 1.35
+const CINEMATIC_SMOKE_SCATTER: float = 0.85
 const COMPATIBILITY_DOME_GAIN: float = 3.0
 # Compatibility tonemaps each additive material alone: a hot laser core bleaches to white
 # and its dim halo sinks into black, so the beam read as a thin pale line. It keeps the
@@ -50,7 +56,7 @@ const COMPATIBILITY_LASER_CORE_WHITE: float = 0.35
 # Engine trails: Forward+ blooms the hot core; Compatibility clips it to white, so the
 # core runs cooler there and the dim tail gets more body to keep the same length.
 const CINEMATIC_TRAIL_ENERGY: float = 1.8
-const COMPATIBILITY_TRAIL_ENERGY: float = 1.5
+const COMPATIBILITY_TRAIL_ENERGY: float = 2.6
 const COMPATIBILITY_TRAIL_TAIL: float = 2.4
 const COMPATIBILITY_DEBRIS_GLOW: float = 1.0
 
@@ -73,11 +79,11 @@ static func tune_material(key: String, surface: ShaderMaterial) -> void:
 		"spark_look":
 			surface.set_shader_parameter("hdr_gain", CINEMATIC_SPARK_GAIN if full else 1.0)
 		"smoke_look":
-			surface.set_shader_parameter("opacity_gain", 1.0 if full else COMPATIBILITY_SMOKE_OPACITY)
-			surface.set_shader_parameter("albedo_gain", 1.0 if full else COMPATIBILITY_SMOKE_ALBEDO)
-			surface.set_shader_parameter("scatter", 0.5 if full else COMPATIBILITY_SMOKE_SCATTER)
+			surface.set_shader_parameter("opacity_gain", CINEMATIC_SMOKE_OPACITY if full else COMPATIBILITY_SMOKE_OPACITY)
+			surface.set_shader_parameter("albedo_gain", CINEMATIC_SMOKE_ALBEDO if full else COMPATIBILITY_SMOKE_ALBEDO)
+			surface.set_shader_parameter("scatter", CINEMATIC_SMOKE_SCATTER if full else COMPATIBILITY_SMOKE_SCATTER)
 		"fireball_material":
-			surface.set_shader_parameter("soot_gain", 1.0 if full else COMPATIBILITY_SOOT_GAIN)
+			surface.set_shader_parameter("soot_gain", CINEMATIC_SOOT_GAIN if full else COMPATIBILITY_SOOT_GAIN)
 			surface.set_shader_parameter("highlight_rolloff", 0.0 if full else 1.0)
 		"shield_material":
 			surface.set_shader_parameter("dome_gain", 1.0 if full else COMPATIBILITY_DOME_GAIN)

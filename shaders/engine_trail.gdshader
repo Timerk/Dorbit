@@ -5,7 +5,8 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 // VERTEX is the point in world space (the trail node sits at the origin), NORMAL the
 // direction towards the nozzle, UV (along 0 at the nozzle .. 1 at the tail, side -1/+1),
 // UV2 (half width in metres, heat) and COLOR.r the boost the gas was emitted with.
-// The vertex stage turns the strip to face the camera and frays the tail.
+// The vertex stage turns the strip to face the camera and frays the tail; the fragment
+// stage keeps the body faint and patchy so it reads as gas, not a solid beam.
 
 uniform vec4 core_color : source_color = vec4(0.82, 0.97, 1.0, 1.0);
 uniform vec4 plume_color : source_color = vec4(0.16, 0.48, 1.0, 1.0);
@@ -51,29 +52,30 @@ void vertex() {
 	center += (across * drift + lift * sway) * half_width * 1.6 * along * along;
 	vec3 world = center + across * side * half_width;
 	vec4 view = VIEW_MATRIX * vec4(world, 1.0);
-	// A last guard against gas right at the lens; ShipExhaust.lens_fade() does the main
-	// fade for gas heading towards the camera.
+	// A guard against gas right at the lens.
 	near_fade = smoothstep(1.0, 4.0, -view.z);
 	POSITION = PROJECTION_MATRIX * view;
 }
 
 void fragment() {
 	float x = abs(side);
-	// A hot, narrow core inside a soft glowing sheath, round in cross-section.
-	float sheath = pow(max(0.0, 1.0 - x), 1.7);
-	float core = exp(-x * x * mix(9.0, 4.0, along));
+	// Gas, not a beam: a soft, dim sheath with no hard edge, and a hot core only in the
+	// first stretch behind the nozzle, where it continues the plume.
+	float sheath = exp(-x * x * 2.6) * (1.0 - smoothstep(0.7, 1.0, x));
+	float core = exp(-x * x * 10.0) * pow(max(0.0, 1.0 - along * 2.6), 2.0);
 	// Pulses travel down the trail; boost packs them tighter and faster.
-	float pulse = 0.82 + 0.18 * sin((along * mix(7.0, 11.0, boost) - TIME * mix(9.0, 15.0, boost)) * 3.14159 + seed * 5.0);
-	// The tail breaks into flickering wisps instead of ending in a clean edge.
-	float wisp_noise = noise1(along * 16.0 - TIME * 13.0 + side * 2.3 + seed * 17.0);
-	float wisps = mix(1.0, smoothstep(0.2, 0.75, wisp_noise) * 1.5, smoothstep(0.3, 0.95, along));
+	float pulse = 0.8 + 0.2 * sin((along * mix(7.0, 11.0, boost) - TIME * mix(9.0, 15.0, boost)) * 3.14159 + seed * 5.0);
+	// Patchy breakup along the length: the ribbon tears into drifting clumps and wisps.
+	float clumps = noise1(along * 9.0 - TIME * 6.0 + seed * 17.0);
+	float wisps = noise1(along * 21.0 - TIME * 13.0 + side * 2.7 + seed * 31.0);
+	float breakup = mix(1.0, smoothstep(0.25, 0.9, clumps * 0.6 + wisps * 0.6) * 1.2, smoothstep(0.05, 0.45, along));
 	float flicker = 0.88 + 0.12 * noise1(TIME * 31.0 + seed * 23.0);
-	// Fades in just behind the nozzle flare and out along the length.
-	float fade = smoothstep(0.0, 0.03, along) * pow(1.0 - along, 1.5);
+	// Fades in just behind the nozzle flare and dies away well before the tail point.
+	float fade = smoothstep(0.0, 0.04, along) * pow(1.0 - along, 2.0);
 	vec3 body = mix(plume_color.rgb, boost_color.rgb, boost);
-	vec3 hot = mix(core_color.rgb, body, smoothstep(0.0, 0.55, along));
-	vec3 cool = mix(body, tail_color.rgb, smoothstep(0.25, 1.0, along));
-	vec3 color = hot * core * pow(1.0 - along, 2.0) * 1.2 + cool * sheath * 0.5 * (1.0 - along * 0.4) * mix(1.0, tail_gain, along);
-	ALBEDO = color * energy * fade * wisps * flicker * pulse * heat * near_fade;
+	vec3 hot = mix(core_color.rgb, body, smoothstep(0.0, 0.35, along));
+	vec3 cool = mix(body, tail_color.rgb, smoothstep(0.15, 0.8, along));
+	vec3 color = hot * core * 0.9 + cool * sheath * 0.32 * mix(1.0, tail_gain, along);
+	ALBEDO = color * energy * fade * breakup * flicker * pulse * heat * near_fade;
 	ALPHA = 1.0;
 }

@@ -8,7 +8,7 @@ render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shado
 instance uniform float progress = 0.0;
 instance uniform float seed = 0.0;
 instance uniform float heat = 1.0;
-uniform float soot_gain = 1.0; // Renderer tuning: Compatibility lifts the cooled smoke off black space.
+uniform float soot_gain = 1.0; // Renderer tuning: lifts the cooled smoke off black space.
 uniform float highlight_rolloff = 0.0; // Renderer tuning: 1 on Compatibility, see fragment().
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 uniform float soft_distance = 2.5; // Metres over which the puff fades into geometry behind it.
@@ -74,7 +74,8 @@ void fragment() {
 	float body = (1.0 - smoothstep(edge - 0.35, edge + 0.05, radius)) * round_mask;
 	body *= smoothstep(0.0, 0.35, body + (detail - 0.5) * 0.5);
 	float inner = clamp(1.0 - radius / edge, 0.0, 1.0);
-	float temperature = clamp(inner * 1.6 * heat * (1.0 - t * 1.5) + (turbulence - 0.5) * 0.7 + (detail - 0.5) * 0.9 - t * 0.3 + 0.12, 0.0, 1.0);
+	// The second half of the burn cools into soot, so no flat orange patches outlive the fire.
+	float temperature = clamp(inner * 1.6 * heat * (1.0 - t * 1.5) + (turbulence - 0.5) * 0.7 + (detail - 0.5) * 0.9 - t * 0.3 - smoothstep(0.3, 0.75, t) * 0.5 + 0.12, 0.0, 1.0);
 	vec3 soot = vec3(0.05, 0.045, 0.045) * (0.5 + turbulence + detail * 0.5) * soot_gain;
 	vec3 color = mix(vec3(0.3, 0.035, 0.01), vec3(0.95, 0.3, 0.05), smoothstep(0.12, 0.38, temperature));
 	color = mix(color, vec3(1.0, 0.68, 0.22), smoothstep(0.38, 0.62, temperature));

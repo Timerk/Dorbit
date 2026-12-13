@@ -46,11 +46,12 @@ func check_trails(pilot: Pilot) -> void:
 	var line: PackedVector3Array = exhaust.centerlines[0]
 	var reach := line[0].distance_to(line[-1])
 	check(reach > idle_reach * 3.0 and reach > radius * 40.0, "Boosting stretches the trail well beyond the idle glow")
+	check(reach < radius * 100.0, "The boost trail stays a short wisp, not a beam across the screen")
 	check(reach < exhaust.trail_length(radius) * 1.3, "Trail length follows the plume length, not the ship's speed")
 	check(line[0].distance_to(exhaust.to_global(Vector3(exhaust.nozzles[0].x, exhaust.nozzles[0].y, exhaust.nozzles[0].z))) < radius, "The trail starts at its nozzle")
 	check(trail_bend(exhaust, line) < 0.05, "Straight flight leaves a straight trail")
 	var widths: PackedFloat32Array = exhaust.half_widths[0]
-	check(widths[0] > widths[-1] * 3.0, "The trail tapers towards its tail")
+	check(widths[0] > widths[-1] * 2.5, "The trail tapers towards its tail")
 	var elapsed := 0.0
 	while elapsed < 0.3:
 		elapsed += STEP
@@ -59,9 +60,16 @@ func check_trails(pilot: Pilot) -> void:
 		pilot.exhaust._process(STEP)
 	line = exhaust.centerlines[0]
 	var side := (line[-1] - line[0]).dot(exhaust.global_basis.x)
-	check(side < -radius * 4.0, "Turning left curves the trail along the arc just flown")
+	check(side < -radius * 4.0, "Turning left bends the trail along the arc just flown")
 	check(trail_bend(exhaust, line) > radius * 4.0, "A turning trail is no longer a straight beam")
 	pilot.boosting = false
+	# An abrupt stop never throws the trail ahead of the ship.
+	fly(pilot, 0.3, func(_t: float) -> float: return 0.0)
+	var ahead := false
+	for trail_line in exhaust.centerlines:
+		for point in trail_line:
+			ahead = ahead or (point - trail_line[0]).dot(exhaust.global_basis.z) < -0.001
+	check(not ahead, "A braking ship never draws its trail ahead of the nozzle")
 	pilot.global_position += Vector3(0, 0, 5000)
 	pilot.exhaust._process(STEP)
 	check(exhaust.centerlines.is_empty(), "Rescues and jumps clear the trail instead of drawing it across the map")
