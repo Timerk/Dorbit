@@ -381,7 +381,8 @@ func sweep_next() -> void:
 	swept_variants += 1
 	restore()
 	for group: Array in groups:
-		for instance: GeometryInstance3D in group:
+		# Untyped: a group can hold an instance freed since the pass began.
+		for instance: Variant in group:
 			if is_instance_valid(instance):
 				hidden.append(instance)
 				RenderingServer.instance_set_visible(instance.get_instance(), false)
@@ -389,7 +390,9 @@ func sweep_next() -> void:
 
 
 func reveal_group(group: Array) -> void:
-	for instance: GeometryInstance3D in group:
+	# Untyped: models replaced since the pass began (the pilot's own ship
+	# once its save arrives) are freed here.
+	for instance: Variant in group:
 		if is_instance_valid(instance):
 			RenderingServer.instance_set_visible(instance.get_instance(), instance.is_visible_in_tree())
 
