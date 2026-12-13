@@ -49,7 +49,7 @@ for offline or multiplayer play. See the [player guide](docs/PLAYING.md) to get 
 
 ### Current compatibility
 
-The current network schema is **26** (`FlightSession.NETWORK_SCHEMA`), including
+The current network schema is **27** (`FlightSession.NETWORK_SCHEMA`), including
 four-map membership, transfers, the shared collision layout, owner-only pilot
 progress and batched binary world snapshots. Clients and servers must use
 matching builds and protocol fingerprints; the connection handshake rejects

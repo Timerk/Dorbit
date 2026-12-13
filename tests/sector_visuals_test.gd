@@ -20,7 +20,7 @@ func run() -> void:
 	var client_shapes := collision_manifest(client)
 	var server_shapes := collision_manifest(server)
 	check(client_shapes == server_shapes, "Rendered and dedicated sectors have identical obstacle geometry")
-	check(client_shapes.size() == 77, "All 24 asteroids and 53 simple station collision shapes are present")
+	check(client_shapes.size() == 71, "All 24 asteroids and 47 simple station collision shapes are present")
 	check(render_nodes(server) == 0, "Dedicated server creates no meshes, lights or environment")
 	check(client.get_node_or_null("DistantScenery") != null, "Client has distant scenery")
 	check(server.get_node_or_null("DistantScenery") == null, "Server skips distant scenery")
@@ -44,11 +44,18 @@ func run() -> void:
 	var space := server.get_world_3d().direct_space_state
 	var center := Sector.STATION_POSITION
 	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, 0, 45), center, 1)).is_empty(), "Lowest hangar has an open approach to the station service point")
+	for x in [-8.0, 8.0]:
+		for y in [-5.0, 5.0]:
+			var berth := center + Vector3(x, y, 0)
+			check(space.intersect_ray(PhysicsRayQueryParameters3D.create(berth, berth + Vector3(0, 0, 45), 1)).is_empty(), "Flight lanes inside the launch aperture remain clear")
 	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(Sector.SPAWN_POSITION, Sector.SPAWN_POSITION + Vector3(0, 0, -10), 1)).is_empty(), "Launch and rescue spawn remain clear of the larger structure")
 	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center, center + Vector3(0, 0, -30), 1)).is_empty(), "Hangar rear bulkhead blocks weapons and ships")
 	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(14, 0, 30), center + Vector3(14, 0, -20), 1)).is_empty(), "Hangar jamb blocks weapons and ships")
 	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(60, -28, 30), center + Vector3(60, -28, -30), 1)).is_empty(), "Large docking blade has collision")
 	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, 162, 40), center + Vector3(0, 162, -40), 1)).is_empty(), "Command crown has collision")
+	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, 81, 32), center + Vector3(0, 81, 0), 1)).is_empty(), "The closed pressure spine blocks entry above the transfer deck")
+	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(41, 136, 40), center + Vector3(41, 136, -40), 1)).is_empty(), "The habitat drum's outer shoulder has collision")
+	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(49, 136, 40), center + Vector3(49, 136, -40), 1)).is_empty(), "Approach remains clear beyond the habitat drum")
 	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, -63, 30), center + Vector3(0, -63, -30), 1)).is_empty(), "Underside reactor has collision")
 	client.free()
 	server.free()
@@ -75,7 +82,7 @@ func check_campaign_backdrops() -> void:
 	root.add_child(authority)
 	authority.set_physics_process(false)
 	var client_obstacles := static_obstacles(flight)
-	check(client_obstacles == static_obstacles(authority) and client_obstacles.size() == 221, "All four rendered maps and three gate arenas retain identical server obstacles")
+	check(client_obstacles == static_obstacles(authority) and client_obstacles.size() == 215, "All four rendered maps and three gate arenas retain identical server obstacles")
 	check(render_nodes(authority) == 0, "Four-map server creates no campaign planets, machines or sky")
 	check(flight.map_scenery.keys() == [0], "Startup builds only the current map's scenery")
 	check(authority.map_scenery.is_empty(), "Dedicated startup has no visual map cache")
@@ -85,7 +92,7 @@ func check_campaign_backdrops() -> void:
 			check(flight.map_terrain[map].get_child_count() == 24 and render_nodes(flight.map_terrain[map]) == 0, "Unvisited terrain contains all 24 physical obstacles without meshes")
 		flight.map_id = map
 		flight.autopilot.collect_obstacles()
-		check(flight.autopilot.obstacles.size() == (77 if map == 0 else 24), "Autopilot sees every map's obstacles before its scenery exists")
+		check(flight.autopilot.obstacles.size() == (71 if map == 0 else 24), "Autopilot sees every map's obstacles before its scenery exists")
 		var enemy: Alien = authority.map_rosters[map].values()[0]
 		if SectorMaps.MAPS[map].get("instance", false):
 			check(not enemy.alive and not enemy.visible, "Gate arena aliens stay dormant until a run spawns them")

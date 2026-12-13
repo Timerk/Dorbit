@@ -1,5 +1,29 @@
 # Outpost 01 station review
 
+## Primary massing pass
+
+The upper frames give way to a solid pressure spine, offset machinery
+shoulders and a 92 m octagonal habitat drum. The pearl upper belt, cobalt
+spine and double row of warm windows distinguish the crown from the wings
+at range. The lower launch and transfer bays retain their existing rooms,
+openings and colliders.
+
+| Renderer | Before and after |
+| --- | --- |
+| Forward+ | [Massing comparison](massing-forward-plus.webp) |
+| Compatibility | [Massing comparison](massing-compatibility.webp) |
+
+Both sheets use Ultra at 2560 × 1440. The left column shows the secondary
+detail build, and the right column shows the new upper hull. The rows cover
+START, about 200 m, about 900 m and about 1.5 km. The 900 m row uses matching
+crops and the last row shows the full viewport.
+
+The mesh uses 15 surfaces and 68,120 / 24,354 / 9,062 triangles across its
+three LODs. The upper hull and octagonal drum use stepped box collision.
+The station now has 47 boxes, down from 53. The collision change requires
+matching schema 27 clients and servers. Overall bounds stay about 172 m
+across and 285 m tall.
+
 ## Secondary detail and transfer bay
 
 These comparisons show the START close-up, the station at about 200 m and

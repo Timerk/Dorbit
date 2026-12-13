@@ -26,6 +26,7 @@ func run() -> void:
 	var has_stencil := false
 	var has_frame := false
 	var has_enamel := false
+	var drum_half_width := 0.0
 	for surface in shape.get_surface_count():
 		var mat := shape.surface_get_material(surface) as BaseMaterial3D
 		if mat == null or not has_mipmaps(mat.ao_texture):
@@ -43,6 +44,8 @@ func run() -> void:
 			if not vertex.is_finite():
 				fail("Station has invalid vertex coordinates.")
 				return
+			if vertex.y >= 125.0 and vertex.y <= 151.0:
+				drum_half_width = maxf(drum_half_width, absf(vertex.x))
 		var finish := mat.resource_name.get_slice(".", 0)
 		if finish in ["Cyan guidance", "Warm diffuser"]:
 			fixture_surfaces += 1
@@ -78,11 +81,11 @@ func run() -> void:
 		fail("Station material or triangle budget changed (%d opaque surfaces, %d triangles)." %
 			[textured_surfaces, triangles])
 		return
-	if station.find_children("*", "CollisionShape3D", true, false).size() != 53:
-		fail("Station collision manifest is missing from the pack.")
+	if drum_half_width < 45.9 or station.find_children("*", "CollisionShape3D", true, false).size() != 47:
+		fail("The wide habitat drum and its collision layout must survive export.")
 		return
 	room.free()
-	print("Station assets: %d triangles, fifteen portable finishes, mipmapped lenses and 53 collision boxes." % triangles)
+	print("Station assets: %d triangles, fifteen portable finishes, mipmapped lenses and 47 collision boxes." % triangles)
 	quit()
 
 
