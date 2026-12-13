@@ -98,12 +98,14 @@ func run() -> void:
 	fly(pilot, 0.5, func(_t: float) -> float: return 0.0)
 	var idle := exhaust.throttle
 	check(idle < 0.15, "Parked ships keep only a faint nozzle glow")
+	check(float(exhaust.flares[0].get_instance_shader_parameter("opacity")) < 0.15, "The idle flare leaves the drive throat visible")
 	var idle_length := exhaust.plumes[0].scale.y
 	fly(pilot, 0.6, func(t: float) -> float: return 40.0 * t)
 	check(exhaust.throttle > 0.8 and exhaust.boost < 0.05, "Accelerating forward lights the full plume without boost")
 	check(exhaust.plumes[0].scale.y > idle_length * 3.0, "The plume stretches while accelerating")
 	fly(pilot, 2.0, func(_t: float) -> float: return 41.0)
 	check(exhaust.throttle > 0.2 and exhaust.throttle < 0.4, "Holding cruise speed sustains a short plume")
+	check(float(exhaust.flares[0].get_instance_shader_parameter("opacity")) > 0.5, "Cruising restores the drive flare")
 	fly(pilot, 1.0, func(t: float) -> float: return maxf(0.0, 41.0 - 60.0 * t))
 	check(exhaust.throttle < 0.2, "Braking lets the plume die back")
 	check(exhaust.engine_light.light_energy < 1.0, "An idle drive keeps only a faint engine light")

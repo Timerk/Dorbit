@@ -22,6 +22,7 @@ COAT_WEIGHT = .10
 COAT_ROUGHNESS = .55
 METALS = {'Brushed titanium', 'Satin silver armor', 'Pale metal details',
           'Gunmetal', 'Muted copper fittings'}
+DRIVE_LENSES = {'Ion blue', 'Green reactor lens'}
 # Dorsal livery positions in normalized hull coordinates, chosen for the
 # individual deck layouts. Blender points toward -Y and has +Z up.
 REGISTRY = {
@@ -169,11 +170,16 @@ class SurfaceAtlas:
         span = np.maximum(np.ptp(points, axis=0), 1e-6)
         self.bounds[obj.name] = (low, span)
         normal_matrix = obj.matrix_world.to_3x3().inverted().transposed()
+        axial_lens = obj.get('aft_lens', False)
         uv = []
         for polygon in mesh.polygons:
             normal = (normal_matrix @ polygon.normal).normalized()
             dorsal = normal.z > .42 and (obj.name, True) in self.slots
-            dominant = 2 if dorsal else max(range(3), key=lambda axis: abs(normal[axis]))
+            # Keep the whole throat, including its bevel, on one axial projection.
+            if axial_lens:
+                dominant = 1
+            else:
+                dominant = 2 if dorsal else max(range(3), key=lambda axis: abs(normal[axis]))
             axes = [axis for axis in range(3) if axis != dominant]
             row, col = divmod(self.slots[obj.name, dorsal], self.grid)
             for index in polygon.vertices:
@@ -235,6 +241,9 @@ class SurfaceAtlas:
                 color = .86 * (.84 * color + .16 * np.dot(color, (.2126, .7152, .0722)))
             elif metal:
                 color *= .74 if mat.name in {'Satin silver armor', 'Pale metal details'} else .86
+            trim = obj.get('aft_trim')
+            if trim:
+                color = np.array(trim)
             finish = rng.uniform(.86, 1.14)
             metallic = .06 if painted else (.82 if metal else .25)
             roughness = (.52 if painted else .47 if metal else .64) + rng.uniform(-.10, .10)
@@ -256,6 +265,16 @@ class SurfaceAtlas:
                         indicators = strip & (np.sin(55 * v) > -.32)
                         albedo[region][strip] = color + np.array((.004, .022, .042))
                         albedo[region][indicators] = color + np.array((.014, .080, .11))
+                    elif obj.get('aft_lens'):
+                        # The dark outside edge separates the lens from the housing.
+                        # An inner annulus sits between it and the hot core.
+                        radius = 2 * np.hypot(u - .5, v - .5)
+                        core = np.clip(1 - radius / .72, 0, 1) ** 1.4
+                        ring = np.exp(-((radius - .57) / .16) ** 2)
+                        albedo[region] = color * (.025 + .78 * core + .24 * ring)[..., None]
+                        albedo[region] += (.27 * core ** 2)[..., None]
+                    elif mat.name in DRIVE_LENSES:
+                        albedo[region] = .55 * color
                     orm[region] = (1, roughness, metallic)
                     continue
 
@@ -356,7 +375,7 @@ class SurfaceAtlas:
             textures[name] = node
         links.new(textures['albedo'].outputs['Color'], bsdf.inputs['Base Color'])
         name = material.name.lower()
-        if 'glass' in name or 'glazing' in name:
+        if 'glass' in name or 'glazing' in name or material.name in DRIVE_LENSES:
             links.new(textures['albedo'].outputs['Color'], bsdf.inputs['Emission Color'])
         channels = nodes.new('ShaderNodeSeparateColor')
         links.new(textures['orm'].outputs['Color'], channels.inputs[0])

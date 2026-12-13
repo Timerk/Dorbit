@@ -20,7 +20,7 @@ func _post_import(scene: Node) -> Object:
 			if material.ao_enabled:
 				material.set_texture(BaseMaterial3D.TEXTURE_AMBIENT_OCCLUSION, shared[BaseMaterial3D.TEXTURE_ROUGHNESS])
 			if material.emission_texture != null:
-				# Cockpit instrument masks use the same color atlas.
+				# Cockpit instruments and drive throats use the same color atlas.
 				material.emission_texture = shared[BaseMaterial3D.TEXTURE_ALBEDO]
 			if material.resource_name in ["Blue grey armor", "Muted green grey armor", "Cobalt enamel", "Aegis green enamel", "Defcom green enamel", "Phoenix red enamel"]:
 				material.clearcoat_enabled = true

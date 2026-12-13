@@ -13,8 +13,18 @@ number now sits on the top of a single fitted service cover, oriented for the
 pilot looking forward. Paired ivory and amber chevrons follow the nose on
 the larger armor panels. More saturated satin paint separates armor from
 bare metal in shadow. The meshes, lights and chase camera are unchanged.
-The twelve GLBs total 84.09 MB. The editable sources for this pass are in
+The livery pass totaled 84.09 MB. Its editable sources are in
 `ship-review/chase-finish/` in the desktop art archive.
+
+The aft finish gives the drive throats a bright core, a softer inner ring
+and a dark edge inside the existing housings. The idle flare leaves the
+nozzle detail visible and reaches its previous strength at cruise. Brighter
+machined lips and Waymark fin edges help separate the hull from space.
+[Compare Waymark's drive throats in Forward+ and Compatibility](feedback/waymark-drive-throats.webp).
+The lens gradients share the mipmapped color atlas. The twelve GLBs total
+84.10 MB, with the same triangle positions across the roster. See
+`dorbit-ship-art-out-v3/README.md` on the desktop for the editable models
+and renderer comparisons.
 
 ## Hero finish
 

@@ -181,7 +181,10 @@ func present() -> void:
 	plume_surface.set_shader_parameter("throttle", throttle)
 	plume_surface.set_shader_parameter("boost", boost)
 	var tint := GLOW_TINT.lerp(BOOST_GLOW_TINT, boost)
-	var opacity := 0.35 + 0.65 * throttle
+	# At idle the baked throat carries the glow. Fade the flare in as thrust
+	# rises so it does not wash out the cooling vanes while drifting.
+	var flare_blend := smoothstep(IDLE_THROTTLE, CRUISE_THROTTLE, throttle)
+	var opacity := (0.35 + 0.65 * throttle) * lerpf(0.23, 1.0, flare_blend)
 	if engine_light != null:
 		engine_light.visible = SectorVisuals.effects_quality(self) > 1
 		engine_light.light_color = tint

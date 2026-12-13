@@ -2,61 +2,61 @@
   "aegis": {
     "triangles": 91688,
     "materials": 15,
-    "bytes": 7208224
+    "bytes": 7207372
   },
   "bigboy": {
     "triangles": 76600,
     "materials": 15,
-    "bytes": 7738816
+    "bytes": 7741020
   },
   "defcom": {
     "triangles": 84076,
     "materials": 14,
-    "bytes": 7707192
+    "bytes": 7707760
   },
   "goliath": {
     "triangles": 48760,
     "materials": 15,
-    "bytes": 6249504
+    "bytes": 6249272
   },
   "leonov": {
     "triangles": 53244,
     "materials": 14,
-    "bytes": 7067592
+    "bytes": 7066148
   },
   "liberator": {
     "triangles": 98540,
     "materials": 15,
-    "bytes": 8899556
+    "bytes": 8907468
   },
   "nostromo": {
     "triangles": 41368,
     "materials": 15,
-    "bytes": 5897868
+    "bytes": 5900016
   },
   "phoenix": {
     "triangles": 52906,
     "materials": 16,
-    "bytes": 6414356
+    "bytes": 6413808
   },
   "piranha": {
     "triangles": 41176,
     "materials": 15,
-    "bytes": 6144012
+    "bytes": 6142980
   },
   "spearhead": {
     "triangles": 36868,
     "materials": 17,
-    "bytes": 5619568
+    "bytes": 5624956
   },
   "vengeance": {
     "triangles": 69576,
     "materials": 13,
-    "bytes": 7733968
+    "bytes": 7734836
   },
   "yamato": {
     "triangles": 71084,
     "materials": 17,
-    "bytes": 7406100
+    "bytes": 7408456
   }
 }
