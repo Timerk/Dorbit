@@ -17,8 +17,8 @@ static func attach(parent: Node3D) -> SunFlare:
 	var flare := SunFlare.new()
 	flare.name = "SunFlare"
 	flare.sector = parent
-	# Below the HUD and menus, above the 3D view.
-	flare.layer = -1
+	# Below the film post layer, HUD and menus; above the 3D view.
+	flare.layer = -2
 	parent.add_child(flare)
 	return flare
 
