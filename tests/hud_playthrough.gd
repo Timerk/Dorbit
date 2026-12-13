@@ -25,13 +25,16 @@ func run() -> void:
 	for kind: String in HuntingContracts.OFFERS:
 		sector.active_contracts[kind] = HuntingContracts.accept(kind)
 	sector.active_contracts["scout"]["progress"] = 1
-	sector.autopilot.enabled = true
 	# 1600 x 900 and 1986 x 900 are the stretched HUDs of a 16:9 screen and a
 	# 1920 x 870 browser window.
 	for pixels in [Vector2i(960, 600), Vector2i(1440, 900), Vector2i(1600, 900), Vector2i(1986, 900), Vector2i(1920, 1080)]:
 		root.size = pixels
 		root.content_scale_size = pixels
 		DisplayServer.window_set_size(pixels)
+		# Resizing the desktop window can lose focus and cancel autopilot.
+		# Set up the active label after the resize for each layout sample.
+		await process_frame
+		sector.autopilot.enabled = true
 		await capture("hud-flight-%d" % pixels.x)
 		var viewport := Rect2(Vector2.ZERO, Vector2(pixels))
 		var cards: Array[Rect2] = [hud.objectives_rect(), navigation.radar_rect(), hud.ship_rect(), navigation.guidance_rect(), hud.target_rect(), hud.ammo_bar.get_rect(), hud.layout.rect_for("speed")]
@@ -56,7 +59,9 @@ func run() -> void:
 		check(navigation.guidance_rect().position.y == navigation.radar_rect().position.y, "Destination guidance moves to the top row")
 		check(navigation.autopilot_status.visible and navigation.autopilot_status.position.y >= navigation.radar_rect().end.y, "Active autopilot label sits below radar")
 		if DisplayServer.get_name() != "headless":
-			for caption in hud.marker_labels.slice(cards.size()):
+			# The active autopilot reserves another row before the speed card.
+			# Start at the actual end of the card reservations.
+			for caption in hud.marker_labels.slice(hud.cards_reserved):
 				for card: Rect2 in cards:
 					check(not caption.intersects(card), "World captions avoid every HUD card after displacement")
 		for button in [navigation.range_less, navigation.range_more, navigation.map_button]:
@@ -71,7 +76,6 @@ func run() -> void:
 		await click_at(navigation.map_button.get_global_transform_with_canvas() * (navigation.map_button.size * 0.5))
 		check(navigation.overview.visible and not sector.auto_fire and not sector.autopilot.enabled, "Map button still opens overview and releases fire/autopilot")
 		navigation.close_overview()
-		sector.autopilot.enabled = true
 		await sync_physics()
 		sector.auto_fire = false
 		check(hud.fire_feedback().contains(GameSettings.binding_text("fire")), "Fire hint uses current binding")

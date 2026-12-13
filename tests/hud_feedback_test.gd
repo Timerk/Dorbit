@@ -25,6 +25,7 @@ func run() -> void:
 	var next_arrow := hud.clear_edge_point(arrow, bounds)
 	check(next_arrow.y == 24 and absf(next_arrow.x - arrow.x) >= 52, "Two chevrons reserve separate space")
 	hud.marker_labels.clear()
+	check_contact_captions(hud)
 	hud.damage_labels.clear()
 	var hit_point := Vector2(700, 300)
 	var digits := Vector2(54, 24)
@@ -217,6 +218,24 @@ func check_scale() -> void:
 	loaded.load_from(path)
 	DirAccess.remove_absolute(path)
 	check(loaded.hud_scale == 1.3, "The HUD scale setting persists")
+
+
+func check_contact_captions(hud: FlightHud) -> void:
+	# The Scout 3 caption normally falls across the gate bracket at 1440p.
+	var scout := Rect2(600, 300, 24, 24)
+	var gate := Rect2(594, 341, 24, 24)
+	var below := Rect2(537, 328, 150, 24)
+	hud.marker_symbols.assign([scout])
+	check(hud.caption_rect(below, false) == below, "An isolated scout keeps its caption below")
+	hud.marker_symbols.append(gate)
+	var above := hud.caption_rect(below, false)
+	check(above.has_area() and above.end.y < scout.position.y, "A nearby gate moves the scout caption above its own bracket")
+	hud.marker_labels.append(above)
+	check(not hud.caption_rect(below, false).has_area(), "An ordinary caption with neither side clear yields to the markers")
+	var locked := hud.caption_rect(below, true)
+	check(locked.has_area() and not locked.intersects(gate) and not locked.intersects(above), "A priority caption finds a clear row past both obstacles")
+	hud.marker_labels.clear()
+	hud.marker_symbols.clear()
 
 
 func check_edge_markers() -> void:
