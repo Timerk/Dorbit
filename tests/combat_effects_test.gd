@@ -36,6 +36,13 @@ func run() -> void:
 	var hostile_tint: Color = (hostile_effect.get_child(0) as MeshInstance3D).get_instance_shader_parameter("tint")
 	check(hostile_tint.is_equal_approx(Color("ff6245").lerp(Color.WHITE, 0.35)), "Alien lasers retain hostile red")
 	hostile_effect.free()
+	# A long frame, such as a first-use shader compile on Compatibility, cannot skip a beam.
+	SectorVisuals.laser(world, start, ship.global_position, true)
+	var bolt := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	bolt._process(1.5)
+	var bolt_progress := float((bolt.get_child(0) as MeshInstance3D).get_instance_shader_parameter("progress"))
+	check(not bolt.is_queued_for_deletion() and bolt_progress > 0.0 and bolt_progress < 0.5, "A frame hitch advances a laser by one bounded step, so the beam is still drawn")
+	bolt.free()
 	SectorVisuals.laser(world, start, ship.global_position, false)
 	check(ship.get_meta("visual_hit_direction") == Vector3.BACK, "Confirmed shot records the incoming surface direction")
 	var beam := get_nodes_in_group("transient_feedback")[0] as CombatEffect
@@ -227,6 +234,11 @@ func sector_effect_checks() -> void:
 	for kind: String in EffectParticles.KINDS:
 		expected += int(EffectParticles.KINDS[kind]["emitters"])
 	check(emitters == expected, "The pool holds a fixed emitter count per particle kind")
+	check(pool.get_children().all(func(emitter: GPUParticles3D) -> bool: return emitter.fixed_fps > 0 and emitter.interpolate), "Pooled particles step at a fixed rate, so long bursts survive on Compatibility")
+	var compatibility := not CombatVfx.cinematic()
+	var shield_look := SectorVisuals.effect_resource("shield_material") as ShaderMaterial
+	var fire_look := SectorVisuals.effect_resource("fireball_material") as ShaderMaterial
+	check(is_equal_approx(float(shield_look.get_shader_parameter("dome_gain")), CombatVfx.COMPATIBILITY_DOME_GAIN if compatibility else 1.0) and is_equal_approx(float(fire_look.get_shader_parameter("highlight_rolloff")), 1.0 if compatibility else 0.0), "Only Compatibility lifts the shield dome and whitens flame highlights, standing in for HDR glow")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
 	var objects := Performance.get_monitor(Performance.OBJECT_COUNT)
 	for index in range(200):
@@ -258,6 +270,19 @@ func sector_effect_checks() -> void:
 	enemy.take_damage(enemy.shield / maxf(enemy.shield_absorption, 0.01) + 1.0, null)
 	shell = (get_nodes_in_group("transient_feedback")[-1] as CombatEffect).get_child(0) as MeshInstance3D
 	check(enemy.alive and float(shell.get_instance_shader_parameter("shatter")) == 1.0, "Direct damage that empties the shield shatters it")
+	# The break sheds hex shards around the hit, sparks the hull, then leaves no dome.
+	var breaking := shell.get_parent() as CombatEffect
+	var shards := breaking.get_node_or_null("ShieldShards") as MeshInstance3D
+	check(shards != null and shards.mesh == SectorVisuals.effect_resource("shield_shards") and shards.material_override == SectorVisuals.effect_resource("shards_material"), "A shield break sheds hex shards")
+	var hit_direction: Vector3 = shell.get_instance_shader_parameter("hit_direction")
+	check(shards != null and shards.basis.z.normalized().is_equal_approx(hit_direction.normalized()), "The shards tear away around the impact")
+	var shard_mesh := SectorVisuals.effect_resource("shield_shards") as ArrayMesh
+	check(shard_mesh.get_faces().size() >= 40 * 18, "The shed patch holds dozens of hex plates in one mesh")
+	var spark_starts := pool.started["sparks"].duplicate()
+	await create_timer(0.2).timeout
+	check(pool.started["sparks"] != spark_starts, "The shot carries through to the hull in sparks after the shield breaks")
+	await create_timer(CombatVfx.SHATTER_DURATION).timeout
+	check(not is_instance_valid(breaking), "Nothing of the broken shield stays on screen")
 	enemy.reset_health()
 	check(marks.all(func(mark: MeshInstance3D): return not mark.visible), "Rescue and respawn clear molten hull marks")
 	for effect in get_nodes_in_group("transient_feedback"):
@@ -309,7 +334,7 @@ func sector_effect_checks() -> void:
 			drawn[visual.material_override] = true
 		elif visual is GPUParticles3D:
 			drawn[visual.draw_pass_1.surface_get_material(0)] = true
-	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material"]
+	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material"]
 	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
 	probe.free()
 	# Blasts below the heat-ring size skip it; ship kills get one, and charred fragments fly.

@@ -3,12 +3,18 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, 
 
 // One shared material and unit sphere; each ripple sets its own direction and progress.
 // A hexagonal energy lattice lights up around the hit and rides the expanding wave.
-// With shatter set, the cells around the breaking hit burn out one by one.
+// With shatter set, the patch around the breaking hit goes dark (its cells fly off as
+// shards), the torn edge burns out and a brief crackle runs over the whole bubble.
 instance uniform vec3 hit_direction = vec3(0.0, 0.0, 1.0);
 instance uniform float progress = 0.0;
 instance uniform float shatter = 0.0;
 instance uniform float charge = 1.0; // Remaining shield fraction; a weak shield shows a fainter dome.
 instance uniform vec4 tint : source_color = vec4(0.15, 0.55, 1.0, 1.0);
+// Angle from the hit, in radians, of the patch a breaking shield sheds as shards.
+uniform float shatter_radius = 0.95;
+// Renderer tuning set on the shared material: Compatibility has no HDR glow to spread
+// the faint shell, so the dome needs more presence there to read as a bubble.
+uniform float dome_gain = 1.0;
 varying vec3 shell_direction;
 
 const vec2 HEX = vec2(1.0, 1.7320508);
@@ -55,17 +61,19 @@ void fragment() {
 	float local = exp(-angle * angle * 7.0);
 	float lattice = (edges * (wave * 1.1 + wake * 1.2) + (wave * 0.1 + wake * 0.15) * (0.3 + 0.7 * cell_rand)) * local;
 	float flash = exp(-angle * angle * 40.0) * exp(-t * 10.0) * 1.8;
-	float dome = rim * 0.25 * (0.4 + 0.6 * local) * mix(0.2, 1.0, clamp(charge, 0.0, 1.0));
+	float dome = (rim * 0.25 + 0.02) * (0.4 + 0.6 * local) * mix(0.2, 1.0, clamp(charge, 0.0, 1.0)) * dome_gain;
 	float intensity = (lattice * far_fade + dome + wave * local * 0.08 + flash) * fade;
 	if (shatter > 0.5) {
-		// Each cell fails at a random moment with a hot edge, then is gone.
-		float fail = 0.15 + cell_rand * 0.6;
-		float alive = 1.0 - smoothstep(fail - 0.05, fail, t);
-		float since = (t - fail) * 18.0;
-		float burn = exp(-since * since);
-		// Only the patch around the breaking hit fails; no full dome, since the shield is gone.
-		float spread = exp(-angle * angle * 9.0);
-		intensity = (((edges * 0.45 + 0.04) * alive * (1.0 - t * 0.8) + burn * (edges * 1.4 + 0.3)) * spread * 0.55 + flash) * far_fade;
+		// The cells around the hit tear off as shards (CombatVfx.shield_break), so the
+		// patch they leave is dark. Around it the torn edge glows hot and burns out.
+		float torn = (angle - shatter_radius) / 0.12;
+		float tear = exp(-torn * torn) * exp(-t * 4.0);
+		// For a moment the failing field crackles over the whole bubble in flickering
+		// arcs along the lattice, then nothing is left: a 0 shield shows no dome.
+		float crackle_frame = floor(TIME * 36.0);
+		float arcs = step(0.72, hash2(cell.zw * 1.37 + crackle_frame)) * edges;
+		float crackle = (arcs * 1.2 + rim * 0.45) * exp(-t * 10.0);
+		intensity = (tear * (edges * 1.6 + 0.25) + crackle + flash * 1.6) * far_fade;
 	}
 	vec3 white = vec3(0.75, 0.95, 1.0);
 	ALBEDO = mix(tint.rgb, white, clamp(wave * 0.6 + flash * 0.3 + edges * 0.2, 0.0, 1.0)) * intensity;
