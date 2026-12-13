@@ -142,6 +142,26 @@ func load_from(path: String = PATH) -> void:
 	value = config.get_value("interface", "reduce_motion", reduce_motion)
 	if value is bool:
 		reduce_motion = value
+	load_graphics(config)
+	value = config.get_value("graphics", "resolution", resolution)
+	if value is Vector2i and value.x >= 960 and value.y >= 600:
+		resolution = value
+	value = config.get_value("graphics", "frame_rate_limit", frame_rate_limit)
+	if value is int and value >= 0 and value <= MAX_FRAME_RATE:
+		frame_rate_limit = value
+	value = config.get_value("offline", "wingman", offline_wingman)
+	if value is bool:
+		offline_wingman = value
+	value = config.get_value("interface", "hud_scale", hud_scale)
+	if HudScale.valid_step(value):
+		hud_scale = float(value)
+	normalize_antialiasing()
+
+
+## The image-quality options of a loaded settings file; load_from() reads them
+## with the rest. ShaderPump reads only these, before the game installs bindings.
+func load_graphics(config: ConfigFile) -> void:
+	var value: Variant
 	for setting in GRAPHICS_BOOLEANS:
 		value = config.get_value("graphics", setting, get(setting))
 		if value is bool:
@@ -156,19 +176,6 @@ func load_from(path: String = PATH) -> void:
 				render_scale = float(value)
 		elif value is int and value in GRAPHICS_LEVELS[setting]:
 			set(setting, value)
-	value = config.get_value("graphics", "resolution", resolution)
-	if value is Vector2i and value.x >= 960 and value.y >= 600:
-		resolution = value
-	value = config.get_value("graphics", "frame_rate_limit", frame_rate_limit)
-	if value is int and value >= 0 and value <= MAX_FRAME_RATE:
-		frame_rate_limit = value
-	value = config.get_value("offline", "wingman", offline_wingman)
-	if value is bool:
-		offline_wingman = value
-	value = config.get_value("interface", "hud_scale", hud_scale)
-	if HudScale.valid_step(value):
-		hud_scale = float(value)
-	normalize_antialiasing()
 
 
 ## Reads the requested renderer from the startup override Godot itself uses.
@@ -306,6 +313,27 @@ func fsr2_active() -> bool:
 func normalize_antialiasing() -> void:
 	if fsr2_active():
 		msaa_3d = 0
+
+
+## The highest preset the graphics warm-up compiles at start-up: this
+## machine's recommendation, or this preset if higher.
+func warmup_ceiling() -> int:
+	return maxi(recommended_preset(), preset_index())
+
+
+## Effects the warm-up may draw at start-up on the Cinematic renderer: every
+## preset up to warmup_ceiling() (and FSR 2 once a TAA preset is included, see
+## RenderPipeline.warmup_variants) and these settings themselves.
+func warmup_effects() -> Dictionary:
+	var ceiling := warmup_ceiling()
+	var effects := {"temporal": temporal_aa > 0 or ceiling >= 2, "bloom": bloom, "ssao": ssao, "ssil": ssil,
+		"ssr": ssr, "volumetric_fog": volumetric_fog}
+	for index in clampi(ceiling, 0, PRESETS.size() - 1) + 1:
+		var values: Dictionary = PRESETS[index]
+		effects.temporal = effects.temporal or values.temporal_aa > 0
+		for effect: String in ["bloom", "ssao", "ssil", "ssr", "volumetric_fog"]:
+			effects[effect] = effects[effect] or values[effect]
+	return effects
 
 
 static func startup_filtering_level() -> int:
