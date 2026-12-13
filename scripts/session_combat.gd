@@ -421,7 +421,7 @@ func tick(delta: float) -> void:
 		return
 	if sector.dedicated_server:
 		for id: int in combatants:
-			if not tick_story(id, delta):
+			if not tick_story(id, delta) or not Expedition.tick(session, id, delta):
 				return
 	for id: int in firing_targets:
 		var ship := session.ships[id]
@@ -602,7 +602,8 @@ func request_repair() -> bool:
 
 
 func tick_story(id: int, delta: float) -> bool:
-	var step := Story.current(Story.state(session.store.pilots[session.pilot_ids[id]]["equipment"]))
+	var story := Story.state(session.store.pilots[session.pilot_ids[id]]["equipment"])
+	var step := Story.current(story)
 	if step.is_empty():
 		return true
 	if step["type"] == "contract":
@@ -610,7 +611,8 @@ func tick_story(id: int, delta: float) -> bool:
 	if not step["type"] in Story.POSITIONAL:
 		return true
 	var ship := session.ships[id]
-	if ship.map_id != step["map"] or ship.position.distance_to(Story.site_position(step)) > step["radius"]:
+	var site := Story.site(story, ship.map_id, session.server_tick)
+	if site.is_empty() or not Story.on_site(site, ship):
 		records[id]["scan"] = 0.0
 		return true
 	if step["type"] != "scan":
@@ -636,6 +638,7 @@ func advance_story(id: int, type: String, amount: int = 1) -> bool:
 func announce_story(id: int) -> void:
 	records[id]["scan"] = 0.0
 	publish_inventory(id)
+	session.refresh_construction()
 
 
 func pay_pending_contracts(id: int) -> void:
@@ -996,6 +999,9 @@ func finish() -> void:
 	cargo_holds.clear()
 	session.sector.cargo = {}
 	inventory.clear()
+	if is_instance_valid(session.sector.hud):
+		session.sector.hud.navigation.contact_cache_map = -1
+	session.sector.set_construction(PackedByteArray([0, 0, 0, 0]))
 	lab_snapshot.clear()
 	preview_tools_available = false
 	station_pending = false
@@ -1117,6 +1123,8 @@ func publish_inventory(id: int, result: String = "") -> void:
 func station_result(data: Dictionary, result: String, test_credits_allowed: bool = false, holds: Dictionary = {}, credits: int = -1, ammo: Dictionary = {}, sequence: int = -1, boosts: Dictionary = {}, lab: Dictionary = {}) -> void:
 	if session.active:
 		var new_revision := int(data["revision"]) > int(inventory.get("revision", -1))
+		if data.get("expedition") != inventory.get("expedition") and is_instance_valid(session.sector.hud):
+			session.sector.hud.navigation.contact_cache_map = -1
 		inventory = data
 		if new_revision or sequence >= boost_sequence:
 			session.sector.player.resource_boosts = boosts.duplicate(true)

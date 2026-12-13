@@ -3,6 +3,7 @@ extends RefCounted
 ## Owned instances have one location: storage or a slot on an owned ship.
 
 # Reference values and credit-only prices; see GAME_PLAN.md for sources.
+const Engineering := preload("res://scripts/engineering.gd")
 const MAX_PURCHASE_QUANTITY: int = 999
 # Model keys are serialized in pilot ledgers and network traffic. UI uses the labels.
 const MODELS := {
@@ -99,6 +100,8 @@ static func valid(data: Variant) -> bool:
 		return false
 	if data.has("research") and not Research.valid(data["research"]):
 		return false
+	if data.has("expedition") and not Expedition.valid(data["expedition"]):
+		return false
 	if data.has("story") and not Story.valid(data["story"]):
 		return false
 	if data.has("gates") and not GalaxyGates.valid_collection(data["gates"]):
@@ -113,6 +116,8 @@ static func valid(data: Variant) -> bool:
 		if not id is String or not PilotStore.valid_id(id) or not item is Dictionary:
 			return false
 		if not item.get("model") is String or not MODELS.has(item["model"]) or not item.get("ship") is String or not item.get("slot") is String:
+			return false
+		if not Engineering.valid(item):
 			return false
 		if item.has("enabled") and (not item["enabled"] is bool or not MODELS[item["model"]].get("family", "") in ["ammo", "generators", "repair-auto"]):
 			return false
@@ -207,7 +212,7 @@ static func stats(data: Dictionary, ship: String = "") -> Dictionary:
 			installed.append(item)
 	installed.sort_custom(func(a: Dictionary, b: Dictionary): return a["slot"].naturalnocasecmp_to(b["slot"]) < 0)
 	for item: Dictionary in installed:
-		var item_model: Dictionary = MODELS[item["model"]]
+		var item_model := Engineering.stats(item)
 		if item_model["kind"] == "launcher":
 			result["launcher_capacity"] = item_model["capacity"]
 		if item_model["kind"] == "extra":
@@ -217,7 +222,7 @@ static func stats(data: Dictionary, ship: String = "") -> Dictionary:
 			result["lasers"].append({"damage": item_model["damage"], "npc_damage": item_model["damage"] * item_model.get("npc_bonus", 0.0)})
 		for stat in ["damage", "shield", "speed"]:
 			result[stat] += item_model[stat]
-		result["boost"] += item_model["speed"]
+		result["boost"] += item_model["speed"] + item_model.get("boost_extra", 0.0)
 		# Apply each laser's NPC multiplier only to its own damage.
 		result["npc_damage"] += item_model["damage"] * item_model.get("npc_bonus", 0.0)
 		result["regen_bonus"] += item_model.get("regen_bonus", 0.0)

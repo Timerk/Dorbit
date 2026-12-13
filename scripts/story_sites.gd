@@ -33,13 +33,16 @@ var site: Node3D
 var gate: MeshInstance3D
 var field: MeshInstance3D
 var field_material: ShaderMaterial
+var survey: MeshInstance3D
 var beam: MeshInstance3D
 var recorder: Node3D
+var capsule: Node3D
 var beacon: Node3D
 var beacon_lamp: StandardMaterial3D
 var beacon_light: OmniLight3D
 var beacon_lit := false
 var seen_step := -1
+var seen_progress := 0
 var scan_seconds := 0.0
 var comm := ""
 # The current transmission as [contact, text] lines for the portrait dialogue box.
@@ -68,6 +71,16 @@ func _ready() -> void:
 	field.material_override = field_material
 	field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	site.add_child(field)
+	survey = MeshInstance3D.new()
+	survey.mesh = field.mesh
+	survey.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tint := ShaderMaterial.new()
+	tint.shader = FIELD_SHADER
+	tint.set_shader_parameter("tint", Color("da9ef9"))
+	survey.material_override = tint
+	survey.scale = Vector3.ONE * ExpeditionSites.SAMPLE_RANGE
+	survey.hide()
+	add_child(survey)
 	beam = effect(BEAM_SHADER)
 	beam.scale = Vector3(2.4, BEAM_HALF_HEIGHT, 1.0)
 	recorder = Node3D.new()
@@ -162,6 +175,26 @@ func set_lit(lit: bool) -> void:
 	beacon_light.visible = lit
 
 
+## A compact pressure hull with window band, paired floats and a locator lamp.
+## Build on first rendezvous so onboarding never pays for a later chapter.
+func build_capsule() -> void:
+	capsule = Node3D.new()
+	site.add_child(capsule)
+	var kit := ExpeditionLandmarks.new()
+	kit._part(Vector3.ZERO, Vector3(5, 5, 5), kit.IVORY, kit.SHOULDER)
+	kit._part(Vector3.DOWN * 2.5, Vector3(5.2, 1, 5.2), kit.RUST, kit.BARREL)
+	kit._part(Vector3.UP * 2.6, Vector3(3.6, 0.6, 3.6), kit.STEEL, kit.BARREL)
+	kit._part(Vector3.UP * 3.1, Vector3(1.2, 0.5, 1.2), kit.LAMP, kit.BARREL)
+	for side in [-1, 1]:
+		kit._part(Vector3(side * 2.4, -0.5, 0), Vector3(1, 4, 1.4), kit.BRASS, kit.SHOULDER)
+	for i in 8:
+		var turn := Basis(Vector3.UP, i * TAU / 8.0)
+		var port := turn * Vector3(0, 1.2, 1.85)
+		kit._part(port, Vector3(1.2, 1.0, 0.4), kit.VOID, kit.BLOCK, turn)
+		kit._part(port + turn.z * 0.22, Vector3(0.9, 0.4, 0.1), kit.ICE, kit.BLOCK, turn)
+	kit._finish(capsule)
+
+
 func hide_sites() -> void:
 	site.hide()
 	beacon.hide()
@@ -200,7 +233,7 @@ func _process(delta: float) -> void:
 		return
 	observe(story)
 	track_tips(delta)
-	var step := Story.site(story, sector.map_id)
+	var step := Story.site(story, sector.map_id, sector.session.net_stats.server_tick)
 	beacon.visible = sector.map_id == 0
 	if beacon_lit != (int(story["step"]) > Story.BEACON_STEP):
 		set_lit(not beacon_lit)
@@ -210,7 +243,7 @@ func _process(delta: float) -> void:
 		return
 	var location := Story.site_position(step)
 	var player := sector.player
-	var inside: bool = player.alive and player.map_id == step["map"] and player.position.distance_to(location) <= step["radius"]
+	var inside := Story.on_site(step, player)
 	scan_seconds = scan_seconds + delta if inside and step["type"] == "scan" else 0.0
 	site.position = location
 	var scanning: bool = step["type"] == "scan"
@@ -219,6 +252,13 @@ func _process(delta: float) -> void:
 	gate.visible = not scanning
 	field.visible = scanning
 	recorder.visible = step["type"] == "recover"
+	var tracking: bool = scanning and step.get("drift", false)
+	if tracking and capsule == null:
+		build_capsule()
+	if capsule != null:
+		capsule.visible = tracking
+		if tracking:
+			capsule.rotate(Vector3(0.2, 0.4, 0.8).normalized(), delta * 0.45)
 	if scanning:
 		field.scale = Vector3.ONE * float(step["radius"])
 		field_material.set_shader_parameter("progress", scan_seconds / float(step["required"]))
@@ -285,7 +325,11 @@ func show_comm(text: String, lines: Array) -> void:
 
 func observe(story: Dictionary) -> void:
 	var step := int(story["step"])
+	var progress := int(story["progress"])
 	if step == seen_step:
+		if progress != seen_progress and site.visible and Story.current(story).get("type") == "route":
+			burst(site.position, Story.current(story)["radius"])
+		seen_progress = progress
 		return
 	var text := ""
 	var lines: Array = []
@@ -294,7 +338,7 @@ func observe(story: Dictionary) -> void:
 		text = Story.completion_notice(finished, story)
 		lines = Story.completion_lines(finished, story)
 		if finished["type"] in Story.POSITIONAL and finished["map"] == sector.map_id:
-			burst(Story.site_position(finished), RECORDER_GATE_RADIUS if finished["type"] == "recover" else float(finished["radius"]))
+			burst(site.position, RECORDER_GATE_RADIUS if finished["type"] == "recover" else float(finished["radius"]))
 		SectorVisuals.sound(sector, "purchase", sector.player.position)
 	elif not Story.complete(story):
 		var next := Story.current(story)
@@ -313,4 +357,5 @@ func observe(story: Dictionary) -> void:
 			comm_time = OPENING_SECONDS
 	open_tips(story)
 	seen_step = step
+	seen_progress = progress
 	scan_seconds = 0.0

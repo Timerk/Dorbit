@@ -2,7 +2,7 @@ class_name FlightNavigation
 extends Control
 ## Navigation display and autopilot status. Combat selection keeps its authoritative rules.
 
-const RANGES: Array[float] = [250.0, 500.0, 1000.0, 2400.0]
+const RANGES: Array[float] = [250.0, 500.0, 1000.0, 2400.0, 8000.0]
 const RADAR_RINGS := [21, 42]
 const SCOPE := 62.0
 const BLIP_LIMIT := SCOPE - 4.0
@@ -48,6 +48,12 @@ var contact_heading: Label
 var map_type_step := 0
 var tabs: TabContainer
 var network_plot: NetworkPlot
+const FieldJournal := preload("res://scripts/field_journal.gd")
+var journal := FieldJournal.new()
+var field_contacts := 0
+var survey_notice := ""
+var survey_key := Vector3i(-1, -1, -1)
+var survey_elapsed := 0.0
 var contact_cache: Array[Dictionary] = []
 var friend_labels: Dictionary[int, String] = {}
 var contact_cache_map := -1
@@ -310,10 +316,11 @@ func contacts_current() -> bool:
 	if contact_cache_map != sector.map_id:
 		return false
 	var index: int = SectorMaps.links(sector.map_id, sector.open_rift).size() + (1 if sector.map_id == 0 else 0)
-	var site := Story.site(sector.story_state(), sector.map_id)
+	var site := Story.site(sector.story_state(), sector.map_id, sector.session.net_stats.server_tick)
 	if not site.is_empty():
 		if index >= contact_cache.size() or contact_cache[index]["key"] != "story_" + site["id"]:
 			return false
+		contact_cache[index]["position"] = Story.site_position(site)
 		index += 1
 	elif index < contact_cache.size() and str(contact_cache[index]["key"]).begins_with("story_"):
 		return false
@@ -337,7 +344,7 @@ func contacts_current() -> bool:
 			return false
 		contact_cache[index]["position"] = sector.wingman.ship.position
 		index += 1
-	return index == contact_cache.size()
+	return index + field_contacts == contact_cache.size()
 
 
 func has_contact(key: String) -> bool:
@@ -366,7 +373,7 @@ func build_contacts() -> Array[Dictionary]:
 		result.append({"key": "station", "name": "Outpost 01", "position": Sector.STATION_POSITION, "color": FlightHud.GREEN, "ship": null})
 	for map: int in SectorMaps.links(sector.map_id, sector.open_rift):
 		result.append({"key": "gate%d" % map, "name": SectorMaps.gate_label(map).capitalize() if GalaxyGates.is_arena(map) else "Gate to " + SectorMaps.code(map), "position": SectorMaps.gate_position(sector.map_id, map), "color": SectorMaps.MAPS[map]["color"], "ship": null})
-	var site := Story.site(sector.story_state(), sector.map_id)
+	var site := Story.site(sector.story_state(), sector.map_id, sector.session.net_stats.server_tick)
 	if not site.is_empty():
 		result.append({"key": "story_" + site["id"], "name": "Objective: " + site["site"], "position": Story.site_position(site), "color": StorySites.GOLD, "ship": null})
 	for enemy: Alien in sector.aliens.values():
@@ -379,6 +386,7 @@ func build_contacts() -> Array[Dictionary]:
 				result.append({"key": "friend%d" % id, "name": friend_label(id), "position": ship.position, "color": FlightHud.CYAN, "ship": ship})
 	if sector.wingman != null and sector.wingman.ship.visible:
 		result.append({"key": "wingman", "name": OfflineWingman.RADAR_NAME, "position": sector.wingman.ship.position, "color": OfflineWingman.COLOR, "ship": sector.wingman.ship, "bot": true})
+	field_contacts = FieldJournal.append_contacts(sector, result)
 	return result
 
 
@@ -395,8 +403,8 @@ func sync_waypoint() -> void:
 
 func destination() -> Dictionary:
 	var local := sector.player.position - SectorMaps.origin(sector.map_id)
-	if local.length() > Sector.MAP_RADIUS:
-		safe_contact["position"] = SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.MAP_RADIUS - 50)
+	if local.length() > Sector.flight_radius(sector.map_id):
+		safe_contact["position"] = SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.flight_radius(sector.map_id) - 50)
 		return safe_contact
 	for contact in contacts():
 		if contact["key"] == waypoint_key:
@@ -474,6 +482,8 @@ func build_overview() -> void:
 	network_plot.navigation = self
 	network_plot.custom_minimum_size = Vector2(810, 360)
 	tabs.add_child(network_plot)
+	journal.build(self)
+	tabs.add_child(journal)
 	sidebar = StationUi.card(body)
 	# Leave room for the site, range and scrollbar at the smallest map size.
 	sidebar.custom_minimum_size.x = 260
@@ -526,13 +536,18 @@ func size_contact(button: Button) -> void:
 	button.custom_minimum_size.y = 34 + map_type_step * 3
 
 
-func open_overview() -> void:
+func open_overview(show_journal: bool = false) -> void:
 	if sector.paused or not sector.player.alive or (sector.client_only and not sector.session.active):
 		return
 	sector.set_paused(true)
 	plot.drag_button = MOUSE_BUTTON_NONE
 	plot.hovered_key = ""
 	overview_shared = sector.session.active
+	if show_journal:
+		journal.open_sector(sector.map_id)
+		tabs.current_tab = 2
+	elif tabs.current_tab == 2:
+		tabs.current_tab = 0
 	overview.show()
 	layout_overview()
 	update_contacts()
@@ -557,6 +572,16 @@ func update_contacts() -> void:
 		overview_legend.text = "Hover to preview a route / Click a sector to navigate / Arrow keys + Enter also select" if tabs.current_tab == 1 else "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots" + (" / Violet: AI wingman bot" if sector.wingman != null else "")
 		overview_hint.text = "Click a map to set the next gate on its route. Fly to the gate and press %s to jump." % GameSettings.binding_text("jump_gate") if tabs.current_tab == 1 else "Click a contact to navigate. Drag to rotate / Scroll to zoom"
 	network_plot.queue_redraw()
+	if tabs.current_tab == 2:
+		journal.refresh()
+		overview_title.text = "DISCOVERY JOURNAL"
+		overview_hint.text = "Follow a signal or find one in flight. Slow to 15 m/s within 42 m for three seconds to record a sample."
+		overview_legend.text = "%s  Cruise with thrust    /    %s  Autopilot    /    %s  Local relay    /    %s  Journal" % [GameSettings.binding_text("cruise"), GameSettings.binding_text("autopilot"), GameSettings.binding_text("relay_jump"), GameSettings.binding_text("field_journal")]
+		var intel := int(journal.displayed["intel"])
+		info.text = "%d / 16 records     ·     %s" % [intel, "Advanced engineering available" if intel >= 3 else "Survey three sites to unlock engineering beyond +5"]
+		info.add_theme_color_override("font_color", FlightHud.CYAN)
+		info_alert = true
+		return
 	var current := contacts()
 	if contact_builds != contact_buttons_build:
 		for key: String in contact_buttons.keys():
@@ -593,8 +618,45 @@ func update_contacts() -> void:
 		info.text = SectorMaps.MAPS[sector.map_id]["description"]
 
 
-func _process(_delta: float) -> void:
+func update_survey(delta: float) -> void:
+	var map := sector.map_id
+	var ship := sector.player
+	survey_notice = ""
+	var sites := sector.story_sites
+	if is_instance_valid(sites):
+		sites.survey.hide()
+	if not sector.session.active or sector.preflight or not ship.alive or GalaxyGates.is_arena(map):
+		survey_elapsed = 0.0
+		return
+	var data := Expedition.state(sector.session.combat.inventory)
+	var stage := int(sector.construction[map])
+	var nearby := Expedition.next_scan(data, map, ship.position, stage, 480.0)
+	var slot := nearby if nearby >= 0 and ship.position.distance_to(Expedition.location(map, nearby)) <= ExpeditionSites.SAMPLE_RANGE else -1
+	var key := Vector3i(ship.map_visit, map, slot)
+	if key != survey_key:
+		survey_elapsed = 0.0
+		survey_key = key
+	if slot >= 0:
+		if not Expedition.can_sample(ship, slot):
+			survey_elapsed = 0.0
+			survey_notice = "SIGNAL LOCK  /  " + Expedition.scan_hint(slot)
+		else:
+			survey_elapsed = minf(ExpeditionSites.SAMPLE_SECONDS, survey_elapsed + delta)
+			var label := "RECALIBRATING" if slot == Expedition.BEACON else "SAMPLING"
+			survey_notice = "%s  /  %.1f of 3 s  /  Hold within 42 m" % [label, survey_elapsed]
+	elif stage == 2 and minf(ship.position.distance_to(ExpeditionSites.relay(map)), ship.position.distance_to(ExpeditionSites.hub(map))) <= ExpeditionSites.RELAY_RANGE:
+		survey_notice = "%s  /  LOCAL RELAY  /  Jump to %s" % [GameSettings.binding_text("relay_jump"), "beacon" if ship.position.distance_to(ExpeditionSites.hub(map)) < 100 else ExpeditionSites.NAMES[map]]
+	elif stage == 3 and ship.position.distance_to(ExpeditionSites.hub(map)) <= 200:
+		survey_notice = "LINK JAMMED  /  Recalibrate at the local beacon"
+	if nearby >= 0 and is_instance_valid(sites):
+		sites.survey.position = Expedition.location(map, nearby)
+		(sites.survey.material_override as ShaderMaterial).set_shader_parameter("progress", survey_elapsed / ExpeditionSites.SAMPLE_SECONDS)
+		sites.survey.show()
+
+
+func _process(delta: float) -> void:
 	sync_waypoint()
+	update_survey(delta)
 	if overview.visible:
 		layout_overview()
 		if not sector.session.active and (sector.client_only or overview_shared):
@@ -995,6 +1057,8 @@ func contact_icon(point: Vector2, contact: Dictionary, color: Color) -> void:
 		draw_rect(Rect2(point - Vector2(3, 3), Vector2(6, 6)), color)
 	elif key.begins_with("gate"):
 		draw_arc(point, 3.5, 0, TAU, 16, color, 1.5, true)
+	elif key.begins_with("field"):
+		draw_arc(point, 4, 0, TAU, 6, color, 1.5, true)
 	elif key.begins_with("story_"):
 		diamond(point, 5.0, color)
 		diamond(point, 2.0, Color(0.02, 0.035, 0.045, color.a))
@@ -1080,7 +1144,7 @@ func canvas_value(point: Vector2, text: String, pixels: int, color: Color) -> vo
 
 func plot_point(location: Vector3) -> Vector2:
 	var rotated := Basis(Vector3.RIGHT, view_pitch) * Basis(Vector3.UP, view_yaw) * (location - SectorMaps.origin(sector.map_id))
-	var scale := plot_radius() / Sector.MAP_RADIUS * view_zoom
+	var scale := plot_radius() / Sector.flight_radius(sector.map_id) * view_zoom
 	return plot.size * 0.5 + view_offset + Vector2(rotated.x, -rotated.y * 0.89) * scale
 
 
@@ -1189,19 +1253,19 @@ func draw_sector(canvas: Control) -> void:
 	var ring := PackedVector2Array()
 	for step in range(65):
 		var angle := step * TAU / 64
-		ring.append(plot_point(SectorMaps.origin(sector.map_id) + Vector3(cos(angle), 0, sin(angle)) * Sector.MAP_RADIUS))
+		ring.append(plot_point(SectorMaps.origin(sector.map_id) + Vector3(cos(angle), 0, sin(angle)) * Sector.flight_radius(sector.map_id)))
 	canvas.draw_polyline(ring, Color(FlightHud.AMBER, 0.48), 1.5, true)
 	for axis in [Vector3.RIGHT, Vector3.FORWARD]:
 		var meridian := PackedVector2Array()
 		for step in range(65):
 			var angle := step * TAU / 64
-			meridian.append(plot_point(SectorMaps.origin(sector.map_id) + (axis * cos(angle) + Vector3.UP * sin(angle)) * Sector.MAP_RADIUS))
+			meridian.append(plot_point(SectorMaps.origin(sector.map_id) + (axis * cos(angle) + Vector3.UP * sin(angle)) * Sector.flight_radius(sector.map_id)))
 		canvas.draw_polyline(meridian, Color(FlightHud.MUTED, 0.24), 1, true)
 	for fraction in [-0.5, 0.0, 0.5]:
-		var extent := sqrt(1 - fraction * fraction) * Sector.MAP_RADIUS
+		var extent := sqrt(1 - fraction * fraction) * Sector.flight_radius(sector.map_id)
 		var center := SectorMaps.origin(sector.map_id)
-		canvas.draw_line(plot_point(center + Vector3(-extent, 0, fraction * Sector.MAP_RADIUS)), plot_point(center + Vector3(extent, 0, fraction * Sector.MAP_RADIUS)), Color(FlightHud.MUTED, 0.15))
-		canvas.draw_line(plot_point(center + Vector3(fraction * Sector.MAP_RADIUS, 0, -extent)), plot_point(center + Vector3(fraction * Sector.MAP_RADIUS, 0, extent)), Color(FlightHud.MUTED, 0.15))
+		canvas.draw_line(plot_point(center + Vector3(-extent, 0, fraction * Sector.flight_radius(sector.map_id))), plot_point(center + Vector3(extent, 0, fraction * Sector.flight_radius(sector.map_id))), Color(FlightHud.MUTED, 0.15))
+		canvas.draw_line(plot_point(center + Vector3(fraction * Sector.flight_radius(sector.map_id), 0, -extent)), plot_point(center + Vector3(fraction * Sector.flight_radius(sector.map_id), 0, extent)), Color(FlightHud.MUTED, 0.15))
 	var player := plot_point(sector.player.position)
 	var labels := plot_labels(true)
 	var entries := contacts()

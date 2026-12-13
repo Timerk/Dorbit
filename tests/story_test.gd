@@ -30,12 +30,12 @@ func check_story_card_routes() -> void:
 func run_rules() -> void:
 	check_story_card_routes()
 	var story := Story.empty()
-	check(Story.valid(story) and Story.STEPS.size() == 16, "An empty story is valid and the chapters have sixteen steps")
-	check(Story.CHAPTERS.size() == 2 and Story.chapter_end(0) == 10 and Story.chapter_end(1) == 16, "The prologue has ten steps and chapter 1 has six")
-	check(Story.chapter(9) == 0 and Story.chapter(10) == 1 and Story.chapter(16) == 1, "Steps and a finished story map to their chapters")
-	for invalid: Variant in [null, {"step": 0}, {"step": 17, "progress": 0}, {"step": 3, "progress": 2}, {"step": 0, "progress": -1}, {"step": 16, "progress": 1}, {"step": 0, "progress": 0, "extra": 1}]:
+	check(Story.valid(story) and Story.STEPS.size() == 46, "An empty story is valid and the seven chapters have 46 steps")
+	check(Story.CHAPTERS.size() == 7 and Story.chapter_end(0) == 10 and Story.chapter_end(1) == 16, "The prologue has ten steps and chapter 1 has six")
+	check(Story.chapter(9) == 0 and Story.chapter(10) == 1 and Story.chapter(16) == 2 and Story.chapter(Story.STEPS.size()) == 6, "Steps and a finished story map to their chapters")
+	for invalid: Variant in [null, {"step": 0}, {"step": Story.STEPS.size() + 1, "progress": 0}, {"step": 3, "progress": 2}, {"step": 0, "progress": -1}, {"step": 16, "progress": 1}, {"step": 0, "progress": 0, "extra": 1}]:
 		check(not Story.valid(invalid), "Malformed story state is rejected: %s" % JSON.stringify(invalid))
-	check(Story.valid({"step": 3, "progress": 1}) and Story.valid({"step": 10, "progress": 0}) and Story.valid({"step": 16, "progress": 0}), "Partial kills, a finished prologue and the finished story are valid")
+	check(Story.valid({"step": 3, "progress": 1}) and Story.valid({"step": 10, "progress": 0}) and Story.valid({"step": 16, "progress": 0}), "Partial kills, a finished prologue and a legacy Groundwork save are valid")
 	check(Story.current({}).is_empty() and Story.site({}, 0).is_empty(), "No inventory means no story step")
 	check(Story.advance(story, "kill", 1, "Scout").is_empty(), "Events for another step type do not count")
 	var kills := {"step": 3, "progress": 0}
@@ -62,13 +62,13 @@ func run_rules() -> void:
 	check(Story.skip({"step": 9, "progress": 0})["credits"] == 5000, "Skipping late pays only the remaining steps")
 	var groundwork := Story.skip({"step": 10, "progress": 0})
 	check(groundwork["story"] == {"step": 16, "progress": 0} and groundwork["credits"] == 11500 and groundwork["research"] == 3 and groundwork["lab"] == {"prometid": 50, "duranium": 50}, "Skipping chapter 1 pays its credits, research and lab stock")
-	check(Story.skip({"step": 16, "progress": 0})["credits"] == 0, "A finished story has nothing left to skip")
+	check(Story.skip({"step": 16, "progress": 0}).is_empty(), "Campaign steps cannot be skipped")
 	check(Story.advance({"step": 10, "progress": 0}, "lab_upgrade", 1, "collector").is_empty() and Story.advance({"step": 10, "progress": 0}, "lab_upgrade", 1, "basic")["lab"] == {"prometid": 50, "duranium": 50}, "Only a Basic upgrade completes Industry Online, which grants lab stock")
 	check(Story.advance({"step": 13, "progress": 0}, "lab_upgrade", 1, "prometidRefinery").is_empty() and not Story.advance({"step": 13, "progress": 0}, "lab_upgrade", 1, "collector").is_empty(), "Raw Supply needs a collector upgrade")
 	check(Story.objective({"step": 2, "progress": 0}, 2.6) == "Hold position inside the scan field  2 / 5 s", "Scan objectives show elapsed seconds")
 	var handoff := Story.completion_lines(Story.STEPS[9], {"step": 10, "progress": 0})
 	check(handoff.size() == 2 and handoff[0][1].ends_with("Operation Foothold complete.") and handoff[1] == ["brell", Story.STEPS[10]["briefing"]], "The prologue's last step closes it and hands over to chapter 1")
-	check(Story.completion_notice(Story.STEPS[15], {"step": 16, "progress": 0}).ends_with("Operation Groundwork complete."), "The last step closes the final chapter")
+	check(Story.completion_notice(Story.STEPS[15], {"step": 16, "progress": 0}).contains("Operation Groundwork complete."), "Groundwork closes before the next briefing")
 	check(Story.reward_text(1000, 0, {"prometid": 50, "duranium": 50}) == "+1,000 CR and Emberglass x50, Jadesteel x50 in Foundry", "Lab stock rewards use the current names")
 	var pilot := {"credits": PilotStore.MAX_CREDITS - 10, "equipment": Equipment.starter(), "skylab": Skylab.bootstrap(0)}
 	pilot["equipment"]["story"] = {"step": 10, "progress": 0}
@@ -181,15 +181,15 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	check(saved(server, pilot)["step"] == 15 and store.pilots[pilot_id]["skylab"]["shipment"] != null, "Dispatching a shipment completes the supply line")
 	points = Research.state(store.pilots[pilot_id]["equipment"])["points"]
 	await kill(server, "Sentinel", [pilot])
-	check(Story.complete(saved(server, pilot)) and Research.state(store.pilots[pilot_id]["equipment"])["points"] == points + 2, "A Sentinel kill completes chapter 1 with its research reward")
+	check(saved(server, pilot)["step"] == 16 and Research.state(store.pilots[pilot_id]["equipment"])["points"] == points + 2, "A Sentinel kill completes chapter 1 with its research reward")
 	await process_frame
-	check(pilot.story_sites.comm.ends_with("Operation Groundwork complete."), "The last transmission closes chapter 1")
+	check(pilot.story_sites.comm.contains("Operation Groundwork complete."), "The last transmission closes chapter 1")
 
 
 func run() -> void:
 	run_rules()
 	var server := make_sector("StoryServer", true, CONTRACT_PORT)
-	for step: Dictionary in Story.STEPS:
+	for step: Dictionary in Story.STEPS.slice(0, Story.chapter_start(2)):
 		if step["type"] in Story.POSITIONAL:
 			check(site_clear(server, Story.site_position(step)), "%s site is inside safe space and clear of obstacles" % step["title"])
 	var pilot := make_sector("StoryPilot")
@@ -222,7 +222,7 @@ func run() -> void:
 	pilot.hud.layout.entries.clear()
 	check(not pilot.hud.layout.shown("radar") and not pilot.hud.layout.shown("guidance") and not pilot.hud.layout.shown("station"), "An online first flight holds back the radar, destination and station shortcuts")
 	await capture(pilot, "story-comms-check")
-	for step: Dictionary in Story.STEPS:
+	for step: Dictionary in Story.STEPS.slice(0, Story.chapter_start(2)):
 		var rows: Array = Story.CONTROLS.get(step["id"], [])
 		check(rows.size() >= 2 and rows.size() <= 3, "%s teaches two or three controls" % step["title"])
 		for row: Array in rows:
@@ -333,7 +333,7 @@ func run() -> void:
 	await capture(pilot, "story-groundwork-flight")
 	await play_groundwork(server, pilot)
 	await process_frame
-	check(pilot.hud.story_height() == 0.0 and not pilot.story_sites.site.visible, "A finished story leaves the flight card and space clear")
+	check(pilot.hud.story_height() > 0.0 and pilot.story_sites.site.visible, "The aerial appears after Groundwork")
 	var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(store.path))
 	check(int(file["pilots"][pilot_id]["equipment"]["story"]["step"]) == 16, "Story progress is written to the pilot ledger")
 	# The partner skips at the board after arming the confirmation.
@@ -384,20 +384,25 @@ func run() -> void:
 	await station_settled(partner) # Returns at once when the press only arms confirmation.
 	await replicate(server)
 	var lab: Dictionary = store.pilots[partner_id]["skylab"]["inventory"]
-	check(Story.complete(saved(server, partner)) and store.pilots[partner_id]["credits"] == credits + 11500 and int(lab["prometid"]) >= int(stock["prometid"]) + 50 and int(lab["duranium"]) >= int(stock["duranium"]) + 50, "Skipping chapter 1 pays its credits and lab stock")
+	check(saved(server, partner)["step"] == 16 and store.pilots[partner_id]["credits"] == credits + 11500 and int(lab["prometid"]) >= int(stock["prometid"]) + 50 and int(lab["duranium"]) >= int(stock["duranium"]) + 50, "Skipping chapter 1 pays its credits and lab stock")
 	partner.session.combat.request_station("story_skip", "1")
 	await station_settled(partner)
-	check(store.pilots[partner_id]["credits"] == credits + 11500 and partner.session.combat.station_message == "Story already complete.", "A completed story cannot be skipped again")
+	check(store.pilots[partner_id]["credits"] == credits + 11500 and partner.session.combat.station_message.begins_with("Story chapter changed."), "A stale Groundwork request cannot skip the campaign")
+	partner.hud.update_contract_panel()
+	check(not partner.hud.story_skip.visible, "The campaign board has no skip action")
+	partner.session.combat.request_station("story_skip", "2")
+	await station_settled(partner)
+	check(partner.session.combat.station_message == "Campaign chapters cannot be skipped." and saved(server, partner)["step"] == 16 and store.pilots[partner_id]["credits"] == credits + 11500, "Direct campaign skip requests cannot advance the world or pay")
 	server.session.disconnect_session("Restart")
 	await wait_until(clients_inactive.bind(server))
 	check(server.session.host(test_port(CONTRACT_PORT)) == OK, "Server reopens the ledger")
 	await connect_pilot(pilot, 0)
 	await settle(0.1)
-	check(Story.complete(pilot.story_state()), "Restart restores the completed chapter")
+	check(pilot.story_state()["step"] == 16, "Restart restores the completed chapter")
 	server.session.disconnect_session("Schema validation")
 	await wait_until(clients_inactive.bind(server))
 	var ledger: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(store.path))
-	ledger["pilots"]["pilot0"]["equipment"]["story"] = {"step": 17, "progress": 0}
+	ledger["pilots"]["pilot0"]["equipment"]["story"] = {"step": Story.STEPS.size() + 1, "progress": 0}
 	write_ledger(store.path, ledger)
 	var original := FileAccess.get_file_as_string(store.path)
 	var reopened := PilotStore.new()

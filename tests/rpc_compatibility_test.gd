@@ -69,14 +69,17 @@ func run() -> void:
 	# without revisions, so only the schema separates their fingerprints.
 	var preview := server.session.protocol_fingerprint(17)
 	check(preview != server.session.protocol_fingerprint(), "Profile revisions change the protocol fingerprint")
-	var prior_station := server.session.protocol_fingerprint(27)
-	check(FlightSession.NETWORK_SCHEMA == 28 and prior_station != server.session.protocol_fingerprint(),
+	var prior_station := server.session.protocol_fingerprint(26)
+	check(prior_station != server.session.protocol_fingerprint(),
 		"The changed station collision layout requires matching client and server builds")
-	var prior_server := func(id: int): server.multiplayer.send_auth(id, JSON.stringify({"nonce": "00".repeat(32), "protocol": prior_station}).to_utf8_buffer())
+	var prior_campaign := server.session.protocol_fingerprint(27)
+	check(FlightSession.NETWORK_SCHEMA == 28 and prior_campaign != server.session.protocol_fingerprint(),
+		"Cruise input and reclamation state change the protocol fingerprint")
+	var prior_server := func(id: int): server.multiplayer.send_auth(id, JSON.stringify({"nonce": "00".repeat(32), "protocol": prior_campaign}).to_utf8_buffer())
 	server.multiplayer.peer_authenticating.connect(prior_server)
 	client.session.join("127.0.0.1", test_port(24683))
 	await attempt_ended(client, "the incompatible login attempt ends")
-	check(not client.session.active and client.session.status.contains("build"), "Clients reject servers with the previous station collision layout")
+	check(not client.session.active and client.session.status.contains("build"), "Clients reject servers without the reclamation protocol")
 	server.multiplayer.peer_authenticating.disconnect(prior_server)
 	server.multiplayer.peer_authenticating.connect(server.session.begin_authentication)
 	client.multiplayer.auth_callback = func(id: int, data: PackedByteArray):

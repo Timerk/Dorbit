@@ -39,7 +39,7 @@ func run() -> void:
 		label.hide()
 	camera = Camera3D.new()
 	camera.fov = 46
-	camera.far = 8500
+	camera.far = SectorBackdrop.camera_far(0)
 	sector.add_child(camera)
 	camera.current = true
 	await frames(60)

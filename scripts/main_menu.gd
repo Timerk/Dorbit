@@ -798,8 +798,8 @@ func _process(delta: float) -> void:
 		var stats := ResourceBoosts.stats(fitting_stats.get_stats(data), sector.player.resource_boosts)
 		StationUi.set_text(stat_values["hull"], StationShop.credits_text(int(sector.player.hull)))
 		StationUi.set_text(stat_values["shield"], StationShop.credits_text(int(stats["shield"])))
-		StationUi.set_text(stat_values["damage"], str(int(stats["damage"])))
-		StationUi.set_text(stat_values["speed"], "%d m/s" % stats["speed"])
+		StationUi.set_text(stat_values["damage"], preload("res://scripts/engineering_panel.gd").number(stats["damage"]))
+		StationUi.set_text(stat_values["speed"], "%s m/s" % preload("res://scripts/engineering_panel.gd").number(stats["speed"]))
 		StationUi.set_text(stat_values["cargo"], "%d / %d" % [CargoResources.units(sector.cargo), sector.cargo_capacity])
 	for panel: Control in [sector.gate_menu, sector.shop, sector.equipment_menu, sector.resource_workshop, sector.research_menu, sector.hud.contract_panel]:
 		if panel.visible:

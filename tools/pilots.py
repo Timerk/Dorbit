@@ -21,8 +21,9 @@ def ship_info(model: str) -> dict:
 
 LASER_MODELS = {"laser", "mp-1", "lf-2", "lf-3", "lf-4"}
 LAUNCHER_MODELS = {"hst-1", "hst-2"}
-GENERATOR_MODELS = {"shield", "sg3n-a02", "fs-01", "sg3n-a03", "sg3n-b00", "sg3n-b01", "sg3n-b02",
-                    "engine", "g3n-1010", "g3n-2010", "g3n-3210", "g3n-3310", "g3n-6900", "g3n-7900"}
+SHIELD_MODELS = {"shield", "sg3n-a02", "fs-01", "sg3n-a03", "sg3n-b00", "sg3n-b01", "sg3n-b02"}
+ENGINE_MODELS = {"engine", "g3n-1010", "g3n-2010", "g3n-3210", "g3n-3310", "g3n-6900", "g3n-7900"}
+GENERATOR_MODELS = SHIELD_MODELS | ENGINE_MODELS
 EXTRA_FAMILIES = {"rep-1": "repair", "rep-2": "repair", "repair-auto": "repair-auto",
                   "cargo-expander": "cargo", "slot-cpu-1": "slots", "ammo-cpu": "ammo", "generator-cpu": "generators"}
 
@@ -56,6 +57,7 @@ def valid_equipment(data: object) -> bool:
             or not isinstance(data.get("active_ship"), str) or data["active_ship"] not in data["ships"]
             or ("research" in data and not valid_research(data["research"]))
             or ("story" in data and not valid_story(data["story"]))
+            or ("expedition" in data and not valid_expedition(data["expedition"]))
             or ("gates" in data and not valid_gates(data["gates"]))):
         return False
     for ship, model in data["ships"].items():
@@ -68,6 +70,7 @@ def valid_equipment(data: object) -> bool:
         if (not re.fullmatch(r"[a-z0-9_-]{1,32}", identifier) or not isinstance(item, dict)
                 or not isinstance(item.get("model"), str)
                 or item["model"] not in LASER_MODELS | GENERATOR_MODELS | LAUNCHER_MODELS | EXTRA_FAMILIES.keys()
+                or not valid_engineering(item)
                 or not isinstance(item.get("ship"), str) or not isinstance(item.get("slot"), str)):
             return False
         if "enabled" in item and (type(item["enabled"]) is not bool or item["model"] not in {"ammo-cpu", "generator-cpu", "repair-auto"}):
@@ -112,15 +115,53 @@ def valid_research(data: object) -> bool:
             and all(isinstance(level, int) and 1 <= level <= 5 for level in data["skills"].values()))
 
 
-# Mirrors Story.STEPS in scripts/story.gd: the ten-step prologue and six-step chapter 1.
-STORY_STEPS = 16
+# Story.STEPS requirements in save order, grouped by chapter.
+STORY_REQUIRED = (
+    1, 1, 5, 2, 1, 1, 10, 5, 6, 1,
+    1, 1, 3, 1, 1, 1,
+    1, 3, 4, 5, 6, 7,
+    2, 1, 4, 5, 5, 6,
+    1, 6, 4, 4, 1, 6,
+    1, 7, 3, 6, 5, 7,
+    2, 4, 7, 6, 6, 3,
+)
+STORY_STEPS = len(STORY_REQUIRED)
 
 
 def valid_story(data: object) -> bool:
-    # The server validates per-step progress limits; bound what the tool relies on.
-    return (isinstance(data, dict) and data.keys() == {"step", "progress"}
-            and type(data["step"]) is int and 0 <= data["step"] <= STORY_STEPS
-            and type(data["progress"]) is int and 0 <= data["progress"] <= 1000)
+    if (not isinstance(data, dict) or data.keys() != {"step", "progress"}
+            or not whole(data["step"], 0, STORY_STEPS)):
+        return False
+    step = int(data["step"])
+    return whole(data["progress"], 0, 0 if step == STORY_STEPS else STORY_REQUIRED[step] - 1)
+
+
+def valid_expedition(data: object) -> bool:
+    if (not isinstance(data, dict) or data.keys() != {"signals", "archive", "intel", "routes", "repairs"}
+            or not whole(data["signals"], 0, 65535) or not whole(data["archive"], 0, 65535)
+            or not whole(data["intel"], 0, 16)):
+        return False
+    archive = int(data["archive"])
+    if archive & ~int(data["signals"]) or archive.bit_count() != data["intel"]:
+        return False
+    for counters in (data["routes"], data["repairs"]):
+        if (not isinstance(counters, list) or len(counters) != 4
+                or not all(whole(value, 0, 2_000_000_000) for value in counters)):
+            return False
+    # Each map needs all four survey bits before its first route.
+    return all(count == 0 or (archive >> (4 * index)) & 0xF == 0xF
+               for index, count in enumerate(data["routes"]))
+
+
+def valid_engineering(item: dict) -> bool:
+    if "level" not in item and "specialization" not in item:
+        return True
+    if not whole(item.get("level"), 1, 10):
+        return False
+    path = item.get("specialization")
+    return ((item["model"] in LASER_MODELS and path in ("Power", "Hunter"))
+            or (item["model"] in SHIELD_MODELS and path in ("Capacity", "Recovery"))
+            or (item["model"] in ENGINE_MODELS and path in ("Cruise", "Sprint")))
 
 
 def whole(value: object, low: int, high: int) -> bool:

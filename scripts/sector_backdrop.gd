@@ -6,7 +6,7 @@ const THEMES := [
 	{"planet": Vector3(-1900, 1050, -3400), "radius": 1300.0, "ocean": Color("164a70"), "land": Color("637457"), "atmosphere": Color("4789d4"), "water": 1.0, "clouds": 0.65, "mining": 0.0, "cool": Color("215d93"), "warm": Color("347c91"), "light": Color("74b7ce")},
 	{"planet": Vector3(2000, 1020, -3550), "radius": 1350.0, "ocean": Color("554632"), "land": Color("b48a56"), "atmosphere": Color("b68d52"), "water": 0.0, "clouds": 0.08, "mining": 1.0, "cool": Color("80653a"), "warm": Color("c48a3c"), "light": Color("e0b46a")},
 	{"planet": Vector3(-1830, 570, -4290), "radius": 865.0, "ocean": Color("382c29"), "land": Color("916957"), "atmosphere": Color("b36045"), "water": 0.0, "clouds": 0.04, "mining": 0.8, "cool": Color("68362e"), "warm": Color("bc5940"), "light": Color("d98660")},
-	{"orbit_yaw": PI * 0.5, "planet": Vector3(-3650, 890, -1220), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.18, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
+	{"orbit_yaw": PI * 0.5, "planet": Vector3(-3880, 890, -1220), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.18, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
 	# Vashar Rift: the faction's staging space beyond the gate.
 	{"planet": Vector3(-1700, 900, -3600), "radius": 1500.0, "ocean": Color("1a0f24"), "land": Color("3b2346"), "atmosphere": Color("b04cff"), "water": 0.0, "clouds": 0.0, "mining": 1.0, "cool": Color("3a1752"), "warm": Color("b0367f"), "light": Color("c86bff")},
 	# Korrath Bastion: a scorched forge world behind the siege fleet.
@@ -167,6 +167,16 @@ static func sun_rotation(map: int) -> Vector3:
 	return SectorVisuals.OUTPOST_SUN_ROTATION if map == 0 else SectorVisuals.SUN_ROTATION
 
 
+# Scenery was authored for the core sphere. Scale distances and sizes together
+# so the center view and the parallax at the flight boundary stay unchanged.
+static func scenery_scale(map: int) -> float:
+	return Sector.flight_radius(map) / Sector.CORE_RADIUS
+
+
+static func camera_far(map: int) -> float:
+	return 8500.0 * scenery_scale(map)
+
+
 static func build(parent: Node3D, map: int) -> Node3D:
 	var root := build_bodies(parent, map)
 	build_structures(root, map)
@@ -179,6 +189,7 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "DistantScenery" if map == 0 else "Map%dBackdrop" % (map+1)
 	root.position = SectorMaps.origin(map)
+	root.scale = Vector3.ONE * scenery_scale(map)
 	parent.add_child(root)
 	var theme: Dictionary = THEMES[map]
 	var planet_position: Vector3 = theme["planet"]
@@ -213,6 +224,8 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		gate_debris(root, map, parent.settings if parent is Sector else null)
 		var works := BrokenWorks.new()
 		works.name = "BrokenWorks"
+		# Gate lanes and their fade distances stay in flight metres.
+		works.scale = Vector3.ONE / root.scale.x
 		works.flight = parent as Sector
 		root.add_child(works)
 		works.populate(map)
@@ -377,6 +390,9 @@ static func activate(parent: Node3D, map: int) -> void:
 
 static func planet(parent: Node3D, label: String, location: Vector3, radius: float, theme: Dictionary,
 		seed_value: float, sun_direction: Vector3, settlements: float = 0.0, volcanic: float = 0.0) -> void:
+	# The shader divides world-space camera distance by local vertex radius
+	# for cloud detail. Bake the scale into both spheres and cancel it on the nodes.
+	radius *= parent.scale.x
 	var shape := SphereMesh.new()
 	shape.radius = radius
 	shape.height = radius*2.0
@@ -409,6 +425,7 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 	surface.set_shader_parameter("sun_direction", sun_direction)
 	surface.set_shader_parameter("volcanic_amount", volcanic)
 	var instance := SectorVisuals.mesh(parent, shape, location, surface)
+	instance.scale = Vector3.ONE / parent.scale.x
 	instance.name = label
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# A separate thin shell carries the luminous atmosphere beyond the solid limb.
@@ -424,6 +441,7 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 		haze.set_shader_parameter("sun_direction", sun_direction)
 		haze.set_shader_parameter("night_exposure", night_exposure)
 		var atmosphere := SectorVisuals.mesh(parent, shell, location, haze)
+		atmosphere.scale = instance.scale
 		atmosphere.name = "Atmosphere"
 		atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -866,6 +884,8 @@ static func mineral_grit(parent: Node3D, map: int, sun_direction: Vector3) -> vo
 	surface.set_shader_parameter("station_position", Sector.STATION_POSITION)
 	var grit := MultiMeshInstance3D.new()
 	grit.name = "MineralGrit"
+	# The shader wraps fragments in world space, independently of the distant belt.
+	grit.scale = Vector3.ONE / parent.scale.x
 	grit.multimesh = instances
 	grit.material_override = surface
 	grit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -967,6 +987,7 @@ static func gate_debris(parent: Node3D, map: int, settings: GameSettings) -> voi
 			instances.set_instance_transform(i, parts[i])
 			instances.set_instance_custom_data(i, Color(0, 0, 0, fposmod(i * 0.618, 1.0)))
 		var layer := GateDebris.new()
+		layer.scale = grit.scale
 		layer.settings = settings
 		layer.name = "SplitCrags" if close else "StrippedDebris"
 		layer.multimesh = instances
@@ -1444,7 +1465,7 @@ static func severed_drive(parent: Node3D) -> void:
 	bounce.light_energy = 3.8
 	bounce.light_specular = .45
 	bounce.light_volumetric_fog_energy = 0.0
-	bounce.omni_range = 1230
+	bounce.omni_range = 1230.0 * parent.scale.x
 	bounce.omni_attenuation = .14
 	bounce.light_cull_mask = 4
 	for part: MeshInstance3D in drive.get_children():

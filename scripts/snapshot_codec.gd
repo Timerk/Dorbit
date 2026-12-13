@@ -12,6 +12,9 @@ const ALIVE := 2
 const DOCKED := 4
 const REPAIRING := 8
 const BOOSTS := 16
+const CRUISING := 32
+const CRUISE_BRAKING := 64
+const ATTACK_LOCKED := 128
 const RETURNING := 4
 const ENGAGED := 8
 const MAX_PACKET_BYTES := 1200
@@ -49,6 +52,10 @@ static func player_entry(id: int, data: Dictionary, revision: int, extras: Dicti
 	var flags := (OWNER if owner else 0) | (ALIVE if data["alive"] else 0) | (DOCKED if data["docked"] else 0) | (REPAIRING if systems[2] > 0.0 else 0)
 	if owner and extras.has("boosts"):
 		flags |= BOOSTS
+	if owner:
+		if extras.get("cruising", false): flags |= CRUISING
+		if extras.get("cruise_braking", false): flags |= CRUISE_BRAKING
+		if extras.get("attack_locked", false): flags |= ATTACK_LOCKED
 	var buffer := StreamPeerBuffer.new()
 	buffer.put_u32(id)
 	buffer.put_u8(flags)
@@ -387,6 +394,9 @@ static func decode_entry(key: Vector2i, entry: PackedByteArray, result: Dictiona
 			data["ack"] = buffer.get_u32()
 			data["input_depth"] = buffer.get_u8()
 			data["turn_budget"] = buffer.get_float()
+			data["cruising"] = flags & CRUISING != 0
+			data["cruise_braking"] = flags & CRUISE_BRAKING != 0
+			data["attack_locked"] = flags & ATTACK_LOCKED != 0
 			var inputs := {}
 			for counter: String in INPUT_COUNTERS:
 				inputs[counter] = buffer.get_u32()
