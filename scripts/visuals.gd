@@ -141,56 +141,67 @@ static func add_box_collider(parent: Node3D, location: Vector3, size: Vector3) -
 
 static func environment(parent: Node3D, render: bool = true) -> void:
 	if render:
-		var world := WorldEnvironment.new()
-		world.name = "WorldEnvironment"
-		var settings := Environment.new()
-		settings.background_mode = Environment.BG_SKY
-		settings.sky = Sky.new()
-		settings.sky.process_mode = Sky.PROCESS_MODE_QUALITY
-		settings.sky.radiance_size = Sky.RADIANCE_SIZE_512
-		var sky_material := ShaderMaterial.new()
-		sky_material.shader = preload("res://shaders/space.gdshader")
-		sky_material.set_shader_parameter("nebula_panorama", preload("res://assets/sector/nebula-panorama.png"))
-		settings.sky.sky_material = sky_material
-		# A dim cool ambient keeps unlit sides readable while the sun shapes hulls and rock.
-		settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		settings.ambient_light_color = Color("7f97b8")
-		settings.ambient_light_energy = 0.3
-		# Filmic rolls off sun highlights and effect cores instead of clipping them flat.
-		settings.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-		settings.tonemap_exposure = 1.25
-		settings.tonemap_white = 6.0
-		settings.glow_hdr_threshold = 0.9
-		settings.glow_intensity = 0.45
-		settings.glow_bloom = 0.04
-		settings.ssao_radius = 3.0
-		settings.ssao_intensity = 1.2
-		RenderPipeline.configure_environment(settings)
-		world.environment = settings
-		parent.add_child(world)
-		var sun := DirectionalLight3D.new()
-		sun.name = "Sun"
-		sun.rotation_degrees = OUTPOST_SUN_ROTATION
-		sun.light_color = Color("ffdfbd")
-		sun.light_energy = 2.1
-		sun.light_specular = 0.8
-		RenderPipeline.configure_sun(sun)
-		parent.add_child(sun)
-		sky_material.set_shader_parameter("sun_direction", sun.basis.z)
-		sky_material.set_shader_parameter("sun_color", sun.light_color)
-		var fill := DirectionalLight3D.new()
-		fill.name = "Fill"
-		fill.rotation_degrees = Vector3(25, 145, 0)
-		fill.light_color = Color("6e9edb")
-		fill.light_energy = 0.3
-		fill.light_specular = 0.15
-		parent.add_child(fill)
-		SpaceDust.attach(parent)
-		SunFlare.attach(parent)
-		if not Sector.browser:
-			FilmPost.attach(parent)
+		environment_lighting(parent)
 		# Distant scenery sits beyond the safe sector and has no colliders.
 		distant_scenery(parent)
+	environment_rocks(parent, render)
+
+
+## The sky, sun and fill lights and the camera effects. A staged sector setup
+## builds the environment in these three parts, one per frame.
+static func environment_lighting(parent: Node3D) -> void:
+	var world := WorldEnvironment.new()
+	world.name = "WorldEnvironment"
+	var settings := Environment.new()
+	settings.background_mode = Environment.BG_SKY
+	settings.sky = Sky.new()
+	settings.sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	settings.sky.radiance_size = Sky.RADIANCE_SIZE_512
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = preload("res://shaders/space.gdshader")
+	sky_material.set_shader_parameter("nebula_panorama", preload("res://assets/sector/nebula-panorama.png"))
+	settings.sky.sky_material = sky_material
+	# A dim cool ambient keeps unlit sides readable while the sun shapes hulls and rock.
+	settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	settings.ambient_light_color = Color("7f97b8")
+	settings.ambient_light_energy = 0.3
+	# Filmic rolls off sun highlights and effect cores instead of clipping them flat.
+	settings.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	settings.tonemap_exposure = 1.25
+	settings.tonemap_white = 6.0
+	settings.glow_hdr_threshold = 0.9
+	settings.glow_intensity = 0.45
+	settings.glow_bloom = 0.04
+	settings.ssao_radius = 3.0
+	settings.ssao_intensity = 1.2
+	RenderPipeline.configure_environment(settings)
+	world.environment = settings
+	parent.add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.rotation_degrees = OUTPOST_SUN_ROTATION
+	sun.light_color = Color("ffdfbd")
+	sun.light_energy = 2.1
+	sun.light_specular = 0.8
+	RenderPipeline.configure_sun(sun)
+	parent.add_child(sun)
+	sky_material.set_shader_parameter("sun_direction", sun.basis.z)
+	sky_material.set_shader_parameter("sun_color", sun.light_color)
+	var fill := DirectionalLight3D.new()
+	fill.name = "Fill"
+	fill.rotation_degrees = Vector3(25, 145, 0)
+	fill.light_color = Color("6e9edb")
+	fill.light_energy = 0.3
+	fill.light_specular = 0.15
+	parent.add_child(fill)
+	SpaceDust.attach(parent)
+	SunFlare.attach(parent)
+	if not Sector.browser:
+		FilmPost.attach(parent)
+
+
+## The near asteroids and their colliders; servers build the colliders only.
+static func environment_rocks(parent: Node3D, render: bool = true) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7301
 	var rock_surfaces: Array[StandardMaterial3D] = []

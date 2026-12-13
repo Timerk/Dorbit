@@ -327,6 +327,11 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not running:
 		return
+	# GameBoot kept its screen up while the sector set up in steps; the bar
+	# continues from where that screen left it.
+	if Engine.has_meta(HANDOFF):
+		shown_progress = maxf(shown_progress, float((Engine.get_meta(HANDOFF) as Dictionary).get("progress", 0.0)))
+		Engine.remove_meta(HANDOFF)
 	# Scripts that hide the console to render the flight view (galleries,
 	# benchmarks) and flight itself never show the boot screen.
 	if not console_in_use():

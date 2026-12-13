@@ -1513,7 +1513,10 @@ uses Compatibility; the dedicated server stays headless.
   that returns a node for the pass to draw in view and then free.
 - Desktop clients start in a light boot scene that draws a loading frame within
   about a second, then loads the sector and its art on worker threads, so the
-  window keeps answering. The browser and dedicated servers load the sector directly.
+  window keeps answering. Behind that screen the sector then sets itself up one
+  step per frame (environment, backdrop, station, pilot, each map's aliens, HUD,
+  menus), with the progress bar following the steps. The browser and dedicated
+  servers load the sector directly and set it up in one frame.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
   see `PERFORMANCE.md` for the integrated-GPU results.
 

@@ -102,6 +102,14 @@ static func sun_rotation(map: int) -> Vector3:
 
 
 static func build(parent: Node3D, map: int) -> Node3D:
+	var root := build_bodies(parent, map)
+	build_structures(root, map)
+	return root
+
+
+## The planet, moon, belts, wreckage and clouds; build_structures then adds
+## the map's stations and relays. A staged sector setup runs them a frame apart.
+static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "DistantScenery" if map == 0 else "Map%dBackdrop" % (map+1)
 	root.position = SectorMaps.origin(map)
@@ -124,6 +132,13 @@ static func build(parent: Node3D, map: int) -> Node3D:
 	asteroid_belt(root, map)
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
+	return root
+
+
+static func build_structures(root: Node3D, map: int) -> void:
+	var theme: Dictionary = THEMES[map]
+	var planet_position: Vector3 = theme["planet"]
+	var radius: float = theme["radius"]
 	if map == 0:
 		orbital_debris(root, planet_position, radius * 1.24)
 		derelict(root, Vector3(-1450, -240, -1600), Vector3(0.2, -0.45, 0.3), 2.2)
@@ -166,7 +181,6 @@ static func build(parent: Node3D, map: int) -> Node3D:
 		alien_relay(root, Vector3(-1650, 120, -2450))
 		human_relay(root, Vector3(-1500, -160, -2150), 1.0)
 		alien_relay(root, Vector3(1750, -250, 1800), 0.55)
-	return root
 
 
 static func activate(parent: Node3D, map: int) -> void:
