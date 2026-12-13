@@ -1,10 +1,11 @@
 extends "res://tests/encounter_test.gd"
-## Rendered flight HUD captures in combat for visual review; writes PNGs to
-## build/validation/hud as WebP. Requires a rendered window:
+## Rendered flight HUD captures in combat for visual review, saved as WebP in
+## build/validation/hud. Requires a rendered window.
 ## godot --path . --script res://tests/hud_combat_gallery.gd -- [--hud-size=1920x1080] [--hud-stretch]
 ## --hud-stretch keeps the 1440 x 900 UI base, as players see at other window sizes,
 ## and checks that glass plates line up with their cards on screen.
 ## --hud-scale=1.3 applies a HUD scale step (HudScale.STEPS).
+## --gallery-preset=low|medium|high|ultra matches the flight gallery and adds a filename suffix.
 
 const OUTPUT := "res://build/validation/hud"
 
@@ -19,7 +20,9 @@ func capture(label: String) -> void:
 	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute(OUTPUT)
 	# Lossy WebP keeps documentation captures well under the repository image budget.
-	root.get_texture().get_image().save_webp(OUTPUT.path_join(label + ".webp"), true, 0.86)
+	var frame := root.get_texture().get_image()
+	check(frame.get_size() == pixels, "Expected %s for %s but captured %s" % [pixels, label, frame.get_size()])
+	check(frame.save_webp(OUTPUT.path_join(label + ".webp"), true, 0.86) == OK, "Save " + label)
 
 
 func wait(seconds: float) -> void:
@@ -39,7 +42,14 @@ func run() -> void:
 		push_error("The HUD gallery requires a rendered window")
 		quit(1)
 		return
+	var preset := -1
 	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--gallery-preset="):
+			preset = GameSettings.PRESET_NAMES.find(argument.get_slice("=", 1).capitalize())
+			if preset < 0:
+				push_error("Unknown gallery preset: " + argument)
+				quit(1)
+				return
 		if argument.begins_with("--hud-size="):
 			var parts := argument.get_slice("=", 1).split("x")
 			pixels = Vector2i(int(parts[0]), int(parts[1]))
@@ -51,6 +61,11 @@ func run() -> void:
 	sector.client_only = false
 	root.add_child(sector)
 	sector.set_physics_process(false)
+	if preset >= 0:
+		sector.settings.apply_preset(preset)
+		sector.apply_graphics(false)
+		tag += "-" + GameSettings.PRESET_NAMES[preset].to_lower()
+	print("HUD renderer: %s, preset %d" % [GameSettings.active_renderer(), sector.settings.preset_index()])
 	sector.settings.configure_input()
 	sector.settings.hud_scale = hud_step
 	sector.show_performance = false
@@ -79,11 +94,15 @@ func run() -> void:
 	if second != null:
 		second.position = player.position + Vector3(-70, -12, -210)
 		second.home_position = second.position
+	player.energy = 74.0
+	player.velocity = -player.global_basis.z * 46.0
+	# Capture the entrance before the shield break can leave notices or sparks.
+	hud.intro_time = 0.0
+	await wait(0.32)
+	await capture("hud-entrance-%d%s" % [pixels.x, tag])
 	sector.select_target(enemy)
 	sector.auto_fire = true
 	player.shield = player.max_shield * 0.62
-	player.energy = 74.0
-	player.velocity = -player.global_basis.z * 46.0
 	sector.notify("Scout destroyed / +140 CR")
 	await wait(1.4)
 	hud.intro_time = FlightHud.INTRO_TIME
@@ -110,12 +129,6 @@ func run() -> void:
 	sector.weapon_status = ""
 	await wait(0.16)
 	await capture("hud-critical-%d%s" % [pixels.x, tag])
-	# Launch entrance, part-way through.
-	player.hull = player.max_hull
-	player.shield = player.max_shield
-	hud.intro_time = 0.0
-	await wait(0.32)
-	await capture("hud-entrance-%d%s" % [pixels.x, tag])
 	sector.queue_free()
 	await process_frame
 	print("HUD gallery: %d passed, %d failed" % [checks - failures, failures])
