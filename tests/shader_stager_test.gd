@@ -75,6 +75,9 @@ func check_parking() -> void:
 	check(meshes[0].material_override == shared and meshes[2].material_overlay == overlay, "Nodes keep their own materials while parked")
 	stager.capture()
 	check(stager.progress() == Vector2i(0, 2), "Geometry is parked once")
+	check(stager.per_frame == ShaderStager.START_GROUPS_PER_FRAME and ShaderStager.START_GROUPS_PER_FRAME > 1, "A frame draws a batch of groups")
+	# One group per frame here, to follow each group through.
+	stager.per_frame = 1
 	stager.advance()
 	check(stager.staged.size() == 1 and pump.stage.get_child_count() == 1, "The first group's proxy goes into the pump")
 	var proxy := pump.stage.get_child(0) as MeshInstance3D
@@ -90,6 +93,13 @@ func check_parking() -> void:
 	stager.on_frame_drawn()
 	stager.advance()
 	check(not stager.pending() and stager.staged.is_empty(), "Every group is back after its proxy was drawn")
+	stager.slowest_frame_usec = (ShaderStager.SLOW_FRAME_MSEC + 1) * 1000
+	stager.per_frame = 16
+	stager.advance()
+	check(stager.per_frame == 8, "A slow frame halves the batch")
+	stager.slowest_frame_usec = (ShaderStager.FAST_FRAME_MSEC - 1) * 1000
+	stager.advance()
+	check(stager.per_frame == 16, "A fast frame doubles it")
 	var added := MeshInstance3D.new()
 	added.mesh = BoxMesh.new()
 	owner.add_child(added)

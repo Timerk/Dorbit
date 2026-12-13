@@ -17,19 +17,25 @@ extends Node
 ##   would make shaders compiled earlier obsolete);
 ## - after the last step, draws a proxy of each material group in the pump
 ##   and then gives the group back its own materials. A draw waits for its
-##   shaders, so each frame compiles one group (or several that are already
-##   compiled) instead of queueing everything on the worker threads, where
-##   the next main-thread wait for any shader paid for all of it. The
-##   sector's setup ends when every group is back.
+##   shaders, so each frame compiles a batch of groups instead of queueing
+##   everything on the worker threads, where the next main-thread wait for
+##   any shader paid for all of it. The sector's setup ends when every group
+##   is back.
 ##
 ## Parking sets the renderer's material override and overlay only. Nodes keep
 ## their own material_override and material_overlay, which restore() reapplies,
 ## so game code never sees the parking material.
 
-## Add groups to a frame only while the previous frame took less than this.
-const FRAME_BUDGET_MSEC := 50
-## Most groups restored in one frame; groups sharing a compiled shader are cheap.
-const MAX_GROUPS_PER_FRAME := 16
+## Groups whose proxies one frame draws. On a cold cache an integrated GPU
+## spent about 1.5 s on a frame whether it drew 1 or 12 new shaders (32 took
+## about 3 s), so frames draw several: one at a time took five times as long.
+const START_GROUPS_PER_FRAME := 12
+const MIN_GROUPS_PER_FRAME := 6
+## Cached shaders are cheap, so a warm start restores many groups per frame.
+const MAX_GROUPS_PER_FRAME := 64
+## Fewer groups follow a frame slower than this, more a frame faster than FAST.
+const SLOW_FRAME_MSEC := 2500
+const FAST_FRAME_MSEC := 500
 
 ## Tests force the stager in headless runs, which normally skip it.
 static var forced: bool = false
@@ -44,7 +50,7 @@ var known: Dictionary = {}
 var groups: Array[Array] = []
 var group_index: Dictionary = {}
 var restored_groups: int = 0
-var per_frame: int = 1
+var per_frame: int = START_GROUPS_PER_FRAME
 ## Groups whose proxies the pump draws this frame, and those proxies.
 var staged: Array[Array] = []
 var proxies: Array[Node] = []
@@ -104,9 +110,9 @@ func capture() -> void:
 ## Gives the next material groups back their materials. With a pump, each
 ## group's proxy is drawn in the pump first: that draw waits for the group's
 ## shaders, so their compilation lands in that frame instead of piling up on
-## the worker threads, and the group comes back once it has been drawn. One
-## group follows a slow frame; the count doubles while frames stay within
-## FRAME_BUDGET_MSEC, as groups sharing compiled shaders are cheap.
+## the worker threads, and the group comes back once it has been drawn. The
+## number of groups per frame halves after a frame slower than SLOW_FRAME_MSEC
+## and doubles after one faster than FAST_FRAME_MSEC.
 func advance() -> void:
 	var pump := ShaderPump.current
 	if not staged.is_empty():
@@ -119,10 +125,10 @@ func advance() -> void:
 			if is_instance_valid(proxy):
 				proxy.queue_free()
 		proxies.clear()
-	if slowest_frame_usec > 0 and slowest_frame_usec < FRAME_BUDGET_MSEC * 1000:
+	if slowest_frame_usec > SLOW_FRAME_MSEC * 1000:
+		per_frame = maxi(per_frame / 2, MIN_GROUPS_PER_FRAME)
+	elif slowest_frame_usec > 0 and slowest_frame_usec < FAST_FRAME_MSEC * 1000:
 		per_frame = mini(per_frame * 2, MAX_GROUPS_PER_FRAME)
-	else:
-		per_frame = 1
 	slowest_frame_usec = 0
 	for i in per_frame:
 		if restored_groups >= groups.size():
