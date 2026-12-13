@@ -27,6 +27,10 @@ the overview; these actions do not launch. Docked ships are hidden from other
 pilots and cannot move, fight or collect loot. Each reconnect returns to this menu
 with your saved credits, inventory, ships, cargo and quests.
 
+On desktop, the camera follows your ship out of the bay before the flight
+instruments appear. Start flying to take control immediately. To skip the
+sequence every time, enable **Reduce motion** in Settings under Interface.
+
 To leave the map without disconnecting, press **Esc** and choose **Quit to main
 menu**. This works from anywhere on the map and returns you to the docked console,
 where Shop, Hangar and Quests are available before choosing **Start** again. Your

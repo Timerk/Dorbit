@@ -784,7 +784,7 @@ func build_interface(page_rows: VBoxContainer) -> void:
 	reduce_motion = checkbox(rows, "Reduce motion", func(value: bool):
 		set_reduce_motion(value)
 		sector.settings.save())
-	reduce_motion.tooltip_text = "Turns off menu transitions, hover glides, the idle hangar orbit, backdrop drift, card shimmer and the launch flash."
+	reduce_motion.tooltip_text = "Turns off menu transitions, hover glides, the idle hangar orbit, backdrop drift, card shimmer and the launch sequence."
 	label(rows, "Pages and changes appear instantly, without animation.", 14)
 	panel.visibility_changed.connect(func(): reduce_motion.set_pressed_no_signal(sector.settings.reduce_motion))
 

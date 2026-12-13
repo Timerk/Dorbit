@@ -210,7 +210,7 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(sector) or not is_instance_valid(sector.player):
 		return
 	var player := sector.player
-	var flying := not sector.preflight and player.alive and not (is_instance_valid(sector.main_menu) and sector.main_menu.visible)
+	var flying := not sector.preflight and sector.departure == null and player.alive and not (is_instance_valid(sector.main_menu) and sector.main_menu.visible)
 	# Launch, rescue and every jump replay the instrument entrance.
 	var key := Vector3i(int(flying), sector.map_id, int(player.get_meta("life", 0)))
 	if key != flight_key:

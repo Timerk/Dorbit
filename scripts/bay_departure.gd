@@ -1,0 +1,117 @@
+class_name BayDeparture
+extends Camera3D
+## A local departure shot over live flight. The server has already released
+## the pilot at the normal spawn. Only a visual hull travels from the pad to
+## that position, so the first control input can go straight to the pilot.
+
+const PAD := Vector3(0, -6.3, 1.0)
+const EXIT := Vector3(0, -1.5, 23)
+const CUT := 1.65
+const DURATION := 3.65
+
+var sector: Sector
+var hull: Node3D
+var drive: ShipExhaust
+var elapsed := 0.0
+var destination: Vector3
+
+
+static func play(client: Sector) -> void:
+	if client.settings.reduce_motion or client.browser or client.departure != null:
+		return
+	client.departure = BayDeparture.new()
+	client.departure.sector = client
+	client.add_child(client.departure)
+
+
+func _ready() -> void:
+	var pilot := sector.player
+	destination = pilot.global_position
+	far = pilot.camera.far
+	process_priority = 10
+	hull = ShipCatalog.model_scene(pilot.ship_model)
+	hull.top_level = true
+	add_child(hull)
+	SectorVisuals.configure_texture_filtering(hull, SectorVisuals.texture_filtering_enabled(sector))
+	drive = ShipExhaust.attach(hull, pilot)
+	drive.set_process(false)
+	drive.tracking = true
+	# Raking light from the bay mouth carries the hull detail through the turn.
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(-2.8, 3.6, -2.0)
+	fill.omni_range = 9.0
+	fill.light_color = Color("bfdcff")
+	fill.light_energy = 2.4
+	fill.light_specular = 0.3
+	fill.light_volumetric_fog_energy = 0.0
+	hull.add_child(fill)
+	pilot.model.hide()
+	sector.hud.hide()
+	make_current()
+	frame(0.0)
+
+
+func _input(event: InputEvent) -> void:
+	# Don't consume the event. The normal flight bindings get this same press.
+	if event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
+		finish()
+
+
+func _process(delta: float) -> void:
+	elapsed += delta
+	var pilot := sector.player
+	if elapsed >= DURATION or sector.paused or sector.preflight or not pilot.alive or pilot.map_id != 0 \
+			or MenuMotion.reduced or not sector.session.active or not current \
+			or not pilot.read_movement().is_zero_approx() or pilot.steering or pilot.boosting \
+			or pilot.global_position.distance_to(destination) > 0.5:
+		finish()
+		return
+	frame(delta)
+
+
+func frame(delta: float) -> void:
+	var origin := Sector.STATION_POSITION
+	var spool := smoothstep(0.12, 0.85, elapsed)
+	var rise := smoothstep(0.1, CUT, elapsed)
+	var run := clampf((elapsed - 0.58) / (CUT - 0.58), 0.0, 1.0)
+	if elapsed < CUT:
+		# Lift off the lit pad, accelerating straight through the clear aperture.
+		var point := origin + Vector3(0, lerpf(PAD.y, EXIT.y, rise), lerpf(PAD.z, EXIT.z, run * run))
+		hull.global_transform = Transform3D(Basis(Vector3.UP, PI), point)
+		global_position = point + Vector3(lerpf(1.6, 0.3, rise), 1.9, -8.8 - 3.0 * run)
+		look_at(point + Vector3(0, 0.55, 1.0))
+		fov = lerpf(63.0, 77.0, run * run)
+	else:
+		# Cut on motion to the exterior. Leave along +Z and return along -Z,
+		# matching the real ship and chase camera at the end of the turn.
+		var t := (elapsed - CUT) / (DURATION - CUT)
+		var u := t * (2.0 - t)
+		var start := origin + EXIT
+		var a := start + Vector3.BACK * 15.0
+		var b := destination + Vector3.BACK * 15.0
+		var point := start.bezier_interpolate(a, b, destination, u)
+		var tangent := start.bezier_derivative(a, b, destination, u).normalized()
+		var bank := sin(PI * u)
+		hull.global_transform = Transform3D(Basis.looking_at(tangent).rotated(tangent, -0.55 * bank), point)
+		var chase := sector.player.camera
+		var settle := smoothstep(0.1, 1.0, t)
+		var eye := start + Vector3(17, 12, 32)
+		global_position = eye.lerp(chase.global_position, settle)
+		look_at(point + Vector3.UP * 0.85)
+		global_basis = global_basis.slerp(chase.global_basis, settle)
+		fov = lerpf(38.0, chase.fov, settle)
+	drive.throttle = lerpf(ShipExhaust.IDLE_THROTTLE, 0.92, spool * (1.0 - smoothstep(CUT, DURATION, elapsed)))
+	drive.record_trail(delta)
+	drive.present()
+
+
+func finish() -> void:
+	if is_queued_for_deletion():
+		return
+	sector.player.model.show()
+	sector.player.camera.make_current()
+	sector.hud.show()
+	sector.departure = null
+	sector.main_menu.fx.end_launch()
+	hide()
+	queue_free()
