@@ -93,12 +93,6 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 				var surface := part.mesh.surface_get_material(index) as BaseMaterial3D
 				# Keep geometric recess shading without suppressing the sun highlights.
 				surface.ao_light_affect = 0.2
-				if surface.resource_name.begins_with("Cyan guidance"):
-					# Keep the cyan hue readable in the linear Compatibility tonemapper.
-					surface.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-					surface.albedo_color = Color(0.02, 0.85, 1.0)
-					surface.emission = Color(0.02, 0.4, 0.7)
-					surface.emission_energy_multiplier = 0.6
 				if surface.resource_name.begins_with("Amber navigation"):
 					var beacon := surface.duplicate() as BaseMaterial3D
 					part.set_surface_override_material(index, beacon)
@@ -112,10 +106,21 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 		var approach_light := OmniLight3D.new()
 		approach_light.position = Vector3(0, 7.8, 10.8)
 		approach_light.omni_range = 17.0
+		approach_light.omni_attenuation = 1.5
 		approach_light.light_color = Color("7edaff")
 		approach_light.light_energy = 1.15
 		approach_light.light_specular = 0.15
 		root.add_child(approach_light)
+		# Two pools of work light reveal the rear and middle wall cassettes.
+		for depth in [-6.0, 3.0]:
+			var work_light := OmniLight3D.new()
+			work_light.position = Vector3(0, 7.3, depth)
+			work_light.omni_range = 18.0
+			work_light.omni_attenuation = 1.5
+			work_light.light_color = Color("ffe0b0")
+			work_light.light_energy = 0.82
+			work_light.light_specular = 0.16
+			root.add_child(work_light)
 	# Blender exports simple physics envelopes separately from the render mesh.
 	# The same manifest is loaded by clients and servers; hangar throats stay open.
 	var boxes: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sector/outpost-01-collision.json"))

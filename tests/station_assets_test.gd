@@ -16,11 +16,13 @@ func run() -> void:
 		return
 	var shape := (parts[0] as MeshInstance3D).mesh
 	var bounds := shape.get_aabb()
-	if shape.get_surface_count() != 9 or not bounds.size.is_equal_approx(Vector3(172.09, 285.13, 172.09)):
-		fail("Station must preserve its visual extents and nine material surfaces.")
+	if shape.get_surface_count() != 11 or not bounds.size.is_equal_approx(Vector3(172.09, 285.13, 172.09)):
+		fail("Station must preserve its visual extents and eleven material surfaces.")
 		return
 	var triangles := 0
 	var textured_surfaces := 0
+	var fixture_surfaces := 0
+	var has_stencil := false
 	for surface in shape.get_surface_count():
 		var mat := shape.surface_get_material(surface) as BaseMaterial3D
 		if mat == null or mat.ao_texture == null:
@@ -38,6 +40,15 @@ func run() -> void:
 			if not vertex.is_finite():
 				fail("Station has invalid vertex coordinates.")
 				return
+		var finish := mat.resource_name.get_slice(".", 0)
+		if finish in ["Cyan guidance", "Warm diffuser"]:
+			fixture_surfaces += 1
+			if not mat.emission_enabled or mat.emission_texture == null or not mat.emission_texture.get_image().has_mipmaps():
+				fail("Station light fixtures need a mipmapped emissive lens.")
+				return
+		if finish == "Hull stencil":
+			has_stencil = true
+			continue
 		if not mat.emission_enabled:
 			textured_surfaces += 1
 			for texture: Texture2D in [mat.albedo_texture, mat.normal_texture,
@@ -45,6 +56,9 @@ func run() -> void:
 				if texture == null or texture.get_width() > 512 or texture.get_height() > 512:
 					fail("Station surface %s is missing a budgeted PBR texture." % mat.resource_name)
 					return
+	if fixture_surfaces != 2 or not has_stencil:
+		fail("Station is missing its guide lenses, work lights or painted geometry.")
+		return
 	if textured_surfaces != 6 or triangles > 150000:
 		fail("Station material or triangle budget changed (%d opaque surfaces, %d triangles)." %
 			[textured_surfaces, triangles])
@@ -53,7 +67,7 @@ func run() -> void:
 		fail("Station collision manifest is missing from the pack.")
 		return
 	room.free()
-	print("Station assets: %d triangles, nine portable finishes, PBR and AO maps, and 53 collision boxes." % triangles)
+	print("Station assets: %d triangles, eleven portable finishes, mipmapped lenses and 53 collision boxes." % triangles)
 	quit()
 
 

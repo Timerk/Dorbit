@@ -1,5 +1,37 @@
 # Outpost 01 station review
 
+## Close-up finish
+
+The comparison sheets show the first launch pose, a look up the station on
+departure, and a wider view of the silhouette, in that order. The 1440 × 900
+captures use the game's chase camera and sector lighting. The camera sheets
+compare the finished station on the branch with the same station after merging
+PR #186 at `afe5182` into a local review branch.
+
+| Renderer | Before (left) and after (right) | Finished station with PR #186 (right) |
+| --- | --- | --- |
+| Compatibility | [Finish comparison](compatibility-close-up.webp) | [Camera comparison](compatibility-close-up-pr186.webp) |
+| Forward+ | [Finish comparison](forward-plus-close-up.webp) | [Camera comparison](forward-plus-close-up-pr186.webp) |
+
+The bay has layered ceramic jambs, fitted wall cassettes, floor treads and
+transfer-deck soffits. The opaque surfaces use a 6.4 m tile with 512 px PBR
+maps, with a second UV set for baked occlusion. The “01” is painted geometry.
+The cyan and warm lenses have metal housings, dim edges and short-range work
+lighting. Pressure tanks, command caps and the lower hub have more segments
+and smooth side normals.
+
+The GLB is 9.46 MB. The Blender export has 62,813 triangles at full detail,
+26,317 in the medium LOD and 10,473 in the far LOD. The collision manifest
+matches the hero rebuild byte for byte.
+The scripted +Z approach reached station services 12.5–12.6 m from the
+service point in all four renderer and camera combinations.
+
+The authoring archive for this pass is `art/station-hero-landmark/`. The
+editable model was regenerated with the checked-in Blender generator because
+the previous pass's Blender file was absent from the laptop archive.
+
+## Original hero rebuild
+
 The flight and docking cameras match across each pair. The flight crops show
 the whole station at roughly 360 m. The dock views show the Waymark after
 flying from 50 m out through the +Z entrance to 12.6 m from the service point.

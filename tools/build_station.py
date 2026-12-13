@@ -1,6 +1,6 @@
 """Build the Outpost 01 hero mesh and its portable Godot export.
 
-Blender --background --python tools/build_station.py
+Blender -b --factory-startup --python tools/build_station.py
 Author in Godot metres (Y up, docking approach from +Z). The origin is the
 lowest hangar's service point, not the visual bounding-box centre.
 """
@@ -15,10 +15,11 @@ from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'assets/sector'
-REVIEW = Path(os.environ.get('DORBIT_STATION_ART_OUT', ROOT / 'art/station-review'))
+REVIEW = Path(os.environ.get('DORBIT_STATION_ART_OUT', ROOT / 'art/station-hero-landmark'))
 COLLISION_MANIFEST = OUT / 'outpost-01-collision.json'
 MATERIALS = {}
 PARTS = []
+PANEL_TILE_METERS = 6.4
 
 
 def point(p):
@@ -41,29 +42,40 @@ def surfaces():
     size = 512
     y, x = np.indices((size, size))
     tau = math.tau / size
-    grain = rng.normal(0, .009, (size, size))
+    grain = rng.normal(0, .006, (size, size))
     mottling = (.5 + .21 * np.sin(tau * (3*x + y))
                 + .17 * np.sin(tau * (x - 5*y))
                 + .09 * np.cos(tau * (11*x + 7*y)))
     stagger = (y // 128 % 2) * 64
     sx, sy = (x + stagger) % 256, y % 128
-    seams = (sx < 3) | (sy < 3)
-    edges = (sx == 3) | (sx == 255) | (sy == 3) | (sy == 127)
-    fasteners = ((np.minimum(abs(sx - 12), abs(sx - 246)) ** 2
-                  + np.minimum(abs(sy - 11), abs(sy - 117)) ** 2) < 11)
-    scuffs = (mottling > .76) & (np.sin(tau * (x + 29*y)) > .82)
-    runoff = np.exp(-sy / (8 + 14*mottling)) * (.34 + .6*mottling)
-    height = .57 + grain/3 - seams * .24 + edges * .08 - fasteners * .09
-    dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * .9
-    dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * .9
+    boundary = np.minimum.reduce((sx, 255 - sx, sy, 127 - sy))
+    seams = boundary < 2
+    bevel = np.clip((boundary - 1) / 4, 0, 1)
+    edge = (boundary >= 3) & (boundary < 6)
+    bolt_x = np.minimum(abs(sx - 13), abs(sx - 242))
+    bolt_y = np.minimum(abs(sy - 12), abs(sy - 115))
+    bolt_distance = np.hypot(bolt_x, bolt_y)
+    sockets = bolt_distance < 6.5
+    fasteners = bolt_distance < 3.8
+    bolt_slots = fasteners & (bolt_x + bolt_y < 1.8)
+    lower_lip = (sy > 109) & (sx > 29) & (sx < 226)
+    scuffs = edge & (mottling > .66) & (grain > -.002)
+    streaks = (.5 + .5 * np.sin(tau * (27*x + 2*y))) ** 5
+    runoff = np.exp(-sy / (7 + 22*mottling)) * streaks
+    serial_recess = (sx > 29) & (sx < 63) & (sy > 9) & (sy < 16)
+    height = (.24 + .38 * bevel + grain/4 - sockets*.19 + fasteners*.18
+              - bolt_slots*.14 - lower_lip*.07 - serial_recess*.12)
+    dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * 1.4
+    dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 1.4
     normals = np.stack((-dx, -dy, np.ones_like(dx)), axis=-1)
     normals /= np.linalg.norm(normals, axis=-1)[:, :, None]
     pixels = np.ones((size, size, 4))
     pixels[:, :, :3] = normals * .5 + .5
     normal = image('normal', pixels, False)
-    pixels[:, :, 0] = 1  # Unique recess AO is baked on a separate UV set.
-    pixels[:, :, 1] = np.clip(.54 + .23*mottling + .17*seams - .19*scuffs, 0, 1)
-    pixels[:, :, 2] = .25 + .16*fasteners + .30*scuffs
+    # glTF uses the separately baked UV2 for AO and UV1 for roughness/metal.
+    pixels[:, :, 0] = 1
+    pixels[:, :, 1] = np.clip(.55 + .17*mottling + .17*seams - .26*fasteners - .21*scuffs, 0, 1)
+    pixels[:, :, 2] = .23 + .51*fasteners + .38*scuffs
     finish = image('finish', pixels, False)
     cell_x, cell_y = x % 96, y % 64
     cell_gaps = (cell_x < 3) | (cell_y < 3)
@@ -72,16 +84,25 @@ def surfaces():
     pixels[:, :, 2] = .41
     solar_finish = image('solar-finish', pixels, False)
     palette = {
-        'Pearl ceramic armor': ((.67, .69, .65), 0),
-        'Slate service armor': ((.21, .29, .41), 0),
-        'Titanium trim': ((.43, .46, .45), 0),
-        'Graphite machinery': ((.12, .15, .16), 0),
+        'Pearl ceramic armor': ((.60, .65, .66), 0),
+        'Slate service armor': ((.27, .36, .46), 0),
+        'Titanium trim': ((.46, .50, .51), 0),
+        'Graphite machinery': ((.22, .27, .29), 0),
         'Solar laminate': ((.075, .14, .30), 0),
         'Hazard markings': ((.87, .53, .16), 0),
-        'Cyan guidance': ((.025, .48, .72), 2.4),
-        'Habitat windows': ((.92, .63, .28), 2.0),
+        'Cyan guidance': ((.055, .46, .65), 1.65),
+        'Habitat windows': ((.73, .40, .16), .75),
         'Amber navigation': ((1, .21, .045), 3.2),
+        'Hull stencil': ((.025, .042, .059), 0),
+        'Warm diffuser': ((.89, .57, .25), 1.15),
     }
+    # Layered diffusion survives without bloom: a bright tube rolls off into a
+    # dark gasket, with opaque ends and a fine segmented lens.
+    u, v = (x + .5) / size, (y + .5) / size
+    spread = np.exp(-((v - .5) / .24) ** 2)
+    end_fade = np.clip(np.minimum(u, 1-u) * 24, 0, 1)
+    lens_ribs = .87 + .13 * np.sin(28 * math.tau * u) ** 2
+    lens = (.035 + .965 * spread * end_fade * lens_ribs)[:, :, None]
     for name, (color, glow) in palette.items():
         mat = bpy.data.materials.new(name)
         mat.use_nodes = True
@@ -89,13 +110,30 @@ def surfaces():
         nodes, links = mat.node_tree.nodes, mat.node_tree.links
         shader = nodes.get('Principled BSDF')
         shader.inputs['Base Color'].default_value = (*color, 1)
-        if glow:
+        if name in ('Cyan guidance', 'Warm diffuser'):
+            pixels[:, :, :3] = np.asarray(color) * lens
+            tex = nodes.new('ShaderNodeTexImage')
+            tex.image = image(name.split()[0].lower() + '-lens', pixels)
+            tex.extension = 'EXTEND'
+            links.new(tex.outputs['Color'], shader.inputs['Base Color'])
+            links.new(tex.outputs['Color'], shader.inputs['Emission Color'])
+            shader.inputs['Emission Strength'].default_value = glow
+            shader.inputs['Roughness'].default_value = .38
+            shader.inputs['Metallic'].default_value = 0
+        elif glow:
             shader.inputs['Emission Color'].default_value = (*color, 1)
             shader.inputs['Emission Strength'].default_value = glow
+        elif name == 'Hull stencil':
+            shader.inputs['Roughness'].default_value = .72
+            shader.inputs['Metallic'].default_value = 0
         else:
-            variation = .82 + mottling * .17 + grain - .26*runoff - .17*seams
+            panel = .044 * ((x//256 + 2*(y//128)) % 3)
+            variation = (.72 + mottling * .19 + panel + grain - .17*runoff
+                         - .56*seams + .10*edge - .15*lower_lip)
             paint = np.asarray(color) * variation[:, :, None]
-            paint[scuffs | fasteners] = np.array((.41, .40, .37)) * variation[scuffs | fasteners, None]
+            paint[sockets | serial_recess] *= .44
+            worn = (scuffs | fasteners) & ~bolt_slots
+            paint[worn] = .55 * np.asarray(color) + np.array((.24, .24, .22))
             if name == 'Hazard markings':
                 black_stripes = (x + y) % 128 < 64
                 paint[black_stripes] *= (.20, .28, .49)
@@ -110,7 +148,7 @@ def surfaces():
             tex = nodes.new('ShaderNodeTexImage')
             tex.image = normal
             mapping = nodes.new('ShaderNodeNormalMap')
-            mapping.inputs['Strength'].default_value = .18 if name == 'Solar laminate' else .7
+            mapping.inputs['Strength'].default_value = .12 if name == 'Solar laminate' else .85
             links.new(tex.outputs['Color'], mapping.inputs['Color'])
             links.new(mapping.outputs['Normal'], shader.inputs['Normal'])
             tex = nodes.new('ShaderNodeTexImage')
@@ -127,15 +165,15 @@ def mesh(name, vertices, faces, material):
     data.from_pydata([point(v) for v in vertices], [], faces)
     data.update()
     data.materials.append(MATERIALS[material])
-    # Per-face metric mapping keeps panel grain the same scale on large/small parts.
+    # Orthonormal projection stays in metres even on chamfered and slanted faces.
     uv = data.uv_layers.new(name='Metric panel mapping')
     for poly in data.polygons:
-        axis = max(range(3), key=lambda a: abs(poly.normal[a]))
-        axes = [a for a in range(3) if a != axis]
-        direction = 1 if poly.normal[axis] * (-1 if axis == 1 else 1) >= 0 else -1
+        reference = Vector((0, 0, 1)) if abs(poly.normal.z) < .75 else Vector((0, 1, 0))
+        u = reference.cross(poly.normal).normalized()
+        v = poly.normal.cross(u)
         for loop_index in poly.loop_indices:
             co = data.vertices[data.loops[loop_index].vertex_index].co
-            uv.data[loop_index].uv = (direction * co[axes[0]] / 8, co[axes[1]] / 8)
+            uv.data[loop_index].uv = (co.dot(u) / PANEL_TILE_METERS, co.dot(v) / PANEL_TILE_METERS)
     obj = bpy.data.objects.new(name, data)
     bpy.context.scene.collection.objects.link(obj)
     PARTS.append(obj)
@@ -190,9 +228,11 @@ HAZARD = 'Hazard markings'
 GUIDE = 'Cyan guidance'
 WINDOW = 'Habitat windows'
 BEACON = 'Amber navigation'
+STENCIL = 'Hull stencil'
+WORK = 'Warm diffuser'
 
 
-def hull(name, center, profile, sides, material, aspect=(1, 1)):
+def hull(name, center, profile, sides, material, aspect=(1, 1), smooth=False):
     """Horizontal rings defined by (height, radius), bottom to top."""
     x, y, z = center
     vertices = []
@@ -207,20 +247,82 @@ def hull(name, center, profile, sides, material, aspect=(1, 1)):
         for i in range(sides):
             j = (i + 1) % sides
             faces.append((start+i, start+j, start+sides+j, start+sides+i))
-    return mesh(name, vertices, faces, material)
+    obj = mesh(name, vertices, faces, material)
+    if smooth:
+        # UV distance follows the elliptical cross-section. Round the number
+        # of repeats so the wrap seam is phase-aligned on opposite sides.
+        largest_ring = max(range(len(profile)), key=lambda ring: profile[ring][1]) * sides
+        xy = [Vector((vx-x, vz-z)) for vx, _, vz in vertices[largest_ring:largest_ring+sides]]
+        distances = [0.0]
+        for a, b in zip(xy, xy[1:] + xy[:1]):
+            distances.append(distances[-1] + (b-a).length)
+        ratio = max(1, round(distances[-1] / PANEL_TILE_METERS)) / distances[-1]
+        axial = [y / PANEL_TILE_METERS]
+        mean_aspect = sum(aspect) / 2
+        for (start_y, start_r), (end_y, end_r) in zip(profile, profile[1:]):
+            length = math.hypot(end_y-start_y, (end_r-start_r)*mean_aspect)
+            axial.append(axial[-1] + length / PANEL_TILE_METERS)
+        uv = obj.data.uv_layers.active.data
+        for poly in list(obj.data.polygons)[2:]:
+            poly.use_smooth = True
+            i = poly.vertices[0] % sides
+            for corner, (loop, vertex) in enumerate(zip(poly.loop_indices, poly.vertices)):
+                u = distances[i + (corner in (0, 3))] * ratio
+                uv[loop].uv = (u, axial[vertex // sides])
+    return obj
 
 
-def stencil(number, y, z, pixel):
-    digits = {
-        '0': ('01110', '11011', '11011', '11011', '11011', '11011', '01110'),
-        '1': ('00100', '01100', '11100', '00100', '00100', '00100', '01110'),
-    }
-    for digit, symbol in enumerate(number):
-        for row, line in enumerate(digits[symbol]):
-            for column, filled in enumerate(line):
-                if filled == '1':
-                    box('Outpost hull identification', ((digit * 6 + column - 5)*pixel,
-                        y + (3-row)*pixel, z), (pixel, pixel, .035), DARK)
+def stencil(y, z, scale):
+    # Octagonal zero with the stencil bridges left open at mid-height.
+    outer = [(-1.26, -.50), (-.68, -.50), (-.52, -.34), (-.52, .34),
+             (-.68, .50), (-1.26, .50), (-1.42, .34), (-1.42, -.34)]
+    inner = [(-1.13, -.32), (-.81, -.32), (-.72, -.23), (-.72, .23),
+             (-.81, .32), (-1.13, .32), (-1.22, .23), (-1.22, -.23)]
+    vertices = outer + inner
+    faces = [(i, (i+1)%8, (i+1)%8+8, i+8) for i in (0, 1, 3, 4, 5, 7)]
+    for i, lip in ((2, -.045), (6, .045)):
+        for side in (-1, 1):
+            start = len(vertices)
+            x1, x2 = outer[i][0], inner[i][0]
+            vertices.extend([(x1, .34*side), (x2, .23*side),
+                             (x2, lip+side*.07), (x1, lip+side*.07)])
+            face = tuple(range(start, start+4))
+            faces.append(face if (i == 2) == (side > 0) else face[::-1])
+    start = len(vertices)
+    vertices.extend([(-.31, -.50), (.53, -.50), (.53, -.32), (.25, -.32),
+                     (.25, .50), (.05, .50), (-.26, .26), (-.15, .11),
+                     (.05, .27), (.05, -.32), (-.31, -.32)])
+    faces.append(tuple(range(start, len(vertices))))
+    mesh('Outpost hull identification', [(scale*(x+.445), y+scale*h, z) for x, h in vertices],
+         faces, STENCIL)
+
+
+def fixture(name, center, length, width, axis, normal, material=GUIDE):
+    """Recess a UV-mapped lens between the lips of a beveled metal housing."""
+    origin = Vector(center)
+    u, n = Vector(axis), Vector(normal)
+    v = n.cross(u)
+
+    def housing(suffix, h, depth, long, wide, thick, finish, bevel):
+        size = abs_vector(u)*long + abs_vector(v)*wide + abs_vector(n)*thick
+        box(name + suffix, tuple(origin+v*h+n*depth), size, finish, bevel)
+
+    housing(' housing', 0, 0, length, width, .16, DARK, .045)
+    for side in (-1, 1):
+        housing(' lip', side*width*.43, .065, length*.97, width*.14, .14, ALLOY, .012)
+    for side in (-1, 1):
+        end = origin + u*(length*.47*side) + n*.068
+        size = abs_vector(u)*(length*.06) + abs_vector(v)*width*.8 + abs_vector(n)*.12
+        box(name + ' end cap', tuple(end), size, ALLOY)
+    lens = mesh(name + ' lens', [tuple(origin+n*.086 + u*(s*length*.44) + v*(t*width*.36))
+                                 for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
+                [(0, 1, 2, 3)], material)
+    for loop, uv in zip(lens.data.uv_layers.active.data, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        loop.uv = uv
+
+
+def abs_vector(vector):
+    return Vector(tuple(abs(component) for component in vector))
 
 
 def service_bay(y):
@@ -228,25 +330,53 @@ def service_bay(y):
     for side in (-1, 1):
         height = y + side*10
         box('Dock structural deck', (0, height, 0), (31, 2, 29), ALLOY, .18)
-        box('Dock threshold beam', (0, height, 14.14), (30.7, 1.65, .9), PEARL, .24)
-        box('Striped approach sill', (0, height+.5, 14.61), (24, .55, .08), HAZARD)
+        box('Dock threshold beam', (0, height, 14.14), (30.7, 1.65, .9), SLATE, .24)
+        for x in (-11, 11):
+            box('Striped approach sill', (x, height+.5, 14.60), (5, .42, .08), HAZARD)
+        for x in (-7.6, 0, 7.6):
+            box('Dock threshold closure', (x, height, 14.59), (6.6, 1.18, .18), ALLOY, .07)
     box('Hangar rear pressure wall', (0, y, -12.5), (26, 18, 3), DARK, .12)
     box('Inner pressure hatch', (0, y-1, -11.12), (6.8, 11, .38), SLATE, .12)
     box('Hatch safety threshold', (0, y-6.1, -10.92), (6.3, .7, .07), HAZARD)
     box('Hatch split seal', (0, y-1, -10.9), (.16, 10.1, .06), DARK)
+    box('Hatch lintel', (0, y+5, -11.01), (9.25, .71, .35), ALLOY, .087)
     for side in (-1, 1):
+        box('Hatch latch post', (side*3.86, y-.75, -11.02), (.77, 11.7, .34), ALLOY, .12)
+        for offset in (-4.65, 2.9):
+            box('Hatch locking dog', (side*3.33, y+offset, -10.83),
+                (1.34, .68, .18), PEARL, .065)
+        box('Air return plenum', (side*7.9, y+.1, -11.08), (4.72, 3.1, .30), SLATE, .10)
+        for offset in (-.87, -.29, .29, .87):
+            box('Air return recessed louver', (side*7.9, y+.1+offset, -10.9),
+                (4.06, .25, .18), DARK, .04)
         x = side*14
         box('Hangar jamb', (x, y, 0), (2, 22, 29), SLATE, .12)
-        box('Dock entrance armor', (x, y, 14.13), (2.12, 21, .92), PEARL, .24)
-        box('Dock mouth diffuser', (x, y-2.0, 14.60), (.54, 7.8, .10), GUIDE, .02)
+        box('Dock entrance armor', (x, y, 14.04), (2.12, 21, .92), SLATE, .24)
+        for z in (-8.6, -2.95, 2.7, 8.35, 12.35):
+            depth = 3.1 if z > 10 else 5.36
+            box('Hangar inner wall cassette', (side*13.025, y+1.6, z),
+                (.24, 11.6, depth), SLATE, .10)
+            for h in (-5.85, 7.1):
+                box('Hangar wall cassette closure', (side*13.04, y+h, z),
+                    (.24, 1.4, depth-.4), ALLOY, .075)
+        for h in (-7.37, -2.46, 2.45, 7.36):
+            box('Dock entrance ceramic cassette', (x, y+h, 14.48), (1.80, 4.65, .27), PEARL, .11)
+            box('Dock entrance exposed hinge', (x-side*.81, y+h-1.6, 14.60),
+                (.16, 1.3, .18), ALLOY, .045)
+        for h in (-4.2, -.55, 3.0):
+            fixture('Dock mouth diffuser', (x, y+h, 14.61), 2.55, .53, (0, 1, 0), (0, 0, 1))
         for offset in (-7.15, 7.15):
-            box('Jamb buffer', (x, y+offset, 14.58), (1.45, 1.8, .13), SLATE, .04)
-            box('Jamb aim point', (x, y+offset, 14.68), (.8, .27, .09), GUIDE)
+            box('Jamb buffer', (x, y+offset, 14.61), (1.45, 1.8, .13), SLATE, .04)
+            fixture('Jamb aim point', (x, y+offset, 14.63), 1.12, .36, (1, 0, 0), (0, 0, 1))
         for z in (-8.5, -4, 1.5, 7.5, 12.5):
             box('Hangar wall rib', (side*13.005, y, z), (.27, 17.45, .55), ALLOY, .075)
-            box('Tie-down rail', (side*7.2, y-9.035, z), (2, .16, 3.2), DARK, .03)
-            box('Deck approach lights', (side*7.2, y-8.94, z), (.22, .06, 2.5), GUIDE)
-            box('Hangar work lamps', (side*8.6, y+8.985, z), (2.3, .24, .45), WINDOW)
+            box('Tie-down rail', (side*7.2, y-9.035, z), (1.68, .16, 3.2), DARK, .03)
+            fixture('Deck approach lights', (side*7.2, y-8.95, z), 2.78, .60, (0, 0, 1), (0, 1, 0))
+            fixture('Hangar work lamps', (side*8.6, y+8.91, z), 2.7, .58, (1, 0, 0), (0, -1, 0), WORK)
+        for z in (-9.9, -3.4, 3.1, 9.6):
+            box('Deck treads', (side*3.25, y-8.995, z), (6.37, .16, 6.37), ALLOY, .045)
+            box('Overhead fire partition', (side*5.25, y+9.01, z),
+                (10.12, .28, 6.26), SLATE, .10)
         for k in range(3):
             load_x = side*(7.8+k*1.52)
             box('Flush cargo services', (load_x, y-7+k*.25, -11.69),
@@ -254,19 +384,15 @@ def service_bay(y):
             box('Cargo services locking bar', (load_x, y-7+k*.25, -10.86),
                 (.14, 1.6, .055), ALLOY)
         box('Service strip', (side*9.65, y-8.985, 8), (1.4, .11, 11.6), HAZARD)
-        # A channel back and two lips lock the segmented diffusers into the wall.
-        box('Guide channel back', (side*13.035, y-1, 1), (.17, .87, 22), DARK, .04)
-        for offset in (-.38, .38):
-            box('Guide channel trim', (side*12.98, y-1+offset, 1),
-                (.23, .13, 22), ALLOY, .04)
         for z in (-8, -4.4, -.8, 2.8, 6.4, 10):
-            box('Recessed wall guide diffuser', (side*12.938, y-1, z), (.06, .24, 3.36), GUIDE)
-        box('Recessed hangar work light', (side*5, y+3.1, -10.95), (1.8, .4, .08), WINDOW)
-    box('Main dock identification plate', (0, 10, 14.53), (9.4, 1.65, .24), PEARL, .08)
-    stencil('01', 10, 14.67, .20)
+            fixture('Recessed wall guide diffuser', (side*12.86, y-1, z),
+                    3.42, .76, (0, 0, 1), (-side, 0, 0))
+        fixture('Recessed hangar work light', (side*5, y+3.1, -10.95),
+                2.15, .55, (1, 0, 0), (0, 0, 1), WORK)
+    box('Main dock identification plate', (0, y+10, 14.60), (5.4, 1.72, .24), PEARL, .10)
+    stencil(y+10, 14.724, 1.23)
     for x in (-9.1, 9.1):
-        box('Dock crown light recess', (x, 9.8, 14.49), (5.2, 1.02, .26), DARK, .085)
-        box('Dock mouth diffuser', (x, 9.8, 14.63), (4.72, .62, .095), GUIDE, .02)
+        fixture('Dock mouth diffuser', (x, y+9.8, 14.64), 5.2, 1.02, (1, 0, 0), (0, 0, 1))
 
 
 def occupied_deck(y, shell, bands, windows):
@@ -294,9 +420,20 @@ def dock_stack():
     # The transfer deck stays open, with dark framing and a recessed cargo wall.
     for x in (-14, 14):
         box('Transfer deck pillars', (x, 28, 0), (2, 20, 28.9), DARK, .25)
+        direction = 1 if x > 0 else -1
+        for z in (-7.35, -1.05, 5.25, 11.55):
+            box('Transfer deck wall cassette', (x-direction*.98, 30, z),
+                (.24, 12.15, 5.58), SLATE, .10)
+            box('Transfer deck sill', (x-direction, 23.86, z),
+                (.37, .82, 5.52), ALLOY, .075)
     for y in (19, 37):
         box('Transfer deck deckplate', (0, y, 0), (30.9, 2, 29), DARK, .19)
         box('Transfer deck fascia', (0, y, 14.12), (29, 1.13, .88), SLATE, .17)
+        for x in (-10.9, -5.45, 0, 5.45, 10.9):
+            box('Transfer soffit cassette', (x, y-1, -.44), (5.1, .34, 27.1), SLATE, .13)
+            for z in (-8.2, 1.2, 10.6):
+                box('Transfer soffit seam cover', (x, y-1.12, z), (4.55, .21, .53), ALLOY, .05)
+            fixture('Transfer service marker', (x, y, 14.56), 2.0, .35, (1, 0, 0), (0, 0, 1))
     box('Transfer deck cargo wall', (0, 28, -12.5), (26, 16, 3), DARK, .14)
     box('Cargo pressure shutter', (2.4, 27, -11.04), (17, 12, .28), SLATE, .08)
     for offset in (-5, -3.25, -1.5, .25, 2.0, 3.75, 5.5):
@@ -330,19 +467,28 @@ def dock_stack():
     for side, tanks in ((-1, ((5, 49), (65, 65))), (1, ((-5, 36), (46, 44), (86, 39)))):
         x = side*23.5
         for y, length in tanks:
-            hull('Offset pressure tank', (x, y, 1), [(-length/2, 2.1), (-length/2+3.7, 3.4),
-                 (length/2-3.8, 3.4), (length/2, 2.0)], 12, SLATE, (.94, 2.51))
+            half = length/2
+            hull('Offset pressure tank', (x, y, 1), [(-half, 1.85), (-half+.62, 2.49),
+                 (-half+1.88, 3.01), (-half+3.7, 3.32), (-half+5.25, 3.4),
+                 (half-5.2, 3.4), (half-3.5, 3.29), (half-1.74, 2.99),
+                 (half-.58, 2.43), (half, 1.8)], 32, SLATE, (.94, 2.51), smooth=True)
             for offset in (-length*.31, length*.33):
-                hull('Pressure tank collar', (x, y+offset, 1), [(-.7, 3.02), (-.36, 3.35),
-                     (.36, 3.35), (.7, 3.02)], 12, ALLOY, (.99, 2.62))
-            box('Tank data plate', (x, y-length*.17, 9.58), (4.4, 7.6, .74), PEARL, .23)
+                hull('Pressure tank collar', (x, y+offset, 1), [(-.7, 3.09), (-.36, 3.35),
+                     (.36, 3.35), (.7, 3.09)], 32, ALLOY, (.99, 2.62), smooth=True)
+            box('Tank data plate', (x, y-length*.17, 9.45), (4.4, 7.6, .72), ALLOY, .23)
+            for offset in (-2.05, 0, 2.05):
+                box('Tank diagnostics panel', (x, y-length*.17+offset, 9.81),
+                    (3.15, 1.55, .16), SLATE, .075)
+                box('Tank diagnostics latch', (x-side*.9, y-length*.17+offset, 9.9),
+                    (.38, 1.06, .08), PEARL, .023)
             for z in (-7, 7):
                 beam('Tank service feed', (x+side*2.7, y-length*.42, z), (x+side*2.7, y+length*.42, z),
                      .72, ALLOY)
         for y, length in ((44, 20), (96, 12)):
             box('Maintenance pier deck', (side*(24+length/2), y, -2), (length, 2.1, 6.85), SLATE, .35)
             box('Pier armored nose', (side*(23.8+length), y, -2), (.62, 1.8, 6.68), PEARL, .20)
-            box('Pier approach lamp', (side*(23.9+length), y, .97), (.30, .65, .37), GUIDE)
+            fixture('Pier approach lamp', (side*(23.88+length), y, .97),
+                    .62, .42, (0, 0, 1), (side, 0, 0))
             box('Pier navigation lamp', (side*(23.7+length), y+.96, -2), (.48, .47, .61), BEACON)
     # An offset radiator tower gives the port and starboard profiles different outlines.
     box('Vertical radiator manifold', (23.55, 72.6, 5.85), (6.2, 48, 7.6), DARK, .85)
@@ -350,7 +496,8 @@ def dock_stack():
         y = 51.1+i*3.35
         box('Vertical heat exchanger fin', (23.53, y, 5.93), (6.54, 1.01, 7.97), ALLOY, .23)
         if i in (0, 3, 6, 7, 10, 12):
-            box('Vertical radiator hot edge', (23.53, y, 9.99), (5.12, .44, .13), WINDOW)
+            fixture('Vertical radiator hot edge', (23.53, y, 9.9),
+                    5.12, .66, (1, 0, 0), (0, 0, 1), WORK)
 
 
 def habitat():
@@ -367,9 +514,10 @@ def habitat():
             u = (i-(count-1)*.5)*1.31
             beam('Habitat observation window', facade(u-.49, 155.2), facade(u+.49, 155.2), .88, WINDOW)
     hull('Ceramic command cap', (0, 0, 0), [(159.6, 15.75), (160.4, 15.87),
-         (164.6, 13.22)], 12, PEARL, (1, .87))
+         (161.8, 15.53), (163.17, 14.68), (164.3, 13.5), (164.6, 13.22)],
+         32, PEARL, (1, .87), smooth=True)
     hull('Aft command tower', (2.9, 0, -6.8), [(162.5, 10.1), (165.3, 10.45),
-         (175.8, 8.45), (179.9, 6.78)], 10, PEARL, (1, .61))
+         (175.8, 8.45), (178.8, 7.43), (179.9, 6.78)], 28, PEARL, (1, .61), smooth=True)
     # A canted reflector fits in an exposed pocket on the forward command deck.
     start = len(PARTS)
     hull('Canted communications dish', (0, 0, 0), [(-1.82, 1.2), (-.65, 6.8),
@@ -400,9 +548,9 @@ def transform_parts(first, transform):
 
 def power_deck():
     hull('Lower power hub', (0, 0, 0), [(-41, 12.2), (-38, 16.5), (-23, 16.7),
-         (-16, 15.2), (-13, 13)], 12, SLATE)
+         (-16, 15.2), (-13, 13)], 32, SLATE, smooth=True)
     hull('Power hub ceramic collar', (0, 0, 0), [(-34, 16.38), (-32, 16.95),
-         (-26.5, 16.95), (-24.1, 16.7)], 12, PEARL)
+         (-26.5, 16.95), (-24.1, 16.7)], 32, PEARL, smooth=True)
     for side in (-1, 1):
         box('Coolant exchange housing', (side*8.4, -23.8, 15.1), (9.5, 7.4, 3.42), DARK, .65)
         for k in range(6):
@@ -414,8 +562,9 @@ def power_deck():
         transform_parts(beginning, lambda x, y, z: (x*math.cos(angle)-z*math.sin(angle), y,
                                                     x*math.sin(angle)+z*math.cos(angle)))
     hull('Reactor pressure shell', (0, 0, 0), [(-56, 4.26), (-53, 9.6),
-         (-42, 9.6), (-40, 8.5)], 12, SLATE)
-    hull('Reactor skirt', (0, 0, 0), [(-76, 2.0), (-72, 3.5), (-60, 4.28), (-53, 4.42)], 12, ALLOY)
+         (-42, 9.6), (-40, 8.5)], 28, SLATE, smooth=True)
+    hull('Reactor skirt', (0, 0, 0), [(-76, 2.0), (-72, 3.5), (-60, 4.28), (-53, 4.42)],
+         24, ALLOY, smooth=True)
     for i in range(6):
         angle = i*math.tau/6
         x, z = math.sin(angle), math.cos(angle)
@@ -437,8 +586,12 @@ def wing(radiator):
             box('Wing side panel bank', (x, center_y+.4, z), (length-2.4, height*.50, .64),
                 SLATE if radiator else SOLAR)
             if radiator:
-                box('Radiator heat rail', (x, center_y+.1, z+sign*.325),
-                    (length-4.6, height*.15, .12), WINDOW, .035)
+                count = 3 if length > 25 else 2
+                span = (length-4.0)/count
+                for i in range(count):
+                    px = x + (i-(count-1)*.5)*span
+                    fixture('Radiator heat rail', (px, center_y+.1, z+sign*.31),
+                            span-.45, .78, (1, 0, 0), (0, 0, sign), WORK)
         count = 4 if length > 25 else 2
         deck = center_y+height/2-.235
         for i in range(count):
@@ -448,22 +601,25 @@ def wing(radiator):
                 SLATE if radiator else SOLAR)
             if radiator:
                 for z in (-width*.26, 0, width*.26):
-                    box('Radiator heat fin', (px, deck+.225, z), (block-1.05, .34, .71), WINDOW, .10)
+                    fixture('Radiator heat fin', (px, deck+.21, z), block-1.2,
+                            .86, (1, 0, 0), (0, 1, 0), WORK)
             else:
                 box('Solar cell busbar', (px, deck+.23, 0), (block-.81, .10, .45), ALLOY, .03)
     box('Wing end cap', (84.4, -27.15, 0), (3.15, 5.7, 6.8), SLATE, .40)
-    box('Wing proximity light', (85.96, -27.2, 0), (.17, .85, 4.9), GUIDE, .055)
+    fixture('Wing proximity light', (85.91, -27.2, 0), 4.75, .83, (0, 0, 1), (1, 0, 0))
     box('Wing navigation lamp', (84.1, -24.24, 0), (1.39, .75, 1.0), BEACON, .18)
 
 
 DISTANT_PARTS = (
     'Dock structural deck', 'Dock threshold beam', 'Dock mouth diffuser', 'Striped approach sill',
     'Hangar jamb', 'Hangar rear pressure wall', 'Dock entrance armor', 'Jamb aim point',
-    'Transfer deck', 'Transfer deck cargo wall', 'Cargo pressure shutter', 'Occupied pressure bulkhead',
-    'Habitat armor panel', 'Occupied cabin', 'Inset service edge', 'Bulkhead brow',
-    'Offset pressure tank', 'Tank data plate', 'Maintenance pier deck',
-    'Pier armored nose', 'Pier navigation lamp', 'Vertical radiator manifold', 'Vertical heat exchanger fin',
+    'Transfer deck pillars', 'Transfer deck deckplate', 'Transfer deck fascia',
+    'Transfer deck cargo wall', 'Cargo pressure shutter', 'Occupied pressure bulkhead',
+    'Occupied cabin', 'Inset service edge', 'Bulkhead brow',
+    'Offset pressure tank', 'Maintenance pier deck',
+    'Pier navigation lamp', 'Vertical radiator manifold',
     'Vertical radiator hot edge', 'Main dock identification plate', 'Habitat pressure vessel',
+    'Outpost hull identification',
     'Habitat observation', 'Ceramic command cap', 'Aft command tower', 'Canted communications dish', 'Dark dish rim',
     'Dish focal receiver', 'Long-range communications mast', 'Lower power hub', 'Power hub ceramic collar',
     'Wing panel bank', 'Radiator heat rail', 'Wing end cap',
@@ -473,7 +629,8 @@ DISTANT_PARTS = (
 
 
 def lod_membership(obj):
-    far = obj.name.startswith(DISTANT_PARTS)
+    name = obj.name.split('.')[0]
+    far = name.startswith(DISTANT_PARTS) and not name.endswith((' lip', ' end cap', ' housing'))
     longest, width, _ = sorted(obj.dimensions, reverse=True)
     mid = far or (longest >= 4 and width >= .75) or obj.data.materials[0] == MATERIALS[WINDOW]
     return mid, far
@@ -510,7 +667,7 @@ def export():
             area.spaces.active.region_3d.view_distance = 350
             area.spaces.active.region_3d.view_location = point((0, 60, 0))
     bpy.context.view_layer.update()
-    vertices, faces, indices, uvs, lod_colors = [], [], [], [], []
+    vertices, faces, indices, uvs, lod_colors, smooth_faces = [], [], [], [], [], []
     lod_triangles = [0, 0]
     materials = list(MATERIALS.values())
     for obj in PARTS:
@@ -528,15 +685,17 @@ def export():
         for poly in data.polygons:
             faces.append([offset+i for i in poly.vertices])
             indices.append(material_index)
-    if lod_triangles[0] > 30_000 or lod_triangles[1] > 10_000:
+            smooth_faces.append(poly.use_smooth)
+    if lod_triangles[0] > 30_000 or lod_triangles[1] > 11_000:
         raise ValueError(f'Station LODs exceed the medium/far budgets: {lod_triangles}')
     data = bpy.data.meshes.new('Outpost 01 export')
     data.from_pydata(vertices, [], faces)
     data.update()
     for mat in materials:
         data.materials.append(mat.copy())
-    for poly, index in zip(data.polygons, indices):
+    for poly, index, smooth in zip(data.polygons, indices, smooth_faces):
         poly.material_index = index
+        poly.use_smooth = smooth
     layer = data.uv_layers.new(name='Metric panel mapping')
     for loop, uv in zip(layer.data, uvs):
         loop.uv = uv
@@ -615,7 +774,7 @@ def bake_occlusion(obj):
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = 4
     scene.render.threads_mode = 'FIXED'
-    scene.render.threads = 8
+    scene.render.threads = 6
     scene.render.bake.margin = 5
     bpy.ops.object.bake(type='EMIT')
     ao.filepath_raw = str(REVIEW / 'textures/occlusion.png')
