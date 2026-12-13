@@ -25,6 +25,49 @@ func fly(pilot: Pilot, seconds: float, speed: Callable) -> void:
 		pilot.exhaust._process(STEP)
 
 
+## Largest distance of a trail point from the straight line aft of its head.
+func trail_bend(exhaust: ShipExhaust, line: PackedVector3Array) -> float:
+	var aft := exhaust.global_basis.z.normalized()
+	var widest := 0.0
+	for point in line:
+		var offset := point - line[0]
+		widest = maxf(widest, (offset - aft * offset.dot(aft)).length())
+	return widest
+
+
+func check_trails(pilot: Pilot) -> void:
+	var exhaust := pilot.exhaust
+	var radius := exhaust.nozzles[0].w
+	fly(pilot, 1.0, func(_t: float) -> float: return 0.0)
+	var idle_reach := exhaust.centerlines[0][0].distance_to(exhaust.centerlines[0][-1]) if not exhaust.centerlines.is_empty() else 0.0
+	check(exhaust.centerlines.size() == exhaust.nozzles.size(), "Every nozzle draws a trail")
+	pilot.boosting = true
+	fly(pilot, 1.0, func(_t: float) -> float: return 83.0)
+	var line: PackedVector3Array = exhaust.centerlines[0]
+	var reach := line[0].distance_to(line[-1])
+	check(reach > idle_reach * 3.0 and reach > radius * 40.0, "Boosting stretches the trail well beyond the idle glow")
+	check(reach < exhaust.trail_length(radius) * 1.3, "Trail length follows the plume length, not the ship's speed")
+	check(line[0].distance_to(exhaust.to_global(Vector3(exhaust.nozzles[0].x, exhaust.nozzles[0].y, exhaust.nozzles[0].z))) < radius, "The trail starts at its nozzle")
+	check(trail_bend(exhaust, line) < 0.05, "Straight flight leaves a straight trail")
+	var widths: PackedFloat32Array = exhaust.half_widths[0]
+	check(widths[0] > widths[-1] * 3.0, "The trail tapers towards its tail")
+	var elapsed := 0.0
+	while elapsed < 0.3:
+		elapsed += STEP
+		pilot.rotate_y(1.5 * STEP)
+		pilot.global_position += -pilot.global_basis.z * 83.0 * STEP
+		pilot.exhaust._process(STEP)
+	line = exhaust.centerlines[0]
+	var side := (line[-1] - line[0]).dot(exhaust.global_basis.x)
+	check(side < -radius * 4.0, "Turning left curves the trail along the arc just flown")
+	check(trail_bend(exhaust, line) > radius * 4.0, "A turning trail is no longer a straight beam")
+	pilot.boosting = false
+	pilot.global_position += Vector3(0, 0, 5000)
+	pilot.exhaust._process(STEP)
+	check(exhaust.centerlines.is_empty(), "Rescues and jumps clear the trail instead of drawing it across the map")
+	fly(pilot, 1.5, func(_t: float) -> float: return 0.0)
+
+
 func run() -> void:
 	for id: String in ShipCatalog.MODELS:
 		var nozzles: Array = ShipCatalog.info(id).get("exhausts", [])
@@ -86,6 +129,8 @@ func run() -> void:
 		exhaust._process(STEP)
 	check(exhaust.tail_offset(10.0).x < -0.3, "Drifting sideways leaves the plume tail behind")
 	fly(pilot, 1.5, func(_t: float) -> float: return 0.0)
+	# Engine trails are ribbons through each nozzle's world-space history.
+	check_trails(pilot)
 	pilot.set_ship_model("yamato")
 	check(is_instance_valid(pilot.exhaust) and pilot.exhaust.get_parent() == pilot.model and pilot.exhaust.nozzles.size() == 4, "Changing hulls rebuilds the exhaust on the new nozzles")
 	var server_pilot := Pilot.new()

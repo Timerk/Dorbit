@@ -1382,7 +1382,7 @@ without changing combat timing, damage, networking or server behaviour:
   fireballs that cool from white through orange to soot, a short heat ring (about
   0.3 seconds, ending near 1.4 times the fireball's radius) that is thick, noise-broken
   and faded, only adds light and bends the scene (a soft ring on Low; blasts under
-  4.5 m skip it), charred hull fragments, burning debris trails,
+  4.5 m skip it), charred hull fragments, tumbling hull chunks,
   embers and smoke that lingers for about three seconds. Puff count, offsets, flash
   tint and fragment count are randomized, and hulls larger than 8 m break up in one
   or two delayed secondary blasts. The 1.2-second root and loot timing are unchanged;
@@ -1392,15 +1392,24 @@ without changing combat timing, damage, networking or server behaviour:
   shield runs low.
 - Kill debris is irregular charred hull plates and shards (three flat-shaded mesh
   variants, every kill mixing all three) with varied size and spin. Torn edges glow
-  orange and cool through dull red to black within about a second.
-- Fireballs and smoke are round, noise-eroded sprites with no visible quad edges.
-  They use premultiplied alpha, so burning gas adds HDR light while cooled soot
-  occludes, and fade softly where they cut through hulls (depth fade on both renderers).
+  orange and cool through dull red to black within about a second. The pooled debris
+  particles draw the same fragment meshes, lit, each tumbling about its own axis, so
+  no debris draws as a glowing streak that could read as a laser bolt.
+- Fireballs are round, noise-eroded sprites with no visible quad edges. They use
+  premultiplied alpha, so burning gas adds HDR light while cooled soot occludes.
+  Smoke puffs are lit by the sun and effect lights through a rounded, noise-bumped
+  normal, so each puff has a lit and a shadowed side, plus a floor of scattered light
+  so smoke seen against the sun still reads. Fresh smoke glows from the fire for about
+  0.4 s; puffs then billow to about twice their size and thin out over 3.4 s. Both
+  fade softly where they cut through hulls (depth fade on both renderers).
 - Effects tune a few constants per renderer on their shared materials
   (`CombatVfx.tune_material`): on Forward+, laser cores are about 3.5 times hotter
-  with a wider soft halo, sparks are brighter and the flash bloom is tighter; on
-  Compatibility, smoke and cooled fireball soot are lighter and more opaque so they
-  read against black space.
+  with a wider soft halo, sparks are brighter and the flash bloom is tighter. On
+  Compatibility, cooled fireball soot is lighter and more opaque, and smoke gets more
+  scattered light and opacity, so they read against black space. Compatibility
+  tonemaps each additive material alone, which bleached hostile lasers into a thin
+  pale line, so there the beam keeps its hue in the core, resaturates its tint and
+  draws a wider, brighter halo. Engine trails run a cooler core and a brighter tail there.
 - Every effect material and particle shader is drawn once by an invisible probe
   (`CombatVfx.build_warm_probe`) registered with `BrowserWarmup.probe_factories` (the
   loading-pass hook from the Cinematic renderer work; builds without it skip it), and
@@ -1440,17 +1449,27 @@ without changing combat timing, damage, networking or server behaviour:
     round discs. It is held to six noise lookups per pixel for fill rate.
   - Pooled particles step at a fixed 60 Hz with interpolation. With a variable step,
     Compatibility dropped long bursts after about half a second, losing the embers,
-    debris trails and smoke.
+    debris and smoke.
 - The hit that empties a shield shatters: the hex cells around the impact tear off
   as one mesh of spinning, cooling shards (`CombatVfx.shield_shards`, on the shield
   shader's lattice). A white starburst, a blue bloom and a brief crackle of arcs run
   over the bubble, then the shot reaches the hull in sparks about 0.09 s later.
   Nothing stays after 0.65 s, so a 0 shield still shows no dome.
-- Boost and thrust plumes taper to a fine tail, throb and sway with turbulence, and
-  dissolve into flickering wisps. The tail trails the ship's motion: turning curves
-  it along the arc just flown, and sideways drift leaves it behind. The offset comes
-  from the exhaust node's turn rate and sideways velocity, assumes plume gas leaves
-  the nozzle at 45 m/s, and is capped at 30% of the plume's length.
+- Each nozzle has a short hot plume and a camera-facing engine trail ribbon built from
+  the nozzle's world-space history (`ShipExhaust`), so the trail curves along the path
+  actually flown and sideways drift leaves it behind. The trail tapers to under a fifth
+  of its width and fades from a white-cyan core to a deep blue tail that frays into
+  flickering wisps. Its length follows thrust (about 8 nozzle radii idle and 80 at full
+  thrust, nearly doubled on boost), not the ship's speed. Gas heading towards the
+  camera fades out from about half of the nozzle's depth, so the chase view shows a
+  short tapering plume rather than two beams reaching down to the screen edge, while
+  side views and turns show the full curve. Rescues and jumps clear the history. Both
+  renderers draw the same geometry, so the trail length matches.
+- On Compatibility, the sky blends a blurred copy of the nebula painting into its gas
+  structure and trims the gas brightness, since without bloom, TAA and volumetric haze
+  the painted dust lanes read as hard cut-outs. Asteroids there use less metal and
+  specular and a warmer albedo (except Sylith ice), because without SSAO the cool
+  ambient and sky reflections turned brown rock blue-grey.
 
 `tests/combat_vfx_gallery.gd` renders fixed shield, hull, hostile-fire and explosion
 review shots (including the shield break and a boosting turn) on either renderer to

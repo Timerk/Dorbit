@@ -2,8 +2,12 @@ class_name ShipExhaust
 extends Node3D
 ## Presentation-only ion drive plumes behind each modeled nozzle. Thrust is
 ## inferred from rendered motion, so remote pilots animate without network state.
+## Each nozzle has a short hot plume at the nozzle plus a camera-facing trail ribbon
+## built from the nozzle's world-space history, so the trail curves along the path
+## actually flown, tapers and frays into wisps.
 
 const PLUME_SHADER := preload("res://shaders/ion_exhaust.gdshader")
+const TRAIL_SHADER := preload("res://shaders/engine_trail.gdshader")
 const IDLE_THROTTLE: float = 0.12 # Nozzles keep a faint glow while drifting or parked.
 const CRUISE_THROTTLE: float = 0.3 # Holding cruise speed sustains a short plume.
 const FULL_THRUST_ACCELERATION: float = 30.0 # Flight acceleration is 40 m/s².
@@ -14,8 +18,21 @@ const TELEPORT_SPEED: float = 400.0 # Rescues, jumps and corrections reset track
 const GLOW_TINT := Color(0.45, 0.85, 1.0)
 const BOOST_GLOW_TINT := Color(0.62, 0.9, 1.0) # Hotter, whiter blue; stays in the engine's family.
 const GAS_SPEED: float = 45.0 # How fast plume gas leaves the nozzle; slower gas trails further.
-const MAX_BEND: float = 0.3 # Tail offset limit, as a fraction of plume length.
+const MAX_BEND: float = 0.3 # Plume tail offset limit, as a fraction of plume length.
 const BEND_RATE: float = 6.0
+const TRAIL_STEP: float = 1.0 / 60.0 # History spacing; the trail head always sits on the nozzle.
+const TRAIL_POINTS: int = 40 # History samples kept per nozzle.
+const TRAIL_MAX_AGE: float = 0.6
+# Trail length in nozzle radii at idle and full thrust; boost lengthens it further.
+const TRAIL_IDLE_LENGTH: float = 8.0
+const TRAIL_THRUST_LENGTH: float = 80.0
+const TRAIL_BOOST_SCALE: float = 0.9
+const TRAIL_WIDTH: float = 1.6 # Half width at the nozzle, in nozzle radii.
+const TRAIL_TAPER: float = 0.18 # Half width left at the tail, as a fraction.
+const TRAIL_LENS_KEEP: float = 0.85 # See lens_fade().
+const TRAIL_LENS_GONE: float = 0.5
+
+static var _trail_surface: ShaderMaterial
 
 var ship: Pilot
 var throttle: float = IDLE_THROTTLE
@@ -32,8 +49,17 @@ var boost_clock: float = 0.0
 var forward_speed: float = 0.0
 var forward_acceleration: float = 0.0
 var last_basis: Basis
-var turn: Vector2 = Vector2.ZERO # Smoothed turn rate swinging the tail, exhaust-local x and y, rad/s.
+var turn: Vector2 = Vector2.ZERO # Smoothed turn rate swinging the plume, exhaust-local x and y, rad/s.
 var slip: Vector2 = Vector2.ZERO # Smoothed sideways velocity, exhaust-local x and y, m/s.
+var trail: MeshInstance3D
+var trail_mesh := ArrayMesh.new()
+var trail_clock: float = 0.0
+var trail_life: float = 0.1 # How long trail gas lives right now, seconds.
+## Per nozzle: emission points and drift velocities (world), emission times and (throttle, boost).
+var histories: Array[Dictionary] = []
+## The last built trail per nozzle: centreline from the nozzle back, and half widths.
+var centerlines: Array[PackedVector3Array] = []
+var half_widths: Array[PackedFloat32Array] = []
 
 
 static func attach(model: Node3D, pilot: Pilot) -> ShipExhaust:
@@ -46,6 +72,15 @@ static func attach(model: Node3D, pilot: Pilot) -> ShipExhaust:
 	return exhaust
 
 
+## The trail material every ship shares; all per-ship data travels in the vertices.
+static func trail_material() -> ShaderMaterial:
+	if _trail_surface == null:
+		_trail_surface = ShaderMaterial.new()
+		_trail_surface.shader = TRAIL_SHADER
+		CombatVfx.tune_material("trail_material", _trail_surface)
+	return _trail_surface
+
+
 func _ready() -> void:
 	plume_surface.shader = PLUME_SHADER
 	var cone := CylinderMesh.new()
@@ -53,7 +88,7 @@ func _ready() -> void:
 	cone.bottom_radius = 1.0 # ion_exhaust.gdshader tapers and bends the tube.
 	cone.height = 1.0
 	cone.radial_segments = 12
-	cone.rings = 18
+	cone.rings = 10
 	cone.cap_top = false
 	cone.cap_bottom = false
 	for nozzle in nozzles:
@@ -64,6 +99,8 @@ func _ready() -> void:
 		# Flares share the combat glow mesh and material; present() sets per-instance tint and fade.
 		var flare := SectorVisuals.effect_mesh(self, "glow", "glow_material", Vector3(nozzle.x, nozzle.y, nozzle.z + nozzle.w * 0.5), Vector3.ONE)
 		flares.append(flare)
+		histories.append({})
+	clear_trail()
 	if not nozzles.is_empty():
 		var center := Vector3.ZERO
 		var radius := 0.0
@@ -76,6 +113,18 @@ func _ready() -> void:
 		engine_light.omni_range = maxf(radius * 14.0, 6.0)
 		engine_light.omni_attenuation = 1.6
 		add_child(engine_light)
+		# The trail lives in world space: it is drawn where the gas was left, not
+		# where the ship is now.
+		trail = MeshInstance3D.new()
+		trail.name = "Trail"
+		trail.mesh = trail_mesh
+		trail.material_override = trail_material()
+		trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		trail.extra_cull_margin = 4.0
+		trail.top_level = true
+		add_child(trail)
+		trail.global_transform = Transform3D.IDENTITY
+		trail.set_instance_shader_parameter("seed", randf() * 10.0)
 	present()
 
 
@@ -97,6 +146,7 @@ func track(delta: float) -> void:
 		last_basis = global_basis.orthonormalized()
 		turn = Vector2.ZERO
 		slip = Vector2.ZERO
+		clear_trail()
 		return
 	var speed := (location - last_position).dot(-ship.global_basis.z) / delta
 	var smoothed := lerpf(forward_speed, speed, 1.0 - exp(-delta * 10.0))
@@ -124,6 +174,7 @@ func track(delta: float) -> void:
 		target = 1.0
 	throttle = lerpf(throttle, target, 1.0 - exp(-delta * (RISE_RATE if target > throttle else FALL_RATE)))
 	boost = lerpf(boost, boost_target, 1.0 - exp(-delta * (RISE_RATE if boost_target > boost else FALL_RATE)))
+	record_trail(delta)
 
 
 func present() -> void:
@@ -137,7 +188,8 @@ func present() -> void:
 		engine_light.light_energy = (0.4 + 2.2 * throttle) * (1.0 + 0.5 * boost)
 	for index in nozzles.size():
 		var nozzle := nozzles[index]
-		var length := nozzle.w * (4.0 + 22.0 * throttle) * (1.0 + 0.5 * boost)
+		# The cone is only the hot, collimated neck; the trail ribbon carries the length.
+		var length := nozzle.w * (2.5 + 9.5 * throttle) * (1.0 + 0.3 * boost)
 		var width := nozzle.w * (0.85 + 0.3 * throttle) * (1.0 + 0.15 * boost)
 		plumes[index].position = Vector3(nozzle.x, nozzle.y, nozzle.z + length * 0.5)
 		plumes[index].scale = Vector3(width, length, width)
@@ -146,6 +198,7 @@ func present() -> void:
 		flares[index].scale = Vector3.ONE * nozzle.w * (3.0 + 5.0 * throttle) * (1.0 + 0.4 * boost)
 		flares[index].set_instance_shader_parameter("tint", tint)
 		flares[index].set_instance_shader_parameter("opacity", opacity)
+	build_trail()
 
 
 ## Where the tail of a plume `length` metres long has drifted from the nozzle axis,
@@ -154,3 +207,161 @@ func present() -> void:
 func tail_offset(length: float) -> Vector2:
 	var age := length / GAS_SPEED
 	return (-(turn * length + slip) * age * 0.5).limit_length(length * MAX_BEND)
+
+
+## Trail length in metres for a nozzle at the current throttle and boost.
+func trail_length(radius: float) -> float:
+	return radius * lerpf(TRAIL_IDLE_LENGTH, TRAIL_THRUST_LENGTH, throttle) * (1.0 + TRAIL_BOOST_SCALE * boost)
+
+
+func clear_trail() -> void:
+	for history in histories:
+		history["origins"] = PackedVector3Array()
+		history["drifts"] = PackedVector3Array()
+		history["births"] = PackedFloat32Array()
+		history["states"] = PackedVector2Array()
+	trail_mesh.clear_surfaces()
+
+
+## Samples each nozzle into its history. Gas keeps its emission point and drifts aft
+## at GAS_SPEED from where the nozzle pointed, so a turn leaves a curved trail and the
+## trail's length follows the ship's speed. Lifetime is set so a straight trail is
+## about trail_length() long whatever the speed.
+func record_trail(delta: float) -> void:
+	if histories.is_empty():
+		return
+	trail_clock += delta
+	var aft := global_basis.z.normalized()
+	var reach := GAS_SPEED * (0.35 + 0.65 * throttle)
+	var drift := aft * reach
+	trail_life = clampf(trail_length(nozzles[0].w) / (reach + maxf(forward_speed, 0.0)), 0.05, TRAIL_MAX_AGE)
+	for index in nozzles.size():
+		var history: Dictionary = histories[index]
+		var origins: PackedVector3Array = history["origins"]
+		var drifts: PackedVector3Array = history["drifts"]
+		var births: PackedFloat32Array = history["births"]
+		var states: PackedVector2Array = history["states"]
+		if births.is_empty() or trail_clock - births[births.size() - 1] >= TRAIL_STEP:
+			var nozzle := nozzles[index]
+			origins.append(to_global(Vector3(nozzle.x, nozzle.y, nozzle.z + nozzle.w * 0.3)))
+			drifts.append(drift)
+			births.append(trail_clock)
+			states.append(Vector2(throttle, boost))
+		# Drop gas older than the current lifetime, keeping one point past it to clip against.
+		var expired := 0
+		while expired + 1 < births.size() and (trail_clock - births[expired + 1] >= trail_life or births.size() - expired > TRAIL_POINTS):
+			expired += 1
+		if expired > 0:
+			origins = origins.slice(expired)
+			drifts = drifts.slice(expired)
+			births = births.slice(expired)
+			states = states.slice(expired)
+		# Packed arrays copy on write, so store them back.
+		history["origins"] = origins
+		history["drifts"] = drifts
+		history["births"] = births
+		history["states"] = states
+
+
+## Rebuilds the trail ribbons: one camera-facing strip per nozzle from the live nozzle
+## position back through its history. The shader turns each strip to face the camera.
+func build_trail() -> void:
+	if trail == null:
+		return
+	trail_mesh.clear_surfaces()
+	centerlines.clear()
+	half_widths.clear()
+	if not tracking or not is_inside_tree():
+		return
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var colors := PackedColorArray()
+	var camera := get_viewport().get_camera_3d()
+	var eye := camera.global_transform if camera != null else Transform3D()
+	if camera == null:
+		eye.origin = Vector3(0.0, 0.0, 1e6) # No camera: nothing fades.
+	var indices := PackedInt32Array()
+	for index in nozzles.size():
+		var nozzle := nozzles[index]
+		var history: Dictionary = histories[index]
+		var origins: PackedVector3Array = history["origins"]
+		var count := origins.size()
+		if count == 0:
+			continue
+		var drifts: PackedVector3Array = history["drifts"]
+		var births: PackedFloat32Array = history["births"]
+		var states: PackedVector2Array = history["states"]
+		# The head sits on the nozzle now; history runs newest to oldest behind it.
+		var points := PackedVector3Array([to_global(Vector3(nozzle.x, nozzle.y, nozzle.z + nozzle.w * 0.3))])
+		var ages := PackedFloat32Array([0.0])
+		var heats := PackedVector2Array([Vector2(throttle, boost)])
+		for back in range(count - 1, -1, -1):
+			var age := trail_clock - births[back]
+			if age <= 0.0:
+				continue
+			var point := origins[back] + drifts[back] * age
+			if age >= trail_life:
+				# Clip the last segment where the gas reaches the end of its life.
+				var previous_age := ages[ages.size() - 1]
+				var cut := clampf((trail_life - previous_age) / maxf(age - previous_age, 0.0001), 0.0, 1.0)
+				points.append(points[points.size() - 1].lerp(point, cut))
+				ages.append(trail_life)
+				heats.append(states[back])
+				break
+			points.append(point)
+			ages.append(age)
+			heats.append(states[back])
+		if points.size() < 2:
+			continue
+		var start := vertices.size()
+		var head_depth := depth(points[0], eye)
+		var widths := PackedFloat32Array()
+		var last := points.size() - 1
+		for step in points.size():
+			var toward := (points[maxi(step - 1, 0)] - points[mini(step + 1, last)])
+			if toward.length_squared() < 0.000001:
+				toward = -global_basis.z
+			var along := clampf(ages[step] / trail_life, 0.0, 1.0)
+			var state := heats[step]
+			var half_width := nozzle.w * TRAIL_WIDTH * lerpf(1.0, TRAIL_TAPER, along) * (0.7 + 0.3 * state.x) * (1.0 + 0.2 * state.y)
+			widths.append(half_width)
+			var heat := (0.25 + 0.75 * state.x) * lens_fade(points[step], head_depth, eye)
+			for side in [-1.0, 1.0]:
+				vertices.append(points[step])
+				normals.append(toward.normalized())
+				uvs.append(Vector2(along, side))
+				uv2s.append(Vector2(half_width, heat))
+				colors.append(Color(state.y, 0.0, 0.0))
+			if step < last:
+				var a := start + step * 2
+				indices.append_array([a, a + 1, a + 2, a + 1, a + 3, a + 2])
+		centerlines.append(points)
+		half_widths.append(widths)
+	if indices.is_empty():
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	trail_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+
+## Distance of `point` in front of the camera transform `eye`.
+static func depth(point: Vector3, eye: Transform3D) -> float:
+	return (point - eye.origin).dot(-eye.basis.z.normalized())
+
+
+## Gas heading towards the camera fades out well before it reaches the lens: a trail
+## seen end-on from the chase camera would otherwise draw as a long beam down to the
+## screen edge. Gas at least TRAIL_LENS_KEEP of the nozzle's depth stays fully lit, so
+## trails seen from the side and trails swinging out in a turn keep their length.
+static func lens_fade(point: Vector3, head_depth: float, eye: Transform3D) -> float:
+	if head_depth <= 0.0:
+		return 1.0
+	return smoothstep(TRAIL_LENS_GONE, TRAIL_LENS_KEEP, depth(point, eye) / head_depth)

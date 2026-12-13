@@ -8,18 +8,19 @@ extends Node3D
 
 const SPARK_SHADER := preload("res://shaders/combat_spark.gdshader")
 const SMOKE_SHADER := preload("res://shaders/combat_smoke.gdshader")
+const DEBRIS_SHADER := preload("res://shaders/debris_particle.gdshader")
 const POOL_NAME := "EffectParticles"
 # Kind: look it shares ("look"), emitters in the pool, particles per burst at High, lifetime.
 # Hit kinds serve lasers and hull hits; blast kinds serve explosions and rockets only.
 const KINDS := {
 	"sparks": {"look": "sparks", "emitters": 12, "amount": 28, "lifetime": 0.55},
 	"hit_embers": {"look": "embers", "emitters": 4, "amount": 40, "lifetime": 2.2},
-	"hit_debris": {"look": "debris", "emitters": 4, "amount": 14, "lifetime": 1.6},
+	"hit_debris": {"look": "debris", "emitters": 4, "amount": 10, "lifetime": 1.8},
 	"shards": {"look": "shards", "emitters": 4, "amount": 36, "lifetime": 0.8},
 	"blast_sparks": {"look": "sparks", "emitters": 6, "amount": 28, "lifetime": 0.55},
 	"embers": {"look": "embers", "emitters": 6, "amount": 40, "lifetime": 2.2},
-	"debris": {"look": "debris", "emitters": 6, "amount": 14, "lifetime": 1.6},
-	"smoke": {"look": "smoke", "emitters": 6, "amount": 14, "lifetime": 3.2},
+	"debris": {"look": "debris", "emitters": 6, "amount": 18, "lifetime": 2.6},
+	"smoke": {"look": "smoke", "emitters": 6, "amount": 20, "lifetime": 3.4},
 }
 const LOW_RATIO: float = 0.4
 
@@ -189,41 +190,47 @@ static func process_material(kind: String) -> ParticleProcessMaterial:
 			scale.add_point(Vector2(0, 1))
 			scale.add_point(Vector2(1, 0.5))
 		"debris":
-			# Glowing chunks streak out and cool, leaving short burning trails.
-			process.emission_sphere_radius = 0.2
+			# Charred hull chunks tumble out and drift; debris_particle.gdshader spins them
+			# and cools their glowing torn edges.
+			process.emission_sphere_radius = 0.3
 			process.spread = 180.0
-			process.initial_velocity_min = 4.0
-			process.initial_velocity_max = 11.0
-			process.damping_min = 0.6
-			process.damping_max = 1.8
-			process.scale_min = 0.5
-			process.scale_max = 1.0
-			process.particle_flag_align_y = true
-			ramp.set_color(0, Color(1.0, 0.85, 0.55, 1.0))
-			ramp.add_point(0.3, Color(1.0, 0.45, 0.1, 1.0))
-			ramp.set_color(ramp.get_point_count() - 1, Color(0.5, 0.08, 0.0, 0.0))
+			process.initial_velocity_min = 3.0
+			process.initial_velocity_max = 10.0
+			process.damping_min = 0.4
+			process.damping_max = 1.4
+			process.scale_min = 0.35
+			process.scale_max = 0.9
+			process.particle_flag_align_y = false
+			ramp.set_color(0, Color.WHITE)
+			ramp.set_color(ramp.get_point_count() - 1, Color.WHITE)
+			# Full size until late, then a quick shrink so chunks leave without popping.
 			scale.add_point(Vector2(0, 1))
-			scale.add_point(Vector2(1, 0.35))
+			scale.add_point(Vector2(0.82, 1))
+			scale.add_point(Vector2(1, 0))
 		"smoke":
-			# Red carries heat to the smoke shader; alpha is opacity.
-			process.emission_sphere_radius = 0.35
+			# Red carries heat to the smoke shader; alpha is opacity. Puffs billow out fast,
+			# then hang and slowly spread while they thin.
+			process.emission_sphere_radius = 0.6
 			process.spread = 180.0
-			process.initial_velocity_min = 0.3
-			process.initial_velocity_max = 2.2
-			process.damping_min = 0.2
-			process.damping_max = 0.6
-			process.scale_min = 0.45
-			process.scale_max = 0.95
+			process.initial_velocity_min = 0.6
+			process.initial_velocity_max = 2.8
+			process.damping_min = 0.3
+			process.damping_max = 0.8
+			process.scale_min = 0.55
+			process.scale_max = 1.0
 			process.angle_min = -180.0
 			process.angle_max = 180.0
-			process.angular_velocity_min = -25.0
-			process.angular_velocity_max = 25.0
+			process.angular_velocity_min = -18.0
+			process.angular_velocity_max = 18.0
 			ramp.set_color(0, Color(1.0, 0.0, 0.0, 0.0))
-			ramp.add_point(0.06, Color(0.8, 0.0, 0.0, 0.7))
-			ramp.add_point(0.3, Color(0.0, 0.0, 0.0, 0.55))
+			ramp.add_point(0.03, Color(0.9, 0.0, 0.0, 0.8))
+			ramp.add_point(0.12, Color(0.12, 0.0, 0.0, 0.8))
+			ramp.add_point(0.22, Color(0.0, 0.0, 0.0, 0.72))
+			ramp.add_point(0.5, Color(0.0, 0.0, 0.0, 0.55))
 			ramp.set_color(ramp.get_point_count() - 1, Color(0.0, 0.0, 0.0, 0.0))
-			scale.add_point(Vector2(0, 0.45))
-			scale.add_point(Vector2(1, 1.6))
+			scale.add_point(Vector2(0, 0.7))
+			scale.add_point(Vector2(0.25, 1.45))
+			scale.add_point(Vector2(1, 2.1))
 	var ramp_texture := GradientTexture1D.new()
 	ramp_texture.gradient = ramp
 	process.color_ramp = ramp_texture
@@ -237,21 +244,29 @@ static func process_material(kind: String) -> ParticleProcessMaterial:
 static func draw_mesh(kind: String) -> Mesh:
 	if _draw_meshes.has(kind):
 		return _draw_meshes[kind]
+	var surface := ShaderMaterial.new()
+	if kind == "debris":
+		# Real tumbling hull chunks, not glowing streaks that read as laser bolts.
+		var fragments := CombatVfx.fragment_set()
+		surface.shader = DEBRIS_SHADER
+		CombatVfx.tune_material("debris_look", surface)
+		fragments.surface_set_material(0, surface)
+		_draw_meshes[kind] = fragments
+		return fragments
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
-	var surface := ShaderMaterial.new()
 	if kind == "smoke":
 		surface.shader = SMOKE_SHADER
 		CombatVfx.tune_material("smoke_look", surface)
-		quad.size = Vector2.ONE * 2.6
+		quad.size = Vector2.ONE * 3.4
 	else:
 		surface.shader = SPARK_SHADER
 		surface.render_priority = 1
-		var shape: Vector2 = {"sparks": Vector2(0.16, 1.4), "shards": Vector2(0.14, 0.9), "embers": Vector2(1.0, 1.5), "debris": Vector2(0.5, 3.0)}[kind]
+		var shape: Vector2 = {"sparks": Vector2(0.16, 1.4), "shards": Vector2(0.14, 0.9), "embers": Vector2(1.0, 1.5)}[kind]
 		surface.set_shader_parameter("streak_width", shape.x)
 		surface.set_shader_parameter("streak_length", shape.y)
 		surface.set_shader_parameter("round_shape", kind == "embers")
-		surface.set_shader_parameter("energy", {"sparks": 4.0, "shards": 3.0, "embers": 3.0, "debris": 3.0}[kind])
+		surface.set_shader_parameter("energy", {"sparks": 4.0, "shards": 3.0, "embers": 3.0}[kind])
 		CombatVfx.tune_material("spark_look", surface)
 	quad.material = surface
 	_draw_meshes[kind] = quad

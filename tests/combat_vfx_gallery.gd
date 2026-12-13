@@ -135,7 +135,10 @@ func run() -> void:
 	await capture("05-explosion-fireball")
 	await create_timer(0.5).timeout
 	await capture("06-explosion-smoke")
-	await create_timer(1.5).timeout
+	# Smoke lingers and thins after the fire is gone; debris has cooled to dark metal.
+	await create_timer(1.2).timeout
+	await capture("06b-explosion-linger")
+	await create_timer(0.3).timeout
 	clear_effects()
 	# The hit that empties a shield breaks it locally; a shield at zero shows no dome.
 	enemy.reset_health()
