@@ -28,7 +28,7 @@ const CONTACTS := {
 const STEPS: Array[Dictionary] = [
 	{
 		"id": "comms_check", "title": "Comms Check", "contact": "vance", "type": "reach",
-		"map": 0, "position": Vector3(0, 10, -140), "radius": 25.0, "required": 1, "site": "Rendezvous",
+		"map": 0, "position": Vector3(100, 30, -140), "radius": 25.0, "required": 1, "site": "Rendezvous",
 		"credits": 300, "research": 0,
 		"objective": "Fly to the rendezvous point",
 		"hint": "Hold {steer} and move the mouse to steer. {forward} thrusts; release to brake.",

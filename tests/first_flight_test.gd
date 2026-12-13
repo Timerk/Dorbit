@@ -5,6 +5,11 @@ extends "res://tests/network_test.gd"
 ## hold, and saved layouts, quickslot choices and later pilots are unaffected.
 ## Run rendered to save first-flight captures in build/validation.
 
+# The reticle's segmented ring, drawn by FlightHud.draw_reticle.
+const RETICLE_RADIUS := 15.0
+# Clear space kept between the reticle and the first objective at launch.
+const LAUNCH_GATE_MARGIN := 60.0
+
 
 func make_offline(label: String) -> Sector:
 	var viewport := SubViewport.new()
@@ -116,6 +121,27 @@ func bar_packed(client: Sector) -> bool:
 	return is_equal_approx(bar.toolbar.position.x, x) and absf(bar.get_global_rect().get_center().x - centre) < 1.0
 
 
+## Pixels between the reticle's outer ring and the first objective's gate as
+## seen from the launch camera at the given window size: negative when they
+## overlap, and -1 when the gate centre is off screen.
+func launch_gate_clearance(client: Sector, pixels: Vector2i) -> float:
+	var viewport := client.get_viewport() as SubViewport
+	var previous := viewport.size
+	viewport.size = pixels
+	var camera := client.player.camera
+	var site := Story.site(client.story_state(), client.map_id)
+	var location := Story.site_position(site)
+	var centre := camera.unproject_position(location)
+	# The gate quad, with its glow and ticks, reaches past the hoop.
+	var extent := float(site["radius"]) * StorySites.GATE_SCALE
+	var radius := centre.distance_to(camera.unproject_position(location + camera.global_basis.x * extent))
+	var clearance := centre.distance_to(Vector2(pixels) * 0.5) - radius - RETICLE_RADIUS
+	if camera.is_position_behind(location) or not Rect2(Vector2.ZERO, Vector2(pixels)).has_point(centre):
+		clearance = -1.0
+	viewport.size = previous
+	return clearance
+
+
 func run() -> void:
 	OfflineAuthority.discard_save()
 	OfflineOwnership.remove_lock()
@@ -132,6 +158,10 @@ func run() -> void:
 	client.session.launch()
 	check(await wait_until(func(): return not client.preflight and client.story_state() == Story.empty()), "The new pilot launches on the first Operations step")
 	await settle(1.0)
+	# The launch view shows the rendezvous gate off to one side, not behind the reticle.
+	for pixels in [Vector2i(1440, 900), Vector2i(1920, 1080), Vector2i(960, 600)]:
+		var clearance := launch_gate_clearance(client, pixels)
+		check(clearance >= LAUNCH_GATE_MARGIN, "At %dx%d the launch view shows the rendezvous gate clear of the reticle (%.0f px)" % [pixels.x, pixels.y, clearance])
 	if not label.is_empty():
 		for pixels in [Vector2i(1920, 1080), Vector2i(1920, 870)]:
 			await resize(client, pixels)

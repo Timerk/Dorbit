@@ -1868,6 +1868,12 @@ the lit approach beacon are personal, so no pilot consumes another's objective.
 | 9 | Light the Beacon | Brell | Stay 6 s at the approach beacon | 2,000 CR |
 | 10 | Standing Orders | Vance | Hold any hunting contract | 5,000 CR + 3 RP |
 
+The Comms Check rendezvous sits up and to the right of the launch heading, in
+open sky beside the station. The launch view frames it well clear of the
+reticle, so the first step asks the pilot to steer rather than only thrust, and
+its locator beam clears the player's hull. A first-flight test keeps the gate
+and the reticle apart at launch from 960 x 600 to 1920 x 1080.
+
 The chapter totals 17,300 CR and 4 research points. The server checks positions,
 kills, pickups and active contracts. It saves each step together with its reward;
 delivery and skipping are station transactions that use the existing request
