@@ -1,6 +1,26 @@
 # Outpost 01 station review
 
-## Close-up finish
+## Launch bay finish
+
+The top row of each comparison uses the launch camera from #186 on main at
+`f37aa4a`, with the cinematic renderer and effects updates in place.
+The lower row uses the same chase camera during the +Z service approach.
+Each pair shows the first close-up pass on the left and the revised bay on the right.
+
+| Renderer | Launch and service approach |
+| --- | --- |
+| Compatibility | [Bay before and after](compatibility-bay-finish.webp) |
+| Forward+ | [Bay before and after](forward-plus-bay-finish.webp) |
+
+Room-scale wall and deck maps carry staggered plate widths, variations in tone
+and roughness, runoff, worn seams, safety markings and maintenance stencils.
+The existing second UV set carries the rebaked recess occlusion. Baked corner
+shading and fixture spill support the warm hatch light, cool wall guides and
+the soft landing-pad downlight on both renderers.
+The updated GLB is 14.29 MB and contains 61,227 full-detail triangles,
+24,261 in the medium LOD and 10,481 in the far LOD.
+
+## First close-up pass
 
 The comparison sheets show the first launch pose, a look up the station on
 departure, and a wider view of the silhouette, in that order. The 1440 × 900
