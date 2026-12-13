@@ -189,7 +189,11 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 	var rock_root := flight.get_node("Asteroid0" if map == 0 else "Map%dRocks" % (map + 1))
 	var rock := rock_root.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 	var surface := rock.material_override as StandardMaterial3D
-	check(surface.albedo_color == SectorBackdrop.ROCK_TINTS[map], "Asteroid minerals follow the current map palette")
+	var expected: Color = SectorBackdrop.ROCK_TINTS[map]
+	# Compatibility compensates for cool reflections, except on Sylith ice.
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility" and map != 6:
+		expected *= SectorVisuals.COMPATIBILITY_ROCK_WARMTH
+	check(surface.albedo_color.is_equal_approx(expected), "Asteroid minerals follow the current map palette on map %d" % map)
 	check(surface.ao_enabled and surface.normal_enabled and surface.roughness_texture != null
 		and surface.roughness_texture == surface.ao_texture and surface.metallic_texture == surface.ao_texture
 		and surface.ao_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_RED
