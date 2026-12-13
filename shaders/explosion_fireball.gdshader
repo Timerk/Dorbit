@@ -9,6 +9,7 @@ instance uniform float progress = 0.0;
 instance uniform float seed = 0.0;
 instance uniform float heat = 1.0;
 uniform float soot_gain = 1.0; // Renderer tuning: Compatibility lifts the cooled smoke off black space.
+uniform float highlight_rolloff = 0.0; // Renderer tuning: 1 on Compatibility, see fragment().
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 uniform float soft_distance = 2.5; // Metres over which the puff fades into geometry behind it.
 
@@ -80,6 +81,12 @@ void fragment() {
 	color = mix(color, vec3(1.0, 0.94, 0.8), smoothstep(0.68, 0.92, temperature));
 	// HDR: hot regions exceed 1.0 so bloom catches them; filmic keeps them from clipping.
 	color *= 0.8 + temperature * temperature * 3.2;
+	// Compatibility clips each channel at 1.0 with no glow or filmic curve, which leaves
+	// hot gas a saturated red. Spill the overflow into the other channels and keep
+	// flame orange, as ACES and bloom do on Forward+, so both renderers burn alike.
+	float peak = max(color.r, max(color.g, color.b));
+	color.g = max(color.g, color.r * 0.45 * highlight_rolloff);
+	color += vec3(0.6, 0.75, 0.5) * max(peak - 1.0, 0.0) * highlight_rolloff;
 	float glowing = smoothstep(0.03, 0.3, temperature);
 	float smoke_alpha = 0.85 * (1.0 - smoothstep(0.5, 1.0, t)) * (0.55 + detail * 0.5);
 	float soft = soft_fade(SCREEN_UV, VERTEX, INV_PROJECTION_MATRIX);

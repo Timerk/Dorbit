@@ -116,8 +116,11 @@ func _emitter(kind: String) -> GPUParticles3D:
 	emitter.explosiveness = 0.92 if look != "smoke" else 0.75
 	emitter.randomness = 0.6
 	emitter.local_coords = false
-	emitter.fixed_fps = 0
-	emitter.interpolate = false
+	# A fixed step: with a variable step, Compatibility (and so the browser build) drops
+	# every particle of a long burst after about half a second, so explosions lost their
+	# lingering embers, debris trails and smoke there. Interpolation keeps motion smooth.
+	emitter.fixed_fps = 60
+	emitter.interpolate = true
 	emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	emitter.visibility_aabb = AABB(-Vector3.ONE * 40.0, Vector3.ONE * 80.0)
 	emitter.process_material = process_material(look)
@@ -176,7 +179,9 @@ static func process_material(kind: String) -> ParticleProcessMaterial:
 			process.damping_max = 2.5
 			process.scale_min = 0.12
 			process.scale_max = 0.3
-			process.particle_flag_align_y = true
+			# Round dots need no velocity alignment. Damping brings embers to a stop, and
+			# aligning to a zero velocity collapses them on Compatibility (OpenGL).
+			process.particle_flag_align_y = false
 			ramp.set_color(0, Color(1.0, 0.9, 0.6, 1.0))
 			ramp.add_point(0.25, Color(1.0, 0.55, 0.15, 1.0))
 			ramp.add_point(0.7, Color(0.8, 0.2, 0.03, 0.7))

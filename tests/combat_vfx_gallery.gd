@@ -145,12 +145,22 @@ func run() -> void:
 	enemy.present_impact(true, true, true)
 	await create_timer(0.12).timeout
 	await capture("07-shield-break")
-	await create_timer(0.8).timeout
+	await create_timer(0.16).timeout
+	await capture("07b-shield-break-shards")
+	await create_timer(0.64).timeout
 	clear_effects()
 	# Boost: the plume and nozzle flash stay in the engine's blue.
 	player.boosting = true
 	await create_timer(0.35).timeout
 	await capture("08-boost")
+	# Boosting through a banking turn: the plumes trail and curve behind the nozzles.
+	# Per frame, so the pose is the same at any frame rate; the plume reads the turn rate.
+	for index in range(16):
+		player.rotate_object_local(Vector3.UP, 0.035)
+		player.rotate_object_local(Vector3.RIGHT, 0.012)
+		player.position += -player.global_basis.z * 1.0
+		await process_frame
+	await capture("09-boost-turn")
 	player.boosting = false
 	await create_timer(0.5).timeout
 	clear_effects()

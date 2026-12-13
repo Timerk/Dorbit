@@ -12,6 +12,8 @@ extends RefCounted
 const LASER_DURATION: float = 0.18
 const SHIELD_DURATION: float = 0.4
 const SHATTER_DURATION: float = 0.65
+const SHIELD_CELL_SCALE: float = 7.0 # Hex cells per unit of the shield shader's projected plane.
+const SHATTER_CELLS: float = 3.6 # Radius of the shed patch, in cells.
 const SCORCH_MARKS: int = 3 # Molten spots kept per ship, reused oldest first.
 const SCORCH_COOLING: float = 2.4
 const SHIELD_TINT := Color("65dfff")
@@ -28,9 +30,13 @@ const CINEMATIC_LASER_HALO: float = 1.9
 const CINEMATIC_SPARK_GAIN: float = 1.8
 const CINEMATIC_FLASH_SCALE: float = 2.3
 const CINEMATIC_FLASH_ENERGY: float = 1.6
-const COMPATIBILITY_SMOKE_OPACITY: float = 2.3
-const COMPATIBILITY_SMOKE_ALBEDO: float = 2.0
+const CINEMATIC_SHARD_GAIN: float = 1.2
+# Compatibility has no HDR glow: the shield's faint shell needs more presence, and
+# smoke must stay as dim and thin as the Forward+ haze, not lifted into grey discs.
+const COMPATIBILITY_SMOKE_OPACITY: float = 2.0
+const COMPATIBILITY_SMOKE_ALBEDO: float = 1.2
 const COMPATIBILITY_SOOT_GAIN: float = 2.8
+const COMPATIBILITY_DOME_GAIN: float = 3.0
 
 
 ## True on Forward+ (the Cinematic renderer) and Mobile, false on Compatibility.
@@ -52,8 +58,13 @@ static func tune_material(key: String, surface: ShaderMaterial) -> void:
 			surface.set_shader_parameter("albedo_gain", 1.0 if full else COMPATIBILITY_SMOKE_ALBEDO)
 		"fireball_material":
 			surface.set_shader_parameter("soot_gain", 1.0 if full else COMPATIBILITY_SOOT_GAIN)
+			surface.set_shader_parameter("highlight_rolloff", 0.0 if full else 1.0)
+		"shield_material":
+			surface.set_shader_parameter("dome_gain", 1.0 if full else COMPATIBILITY_DOME_GAIN)
 		"shockwave_material":
 			surface.set_shader_parameter("rim_gain", 1.6 if full else 1.0)
+		"shards_material":
+			surface.set_shader_parameter("hdr_gain", CINEMATIC_SHARD_GAIN if full else 1.0)
 
 
 static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String) -> void:
@@ -69,7 +80,8 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 		target.set_meta("visual_hit_time", Time.get_ticks_msec())
 		var contact_radius := SectorVisuals.shield_radius(target) if target.shield > 0.0 else SectorVisuals.hull_contact(target, -direction).length()
 		endpoint -= direction * minf(contact_radius, start.distance_to(finish) * 0.5)
-	var effect := SectorVisuals.feedback_root(parent, start, LASER_DURATION)
+	# Steady: the beam is drawn through its whole short life even across a frame hitch.
+	var effect := SectorVisuals.feedback_root(parent, start, LASER_DURATION, SectorVisuals.EFFECT_LIMIT, true)
 	if effect == null:
 		return
 	effect.set_meta("laser", true)
@@ -83,15 +95,15 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	beam.set_instance_shader_parameter("tint", core)
 	beam.set_instance_shader_parameter("beam_length", length)
 	beam.set_instance_shader_parameter("seed", randf())
-	beam.create_tween().tween_method(func(value: float): beam.set_instance_shader_parameter("progress", value), 0.0, 1.0, LASER_DURATION)
+	effect.track(beam, "progress", 0.0, 1.0, 0.0, LASER_DURATION)
 	# Muzzle flash at the hardpoint.
-	var muzzle := SectorVisuals.glow(effect, direction * 0.3, Vector2.ONE * (2.6 if high else 1.8), color, 0.09)
+	var muzzle := steady_glow(effect, direction * 0.3, Vector2.ONE * (2.6 if high else 1.8), color, 0.09)
 	muzzle.set_instance_shader_parameter("star", true)
 	muzzle.set_instance_shader_parameter("energy", 3.0)
 	if high:
-		SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * 4.5, color, 0.06).set_instance_shader_parameter("energy", 0.6)
+		steady_glow(effect, Vector3.ZERO, Vector2.ONE * 4.5, color, 0.06).set_instance_shader_parameter("energy", 0.6)
 	# Impact splash once the bolt head arrives.
-	var splash := SectorVisuals.glow(effect, endpoint - start, Vector2.ONE * (2.2 if high else 1.8), color, 0.12)
+	var splash := steady_glow(effect, endpoint - start, Vector2.ONE * (2.2 if high else 1.8), color, 0.12)
 	splash.set_instance_shader_parameter("star", true)
 	splash.set_instance_shader_parameter("energy", 3.5)
 	if target != null:
@@ -99,6 +111,14 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 		# Hits briefly light the target hull in the beam colour.
 		if high:
 			SectorVisuals.effect_light(effect, endpoint - start, color, 12.0, 3.0, 0.16)
+
+
+## SectorVisuals.glow on a steady effect's clock.
+static func steady_glow(effect: CombatEffect, location: Vector3, size: Vector2, color: Color, duration: float) -> MeshInstance3D:
+	var flash := SectorVisuals.effect_mesh(effect, "glow", "glow_material", location, Vector3(size.x, size.y, 1.0))
+	flash.set_instance_shader_parameter("tint", color)
+	effect.track(flash, "opacity", 1.0, 0.0, 0.0, duration, true)
+	return flash
 
 
 static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: bool, shield_broke: bool = false) -> void:
@@ -129,17 +149,16 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 		if ship is SpaceShip and ship.max_shield > 0.0:
 			pulse.set_instance_shader_parameter("charge", clampf(ship.shield / ship.max_shield, 0.0, 1.0))
 		pulse.create_tween().tween_method(func(value: float): pulse.set_instance_shader_parameter("progress", value), 0.0, 1.0, duration)
-		if quality > 1:
+		if quality > 1 and not shatter:
 			var flare := SectorVisuals.glow(effect, direction * radius, Vector2.ONE * 1.8, SHIELD_TINT, 0.14)
 			flare.set_instance_shader_parameter("star", true)
 			flare.set_instance_shader_parameter("energy", 1.8)
 		if shatter:
-			EffectParticles.burst(ship, "shards", location + direction * radius * 0.5, direction, radius * 0.2, Color.WHITE, 0.5)
-			SectorVisuals.glow(effect, direction * radius, Vector2.ONE * radius * 0.9, SHIELD_TINT, 0.25).set_instance_shader_parameter("energy", 1.5)
+			shield_break(effect, ship, location, direction, radius, quality)
 		elif quality > 1:
 			EffectParticles.burst(ship, "shards", location + direction * radius, direction, 0.22, Color.WHITE, 0.2)
 		if local_pilot:
-			CameraShake.add(ship, 0.35 if shatter else 0.12, null, 120.0, -direction)
+			CameraShake.add(ship, 0.45 if shatter else 0.12, null, 120.0, -direction)
 	if hull_hit:
 		var contact := SectorVisuals.hull_contact(ship, direction)
 		var flash := SectorVisuals.glow(effect, contact, Vector2.ONE * 3.0, HULL_FLASH, 0.18)
@@ -152,6 +171,36 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 		scorch(ship, contact)
 		if local_pilot:
 			CameraShake.add(ship, 0.22, null, 120.0, -direction)
+
+
+## The hit that empties a shield: the hex cells around the impact tear off as shards,
+## a white flash and a crackle run across the bubble, then the shot reaches the hull
+## in a spray of sparks. Nothing stays on screen afterwards; a 0 shield has no dome.
+static func shield_break(effect: CombatEffect, ship: Node3D, location: Vector3, direction: Vector3, radius: float, quality: int) -> void:
+	var shards := SectorVisuals.effect_mesh(effect, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE)
+	shards.name = "ShieldShards"
+	shards.basis = shield_frame(direction).scaled(Vector3.ONE * radius * 1.04)
+	shards.set_instance_shader_parameter("tint", SHIELD_TINT)
+	shards.create_tween().tween_method(func(value: float): shards.set_instance_shader_parameter("progress", value), 0.0, 1.0, SHATTER_DURATION)
+	# A white-hot starburst at the breach and a wide blue bloom over the bubble.
+	var breach := SectorVisuals.glow(effect, direction * radius, Vector2.ONE * radius * 1.3, Color(0.85, 0.97, 1.0), 0.2)
+	breach.set_instance_shader_parameter("star", true)
+	breach.set_instance_shader_parameter("energy", 5.0)
+	var bloom := SectorVisuals.glow(effect, direction * radius * 0.6, Vector2.ONE * radius * 2.6, SHIELD_TINT, 0.32)
+	bloom.set_instance_shader_parameter("energy", 1.6)
+	effect.create_tween().tween_property(bloom, "scale", bloom.scale * 1.5, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	EffectParticles.burst(ship, "shards", location + direction * radius, direction, radius * 0.22, Color.WHITE, 0.8 if quality > 1 else 0.5)
+	if quality > 1:
+		SectorVisuals.effect_light(effect, direction * radius, SHIELD_TINT, radius * 5.0, 5.0, 0.3)
+	# The shot carries through to the hull a beat later.
+	var contact := SectorVisuals.hull_contact(ship, direction)
+	var hull := effect.create_tween()
+	hull.tween_interval(0.09)
+	hull.tween_callback(func():
+		var flash := SectorVisuals.glow(effect, contact, Vector2.ONE * 2.6, HULL_FLASH, 0.18)
+		flash.set_instance_shader_parameter("star", true)
+		flash.set_instance_shader_parameter("energy", 3.0)
+		EffectParticles.burst(ship, "sparks", effect.global_position + contact, direction, 0.8, Color.WHITE, 1.0))
 
 
 ## A molten spot that sticks to the hull and cools. Each ship keeps a few marks and
@@ -269,6 +318,14 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (CINEMATIC_FLASH_SCALE if cinematic() else 3.2), flash_tint, 0.45)
 	flash.set_instance_shader_parameter("energy", CINEMATIC_FLASH_ENERGY if cinematic() else 2.5)
 	effect.create_tween().tween_property(flash, "scale", flash.scale * 1.8, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if high and not cinematic():
+		# Compatibility has no HDR bloom to spread the flash into a warm halo, so draw one.
+		var halo := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 5.5, Color(1.0, 0.62, 0.3, 0.28), 0.5)
+		halo.set_instance_shader_parameter("energy", 0.5)
+		if size >= SHOCKWAVE_MIN_SIZE:
+			var rim := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 1.5, Color(1.0, 0.72, 0.45, 0.25), 0.4)
+			rim.set_instance_shader_parameter("ring", true)
+			effect.create_tween().tween_property(rim, "scale", Vector3(size * 4.2, size * 4.2, 1.0), 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	# Stage 2: overlapping turbulent puffs burn out from white-hot to drifting smoke.
 	var puffs := (6 + randi() % 3) if high else 3
 	if not destruction:
@@ -394,6 +451,7 @@ static func build_warm_probe() -> Node3D:
 		part.set_instance_shader_parameter(parts[surface], Color.TRANSPARENT if parts[surface] == "tint" else (0.0 if parts[surface] != "progress" else 1.0))
 	for shell in ["shell_low", "shell_high"]:
 		SectorVisuals.effect_mesh(probe, shell, "shield_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
+	SectorVisuals.effect_mesh(probe, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE * 0.001).set_instance_shader_parameter("progress", 1.0)
 	for variant in 3:
 		SectorVisuals.effect_mesh(probe, "debris_%d" % variant, "debris_material", Vector3.ZERO, Vector3.ONE * 0.001).set_instance_shader_parameter("heat", 0.0)
 	for look in ["sparks", "embers", "debris", "shards", "smoke"]:
@@ -489,6 +547,55 @@ static func hull_fragment(variant: int) -> ArrayMesh:
 			tool.add_vertex(point)
 	tool.generate_normals()
 	return tool.commit()
+
+
+## The plates a breaking shield sheds: hex cells on a unit-sphere cap around +Z, laid
+## on the same stereographic lattice the shield shader draws, so the cells that burn
+## out on the dome are the ones that fly. NORMAL is each plate's centre direction, UV
+## its position inside the hexagon and UV2 (random, distance from the hit). Built once.
+static func shield_shards() -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 40961
+	var hex := Vector2(1.0, sqrt(3.0))
+	var corners: Array[Vector2] = []
+	for index in 6:
+		var angle := PI / 6.0 + TAU * index / 6.0
+		corners.append(Vector2(cos(angle), sin(angle)) / sqrt(3.0))
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var reach := SHATTER_CELLS
+	for row in range(-4, 5):
+		for column in range(-5, 6):
+			for lattice in 2:
+				var center := Vector2(column + 0.5 * lattice, (row + 0.5 * lattice) * hex.y)
+				if center.length() > reach:
+					continue
+				var ring := center.length() / reach
+				var direction := stereographic(center / SHIELD_CELL_SCALE)
+				tool.set_uv2(Vector2(rng.randf(), ring))
+				tool.set_normal(direction)
+				# Slightly smaller than the cell, so each plate reads as a separate shard.
+				for index in 6:
+					for point: Vector2 in [Vector2.ZERO, corners[index], corners[(index + 1) % 6]]:
+						tool.set_uv(point)
+						tool.add_vertex(stereographic((center + point * 0.9) / SHIELD_CELL_SCALE))
+	var built := tool.commit()
+	built.custom_aabb = AABB(-Vector3.ONE * 3.0, Vector3.ONE * 6.0)
+	return built
+
+
+## Inverse of the shield shader's projection: a point on the plane tangent at +Z back
+## onto the unit sphere.
+static func stereographic(plane: Vector2) -> Vector3:
+	var squared := plane.length_squared()
+	return Vector3(plane.x * 2.0, plane.y * 2.0, 1.0 - squared) / (1.0 + squared)
+
+
+## Orients a node so its +Z faces `hit` with the same tangent frame as the shield shader.
+static func shield_frame(hit: Vector3) -> Basis:
+	var forward := hit.normalized()
+	var tangent := forward.cross(Vector3.UP if absf(forward.y) < 0.95 else Vector3.RIGHT).normalized()
+	return Basis(tangent, forward.cross(tangent), forward)
 
 
 static func random_direction() -> Vector3:

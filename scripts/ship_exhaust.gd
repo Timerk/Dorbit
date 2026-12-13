@@ -13,6 +13,9 @@ const BOOST_HOLD: float = 0.25 # Remote energy only updates with each snapshot.
 const TELEPORT_SPEED: float = 400.0 # Rescues, jumps and corrections reset tracking.
 const GLOW_TINT := Color(0.45, 0.85, 1.0)
 const BOOST_GLOW_TINT := Color(0.62, 0.9, 1.0) # Hotter, whiter blue; stays in the engine's family.
+const GAS_SPEED: float = 45.0 # How fast plume gas leaves the nozzle; slower gas trails further.
+const MAX_BEND: float = 0.3 # Tail offset limit, as a fraction of plume length.
+const BEND_RATE: float = 6.0
 
 var ship: Pilot
 var throttle: float = IDLE_THROTTLE
@@ -28,6 +31,9 @@ var last_energy: float
 var boost_clock: float = 0.0
 var forward_speed: float = 0.0
 var forward_acceleration: float = 0.0
+var last_basis: Basis
+var turn: Vector2 = Vector2.ZERO # Smoothed turn rate swinging the tail, exhaust-local x and y, rad/s.
+var slip: Vector2 = Vector2.ZERO # Smoothed sideways velocity, exhaust-local x and y, m/s.
 
 
 static func attach(model: Node3D, pilot: Pilot) -> ShipExhaust:
@@ -44,10 +50,10 @@ func _ready() -> void:
 	plume_surface.shader = PLUME_SHADER
 	var cone := CylinderMesh.new()
 	cone.top_radius = 1.0
-	cone.bottom_radius = 0.3
+	cone.bottom_radius = 1.0 # ion_exhaust.gdshader tapers and bends the tube.
 	cone.height = 1.0
 	cone.radial_segments = 12
-	cone.rings = 1
+	cone.rings = 18
 	cone.cap_top = false
 	cone.cap_bottom = false
 	for nozzle in nozzles:
@@ -88,11 +94,23 @@ func track(delta: float) -> void:
 		last_energy = ship.energy
 		forward_speed = 0.0
 		forward_acceleration = 0.0
+		last_basis = global_basis.orthonormalized()
+		turn = Vector2.ZERO
+		slip = Vector2.ZERO
 		return
 	var speed := (location - last_position).dot(-ship.global_basis.z) / delta
 	var smoothed := lerpf(forward_speed, speed, 1.0 - exp(-delta * 10.0))
 	forward_acceleration = lerpf(forward_acceleration, (smoothed - forward_speed) / delta, 1.0 - exp(-delta * 8.0))
 	forward_speed = smoothed
+	# Turning and sideways drift, in this node's frame so model banking counts too.
+	var current := global_basis.orthonormalized()
+	var rotation_step := Quaternion(last_basis.inverse() * current)
+	var spin := rotation_step.get_axis() * rotation_step.get_angle() / delta if rotation_step.get_angle() > 0.0001 else Vector3.ZERO
+	var velocity := current.inverse() * (location - last_position) / delta
+	var settle := 1.0 - exp(-delta * BEND_RATE)
+	turn = turn.lerp(Vector2(spin.y, -spin.x), settle)
+	slip = slip.lerp(Vector2(velocity.x, velocity.y), settle)
+	last_basis = current
 	last_position = location
 	var was_boosting := boost_clock > 0.0
 	boost_clock = BOOST_HOLD if ship.boosting or ship.energy < last_energy - 0.001 else maxf(0.0, boost_clock - delta)
@@ -119,10 +137,20 @@ func present() -> void:
 		engine_light.light_energy = (0.4 + 2.2 * throttle) * (1.0 + 0.5 * boost)
 	for index in nozzles.size():
 		var nozzle := nozzles[index]
-		var length := nozzle.w * (4.0 + 22.0 * throttle) * (1.0 + 0.7 * boost)
-		var width := nozzle.w * (0.85 + 0.3 * throttle)
+		var length := nozzle.w * (4.0 + 22.0 * throttle) * (1.0 + 0.5 * boost)
+		var width := nozzle.w * (0.85 + 0.3 * throttle) * (1.0 + 0.15 * boost)
 		plumes[index].position = Vector3(nozzle.x, nozzle.y, nozzle.z + length * 0.5)
 		plumes[index].scale = Vector3(width, length, width)
+		plumes[index].set_instance_shader_parameter("bend", tail_offset(length) / width)
+		plumes[index].set_instance_shader_parameter("seed", index * 0.37)
 		flares[index].scale = Vector3.ONE * nozzle.w * (3.0 + 5.0 * throttle) * (1.0 + 0.4 * boost)
 		flares[index].set_instance_shader_parameter("tint", tint)
 		flares[index].set_instance_shader_parameter("opacity", opacity)
+
+
+## Where the tail of a plume `length` metres long has drifted from the nozzle axis,
+## in this node's x and y. Gas leaves at GAS_SPEED and keeps going where it was aimed,
+## so turning swings the far end out and sideways motion leaves it behind.
+func tail_offset(length: float) -> Vector2:
+	var age := length / GAS_SPEED
+	return (-(turn * length + slip) * age * 0.5).limit_length(length * MAX_BEND)

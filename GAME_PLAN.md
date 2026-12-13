@@ -1412,9 +1412,33 @@ without changing combat timing, damage, networking or server behaviour:
   shake, tunnel and field-of-view kick; rescues and respawns clear that ship's marks.
   Replicated health updates pass the incoming shield, so a shield emptied by a
   snapshot shatters just as it does on the authority.
+- Renderer parity pass (December): Compatibility, which the browser build also uses,
+  must read as the same effect as Forward+.
+  - Lasers run on a steady clock that advances at most 1/15 s per frame, so a
+    first-use shader compile cannot end a beam before it is drawn.
+  - The shield dome gets three times the rim presence on Compatibility.
+  - Fireball highlights spill over into white and stay orange there, standing in for
+    ACES and bloom.
+  - On High, the flash adds a warm halo and ring on Compatibility.
+  - Smoke is domain-warped and erodes into wisps as it ages instead of drawing as
+    round discs. It is held to six noise lookups per pixel for fill rate.
+  - Pooled particles step at a fixed 60 Hz with interpolation. With a variable step,
+    Compatibility dropped long bursts after about half a second, losing the embers,
+    debris trails and smoke.
+- The hit that empties a shield shatters: the hex cells around the impact tear off
+  as one mesh of spinning, cooling shards (`CombatVfx.shield_shards`, on the shield
+  shader's lattice). A white starburst, a blue bloom and a brief crackle of arcs run
+  over the bubble, then the shot reaches the hull in sparks about 0.09 s later.
+  Nothing stays after 0.65 s, so a 0 shield still shows no dome.
+- Boost and thrust plumes taper to a fine tail, throb and sway with turbulence, and
+  dissolve into flickering wisps. The tail trails the ship's motion: turning curves
+  it along the arc just flown, and sideways drift leaves it behind. The offset comes
+  from the exhaust node's turn rate and sideways velocity, assumes plume gas leaves
+  the nozzle at 45 m/s, and is capped at 30% of the plume's length.
 
 `tests/combat_vfx_gallery.gd` renders fixed shield, hull, hostile-fire and explosion
-review shots to `build/validation/combat-vfx`; `docs/combat-vfx/` keeps before/after
+review shots (including the shield break and a boosting turn) on either renderer to
+`build/validation/combat-vfx`; `docs/combat-vfx/` keeps before/after
 comparisons. Shake strength, particle counts and blast timing remain playtesting
 settings.
 

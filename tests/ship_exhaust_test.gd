@@ -65,6 +65,27 @@ func run() -> void:
 	pilot.global_position += Vector3(5000, 0, 0)
 	pilot.exhaust._process(STEP)
 	check(exhaust.throttle < 0.2, "Rescues and jumps do not flash the exhaust")
+	# Plumes trail the ship's motion: straight flight keeps them on the nozzle axis,
+	# a turn curves the tail along the arc just flown and a sideways drift leaves it behind.
+	fly(pilot, 1.0, func(_t: float) -> float: return 60.0)
+	check(exhaust.tail_offset(10.0).length() < 0.05, "Straight flight keeps the plume on the nozzle axis")
+	var elapsed := 0.0
+	while elapsed < 0.6:
+		elapsed += STEP
+		pilot.rotate_y(1.5 * STEP)
+		pilot.global_position += -pilot.global_basis.z * 60.0 * STEP
+		exhaust._process(STEP)
+	var swing := exhaust.tail_offset(10.0)
+	check(swing.x < -0.3 and absf(swing.y) < absf(swing.x) * 0.2, "A left turn curves the plume tail along the arc the ship just flew")
+	check(swing.length() <= 10.0 * ShipExhaust.MAX_BEND + 0.001, "Plume bending is limited to a fraction of its length")
+	var bend: Vector2 = exhaust.plumes[0].get_instance_shader_parameter("bend")
+	check(bend.x < 0.0, "The plume shader receives the bend")
+	fly(pilot, 1.5, func(_t: float) -> float: return 0.0)
+	for index in range(36):
+		pilot.global_position += pilot.global_basis.x * 30.0 * STEP
+		exhaust._process(STEP)
+	check(exhaust.tail_offset(10.0).x < -0.3, "Drifting sideways leaves the plume tail behind")
+	fly(pilot, 1.5, func(_t: float) -> float: return 0.0)
 	pilot.set_ship_model("yamato")
 	check(is_instance_valid(pilot.exhaust) and pilot.exhaust.get_parent() == pilot.model and pilot.exhaust.nozzles.size() == 4, "Changing hulls rebuilds the exhaust on the new nozzles")
 	var server_pilot := Pilot.new()

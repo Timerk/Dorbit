@@ -18,6 +18,7 @@ const DEBRIS_SHADER := preload("res://shaders/explosion_debris.gdshader")
 const LASER_SHADER := preload("res://shaders/laser_beam.gdshader")
 const SHOCKWAVE_SHADER := preload("res://shaders/shockwave.gdshader")
 const SCORCH_SHADER := preload("res://shaders/hull_scorch.gdshader")
+const SHARDS_SHADER := preload("res://shaders/shield_shards.gdshader")
 
 # Effects share unit meshes and materials; nodes scale them and set instance uniforms.
 static var _effect_resources: Dictionary[String, Resource] = {}
@@ -374,10 +375,12 @@ static func _create_effect_resource(key: String) -> Resource:
 			return shell
 		"debris_0", "debris_1", "debris_2":
 			return CombatVfx.hull_fragment(int(key.right(1)))
+		"shield_shards":
+			return CombatVfx.shield_shards()
 	var surface := ShaderMaterial.new()
-	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "fireball_material": FIREBALL_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER}[key]
+	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "fireball_material": FIREBALL_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER, "shards_material": SHARDS_SHADER}[key]
 	# Additive light draws after fire and smoke, so flashes and sparks are never buried in them.
-	if key in ["glow_material", "laser_material", "streak_material", "shield_material", "scorch_material"]:
+	if key in ["glow_material", "laser_material", "streak_material", "shield_material", "scorch_material", "shards_material"]:
 		surface.render_priority = 1
 	CombatVfx.tune_material(key, surface)
 	return surface
@@ -442,7 +445,8 @@ static func impact(parent: Node3D, location: Vector3, shield_hit: bool, hull_hit
 	CombatVfx.impact(parent, location, shield_hit, hull_hit, shield_broke)
 
 
-static func feedback_root(parent: Node3D, location: Vector3, duration: float, limit: int = EFFECT_LIMIT) -> CombatEffect:
+## `steady` runs the effect on CombatEffect's hitch-proof clock instead of a wall-clock tween.
+static func feedback_root(parent: Node3D, location: Vector3, duration: float, limit: int = EFFECT_LIMIT, steady: bool = false) -> CombatEffect:
 	var quality := effects_quality(parent)
 	if quality == 0:
 		return null
@@ -458,7 +462,11 @@ static func feedback_root(parent: Node3D, location: Vector3, duration: float, li
 	effect.global_transform = Transform3D(Basis.IDENTITY, location)
 	effect.add_to_group("transient_feedback")
 	# The root owns every visual and tween; freeing it also cancels all child animations.
-	effect.create_tween().tween_callback(effect.queue_free).set_delay(duration)
+	if steady:
+		effect.steady = true
+		effect.lifetime = duration
+	else:
+		effect.create_tween().tween_callback(effect.queue_free).set_delay(duration)
 	return effect
 
 
