@@ -36,8 +36,8 @@ Original models and textures generated for Dorbit by
 From the repository root in PowerShell:
 
 ```powershell
-rtk proxy 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe' -b --factory-startup --python-exit-code 1 --python tools/generate_sector_assets.py -- --render
-rtk proxy powershell -ExecutionPolicy Bypass -File tools/dev.ps1 check
+'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe' -b --factory-startup --python-exit-code 1 --python tools/generate_sector_assets.py -- --render
+powershell -ExecutionPolicy Bypass -File tools/dev.ps1 check
 ```
 
 Blender 5.2.2 LTS was used. The script uses Blender's bundled Python/NumPy.

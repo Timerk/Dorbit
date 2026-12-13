@@ -2,14 +2,11 @@
 
 Dorbit is a Godot 4.7.2 space game with a Windows client and a dedicated Linux server. Read [GAME_PLAN.md](GAME_PLAN.md) before changing gameplay, architecture or scope. Update it when the user agrees to a design change.
 
-## Shell
-
-- This is a Windows checkout; use PowerShell. Linux-only commands, such as the server checks, run in WSL (see "Start a server in Ubuntu / WSL2" in the README).
-- Prefix shell commands with `rtk`. Use `rtk proxy <command>` when you need unfiltered output, such as for the checks below.
+This is a Windows checkout; use PowerShell. Linux-only commands, such as the server checks, run in WSL (see "Start a server in Ubuntu / WSL2" in the README).
 
 ## Checks
 
-- Client: `rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 check`. Run `setup` once first; `run` plays the game from source.
+- Client: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 check`. Run `setup` once first; `run` plays the game from source.
 - Server, in WSL: `bash tools/server.sh check`.
 - Repository and tooling: `py -3 -m unittest discover -s tests -p '<name>_test.py'` for the affected test. `repo_hygiene_test.py` and `docs_consistency_test.py` run on every PR. Deployment tests need Linux.
 - For gameplay or visual changes, also run the game and check the affected interaction when possible. Add focused tests for meaningful behavior. Report any checks you could not run.

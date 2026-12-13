@@ -266,16 +266,16 @@ With network schema 16 and earlier, before batched snapshots, at exactly 20 Hz, 
 Use a Linux x86-64 checkout with Python 3, curl and the pinned Godot editor. Packet capture requires root or `CAP_NET_RAW`. After setup, run both scenarios sequentially:
 
 ```sh
-rtk proxy bash tools/server.sh setup
-rtk proxy sudo python3 tools/benchmark_server.py --scenario spread --seconds 120 --warmup 15 --output /var/tmp/dorbit-spread-01
-rtk proxy sudo python3 tools/benchmark_server.py --scenario single-map --seconds 120 --warmup 15 --output /var/tmp/dorbit-single-01
-rtk proxy python3 tests/benchmark_server_test.py
+bash tools/server.sh setup
+sudo python3 tools/benchmark_server.py --scenario spread --seconds 120 --warmup 15 --output /var/tmp/dorbit-spread-01
+sudo python3 tools/benchmark_server.py --scenario single-map --seconds 120 --warmup 15 --output /var/tmp/dorbit-single-01
+python3 tests/benchmark_server_test.py
 ```
 
-RTK is a command wrapper, not a benchmark dependency. For a Windows-owned Git worktree under WSL2, run from PowerShell:
+For a Windows-owned Git worktree under WSL2, run from PowerShell:
 
 ```powershell
-rtk proxy wsl -d Ubuntu -u root -e python3 /mnt/c/path/to/Dorbit/tools/benchmark_server.py --engine /home/USER/dorbit-tools/godot --git git.exe --scenario spread --seconds 120 --warmup 15 --output /home/USER/dorbit-runs/spread-01
+wsl -d Ubuntu -u root -e python3 /mnt/c/path/to/Dorbit/tools/benchmark_server.py --engine /home/USER/dorbit-tools/godot --git git.exe --scenario spread --seconds 120 --warmup 15 --output /home/USER/dorbit-runs/spread-01
 ```
 
 Change the paths to your checkout and engine. Copy the pinned editor to Linux storage and make it executable first. Repeat with `--scenario single-map` and a new output directory. Add `--map 3` to put all ten single-map pilots on M4; `--map` takes a zero-based map and defaults to M1. `git.exe` handles Windows paths in the worktree's `.git` file. Use default `git` in a Linux-owned checkout. Use a Linux-native output directory to measure Linux save I/O. UDP port 24683 must be free; `DORBIT_TEST_PORT_OFFSET` can isolate another port. Run one benchmark at a time and avoid tests or builds alongside measurement. Never use live saves or run alongside the live VPS service without operator approval.
