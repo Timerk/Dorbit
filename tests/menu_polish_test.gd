@@ -168,6 +168,13 @@ func check_shop(client: Sector) -> void:
 	check(shop.compare_title.visible and cells.has("FITTED") and cells.has("175  +110"), "The pane shows the comparison with its change (%s)" % [cells])
 	check(shop.summary.visible and shop.summary.text == shop.description and not shop.summary.text.is_empty(), "The pane describes the item")
 	check(shop.compare_grid.get_parent() == shop.product_rows and shop.summary.get_index() < shop.compare_grid.get_index(), "The description precedes a full-width comparison")
+	check(shop.fitting_note.visible and shop.fitting_note.text == shop.slot_hint and shop.fitting_note.text.contains("Laser slot"), "The selected laser shows its fitting guidance without a tooltip")
+	check(shop.fitting_note.position.y >= shop.product_art.get_parent().get_rect().end.y and shop.fitting_note.get_rect().end.y <= shop.compare_title.position.y, "Fitting guidance fills the space between the preview and comparison")
+	var tile := shop.cards["lf-3"].find_children("*", "TextureRect", true, false)[0] as TextureRect
+	check(shop.product_art.texture.get_height() < tile.texture.get_height() and tile.texture.get_size() == StationUi.texture("lf-3").get_size(), "Only the detail preview trims the studio margins")
+	shop.select_model("x2")
+	await settle(0.2)
+	check(shop.fitting_note.text.contains("ammo bar") and not shop.compare_title.visible, "Ammunition replaces fitting guidance even without a comparison")
 
 	# One shortfall line, and a disabled BUY that stays legible.
 	shop.select_model("laser")
