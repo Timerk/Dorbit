@@ -15,6 +15,12 @@ extends SubViewport
 ## motion vectors or another such pass; doing it before the loads have created
 ## the sector's materials keeps that from queueing one large compile.
 ##
+## Once a staged setup has compiled every material for this game version,
+## driver and set of effects, RECORD_PATH says so and later starts skip the
+## pump and the staging: from the shader cache, the whole compile took about
+## 4 s of one frame on an integrated GPU, and spreading it slowed the loads and
+## setup steps around it by more than that.
+##
 ## It depends only on GameSettings, so GameBoot can load it without the game's
 ## script graph.
 
@@ -24,6 +30,8 @@ const STAGE_DISTANCE := 4.0
 ## GameSettings.warmup_effects() names and the Environment switches they turn on.
 const PROPERTIES := {"ssao": "ssao_enabled", "ssil": "ssil_enabled", "ssr": "ssr_enabled",
 	"bloom": "glow_enabled", "volumetric_fog": "volumetric_fog_enabled"}
+## Shared with BrowserWarmup's record of swept variants.
+const RECORD_PATH := "user://shader-warmup.cfg"
 
 ## The pump GameBoot is rendering, if any; ShaderStager draws proxies in it.
 static var current: ShaderPump
@@ -33,9 +41,12 @@ var stage: Node3D
 var camera: Camera3D
 ## Effects still to switch on, one per frame, so their compiles spread out.
 var effects_left: Array[String] = []
+## The effects this pump compiles for, as start_effects() gave them.
+var effects: Dictionary = {}
 
 
-func _init(effects: Dictionary = {}) -> void:
+func _init(start: Dictionary = {}) -> void:
+	effects = start
 	name = "ShaderPump"
 	size = SIZE
 	own_world_3d = true
@@ -81,10 +92,40 @@ static func start_effects() -> Dictionary:
 	return settings.warmup_effects()
 
 
-static func environment(effects: Dictionary) -> Environment:
+static func environment(enabled: Dictionary) -> Environment:
 	var value := Environment.new()
 	value.background_mode = Environment.BG_CLEAR_COLOR
 	value.tonemap_mode = Environment.TONE_MAPPER_ACES
 	for effect: String in PROPERTIES:
-		value.set(PROPERTIES[effect], effects.get(effect, false))
+		value.set(PROPERTIES[effect], enabled.get(effect, false))
 	return value
+
+
+## Changes whenever the cached shaders and pipelines may no longer apply.
+static func cache_key() -> String:
+	return "|".join([Engine.get_version_info().string, RenderingServer.get_current_rendering_method(),
+		RenderingServer.get_video_adapter_name(), ",".join(OS.get_video_adapter_driver_info()),
+		str(ProjectSettings.get_setting("application/config/version", ""))])
+
+
+static func staged_key(start: Dictionary) -> String:
+	var names: PackedStringArray = []
+	for effect: String in start:
+		if start[effect]:
+			names.append(effect)
+	names.sort()
+	return cache_key() + "|" + ",".join(names)
+
+
+## A staged setup has already compiled every material for these effects.
+static func compiled(start: Dictionary) -> bool:
+	var record := ConfigFile.new()
+	return record.load(RECORD_PATH) == OK and record.get_value("staged", "key", "") == staged_key(start)
+
+
+## Records a finished staged setup, keeping BrowserWarmup's swept variants.
+static func record_compiled(start: Dictionary) -> void:
+	var record := ConfigFile.new()
+	record.load(RECORD_PATH)
+	record.set_value("staged", "key", staged_key(start))
+	record.save(RECORD_PATH)

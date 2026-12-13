@@ -31,11 +31,14 @@ extends Node
 ## about 3 s), so frames draw several: one at a time took five times as long.
 const START_GROUPS_PER_FRAME := 12
 const MIN_GROUPS_PER_FRAME := 6
-## Cached shaders are cheap, so a warm start restores many groups per frame.
+## Groups whose shaders are already cached are cheap, so batches can grow.
 const MAX_GROUPS_PER_FRAME := 64
-## Fewer groups follow a frame slower than this, more a frame faster than FAST.
+## Fewer groups follow a frame slower than this, more FAST_STREAK frames in a
+## row faster than FAST. One fast frame said little: a batch after one took
+## 4.7 s, close to the 5 s after which Windows calls the window unresponsive.
 const SLOW_FRAME_MSEC := 2500
 const FAST_FRAME_MSEC := 500
+const FAST_STREAK := 2
 
 ## Tests force the stager in headless runs, which normally skip it.
 static var forced: bool = false
@@ -58,11 +61,17 @@ var proxies: Array[Node] = []
 var drawn: bool = false
 var last_drawn_usec: int = 0
 var slowest_frame_usec: int = 0
+var fast_frames: int = 0
+## The finished staging has been recorded for later starts.
+var recorded: bool = false
 
 
-## Rendered Forward+ desktop starts; Compatibility compiles at draw time only.
+## Rendered Forward+ desktop starts whose boot screen runs a ShaderPump: none
+## on Compatibility, which compiles at draw time only, or once a staged setup
+## has filled the shader cache (see ShaderPump).
 static func wanted() -> bool:
-	return forced or (RenderPipeline.cinematic() and DisplayServer.get_name() != "headless" and not OS.has_feature("web"))
+	return forced or (RenderPipeline.cinematic() and DisplayServer.get_name() != "headless"
+		and not OS.has_feature("web") and is_instance_valid(ShaderPump.current))
 
 
 static func parking_material() -> StandardMaterial3D:
@@ -112,7 +121,7 @@ func capture() -> void:
 ## shaders, so their compilation lands in that frame instead of piling up on
 ## the worker threads, and the group comes back once it has been drawn. The
 ## number of groups per frame halves after a frame slower than SLOW_FRAME_MSEC
-## and doubles after one faster than FAST_FRAME_MSEC.
+## and doubles after FAST_STREAK frames faster than FAST_FRAME_MSEC.
 func advance() -> void:
 	var pump := ShaderPump.current
 	if not staged.is_empty():
@@ -125,10 +134,19 @@ func advance() -> void:
 			if is_instance_valid(proxy):
 				proxy.queue_free()
 		proxies.clear()
+	if restored_groups >= groups.size() and not groups.is_empty() and is_instance_valid(pump) and not recorded:
+		# Every material of this sector has been drawn with these effects.
+		recorded = true
+		ShaderPump.record_compiled(pump.effects)
+	if slowest_frame_usec > 0 and slowest_frame_usec < FAST_FRAME_MSEC * 1000:
+		fast_frames += 1
+	elif slowest_frame_usec > 0:
+		fast_frames = 0
 	if slowest_frame_usec > SLOW_FRAME_MSEC * 1000:
 		per_frame = maxi(per_frame / 2, MIN_GROUPS_PER_FRAME)
-	elif slowest_frame_usec > 0 and slowest_frame_usec < FAST_FRAME_MSEC * 1000:
+	elif fast_frames >= FAST_STREAK:
 		per_frame = mini(per_frame * 2, MAX_GROUPS_PER_FRAME)
+		fast_frames = 0
 	slowest_frame_usec = 0
 	for i in per_frame:
 		if restored_groups >= groups.size():

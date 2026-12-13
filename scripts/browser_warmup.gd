@@ -48,7 +48,7 @@ const PRELINK_WAIT_MSEC := 30000
 ## Report ready this long after a pass even if the offline session never delivered a snapshot.
 const SNAPSHOT_WAIT_MSEC := 15000
 
-const SWEEP_PATH := "user://shader-warmup.cfg"
+const SWEEP_PATH := ShaderPump.RECORD_PATH
 
 enum State { IDLE, DRAWING, FINAL, SWEEP }
 
@@ -329,6 +329,7 @@ static func record_variants(names: PackedStringArray) -> void:
 		if not name in recorded:
 			recorded.append(name)
 	var record := ConfigFile.new()
+	record.load(SWEEP_PATH)
 	record.set_value("warmup", "key", sweep_key())
 	record.set_value("warmup", "variants", recorded)
 	record.save(SWEEP_PATH)
@@ -336,9 +337,7 @@ static func record_variants(names: PackedStringArray) -> void:
 
 ## Changes whenever the cached shaders and pipelines may no longer apply.
 static func sweep_key() -> String:
-	return "|".join([Engine.get_version_info().string, RenderingServer.get_current_rendering_method(),
-		RenderingServer.get_video_adapter_name(), ",".join(OS.get_video_adapter_driver_info()),
-		str(ProjectSettings.get_setting("application/config/version", ""))])
+	return ShaderPump.cache_key()
 
 
 func begin_sweep() -> void:

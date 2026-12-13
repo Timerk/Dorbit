@@ -103,7 +103,11 @@ func start_pump() -> void:
 	if RenderingServer.get_current_rendering_method() != "forward_plus":
 		return
 	var script: GDScript = load(PUMP)
-	pump = script.new(script.call("start_effects"))
+	var effects: Dictionary = script.call("start_effects")
+	# A warm shader cache compiles faster in one frame than spread out.
+	if script.call("compiled", effects):
+		return
+	pump = script.new(effects)
 	add_child(pump)
 
 

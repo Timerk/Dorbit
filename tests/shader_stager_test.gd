@@ -20,6 +20,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	check_effects()
+	check_record()
 	await check_parking()
 	await check_staged_sector()
 	print("Shader stager checks: %d passed, %d failed" % [checks - failures, failures])
@@ -46,6 +47,23 @@ func check_effects() -> void:
 	var environment := pump.camera.environment
 	check(environment.ssao_enabled and environment.ssil_enabled and environment.ssr_enabled and environment.glow_enabled and environment.volumetric_fog_enabled, "After five frames every needed effect is on")
 	pump.free()
+
+
+## A finished staging is recorded, so a warm cache skips the pump next start.
+func check_record() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ShaderPump.RECORD_PATH))
+	var high := {"temporal": true, "ssao": true, "bloom": true}
+	check(not ShaderPump.compiled(high), "With no record the shaders still need compiling")
+	ShaderPump.record_compiled(high)
+	check(ShaderPump.compiled(high) and ShaderPump.compiled(high.merged({"ssr": false})), "A record covers the same effects")
+	check(not ShaderPump.compiled(high.merged({"ssr": true})), "More effects need a new staging")
+	BrowserWarmup.record_variants(PackedStringArray(["fsr2"]))
+	check(ShaderPump.compiled(high) and "fsr2" in BrowserWarmup.recorded_variants(), "The warm-up's record keeps the staging record")
+	ShaderPump.record_compiled({})
+	check("fsr2" in BrowserWarmup.recorded_variants(), "The staging record keeps the warm-up's")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ShaderPump.RECORD_PATH))
+	ShaderStager.forced = false
+	check(not ShaderStager.wanted(), "Without a pump nothing is staged")
 
 
 ## Parking leaves each node's own materials alone; proxies carry them.
@@ -89,17 +107,23 @@ func check_parking() -> void:
 	stager.advance()
 	await process_frame
 	check(stager.progress() == Vector2i(2, 2) and pump.stage.get_child_count() == 1, "Once drawn, the next group's proxy replaces it")
-	check(stager.pending(), "The last group is pending until its proxy is drawn")
+	check(stager.pending() and not ShaderPump.compiled({}), "The last group is pending until its proxy is drawn")
 	stager.on_frame_drawn()
 	stager.advance()
 	check(not stager.pending() and stager.staged.is_empty(), "Every group is back after its proxy was drawn")
+	check(ShaderPump.compiled({}), "Once the last group is back, the staging is recorded for later starts")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ShaderPump.RECORD_PATH))
 	stager.slowest_frame_usec = (ShaderStager.SLOW_FRAME_MSEC + 1) * 1000
 	stager.per_frame = 16
+	stager.fast_frames = 0
 	stager.advance()
 	check(stager.per_frame == 8, "A slow frame halves the batch")
 	stager.slowest_frame_usec = (ShaderStager.FAST_FRAME_MSEC - 1) * 1000
 	stager.advance()
-	check(stager.per_frame == 16, "A fast frame doubles it")
+	check(stager.per_frame == 8, "One fast frame keeps it")
+	stager.slowest_frame_usec = (ShaderStager.FAST_FRAME_MSEC - 1) * 1000
+	stager.advance()
+	check(stager.per_frame == 16, "Two fast frames in a row double it")
 	var added := MeshInstance3D.new()
 	added.mesh = BoxMesh.new()
 	owner.add_child(added)

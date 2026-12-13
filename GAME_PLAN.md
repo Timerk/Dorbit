@@ -1525,9 +1525,13 @@ uses Compatibility; the dedicated server stays headless.
   materials. The setup parks each step's geometry on one shared material
   (`ShaderStager`), then after the last step draws each material group as a
   proxy in that view and gives it back its materials, about a dozen groups per
-  frame (more once they come from the cache), under "PREPARING GRAPHICS". The
-  warm-up sweep keeps the player's soft-shadow filter, because changing it makes
-  Forward+ discard every compiled pipeline.
+  frame, under "PREPARING GRAPHICS". Frames stay under 5 s, but a cold start
+  takes a few seconds longer overall. `user://shader-warmup.cfg` records a
+  finished staging for the game version, driver and effects; later starts skip
+  the view and the staging, because from the cache the whole compile fits in
+  one frame of about 4 s and spreading it slowed the loads more than it saved.
+  The warm-up sweep keeps the player's soft-shadow filter, because changing it
+  makes Forward+ discard every compiled pipeline.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
   see `PERFORMANCE.md` for the integrated-GPU results.
 
