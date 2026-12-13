@@ -22,7 +22,7 @@ COAT_WEIGHT = .10
 COAT_ROUGHNESS = .55
 METALS = {'Brushed titanium', 'Satin silver armor', 'Pale metal details',
           'Gunmetal', 'Muted copper fittings'}
-# Dorsal registry positions in normalized hull coordinates, chosen for the
+# Dorsal livery positions in normalized hull coordinates, chosen for the
 # individual deck layouts. Blender points toward -Y and has +Z up.
 REGISTRY = {
     'liberator': ('01', .50, .865, .154, .107, .45),
@@ -139,6 +139,11 @@ class SurfaceAtlas:
         self.low = np.min(source_points, axis=0)
         self.span = np.maximum(np.ptp(source_points, axis=0), 1e-6)
         self.registry = REGISTRY[directory.name]
+        # Older studies predate the fitted covers. Baking one would silently
+        # remove the only remaining hull ID.
+        covers = [obj['hero_serial'] for obj in self.objects if obj.get('hero_serial')]
+        if covers != [self.registry[0]]:
+            raise ValueError(f'{directory.name}: expected one service cover numbered {self.registry[0]}, got {covers}')
         self.bounds = {}
         charts = []
         for obj in self.objects:
@@ -150,6 +155,8 @@ class SurfaceAtlas:
         self.cell = SIZE // self.grid
 
     def has_dorsal_chart(self, obj) -> bool:
+        if obj.get('hero_serial'):
+            return True
         mat = obj.data.materials[0]
         if mat.name not in PAINT_MATERIALS | METALS:
             return False
@@ -175,24 +182,27 @@ class SurfaceAtlas:
                            (row * self.cell + PADDING + v * (self.cell - 2 * PADDING)) / SIZE))
         return uv
 
-    def paint_registry(self, tile, roughness, metallic, u, v, obj, wear) -> None:
-        serial, cx, cy, width, length, stripe_y = self.registry
+    def paint_livery(self, tile, roughness, metallic, u, v, obj, wear) -> None:
+        _, cx, cy, width, length, stripe_y = self.registry
         low, span = self.bounds[obj.name]
         x = (low[0] + u * span[0] - self.low[0]) / self.span[0]
         y = (low[1] + v * span[1] - self.low[1]) / self.span[1]
         su = (x - cx) / width + .5
         sv = (y - cy) / length + .5
-        digits = stencil(su, sv, serial)
+        # A paired noseward chevron tolerates clipping across curved armor.
+        # Reserve lettering for the separate, flat service cover.
+        offset = abs(su - .5)
+        sweep = sv - .82 * offset
+        lead = (offset < .43) & (sweep > .04) & (sweep < .27)
+        trail = (offset < .33) & (sweep > .38) & (sweep < .50)
         # Safety bars cross individual plates at the same physical station.
         angled = y - .10 * (abs(x - .5) - .25) - stripe_y
         bars = ((abs(angled) < .024) | ((angled > .038) & (angled < .052))) & (abs(x - .5) > .070)
-        # The small bars next to the ID repeat the stripe without mirroring text.
-        ticks = (su > 1.03) & (su < 1.18) & ((abs(sv - .27) < .05) | (abs(sv - .44) < .05))
-        plate = (su > -.09) & (su < .98) & (sv > -.10) & (sv < 1.06)
-        hazard = (bars | ticks) & ~plate
-        tile[hazard] = np.array((.42, .25, .085)) * (1 - .42 * wear[hazard, None])
-        tile[plate] = np.array((.027, .038, .046)) * (1 - .23 * wear[plate, None])
-        tile[digits] = np.array((.49, .47, .39)) * (1 - .34 * wear[digits, None])
+        plate = (offset < .50) & (sweep > -.08) & (sweep < .64 - .30 * offset)
+        hazard = (bars & ~plate) | trail
+        tile[plate] = np.array((.015, .034, .065)) * (1 - .23 * wear[plate, None])
+        tile[hazard] = np.array((.60, .26, .048)) * (1 - .42 * wear[hazard, None])
+        tile[lead] = np.array((.57, .61, .58)) * (1 - .34 * wear[lead, None])
         marked = plate | hazard
         roughness[marked] = .57
         metallic[marked] = .06
@@ -222,7 +232,7 @@ class SurfaceAtlas:
             if glass:
                 color *= min(1.0, .020 / max(float(color.max()), 1e-6))
             if painted:
-                color = .70 * (.68 * color + .32 * np.dot(color, (.2126, .7152, .0722)))
+                color = .86 * (.84 * color + .16 * np.dot(color, (.2126, .7152, .0722)))
             elif metal:
                 color *= .74 if mat.name in {'Satin silver armor', 'Pale metal details'} else .86
             finish = rng.uniform(.86, 1.14)
@@ -291,12 +301,13 @@ class SurfaceAtlas:
                     r = r * (1 - bare) + .43 * bare
                     m = m * (1 - bare) + .79 * bare
                     relief -= .25 * primer
-                if dorsal:
-                    self.paint_registry(tile, r, m, u, v, obj, grime)
-                if serial := obj.get('hero_serial'):
-                    mask = stencil(u, v, serial)
+                if dorsal and (serial := obj.get('hero_serial')):
+                    # The exporter rotates the nose 180 degrees for Godot.
+                    mask = stencil(1 - u, 1 - v, serial)
                     tile[mask] = (.39, .38, .32)
                     r[mask] = .62
+                elif dorsal:
+                    self.paint_livery(tile, r, m, u, v, obj, grime)
                 dy, dx = np.gradient(relief)
                 n = np.stack((-dx, -dy, np.ones_like(dx)), axis=2)
                 n /= np.linalg.norm(n, axis=2, keepdims=True)

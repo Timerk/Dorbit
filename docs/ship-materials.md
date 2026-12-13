@@ -1,10 +1,26 @@
 # Ship material review
 
+## Chase view
+
+[All twelve ships before and after the livery change](feedback/ship-chase.webp).
+Each pair shows the previous hull on the left and the new hull on the right.
+The images are native-size crops from 2560 × 1440 Forward+ High on an RX 6800.
+Read across each row in hull number order, beginning with Waymark and Pinhole.
+
+The exporter used to project large ID numbers across curved armor. The chase
+camera saw them upside down and the seams split some of the digits. Each
+number now sits on the top of a single fitted service cover, oriented for the
+pilot looking forward. Paired ivory and amber chevrons follow the nose on
+the larger armor panels. More saturated satin paint separates armor from
+bare metal in shadow. The meshes, lights and chase camera are unchanged.
+The twelve GLBs total 84.09 MB. The editable sources for this pass are in
+`ship-review/chase-finish/` in the desktop art archive.
+
 ## Hero finish
 
 The twelve player hulls use satin livery over primer and exposed metal.
 Roughness varies between panels, with darker seams, rivets, chipped edges and
-streaking around cooling and drive assemblies. Dorsal hull IDs and safety bands
+streaking around cooling and drive assemblies. In this earlier pass, dorsal hull IDs and safety bands
 cross individual plates. Cockpit instrument strips, red and green running
 lights, white tail lights and recessed engine throats are emissive.
 
