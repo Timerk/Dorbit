@@ -69,7 +69,7 @@ var last_scan := -1.0
 var guidance_name := ""
 var guidance_title := ""
 var overview_state := Vector3i(-1, -1, -1)
-var info_alert := false
+var info_color := Color.TRANSPARENT
 var radar_buttons: Array[Button] = []
 var range_buttons: Array[Button] = []
 var drew_instruments := true
@@ -575,12 +575,11 @@ func update_contacts() -> void:
 	if tabs.current_tab == 2:
 		journal.refresh()
 		overview_title.text = "DISCOVERY JOURNAL"
-		overview_hint.text = "Follow a signal or find one in flight. Slow to 15 m/s within 42 m for three seconds to record a sample."
+		overview_hint.text = "Choose a signal for sampling instructions. Two records in a sector reveal a search area."
 		overview_legend.text = "%s  Cruise with thrust    /    %s  Autopilot    /    %s  Local relay    /    %s  Journal" % [GameSettings.binding_text("cruise"), GameSettings.binding_text("autopilot"), GameSettings.binding_text("relay_jump"), GameSettings.binding_text("field_journal")]
 		var intel := int(journal.displayed["intel"])
 		info.text = "%d / 16 records     ·     %s" % [intel, "Advanced engineering available" if intel >= 3 else "Survey three sites to unlock engineering beyond +5"]
-		info.add_theme_color_override("font_color", FlightHud.CYAN)
-		info_alert = true
+		set_info_color(FlightHud.CYAN)
 		return
 	var current := contacts()
 	if contact_builds != contact_buttons_build:
@@ -600,8 +599,9 @@ func update_contacts() -> void:
 			button.clip_text = true
 			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			button.toggle_mode = true
-			button.add_theme_color_override("font_color", contact["color"])
 			contact_buttons[key] = button
+		if contact_buttons[key].get_theme_color("font_color") != contact["color"]:
+			contact_buttons[key].add_theme_color_override("font_color", contact["color"])
 		var distance := sector.player.position.distance_to(contact["position"])
 		var caption := "%s / %.0f m" % [contact["name"], distance]
 		contact_buttons[key].tooltip_text = caption
@@ -610,12 +610,15 @@ func update_contacts() -> void:
 		contact_buttons[key].set_pressed_no_signal(key == waypoint_key)
 	var selected := destination()
 	info.text = "Waypoint: %s / %.0f m%s" % [selected["name"], sector.player.position.distance_to(selected["position"]), " / RADIATION: return to safety first" if selected["key"] == "safe" else ""]
-	var alert: bool = selected["key"] == "safe"
-	if alert != info_alert or not info.has_theme_color_override("font_color"):
-		info_alert = alert
-		info.add_theme_color_override("font_color", FlightHud.RED if alert else FlightHud.AMBER)
+	set_info_color(FlightHud.RED if selected["key"] == "safe" else FlightHud.AMBER)
 	if tabs.current_tab == 1:
 		info.text = SectorMaps.MAPS[sector.map_id]["description"]
+
+
+func set_info_color(color: Color) -> void:
+	if color != info_color:
+		info_color = color
+		info.add_theme_color_override("font_color", color)
 
 
 func update_survey(delta: float) -> void:
@@ -623,10 +626,11 @@ func update_survey(delta: float) -> void:
 	var ship := sector.player
 	survey_notice = ""
 	var sites := sector.story_sites
-	if is_instance_valid(sites):
-		sites.survey.hide()
 	if not sector.session.active or sector.preflight or not ship.alive or GalaxyGates.is_arena(map):
 		survey_elapsed = 0.0
+		if is_instance_valid(sites):
+			sites.survey.hide()
+			sites.memory.hide()
 		return
 	var data := Expedition.state(sector.session.combat.inventory)
 	var stage := int(sector.construction[map])
@@ -648,10 +652,23 @@ func update_survey(delta: float) -> void:
 		survey_notice = "%s  /  LOCAL RELAY  /  Jump to %s" % [GameSettings.binding_text("relay_jump"), "beacon" if ship.position.distance_to(ExpeditionSites.hub(map)) < 100 else ExpeditionSites.NAMES[map]]
 	elif stage == 3 and ship.position.distance_to(ExpeditionSites.hub(map)) <= 200:
 		survey_notice = "LINK JAMMED  /  Recalibrate at the local beacon"
-	if nearby >= 0 and is_instance_valid(sites):
+	if not is_instance_valid(sites):
+		return
+	var memory := ExpeditionSites.memory(map)
+	var distance := ship.position.distance_to(memory)
+	var within_range := distance < ExpeditionSites.RECEIVER_RANGE
+	var found := ExpeditionSites.recovered(data, map)
+	if sites.memory.visible and found and sites.memory.position == memory and distance < 80:
+		sites.burst(memory, ExpeditionSites.MEMORY_RADIUS)
+	sites.memory.visible = within_range and not found
+	if sites.memory.visible:
+		sites.memory.position = memory
+		sites.memory.rotate(Vector3(0.35, 1.0, 0.2).normalized(), delta * 0.7)
+		survey_notice = "LOST MEMORY  /  %d m  /  Fly through the gold fragments" % int(distance)
+	sites.survey.visible = nearby >= 0
+	if nearby >= 0:
 		sites.survey.position = Expedition.location(map, nearby)
 		(sites.survey.material_override as ShaderMaterial).set_shader_parameter("progress", survey_elapsed / ExpeditionSites.SAMPLE_SECONDS)
-		sites.survey.show()
 
 
 func _process(delta: float) -> void:

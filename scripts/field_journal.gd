@@ -16,6 +16,8 @@ var current := Expedition.HUB
 var page := -1
 var displayed: Dictionary
 var last_stage := -1
+var last_aegis := -1
+var last_map := -1
 
 
 func build(nav: FlightNavigation) -> void:
@@ -24,7 +26,7 @@ func build(nav: FlightNavigation) -> void:
 	add_theme_constant_override("separation", 10)
 	var left := UI.card(self)
 	left.custom_minimum_size.x = 278
-	var column := UI.rows(left, 12)
+	var column := UI.rows(left, 7)
 	region = OptionButton.new()
 	region.add_theme_font_size_override("font_size", 17)
 	for map in S.HUBS.size():
@@ -32,7 +34,7 @@ func build(nav: FlightNavigation) -> void:
 	column.add_child(region)
 	region.item_selected.connect(open_sector)
 	sector_info = UI.text(column, "", 15, FlightHud.CYAN)
-	for slot in S.SLOTS + 1:
+	for slot in [0, 1, 2, 3, Expedition.HUB, Expedition.SEARCH]:
 		var button := UI.button(column, "", select.bind(slot))
 		UI.list_entry(button, false, 17)
 		button.clip_text = true
@@ -63,7 +65,10 @@ func open_sector(map: int) -> void:
 func refresh() -> void:
 	if page < 0:
 		open_sector(navigation.sector.map_id)
-	elif displayed != Expedition.state(navigation.sector.session.combat.inventory) or last_stage != navigation.sector.construction[page]:
+		return
+	var sector := navigation.sector
+	if last_map != sector.map_id or last_stage != sector.construction[page] or last_aegis != sector.construction[0] \
+			or displayed != Expedition.state(sector.session.combat.inventory):
 		select(current)
 
 
@@ -72,11 +77,18 @@ func select(slot: int) -> void:
 	var sector := navigation.sector
 	displayed = Expedition.state(sector.session.combat.inventory)
 	last_stage = sector.construction[page]
+	last_aegis = sector.construction[0]
+	last_map = sector.map_id
 	var count := S.surveyed(displayed, page)
 	sector_info.text = "%d / 4  SURVEYED     ·     %s" % [count, S.STATUS[last_stage].to_upper()]
 	art.texture = FlightNavigation.NetworkPlot.PICTURES[page]
 	for i in rows.size():
 		var button := rows[i]
+		if i == rows.size() - 1:
+			button.visible = count >= 2 or S.recovered(displayed, page)
+			button.set_pressed_no_signal(slot == Expedition.SEARCH)
+			button.text = S.MEMORIES[page][2] if S.recovered(displayed, page) else "Trace a lost memory"
+			continue
 		button.set_pressed_no_signal(i == slot)
 		button.disabled = i < S.SLOTS and not S.located(displayed, page, i)
 		if i == Expedition.HUB:
@@ -89,7 +101,17 @@ func select(slot: int) -> void:
 	var here := sector.map_id == page
 	action.disabled = GalaxyGates.is_arena(sector.map_id)
 	action.text = "Return from the gate arena first" if action.disabled else ("Plot course to M%d" % (page + 1) if not here else "Set waypoint  /  " + contact_name(displayed, page, target))
-	if slot == Expedition.HUB:
+	if slot == Expedition.SEARCH:
+		category.text = "RETURN ADDRESS   /   FRAGMENT %d" % (page + 1)
+		if S.recovered(displayed, page):
+			headline.text = S.MEMORIES[page][2]
+			summary.text = S.MEMORIES[page][4]
+			action.disabled = true
+			action.text = "Recovered  /  %d%% savings on Engineering fees" % S.discount(displayed)
+		else:
+			headline.text = "A voice between signals"
+			summary.text = "%s The waypoint is approximate. Watch the range readout and fly through the spinning gold fragments. Each memory cuts Engineering fees by 5%%." % S.MEMORIES[page][3]
+	elif slot == Expedition.HUB:
 		category.text = "RECLAMATION   /   " + S.STATUS[last_stage].to_upper()
 		headline.text = S.NAMES[page]
 		if last_stage == 3:
@@ -141,12 +163,16 @@ static func append_contacts(sector: Sector, contacts: Array[Dictionary]) -> int:
 	var data := Expedition.state(sector.session.combat.inventory)
 	var count := 0
 	var stage := int(sector.construction[map])
-	for slot in [Expedition.HUB, Expedition.BEACON, 0, 1, 2, 3]:
+	for slot in [Expedition.HUB, Expedition.BEACON, 0, 1, 2, 3, Expedition.SEARCH]:
+		if slot == Expedition.SEARCH and (S.surveyed(data, map) < 2 or S.recovered(data, map)):
+			continue
 		if slot == Expedition.BEACON and stage < 2:
 			continue
 		if slot < S.SLOTS and not S.located(data, map, slot):
 			continue
 		var tint := FlightHud.CYAN if slot >= S.SLOTS or S.known(data, map, slot) else Color("da9ef9")
+		if slot == Expedition.SEARCH:
+			tint = FlightHud.AMBER
 		contacts.append({"key": "field%d" % slot, "name": contact_name(data, map, slot),
 			"position": Expedition.location(map, slot), "color": tint, "ship": null})
 		count += 1

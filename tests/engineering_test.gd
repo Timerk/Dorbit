@@ -9,6 +9,10 @@ func check_rules() -> void:
 	var stock := {"prometid": 500, "duranium": 500, "promerium": 500, "seprom": 500}
 	var pilot := {"equipment": inventory, "credits": 1000000, "skylab": {"inventory": stock}}
 	var item: Dictionary = inventory["items"]["starter-laser"]
+	var explorer := pilot.duplicate(true)
+	explorer["equipment"]["expedition"] = Expedition.BLANK.duplicate(true)
+	explorer["equipment"]["expedition"]["memories"] = 15
+	check(Rules.upgrade(explorer, "starter-laser", "Hunter", "1").is_empty() and explorer["credits"] == 999800, "Four memory fragments cut the actual Engineering fee by 20 percent")
 	for invalid in [0, -1, 1.5, 11, INF, "1", true, null]:
 		check(not Rules.valid({"model": "laser", "specialization": "Power", "level": invalid}), "Invalid level rejected")
 	for model in ["shield", "engine", "hst-1", "rep-1"]:

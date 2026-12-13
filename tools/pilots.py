@@ -137,7 +137,8 @@ def valid_story(data: object) -> bool:
 
 
 def valid_expedition(data: object) -> bool:
-    if (not isinstance(data, dict) or data.keys() != {"signals", "archive", "intel", "routes", "repairs"}
+    if (not isinstance(data, dict) or data.keys() - {"memories"} != {"signals", "archive", "intel", "routes", "repairs"}
+            or not whole(data.get("memories", 0), 0, 15)
             or not whole(data["signals"], 0, 65535) or not whole(data["archive"], 0, 65535)
             or not whole(data["intel"], 0, 16)):
         return False

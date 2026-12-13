@@ -47,7 +47,7 @@ static func stats(item: Dictionary) -> Dictionary:
 	return info
 
 
-static func cost(item: Dictionary) -> Dictionary:
+static func cost(item: Dictionary, inventory: Dictionary) -> Dictionary:
 	var level := int(item.get("level", 0)) + 1
 	var model: String = item["model"]
 	var price := int(Equipment.MODELS[model]["price"])
@@ -59,7 +59,9 @@ static func cost(item: Dictionary) -> Dictionary:
 		stock["promerium"] = level - 3
 	if level >= 6:
 		stock["seprom"] = level - 5
-	return {"credits": maxi(250, roundi(price * 0.01)) * level, "stock": stock}
+	var fee := maxi(250, roundi(price * 0.01)) * level
+	var discount := ExpeditionSites.discount(Expedition.state(inventory))
+	return {"credits": roundi(fee * (100 - discount) / 100.0), "stock": stock}
 
 
 static func blocker(inventory: Dictionary, item: Dictionary, path: String, credits: int, stock: Dictionary) -> String:
@@ -72,7 +74,7 @@ static func blocker(inventory: Dictionary, item: Dictionary, path: String, credi
 		return "Maximum level reached."
 	if level >= 5 and int(inventory.get("expedition", {}).get("intel", 0)) < 3:
 		return "Survey 3 hidden sites to unlock +6 and above."
-	var bill := cost(item)
+	var bill := cost(item, inventory)
 	if credits < bill["credits"]:
 		return "Insufficient credits."
 	for resource: String in bill["stock"]:
@@ -93,7 +95,7 @@ static func upgrade(pilot: Dictionary, id: String, path: String, target: String)
 	var reason := blocker(inventory, item, path, pilot["credits"], stock)
 	if not reason.is_empty():
 		return reason
-	var bill := cost(item)
+	var bill := cost(item, inventory)
 	pilot["credits"] -= bill["credits"]
 	for resource: String in bill["stock"]:
 		stock[resource] -= bill["stock"][resource]

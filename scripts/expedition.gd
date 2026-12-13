@@ -7,6 +7,7 @@ const S = preload("res://scripts/expedition_sites.gd")
 const BLANK := {"signals": 0, "archive": 0, "intel": 0, "routes": [0, 0, 0, 0], "repairs": [0, 0, 0, 0]}
 const HUB := 4
 const BEACON := 5
+const SEARCH := 6
 const LEG_COUNT := 3
 const ROUTES_PER_ATTACK := 2
 const ADVANCED := 3
@@ -18,7 +19,7 @@ static func state(equipment: Dictionary) -> Dictionary:
 
 
 static func valid(data: Variant) -> bool:
-	if not data is Dictionary or data.size() != BLANK.size():
+	if not data is Dictionary or data.size() != BLANK.size() + int(data.has("memories")) or not Skylab.integer(data.get("memories", 0), 0, 15):
 		return false
 	for field in ["archive", "signals"]:
 		if not Skylab.integer(data.get(field), 0, 65535):
@@ -82,6 +83,8 @@ static func location(map: int, slot: int) -> Vector3:
 		return S.hub(map)
 	if slot == BEACON:
 		return S.relay(map)
+	if slot == SEARCH:
+		return S.memory(map) + S.MEMORIES[map][1]
 	return S.point(map, slot)
 
 
@@ -90,6 +93,8 @@ static func name_for(map: int, slot: int) -> String:
 		return S.NAMES[map]
 	if slot == BEACON:
 		return "Local beacon"
+	if slot == SEARCH:
+		return "Memory search area"
 	return S.CATALOG[map][slot][0]
 
 
@@ -135,7 +140,12 @@ static func complete(pilot: Dictionary, map: int, slot: int, stage: int) -> Stri
 	var credits := 0
 	var points := 0
 	var message := ""
-	if slot < S.SLOTS and slot >= 0 and not S.known(data, map, slot):
+	if slot == SEARCH and not S.recovered(data, map):
+		data["memories"] = int(data.get("memories", 0)) | (1 << map)
+		points = 2
+		credits = 2000 * (map + 1)
+		message = "%s  /  Engineering credit discount now %d%%" % [S.MEMORIES[map][2], S.discount(data)]
+	elif slot < S.SLOTS and slot >= 0 and not S.known(data, map, slot):
 		data["signals"] = int(data["signals"]) | S.bit(map, slot)
 		data["archive"] = int(data["archive"]) | S.bit(map, slot)
 		data["intel"] = int(data["intel"]) + 1
@@ -204,6 +214,10 @@ static func tick(session: FlightSession, id: int, delta: float) -> bool:
 	if slot >= 0:
 		record["survey_time"] += delta
 	var finished: bool = slot >= 0 and record["survey_time"] >= S.SAMPLE_SECONDS
+	# Unmarked caches can also be found before a pilot has enough leads.
+	if not S.recovered(data, map) and ship.position.distance_squared_to(S.memory(map)) <= S.MEMORY_RADIUS ** 2:
+		slot = SEARCH
+		finished = true
 	if not finished and nearby < 0:
 		return true
 	var next := store.pilots.duplicate()
@@ -226,6 +240,6 @@ static func tick(session: FlightSession, id: int, delta: float) -> bool:
 	record["credits"] = pilot["credits"]
 	combat.publish_inventory(id)
 	combat.message(id, message)
-	if finished and slot >= HUB:
+	if finished and slot in [HUB, BEACON]:
 		session.refresh_construction()
 	return true

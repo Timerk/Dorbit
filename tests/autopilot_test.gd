@@ -145,6 +145,10 @@ func expedition_routes(sector: Sector) -> void:
 		sector.map_id = map
 		planner.collect_obstacles()
 		var start := ExpeditionSites.relay(map)
+		var search := Expedition.location(map, Expedition.SEARCH)
+		var memory := ExpeditionSites.memory(map)
+		check(memory.distance_to(SectorMaps.origin(map)) < Sector.MAP_RADIUS and planner.segment_clear(search, memory), "The M%d memory has a safe final approach" % (map + 1))
+		check(not complete_plan(planner, start, search).result.is_empty(), "The M%d search area is reachable from the relay" % (map + 1))
 		for slot in [Expedition.HUB, 0, 1, 2, 3, Expedition.HUB]:
 			var finish := Expedition.location(map, slot)
 			var job := complete_plan(planner, start, finish)

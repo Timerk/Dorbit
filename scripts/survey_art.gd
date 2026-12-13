@@ -56,6 +56,21 @@ static func decorate(parent: Node3D, map_id: int, slot: int) -> void:
 	art.kit._finish(parent)
 
 
+# Fragments of a projected recording. The missing sectors of each band
+# expose the floating inner assembly from every direction of approach.
+static func memory(parent: Node3D) -> void:
+	var model := Kit.new()
+	for i in 3:
+		var frame := Basis(Z, TAU * i / 3.0) * Basis(X, 0.9)
+		for j in 28:
+			var arc := frame * Basis(Y, TAU * j / 36.0)
+			var radius := 10 + i * 2
+			model._part(arc * Z * radius, Vector3(radius * 0.14, 0.55, 0.5), AMBER if j % 4 else HOT, Kit.BLOCK, arc)
+		model._part(frame * Y * 6.0, Vector3(1.7, 9.0, 1.7), HOT, TIP, frame)
+	model._part(Vector3.ZERO, Vector3(5, 7, 5), AMBER, TAPER)
+	model._finish(parent)
+
+
 static func relay(parent: Node3D) -> void:
 	var art := SurveyArt.new()
 	art._arch()

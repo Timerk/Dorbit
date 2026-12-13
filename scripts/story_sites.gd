@@ -34,6 +34,7 @@ var gate: MeshInstance3D
 var field: MeshInstance3D
 var field_material: ShaderMaterial
 var survey: MeshInstance3D
+var memory: Node3D
 var beam: MeshInstance3D
 var recorder: Node3D
 var capsule: Node3D
@@ -81,6 +82,10 @@ func _ready() -> void:
 	survey.scale = Vector3.ONE * ExpeditionSites.SAMPLE_RANGE
 	survey.hide()
 	add_child(survey)
+	memory = Node3D.new()
+	add_child(memory)
+	memory.hide()
+	SurveyArt.memory(memory)
 	beam = effect(BEAM_SHADER)
 	beam.scale = Vector3(2.4, BEAM_HALF_HEIGHT, 1.0)
 	recorder = Node3D.new()

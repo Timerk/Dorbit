@@ -520,18 +520,30 @@ joining an advanced server.
 | 5 · The Choir | M4 · Meridian Relay | A human signal inside an alien transmission |
 | 6 · The Counterattack | Across the network | The cost of answering the signal |
 
+[Kepler Excavation](sector-art/kepler-excavation.webp) and
+[Meridian Relay](sector-art/meridian-relay.webp) show the restored facilities
+from a ship on approach.
+
 Fly through route markers in order. When a rescue pod drifts, match its movement
 to stay in the scan field. For alignment, turn the nose toward **AIM**. For silent
 reconnaissance, stop firing and slow to 3 m/s or less. Leaving the field or losing
 alignment interrupts a scan.
 
-**N** opens the discovery journal in flight. Choose the first unidentified signal,
+**N** opens the [discovery journal](sector-art/discovery-journal.webp) in flight. Choose the first unidentified signal,
 set a waypoint and press **P**. Hold inside the violet field for three seconds
 within 42 m. The journal and flight prompt tell you whether to brake to 15 m/s,
 aim at the source or drift quietly. Each of the 16 personal records pays credits
 and 1 RP, with a second RP for the last record in each sector. One record can
 point to the next. You can also find signals out of order by passing within
 680 m, or 1,050 m when Aegis is operational.
+
+**Return Address** is an optional investigation. After two records in a
+sector, choose **Trace a lost memory**. Autopilot takes you to the search
+area. Check the clue, watch the distance readout and fly through the spinning
+gold fragments within 20 m. You can also stumble on them before you have
+a clue. Each of the four memories grants credits, 2 RP and a permanent
+5% reduction in Engineering credit fees, up to 20%. The discount belongs to
+the pilot and leaves material costs unchanged.
 
 **Rebuilding is shared.** Chapters 2 through 5 each start construction and then restore
 a facility. Watch its machinery and the matching hardware on Outpost 01 change.

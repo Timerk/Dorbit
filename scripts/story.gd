@@ -472,6 +472,11 @@ const CONTROLS := {
 		[["autopilot"], "Autopilot to your selection"],
 		[["boost"], "Boost while energy lasts"],
 	],
+	"dead_air": [
+		[["cruise"], "Hold with thrust for cruise"],
+		[["field_journal"], "Explore nearby transmissions"],
+		[["autopilot"], "Fly to a plotted signal"],
+	],
 	"ring_scan": [
 		[["move_up", "move_down"], "Climb / descend"],
 		[["backward"], "Reverse to stop in the field"],
