@@ -31,12 +31,34 @@ const CINEMATIC_SPARK_GAIN: float = 1.8
 const CINEMATIC_FLASH_SCALE: float = 2.3
 const CINEMATIC_FLASH_ENERGY: float = 1.6
 const CINEMATIC_SHARD_GAIN: float = 1.2
-# Compatibility has no HDR glow: the shield's faint shell needs more presence, and
-# smoke must stay as dim and thin as the Forward+ haze, not lifted into grey discs.
-const COMPATIBILITY_SMOKE_OPACITY: float = 2.0
-const COMPATIBILITY_SMOKE_ALBEDO: float = 1.2
+# Compatibility has no HDR glow: the shield's faint shell needs more presence. Smoke is
+# lit on both renderers; Compatibility has no bloom or fog to lift it off black space, so it
+# gets more scattered light and opacity.
+const COMPATIBILITY_SMOKE_OPACITY: float = 1.25
+const COMPATIBILITY_SMOKE_ALBEDO: float = 1.0
+const COMPATIBILITY_SMOKE_SCATTER: float = 0.9
 const COMPATIBILITY_SOOT_GAIN: float = 2.8
+# Forward+ smoke goes through ACES, which crushes dark grey towards black: lift it so
+# Cinematic kill smoke reads as clearly as Compatibility's.
+const CINEMATIC_SOOT_GAIN: float = 2.4
+const CINEMATIC_SMOKE_OPACITY: float = 1.3
+const CINEMATIC_SMOKE_ALBEDO: float = 1.35
+const CINEMATIC_SMOKE_SCATTER: float = 0.85
 const COMPATIBILITY_DOME_GAIN: float = 3.0
+# Compatibility tonemaps each additive material alone: a hot laser core bleaches to white
+# and its dim halo sinks into black, so the beam read as a thin pale line. It keeps the
+# beam's hue in the core, resaturates the tint and draws a wider, brighter halo.
+const COMPATIBILITY_LASER_HALO: float = 1.9
+const COMPATIBILITY_LASER_SATURATION: float = 2.4
+const COMPATIBILITY_LASER_HALO_GAIN: float = 2.6
+const COMPATIBILITY_LASER_CORE: float = 0.55
+const COMPATIBILITY_LASER_CORE_WHITE: float = 0.35
+# Engine trails: Forward+ blooms the hot core; Compatibility clips it to white, so the
+# core runs cooler there and the dim tail gets more body to keep the same length.
+const CINEMATIC_TRAIL_ENERGY: float = 1.8
+const COMPATIBILITY_TRAIL_ENERGY: float = 2.6
+const COMPATIBILITY_TRAIL_TAIL: float = 2.4
+const COMPATIBILITY_DEBRIS_GLOW: float = 1.0
 
 
 ## True on Forward+ (the Cinematic renderer) and Mobile, false on Compatibility.
@@ -49,15 +71,19 @@ static func tune_material(key: String, surface: ShaderMaterial) -> void:
 	var full := cinematic()
 	match key:
 		"laser_material":
-			surface.set_shader_parameter("hdr_gain", CINEMATIC_LASER_GAIN if full else 1.0)
-			surface.set_shader_parameter("halo_scale", CINEMATIC_LASER_HALO if full else 1.0)
+			surface.set_shader_parameter("hdr_gain", CINEMATIC_LASER_GAIN if full else COMPATIBILITY_LASER_CORE)
+			surface.set_shader_parameter("halo_scale", CINEMATIC_LASER_HALO if full else COMPATIBILITY_LASER_HALO)
+			surface.set_shader_parameter("tint_saturation", 1.0 if full else COMPATIBILITY_LASER_SATURATION)
+			surface.set_shader_parameter("halo_gain", 1.0 if full else COMPATIBILITY_LASER_HALO_GAIN)
+			surface.set_shader_parameter("core_white", 1.0 if full else COMPATIBILITY_LASER_CORE_WHITE)
 		"spark_look":
 			surface.set_shader_parameter("hdr_gain", CINEMATIC_SPARK_GAIN if full else 1.0)
 		"smoke_look":
-			surface.set_shader_parameter("opacity_gain", 1.0 if full else COMPATIBILITY_SMOKE_OPACITY)
-			surface.set_shader_parameter("albedo_gain", 1.0 if full else COMPATIBILITY_SMOKE_ALBEDO)
+			surface.set_shader_parameter("opacity_gain", CINEMATIC_SMOKE_OPACITY if full else COMPATIBILITY_SMOKE_OPACITY)
+			surface.set_shader_parameter("albedo_gain", CINEMATIC_SMOKE_ALBEDO if full else COMPATIBILITY_SMOKE_ALBEDO)
+			surface.set_shader_parameter("scatter", CINEMATIC_SMOKE_SCATTER if full else COMPATIBILITY_SMOKE_SCATTER)
 		"fireball_material":
-			surface.set_shader_parameter("soot_gain", 1.0 if full else COMPATIBILITY_SOOT_GAIN)
+			surface.set_shader_parameter("soot_gain", CINEMATIC_SOOT_GAIN if full else COMPATIBILITY_SOOT_GAIN)
 			surface.set_shader_parameter("highlight_rolloff", 0.0 if full else 1.0)
 		"shield_material":
 			surface.set_shader_parameter("dome_gain", 1.0 if full else COMPATIBILITY_DOME_GAIN)
@@ -65,6 +91,11 @@ static func tune_material(key: String, surface: ShaderMaterial) -> void:
 			surface.set_shader_parameter("rim_gain", 1.6 if full else 1.0)
 		"shards_material":
 			surface.set_shader_parameter("hdr_gain", CINEMATIC_SHARD_GAIN if full else 1.0)
+		"trail_material":
+			surface.set_shader_parameter("energy", CINEMATIC_TRAIL_ENERGY if full else COMPATIBILITY_TRAIL_ENERGY)
+			surface.set_shader_parameter("tail_gain", 1.0 if full else COMPATIBILITY_TRAIL_TAIL)
+		"debris_look":
+			surface.set_shader_parameter("glow_gain", 1.0 if full else COMPATIBILITY_DEBRIS_GLOW)
 
 
 static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String) -> void:
@@ -90,7 +121,7 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	var core := color.lerp(Color.WHITE, 0.35)
 	var length := start.distance_to(endpoint)
 	# One ribbon carries the white core, coloured falloff, energy noise and bolt head.
-	var beam := SectorVisuals.effect_mesh(effect, "glow", "laser_material", (endpoint - start) * 0.5, Vector3((1.2 if high else 0.9) * (CINEMATIC_LASER_HALO if cinematic() else 1.0), length, 1.0))
+	var beam := SectorVisuals.effect_mesh(effect, "glow", "laser_material", (endpoint - start) * 0.5, Vector3((1.2 if high else 0.9) * (CINEMATIC_LASER_HALO if cinematic() else COMPATIBILITY_LASER_HALO), length, 1.0))
 	beam.quaternion = Quaternion(Vector3.UP, direction)
 	beam.set_instance_shader_parameter("tint", core)
 	beam.set_instance_shader_parameter("beam_length", length)
@@ -546,6 +577,25 @@ static func hull_fragment(variant: int) -> ArrayMesh:
 		for point: Vector3 in [top_a, low_a, top_b, top_b, low_a, low_b]:
 			tool.add_vertex(point)
 	tool.generate_normals()
+	return tool.commit()
+
+
+## All three hull_fragment shapes in one mesh for the pooled debris particles, each
+## tagged with COLOR.g = shape / 2 so the particle shader keeps one shape per particle.
+static func fragment_set() -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for variant in 3:
+		var arrays := hull_fragment(variant).surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		var indices: Variant = arrays[Mesh.ARRAY_INDEX] # Null when the mesh is not indexed.
+		var order: Array = range(vertices.size()) if indices == null else Array(indices)
+		for index: int in order:
+			tool.set_color(Color(colors[index].r, variant * 0.5, 0.0))
+			tool.set_normal(normals[index])
+			tool.add_vertex(vertices[index])
 	return tool.commit()
 
 

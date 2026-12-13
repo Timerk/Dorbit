@@ -359,6 +359,16 @@ func sector_effect_checks() -> void:
 	check(fragments.size() >= 5 and fragments.all(func(fragment: MeshInstance3D) -> bool: return fragment.mesh is ArrayMesh) and shapes.size() == 3, "Kill debris uses varied, irregular hull fragments rather than boxes")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
+	# Pooled debris tumbles as real hull chunks, never as glowing streaks that read as lasers.
+	var debris_mesh := EffectParticles.draw_mesh("debris")
+	var debris_shapes := {}
+	for color: Color in (debris_mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] as PackedColorArray):
+		debris_shapes[snappedf(color.g, 0.5)] = true
+	check(debris_mesh is ArrayMesh and debris_shapes.size() == 3, "Pooled debris draws all three hull fragment shapes")
+	check(debris_mesh.surface_get_material(0).shader == EffectParticles.DEBRIS_SHADER and not EffectParticles.process_material("debris").particle_flag_align_y, "Pooled debris tumbles as lit chunks instead of velocity-aligned streaks")
+	# Smoke is lit, so the sun gives each puff a bright and a shadowed side.
+	var smoke_shader := (EffectParticles.draw_mesh("smoke").surface_get_material(0) as ShaderMaterial).shader
+	check(not smoke_shader.code.contains("unshaded") and EffectParticles.KINDS["smoke"]["lifetime"] >= 3.0, "Kill smoke is a lit volume that lingers")
 	# Gate transit reuses one node on the camera.
 	WarpTransit.play(sector)
 	WarpTransit.play(sector)

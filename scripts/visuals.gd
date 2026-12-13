@@ -6,6 +6,9 @@ const EFFECT_LIMIT: int = 64
 const DESTRUCTION_LIMIT: int = 80
 const EXPLOSION_DURATION: float = 1.2
 const EFFECT_LIGHT_LIMIT: int = 12 # Laser, rocket and blast lights stay within the renderer's light budget.
+const COMPATIBILITY_ROCK_METALLIC: float = 0.2 # See asteroid_surface().
+const COMPATIBILITY_ROCK_SPECULAR: float = 0.3
+const COMPATIBILITY_ROCK_WARMTH := Color(1.18, 1.0, 0.8)
 const GLOW_SHADER := preload("res://shaders/combat_glow.gdshader")
 const SHIELD_SHADER := preload("res://shaders/shield_hit.gdshader")
 const STREAK_SHADER := preload("res://shaders/combat_streak.gdshader")
@@ -325,6 +328,14 @@ static func asteroid_surface(map: int, variant: int) -> StandardMaterial3D:
 	surface.metallic = 0.0 if map == 6 else (0.72 if variant == 1 else 0.32)
 	surface.roughness = [0.98, 0.73, 0.89][variant]
 	surface.metallic_specular = 0.57
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		# Without SSAO, SSIL or specular occlusion, the cool ambient and the bright blue sky
+		# reflections reach every crevice, which turned brown rock blue-grey. Less metal and
+		# specular plus a warmer albedo hold the Forward+ colour.
+		surface.metallic *= COMPATIBILITY_ROCK_METALLIC
+		surface.metallic_specular = COMPATIBILITY_ROCK_SPECULAR
+		if map != 6:
+			surface.albedo_color *= COMPATIBILITY_ROCK_WARMTH
 	surface.albedo_texture = load("res://assets/sector/rock-albedo.png")
 	surface.normal_enabled = true
 	surface.normal_texture = load("res://assets/sector/rock-normal.png")

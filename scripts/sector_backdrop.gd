@@ -17,6 +17,9 @@ const THEMES := [
 
 
 const CLOUD_COUNT: int = 40
+# Compatibility sky tuning; see space.gdshader.
+const COMPATIBILITY_SKY_SOFTNESS: float = 0.45
+const COMPATIBILITY_NEBULA_GAIN: float = 0.84
 const ROCK_TINTS := [
 	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("9395b3"),
 	Color("a28eac"), Color("b4876c"), Color("8caaa8"),
@@ -194,6 +197,10 @@ static func activate(parent: Node3D, map: int) -> void:
 	surface.set_shader_parameter("nebula_light", theme["light"])
 	surface.set_shader_parameter("cloud_offset", Vector3(5+map*7, 1+map*3, 9-map*2))
 	surface.set_shader_parameter("panorama_rotation", float(map)*0.73)
+	# Compatibility lacks the bloom, TAA and haze that soften the painted dust lanes.
+	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	surface.set_shader_parameter("edge_softness", COMPATIBILITY_SKY_SOFTNESS if compatibility else 0.0)
+	surface.set_shader_parameter("nebula_gain", COMPATIBILITY_NEBULA_GAIN if compatibility else 1.0)
 	# Match the metal and rock highlights to the sector's stellar light.
 	var sun := parent.get_node("Sun") as DirectionalLight3D
 	var fill := parent.get_node("Fill") as DirectionalLight3D
