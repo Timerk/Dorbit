@@ -3,6 +3,7 @@ extends SceneTree
 
 const PAINT := ["Blue grey armor", "Muted green grey armor", "Cobalt enamel",
 	"Aegis green enamel", "Defcom green enamel", "Phoenix red enamel"]
+const DRIVE_LENSES := ["Ion blue", "Green reactor lens"]
 
 
 func _initialize() -> void:
@@ -63,7 +64,10 @@ func check_finish(id: String, mesh: Mesh) -> bool:
 			var texture := material.get_texture(channel)
 			if texture == null or texture.get_size() != Vector2(2048, 2048):
 				return fail("Missing full-resolution PBR atlas: " + id)
-			textures[texture.get_instance_id()] = true
+			var texture_id := texture.get_instance_id()
+			if not textures.has(texture_id) and not texture.get_image().has_mipmaps():
+				return fail("Ship atlas must retain mipmaps: " + id)
+			textures[texture_id] = true
 		if material.get_texture(BaseMaterial3D.TEXTURE_METALLIC) != material.get_texture(BaseMaterial3D.TEXTURE_ROUGHNESS):
 			return fail("Metal and roughness must share the ORM map: " + id)
 		if not material.ao_enabled or material.get_texture(BaseMaterial3D.TEXTURE_AMBIENT_OCCLUSION) != material.get_texture(BaseMaterial3D.TEXTURE_ROUGHNESS):
@@ -84,6 +88,8 @@ func check_finish(id: String, mesh: Mesh) -> bool:
 		if material.resource_name in ["Ion blue", "Green reactor lens", "Port position light", "Starboard position light", "Tail position light"]:
 			if not material.emission_enabled:
 				return fail("Ship lights must preserve emission: " + id)
+			if DRIVE_LENSES.has(material.resource_name) and material.emission_texture != material.albedo_texture:
+				return fail("Drive lens emission must use its baked atlas: " + id)
 			lights[material.resource_name] = true
 	if not lights.has("Port position light") or not lights.has("Starboard position light") or not lights.has("Tail position light") or lights.size() < 4:
 		return fail("Missing drive or position lights: " + id)

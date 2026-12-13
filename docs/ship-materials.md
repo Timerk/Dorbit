@@ -1,10 +1,35 @@
 # Ship material review
 
+## Chase view
+
+[All twelve ships before and after at idle and cruise](feedback/ship-chase.webp).
+Each row pairs the previous finish and the current finish at both throttle
+settings. The images are native-size crops from the live chase camera at
+2560 × 1440 in Forward+ High with bloom on an RX 6800.
+
+The exporter used to project large ID numbers across curved armor. The chase
+camera saw them upside down and the seams split some of the digits. Paired
+ivory and amber chevrons now follow the nose on the larger armor panels, and
+the fitted service covers use amber paint tabs. The source models retain their
+serial metadata. More saturated satin paint separates armor from bare metal
+in shadow.
+
+The aft finish gives the drive throats a small bright core, a softer colored ring
+and a dark edge inside the existing housings. A narrower plume and gentler
+flare preserve the nozzle vanes at cruise. The plume and trail contribute less
+light when viewed along their axes. Brighter machined lips and Waymark fin
+edges help separate the hull from space.
+[Compare Waymark's drive throats in Forward+ and Compatibility](feedback/waymark-drive-throats.webp).
+The lens gradients share the mipmapped color atlas. The twelve GLBs total
+83.98 MB, with the same triangle positions across the roster. See
+`dorbit-ship-art-out-v3/README.md` on the desktop for the editable models
+and renderer comparisons.
+
 ## Hero finish
 
 The twelve player hulls use satin livery over primer and exposed metal.
 Roughness varies between panels, with darker seams, rivets, chipped edges and
-streaking around cooling and drive assemblies. Dorsal hull IDs and safety bands
+streaking around cooling and drive assemblies. In this earlier pass, dorsal hull IDs and safety bands
 cross individual plates. Cockpit instrument strips, red and green running
 lights, white tail lights and recessed engine throats are emissive.
 
