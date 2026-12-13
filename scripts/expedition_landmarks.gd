@@ -107,6 +107,8 @@ func _finish(parent: Node3D) -> void:
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("res://shaders/expedition_panel.gdshader")
 	surface.set_shader_parameter("panels", load("res://assets/sector/gantry-panel-albedo.png"))
+	surface.set_shader_parameter("plating", load("res://assets/sector/outpost-01_pearl.png"))
+	surface.set_shader_parameter("relief", load("res://assets/sector/outpost-01_normal.png"))
 	surface.set_shader_parameter("fault", 1.0 if stage == 3 else 0.0)
 	for id in batches.size():
 		var parts: Array = batches[id]
