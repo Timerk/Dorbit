@@ -168,6 +168,14 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	var ammo: int = store.pilots["pilot0"]["ammo"]["x1"]
 	var life := int(client.player.get_meta("life", 0))
 	combat.station_message = ""
+	# Rejection clears the pending UI without invalidating the cached fitting or
+	# rewinding the Foundry's last received snapshot.
+	var fitting := combat.inventory
+	var stock := combat.lab_snapshot
+	combat.station_pending = true
+	combat.station_busy()
+	check(not combat.station_pending and combat.station_message == RequestBudget.BUSY and is_same(fitting, combat.inventory) and is_same(stock, combat.lab_snapshot), "A busy reply retains the owner's existing state")
+	combat.station_message = ""
 	var flood_started := Time.get_ticks_msec()
 	for offset in range(500):
 		combat.station_request.rpc_id(1, start + 1 + offset, "buy_ammo", "x1:1", "", "", life)
