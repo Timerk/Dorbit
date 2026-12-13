@@ -57,8 +57,19 @@ function Install-Godot {
         }
         try {
             [IO.Directory]::Move($stagingDir, $engineDir)
-        } catch {
-            if (-not (Test-GodotInstall $engineDir)) { throw }
+        } catch [IO.IOException] {
+            if (-not (Test-Path -LiteralPath $engineDir -PathType Container)) { throw }
+            # Repair incomplete installs without overwriting existing files or
+            # a launcher published by another worktree while we were extracting.
+            foreach ($name in @($engineName, $consoleName)) {
+                $target = Join-Path $engineDir $name
+                if (Test-Path -LiteralPath $target -PathType Leaf) { continue }
+                try {
+                    [IO.File]::Move((Join-Path $stagingDir $name), $target)
+                } catch [IO.IOException] {
+                    if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw }
+                }
+            }
         }
     } finally {
         if (Test-Path -LiteralPath $stagingDir) {
@@ -138,7 +149,7 @@ function Get-ProtocolFingerprint([string]$Executable, [string]$Label) {
 if ($Task -eq 'setup') {
     if (-not (Test-GodotInstall $engineDir)) { Install-Godot }
     Write-Host "Godot: $engine"
-    Invoke-Godot @('--version')
+    Invoke-Godot @('--path', $projectRoot, '--version')
     exit 0
 }
 
