@@ -191,6 +191,8 @@ func run() -> void:
 		check(picture != null and maxi(picture.get_width(), picture.get_height()) <= 512, "%s has a portrait within the UI budget" % contact)
 	await process_frame
 	check(pilot.story_sites.site.visible and pilot.hud.story_height() > 0.0, "The first site and flight card section are shown")
+	check(pilot.story_sites.gate.visible and not pilot.story_sites.beam.visible,
+		"The launch rendezvous uses the ring without a locator beam")
 	pilot.hud.layout.entries.clear()
 	check(not pilot.hud.layout.shown("radar") and not pilot.hud.layout.shown("guidance") and not pilot.hud.layout.shown("station"), "An online first flight holds back the radar, destination and station shortcuts")
 	await capture(pilot, "story-comms-check")
@@ -228,6 +230,7 @@ func run() -> void:
 	check(ship.ammo["x1"] == 10000 and store.pilots[pilot_id]["ammo"]["x1"] == 10000 and combat.records[id]["credits"] == credits + 300, "Same-tick supplies and story completion retain purchased ammo, cost and reward")
 	await process_frame
 	check(pilot.story_state()["step"] == 1 and pilot.story_sites.comm.begins_with("VANCE: Clean flying."), "The owner receives progress and the contact's closing line")
+	check(pilot.story_sites.beam.visible, "The next objective restores the long-range locator")
 	check(sites.tips == Story.CONTROLS["survey_run"], "The next step opens its own controls pop-up")
 	check(pilot.hud.layout.shown("radar") and pilot.hud.layout.shown("guidance") and not pilot.hud.layout.shown("station"), "The server's Survey Run step brings back the radar and destination online")
 	check(sites.comm_lines.size() == 1 and sites.comm_lines[0][0] == "vance" and sites.comm_lines[0][1].ends_with(Story.STEPS[1]["briefing"]), "One speaker's closing line and next briefing share a portrait")

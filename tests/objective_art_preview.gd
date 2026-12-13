@@ -37,7 +37,7 @@ func show_step(index: int, progress: float = 0.0) -> Vector3:
 	sites.field_material.set_shader_parameter("progress", progress)
 	var extent: float = StorySites.RECORDER_GATE_RADIUS if sites.recorder.visible else float(step["radius"])
 	sites.gate.scale = Vector3.ONE * extent * StorySites.GATE_SCALE
-	(sites.beam.material_override as ShaderMaterial).set_shader_parameter("gap", extent * 1.1 / StorySites.BEAM_HALF_HEIGHT)
+	sites.update_locator(step, extent)
 	return location
 
 
