@@ -215,7 +215,7 @@ func _process(delta: float) -> void:
 	site.position = location
 	var scanning: bool = step["type"] == "scan"
 	var extent := RECORDER_GATE_RADIUS if step["type"] == "recover" else float(step["radius"])
-	(beam.material_override as ShaderMaterial).set_shader_parameter("gap", extent * 1.1 / BEAM_HALF_HEIGHT)
+	update_locator(step, extent)
 	gate.visible = not scanning
 	field.visible = scanning
 	recorder.visible = step["type"] == "recover"
@@ -226,6 +226,12 @@ func _process(delta: float) -> void:
 		gate.scale = Vector3.ONE * extent * GATE_SCALE
 	if recorder.visible:
 		recorder.rotate_y(delta * 1.2)
+
+
+func update_locator(step: Dictionary, extent: float) -> void:
+	# The opening ring sits ahead of the launch bay and is visible on its own.
+	beam.visible = step["id"] != "comms_check"
+	(beam.material_override as ShaderMaterial).set_shader_parameter("gap", extent * 1.1 / BEAM_HALF_HEIGHT)
 
 
 func track_tips(delta: float) -> void:

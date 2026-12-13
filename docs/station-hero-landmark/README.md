@@ -1,6 +1,23 @@
 # Outpost 01 station review
 
-## Launch bay finish
+## Frame, wall and silhouette pass
+
+The launch frame uses chamfered armor and one enamel atlas with separate wear
+for the two jambs and the header. The header's geometric zero has a closed
+counter. Sidewall ribs and recessed service panels add depth, with cyan and
+warm falloff baked into the room-scale cladding to carry through on both
+renderers. The opening rendezvous keeps its ring and HUD marker.
+
+The upper structure has swept canopies, staggered side armor and asymmetric
+heat exchangers below a 48-sided command crown. The generator keeps visual
+parts within 0.275 m of the existing 53 collision boxes. The GLB is 15.24 MB
+with 64,223 triangles at full detail, 26,697 in the medium LOD and 10,565
+in the far LOD.
+
+Use the visual gallery with `--gallery-station` to capture the approach and
+station silhouettes at roughly 400 m and 880 m.
+
+## Previous launch bay finish
 
 The top row of each comparison uses the launch camera from #186 on main at
 `f37aa4a`, with the cinematic renderer and effects updates in place.

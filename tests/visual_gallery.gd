@@ -2,7 +2,7 @@ extends SceneTree
 ## Rendered in-flight gallery for visual review; writes PNGs to build/validation/gallery.
 ## Usage: godot --path . [--rendering-method forward_plus|gl_compatibility] --script res://tests/visual_gallery.gd
 ##   -- [--gallery-tag=name] [--gallery-max] [--gallery-preset=low|medium|high|ultra]
-##   [--gallery-environment] [--gallery-size=2560x1440 | --gallery-outpost | --gallery-outpost-4k]
+##   [--gallery-environment | --gallery-station] [--gallery-size=2560x1440 | --gallery-outpost | --gallery-outpost-4k]
 
 const OUTPUT := "res://build/validation/gallery"
 
@@ -12,6 +12,7 @@ var frame_delta: float = 1.0 / 60.0
 var resolution := Vector2i(1600, 900)
 var outpost_review := false
 var preset := -1
+var station_review := false
 
 
 func _initialize() -> void:
@@ -36,6 +37,8 @@ func _initialize() -> void:
 				return
 		if argument.begins_with("--gallery-tag="):
 			tag = argument.get_slice("=", 1)
+		if argument == "--gallery-station":
+			station_review = true
 		if argument == "--gallery-outpost":
 			outpost_review = true
 			resolution = Vector2i(2560, 1440)
@@ -114,6 +117,16 @@ func run() -> void:
 	# Station departure, facing the outpost.
 	await pose(Sector.STATION_POSITION + Vector3(60, 25, 90), Sector.STATION_POSITION + Vector3(0, 60, 0))
 	await capture("01-station")
+	if station_review:
+		var center := Sector.STATION_POSITION + Vector3(0, 58, 0)
+		await pose(center + Vector3(245, 42, 315), center)
+		await capture("station-silhouette")
+		await pose(center + Vector3(500, 60, 720), center)
+		await capture("station-long-range")
+		sector.queue_free()
+		await process_frame
+		quit(0)
+		return
 	# Looking out across the asteroid field and the backdrop.
 	var rock := sector.get_node("Asteroid4") as Node3D
 	await pose(rock.position + Vector3(30, 12, 60), rock.position)
