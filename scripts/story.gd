@@ -10,6 +10,11 @@ extends RefCounted
 const CHAPTERS: Array[Dictionary] = [
 	{"title": "Operation Foothold", "label": "Prologue", "start": 0},
 	{"title": "Operation Groundwork", "label": "Chapter 1", "start": 10},
+	{"title": "Silent Frequencies", "label": "Chapter 2", "start": 16},
+	{"title": "The Harvest", "label": "Chapter 3", "start": 22},
+	{"title": "Ghost Fleet", "label": "Chapter 4", "start": 28},
+	{"title": "The Choir", "label": "Chapter 5", "start": 34},
+	{"title": "The Counterattack", "label": "Chapter 6", "start": 40},
 ]
 const CONTACTS := {
 	"vance": {"name": "Commander Rhea Vance", "call": "VANCE"},
@@ -21,6 +26,8 @@ const CONTACTS := {
 # units, deliver consumes cargo at the station and contract needs any active hunt.
 # lab_upgrade counts Skylab upgrades started on a `kind` module (basic or collector), lab_ship counts
 # dispatched Skylab shipments and research counts learned skill levels.
+# A route starts at position and continues through its remaining points in order.
+# A scan may require silence, alignment on the hub or tracking a moving craft.
 # `lab` rewards add refined stock to Skylab, up to its storage capacity; only
 # station and Skylab steps pay them, inside the same transaction.
 # Hints name input actions in braces; clients substitute the current bindings.
@@ -170,6 +177,287 @@ const STEPS: Array[Dictionary] = [
 		"briefing": "One more reading. I need to watch a Sentinel shield collapse against your countermeasures. Bring one down and my sensors will do the rest.",
 		"done": "There it is. Their shield pattern shifts with every hit, but it is a pattern. With enough research we can stay ahead of it.",
 	},
+	# Chapter 2 / Silent Frequencies
+	{
+		"id": "dead_air", "title": "Dead Air", "contact": "sato", "type": "recover",
+		"map": 0, "position": Vector3(1220, 690, -1010), "radius": 22.0, "site": "Aerial spool", "required": 1,
+		"credits": 1800, "research": 0,
+		"objective": "M1 / Recover the aerial",
+		"hint": "Select the gold objective on {sector_map}. Hold {cruise} with thrust for long flights. Slow near the spool.",
+		"briefing": "There is a gap in the Sentinel shield cycle. I can hear a woman counting in it. Find the loose aerial from Aegis. I want a longer sample.",
+		"done": "She reaches nineteen. Then the carrier cuts out.",
+	},
+	{
+		"id": "thread_the_eye", "title": "Thread the Eye", "contact": "brell", "type": "route",
+		"map": 0, "position": ExpeditionSites.HUBS[0] + Vector3(0, 0, 600), "radius": 48.0, "site": "Aegis bore", "required": 3,
+		"route": [ExpeditionSites.HUBS[0] + Vector3(0, 0, 60), ExpeditionSites.HUBS[0] + Vector3(0, 0, -440)],
+		"credits": 2400, "research": 0,
+		"objective": "M1 / Thread Aegis",
+		"hint": "Fly through each gold hoop in order. Follow the open central bore straight through the array.",
+		"briefing": "Aegis used to pick up survey crews beyond Frontier. Its feed is in three pieces. Take a guide wire through the mounts.",
+		"done": "Wire through. The far dish should respond to your helm.",
+	},
+	{
+		"id": "first_light", "title": "First Light", "contact": "brell", "type": "scan",
+		"map": 0, "position": ExpeditionSites.HUBS[0] + Vector3(0, 0, -650), "radius": 48.0, "site": "Far dish", "required": 4, "build": 1, "align": true,
+		"credits": 2800, "research": 1,
+		"objective": "M1 / Align the dish",
+		"hint": "Stop in the field. Hold {steer} and center AIM on the nose until the timer fills.",
+		"briefing": "The dish weighs nine thousand tonnes. Your attitude jets are about to steer it. Face back down the bore.",
+		"done": "Dish tracking. There's a maintenance tug still in the sweep.",
+	},
+	{
+		"id": "tether", "title": "Short Tether", "contact": "vance", "type": "scan",
+		"map": 0, "position": ExpeditionSites.HUBS[0] + Vector3(-470, 230, -730), "radius": 38.0, "site": "Tumbling tug", "required": 5, "drift": true,
+		"credits": 2600, "research": 0,
+		"objective": "M1 / Match the tug",
+		"hint": "Stay within 38 m of the moving capsule. Use short bursts of thrust to follow it.",
+		"briefing": "Two riggers cut loose when the dish turned. Their tug is rolling. Stay alongside until they can get a line across.",
+		"done": "Both aboard. One of them heard the count over a disconnected headset.",
+	},
+	{
+		"id": "between_numbers", "title": "Between Numbers", "contact": "sato", "type": "scan",
+		"map": 0, "position": ExpeditionSites.HUBS[0] + Vector3(0, 0, -550), "radius": 48.0, "site": "Acoustic shadow", "required": 6, "quiet": true,
+		"credits": 2600, "research": 1,
+		"objective": "M1 / Listen in silence",
+		"hint": "Brake below 3 m/s inside the field and cease laser fire. Noise resets the recording.",
+		"briefing": "I need the breath between eighteen and nineteen. Get into the shadow of the dish and let your engines settle.",
+		"done": "A second voice, half a second ahead. It's telling her which number to say.",
+	},
+	{
+		"id": "long_distance", "title": "Long Distance", "contact": "brell", "type": "scan",
+		"map": 0, "position": ExpeditionSites.HUBS[0], "radius": 48.0, "site": "Aegis Array", "required": 7, "build": 2,
+		"credits": 3400, "research": 1,
+		"objective": "M1 / Power Aegis",
+		"hint": "Fly back along the bore and hold in the central field. Use {relay_jump} at a commissioned hub to return.",
+		"briefing": "I'm putting Aegis on the long baseline. Stay on the feed while I bring the amplifiers up one at a time.",
+		"done": "Full range. That second voice is coming from an abandoned pit at Kepler.",
+	},
+	# Chapter 3 / The Harvest
+	{
+		"id": "ore_tax", "title": "Ore Tax", "contact": "vance", "type": "kill",
+		"map": 1, "kind": "Skirmisher", "required": 2,
+		"credits": 3400, "research": 0,
+		"objective": "M2 / Stop Skirmishers",
+		"hint": "Select Skirmishers on {sector_map}. Their patrols stay close to the central gates.",
+		"briefing": "Traffic at Kepler is up a hundredfold. Break the patrol covering the ore carriers. We need a look at their manifests.",
+		"done": "They're dumping refined metals overboard to make room for raw Cinderite.",
+	},
+	{
+		"id": "tailings", "title": "Tailings", "contact": "sato", "type": "recover",
+		"map": 1, "position": ExpeditionSites.HUBS[1] + Vector3(770, 380, 820), "radius": 38.0, "site": "Ore sample", "required": 1, "drift": true,
+		"credits": 2300, "research": 0,
+		"objective": "M2 / Catch the sample",
+		"hint": "Intercept the moving sample in the gold ring. Aim ahead of its drift.",
+		"briefing": "Cinderite is the cheapest thing in our holds. Catch a lump before it reaches the furnaces.",
+		"done": "It's been cut into wafers thinner than paper. Every wafer carries a few seconds of sound.",
+	},
+	{
+		"id": "cutting_line", "title": "Cutting Line", "contact": "brell", "type": "route",
+		"map": 1, "position": ExpeditionSites.HUBS[1] + Vector3(0, 0, 570), "radius": 48.0, "site": "Conveyor", "required": 4, "build": 1,
+		"route": [ExpeditionSites.HUBS[1] + Vector3(0, 0, 190), ExpeditionSites.HUBS[1] + Vector3(0, 0, -170), ExpeditionSites.HUBS[1] + Vector3(0, 0, -550)],
+		"credits": 3200, "research": 0,
+		"objective": "M2 / Restart the belt",
+		"hint": "Follow the gold rings through Kepler in order. Stay inside the straight central shaft.",
+		"briefing": "Their loaders still run on our conveyor. Trip the optical switches in sequence and I can divert a whole batch.",
+		"done": "Belt reversed. We've got the last thirty years of production records.",
+	},
+	{
+		"id": "old_money", "title": "Company Time", "contact": "sato", "type": "scan",
+		"map": 1, "position": ExpeditionSites.HUBS[1] + Vector3(-170, 400, -690), "radius": 48.0, "site": "Shift clock", "required": 5, "quiet": true,
+		"credits": 3000, "research": 1,
+		"objective": "M2 / Record the clock",
+		"hint": "Hold below 3 m/s with lasers idle inside the gold field.",
+		"briefing": "Every shift starts with the same nineteen tones. I need a clean recording of the mine clock to date the first batch.",
+		"done": "The first wafer was cut eleven days before we lost contact with the colony.",
+	},
+	{
+		"id": "assay", "title": "Assay", "contact": "sato", "type": "scan",
+		"map": 1, "position": ExpeditionSites.HUBS[1] + Vector3(0, 0, -510), "radius": 48.0, "site": "Assay bench", "required": 5, "align": true,
+		"credits": 3000, "research": 0,
+		"objective": "M2 / Aim at Kepler",
+		"hint": "Stop in the field and use {steer} to point your nose at AIM. Keep it centered.",
+		"briefing": "Send a pulse through the wafer stack, straight down the conveyor. The way it comes back should tell us what they were building.",
+		"done": "A filter tuned to one woman's voice. The count is a roll call.",
+	},
+	{
+		"id": "bill_of_lading", "title": "Bill of Lading", "contact": "brell", "type": "scan",
+		"map": 1, "position": ExpeditionSites.HUBS[1], "radius": 48.0, "site": "Kepler Excavation", "required": 6, "build": 2,
+		"credits": 4200, "research": 2,
+		"objective": "M2 / Read the freight log",
+		"hint": "Hold in the heart of Kepler while the recovered belt feeds the reader.",
+		"briefing": "I can put the pit back on our grid. Keep the reader connected until we get a destination for that freight.",
+		"done": "Ashfall Shipyards. Someone signed for it with a human fleet seal.",
+	},
+	# Chapter 4 / Ghost Fleet
+	{
+		"id": "muster", "title": "Empty Berths", "contact": "vance", "type": "recover",
+		"map": 2, "position": ExpeditionSites.HUBS[2] + Vector3(-620, 420, -970), "radius": 22.0, "site": "Muster slate", "required": 1,
+		"credits": 2800, "research": 0,
+		"objective": "M3 / Find the muster",
+		"hint": "Select the gold slate on {sector_map}. Fly through its ring to recover the manifest.",
+		"briefing": "Ashfall built the evacuation fleet. We never saw a single hull come home. Get me the yardmaster's muster slate.",
+		"done": "Nineteen ships listed. Every captain signed off on the same empty passenger manifest.",
+	},
+	{
+		"id": "ghost_tow", "title": "Ghost Tow", "contact": "brell", "type": "scan",
+		"map": 2, "position": ExpeditionSites.HUBS[2] + Vector3(-280, -250, -750), "radius": 38.0, "site": "Pilot launch", "required": 6, "drift": true,
+		"credits": 3400, "research": 0,
+		"objective": "M3 / Escort the launch",
+		"hint": "Stay within 38 m of the launch as it circles. Match its motion with short strafes.",
+		"briefing": "The pilot launch is still trying to berth a ship that isn't there. Ride beside it and copy its approach code.",
+		"done": "Got it. The launch has been making that turn every ninety seconds for thirty years.",
+	},
+	{
+		"id": "dry_dock", "title": "Dry Dock", "contact": "brell", "type": "scan",
+		"map": 2, "position": ExpeditionSites.HUBS[2] + Vector3(0, 0, -580), "radius": 48.0, "site": "Dock control", "required": 4, "align": true, "build": 1,
+		"credits": 3700, "research": 1,
+		"objective": "M3 / Sight down the dock",
+		"hint": "Brake in the field and center AIM with {steer} to realign the clamps.",
+		"briefing": "Clamps are frozen across the keel line. Give the yard a straight reference and I can wake the dock motors.",
+		"done": "Clamps open. Someone welded a safe inside the last one.",
+	},
+	{
+		"id": "keelhaul", "title": "Keel Marks", "contact": "sato", "type": "route",
+		"map": 2, "position": ExpeditionSites.HUBS[2] + Vector3(0, 0, -320), "radius": 48.0, "site": "Keel stamp", "required": 4,
+		"route": [ExpeditionSites.HUBS[2] + Vector3(0, 0, 60), ExpeditionSites.HUBS[2] + Vector3(0, 0, 540), ExpeditionSites.HUBS[2] + Vector3(230, 210, 790)],
+		"credits": 3700, "research": 1,
+		"objective": "M3 / Trace the keel",
+		"hint": "Cross the gold stamps in order through the central channel, then climb out past the lip.",
+		"briefing": "Those are serial numbers under the paint. Fly the length of the cradle and let the scanner stitch them together.",
+		"done": "These are sections of our missing defense ring. The fleet carried them out in pieces.",
+	},
+	{
+		"id": "sealed_orders", "title": "Sealed Orders", "contact": "vance", "type": "recover",
+		"map": 2, "position": ExpeditionSites.HUBS[2] + Vector3(0, 0, 570), "radius": 22.0, "site": "Admiralty safe", "required": 1,
+		"credits": 2800, "research": 0,
+		"objective": "M3 / Open the safe",
+		"hint": "Fly through the safe's gold marker to retrieve the orders.",
+		"briefing": "I recognize the seal on that safe. My first posting was in the admiral's office. I used to press it into wax for him.",
+		"done": "His orders name the hour of the invasion. He signed them eleven days before it began.",
+	},
+	{
+		"id": "nineteen", "title": "Hull Nineteen", "contact": "brell", "type": "scan",
+		"map": 2, "position": ExpeditionSites.HUBS[2], "radius": 48.0, "site": "Ashfall Shipyards", "required": 6, "build": 2,
+		"credits": 4800, "research": 2,
+		"objective": "M3 / Restore the yards",
+		"hint": "Follow the axis back to the middle of Ashfall. Hold while the dock reads the hull plans.",
+		"briefing": "The dry dock keeps a negative of every hull it stamps. Let me run the last one backward.",
+		"done": "Hull nineteen was a dish. Put those ships together and the whole ring becomes a receiver.",
+	},
+	# Chapter 5 / The Choir
+	{
+		"id": "frontier_watch", "title": "Frontier Watch", "contact": "vance", "type": "kill",
+		"map": 3, "kind": "Ravager", "required": 1,
+		"credits": 5600, "research": 0,
+		"objective": "M4 / Break a Ravager",
+		"hint": "Bring a fitted ship or a wingmate. Deal damage to share credit for the Ravager kill.",
+		"briefing": "The captured Meridian Relay just lit up on the same frequency. Take out a Ravager on the approach and we'll use the gap.",
+		"done": "Lane clear. We've picked up a choir on the distress band.",
+	},
+	{
+		"id": "understudy", "title": "Understudy", "contact": "sato", "type": "scan",
+		"map": 3, "position": ExpeditionSites.HUBS[3] + Vector3(450, -290, -940), "radius": 48.0, "site": "Listening post", "required": 7, "quiet": true,
+		"credits": 3800, "research": 1,
+		"objective": "M4 / Isolate one voice",
+		"hint": "Coast to a stop below 3 m/s inside the field. Keep lasers silent.",
+		"briefing": "The Sylith can carry a thousand parts at once. Let the engines die away. Listen for the one voice that takes a breath.",
+		"done": "It's the woman from Aegis. Port controller Ana Vale, calling evacuation launches by number.",
+	},
+	{
+		"id": "crossfade", "title": "Crossfade", "contact": "brell", "type": "route",
+		"map": 3, "position": ExpeditionSites.HUBS[3] + Vector3(0, 0, -630), "radius": 48.0, "site": "Relay tap", "required": 3, "build": 1,
+		"route": [ExpeditionSites.HUBS[3] + Vector3(0, 0, -70), ExpeditionSites.HUBS[3] + Vector3(0, 0, 520)],
+		"credits": 4300, "research": 0,
+		"objective": "M4 / Bridge the taps",
+		"hint": "Fly the gold rings in order straight through the relay bore.",
+		"briefing": "Thread a bypass through Meridian. Each tap will drop a third of the Sylith voices off our circuit.",
+		"done": "We're inside their relay. The human part keeps playing even with the choir cut out.",
+	},
+	{
+		"id": "round", "title": "In the Round", "contact": "sato", "type": "scan",
+		"map": 3, "position": ExpeditionSites.HUBS[3] + Vector3(340, -220, 670), "radius": 38.0, "site": "Echo probe", "required": 6, "drift": true,
+		"credits": 4600, "research": 1,
+		"objective": "M4 / Follow the echo",
+		"hint": "Stay inside the moving field. Follow the probe with {strafe_left} and {strafe_right} or short thrusts.",
+		"briefing": "I've put Vale's call on a probe. Follow it through the outer lobe. I need to know where the ring is listening.",
+		"done": "The Cinderite filters reject every sound except our old evacuation traffic. They built it to hear us leave.",
+	},
+	{
+		"id": "reply_all", "title": "Return Address", "contact": "vance", "type": "scan",
+		"map": 3, "position": ExpeditionSites.HUBS[3] + Vector3(0, 0, 560), "radius": 48.0, "site": "Reverse channel", "required": 5, "align": true,
+		"credits": 4600, "research": 0,
+		"objective": "M4 / Aim at Meridian",
+		"hint": "Stop in the field. Turn to AIM and hold it on the nose to reverse the channel.",
+		"briefing": "Point our receiver back at Meridian. I want to hear what answers when Vale gets to nineteen.",
+		"done": "Jump coordinates. They're using the reply to steer an invasion fleet straight to Outpost 01.",
+	},
+	{
+		"id": "solo", "title": "Solo", "contact": "sato", "type": "scan",
+		"map": 3, "position": ExpeditionSites.HUBS[3], "radius": 48.0, "site": "Meridian Relay", "required": 7, "build": 2,
+		"credits": 6000, "research": 2,
+		"objective": "M4 / Take the relay",
+		"hint": "Hold in Meridian's core to give Aegis control of the carrier.",
+		"briefing": "Give me Meridian and I can lay a second voice over Vale's. Just long enough to change the destination.",
+		"done": "Carrier captured. We have one phrase to get this right. Nineteen, you are clear to depart.",
+	},
+	# Chapter 6 / The Counterattack
+	{
+		"id": "breakwater", "title": "Breakwater", "contact": "vance", "type": "kill",
+		"map": 3, "kind": "Ravager", "required": 2,
+		"credits": 7400, "research": 1,
+		"objective": "M4 / Screen Meridian",
+		"hint": "Hunt Ravagers in M4. Wingmates who contribute can earn credit together.",
+		"briefing": "The advance guard has turned on our broadcast. Intercept two Ravagers while Sato cuts the new message.",
+		"done": "Meridian is still ours. The main fleet has started its approach.",
+	},
+	{
+		"id": "false_harbor", "title": "False Harbor", "contact": "brell", "type": "route",
+		"map": 2, "position": ExpeditionSites.HUBS[2] + Vector3(0, 0, -650), "radius": 48.0, "site": "Decoy cradle", "required": 4,
+		"route": [ExpeditionSites.HUBS[2] + Vector3(0, 0, -200), ExpeditionSites.HUBS[2] + Vector3(0, 0, 530), ExpeditionSites.HUBS[2] + Vector3(-310, 320, 840)],
+		"credits": 5400, "research": 0,
+		"objective": "M3 / Launch decoys",
+		"hint": "Follow the gold hoops through Ashfall, then climb to the last ring.",
+		"briefing": "Ashfall has a whole fleet of empty launch frames. Fly the release sequence. We'll send them out into the dark with your engine signature.",
+		"done": "Nineteen false returns on the far side of the system. Now we need the ring to believe them.",
+	},
+	{
+		"id": "last_passenger", "title": "Last Passenger", "contact": "vance", "type": "scan",
+		"map": 2, "position": ExpeditionSites.HUBS[2] + Vector3(-570, 230, 610), "radius": 38.0, "site": "Lifeboat", "required": 7, "drift": true,
+		"credits": 5000, "research": 1,
+		"objective": "M3 / Rescue the crew",
+		"hint": "Keep the moving lifeboat within 38 m for the full transfer. Follow its orbit.",
+		"briefing": "A launch frame took a yard crew with it. They've ejected into the decoy lane. Get those people off my scope before we transmit.",
+		"done": "All six accounted for. Send their names to me first this time.",
+	},
+	{
+		"id": "cut_a_record", "title": "Cut a Record", "contact": "sato", "type": "scan",
+		"map": 1, "position": ExpeditionSites.HUBS[1] + Vector3(0, 0, 580), "radius": 48.0, "site": "Master cutter", "required": 6, "align": true,
+		"credits": 5200, "research": 1,
+		"objective": "M2 / Cut the message",
+		"hint": "Stop in the field and center AIM on Kepler with {steer}.",
+		"briefing": "Kepler has one clean wafer left in the cutter. Hold the beam steady. I'm putting Vale's own words back in her mouth.",
+		"done": "The ring accepted the false coordinates. It's waiting for the count.",
+	},
+	{
+		"id": "breath", "title": "One Breath", "contact": "sato", "type": "scan",
+		"map": 0, "position": ExpeditionSites.HUBS[0] + Vector3(0, 0, 610), "radius": 48.0, "site": "Aegis uplink", "required": 6, "quiet": true,
+		"credits": 5200, "research": 0,
+		"objective": "M1 / Find the pause",
+		"hint": "At Aegis hold below 3 m/s with lasers idle to catch the pause.",
+		"briefing": "We have to come in on her breath. Any noise and the choir will drown us out. Let the ship go quiet.",
+		"done": "Seventeen. Eighteen. Pilot, take us home.",
+	},
+	{
+		"id": "clear_to_depart", "title": "Clear to Depart", "contact": "vance", "type": "route",
+		"map": 0, "position": ExpeditionSites.HUBS[0] + Vector3(0, 0, 330), "radius": 48.0, "site": "Firing sequence", "required": 3,
+		"route": [ExpeditionSites.HUBS[0], ExpeditionSites.HUBS[0] + Vector3(0, 0, -540)],
+		"credits": 10000, "research": 3,
+		"objective": "M1 / Send the call",
+		"hint": "Fly the final three rings through Aegis in order. The last ring transmits to all four sectors.",
+		"briefing": "Kepler has the voice. Ashfall has the ghosts. Meridian is listening. Fly the signal down the spine of Aegis. On your mark, pilot.",
+		"done": "They turned. The fleet jumped after the decoys. Outpost 01 is safe. We shut down every transmitter, but Vale kept counting. At twenty, she said your name.",
+	},
 ]
 # Controls taught by each step's pop-up: input actions shown as key caps, then the
 # explanation. A row is ticked when the pilot presses any of its actions.
@@ -249,7 +537,7 @@ const CONTROLS := {
 	],
 }
 # Rows may also name HudLayout.ACTION, ticked when the pilot opens the HUD editor.
-const POSITIONAL := ["reach", "scan", "recover"]
+const POSITIONAL := ["reach", "scan", "recover", "route"]
 const BEACON_STEP := 8
 
 
@@ -300,8 +588,14 @@ static func advance(story: Dictionary, type: String, amount: int = 1, kind: Stri
 	return {"story": {"step": int(story["step"]) + 1, "progress": 0}, "credits": step["credits"], "research": step["research"], "lab": step.get("lab", {}), "finished": step}
 
 
-## Remaining step rewards of the current chapter for pilots who skip it.
+static func can_skip(story: Dictionary) -> bool:
+	return not story.is_empty() and int(story["step"]) < chapter_start(2)
+
+
+## Only the onboarding chapters may be skipped.
 static func skip(story: Dictionary) -> Dictionary:
+	if not can_skip(story):
+		return {}
 	var credits := 0
 	var research := 0
 	var lab := {}
@@ -368,9 +662,31 @@ static func progress_notice(previous: Dictionary, story: Dictionary) -> String:
 	return " %s complete: %s." % [finished["title"], reward_text(finished["credits"], finished["research"], finished.get("lab", {}))]
 
 
-static func site(story: Dictionary, map: int) -> Dictionary:
+## A route saves completed hoops in progress. Drift follows the authoritative
+## simulation clock so reconnecting pilots see the same orbit as the server.
+static func site(story: Dictionary, map: int, tick: int = 0) -> Dictionary:
 	var step := current(story)
-	return step if not step.is_empty() and step["type"] in POSITIONAL and step["map"] == map else {}
+	if step.is_empty() or not step["type"] in POSITIONAL or step["map"] != map:
+		return {}
+	if step["type"] == "route" and int(story["progress"]) > 0:
+		step = step.duplicate()
+		step["position"] = step["route"][int(story["progress"]) - 1]
+	elif step.get("drift", false):
+		var phase := tick * 0.18 / Engine.physics_ticks_per_second
+		step = step.duplicate()
+		step["position"] += Vector3(cos(phase), sin(phase), 0.0) * 108.0
+	return step
+
+
+## The client uses the same sampling rules to preview uninterrupted scan time.
+static func on_site(step: Dictionary, ship: SpaceShip) -> bool:
+	if not ship.alive or ship.map_id != step["map"] or ship.position.distance_to(site_position(step)) > step["radius"]:
+		return false
+	if step.get("quiet", false):
+		return ship.velocity.length() <= 3.0 and ship.shot_cooldown <= 0.0
+	if step.get("align", false):
+		return -ship.basis.z.dot(ship.position.direction_to(ExpeditionSites.hub(ship.map_id))) >= cos(deg_to_rad(12.0))
+	return true
 
 
 static func site_position(step: Dictionary) -> Vector3:
@@ -424,8 +740,12 @@ static func completion_lines(finished: Dictionary, story: Dictionary) -> Array:
 
 
 ## Replace {action} names with the player's current bindings.
-static func hint(step: Dictionary) -> String:
+static func hint(step: Dictionary, source_map: int = -1) -> String:
 	var text: String = step.get("hint", "")
+	if source_map >= 0 and step.has("map") and source_map != step["map"]:
+		var hop := SectorMaps.first_hop(source_map, step["map"])
+		if hop >= 0:
+			text = "{sector_map} / Connected maps: select %s. Fly within 50 m of the %s gate and press {jump_gate}." % [SectorMaps.code(step["map"]), SectorMaps.code(hop)]
 	var start := text.find("{")
 	while start >= 0:
 		var finish := text.find("}", start)

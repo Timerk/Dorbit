@@ -1,6 +1,8 @@
 # Dorbit
 
-An original space shooter built with Godot 4. Windows clients connect to a dedicated Linux server that runs combat and saves pilot progression as players hunt aliens together.
+An original space shooter built with Godot 4. Explore four occupied sectors, trace the fate of a missing fleet and restore the infrastructure around Outpost 01. Fly solo offline or join other pilots on a dedicated Linux server.
+
+[Reclamation and surveys](docs/PLAYING.md#reclamation-and-surveys) · [Equipment Engineering](docs/PLAYING.md#engineering) · [Flight controls](docs/PLAYING.md#navigation-and-radiation)
 
 [**Play in browser**](https://timerk.github.io/Dorbit/) (single-player; your browser keeps your progress; about 55 MB; desktop browser with keyboard and mouse) · Gameplay video coming soon
 

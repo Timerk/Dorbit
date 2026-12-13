@@ -28,7 +28,7 @@ const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 const DIAMOND_TIPS := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 const CROSS := [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
-const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["repair", "Repair"], ["sector_map", "Map"], ["pause_game", "Menu"]]
+const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["cruise", "Cruise"], ["repair", "Repair"], ["sector_map", "Map"], ["pause_game", "Menu"]]
 const NO_FIT := []
 ## Seconds of the lock-on bracket animation and of the whole instrument entrance.
 const LOCK_TIME := 0.4
@@ -716,7 +716,7 @@ func update_story_panel(blocker: String) -> void:
 		contract_progress.value = step["required"]
 	story_briefing.text = "%s\n%s" % [Story.CONTACTS[step["contact"]]["name"].to_upper(), step["briefing"]]
 	story_portrait.texture = StorySites.portrait(step["contact"])
-	story_tip.text = "TIP: " + Story.hint(step) if current else step["done"]
+	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else step["done"]
 	contract_reward.text = "Reward    " + Story.reward_text(step["credits"], step["research"])
 	if step.has("lab"):
 		contract_reward.text += "\nFoundry    " + CargoResources.describe(step["lab"])
@@ -729,7 +729,7 @@ func update_story_panel(blocker: String) -> void:
 		if status.is_empty() and int(sector.cargo.get(step["resource"], 0)) < int(step["required"]):
 			status = "Need %s in your active ship's cargo." % needed
 	story_deliver.disabled = not status.is_empty() or pending
-	story_skip.visible = not Story.complete(story)
+	story_skip.visible = Story.can_skip(story)
 	story_skip.text = "CONFIRM SKIP / PAY REMAINING REWARDS" if story_skip_chapter == chapter else "SKIP " + str(Story.CHAPTERS[chapter]["label"]).to_upper()
 	story_skip.disabled = not blocker.is_empty() or pending
 	contract_status.text = status.replace("to repair.", "to manage quests.").replace("Repairs available", "Quest actions available")
@@ -1034,7 +1034,7 @@ func update_story_card(story: Dictionary, map: int) -> void:
 			story_route = "Gate to %s / %s" % [SectorMaps.code(story_gate), site]
 			story_hint = "Fly to the gate and press %s to jump." % GameSettings.binding_text("jump_gate")
 	else:
-		story_hint = Story.hint(step)
+		story_hint = Story.hint(step, map)
 	story_hint_height = font.get_multiline_string_size(story_hint, HORIZONTAL_ALIGNMENT_LEFT, 244, 14).y
 
 
@@ -1361,6 +1361,9 @@ func draw_context() -> void:
 	# the wave countdown or a changing connection status.
 	var ids: Array[String] = []
 	var protected_jump := false
+	if not navigation.survey_notice.is_empty():
+		messages.append(navigation.survey_notice)
+		ids.append("survey")
 	for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
 		if sector.player.position.distance_to(SectorMaps.gate_position(sector.map_id, destination)) <= SectorMaps.JUMP_RADIUS:
 			var target_gate := GalaxyGates.for_map(destination)
@@ -1664,13 +1667,21 @@ func draw_flight() -> void:
 		alien_marker(sector.target as Alien)
 	draw_gate_parts()
 	var story := sector.story_state()
-	var site := Story.site(story, sector.map_id)
+	var site := Story.site(story, sector.map_id, sector.session.net_stats.server_tick)
 	if not site.is_empty():
-		draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
+		if site.get("align", false) and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
+			draw_objective_marker(ExpeditionSites.hub(sector.map_id), "AIM")
+		else:
+			draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
 	# Keep the distant gate label off the rendezvous. Restore navigation on
 	# leaving the starting area, even if the pilot ignores the tutorial.
 	var rendezvous := focus_rendezvous(site)
 	tower_bounds = projected_tower() if sector.map_id == 0 and not rendezvous else Rect2()
+	var destination_contact := navigation.destination()
+	if navigation.survey_key.z in [1, 3] and navigation.survey_key.y == sector.map_id and not navigation.survey_notice.is_empty():
+		draw_objective_marker(ExpeditionSites.point(sector.map_id, navigation.survey_key.z) + ExpeditionSites.ART_OFFSET, "AIM")
+	elif str(destination_contact["key"]).begins_with("field"):
+		marker(destination_contact["position"], str(destination_contact["name"]).to_upper(), destination_contact["color"], false)
 	if not rendezvous:
 		if sector.map_id == 0:
 			marker(Sector.STATION_POSITION, "OUTPOST 01", GREEN, false)
@@ -2115,6 +2126,21 @@ static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
 func draw_speed() -> void:
 	var player := sector.player
 	var rect := layout.default_rect("speed")
+	var mode := "FLIGHT ASSIST"
+	if player.cruising:
+		mode = "CRUISE"
+	elif player.cruise_braking:
+		mode = "BRAKING"
+	elif player.boosting:
+		mode = "BOOST"
+	elif Input.is_action_pressed("cruise") and not sector.autopilot.enabled:
+		if GalaxyGates.is_arena(player.map_id):
+			mode = "ARENA LOCK"
+		elif sector.auto_fire or not player.drive_available():
+			mode = "COMBAT LOCK"
+		else:
+			mode = "ADD THRUST"
+	var active := mode != "FLIGHT ASSIST"
 	var compact := compact_panel("speed")
 	# An open italic figure on a slanted rule; a soft shade keeps it legible over bright hulls.
 	backing(self, rect.grow_individual(20, 12, 20, 14), 0.9 * fade)
@@ -2128,13 +2154,13 @@ func draw_speed() -> void:
 	halo(italic_digits, Vector2(right + 5, rect.position.y + baseline), "m/s", -1, 14 if compact else 16)
 	draw_string(italic_digits, Vector2(right + 5, rect.position.y + baseline), "m/s", HORIZONTAL_ALIGNMENT_LEFT, -1, 14 if compact else 16, tone(MUTED))
 	var rule := rect.position.y + baseline + (5.0 if compact else 7.0)
-	var accent := AMBER if player.boosting else Color(AMBER, 0.75)
+	var accent := AMBER if active else Color(AMBER, 0.75)
 	draw_line(Vector2(rect.position.x + 4, rule), Vector2(rect.end.x - 12, rule), tone(Color(MUTED, 0.5)), 1.0)
 	draw_line(Vector2(rect.end.x - 12, rule), Vector2(rect.end.x - 2, rule - 8), tone(Color(MUTED, 0.5)), 1.0, true)
 	draw_line(Vector2(rect.position.x + 4, rule), Vector2(rect.position.x + (44.0 if compact else 58.0), rule), tone(accent), 2.0)
-	var mode := Vector2(rect.position.x + 118, rect.position.y + 17) if compact else Vector2(rect.position.x + 6, rule + 13)
+	var mode_origin := Vector2(rect.position.x + 118, rect.position.y + 17) if compact else Vector2(rect.position.x + 6, rule + 13)
 	# Fit the tracked caption inside the readout, including the short figure beside it.
-	label_at(mode, "BOOST" if player.boosting else "FLIGHT ASSIST", 11, AMBER if player.boosting else LABEL, rect.end.x - mode.x - 8)
+	label_at(mode_origin, mode, 11, AMBER if active else LABEL, rect.end.x - mode_origin.x - 8)
 	var direction := speed_direction(player.velocity, player.global_basis)
 	var center := rect.position + (Vector2(104, 14) if compact else Vector2(rect.size.x - 14, 16))
 	if direction.y != 0:
@@ -2237,7 +2263,7 @@ func boundary_remaining() -> float:
 	var player := sector.player
 	if not player.alive or (sector.client_only and not sector.session.active):
 		return INF
-	var remaining := Sector.MAP_RADIUS - player.position.distance_to(SectorMaps.origin(sector.map_id))
+	var remaining := Sector.flight_radius(sector.map_id) - player.position.distance_to(SectorMaps.origin(sector.map_id))
 	return remaining if remaining <= Sector.BOUNDARY_WARNING_DISTANCE or layout.editing else INF
 
 
@@ -2271,7 +2297,7 @@ func draw_boundary_warning(remaining: float) -> void:
 		layout.end_draw(self)
 	if outside:
 		var local := player.position - SectorMaps.origin(sector.map_id)
-		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.MAP_RADIUS - 50.0)
+		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.flight_radius(sector.map_id) - 50.0)
 		marker(safe_point, "RETURN TO SAFE SPACE", RED, false)
 		# This second pass has no ship captions. Keep their row history intact.
 		draw_priority_captions()

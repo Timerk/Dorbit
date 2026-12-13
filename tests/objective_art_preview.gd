@@ -67,7 +67,7 @@ func run() -> void:
 	sector.story_sites.set_process(false)
 	camera = Camera3D.new()
 	camera.fov = 60
-	camera.far = 8500
+	camera.far = SectorBackdrop.camera_far(0)
 	sector.add_child(camera)
 	camera.current = true
 	await frames(60)

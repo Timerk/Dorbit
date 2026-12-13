@@ -233,8 +233,8 @@ func run() -> void:
 	check(is_equal_approx(client.player.max_shield, 1100) and is_equal_approx(client.player.cruise_speed, ship.cruise_speed), "Effective timed stats replicate to clients")
 	var payload: Dictionary = client.session.goals[id].duplicate(true)
 	payload["contracts"] = {}
-	# Input acknowledgement fields travel as fixed binary owner fields; see snapshot_codec_test.
-	for key: String in ["ack", "input_depth", "turn_budget", "inputs"]:
+	# Input acknowledgements and drive flags travel in fixed binary owner fields; see snapshot_codec_test.
+	for key: String in ["ack", "input_depth", "turn_budget", "inputs", "cruising", "cruise_braking", "attack_locked"]:
 		payload.erase(key)
 	for offer: String in HuntingContracts.OFFERS:
 		payload["contracts"][offer] = HuntingContracts.accept(offer)

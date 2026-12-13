@@ -300,7 +300,7 @@ The historical implementation order was alien variety first, hunting contracts s
 
 ### Sector size, radiation and 3D navigation
 
-The user requested a substantially larger map, random alien positions, radiation instead of invisible walls, and a navigation display for full 3D flight. The safe sector is a sphere with a provisional 1,200 m radius (2.4 km diameter), up from 700 m. This increases safe volume about fivefold. The outpost, service/protection radii and physical asteroid cluster retain their positions. Decorative derelicts and the distant belt move outward beyond the enlarged safe sphere.
+The user requested a substantially larger map, random alien positions, radiation instead of invisible walls, and a navigation display for full 3D flight. The initial safe sector used a 1,200 m radius (2.4 km diameter), up from 700 m. Reclamation expands each connected sector to a 4,000 m radius and retains the original arena radius. This increases safe volume about fivefold. The outpost, service/protection radii and physical asteroid cluster retain their positions. Decorative derelicts and the distant belt move outward beyond the enlarged safe sphere.
 
 Crossing the diameter should be on the order of 20–45 seconds for representative fitted ships, with meaningful differences between hulls and engine/shield choices. These are tuning targets, not hard limits. [PR 34's merged ship roster](https://github.com/Timerk/Dorbit/pull/34) supplies 26–38 m/s base cruise; Ion engines add 8 m/s each. At steady cruise, a Waymark with three engines (57 m/s) takes 42.1 s; a Breakline with six engines (86 m/s) takes 27.9 s; a Longspan with eleven engines (118 m/s) takes 20.3 s. Acceleration adds time, boost temporarily reduces it, and shorter routes take less time. Empty/low-engine hulls can exceed 45 s and extreme engine fittings can cross in under 20 s. Travel feel and the five-alien density need human playtesting.
 
@@ -1710,9 +1710,7 @@ The order within this stage should follow playtesting feedback. A large universe
 ### First connected-map expansion
 
 The user chose one shared four-map network: the existing home map at Outpost 01
-plus three additional maps reached through gates placed in the sectors. The
-reclamation campaign below revises the original simultaneous-access direction:
-maps can become available over time through campaign progress and content releases.
+plus three additional maps reached through gates placed in the sectors. All four are open to every pilot. Future maps may open through shared campaign progress and content releases.
 Available maps have no individual level or equipment-upgrade requirements.
 
 The foreground rocks and distant belts use seven mineral palettes across the
@@ -1826,16 +1824,12 @@ and fell during an alien invasion. Humanity is now returning to reclaim them.
 Pilots establish a foothold, investigate the occupying aliens, restore abandoned
 infrastructure, develop countermeasures and secure routes for reinforcements from
 home. Outpost 01 is the large forward base brought into the area to support further
-operations. This is future Milestone 4 expansion work, following the connected-map
-foundation; it does not expand the implemented
-Milestone 3 hunting-contract slice or claim that these systems already exist.
+operations. The original Milestone 4 design below describes the longer-term direction. The implemented scope is recorded under Reclamation expansion.
 The four-map connection layout remains the starting network, while shared campaign
 milestones and future content releases can open further sectors over time. This
 replaces the earlier blanket unrestricted-access commitment. Individual pilot
 levels, equipment upgrades and research purchases are not map-access gates;
-factions remain deferred. The unlock order and conditions for the first four maps,
-and the relationship between release availability and campaign milestones, remain
-to be specified before implementation.
+factions remain deferred. The first four maps remain open from the start.
 
 The campaign loop is reconnoiter an occupied sector, clear enough resistance to
 establish a foothold, rebuild defenses and supply links, bring in reinforcements,
@@ -2237,6 +2231,52 @@ friend-group performance checks are required before accepting wave density and
 effects budgets. Quest quantities, research balance, event cadence, difficulty,
 rewards, boss design and station defenses remain provisional until playtested.
 
+## Reclamation expansion · approved 2026-12-13
+
+Develop all four connected sectors in depth before adding more. Keep these
+routes open to everyone. Future sectors can require shared campaign milestones.
+The three Galaxy Gate arenas keep their challenge rules and flight boundaries.
+Start with an 8 km playable diameter for the connected sectors, a fast cruise
+drive outside combat and local jumps unlocked through rebuilding infrastructure.
+Retain normal combat speeds and close-range handling.
+
+The four regions center on the remains of the colony's orbital defenses,
+Kepler's occupied mines, Ashfall's naval shipyards and the captured Meridian
+relay. Use physically approachable structures, changes in elevation, secondary
+sites and signals a pilot can investigate without a quest. Continue the
+defense-ring mystery from Foothold in serious science fiction with moments of
+hope, morally difficult discoveries and unanswered questions. Give the player
+a journal, intelligence rewards, optional investigations and repeatable field work.
+
+Story, discoveries, research and reward eligibility belong to each pilot.
+Construction is visible to the whole server. Completed structures provide useful
+services. Temporary disruptions can create repair work and suspend services
+without destroying construction or taking progress away from late joiners.
+Offline pilots use the same rules in their own world.
+
+Engineering upgrades individual equipment copies up to +10 with guaranteed
+results, credits and refined Foundry materials. Exploration unlocks advanced
+engineering. Pilots choose specializations, and upgrades stay with an item
+through fitting, storage and player trades. Personal research stays separate.
+The current build has 46 story steps including the original 16. The four
+restoration chapters have two construction milestones each. The finale crosses
+the network. A pilot can encounter 16 discoveries independently of the campaign.
+After three records the pilot can engineer items beyond +5. The [player
+guide](docs/PLAYING.md#reclamation-and-surveys) covers the journal, travel,
+field assignments and specialization choices.
+
+Each connected sector has a local relay pair. A commissioned Aegis increases
+signal range. Other operational hubs supply refined materials for completing
+survey circuits. Every second completed circuit at a facility triggers a
+recoverable outage. The server derives construction levels from the furthest
+saved chapter milestone and outages from completed circuits and repairs.
+These fields are optional in schema 8. Older pilots start with factory equipment
+and an empty field log. Use matching schema 28 clients and servers and back up
+the complete ledger before upgrading. Restoring an older ledger also restores
+the corresponding shared world state.
+
+All quantities, timings and balance values are provisional until playtested.
+
 ## Open decisions
 
 The following remain tuning, acceptance or future-design work:
@@ -2250,7 +2290,7 @@ The following remain tuning, acceptance or future-design work:
 
 The dedicated VPS and operator PCs use Tailscale, and repository-owned encrypted off-machine backup and restore-rehearsal tooling is implemented. Restricted friend-group grants, the backup destination, RPO, alert delivery and production schedule installation remain hosting work; see [dedicated server direction](#dedicated-server-direction) and [periodic recovery](docs/periodic-recovery.md).
 
-Local and LAN dedicated-server play and initial two-client internet testing on the VPS have passed manual testing. Purchases, hunting contracts, Foundry industry, research and connected maps are implemented. Milestone 3 acceptance still requires repeat-session progression and representative friend-group playtesting, including ten-player performance, group rewards, death penalties and provisional combat/economy balance. The future reclamation campaign remains separate expansion work.
+Local and LAN dedicated-server play and initial two-client internet testing on the VPS have passed manual testing. Purchases, hunting contracts, Foundry industry, research and connected maps are implemented. Milestone 3 acceptance still requires repeat-session progression and representative friend-group playtesting, including ten-player performance, group rewards, death penalties and provisional combat/economy balance. The reclamation campaign adds five chapters after Groundwork and shares construction progress across the server.
 
 Current save schema 8 pairs the full pilot snapshot with the combat journal,
 preserving schema 7's combined laser/rocket ammunition inventory, per-ship
