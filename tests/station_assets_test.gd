@@ -28,8 +28,8 @@ func run() -> void:
 	var has_enamel := false
 	for surface in shape.get_surface_count():
 		var mat := shape.surface_get_material(surface) as BaseMaterial3D
-		if mat == null or mat.ao_texture == null:
-			fail("Station surface is missing its material or portable occlusion map.")
+		if mat == null or not has_mipmaps(mat.ao_texture):
+			fail("Station surface is missing its material or mipmapped portable occlusion map.")
 			return
 		var arrays := shape.surface_get_arrays(surface)
 		triangles += (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
@@ -46,7 +46,7 @@ func run() -> void:
 		var finish := mat.resource_name.get_slice(".", 0)
 		if finish in ["Cyan guidance", "Warm diffuser"]:
 			fixture_surfaces += 1
-			if not mat.emission_enabled or mat.emission_texture == null or not mat.emission_texture.get_image().has_mipmaps():
+			if not mat.emission_enabled or not has_mipmaps(mat.emission_texture):
 				fail("Station light fixtures need a mipmapped emissive lens.")
 				return
 		if finish == "Hull stencil":
@@ -54,8 +54,7 @@ func run() -> void:
 			continue
 		if finish == "Bay frame enamel":
 			var enamel := mat.albedo_texture
-			has_frame = enamel != null and enamel.get_size() == Vector2(512, 1024) \
-				and enamel.get_image().has_mipmaps()
+			has_frame = has_mipmaps(enamel) and enamel.get_size() == Vector2(512, 1024)
 			continue
 		if not mat.emission_enabled or finish == "Bay cladding":
 			has_enamel = has_enamel or finish == "Cobalt enamel"
@@ -69,8 +68,8 @@ func run() -> void:
 			var limit := 1024 if bay else 512
 			for texture: Texture2D in [mat.albedo_texture, mat.normal_texture,
 					mat.roughness_texture, mat.metallic_texture]:
-				if texture == null or texture.get_width() > limit or texture.get_height() > limit:
-					fail("Station surface %s is missing a budgeted PBR texture." % mat.resource_name)
+				if not has_mipmaps(texture) or texture.get_width() > limit or texture.get_height() > limit:
+					fail("Station surface %s is missing a budgeted, mipmapped PBR texture." % mat.resource_name)
 					return
 	if fixture_surfaces != 2 or not has_stencil or not has_frame:
 		fail("Station is missing its guide lenses, work lights, painted glyphs or mipmapped jamb enamel.")
@@ -85,6 +84,10 @@ func run() -> void:
 	room.free()
 	print("Station assets: %d triangles, fifteen portable finishes, mipmapped lenses and 53 collision boxes." % triangles)
 	quit()
+
+
+func has_mipmaps(texture: Texture2D) -> bool:
+	return texture != null and texture.get_image().has_mipmaps()
 
 
 func fail(message: String) -> void:

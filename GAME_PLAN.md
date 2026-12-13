@@ -1345,6 +1345,12 @@ The lowest hangar retains its +Z approach, with recessed cyan lane lights and a
 striped sill. The visual mesh fits the original 53-box collision manifest with
 clearance for thin trim and light fixtures.
 
+The secondary detail pass adds service conduits, docking gear, cargo fixtures,
+maintenance rails and antenna clusters. Hull weathering follows the scale of
+the assemblies, and raised equipment and recessed panels define the larger
+surface breaks. The service deck has worn landing marks, lift covers and
+approach lights. The detail shares the station mesh and its distance LODs.
+
 ### Realistic in-flight lighting and effects
 
 The user requested a more realistic in-flight look, leaving menus unchanged. This
