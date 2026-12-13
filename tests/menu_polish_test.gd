@@ -41,6 +41,7 @@ func run() -> void:
 	var hangar := client.equipment_menu
 	check(hangar.ship_art.is_visible_in_tree() and hangar.ship_art.model_id == menu.ship_art.model_id and hangar.ship_art.spotlight and is_instance_valid(hangar.ship_art.light_pool), "Hangar shows the live hull standing in a light pool")
 	check_hero(hangar.ship_art, "Hangar")
+	check(hangar.browse_shop.is_visible_in_tree(), "The empty hangar links directly to the shop")
 	var headings: Array[String] = []
 	for child: Node in hangar.slot_rows.get_children():
 		if child is Label:
@@ -48,6 +49,9 @@ func run() -> void:
 	check(headings.has("LAUNCHERS / 1 SLOT") and not headings.any(func(text: String) -> bool: return text.ends_with(" 1 SLOTS")), "Slot headings count one slot in the singular (%s)" % [headings])
 	check(StationUi.count(1, "extra slot") == "1 extra slot" and StationUi.count(2, "extra slot") == "2 extra slots", "Counts pluralise their noun")
 
+	hangar.browse_shop.pressed.emit()
+	await settle(0.3)
+	check(client.shop.is_visible_in_tree() and not hangar.visible, "Browse Shop leaves the hangar and opens the store")
 	menu.show_home()
 	await settle(0.4)
 	client.session.launch()
@@ -163,6 +167,7 @@ func check_shop(client: Sector) -> void:
 		cells.append((cell as Label).text)
 	check(shop.compare_title.visible and cells.has("FITTED") and cells.has("175  +110"), "The pane shows the comparison with its change (%s)" % [cells])
 	check(shop.summary.visible and shop.summary.text == shop.description and not shop.summary.text.is_empty(), "The pane describes the item")
+	check(shop.compare_grid.get_parent() == shop.product_rows and shop.summary.get_index() < shop.compare_grid.get_index(), "The description precedes a full-width comparison")
 
 	# One shortfall line, and a disabled BUY that stays legible.
 	shop.select_model("laser")

@@ -17,6 +17,9 @@ const THEMES := [
 
 
 const CLOUD_COUNT: int = 40
+# Compatibility sky tuning; see space.gdshader.
+const COMPATIBILITY_SKY_SOFTNESS: float = 0.45
+const COMPATIBILITY_NEBULA_GAIN: float = 0.84
 const ROCK_TINTS := [
 	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("9395b3"),
 	Color("a28eac"), Color("b4876c"), Color("8caaa8"),
@@ -102,6 +105,14 @@ static func sun_rotation(map: int) -> Vector3:
 
 
 static func build(parent: Node3D, map: int) -> Node3D:
+	var root := build_bodies(parent, map)
+	build_structures(root, map)
+	return root
+
+
+## The planet, moon, belts, wreckage and clouds; build_structures then adds
+## the map's stations and relays. A staged sector setup runs them a frame apart.
+static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "DistantScenery" if map == 0 else "Map%dBackdrop" % (map+1)
 	root.position = SectorMaps.origin(map)
@@ -124,6 +135,13 @@ static func build(parent: Node3D, map: int) -> Node3D:
 	asteroid_belt(root, map)
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
+	return root
+
+
+static func build_structures(root: Node3D, map: int) -> void:
+	var theme: Dictionary = THEMES[map]
+	var planet_position: Vector3 = theme["planet"]
+	var radius: float = theme["radius"]
 	if map == 0:
 		orbital_debris(root, planet_position, radius * 1.24)
 		derelict(root, Vector3(-1450, -240, -1600), Vector3(0.2, -0.45, 0.3), 2.2)
@@ -166,7 +184,6 @@ static func build(parent: Node3D, map: int) -> Node3D:
 		alien_relay(root, Vector3(-1650, 120, -2450))
 		human_relay(root, Vector3(-1500, -160, -2150), 1.0)
 		alien_relay(root, Vector3(1750, -250, 1800), 0.55)
-	return root
 
 
 static func activate(parent: Node3D, map: int) -> void:
@@ -180,6 +197,10 @@ static func activate(parent: Node3D, map: int) -> void:
 	surface.set_shader_parameter("nebula_light", theme["light"])
 	surface.set_shader_parameter("cloud_offset", Vector3(5+map*7, 1+map*3, 9-map*2))
 	surface.set_shader_parameter("panorama_rotation", float(map)*0.73)
+	# Compatibility lacks the bloom, TAA and haze that soften the painted dust lanes.
+	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	surface.set_shader_parameter("edge_softness", COMPATIBILITY_SKY_SOFTNESS if compatibility else 0.0)
+	surface.set_shader_parameter("nebula_gain", COMPATIBILITY_NEBULA_GAIN if compatibility else 1.0)
 	# Match the metal and rock highlights to the sector's stellar light.
 	var sun := parent.get_node("Sun") as DirectionalLight3D
 	var fill := parent.get_node("Fill") as DirectionalLight3D

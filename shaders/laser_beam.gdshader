@@ -13,6 +13,11 @@ uniform float energy = 3.2; // Core brightness above 1.0 feeds HDR bloom.
 // frame (ACES), so it needs a hotter core and a wider soft halo for bloom to catch.
 uniform float hdr_gain = 1.0;
 uniform float halo_scale = 1.0; // Ribbon width multiplier; the core keeps its width.
+// Compatibility tonemaps each additive material on its own, which bleaches a hot core to
+// white and sinks a dim halo into black: it resaturates the tint and lifts the halo.
+uniform float tint_saturation = 1.0;
+uniform float halo_gain = 1.0;
+uniform float core_white = 1.0; // How white the core runs; Compatibility keeps some hue.
 
 varying float along;
 
@@ -52,8 +57,9 @@ void fragment() {
 	float ends = smoothstep(0.0, 0.03, along) * smoothstep(0.0, 0.02, 1.0 - along);
 	float fade = pow(1.0 - t, 1.6);
 	vec3 white = vec3(1.0, 0.98, 0.95);
-	vec3 color = white * core * energy * hdr_gain + mix(tint.rgb, white, 0.2) * inner * energy * 0.55 * mix(1.0, hdr_gain, 0.6) + tint.rgb * halo * 0.9 * mix(1.0, hdr_gain, 0.3);
-	color += mix(tint.rgb, white, 0.6) * flare * (1.0 + core * 4.0) * exp(-x * x * 6.0) * 1.6;
+	vec3 hue = clamp(mix(vec3(dot(tint.rgb, vec3(0.2126, 0.7152, 0.0722))), tint.rgb, tint_saturation), 0.0, 1.0);
+	vec3 color = mix(hue, white, core_white) * core * energy * hdr_gain + mix(hue, white, 0.2) * inner * energy * 0.55 * mix(1.0, hdr_gain, 0.6) + hue * halo * 0.9 * mix(1.0, hdr_gain, 0.3) * halo_gain;
+	color += mix(hue, white, 0.6) * flare * (1.0 + core * 4.0) * exp(-x * x * 6.0) * 1.6;
 	ALBEDO = color * fade * ends * max(drawn, flare) * tint.a;
 	ALPHA = 1.0;
 }

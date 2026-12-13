@@ -233,8 +233,8 @@ console art (`assets/aliens`, `assets/sector`, `assets/ui`) on worker threads wi
 `ResourceLoader.load_threaded_request` while frames keep running, then adds the
 sector and keeps the art referenced for ten frames. The sector's setup and first
 frame (environment 0.8 s, consoles 0.8 s, shader compiles) remain one block of
-1.2–3.7 s, under the threshold but still a hitch. Splitting `Sector._ready`
-itself across frames would be the follow-up. The browser and dedicated servers
+1.2–3.7 s, under the threshold but still a hitch; see the staged setup below.
+The browser and dedicated servers
 still load the sector directly; headless runs preload only the scene, because
 the placeholder renderer cannot create textures on worker threads.
 
@@ -267,6 +267,43 @@ during the sector's setup.
 The boot screen fills its bar to 20 % with the threaded loads, then hands its
 progress and tip to the menu's boot screen, which continues it without replaying
 its reveal.
+
+### Staged sector setup, 13 December 2026
+
+`GameBoot` now marks the sector it adds as `staged_setup`. `Sector._ready` runs
+only the first of its setup steps; the rest run one per frame from
+`SceneTree.process_frame` while the boot screen stays up: settings, sky and
+lights, the distant backdrop's bodies, its structures, the near rocks, the
+station, the pilot, each map's aliens, the roster, HUD and session, two groups
+of station menus, Settings, the console and the session start. Until the last
+step the sector is `PROCESS_MODE_DISABLED` (nothing below it processes or takes
+input, as when `_ready` ran in one frame), the 3D view is off and the HUD's
+layer is hidden. `setup_done` and `setup_finished` mark the end. The boot bar
+fills to 12 % with the threaded loads and to 20 % with the steps, then hands
+over to the menu's boot screen as before. The starter ship's model is now
+loaded ahead with the other art: it cost 0.3–0.4 s inside the pilot step.
+Dedicated servers, the browser and tests that add a sector themselves still set
+it up in `_ready`, through the same steps.
+
+Measured on the Vega 8 laptop with the temporary autoload probe and `--offline`,
+alternating `main` at 261b1c2 and this change, each renderer on a fresh profile
+(cold) and then again on it (warm). Other agents' Godot tests were running.
+Longest frame is the longest gap between drawn frames before the console takes
+over; console is the time from engine start until the boot screen finishes.
+
+| Renderer, profile | First frame, main / staged | Longest frame, main / staged | Console, main / staged |
+| --- | ---: | ---: | ---: |
+| Compatibility, cold | 3.3 s / 3.2 s | 1,196 ms / 835 ms | 12.8 s / 12.4 s |
+| Compatibility, warm | 3.0 s / 3.0 s | 1,141 ms / 193 ms | 6.8 s / 6.8 s |
+| Cinematic, cold | 4.0 s / 4.1 s | 3,334 ms / 493 ms | 12.1 s / 12.4 s |
+| Cinematic, warm | 3.3 s / 3.3 s | 2,468 ms / 266 ms | 8.5 s / 8.4 s |
+
+The slowest steps (the station menus, Settings and the backdrop's two parts)
+took 0.2–0.35 s in traced runs, so frames while the sector sets up stay under
+0.5 s; the stretch goal of 250 ms holds warm but not on a cold profile. The 835 ms cold
+Compatibility frame comes later, in the warm-up pass revealing the planets (`main`
+had 838 and 911 ms frames there too, after its 1,196 ms setup frame). The time to
+the console is unchanged: the steps add about 20 frames.
 
 Reproduce (one rendered process at a time; isolated `APPDATA` recommended):
 

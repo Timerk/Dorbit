@@ -22,6 +22,9 @@ func run() -> void:
 	var paths := GameBoot.preload_paths()
 	check(paths.has("res://assets/aliens/scout.glb") and paths.has("res://assets/sector/outpost-01.glb") and paths.has("res://assets/ui/menu/hangar-background.png"), "The boot scene loads the alien, station and console art ahead (%d files)" % paths.size())
 	check(not paths.has("res://assets/ui/README.md") and paths.size() == Array(paths).filter(func(p: String): return ResourceLoader.exists(p)).size(), "Only loadable resources are requested")
+	var pilot := Pilot.new()
+	check(paths.has("res://assets/ships/%s.glb" % ShipCatalog.canonical(pilot.ship_model)), "The boot scene loads the starter ship ahead")
+	pilot.free()
 	var compatibility := GameBoot.preload_paths(true)
 	check(compatibility.has("res://assets/aliens/scout.glb") and not compatibility.has("res://assets/sector/outpost-01.glb") and not compatibility.has("res://assets/sector/mineral-surface.png"), "Compatibility loads the sector art on the main thread, where its textures upload without a stall")
 	# The boot frame is MenuBoot's screen with its reveal finished, so the
@@ -57,5 +60,47 @@ func run() -> void:
 		sector.queue_free()
 	await process_frame
 	await process_frame
+	await staged_boot()
 	print("Boot checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(1 if failures > 0 else 0)
+
+
+## A rendered start keeps the boot screen up while the sector sets up one step
+## per frame, fills the bar to MenuBoot's start and then hands over.
+func staged_boot() -> void:
+	var boot: GameBoot = preload("res://scenes/boot.tscn").instantiate()
+	root.add_child(boot)
+	# Headless runs draw no boot screen; build it as a rendered start would.
+	boot.build_screen()
+	var frames := 0
+	while not is_instance_valid(boot.sector) and frames < 3000:
+		await process_frame
+		frames += 1
+	var sector: Sector = boot.sector
+	check(sector != null and sector.staged_setup and not sector.setup_done and boot.staged, "Behind the boot screen the sector sets up in steps")
+	check(boot.status.text == "INITIALIZING SYSTEMS", "The boot screen names the setup step")
+	var shown: Array[float] = []
+	var covered := true
+	frames = 0
+	while sector != null and not sector.setup_done and frames < 120:
+		await process_frame
+		frames += 1
+		if not sector.setup_done:
+			covered = covered and is_instance_valid(boot.screen)
+			shown.append(boot.shown_progress)
+	var rising := shown.size() > 2
+	for index in range(1, shown.size()):
+		rising = rising and shown[index] >= shown[index - 1] and shown[index] <= GameBoot.SETUP_END
+	check(covered and rising and shown[-1] > GameBoot.LOAD_SHARE * 0.5, "The bar keeps moving through the setup steps, up to MenuBoot's start: %s" % [shown])
+	var last: float = boot.shown_progress
+	await process_frame
+	await process_frame
+	var menu_boot: MenuBoot = sector.main_menu.fx.boot
+	check(not is_instance_valid(boot.screen) and not Engine.has_meta(GameBoot.HANDOFF), "The boot screen hands over once setup ends")
+	check(menu_boot.running and menu_boot.shown_progress >= last - 0.001, "MenuBoot continues the bar without running backwards (%.3f from %.3f)" % [menu_boot.shown_progress, last])
+	for i in GameBoot.HOLD_FRAMES + 2:
+		await process_frame
+	check(not is_instance_valid(boot), "The boot scene frees itself after the staged setup")
+	sector.queue_free()
+	await process_frame
+	await process_frame

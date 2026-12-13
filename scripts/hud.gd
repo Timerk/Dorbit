@@ -52,6 +52,7 @@ var ui_scale := 1.0
 var font: Font = StationUi.FONT
 var background: StyleBoxFlat
 var marker_labels: Array[Rect2] = []
+var damage_labels: Array[Rect2] = []
 ## Leading marker_labels entries that are HUD cards rather than world captions.
 var cards_reserved := 0
 var contract_panel: PanelContainer
@@ -837,11 +838,23 @@ func show_toast() -> bool:
 	return sector.toast_time > 0.0 and not (sector.toast == FlightSession.LAUNCH_CONFIRMATION and transmitting)
 
 
+func opening_briefing() -> bool:
+	var sites := sector.story_sites
+	return is_instance_valid(sites) and sites.seen_step == 0 and sites.comm_time > 0.0
+
+
+func context_width() -> float:
+	# Keep saved panel placements and longer, multi-speaker briefings at their original width.
+	if layout.entries.has("context") or layout.editing or (is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0 and not opening_briefing()):
+		return minf(440, size.x - 2 * SIDE_MARGIN - 322)
+	return objectives_rect().size.x
+
+
 func draw_context() -> void:
 	if not layout.begin_draw(self, "context"):
 		return
 	var point := Vector2(SIDE_MARGIN, objectives_rect().end.y + 12)
-	var width := minf(440, size.x - 2 * SIDE_MARGIN - 322)
+	var width := context_width()
 	if is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0:
 		# Contact transmissions stay on screen independently of ordinary notices.
 		# Each speaker's line sits beside their portrait.
@@ -898,7 +911,7 @@ func draw_context() -> void:
 			notice_since.erase("toast")
 		toast_text = sector.toast
 	toast_seen = sector.toast_time
-	if sector.wingman != null and sector.wingman.notice_time > 0.0 and sector.wingman.notice_delay <= 0.0:
+	if sector.wingman != null and sector.wingman.notice_visible():
 		messages.append(OfflineWingman.NOTICE)
 		ids.append("wingman")
 	if sector.client_only and not sector.session.active:
@@ -950,8 +963,16 @@ func tutorial_rect() -> Rect2:
 	return Rect2((size.x - 300) * 0.5, top, 300, 130)
 
 
+func defer_controls() -> bool:
+	# Operations already teaches steering and thrust while Vance speaks.
+	return opening_briefing() and layout.shown("objectives") and layout.shown("context") \
+		and not layout.editing and not layout.entries.has("tutorial")
+
+
 func draw_tutorial() -> void:
 	var sites := sector.story_sites
+	if defer_controls():
+		return
 	var live := is_instance_valid(sites) and not sites.tips.is_empty()
 	if not live and not layout.editing:
 		return
@@ -1118,6 +1139,10 @@ func draw_flight() -> void:
 
 ## Gapped crosshair; the ring segments light while automatic fire is engaging.
 func draw_reticle(center: Vector2) -> void:
+	# Keep only the aim point while the rendezvous ring is the navigation cue.
+	if objective_step == 0 and not is_instance_valid(sector.target) and not layout.editing and not layout.entries.has("reticle"):
+		draw_circle(center, 2.0, tone(AMBER))
+		return
 	var engaged := sector.auto_fire and is_instance_valid(sector.target) and sector.target.alive and sector.weapon_status.is_empty()
 	var ring := Color(AMBER, 0.85) if engaged else Color(INK, 0.28)
 	for index in 4:
@@ -1406,14 +1431,38 @@ func draw_edge_arrow(at: Vector2, direction: Vector2, color: Color, selected: bo
 	draw_colored_polygon(quad, color)
 
 
+## Resolve collisions after projection: the world anchors move relative to one
+## another as the camera turns, even when the numbers have different lanes.
+func damage_position(point: Vector2, extent: Vector2) -> Vector2:
+	var rect := Rect2(point - extent * 0.5, extent).grow(6.0)
+	var start := rect.position.y
+	for attempt in damage_labels.size() + 1:
+		var before := rect.position.y
+		for newer in damage_labels:
+			if rect.intersects(newer):
+				rect.position.y = newer.position.y - rect.size.y - 1.0
+		if rect.position.y == before:
+			damage_labels.append(rect)
+			return rect.get_center()
+		if start - rect.position.y > 84.0:
+			break
+	# Don't move an old hit so far that it appears to belong to another ship.
+	return Vector2.INF
+
+
 ## Floating damage numbers, the hit marker on the locked target and kill confirmations.
 func draw_combat_feedback() -> void:
 	var camera := sector.player.camera
-	for index in HudFeedback.SIZE:
+	damage_labels.clear()
+	for offset in HudFeedback.SIZE:
+		var index := posmod(feedback.next - 1 - offset, HudFeedback.SIZE)
 		var age := feedback.age[index]
 		if age < 0.0 or camera.is_position_behind(feedback.world[index]):
 			continue
-		draw_damage_number(project(feedback.world[index]) + feedback.offset(index), index)
+		var box := feedback.box(index)
+		var point := damage_position(project(feedback.world[index]) + box.get_center(), box.size)
+		if point != Vector2.INF:
+			draw_damage_number(point, index)
 	if feedback.hit_time > 0.0 and not camera.is_position_behind(feedback.hit_world):
 		var hit := feedback.hit_time / HudFeedback.HIT_TIME
 		var center := project(feedback.hit_world)
@@ -1459,7 +1508,7 @@ func marker_caption(point: Vector2, caption: String, color: Color, priority: boo
 	for step in range(1 + ceili(bounds.size.y / 28) * 2 if priority else 1):
 		var offset := ceilf(step / 2.0) * 28 * (1 if step % 2 == 1 else -1)
 		var rect := Rect2(origin + Vector2(0, offset), text_size + Vector2(12, 6))
-		if not bounds.encloses(rect) or occupied(rect.grow(5.0)):
+		if not bounds.encloses(rect) or occupied(rect.grow(10.0)):
 			continue
 		marker_labels.append(rect)
 		draw_style_box(background, rect)

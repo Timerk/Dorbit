@@ -96,7 +96,10 @@ static func configure_sun(sun: DirectionalLight3D) -> void:
 
 ## Applies the device's current image-quality preferences to the live sector.
 ## Sector.apply_graphics() applies the viewport part first (apply_viewport).
-static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences: GameSettings) -> void:
+## shadow_filter false keeps the current soft-shadow filter quality: changing it
+## makes Forward+ drop every compiled pipeline of every material (each one
+## recompiles on its next draw), so the warm-up sweep keeps the player's.
+static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences: GameSettings, shadow_filter: bool = true) -> void:
 	var environment := world.environment
 	var full := cinematic()
 	environment.glow_enabled = preferences.bloom
@@ -116,7 +119,7 @@ static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences:
 		RenderingServer.directional_shadow_atlas_set_size(SHADOW_SIZES[level], true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if preferences.shadow_quality == 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.directional_shadow_max_distance = SHADOW_DISTANCES[level]
-		if full:
+		if full and shadow_filter:
 			RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][level])
 	var post := world.get_parent().get_node_or_null("FilmPost") as FilmPost
 	if post != null:
@@ -126,14 +129,14 @@ static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences:
 ## Applies image-quality preferences to a sector's viewport and environment
 ## only, without window or preview changes. The warm-up uses it to draw other
 ## presets' pipelines for a frame each and then to restore the player's own.
-static func apply_view(sector: Node3D, preferences: GameSettings) -> void:
+static func apply_view(sector: Node3D, preferences: GameSettings, shadow_filter: bool = true) -> void:
 	var viewport := sector.get_viewport()
 	apply_viewport(viewport, preferences)
 	viewport.anisotropic_filtering_level = preferences.anisotropic_filtering as Viewport.AnisotropicFiltering
 	var world := sector.get_node_or_null("WorldEnvironment") as WorldEnvironment
 	var sun := sector.get_node_or_null("Sun") as DirectionalLight3D
 	if world != null and sun != null:
-		apply(world, sun, preferences)
+		apply(world, sun, preferences, shadow_filter)
 
 
 ## Settings whose effect pipelines a desktop start may compile behind the menu,
@@ -165,7 +168,11 @@ static func apply_viewport(viewport: Viewport, preferences: GameSettings) -> voi
 	viewport.scaling_3d_scale = preferences.render_scale
 	if not full:
 		return
-	viewport.use_taa = preferences.temporal_aa == 1
+	# FSR 2 and TAA never overlap, even between two setters: Godot warns and
+	# disables TAA when both are on (the warm-up sweep goes from FSR 2 back to TAA).
+	var taa := preferences.temporal_aa == 1
+	if not taa:
+		viewport.use_taa = false
 	viewport.use_debanding = true
 	if fsr2:
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
@@ -173,6 +180,8 @@ static func apply_viewport(viewport: Viewport, preferences: GameSettings) -> voi
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
 	else:
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	if taa:
+		viewport.use_taa = true
 	# Restores detail softened by TAA, FSR 2 and lower render scales (0 = sharpest).
 	viewport.fsr_sharpness = 0.35
 

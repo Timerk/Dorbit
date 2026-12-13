@@ -183,7 +183,8 @@ func run() -> void:
 	var combat := server.session.combat
 	await settle(0.1)
 	check(pilot.story_state() == Story.empty(), "New pilots start the prologue")
-	check(pilot.story_sites.comm.begins_with("VANCE: Pilot, this is Commander Vance"), "Joining shows the current briefing as a transmission")
+	check(pilot.story_sites.comm == Story.transmission(Story.STEPS[0]) and pilot.story_sites.comm.begins_with("VANCE:"), "Joining shows Vance's current briefing as a transmission")
+	check(pilot.story_sites.comm_time > 0.0 and pilot.story_sites.comm_time <= StorySites.OPENING_SECONDS, "The opening line uses the short briefing duration")
 	check(pilot.story_sites.comm_lines.size() == 1 and pilot.story_sites.comm_lines[0][0] == "vance", "The briefing transmission is attributed to its contact")
 	for contact: String in Story.CONTACTS:
 		var picture := StorySites.portrait(contact)

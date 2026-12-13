@@ -135,7 +135,10 @@ func run() -> void:
 	await capture("05-explosion-fireball")
 	await create_timer(0.5).timeout
 	await capture("06-explosion-smoke")
-	await create_timer(1.5).timeout
+	# Smoke lingers and thins after the fire is gone; debris has cooled to dark metal.
+	await create_timer(1.2).timeout
+	await capture("06b-explosion-linger")
+	await create_timer(0.3).timeout
 	clear_effects()
 	# The hit that empties a shield breaks it locally; a shield at zero shows no dome.
 	enemy.reset_health()
@@ -149,17 +152,13 @@ func run() -> void:
 	await capture("07b-shield-break-shards")
 	await create_timer(0.64).timeout
 	clear_effects()
-	# Boost: the plume and nozzle flash stay in the engine's blue.
+	# Boost at full speed: the plume and nozzle flash stay in the engine's blue.
 	player.boosting = true
-	await create_timer(0.35).timeout
+	await fly(0.5, 0.0, 0.0)
 	await capture("08-boost")
-	# Boosting through a banking turn: the plumes trail and curve behind the nozzles.
-	# Per frame, so the pose is the same at any frame rate; the plume reads the turn rate.
-	for index in range(16):
-		player.rotate_object_local(Vector3.UP, 0.035)
-		player.rotate_object_local(Vector3.RIGHT, 0.012)
-		player.position += -player.global_basis.z * 1.0
-		await process_frame
+	# A hard boosting turn, 0.6 s at 2.4 rad/s: the plumes swing out and the trails bend
+	# along the arc just flown.
+	await fly(0.6, 2.4, 0.6)
 	await capture("09-boost-turn")
 	player.boosting = false
 	await create_timer(0.5).timeout
@@ -167,3 +166,17 @@ func run() -> void:
 	sector.queue_free()
 	await process_frame
 	quit(0)
+
+
+## Flies the player forward at boost speed for `seconds`, turning at `yaw` and `pitch`
+## rad/s. Paced by frame time, since the exhaust reads speed and turn rate from motion.
+func fly(seconds: float, yaw: float, pitch: float) -> void:
+	var player := sector.player
+	var flown := 0.0
+	while flown < seconds:
+		await process_frame
+		var step := minf(root.get_process_delta_time(), seconds - flown)
+		flown += step
+		player.rotate_object_local(Vector3.UP, yaw * step)
+		player.rotate_object_local(Vector3.RIGHT, pitch * step)
+		player.position += -player.global_basis.z * 78.0 * step

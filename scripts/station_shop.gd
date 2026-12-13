@@ -274,13 +274,14 @@ func build_product(parent: Node) -> void:
 	product_rows = column(parent, 360, true)
 	product_title = text(product_rows, "", 32)
 	product_title.add_theme_font_override("font", StationUi.tracked(true, 2))
+	summary = text(product_rows, "", 15, StationUi.MUTED)
 	# The product sits beside its numbers and a comparison with what is fitted.
 	var showcase := HBoxContainer.new()
 	showcase.name = "Showcase"
 	showcase.add_theme_constant_override("separation", 16)
 	showcase.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	product_rows.add_child(showcase)
-	product_art = StationUi.art(showcase, "laser", Vector2(150, 170))
+	product_art = StationUi.art(showcase, "laser", Vector2(150, 120))
 	product_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var facts := VBoxContainer.new()
 	facts.name = "Facts"
@@ -290,14 +291,13 @@ func build_product(parent: Node) -> void:
 	facts.alignment = BoxContainer.ALIGNMENT_CENTER
 	showcase.add_child(facts)
 	bonus = text(facts, "", 20)
-	compare_title = StationUi.heading(facts, "", 12, StationUi.MUTED)
+	compare_title = StationUi.heading(product_rows, "", 12, StationUi.AMBER)
 	compare_grid = GridContainer.new()
 	compare_grid.name = "Comparison"
 	compare_grid.columns = 3
 	compare_grid.add_theme_constant_override("h_separation", 14)
 	compare_grid.add_theme_constant_override("v_separation", 3)
-	facts.add_child(compare_grid)
-	summary = text(product_rows, "", 15, StationUi.MUTED)
+	product_rows.add_child(compare_grid)
 
 
 func build_order(parent: Node) -> void:
@@ -327,6 +327,7 @@ func build_order(parent: Node) -> void:
 		stepper.custom_minimum_size = Vector2(40, 36)
 		stepper.add_theme_font_size_override("font_size", 22)
 		stepper.add_theme_color_override("font_color", StationUi.AMBER)
+		stepper.add_theme_color_override("font_disabled_color", StationUi.MUTED)
 	price = text(parent, "", 30, StationUi.AMBER)
 	price.add_theme_font_override("font", StationUi.BOLD)
 	ownership = text(parent, "", 16, StationUi.MUTED)
@@ -550,7 +551,8 @@ func update_comparison() -> void:
 	compare_title.text = result["title"]
 	for caption: String in ["", "FITTED" if not ShipCatalog.MODELS.has(selected_model) else "ACTIVE", "THIS ITEM" if not ShipCatalog.MODELS.has(selected_model) else "THIS HULL"]:
 		var head := StationUi.heading(compare_grid, caption, 11, StationUi.MUTED)
-		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if caption in ["FITTED", "ACTIVE"] else HORIZONTAL_ALIGNMENT_LEFT
+		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for row: Array in result["rows"]:
 		text(compare_grid, row[0], 15, StationUi.MUTED).autowrap_mode = TextServer.AUTOWRAP_OFF
 		var now := text(compare_grid, stat_text(row[1], row[3]) if result["fitted"] else "-", 15, FlightHud.INK)
@@ -559,6 +561,7 @@ func update_comparison() -> void:
 		var delta: float = row[2] - row[1]
 		var change := "" if is_zero_approx(delta) else "  %s%s" % ["+" if delta > 0 else "-", stat_text(absf(delta), row[3])]
 		var value := text(compare_grid, stat_text(row[2], row[3]) + change, 16, FlightHud.GREEN if delta > 0.0 else (FlightHud.RED if delta < 0.0 else FlightHud.INK))
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		value.add_theme_font_override("font", StationUi.BOLD)
 		value.autowrap_mode = TextServer.AUTOWRAP_OFF
 
