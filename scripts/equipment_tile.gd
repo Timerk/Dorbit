@@ -17,12 +17,14 @@ func _ready() -> void:
 	add_theme_stylebox_override("hover", tile_style("hover"))
 	add_theme_stylebox_override("focus", tile_style("focus"))
 	var rows := VBoxContainer.new()
+	if compact:
+		rows.add_theme_constant_override("separation", 0)
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	rows.offset_left = 6
 	rows.offset_right = -6
-	rows.offset_top = 5
-	rows.offset_bottom = -5
+	rows.offset_top = 1 if compact else 5
+	rows.offset_bottom = -2 if compact else -5
 	add_child(rows)
 	artwork = TextureRect.new()
 	artwork.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
