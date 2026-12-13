@@ -2,7 +2,7 @@ extends SceneTree
 ## Rendered in-flight gallery for visual review; writes PNGs to build/validation/gallery.
 ## Usage: godot --path . [--rendering-method forward_plus|gl_compatibility] --script res://tests/visual_gallery.gd
 ##   -- [--gallery-tag=name] [--gallery-max] [--gallery-preset=low|medium|high|ultra]
-##   [--gallery-environment] [--gallery-outpost | --gallery-outpost-4k]
+##   [--gallery-environment] [--gallery-size=2560x1440 | --gallery-outpost | --gallery-outpost-4k]
 
 const OUTPUT := "res://build/validation/gallery"
 
@@ -11,10 +11,29 @@ var tag := "current"
 var frame_delta: float = 1.0 / 60.0
 var resolution := Vector2i(1600, 900)
 var outpost_review := false
+var preset := -1
 
 
 func _initialize() -> void:
-	for argument in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	for argument in args:
+		if argument.begins_with("--gallery-size="):
+			var parts := argument.get_slice("=", 1).split("x")
+			if "--gallery-outpost" in args or "--gallery-outpost-4k" in args:
+				push_error("Outpost reviews have a fixed resolution. Omit --gallery-size.")
+				quit(1)
+				return
+			if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or int(parts[0]) <= 0 or int(parts[1]) <= 0:
+				push_error("Expected --gallery-size=WIDTHxHEIGHT")
+				quit(1)
+				return
+			resolution = Vector2i(int(parts[0]), int(parts[1]))
+		if argument.begins_with("--gallery-preset="):
+			preset = GameSettings.PRESET_NAMES.find(argument.get_slice("=", 1).capitalize())
+			if preset < 0:
+				push_error("Unknown gallery preset: " + argument)
+				quit(1)
+				return
 		if argument.begins_with("--gallery-tag="):
 			tag = argument.get_slice("=", 1)
 		if argument == "--gallery-outpost":
@@ -46,7 +65,7 @@ func capture(label: String) -> void:
 		return
 	DirAccess.make_dir_recursive_absolute(OUTPUT)
 	var frame := root.get_texture().get_image()
-	if outpost_review and frame.get_size() != resolution:
+	if frame.get_size() != resolution:
 		push_error("Expected %s for %s but captured %s" % [resolution, label, frame.get_size()])
 		quit(1)
 		return
@@ -78,9 +97,8 @@ func run() -> void:
 		sector.settings.bloom = true
 		sector.settings.ssao = true
 		sector.settings.shadow_quality = 3
-	for argument in OS.get_cmdline_user_args():
-		if argument.begins_with("--gallery-preset="):
-			sector.settings.apply_preset(GameSettings.PRESET_NAMES.find(argument.get_slice("=", 1).capitalize()))
+	if preset >= 0:
+		sector.settings.apply_preset(preset)
 	print("Gallery renderer: %s, preset %d" % [GameSettings.active_renderer(), sector.settings.preset_index()])
 	sector.apply_graphics(false)
 	root.size = resolution

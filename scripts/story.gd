@@ -32,7 +32,7 @@ const STEPS: Array[Dictionary] = [
 		"credits": 300, "research": 0,
 		"objective": "Fly to the rendezvous point",
 		"hint": "Hold {steer} and move the mouse to steer. {forward} thrusts; release to brake.",
-		"briefing": "Pilot, this is Commander Vance aboard Outpost 01. We jumped in hours ago and this sector is still hostile. Before I put you on the line, show me you can fly. Take your ship to the rendezvous marker off our bow.",
+		"briefing": "We jumped into hostile space, pilot. Let’s see how you handle that ship.",
 		"done": "Clean flying. Stay on this channel.",
 	},
 	{

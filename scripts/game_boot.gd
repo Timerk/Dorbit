@@ -5,18 +5,23 @@ extends Node
 ## before anything was drawn, longer than Windows waits before marking a window
 ## "Not responding". This scene draws a light loading frame first, loads the
 ## sector scene and that art on worker threads while frames keep running, then
-## adds the sector. Only the sector's own setup and first frame still run as
-## one block (about 3–4 s on an integrated GPU). The browser and dedicated
-## servers keep loading the sector directly: the page shows its own loading
-## screen and drives the engine's first frames, and servers draw nothing.
+## adds the sector with a staged setup: one setup step per frame while this
+## screen stays up, so no single frame builds the whole sector. The browser and
+## dedicated servers keep loading the sector directly and set it up in one
+## _ready: the page shows its own loading screen and drives the engine's first
+## frames, and servers draw nothing.
 
 ## Emitted with the new sector before it enters the tree; tests configure it here.
 signal sector_loaded(sector: Node)
 
 const SECTOR := "res://scenes/sector.tscn"
+const PUMP := "res://scripts/shader_pump.gd"
 ## Art the sector's setup loads: alien models (every map's aliens are created
 ## at start-up), the station and backdrop, and the console's icons and cards.
 const PRELOAD_FOLDERS := ["res://assets/aliens", "res://assets/sector", "res://assets/ui"]
+## Single files the setup loads besides those folders: the starter ship, which
+## every client's own pilot flies until its save arrives.
+const PRELOAD_FILES := ["res://assets/ships/liberator.glb"]
 ## The Compatibility renderer cannot create its VRAM-compressed textures on
 ## worker threads: the sector's planet maps then stalled their first draw for
 ## 5–9 s on a fresh profile. That renderer loads this folder on the main
@@ -36,17 +41,23 @@ const BAR_WIDTH := 560.0
 const BOLD := preload("res://assets/ui/fonts/Rajdhani-Bold.ttf")
 const HANGAR := preload("res://assets/ui/menu/hangar-background.png")
 const GLASS := preload("res://shaders/menu_glass.gdshader")
-## MenuBoot's start-up begins at INITIALIZING SYSTEMS (0.2); loading fills the
-## bar up to there, so the hand-over neither jumps nor runs backwards.
-const LOAD_SHARE := 0.2
+## MenuBoot's start-up begins at INITIALIZING SYSTEMS (0.2); loading and then
+## the sector's setup steps fill the bar up to there, so the hand-over neither
+## jumps nor runs backwards.
+const LOAD_SHARE := 0.12
+const SETUP_END := 0.2
 ## A MenuBoot tip that names no key binding (bindings load with the sector).
 const TIP_INDEX := 3
 const HANDOFF := "dorbit_boot_handoff"
+## Shown while the sector's materials compile after its setup steps (ShaderStager).
+const SHADERS := "PREPARING GRAPHICS"
 const TIP := "Sell mined cargo in Cargo Trade; refined boosts strengthen shields, engines and lasers."
 
 var pending: PackedStringArray = []
 var loaded: Array[Resource] = []
 var sector: Node
+## The sector sets up one step per frame behind this screen.
+var staged: bool = false
 var hold: int = 0
 var requested: int = 0
 var elapsed: float = 0.0
@@ -63,6 +74,8 @@ var fill_glow: ColorRect
 var status: Label
 var percent: Label
 var tip: Label
+## Forward+ only: renders behind this screen until the sector has set up; see ShaderPump.
+var pump: SubViewport
 
 
 func _ready() -> void:
@@ -74,11 +87,28 @@ func _ready() -> void:
 	# textures from worker threads, so they load only the scene ahead.
 	if DisplayServer.get_name() != "headless":
 		build_screen()
+		start_pump()
 		paths.append_array(preload_paths(RenderingServer.get_current_rendering_method() == "gl_compatibility"))
 	for path in paths:
 		if ResourceLoader.load_threaded_request(path, "", true) == OK:
 			pending.append(path)
 	requested = pending.size()
+
+
+## Forward+ compiles shaders as a 3D render first meets them; this tiny view keeps
+## that going behind the screen. It is created before the threaded loads create
+## the sector's materials, and loaded here so the first frame needs only it and
+## GameSettings of the game's scripts.
+func start_pump() -> void:
+	if RenderingServer.get_current_rendering_method() != "forward_plus":
+		return
+	var script: GDScript = load(PUMP)
+	var effects: Dictionary = script.call("start_effects")
+	# A warm shader cache compiles faster in one frame than spread out.
+	if script.call("compiled", effects):
+		return
+	pump = script.new(effects)
+	add_child(pump)
 
 
 ## Loadable resources under PRELOAD_FOLDERS. Listed from the folders rather than
@@ -89,6 +119,9 @@ static func preload_paths(compatibility: bool = false) -> PackedStringArray:
 	for folder: String in PRELOAD_FOLDERS:
 		if not (compatibility and folder == MAIN_THREAD_ON_COMPATIBILITY):
 			collect(folder, paths)
+	for path: String in PRELOAD_FILES:
+		if ResourceLoader.exists(path):
+			paths.append(path)
 	return paths
 
 
@@ -224,6 +257,13 @@ func layout() -> void:
 	tip.position = Vector2(center.x - 410 * factor, size.y - 120 * factor)
 
 
+## Bar position the loads and the sector's setup steps have reached.
+func goal() -> float:
+	if staged and is_instance_valid(sector):
+		return LOAD_SHARE + (SETUP_END - LOAD_SHARE) * float(sector.get("setup_progress"))
+	return load_fraction() * LOAD_SHARE
+
+
 ## Share of the threaded loads done, 0..1.
 func load_fraction() -> float:
 	if requested == 0:
@@ -241,9 +281,20 @@ func load_fraction() -> float:
 func _process(delta: float) -> void:
 	elapsed += delta
 	if is_instance_valid(screen):
-		shown_progress = move_toward(shown_progress, load_fraction() * LOAD_SHARE, delta * 0.5)
+		shown_progress = move_toward(shown_progress, goal(), delta * 0.5)
 		percent.text = "%d%%" % roundi(shown_progress * 100.0)
 		layout()
+	if staged:
+		# MenuBoot, built with the console, continues the bar from here.
+		Engine.set_meta(HANDOFF, {"progress": shown_progress, "tip": TIP_INDEX})
+		if is_instance_valid(sector) and is_instance_valid(status) and sector.call("compiling_shaders") and sector.get("setup_queue").is_empty():
+			status.text = SHADERS
+		if is_instance_valid(sector) and not sector.get("setup_done"):
+			return
+		# The console and its boot screen are up.
+		staged = false
+		for child in get_children():
+			child.queue_free()
 	if is_instance_valid(sector):
 		hold += 1
 		if hold >= HOLD_FRAMES:
@@ -271,10 +322,17 @@ func swap(scene: PackedScene) -> void:
 		# metadata keeps MenuBoot's script graph out of this scene.
 		Engine.set_meta(HANDOFF, {"progress": shown_progress, "tip": TIP_INDEX})
 	sector = scene.instantiate()
+	# Behind the drawn screen, the sector builds itself across frames.
+	staged = is_instance_valid(screen) and "staged_setup" in sector
+	if staged:
+		sector.set("staged_setup", true)
+		status.text = "INITIALIZING SYSTEMS"
 	sector_loaded.emit(sector)
 	var tree := get_tree()
 	tree.root.add_child(sector)
 	tree.current_scene = sector
+	if staged:
+		return
 	for child in get_children():
 		child.queue_free()
 	if pending.is_empty() and loaded.is_empty():

@@ -10,6 +10,11 @@ uniform sampler2D nebula_panorama : source_color, filter_linear_mipmap, repeat_e
 uniform float panorama_rotation = 0.0;
 uniform vec3 sun_direction = vec3(-0.49, 0.5, 0.71);
 uniform vec4 sun_color : source_color = vec4(1.0, 0.87, 0.74, 1.0);
+// Compatibility has no HDR bloom, TAA or volumetric haze to soften the painting's dust
+// lanes, so they read as hard cut-outs and the gas reads brighter: it blends in a blurred
+// mip for the gas structure and trims the gas brightness (RenderPipeline sets both).
+uniform float edge_softness : hint_range(0.0, 1.0) = 0.0;
+uniform float nebula_gain = 1.0;
 
 vec3 stars(vec3 d, float scale, float threshold, float size) {
 	vec3 p = d * scale;
@@ -66,6 +71,10 @@ void sky() {
 		COLOR = (background + nebula * poles * corridor) * reflection_energy
 			+ sun_color.rgb * pow(sun_angle, 12.0) * 0.15;
 	} else {
+		if (edge_softness > 0.0) {
+			vec3 soft = mix(textureLod(nebula_panorama, uv, 2.6).rgb, textureLod(nebula_panorama, mirror, 2.6).rgb, seam);
+			value = mix(value, max(soft.r, max(soft.g, soft.b)), edge_softness);
+		}
 		vec3 diffusion = textureLod(nebula_panorama, uv, 4.8).rgb;
 		diffusion = mix(diffusion, textureLod(nebula_panorama, mirror, 4.8).rgb, seam);
 		float glow = max(diffusion.r, max(diffusion.g, diffusion.b));
@@ -80,7 +89,7 @@ void sky() {
 		vec3 nebula = cold_gas * (0.27 * glow + 0.21 * glow * cloud_light);
 		nebula += gas * pow(value, 1.29) * (0.24 + 0.31 * cloud_light);
 		nebula += core_color * (pow(value, 2.85) * cloud_light * 0.67 + filaments * 0.22);
-		nebula *= 1.0 - lane * 0.63;
+		nebula *= (1.0 - lane * 0.63) * nebula_gain;
 		// Hold back bright gas in the chase view, leaving the sun, stars and
 		// cubemap lighting independent of the screen-space composition.
 		vec2 aim = (SCREEN_UV - vec2(0.5, 0.54)) * vec2(1.35, 1.0);

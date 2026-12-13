@@ -387,7 +387,8 @@ func state_for(action: String, detailed := false) -> Dictionary:
 	if action.begins_with("rocket:"):
 		var rockets := ship.rockets
 		if action == "rocket:single":
-			return {"name": "Rocket", "icon": icon(rockets.single_type), "count": "%.1fs" % rockets.single_cooldown if rockets.single_cooldown > 0 else "FIRE", "tooltip": "Fire one selected %s rocket. Independent of laser fire." % Ammunition.ROCKETS[rockets.single_type]["name"] if detailed else ""}
+			var readiness := "Ready" if rockets.available(rockets.single_type) > 0 else "Empty"
+			return {"name": "Rocket", "icon": icon(rockets.single_type), "count": "%.1fs" % rockets.single_cooldown if rockets.single_cooldown > 0 else readiness, "tooltip": "Fire one selected %s rocket. Independent of laser fire." % Ammunition.ROCKETS[rockets.single_type]["name"] if detailed else ""}
 		if action == "rocket:launcher":
 			var dots := ""
 			for index in rockets.capacity:

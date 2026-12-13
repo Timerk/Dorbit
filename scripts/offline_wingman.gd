@@ -16,7 +16,7 @@ const LABEL := "WINGMAN-BOT / AI"
 const RADAR_NAME := "Wingman-bot (AI)"
 ## Violet-blue, apart from human pilots' cyan and the alien hull colours.
 const COLOR := Color("9d8cff")
-const NOTICE := "AI wingman online. This escort is a bot. Fly with other pilots in multiplayer."
+const NOTICE := "Wingman bot on your six. Other pilots are on the multiplayer channel."
 const NOTICE_DELAY := 5.0
 const NOTICE_SECONDS := 10.0
 const RELAUNCH_DELAY := 8.0
@@ -369,6 +369,11 @@ func render(render_tick: float) -> void:
 		FlightSession.draw_sample(ship, buffer, render_tick, PackedInt32Array([0, 0, 0, 0]), false)
 
 
+func notice_visible() -> bool:
+	return notice_time > 0.0 and notice_delay <= 0.0 and not (
+		is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0)
+
+
 func _process(delta: float) -> void:
 	if server():
 		return
@@ -377,7 +382,7 @@ func _process(delta: float) -> void:
 	if not sector.paused and not sector.preflight:
 		if notice_delay > 0.0:
 			notice_delay = maxf(0.0, notice_delay - delta)
-		else:
+		elif notice_visible():
 			notice_time = maxf(0.0, notice_time - delta)
 	if not available():
 		requested = null

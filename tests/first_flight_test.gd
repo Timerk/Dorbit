@@ -160,6 +160,11 @@ func run() -> void:
 	check(not await panel_drawn(client, "target"), "No target card is drawn before First Contact")
 	check(client.toast == "Launched at Outpost 01." and client.story_sites.tips == Story.CONTROLS["comms_check"], "The launch notice leaves steering to the Controls pop-up")
 	check(not hud.show_toast(), "The briefing takes precedence over a redundant launch confirmation")
+	check(hud.defer_controls() and hud.context_width() == hud.objectives_rect().size.x, "The opening briefing shares the Operations column and defers the controls card")
+	var briefing_left := client.story_sites.comm_time
+	client.story_sites.comm_time = 0.0
+	check(not hud.defer_controls(), "Controls appear after the briefing")
+	client.story_sites.comm_time = briefing_left
 	client.notify("Cargo full")
 	check(hud.show_toast(), "An actionable message still appears during the briefing")
 	check(hud.focus_rendezvous(Story.site(client.story_state(), client.map_id)), "Comms Check clears the gate and station labels near spawn")

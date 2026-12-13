@@ -119,7 +119,132 @@ static func starts_offline(user_args: PackedStringArray, web: bool) -> bool:
 	return web or "--offline" in user_args
 
 
+## Set before the sector enters the tree to run a rendered client's setup one
+## step per frame instead of in one _ready (GameBoot does, behind its boot
+## screen). Until setup_finished the sector and its children neither process
+## nor take input and the 3D view is not drawn, so no node runs before the
+## steps after it have built what it needs. Servers, the browser and tests
+## that add the sector themselves set up in _ready as before.
+var staged_setup: bool = false
+## True once every setup step has run; synchronous setups finish in _ready.
+var setup_done: bool = false
+## Share of the setup steps that have run, 0..1, for the boot screen.
+var setup_progress: float = 0.0
+var setup_queue: Array[Callable] = []
+var setup_total: int = 0
+## Forward+ only: spreads the setup's shader compilation over its frames and,
+## once the last step has run, holds setup_done until it has finished.
+var shader_stager: ShaderStager
+## Holds the station console's menus; the workshop menus join it a step later.
+var shop_layer: CanvasLayer
+
+## Emitted when the last setup step has run, after _ready for a staged setup.
+signal setup_finished
+
+
 func _ready() -> void:
+	setup_queue = setup_steps()
+	setup_total = setup_queue.size()
+	staged_setup = staged_setup and not browser and not (dedicated_server or OS.has_feature("dedicated_server") or "--server" in OS.get_cmdline_user_args())
+	if not staged_setup:
+		while not setup_queue.is_empty():
+			if not run_setup_step():
+				return
+		return
+	# Like the synchronous setup, nothing below this node runs before setup
+	# ends; the boot screen covers the view meanwhile.
+	process_mode = Node.PROCESS_MODE_DISABLED
+	get_viewport().disable_3d = true
+	if ShaderStager.wanted():
+		shader_stager = ShaderStager.new(self)
+		add_child(shader_stager)
+	if run_setup_step():
+		get_tree().process_frame.connect(continue_setup)
+
+
+## The setup in order. Each step only uses what earlier steps built.
+func setup_steps() -> Array[Callable]:
+	var steps: Array[Callable] = [setup_settings, setup_environment, setup_backdrop, setup_backdrop_structures,
+		setup_rocks, setup_station, setup_pilot]
+	for map: int in SectorMaps.MAPS:
+		steps.append(setup_aliens.bind(map))
+	steps.append_array([setup_roster, setup_flight, setup_station_menus, setup_workshop_menus,
+		setup_settings_menu, setup_console, setup_start])
+	return steps
+
+
+## Runs the next setup step; false when setup stopped early (a server that
+## could not start, or a protocol print) and the remaining steps were dropped.
+func run_setup_step() -> bool:
+	var step: Callable = setup_queue.pop_front()
+	if step.call() == false:
+		setup_queue.clear()
+		end_shader_staging()
+		return false
+	if is_instance_valid(shader_stager):
+		shader_stager.capture()
+	update_setup_progress()
+	if setup_queue.is_empty() and not compiling_shaders():
+		finish_setup()
+	return true
+
+
+func continue_setup() -> void:
+	if not setup_queue.is_empty():
+		if not run_setup_step():
+			get_tree().process_frame.disconnect(continue_setup)
+			return
+	elif not setup_done:
+		# After the last step, the parked materials come back a few per frame.
+		shader_stager.advance()
+		update_setup_progress()
+		if not compiling_shaders():
+			finish_setup()
+	if setup_done:
+		get_tree().process_frame.disconnect(continue_setup)
+
+
+## The shader stager still has geometry to give back its materials.
+func compiling_shaders() -> bool:
+	return is_instance_valid(shader_stager) and shader_stager.pending()
+
+
+## Steps run, plus material groups compiled when the shader stager runs. Groups
+## appear with the steps, so their total is estimated from the steps so far.
+func update_setup_progress() -> void:
+	var steps := setup_total - setup_queue.size()
+	if not is_instance_valid(shader_stager):
+		setup_progress = float(steps) / float(setup_total)
+		return
+	var groups := shader_stager.progress()
+	var expected := float(groups.y) * float(setup_total) / float(maxi(steps, 1))
+	var share := float(steps + groups.x) / (float(setup_total) + maxf(expected, float(groups.y)))
+	setup_progress = clampf(maxf(setup_progress, share), 0.0, 0.99)
+
+
+func end_shader_staging() -> void:
+	if is_instance_valid(shader_stager):
+		shader_stager.release()
+		shader_stager.free()
+	shader_stager = null
+
+
+func finish_setup() -> void:
+	end_shader_staging()
+	setup_progress = 1.0
+	setup_done = true
+	if staged_setup:
+		process_mode = Node.PROCESS_MODE_INHERIT
+		if is_instance_valid(hud):
+			(hud.get_parent() as CanvasLayer).visible = true
+		if is_instance_valid(main_menu):
+			update_sector_rendering()
+		else:
+			get_viewport().disable_3d = false
+	setup_finished.emit()
+
+
+func setup_settings() -> void:
 	autopilot.sector = self
 	spawn_rng.randomize()
 	dedicated_server = dedicated_server or OS.has_feature("dedicated_server") or "--server" in OS.get_cmdline_user_args()
@@ -136,7 +261,31 @@ func _ready() -> void:
 	# The offline server shares the client's InputMap; it must keep the player's bindings.
 	if local_peer == null:
 		settings.configure_input()
-	SectorVisuals.environment(self, not dedicated_server)
+
+
+## SectorVisuals.environment in its three parts.
+func setup_environment() -> void:
+	if not dedicated_server:
+		SectorVisuals.environment_lighting(self)
+
+
+## Distant scenery (SectorVisuals.distant_scenery) sits beyond the safe
+## sector and has no colliders.
+func setup_backdrop() -> void:
+	if not dedicated_server:
+		SectorBackdrop.build_bodies(self, 0)
+
+
+func setup_backdrop_structures() -> void:
+	if not dedicated_server:
+		SectorBackdrop.build_structures(get_node("DistantScenery"), 0)
+
+
+func setup_rocks() -> void:
+	SectorVisuals.environment_rocks(self, not dedicated_server)
+
+
+func setup_station() -> void:
 	SectorVisuals.station(self, STATION_POSITION, not dedicated_server)
 	if not dedicated_server:
 		map_scenery[0] = []
@@ -145,6 +294,9 @@ func _ready() -> void:
 			if child is Node3D and not child is Light3D and not child is SpaceDust:
 				map_scenery[0].append(child)
 	build_maps()
+
+
+func setup_pilot() -> void:
 	if not dedicated_server:
 		audio = FeedbackAudio.new()
 		add_child(audio)
@@ -155,32 +307,43 @@ func _ready() -> void:
 		toast = "Welcome to Outpost 01. Hold %s to steer." % GameSettings.binding_text("steer")
 		player.destroyed.connect(on_destroyed)
 		player.fired.connect(on_laser.bind(player))
-	for map: int in SectorMaps.MAPS:
-		map_rosters[map] = {}
-		var kinds: Array = SectorMaps.MAPS[map]["aliens"]
-		for index in kinds.size():
-			var id := map * 100 + index
-			var enemy := Alien.new()
-			enemy.alien_id = id
-			enemy.map_id = map
-			enemy.name = "Alien%d" % id
-			enemy.kind = kinds[index]
-			enemy.home_position = SectorMaps.origin(map)
-			enemy.position = enemy.home_position
-			enemy.render_enabled = not dedicated_server
-			world_aliens[id] = enemy
-			map_rosters[map][id] = enemy
-			add_child(enemy)
-			if SectorMaps.MAPS[map].get("instance", false):
-				GateRun.dormant(enemy)
-			elif dedicated_server or not client_only:
-				relocate_alien(enemy)
-			enemy.destroyed.connect(on_destroyed)
-			enemy.fired.connect(on_laser.bind(enemy))
+
+
+## Every map's aliens exist from the start, one map per step.
+func setup_aliens(map: int) -> void:
+	map_rosters[map] = {}
+	var kinds: Array = SectorMaps.MAPS[map]["aliens"]
+	for index in kinds.size():
+		var id := map * 100 + index
+		var enemy := Alien.new()
+		enemy.alien_id = id
+		enemy.map_id = map
+		enemy.name = "Alien%d" % id
+		enemy.kind = kinds[index]
+		enemy.home_position = SectorMaps.origin(map)
+		enemy.position = enemy.home_position
+		enemy.render_enabled = not dedicated_server
+		world_aliens[id] = enemy
+		map_rosters[map][id] = enemy
+		add_child(enemy)
+		if SectorMaps.MAPS[map].get("instance", false):
+			GateRun.dormant(enemy)
+		elif dedicated_server or not client_only:
+			relocate_alien(enemy)
+		enemy.destroyed.connect(on_destroyed)
+		enemy.fired.connect(on_laser.bind(enemy))
+
+
+func setup_roster() -> void:
 	aliens.assign(map_rosters[0])
 	activate_map(0)
+
+
+func setup_flight() -> bool:
 	if not dedicated_server:
 		var layer := CanvasLayer.new()
+		# The HUD draws flight state, which the menus built later still decide on.
+		layer.visible = not staged_setup
 		add_child(layer)
 		hud = FlightHud.new()
 		hud.sector = self
@@ -206,53 +369,73 @@ func _ready() -> void:
 	loot.sector = self
 	loot.name = "ResourceLoot"
 	add_child(loot)
-	if "--print-protocol" in OS.get_cmdline_user_args():
+	return not "--print-protocol" in OS.get_cmdline_user_args()
+
+
+func setup_station_menus() -> void:
+	if dedicated_server:
 		return
-	if not dedicated_server:
-		var shop_layer := CanvasLayer.new()
-		shop_layer.layer = 4
-		add_child(shop_layer)
-		shop = StationShop.new()
-		shop.sector = self
-		equipment_menu = ShipEquipment.new()
-		equipment_menu.sector = self
-		shop_layer.add_child(shop)
-		shop_layer.add_child(equipment_menu)
-		resource_workshop = ResourceWorkshop.new()
-		resource_workshop.sector = self
-		shop_layer.add_child(resource_workshop)
-		research_menu = ResearchMenu.new()
-		research_menu.sector = self
-		shop_layer.add_child(research_menu)
-		gate_menu = GateMenu.new()
-		gate_menu.sector = self
-		shop_layer.add_child(gate_menu)
-		skylab_menu = SkylabMenu.new()
-		skylab_menu.sector = self
-		shop_layer.add_child(skylab_menu)
-	if not dedicated_server:
-		apply_graphics()
-		var layer := CanvasLayer.new()
-		layer.layer = 6
-		add_child(layer)
-		settings_menu = SettingsMenu.new()
-		settings_menu.sector = self
-		layer.add_child(settings_menu)
-		var menu_layer := CanvasLayer.new()
-		menu_layer.layer = 0
-		add_child(menu_layer)
-		main_menu = MainMenu.new()
-		main_menu.sector = self
-		menu_layer.add_child(main_menu)
-		main_menu.visibility_changed.connect(update_sector_rendering)
-		update_sector_rendering()
-		# Headless runs draw nothing, so only rendered clients warm the view.
-		if browser or DisplayServer.get_name() != "headless":
-			browser_warmup = BrowserWarmup.new()
-			browser_warmup.name = "BrowserWarmup"
-			browser_warmup.sector = self
-			add_child(browser_warmup)
-			warm_flight_view()
+	shop_layer = CanvasLayer.new()
+	shop_layer.layer = 4
+	add_child(shop_layer)
+	shop = StationShop.new()
+	shop.sector = self
+	equipment_menu = ShipEquipment.new()
+	equipment_menu.sector = self
+	shop_layer.add_child(shop)
+	shop_layer.add_child(equipment_menu)
+
+
+func setup_workshop_menus() -> void:
+	if dedicated_server:
+		return
+	resource_workshop = ResourceWorkshop.new()
+	resource_workshop.sector = self
+	shop_layer.add_child(resource_workshop)
+	research_menu = ResearchMenu.new()
+	research_menu.sector = self
+	shop_layer.add_child(research_menu)
+	gate_menu = GateMenu.new()
+	gate_menu.sector = self
+	shop_layer.add_child(gate_menu)
+	skylab_menu = SkylabMenu.new()
+	skylab_menu.sector = self
+	shop_layer.add_child(skylab_menu)
+
+
+func setup_settings_menu() -> void:
+	if dedicated_server:
+		return
+	apply_graphics()
+	var layer := CanvasLayer.new()
+	layer.layer = 6
+	add_child(layer)
+	settings_menu = SettingsMenu.new()
+	settings_menu.sector = self
+	layer.add_child(settings_menu)
+
+
+func setup_console() -> void:
+	if dedicated_server:
+		return
+	var menu_layer := CanvasLayer.new()
+	menu_layer.layer = 0
+	add_child(menu_layer)
+	main_menu = MainMenu.new()
+	main_menu.sector = self
+	menu_layer.add_child(main_menu)
+	main_menu.visibility_changed.connect(update_sector_rendering)
+	update_sector_rendering()
+	# Headless runs draw nothing, so only rendered clients warm the view.
+	if browser or DisplayServer.get_name() != "headless":
+		browser_warmup = BrowserWarmup.new()
+		browser_warmup.name = "BrowserWarmup"
+		browser_warmup.sector = self
+		add_child(browser_warmup)
+		warm_flight_view()
+
+
+func setup_start() -> bool:
 	if dedicated_server:
 		var port := server_port
 		for argument in OS.get_cmdline_user_args():
@@ -261,7 +444,7 @@ func _ready() -> void:
 				if not value.is_valid_int() or int(value) < 1 or int(value) > 65535:
 					printerr("Invalid server port: expected 1..65535")
 					get_tree().quit(1)
-					return
+					return false
 				port = int(value)
 		if session.host(port) != OK:
 			printerr(session.status)
@@ -277,10 +460,11 @@ func _ready() -> void:
 		else:
 			# The tree is still adding this scene, so defer adding the server.
 			session.start_local.call_deferred()
+	return true
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(player):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and setup_done and is_instance_valid(player):
 		set_paused(true)
 
 
@@ -610,6 +794,9 @@ func relocate_alien(enemy: Alien) -> void:
 
 
 func update_sector_rendering() -> void:
+	# A staged setup keeps the 3D view off until its last step.
+	if not setup_done and staged_setup:
+		return
 	# Every console page shares an opaque full-screen backdrop. Skip only this
 	# viewport's 3D pass; simulation, networking and menu preview viewports continue.
 	# Visibility signals restore the sector before the next draw, without switching cameras.

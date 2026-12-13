@@ -11,6 +11,7 @@ var detail: Label
 var preview: Label
 var status: Label
 var storage_panel: PanelContainer
+var browse_shop: Button
 var storage_groups: VBoxContainer
 var storage_filter: OptionButton
 var filter_category: String = "all"
@@ -122,6 +123,7 @@ func _ready() -> void:
 	empty_storage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	empty_storage.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	empty_storage.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	browse_shop = StationUi.button(storage_rows, "BROWSE SHOP", func(): sector.main_menu.select_page("shop"))
 	# Forward drops across the whole inventory, including its caption and empty area.
 	for control: Control in [storage_rows.get_parent(), storage_rows, scroll, storage_groups, storage_count, empty_storage]:
 		control.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
@@ -341,6 +343,7 @@ func refresh_storage() -> void:
 			stored[id] = tile
 	storage_count.text = "INVENTORY / %d" % total if filter_category == "all" else "INVENTORY / %d OF %d" % [stored.size(), total]
 	empty_storage.visible = stored.is_empty()
+	browse_shop.visible = total == 0 and is_instance_valid(sector.main_menu) and sector.main_menu.visible
 	(storage_groups.get_parent() as ScrollContainer).visible = not stored.is_empty()
 	empty_storage.text = "No spare equipment\n\nDrag fitted items here to store them, or buy equipment in the shop." if total == 0 else "No %s" % STORAGE_CATEGORIES.get(filter_category, "items").to_lower()
 	empty_storage.tooltip_text = "Buy items in the shop or drag an installed item here to remove it." if total == 0 else "Choose another inventory filter."

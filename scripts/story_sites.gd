@@ -6,6 +6,7 @@ extends Node3D
 
 const GOLD := Color("ffd36b")
 const COMM_SECONDS := 26.0
+const OPENING_SECONDS := 8.0
 const BEACON_DARK := Color("6b2a24")
 const BEACON_LIT := Color("7dffd1")
 const GATE_SHADER := preload("res://shaders/objective_gate.gdshader")
@@ -302,6 +303,8 @@ func observe(story: Dictionary) -> void:
 	else:
 		comm_queue = []
 		show_comm(text, lines)
+		if step == 0:
+			comm_time = OPENING_SECONDS
 	open_tips(story)
 	seen_step = step
 	scan_seconds = 0.0

@@ -48,7 +48,7 @@ const PRELINK_WAIT_MSEC := 30000
 ## Report ready this long after a pass even if the offline session never delivered a snapshot.
 const SNAPSHOT_WAIT_MSEC := 15000
 
-const SWEEP_PATH := "user://shader-warmup.cfg"
+const SWEEP_PATH := ShaderPump.RECORD_PATH
 
 enum State { IDLE, DRAWING, FINAL, SWEEP }
 
@@ -304,7 +304,7 @@ func wants_sweep() -> bool:
 ## The highest preset a start sweeps: this machine's recommendation, or the
 ## player's own preset if higher.
 func sweep_ceiling() -> int:
-	return maxi(GameSettings.recommended_preset(), sector.settings.preset_index())
+	return sector.settings.warmup_ceiling()
 
 
 func pending_variants() -> Dictionary[String, GameSettings]:
@@ -329,6 +329,7 @@ static func record_variants(names: PackedStringArray) -> void:
 		if not name in recorded:
 			recorded.append(name)
 	var record := ConfigFile.new()
+	record.load(SWEEP_PATH)
 	record.set_value("warmup", "key", sweep_key())
 	record.set_value("warmup", "variants", recorded)
 	record.save(SWEEP_PATH)
@@ -336,9 +337,7 @@ static func record_variants(names: PackedStringArray) -> void:
 
 ## Changes whenever the cached shaders and pipelines may no longer apply.
 static func sweep_key() -> String:
-	return "|".join([Engine.get_version_info().string, RenderingServer.get_current_rendering_method(),
-		RenderingServer.get_video_adapter_name(), ",".join(OS.get_video_adapter_driver_info()),
-		str(ProjectSettings.get_setting("application/config/version", ""))])
+	return ShaderPump.cache_key()
 
 
 func begin_sweep() -> void:
@@ -376,12 +375,15 @@ func sweep_next() -> void:
 		finish()
 		return
 	sweep_current = sweep.keys()[0]
-	RenderPipeline.apply_view(sector, sweep[sweep_current])
+	# The player's soft-shadow filter stays: changing it would drop every
+	# pipeline compiled so far (RenderPipeline.apply).
+	RenderPipeline.apply_view(sector, sweep[sweep_current], false)
 	sweep.erase(sweep_current)
 	swept_variants += 1
 	restore()
 	for group: Array in groups:
-		for instance: GeometryInstance3D in group:
+		# Untyped: a group can hold an instance freed since the pass began.
+		for instance: Variant in group:
 			if is_instance_valid(instance):
 				hidden.append(instance)
 				RenderingServer.instance_set_visible(instance.get_instance(), false)
@@ -389,7 +391,9 @@ func sweep_next() -> void:
 
 
 func reveal_group(group: Array) -> void:
-	for instance: GeometryInstance3D in group:
+	# Untyped: models replaced since the pass began (the pilot's own ship
+	# once its save arrives) are freed here.
+	for instance: Variant in group:
 		if is_instance_valid(instance):
 			RenderingServer.instance_set_visible(instance.get_instance(), instance.is_visible_in_tree())
 
