@@ -1,5 +1,24 @@
 # Outpost 01 station review
 
+## Secondary detail and transfer bay
+
+These comparisons show the START close-up, the station at about 200 m and
+the silhouette at about 900 m. The left column uses the previous station
+and the right column uses the secondary detail pass. Both renderers use
+Ultra at 2560 × 1440. The long-range row uses matching crops.
+
+| Renderer | Before and after |
+| --- | --- |
+| Forward+ | [Secondary detail comparison](secondary-detail-forward-plus.webp) |
+| Compatibility | [Secondary detail comparison](secondary-detail-compatibility.webp) |
+
+Dock clamps, cable runs, cargo modules, maintenance rails and tank fittings
+break up the armor and deck surfaces. The transfer bay has overhead work
+lights and cable feeds, with a warm pool on the cargo shutter. The 17.29 MB
+mesh has 75,131 triangles at full detail, 29,417 at medium distance and
+10,945 at long range. The 53 collision boxes match the previous station
+byte for byte.
+
 ## Frame, wall and silhouette pass
 
 The launch frame uses chamfered armor and one enamel atlas with separate wear
