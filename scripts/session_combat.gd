@@ -1112,13 +1112,29 @@ func station_request(sequence: int, action: String, subject: String, ship: Strin
 		return
 	# Over budget, reply without touching the store, so no sequence is consumed.
 	if not budget.allow(id):
-		publish_inventory(id, RequestBudget.BUSY)
+		station_busy.rpc_id(id)
 		return
 	desk.station_request(id, sequence, action, subject, ship, slot, life)
 
 
 func publish_inventory(id: int, result: String = "") -> void:
 	desk.publish_inventory(id, result)
+
+
+# Rejection makes no change to the ledger. Sending the full fitting, chart and
+# Foundry snapshot for each refused request can bury the next valid purchase.
+@rpc("authority", "call_remote", "reliable")
+func station_busy() -> void:
+	if session.active:
+		finish_station_request(RequestBudget.BUSY)
+
+
+func finish_station_request(result: String) -> void:
+	if station_action == "configure_extra":
+		session.sector.notify(result)
+	station_action = ""
+	station_pending = false
+	station_message = result
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1153,11 +1169,7 @@ func station_result(data: Dictionary, result: String, test_credits_allowed: bool
 			# actions, require a solicited reply with a committed revision.
 			if station_pending and new_revision and station_action in ["fit", "switch_ship", "configure_extra", "gate_assemble", "gate_signal"] and session.sector.audio != null:
 				session.sector.audio.play_ui("ui_confirm")
-			if station_action == "configure_extra":
-				session.sector.notify(result)
-			station_action = ""
-			station_pending = false
-			station_message = result
+			finish_station_request(result)
 		if not lab.is_empty():
 			lab_snapshot = lab
 			if is_instance_valid(session.sector.skylab_menu):
@@ -1181,7 +1193,7 @@ func skylab_request(sequence: int, action: String, payload: Dictionary) -> void:
 	if not records.has(id) or not session.pilot_ids.has(id):
 		return
 	if not budget.allow(id):
-		publish_inventory(id, RequestBudget.BUSY)
+		station_busy.rpc_id(id)
 		return
 	desk.skylab_request(id, sequence, action, payload)
 
