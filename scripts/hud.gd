@@ -52,6 +52,10 @@ var ui_scale := 1.0
 var font: Font = StationUi.FONT
 var background: StyleBoxFlat
 var marker_labels: Array[Rect2] = []
+## A later contact can project under an earlier caption. Place text only once
+## every fixed symbol is known, in the original order (locked target first).
+var marker_symbols: Array[Rect2] = []
+var pending_captions: Array[Callable] = []
 var damage_labels: Array[Rect2] = []
 ## Leading marker_labels entries that are HUD cards rather than world captions.
 var cards_reserved := 0
@@ -1056,6 +1060,7 @@ func _draw() -> void:
 
 func draw_flight() -> void:
 	marker_labels.clear()
+	marker_symbols.clear()
 	update_contract_panel()
 	if sector.preflight or (is_instance_valid(sector.main_menu) and sector.main_menu.visible) or not is_instance_valid(sector.player):
 		return
@@ -1100,6 +1105,7 @@ func draw_flight() -> void:
 		draw_reticle(center)
 		layout.end_draw(self)
 	cards_reserved = marker_labels.size()
+	reserve_player_hull()
 	# Reserve space for the locked contact ahead of scenery and loot labels.
 	if is_instance_valid(sector.target) and sector.target is Alien:
 		alien_marker(sector.target as Alien)
@@ -1129,6 +1135,7 @@ func draw_flight() -> void:
 	if sector.wingman != null and sector.wingman.ship.visible:
 		# Labelled as a bot wherever it appears; off screen, an edge arrow points to it.
 		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false)
+	draw_pending_captions()
 	draw_combat_feedback()
 	if not player.alive:
 		draw_rescue(center)
@@ -1305,6 +1312,7 @@ func draw_boundary_warning() -> void:
 	if outside:
 		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.MAP_RADIUS - 50.0)
 		marker(safe_point, "RETURN TO SAFE SPACE", RED, false)
+		draw_pending_captions()
 
 
 func focus_rendezvous(site: Dictionary) -> bool:
@@ -1323,6 +1331,7 @@ func draw_objective_marker(location: Vector3, title: String) -> void:
 	# A hollow, outlined diamond closes on the site once per operation.
 	# Offset the label to leave the reticle clear when flying straight at it.
 	var radius := 15.0 + 14.0 * (1.0 - objective_reveal())
+	marker_symbols.append(Rect2(point, Vector2.ZERO).grow(radius))
 	var diamond := PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
 		point + Vector2.DOWN * radius, point + Vector2.LEFT * radius, point + Vector2.UP * radius])
 	draw_polyline(diamond, Color(0.02, 0.03, 0.04, 0.9), 5.0, true)
@@ -1367,7 +1376,12 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, team
 			draw_line(start, start - Vector2(corner.x * 6, 0), Color(color, 0.85), 1.5)
 			draw_line(start, start - Vector2(0, corner.y * 6), Color(color, 0.85), 1.5)
 		draw_circle(point, 1.5, Color(color, 0.7))
-	marker_caption(point + Vector2(0, radius + (30 if selected else 20)), "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority and teammate == null)
+	var symbol := Rect2(point, Vector2.ZERO).grow(radius)
+	if selected:
+		# The orbit extends past the corners, and two health bars sit below.
+		symbol = symbol.grow_individual(7, 7, 7, 14)
+	marker_symbols.append(symbol)
+	marker_caption(point + Vector2(0, radius + (34 if selected else 20)), "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority and teammate == null)
 
 
 ## Lock-on brackets close in and square up after a new lock, then hold with a
@@ -1499,22 +1513,63 @@ func draw_damage_number(point: Vector2, index: int) -> void:
 	draw_string(combat_digits, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, fill)
 
 
+## Approximate the chase-view silhouette in HUD units. Project from the
+## smoothed model so zoom, camera offsets and HUD scale all move it together.
+func reserve_player_hull() -> void:
+	var player := sector.player
+	if not player.alive or not is_instance_valid(player.model):
+		return
+	var location := player.model.global_position
+	if player.camera.is_position_behind(location):
+		return
+	var center := project(location)
+	var span := project(location + player.camera.global_basis.x * SectorVisuals.destruction_size(player)).distance_to(center)
+	var extent := Vector2(span, span * 0.5)
+	marker_symbols.append(Rect2(center - extent * 0.5, extent))
+
+
 func marker_caption(point: Vector2, caption: String, color: Color, priority: bool) -> void:
+	pending_captions.append(draw_marker_caption.bind(point, caption, color, priority))
+
+
+func draw_pending_captions() -> void:
+	for caption in pending_captions:
+		caption.call()
+	pending_captions.clear()
+
+
+func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool) -> void:
 	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	var origin := Vector2(clampf(point.x - text_size.x * 0.5 - 5, 12, size.x - text_size.x - 22), point.y - 16)
+	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority)
+	if not rect.has_area():
+		return
+	marker_labels.append(rect)
+	draw_style_box(background, rect)
+	draw_rect(Rect2(rect.position + Vector2(1, 4), Vector2(2, rect.size.y - 8)), color)
+	text_at(rect.position + Vector2(7, 16), caption, 14, color)
+
+
+func caption_rect(preferred: Rect2, priority: bool) -> Rect2:
 	var bounds := Rect2(12, TOP_MARGIN, size.x - 24, size.y - TOP_MARGIN - BOTTOM_MARGIN - 8)
-	# Check every reserved card after each move. Moving past one card must not
-	# place a priority caption inside another card at small window sizes.
-	for step in range(1 + ceili(bounds.size.y / 28) * 2 if priority else 1):
+	# Ordinary contacts get one alternative directly above their bracket.
+	# A more distant caption could look like it belongs to a different ship.
+	# Priority captions search farther and recheck all cards after each move.
+	for step in range(1 + ceili(bounds.size.y / 28) * 2 if priority else 2):
 		var offset := ceilf(step / 2.0) * 28 * (1 if step % 2 == 1 else -1)
-		var rect := Rect2(origin + Vector2(0, offset), text_size + Vector2(12, 6))
+		if not priority and step == 1:
+			offset = -preferred.size.y - 32.0
+		var rect := Rect2(preferred.position + Vector2(0, offset), preferred.size)
 		if not bounds.encloses(rect) or occupied(rect.grow(10.0)):
 			continue
-		marker_labels.append(rect)
-		draw_style_box(background, rect)
-		draw_rect(Rect2(rect.position + Vector2(1, 4), Vector2(2, rect.size.y - 8)), color)
-		text_at(rect.position + Vector2(7, 16), caption, 14, color)
-		return
+		var clear := true
+		for symbol in marker_symbols:
+			if symbol.intersects(rect.grow(3)):
+				clear = false
+				break
+		if clear:
+			return rect
+	return Rect2()
 
 
 ## Whether a rect overlaps an instrument card, ignoring world captions.
