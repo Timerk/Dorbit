@@ -5,6 +5,11 @@ extends RefCounted
 const PATH := "user://settings.cfg"
 const RENDERER_PATH := "user://graphics-renderer.cfg"
 const ANISOTROPY_SETTING := "rendering/textures/default_filters/anisotropic_filtering_level"
+const RENDERING_METHOD_SETTING := "rendering/renderer/rendering_method"
+const RENDERING_METHOD_KEY := "renderer/rendering_method"
+const FILTERING_KEY := "textures/default_filters/anisotropic_filtering_level"
+## Renderer choices and the Godot rendering methods they select at the next start.
+const RENDERERS := {"cinematic": "forward_plus", "compatibility": "gl_compatibility"}
 const DEFAULT_SENSITIVITY := 0.003
 const MAX_FRAME_RATE := 1000
 # Only supported menu values are accepted from device-local profiles.
@@ -14,8 +19,33 @@ const GRAPHICS_LEVELS := {
 	"anisotropic_filtering": [0, 1, 2, 3, 4],
 	"shadow_quality": [0, 1, 2, 3],
 	"effects_quality": [0, 1, 2],
+	# Off, TAA, FSR 2. Temporal modes need the Cinematic renderer.
+	"temporal_aa": [0, 1, 2],
 }
-const GRAPHICS_BOOLEANS := ["fullscreen", "vsync", "show_performance", "bloom", "ssao"]
+const GRAPHICS_BOOLEANS := ["fullscreen", "vsync", "show_performance", "bloom", "ssao",
+	"ssil", "ssr", "volumetric_fog", "color_grade", "film_effects"]
+## Quality presets set every image-quality option at once. The Compatibility
+## renderer ignores the Cinematic-only options (temporal AA, SSIL, SSR and
+## volumetric fog), so preset_values() gives it 2x MSAA where a preset relies
+## on temporal antialiasing.
+const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
+const PRESETS := [
+	{"render_scale": 0.75, "msaa_3d": 0, "anisotropic_filtering": 1, "shadow_quality": 0, "effects_quality": 1,
+		"temporal_aa": 0, "bloom": false, "ssao": false, "ssil": false, "ssr": false, "volumetric_fog": false,
+		"color_grade": true, "film_effects": false},
+	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 2, "shadow_quality": 1, "effects_quality": 2,
+		"temporal_aa": 0, "bloom": true, "ssao": true, "ssil": false, "ssr": false, "volumetric_fog": false,
+		"color_grade": true, "film_effects": true},
+	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 3, "shadow_quality": 2, "effects_quality": 2,
+		"temporal_aa": 1, "bloom": true, "ssao": true, "ssil": true, "ssr": false, "volumetric_fog": false,
+		"color_grade": true, "film_effects": true},
+	# Ultra adds what shows on screen (sharper four-split shadows, SSR on hulls,
+	# sunlit dust shafts) to High. FSR 2 at native scale and full-size SSAO/SSIL
+	# cost much more than TAA and half-size passes without a visible difference.
+	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 4, "shadow_quality": 3, "effects_quality": 2,
+		"temporal_aa": 1, "bloom": true, "ssao": true, "ssil": true, "ssr": true, "volumetric_fog": true,
+		"color_grade": true, "film_effects": true},
+]
 const ACTIONS := {
 	"forward": "Move forward", "backward": "Move backward",
 	"strafe_left": "Strafe left", "strafe_right": "Strafe right",
@@ -73,20 +103,34 @@ var bloom: bool = false
 var ssao: bool = false
 var shadow_quality: int = 0
 var effects_quality: int = 2
+## Requested renderer; it takes effect at the next start. RENDERER_PATH is the
+## only place it is stored, because Godot reads that file to pick the renderer.
+var renderer: String = "cinematic"
+var temporal_aa: int = 0
+var ssil: bool = false
+var ssr: bool = false
+var volumetric_fog: bool = false
+var color_grade: bool = true
+var film_effects: bool = true
 ## Offline solo encounter: fly with the AI wingman bot. On by default so the
 ## browser showcase shows cooperative combat; it is always labelled as a bot.
 var offline_wingman: bool = true
 ## Flight HUD size as a multiple of its resolution-aware automatic size (HudScale).
 var hud_scale: float = HudScale.AUTO
 var save_failed: bool = false
+## True when load_from() found no saved profile (a first start on this device).
+var fresh: bool = false
 # Displayed binding labels, cleared whenever any action binding is installed.
 static var binding_labels: Dictionary[String, String] = {}
 static var binding_revision := 0
 
 
 func load_from(path: String = PATH) -> void:
+	if path == PATH:
+		load_renderer()
 	var config := ConfigFile.new()
-	if config.load(path) != OK:
+	fresh = config.load(path) != OK
+	if fresh:
 		return
 	var value: Variant = config.get_value("controls", "sensitivity", sensitivity)
 	if (value is float or value is int) and is_finite(float(value)):
@@ -124,6 +168,19 @@ func load_from(path: String = PATH) -> void:
 	value = config.get_value("interface", "hud_scale", hud_scale)
 	if HudScale.valid_step(value):
 		hud_scale = float(value)
+	normalize_antialiasing()
+
+
+## Reads the requested renderer from the startup override Godot itself uses.
+## Without a saved choice the project default (Cinematic) applies.
+func load_renderer(override_path: String = RENDERER_PATH) -> void:
+	var startup := ConfigFile.new()
+	if startup.load(override_path) != OK:
+		return
+	var method: Variant = startup.get_value("rendering", RENDERING_METHOD_KEY, "")
+	for choice: String in RENDERERS:
+		if method is String and RENDERERS[choice] == method:
+			renderer = choice
 
 
 func save(path: String = PATH) -> void:
@@ -138,11 +195,117 @@ func save(path: String = PATH) -> void:
 	config.set_value("interface", "hud_scale", hud_scale)
 	save_failed = config.save(path) != OK
 	if path == PATH:
-		# GLES3 captures the hardware sampler maximum before scripts run. The
-		# user override is loaded by Godot before renderer initialization next time.
-		var renderer := ConfigFile.new()
-		renderer.set_value("rendering", "textures/default_filters/anisotropic_filtering_level", anisotropic_filtering if anisotropic_filtering > 0 else 4)
-		save_failed = renderer.save(RENDERER_PATH) != OK or save_failed
+		save_failed = not save_startup() or save_failed
+
+
+## Updates the startup override that Godot loads before the renderer starts:
+## GLES3 captures the hardware sampler maximum then, and every renderer is
+## chosen then. The file is rewritten only when one of its values changes, and
+## other keys in it are kept. Browsers always use Compatibility through the
+## project's web override, so they never store a renderer.
+func save_startup(override_path: String = RENDERER_PATH) -> bool:
+	var startup := ConfigFile.new()
+	startup.load(override_path)
+	var wanted := {FILTERING_KEY: anisotropic_filtering if anisotropic_filtering > 0 else 4}
+	# Without a saved choice the project default (Cinematic) applies.
+	if not OS.has_feature("web") and (renderer != "cinematic" or startup.has_section_key("rendering", RENDERING_METHOD_KEY)):
+		wanted[RENDERING_METHOD_KEY] = RENDERERS[renderer]
+	var changed := false
+	for key: String in wanted:
+		if not startup.has_section_key("rendering", key) or startup.get_value("rendering", key) != wanted[key]:
+			startup.set_value("rendering", key, wanted[key])
+			changed = true
+	return not changed or startup.save(override_path) == OK
+
+
+## The renderer actually running. Godot falls back to Compatibility when the
+## device cannot create a Vulkan or Direct3D 12 device for Forward+.
+static func active_renderer() -> String:
+	return "cinematic" if RenderingServer.get_current_rendering_method() == "forward_plus" else "compatibility"
+
+
+## The renderer this process was asked to start with: the saved override, the
+## project default or a --rendering-method command-line choice.
+static func startup_renderer() -> String:
+	var method: String = ProjectSettings.get_setting(RENDERING_METHOD_SETTING, "gl_compatibility")
+	for index in OS.get_cmdline_args().size() - 1:
+		if OS.get_cmdline_args()[index] == "--rendering-method":
+			method = OS.get_cmdline_args()[index + 1]
+	return "cinematic" if method == "forward_plus" else "compatibility"
+
+
+## Settings text for the renderer: requested (saved), startup (asked of Godot
+## this run) and active (running). Cinematic requested and started but not
+## active means Godot fell back because Forward+ could not start.
+static func renderer_notice(requested: String, startup: String, active: String) -> String:
+	var names := {"cinematic": "Cinematic", "compatibility": "Compatibility"}
+	if startup == "cinematic" and active == "compatibility" and requested == "cinematic":
+		return "Cinematic could not start on this device, so Compatibility is running. Effects marked Cinematic are unavailable."
+	if requested != active:
+		return "Restart to switch to %s (currently %s)." % [names[requested], names[active]]
+	return "Active: %s." % names[active]
+
+
+## First-start preset: High on a dedicated GPU, Medium on integrated or unknown GPUs.
+static func recommended_preset() -> int:
+	var discrete := RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU
+	return 2 if discrete or discrete_adapter_name(RenderingServer.get_video_adapter_name()) else 1
+
+
+## OpenGL drivers do not report the adapter type, so Compatibility recognises
+## desktop graphics cards by name: GeForce, Radeon RX/Pro, Intel Arc, Quadro.
+## Integrated parts ("AMD Radeon(TM) Graphics", Vega, Intel UHD/Iris, Arc in a
+## Core Ultra's "Arc Graphics") stay on Medium.
+static func discrete_adapter_name(adapter: String) -> bool:
+	var name := adapter.to_lower()
+	for integrated: String in ["radeon(tm) graphics", "radeon graphics", "vega", "uhd", "iris", "arc(tm) graphics", "arc graphics", "780m", "760m", "680m", "660m"]:
+		if integrated in name:
+			return false
+	var pattern := RegEx.create_from_string("geforce|quadro|nvidia rtx|radeon (\\(tm\\) )?(rx|pro)|intel\\(r\\) arc|intel arc")
+	return pattern.search(name) != null
+
+
+## A preset's values on the running renderer.
+static func preset_values(index: int) -> Dictionary:
+	var values: Dictionary = PRESETS[index].duplicate()
+	if active_renderer() != "cinematic" and values.temporal_aa > 0 and values.msaa_3d == 0:
+		values.msaa_3d = 1
+	return values
+
+
+## Index into PRESETS when every image-quality option matches it, otherwise -1
+## (Custom). Values saved on the other renderer still count as that preset.
+func preset_index() -> int:
+	for index in PRESETS.size():
+		for values: Dictionary in [preset_values(index), PRESETS[index]]:
+			if matches(values):
+				return index
+	return -1
+
+
+func matches(values: Dictionary) -> bool:
+	for setting: String in values:
+		if get(setting) != values[setting]:
+			return false
+	return true
+
+
+func apply_preset(index: int) -> void:
+	var values := preset_values(index)
+	for setting: String in values:
+		set(setting, values[setting])
+	normalize_antialiasing()
+
+
+## FSR 2 resolves antialiasing itself and cannot combine with MSAA, so on the
+## Cinematic renderer it owns the MSAA setting.
+func fsr2_active() -> bool:
+	return temporal_aa == 2 and active_renderer() == "cinematic"
+
+
+func normalize_antialiasing() -> void:
+	if fsr2_active():
+		msaa_3d = 0
 
 
 static func startup_filtering_level() -> int:

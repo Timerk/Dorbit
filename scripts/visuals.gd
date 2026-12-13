@@ -18,6 +18,7 @@ const DEBRIS_SHADER := preload("res://shaders/explosion_debris.gdshader")
 const LASER_SHADER := preload("res://shaders/laser_beam.gdshader")
 const SHOCKWAVE_SHADER := preload("res://shaders/shockwave.gdshader")
 const SCORCH_SHADER := preload("res://shaders/hull_scorch.gdshader")
+const SHARDS_SHADER := preload("res://shaders/shield_shards.gdshader")
 
 # Effects share unit meshes and materials; nodes scale them and set instance uniforms.
 static var _effect_resources: Dictionary[String, Resource] = {}
@@ -190,6 +191,7 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		settings.glow_bloom = 0.04
 		settings.ssao_radius = 3.0
 		settings.ssao_intensity = 1.2
+		RenderPipeline.configure_environment(settings)
 		world.environment = settings
 		parent.add_child(world)
 		var sun := DirectionalLight3D.new()
@@ -198,6 +200,7 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		sun.light_color = Color("ffdfbd")
 		sun.light_energy = 2.1
 		sun.light_specular = 0.8
+		RenderPipeline.configure_sun(sun)
 		parent.add_child(sun)
 		sky_material.set_shader_parameter("sun_direction", sun.basis.z)
 		sky_material.set_shader_parameter("sun_color", sun.light_color)
@@ -210,6 +213,8 @@ static func environment(parent: Node3D, render: bool = true) -> void:
 		parent.add_child(fill)
 		SpaceDust.attach(parent)
 		SunFlare.attach(parent)
+		if not Sector.browser:
+			FilmPost.attach(parent)
 		# Distant scenery sits beyond the safe sector and has no colliders.
 		distant_scenery(parent)
 	var rng := RandomNumberGenerator.new()
@@ -277,14 +282,7 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	for preview: ShipHangarPreview in parent.get_tree().get_nodes_in_group("graphics_previews"):
 		if parent.is_ancestor_of(preview):
 			preview.apply_graphics()
-	world.environment.glow_enabled = preferences.bloom
-	world.environment.ssao_enabled = preferences.ssao
-	var sun := parent.get_node("Sun") as DirectionalLight3D
-	sun.shadow_enabled = preferences.shadow_quality > 0
-	if sun.shadow_enabled:
-		RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][preferences.shadow_quality - 1], true)
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if preferences.shadow_quality == 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = [180.0, 300.0, 500.0][preferences.shadow_quality - 1]
+	RenderPipeline.apply(world, parent.get_node("Sun") as DirectionalLight3D, preferences)
 	if parent.get_meta("effects_quality", 2) != preferences.effects_quality:
 		CombatVfx.reset(parent)
 	parent.set_meta("effects_quality", preferences.effects_quality)
@@ -400,10 +398,12 @@ static func _create_effect_resource(key: String) -> Resource:
 			return shell
 		"debris_0", "debris_1", "debris_2":
 			return CombatVfx.hull_fragment(int(key.right(1)))
+		"shield_shards":
+			return CombatVfx.shield_shards()
 	var surface := ShaderMaterial.new()
-	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "fireball_material": FIREBALL_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER}[key]
+	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "fireball_material": FIREBALL_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER, "shards_material": SHARDS_SHADER}[key]
 	# Additive light draws after fire and smoke, so flashes and sparks are never buried in them.
-	if key in ["glow_material", "laser_material", "streak_material", "shield_material", "scorch_material"]:
+	if key in ["glow_material", "laser_material", "streak_material", "shield_material", "scorch_material", "shards_material"]:
 		surface.render_priority = 1
 	CombatVfx.tune_material(key, surface)
 	return surface
@@ -468,7 +468,8 @@ static func impact(parent: Node3D, location: Vector3, shield_hit: bool, hull_hit
 	CombatVfx.impact(parent, location, shield_hit, hull_hit, shield_broke)
 
 
-static func feedback_root(parent: Node3D, location: Vector3, duration: float, limit: int = EFFECT_LIMIT) -> CombatEffect:
+## `steady` runs the effect on CombatEffect's hitch-proof clock instead of a wall-clock tween.
+static func feedback_root(parent: Node3D, location: Vector3, duration: float, limit: int = EFFECT_LIMIT, steady: bool = false) -> CombatEffect:
 	var quality := effects_quality(parent)
 	if quality == 0:
 		return null
@@ -484,7 +485,11 @@ static func feedback_root(parent: Node3D, location: Vector3, duration: float, li
 	effect.global_transform = Transform3D(Basis.IDENTITY, location)
 	effect.add_to_group("transient_feedback")
 	# The root owns every visual and tween; freeing it also cancels all child animations.
-	effect.create_tween().tween_callback(effect.queue_free).set_delay(duration)
+	if steady:
+		effect.steady = true
+		effect.lifetime = duration
+	else:
+		effect.create_tween().tween_callback(effect.queue_free).set_delay(duration)
 	return effect
 
 

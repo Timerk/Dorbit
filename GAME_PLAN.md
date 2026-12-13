@@ -29,6 +29,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | Progression | Frequent small upgrades and larger goals requiring several sessions |
 | PvP | Planned after cooperative gameplay works |
 | Monetization | No paid gameplay advantages; no monetization needed for the private version |
+| Renderer | Desktop defaults to the Cinematic Forward+ path (Vulkan/Direct3D 12) with Compatibility selectable and as automatic fallback; the browser and dedicated server keep Compatibility/headless |
 
 Browser support is limited to a showcase build of offline mode for desktop browsers, published on GitHub Pages. It always starts offline; online play stays on the desktop client, and browser compatibility beyond that build is not a commitment. The user decided against a public online server for the browser. Instead, offline mode offers the full single-player economy by running the dedicated server's rules in-process (see [offline mode](#offline-mode)), and the browser keeps that progress between visits. The game will use full 3D movement from the first prototype.
 
@@ -1295,8 +1296,9 @@ Blender supplies three asteroid families with narrow fracture bevels, deep impac
 craters and shared basalt, regolith and mineral seam maps. Derelict freighters
 have exposed frames, stained paneling, emergency lights and a sheared radiator. An external
 supply gantry with cargo racks dresses the station's reconstruction area
-beyond the flight boundary. The runtime art supports Compatibility and
-dedicated servers build only obstacle physics. Editable Blender sources and
+beyond the flight boundary. The runtime art renders on both the Cinematic
+(Forward+) and Compatibility renderers (see [cinematic rendering](#cinematic-renderer-and-graphics-presets)),
+and dedicated servers build only obstacle physics. Editable Blender sources and
 review renders live under `art/environment-upgrade/` in the local archive.
 
 The Outpost sun and dimmer reflected light give the colony a visible night
@@ -1343,7 +1345,7 @@ clearance for thin trim and light fixtures.
 ### Realistic in-flight lighting and effects
 
 The user requested a more realistic in-flight look, leaving menus unchanged. This
-first pass stays within the Compatibility renderer and existing graphics settings:
+first pass stayed within the Compatibility renderer and existing graphics settings:
 
 - Lighting uses filmic tonemapping, a stronger sun and a dimmer cool ambient, so
   hulls, rock and station plating show distinct sunlit and shadowed sides.
@@ -1426,11 +1428,94 @@ without changing combat timing, damage, networking or server behaviour:
   shake, tunnel and field-of-view kick; rescues and respawns clear that ship's marks.
   Replicated health updates pass the incoming shield, so a shield emptied by a
   snapshot shatters just as it does on the authority.
+- Renderer parity pass (December): Compatibility, which the browser build also uses,
+  must read as the same effect as Forward+.
+  - Lasers run on a steady clock that advances at most 1/15 s per frame, so a
+    first-use shader compile cannot end a beam before it is drawn.
+  - The shield dome gets three times the rim presence on Compatibility.
+  - Fireball highlights spill over into white and stay orange there, standing in for
+    ACES and bloom.
+  - On High, the flash adds a warm halo and ring on Compatibility.
+  - Smoke is domain-warped and erodes into wisps as it ages instead of drawing as
+    round discs. It is held to six noise lookups per pixel for fill rate.
+  - Pooled particles step at a fixed 60 Hz with interpolation. With a variable step,
+    Compatibility dropped long bursts after about half a second, losing the embers,
+    debris trails and smoke.
+- The hit that empties a shield shatters: the hex cells around the impact tear off
+  as one mesh of spinning, cooling shards (`CombatVfx.shield_shards`, on the shield
+  shader's lattice). A white starburst, a blue bloom and a brief crackle of arcs run
+  over the bubble, then the shot reaches the hull in sparks about 0.09 s later.
+  Nothing stays after 0.65 s, so a 0 shield still shows no dome.
+- Boost and thrust plumes taper to a fine tail, throb and sway with turbulence, and
+  dissolve into flickering wisps. The tail trails the ship's motion: turning curves
+  it along the arc just flown, and sideways drift leaves it behind. The offset comes
+  from the exhaust node's turn rate and sideways velocity, assumes plume gas leaves
+  the nozzle at 45 m/s, and is capped at 30% of the plume's length.
 
 `tests/combat_vfx_gallery.gd` renders fixed shield, hull, hostile-fire and explosion
-review shots to `build/validation/combat-vfx`; `docs/combat-vfx/` keeps before/after
+review shots (including the shield break and a boosting turn) on either renderer to
+`build/validation/combat-vfx`; `docs/combat-vfx/` keeps before/after
 comparisons. Shake strength, particle counts and blast timing remain playtesting
 settings.
+
+#### Cinematic renderer and graphics presets
+
+The desktop client now starts with the **Cinematic** renderer (Godot Forward+ on
+Vulkan, with Direct3D 12 and then Compatibility as automatic fallbacks).
+Settings > Graphics > Renderer switches between Cinematic and Compatibility; the
+choice is saved in `user://graphics-renderer.cfg` and applies after a restart,
+with the menu showing a pending restart or a fallback. The browser showcase always
+uses Compatibility; the dedicated server stays headless.
+
+- Cinematic uses ACES tonemapping (AgX was compared and lifted space's blacks),
+  energy-conserving mix bloom on HDR emissive cores, SSAO, SSIL, screen-space
+  reflections on polished hulls and station armour, faint volumetric nebula dust
+  that scatters sunlight into shafts, soft PCSS-style sun shadows that widen with
+  distance, TAA or FSR 2 with sharpening, and FSR upscaling below 100% render scale.
+- Cinematic adds a small contrast/saturation adjustment and an optional generated
+  3D colour-grade LUT (cool shadows, warm highlights). Compatibility, which the
+  browser also uses, keeps the same ACES exposure and always applies a parity LUT
+  fitted to the Cinematic captures. It lifts blacks towards navy and deepens the
+  pale cyan nebula, so the two renderers read as one look. Warm colours (rock, alien
+  hulls) keep their hue and take only the brightness change. The planet's night side
+  still differs, because the planet shader lights it differently in each renderer.
+- A restrained lens and film layer (vignette, edge colour fringing, mid-tone grain)
+  sits between the 3D view and the HUD on desktop. It is on by default and toggleable.
+- Quality presets (Low, Medium, High, Ultra, or Custom after any change) set every
+  image-quality option. Cinematic-only options are disabled on Compatibility, where
+  presets that rely on temporal AA use 2x MSAA instead. FSR 2 and MSAA are
+  exclusive: with FSR 2 the MSAA selector shows Off and is disabled, and F4 turns
+  MSAA back on by switching temporal AA to TAA. A first desktop start picks High
+  on a dedicated GPU and Medium otherwise; saved profiles keep their settings.
+  OpenGL does not report the adapter type, so Compatibility recognises graphics
+  cards by name (GeForce, Radeon RX/Pro, Intel Arc, Quadro).
+- Ultra is High plus what shows on screen: four-split 4096 shadows, SSR and the
+  sunlit dust. It was trimmed rather than made heavier: FSR 2 at native scale and
+  full-size high-quality SSAO/SSIL made Ultra cost about 75% more frame time than
+  High on an RX 6800 with no visible difference, so Ultra uses TAA with 2x MSAA and
+  the same half-size passes as High. FSR 2 stays selectable as a custom option.
+- Forward+ compiles each preset's effect pipelines on first use. Rendered desktop
+  clients therefore draw the flight view once behind the opening menu, as the
+  browser build already did, and again after a graphics change made in the menu.
+  Preset changes show "Preparing graphics..." until that pass has drawn. The first
+  start for a game version, renderer and graphics driver also draws the scene with
+  each preset up to the machine's recommended one (or the player's, if higher)
+  behind the menu, one material group per frame, plus FSR 2 once TAA is included.
+  A later switch then finds its pipelines in Godot's shader and pipeline caches.
+  An integrated GPU sweeps Low and Medium only: the first TAA frame compiles
+  Godot's motion-vector shaders in one frame of about 5–6 s there, which must
+  not happen on a first start. A higher preset chosen later in Settings compiles
+  while Settings stays open, behind "Preparing graphics...".
+  `user://shader-warmup.cfg` records every variant compiled either way, so it is
+  paid once. A "Preparing graphics n/N" label, or a boot screen following
+  `BrowserWarmup.sweep_progressed`, shows the sweep's progress. Effects
+  that only exist on demand register a `BrowserWarmup.probe_factories` callable
+  that returns a node for the pass to draw in view and then free.
+- Desktop clients start in a light boot scene that draws a loading frame within
+  about a second, then loads the sector and its art on worker threads, so the
+  window keeps answering. The browser and dedicated servers load the sector directly.
+- The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
+  see `PERFORMANCE.md` for the integrated-GPU results.
 
 Brightness, dust density, cloud density, streak length, flare strength and explosion
 intensity remain visual playtesting settings. `tests/visual_gallery.gd` renders a fixed set of in-flight

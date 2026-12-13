@@ -127,6 +127,10 @@ func _ready() -> void:
 	client_only = client_only and not offline
 	if not dedicated_server:
 		settings.load_from()
+		# A first desktop start picks a preset for this GPU; the browser keeps
+		# its light defaults and headless tests keep the documented defaults.
+		if settings.fresh and not browser and DisplayServer.get_name() != "headless":
+			settings.apply_preset(GameSettings.recommended_preset())
 		# Older browser profiles may hold fullscreen, which a page cannot enter on load.
 		settings.fullscreen = settings.fullscreen and not browser
 	# The offline server shares the client's InputMap; it must keep the player's bindings.
@@ -242,7 +246,8 @@ func _ready() -> void:
 		menu_layer.add_child(main_menu)
 		main_menu.visibility_changed.connect(update_sector_rendering)
 		update_sector_rendering()
-		if browser:
+		# Headless runs draw nothing, so only rendered clients warm the view.
+		if browser or DisplayServer.get_name() != "headless":
 			browser_warmup = BrowserWarmup.new()
 			browser_warmup.name = "BrowserWarmup"
 			browser_warmup.sector = self
@@ -300,6 +305,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		show_netcode = not show_netcode
 	if event.is_action_pressed("quality"):
 		settings.low_quality = not low_quality
+		# MSAA and FSR 2 are exclusive: turning MSAA on hands temporal AA back to TAA.
+		if not settings.low_quality and settings.fsr2_active():
+			settings.temporal_aa = 1
 		apply_graphics(false)
 		settings.save()
 	if paused and not browser and event.is_action_pressed("resolution_down"):
@@ -487,7 +495,7 @@ func apply_graphics(resize_window: bool = true) -> void:
 	get_viewport().msaa_3d = settings.msaa_3d as Viewport.MSAA
 	if not dedicated_server:
 		Engine.max_fps = settings.frame_rate_limit
-		get_viewport().scaling_3d_scale = settings.render_scale
+		RenderPipeline.apply_viewport(get_viewport(), settings)
 		get_viewport().anisotropic_filtering_level = settings.anisotropic_filtering as Viewport.AnisotropicFiltering
 		SectorVisuals.apply_graphics(self, settings)
 	if DisplayServer.get_name() == "headless":
@@ -611,9 +619,11 @@ func update_sector_rendering() -> void:
 ## WebGL compiles shaders synchronously on their first draw, which froze the
 ## page on START. The browser build therefore draws the flight view behind the
 ## opaque opening menu, one material group per frame, while the page still shows
-## its loading screen (BrowserWarmup). This covers the opening graphics
-## settings; changing, for example, shadows in the menu can still compile new
-## variants at START.
+## its loading screen (BrowserWarmup). Rendered desktop clients run the same
+## pass: Forward+ compiles each preset's effect pipelines on first use, which
+## stalled START for about 20 s on an integrated GPU. Desktop graphics changes
+## made in the menu request another pass; in the browser they can still compile
+## new variants at START.
 func warm_flight_view() -> void:
 	if is_instance_valid(browser_warmup):
 		browser_warmup.request()
