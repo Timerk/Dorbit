@@ -16,7 +16,7 @@ func run() -> void:
 	player.ammo["x2"] = 5000
 	bar.refresh_tiles()
 	var tile := bar.tiles[1]
-	check(bar.tiles[9].title.text.is_empty() and not bar.tiles[9].key_label.text.is_empty(), "An unassigned flight slot shows just its binding")
+	check(bar.tiles[9].title.text == "—" and not bar.tiles[9].key_label.text.is_empty(), "An unassigned flight slot marks its binding as vacant")
 	check(bar.tiles[8].amount.text.is_empty(), "An idle unload action does not advertise zero rounds")
 	var notices := [0]
 	tile.amount.theme_changed.connect(func(): notices[0] += 1)
@@ -54,8 +54,12 @@ func run() -> void:
 	bar.refresh_tiles()
 	check(single.amount.text == "0.5s" and cooldown_notices[0] == 0, "Cooldown updates text without theme changes")
 	player.rockets.single_cooldown = 0.0
+	player.ammo[player.rockets.single_type] = 1
 	bar.refresh_tiles()
-	check(single.amount.text == "FIRE", "Finished cooldown returns to FIRE")
+	check(single.amount.text == "Ready", "Finished cooldown shows rocket readiness")
+	player.ammo[player.rockets.single_type] = 0
+	bar.refresh_tiles()
+	check(single.amount.text == "Empty", "An empty rocket slot never reports ready")
 
 	sector.settings.rebind("quickslot_2", KEY_H)
 	bar.refresh_tiles()

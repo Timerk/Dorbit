@@ -92,7 +92,7 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected]
 	if slot >= 0 and not bar.slot_editing:
 		if action_id.is_empty():
-			next[1] = ""
+			next[1] = "—"
 		elif action_id in ["rocket:launcher", "rocket:unload"] and not state.get("available", true):
 			next[3] = ""
 			next[5] = FlightHud.MUTED

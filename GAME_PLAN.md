@@ -322,8 +322,11 @@ entrance. During Comms Check within 260 m of Outpost 01 the rendezvous takes
 priority over station and gate markers and distant, unselected contacts
 outside their detection range. A transmission replaces the plain
 launch confirmation, while warnings and control reminders still appear.
-The wingman's bot label stays visible and its explanatory notice waits five
-seconds of flight before starting its normal reading time.
+The wingman's bot label stays visible. Its check-in waits at least five
+seconds of flight and yields to incoming transmissions without using up
+its reading time. Vance's opening line lasts eight seconds. During that
+briefing Operations keeps steering and thrust visible, then the default
+Controls card adds the remaining bindings. Custom layouts keep their choices.
 
 The December 4 request also covered teaching HUD customization. Ring Scan,
 where the pilot holds still for the scan, carries the lesson: its hint and

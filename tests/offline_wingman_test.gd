@@ -100,6 +100,13 @@ func run() -> void:
 	client.set_paused(false)
 	view._process(delay)
 	check(view.notice_delay == 0.0 and view.notice_time == OfflineWingman.NOTICE_SECONDS, "The escort notice gets its full duration after the delay")
+	var remaining := client.story_sites.comm_time
+	client.story_sites.comm_time = 2.0
+	view._process(0.5)
+	check(not view.notice_visible() and view.notice_time == OfflineWingman.NOTICE_SECONDS, "Radio traffic holds the wingman line and its reading time")
+	client.story_sites.comm_time = 0.0
+	check(view.notice_visible(), "The escort checks in after the channel clears")
+	client.story_sites.comm_time = remaining
 	var contacts := client.hud.navigation.build_contacts()
 	var radar := contacts.filter(func(contact: Dictionary): return contact.get("bot", false))
 	check(radar.size() == 1 and radar[0]["name"] == OfflineWingman.RADAR_NAME, "The radar lists it as the AI wingman")

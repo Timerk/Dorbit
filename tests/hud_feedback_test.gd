@@ -25,6 +25,13 @@ func run() -> void:
 	var next_arrow := hud.clear_edge_point(arrow, bounds)
 	check(next_arrow.y == 24 and absf(next_arrow.x - arrow.x) >= 52, "Two chevrons reserve separate space")
 	hud.marker_labels.clear()
+	hud.damage_labels.clear()
+	var hit_point := Vector2(700, 300)
+	var digits := Vector2(54, 24)
+	check(hud.damage_position(hit_point, digits) == hit_point, "The newest hit keeps its projected position")
+	var prior_hit := hud.damage_position(hit_point + Vector2(8, -4), digits)
+	check(prior_hit.y <= hit_point.y - digits.y - 12, "Overlapping projected hits clear each other's outlines")
+	check(hud.damage_position(hit_point + Vector2(120, 0), digits).y == hit_point.y, "Hits in another column rise independently")
 	var alien: Alien = sector.aliens[1]
 	alien.home_position = alien.position
 	sector.player.position = alien.position + Vector3(0, 0, 80)
