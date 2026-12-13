@@ -8,8 +8,15 @@ $ProgressPreference = 'SilentlyContinue'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $toolRoot = Join-Path $projectRoot '.tools'
 $version = '4.7.2-stable'
-$engineDir = Join-Path $toolRoot 'godot'
-$engine = Join-Path $engineDir "Godot_v${version}_win64_console.exe"
+$engineName = "Godot_v${version}_win64.exe"
+$consoleName = "Godot_v${version}_win64_console.exe"
+$useCiCache = $env:GITHUB_ACTIONS -eq 'true'
+$engineDir = if ($useCiCache) {
+    Join-Path $toolRoot 'godot'
+} else {
+    Join-Path $env:LOCALAPPDATA "Programs/Godot/$version"
+}
+$engine = Join-Path $engineDir $consoleName
 $releaseUrl = "https://github.com/godotengine/godot-builds/releases/download/$version"
 if ($env:GITHUB_STEP_SUMMARY) {
     "`n### Windows $Task timings`n`n| Command | Duration | Result |`n| --- | ---: | --- |" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
@@ -26,6 +33,49 @@ function Get-VerifiedAsset([string]$Name, [string]$Sha256) {
         throw "Checksum mismatch for $archivePath. Remove the invalid download and retry."
     }
     return $archivePath
+}
+
+function Test-GodotInstall([string]$Directory) {
+    return (Test-Path -LiteralPath (Join-Path $Directory $engineName) -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $Directory $consoleName) -PathType Leaf)
+}
+
+function Install-Godot {
+    $archive = Get-VerifiedAsset "$engineName.zip" '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953'
+    if ($useCiCache) {
+        Expand-Archive -LiteralPath $archive -DestinationPath $engineDir -Force
+        return
+    }
+
+    # Publish both executables together so concurrent worktree setups can reuse the winner.
+    $stagingDir = Join-Path (Split-Path $engineDir -Parent) ([IO.Path]::GetRandomFileName())
+    New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
+    try {
+        Expand-Archive -LiteralPath $archive -DestinationPath $stagingDir
+        if (-not (Test-GodotInstall $stagingDir)) {
+            throw "Godot archive is missing the editor or its console launcher."
+        }
+        try {
+            [IO.Directory]::Move($stagingDir, $engineDir)
+        } catch [IO.IOException] {
+            if (-not (Test-Path -LiteralPath $engineDir -PathType Container)) { throw }
+            # Repair incomplete installs without overwriting existing files or
+            # a launcher published by another worktree while we were extracting.
+            foreach ($name in @($engineName, $consoleName)) {
+                $target = Join-Path $engineDir $name
+                if (Test-Path -LiteralPath $target -PathType Leaf) { continue }
+                try {
+                    [IO.File]::Move((Join-Path $stagingDir $name), $target)
+                } catch [IO.IOException] {
+                    if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw }
+                }
+            }
+        }
+    } finally {
+        if (Test-Path -LiteralPath $stagingDir) {
+            Remove-Item -LiteralPath $stagingDir -Recurse -Force
+        }
+    }
 }
 
 function Get-ExportTemplates([string[]]$Required) {
@@ -97,15 +147,13 @@ function Get-ProtocolFingerprint([string]$Executable, [string]$Label) {
 }
 
 if ($Task -eq 'setup') {
-    if (-not (Test-Path -LiteralPath $engine)) {
-        $archive = Get-VerifiedAsset "Godot_v${version}_win64.exe.zip" '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953'
-        Expand-Archive -LiteralPath $archive -DestinationPath $engineDir -Force
-    }
-    Invoke-Godot @('--version')
+    if (-not (Test-GodotInstall $engineDir)) { Install-Godot }
+    Write-Host "Godot: $engine"
+    Invoke-Godot @('--path', $projectRoot, '--version')
     exit 0
 }
 
-if (-not (Test-Path -LiteralPath $engine)) {
+if (-not (Test-GodotInstall $engineDir)) {
     throw 'Run tools/dev.ps1 setup first to download the pinned Godot editor.'
 }
 

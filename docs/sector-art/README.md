@@ -56,9 +56,10 @@ Run renders sequentially, using a disposable APPDATA directory so the fixture do
 not overwrite player graphics preferences:
 
 ```powershell
+$godot = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe"
 $env:APPDATA = Join-Path $PWD 'build/sector-art-profile'
-& '.tools/godot/Godot_v4.7.2-stable_win64_console.exe' --path . --script res://tests/sector_art_preview.gd
-& '.tools/godot/Godot_v4.7.2-stable_win64_console.exe' --path . --script res://tests/flight_playthrough.gd
+& $godot --path . --script res://tests/sector_art_preview.gd
+& $godot --path . --script res://tests/flight_playthrough.gd
 ```
 
 The sector fixture saves six screenshots and `render-report.json` under

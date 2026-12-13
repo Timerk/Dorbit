@@ -8,24 +8,44 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import pilots
 
 
+def resolve_engine(root):
+    override = os.environ.get("DORBIT_TEST_GODOT")
+    if override:
+        return override
+    if sys.platform != "win32":
+        return root / ".tools/godot-linux/Godot_v4.7.2-stable_linux.x86_64"
+    directory = (root / ".tools/godot" if os.environ.get("GITHUB_ACTIONS") == "true"
+                 else Path(os.environ["LOCALAPPDATA"]) / "Programs/Godot/4.7.2-stable")
+    return directory / "Godot_v4.7.2-stable_win64_console.exe"
+
+
 class SchemaParityTest(unittest.TestCase):
     maxDiff = None
+
+    def test_windows_engine_selection(self):
+        root = Path("worktree")
+        console = "Godot_v4.7.2-stable_win64_console.exe"
+        with patch.object(sys, "platform", "win32"), patch.dict(os.environ, {"LOCALAPPDATA": "local"}, clear=True):
+            self.assertEqual(resolve_engine(root), Path("local/Programs/Godot/4.7.2-stable") / console)
+            os.environ["GITHUB_ACTIONS"] = "true"
+            self.assertEqual(resolve_engine(root), root / ".tools/godot" / console)
+            os.environ["DORBIT_TEST_GODOT"] = "custom"
+            self.assertEqual(resolve_engine(root), "custom")
 
     def test_runtime_catalog_matches_provisioning(self):
         """Run after Godot import; never silently skip the drift guard.
 
         check-game.py supplies its engine, or use DORBIT_TEST_GODOT for a
-        standalone unittest run with an engine outside the repo tool cache.
+        standalone unittest run with a custom engine.
         """
         root = Path(__file__).resolve().parents[1]
-        engine = os.environ.get("DORBIT_TEST_GODOT") or str(root / (
-            ".tools/godot/Godot_v4.7.2-stable_win64_console.exe" if sys.platform == "win32"
-            else ".tools/godot-linux/Godot_v4.7.2-stable_linux.x86_64"))
+        engine = resolve_engine(root)
         result = subprocess.run(
             [engine, "--headless", "--path", str(root), "--script", "res://tests/provisioning_schema.gd"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)

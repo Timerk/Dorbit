@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $devScript = Join-Path $PSScriptRoot 'tools/dev.ps1'
 
-# Setup checks for the pinned engine in this worktree and only downloads if missing.
+# Setup reuses the shared pinned engine and only downloads if missing.
 # Separate processes preserve dev.ps1's exit codes and stop us launching a stale build.
 foreach ($task in @('setup', 'build')) {
     Write-Host "Dorbit: $task"

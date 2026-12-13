@@ -289,7 +289,8 @@ timed too. Compare a cache-miss run with a later cache hit on the same inputs.
 For a focused texture compression comparison, run:
 
 ```powershell
-python tools/profile-imports.py .tools/godot/Godot_v4.7.2-stable_win64_console.exe --ship liberator
+$godot = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe"
+python tools/profile-imports.py $godot --ship liberator
 ```
 
 The profiler imports one hull in disposable projects with Basis Universal and
