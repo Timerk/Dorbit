@@ -1,5 +1,86 @@
 # Outpost 01 station review
 
+## Frame, wall and silhouette pass
+
+The launch frame uses chamfered armor and one enamel atlas with separate wear
+for the two jambs and the header. The header's geometric zero has a closed
+counter. Sidewall ribs and recessed service panels add depth, with cyan and
+warm falloff baked into the room-scale cladding to carry through on both
+renderers. The opening rendezvous keeps its ring and HUD marker.
+
+The upper structure has swept canopies, staggered buttresses and asymmetric
+heat exchangers below a 48-sided command crown. The generator keeps visual
+parts within 0.275 m of the existing 53 collision boxes. The GLB is 15.79 MB
+with 68,303 triangles at full detail, 27,085 in the medium LOD and 10,425
+in the far LOD.
+
+Use the visual gallery with `--gallery-station` to capture the approach and
+station silhouettes at roughly 400 m and 880 m.
+
+## Previous tower and transfer-deck review
+
+[Compare the second pass (left) with the finished tower (right)](tower-finish.webp).
+The top row shows launch, the bottom row shows the upper bays. Both views use
+Forward+ High on an RX 6800 at 2560 × 1440, scaled down for this sheet.
+
+Raked supports break up the stacked decks. Cobalt tank jackets and lit transfer
+lanes carry the launch bay colors up the tower. The existing lights cast a
+wider pool over the approach, deck and service hatch. The 53 collision boxes
+are unchanged. The new 14.95 MB model has 66,907 triangles at full detail,
+26,249 at medium distance and 10,981 at long range.
+
+## Previous launch bay finish
+
+The top row of each comparison uses the launch camera from #186 on main at
+`f37aa4a`, with the cinematic renderer and effects updates in place.
+The lower row uses the same chase camera during the +Z service approach.
+Each pair shows the first close-up pass on the left and the revised bay on the right.
+
+| Renderer | Launch and service approach |
+| --- | --- |
+| Compatibility | [Bay before and after](compatibility-bay-finish.webp) |
+| Forward+ | [Bay before and after](forward-plus-bay-finish.webp) |
+
+Room-scale wall and deck maps carry staggered plate widths, variations in tone
+and roughness, runoff, worn seams, safety markings and maintenance stencils.
+The existing second UV set carries the rebaked recess occlusion. Baked corner
+shading and fixture spill support the warm hatch light, cool wall guides and
+the soft landing-pad downlight on both renderers.
+The updated GLB is 14.29 MB and contains 61,227 full-detail triangles,
+24,261 in the medium LOD and 10,481 in the far LOD.
+
+## First close-up pass
+
+The comparison sheets show the first launch pose, a look up the station on
+departure, and a wider view of the silhouette, in that order. The 1440 × 900
+captures use the game's chase camera and sector lighting. The camera sheets
+compare the finished station on the branch with the same station after merging
+PR #186 at `afe5182` into a local review branch.
+
+| Renderer | Before (left) and after (right) | Finished station with PR #186 (right) |
+| --- | --- | --- |
+| Compatibility | [Finish comparison](compatibility-close-up.webp) | [Camera comparison](compatibility-close-up-pr186.webp) |
+| Forward+ | [Finish comparison](forward-plus-close-up.webp) | [Camera comparison](forward-plus-close-up-pr186.webp) |
+
+The bay has layered ceramic jambs, fitted wall cassettes, floor treads and
+transfer-deck soffits. The opaque surfaces use a 6.4 m tile with 512 px PBR
+maps, with a second UV set for baked occlusion. The “01” is painted geometry.
+The cyan and warm lenses have metal housings, dim edges and short-range work
+lighting. Pressure tanks, command caps and the lower hub have more segments
+and smooth side normals.
+
+The GLB is 9.46 MB. The Blender export has 62,813 triangles at full detail,
+26,317 in the medium LOD and 10,473 in the far LOD. The collision manifest
+matches the hero rebuild byte for byte.
+The scripted +Z approach reached station services 12.5–12.6 m from the
+service point in all four renderer and camera combinations.
+
+The authoring archive for this pass is `art/station-hero-landmark/`. The
+editable model was regenerated with the checked-in Blender generator because
+the previous pass's Blender file was absent from the laptop archive.
+
+## Original hero rebuild
+
 The flight and docking cameras match across each pair. The flight crops show
 the whole station at roughly 360 m. The dock views show the Waymark after
 flying from 50 m out through the +Z entrance to 12.6 m from the service point.

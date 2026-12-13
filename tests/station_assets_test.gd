@@ -16,11 +16,16 @@ func run() -> void:
 		return
 	var shape := (parts[0] as MeshInstance3D).mesh
 	var bounds := shape.get_aabb()
-	if shape.get_surface_count() != 9 or not bounds.size.is_equal_approx(Vector3(172.09, 285.13, 172.09)):
-		fail("Station must preserve its visual extents and nine material surfaces.")
+	if shape.get_surface_count() != 15 or not bounds.size.is_equal_approx(Vector3(172.09, 285.13, 172.09)):
+		fail("Station must preserve its visual extents and fifteen material surfaces.")
 		return
 	var triangles := 0
 	var textured_surfaces := 0
+	var fixture_surfaces := 0
+	var bay_surfaces := 0
+	var has_stencil := false
+	var has_frame := false
+	var has_enamel := false
 	for surface in shape.get_surface_count():
 		var mat := shape.surface_get_material(surface) as BaseMaterial3D
 		if mat == null or mat.ao_texture == null:
@@ -38,14 +43,39 @@ func run() -> void:
 			if not vertex.is_finite():
 				fail("Station has invalid vertex coordinates.")
 				return
-		if not mat.emission_enabled:
+		var finish := mat.resource_name.get_slice(".", 0)
+		if finish in ["Cyan guidance", "Warm diffuser"]:
+			fixture_surfaces += 1
+			if not mat.emission_enabled or mat.emission_texture == null or not mat.emission_texture.get_image().has_mipmaps():
+				fail("Station light fixtures need a mipmapped emissive lens.")
+				return
+		if finish == "Hull stencil":
+			has_stencil = true
+			continue
+		if finish == "Bay frame enamel":
+			var enamel := mat.albedo_texture
+			has_frame = enamel != null and enamel.get_size() == Vector2(512, 1024) \
+				and enamel.get_image().has_mipmaps()
+			continue
+		if not mat.emission_enabled or finish == "Bay cladding":
+			has_enamel = has_enamel or finish == "Cobalt enamel"
 			textured_surfaces += 1
+			var bay := finish in ["Bay cladding", "Bay deck"]
+			if bay:
+				bay_surfaces += 1
+				if not mat.ao_on_uv2:
+					fail("Bay finishes need separate room-scale mapping and baked recess AO.")
+					return
+			var limit := 1024 if bay else 512
 			for texture: Texture2D in [mat.albedo_texture, mat.normal_texture,
 					mat.roughness_texture, mat.metallic_texture]:
-				if texture == null or texture.get_width() > 512 or texture.get_height() > 512:
+				if texture == null or texture.get_width() > limit or texture.get_height() > limit:
 					fail("Station surface %s is missing a budgeted PBR texture." % mat.resource_name)
 					return
-	if textured_surfaces != 6 or triangles > 150000:
+	if fixture_surfaces != 2 or not has_stencil or not has_frame:
+		fail("Station is missing its guide lenses, work lights, painted glyphs or mipmapped jamb enamel.")
+		return
+	if not has_enamel or textured_surfaces != 9 or bay_surfaces != 2 or triangles > 150000:
 		fail("Station material or triangle budget changed (%d opaque surfaces, %d triangles)." %
 			[textured_surfaces, triangles])
 		return
@@ -53,7 +83,7 @@ func run() -> void:
 		fail("Station collision manifest is missing from the pack.")
 		return
 	room.free()
-	print("Station assets: %d triangles, nine portable finishes, PBR and AO maps, and 53 collision boxes." % triangles)
+	print("Station assets: %d triangles, fifteen portable finishes, mipmapped lenses and 53 collision boxes." % triangles)
 	quit()
 
 

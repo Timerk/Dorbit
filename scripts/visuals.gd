@@ -96,13 +96,7 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 			for index in part.mesh.get_surface_count():
 				var surface := part.mesh.surface_get_material(index) as BaseMaterial3D
 				# Keep geometric recess shading without suppressing the sun highlights.
-				surface.ao_light_affect = 0.2
-				if surface.resource_name.begins_with("Cyan guidance"):
-					# Keep the cyan hue readable in the linear Compatibility tonemapper.
-					surface.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-					surface.albedo_color = Color(0.02, 0.85, 1.0)
-					surface.emission = Color(0.02, 0.4, 0.7)
-					surface.emission_energy_multiplier = 0.6
+				surface.ao_light_affect = 0.7 if surface.resource_name.begins_with("Bay ") else 0.2
 				if surface.resource_name.begins_with("Amber navigation"):
 					var beacon := surface.duplicate() as BaseMaterial3D
 					part.set_surface_override_material(index, beacon)
@@ -116,10 +110,42 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 		var approach_light := OmniLight3D.new()
 		approach_light.position = Vector3(0, 7.8, 10.8)
 		approach_light.omni_range = 17.0
+		approach_light.omni_attenuation = 1.0
 		approach_light.light_color = Color("7edaff")
-		approach_light.light_energy = 1.15
+		approach_light.light_energy = 2.4
 		approach_light.light_specular = 0.15
 		root.add_child(approach_light)
+		var work_light := OmniLight3D.new()
+		work_light.name = "BayHatchWorkLight"
+		work_light.position = Vector3(0, 5.0, -7.5)
+		work_light.omni_range = 11.5
+		work_light.omni_attenuation = 1.0
+		work_light.light_color = Color("ffae62")
+		work_light.light_energy = 7.0
+		work_light.light_specular = 0.2
+		root.add_child(work_light)
+		for side in [-1, 1]:
+			var wall_light := OmniLight3D.new()
+			wall_light.name = "BayGuideSpill"
+			wall_light.position = Vector3(side * 11.45, -1.0, 2.0)
+			wall_light.omni_range = 8.7
+			wall_light.omni_attenuation = 1.1
+			wall_light.light_color = Color("67ddff")
+			wall_light.light_energy = 2.4
+			wall_light.light_specular = 0.1
+			root.add_child(wall_light)
+		var pad_light := SpotLight3D.new()
+		pad_light.name = "BayPadDownlight"
+		pad_light.position = Vector3(0, 7.3, 5.0)
+		pad_light.rotation.x = -PI / 2.0
+		pad_light.spot_range = 24.0
+		pad_light.spot_attenuation = 0.85
+		pad_light.spot_angle = 33.0
+		pad_light.spot_angle_attenuation = 2.1
+		pad_light.light_color = Color("c2d7e3")
+		pad_light.light_energy = 5.0
+		pad_light.light_specular = 0.13
+		root.add_child(pad_light)
 	# Blender exports simple physics envelopes separately from the render mesh.
 	# The same manifest is loaded by clients and servers; hangar throats stay open.
 	var boxes: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sector/outpost-01-collision.json"))
