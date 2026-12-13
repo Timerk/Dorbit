@@ -37,6 +37,7 @@ var product_art: TextureRect
 var description: String
 var bonus: Label
 var slot_hint: String
+var fitting_note: Label
 var price: Label
 var ownership: Label
 var balance: Label
@@ -281,16 +282,24 @@ func build_product(parent: Node) -> void:
 	showcase.add_theme_constant_override("separation", 16)
 	showcase.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	product_rows.add_child(showcase)
-	product_art = StationUi.art(showcase, "laser", Vector2(150, 120))
+	product_art = StationUi.art(showcase, "laser", Vector2(150, 108))
 	product_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var facts := VBoxContainer.new()
 	facts.name = "Facts"
 	facts.add_theme_constant_override("separation", 8)
 	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	facts.size_flags_stretch_ratio = 1.15
 	facts.alignment = BoxContainer.ALIGNMENT_CENTER
 	showcase.add_child(facts)
 	bonus = text(facts, "", 20)
+	bonus.add_theme_font_override("font", StationUi.BOLD)
+	# Make the fitting guidance available without hovering the title.
+	fitting_note = text(product_rows, "", 15, StationUi.MUTED)
+	var strip := StationUi.chamfer(StationUi.SURFACE.lightened(0.035), StationUi.LINE, 0, 6)
+	strip.set_border_width_all(0)
+	strip.border_width_left = 2
+	strip.set_content_margin_all(6)
+	strip.content_margin_left = 10
+	fitting_note.add_theme_stylebox_override("normal", strip)
 	compare_title = StationUi.heading(product_rows, "", 12, StationUi.AMBER)
 	compare_grid = GridContainer.new()
 	compare_grid.name = "Comparison"
@@ -438,6 +447,12 @@ func select_model(model: String) -> void:
 		cards[key].set_pressed_no_signal(key == model)
 	var available := not model.is_empty()
 	StationUi.show_art(product_art, model if available else "ship", false)
+	# The equipment atlas has studio padding above and below each item.
+	# Trim only the detail preview's region, leaving the catalog tiles intact.
+	var preview := product_art.texture as AtlasTexture
+	if preview != null:
+		var padding := floorf(preview.region.size.y * 0.09)
+		preview.region = preview.region.grow_individual(0, -padding, 0, -padding)
 	product_title.text = catalog()[model]["name"] if available else "No selection"
 	var is_ship := ShipCatalog.MODELS.has(model)
 	if Ammunition.ROCKETS.has(model):
@@ -465,6 +480,8 @@ func select_model(model: String) -> void:
 		bonus.text = ""
 		slot_hint = ""
 	summary.text = description
+	fitting_note.text = slot_hint
+	fitting_note.visible = not slot_hint.is_empty()
 	refresh()
 
 
