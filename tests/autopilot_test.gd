@@ -16,7 +16,7 @@ func instantiate_sector() -> Sector:
 	return sector
 
 
-func step_flight(sector: Sector, frames: int = 1200) -> float:
+func step_flight(sector: Sector, frames: int = 1200, ticks_per_frame: int = 1) -> float:
 	var distance := 0.0
 	for frame in range(frames):
 		var before := sector.player.position
@@ -25,7 +25,8 @@ func step_flight(sector: Sector, frames: int = 1200) -> float:
 		distance += before.distance_to(sector.player.position)
 		if not sector.autopilot.enabled and sector.player.velocity.length() < 1:
 			break
-		await physics_frame
+		if frame % ticks_per_frame == 0:
+			await physics_frame
 	return distance
 
 
@@ -161,6 +162,52 @@ func expedition_routes(sector: Sector) -> void:
 	sector.map_id = original_map
 
 
+# Fly each approach using the real movement and collision code. Several
+# fixed steps share a physics frame to keep the long inter-site legs affordable.
+func fly_expeditions(sector: Sector) -> void:
+	var session := sector.session
+	session.active = true
+	session.combat.inventory = Equipment.starter()
+	var chart := Expedition.BLANK.duplicate(true)
+	chart.merge({"archive": 65535, "signals": 65535, "intel": 16}, true)
+	session.combat.inventory["expedition"] = chart
+	var nav := sector.hud.navigation
+	var ship := sector.player
+	for map in SectorMaps.network_maps():
+		ship.map_id = map
+		sector.activate_map(map)
+		place(sector, ExpeditionSites.relay(map))
+		await physics_frame
+		for slot in [Expedition.HUB, 0, 1, 2, 3]:
+			nav.choose_contact("field%d" % slot)
+			sector.autopilot.toggle()
+			await step_flight(sector, 3200, 20)
+			var remaining := ship.position.distance_to(Expedition.location(map, slot))
+			check(remaining < ExpeditionSites.SAMPLE_RANGE and ship.velocity.length() < 1, "M%d / %s brakes inside the field" % [map + 1, Expedition.name_for(map, slot)])
+		for index in Story.STEPS.size():
+			var step := Story.STEPS[index]
+			if not step.get("drift", false) or step["map"] != map:
+				continue
+			place(sector, ExpeditionSites.hub(map))
+			var story := {"step": index, "progress": 0}
+			session.combat.inventory["story"] = story
+			nav.choose_contact("story_" + step["id"])
+			sector.autopilot.toggle()
+			var required := int(step["required"]) * 60
+			var held := 0
+			for tick in 2000:
+				session.net_stats.server_tick = tick
+				var movement := sector.read_flight_movement(1.0 / 60.0)
+				ship.fly_command(1.0 / 60.0, movement, false, sector.read_cruise())
+				held = held + 1 if Story.on_site(Story.site(story, map, tick), ship) else 0
+				if held >= required:
+					break
+				if tick % 20 == 0:
+					await physics_frame
+			check(held >= required, "Continuous tracking through " + step["title"])
+	session.active = false
+
+
 func settle_planning(sector: Sector) -> void:
 	for frame in range(1000):
 		sector.read_flight_movement(1.0 / 60.0)
@@ -171,6 +218,10 @@ func settle_planning(sector: Sector) -> void:
 
 
 func run() -> void:
+	if "--field-flight" in OS.get_cmdline_user_args():
+		await fly_expeditions(make_sector("ExpeditionFlight"))
+		await finish()
+		return
 	if "--hud-only" in OS.get_cmdline_user_args():
 		await rendered_checks(make_sector("AutopilotHud"))
 		await finish()
