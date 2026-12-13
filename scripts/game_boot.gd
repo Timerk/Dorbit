@@ -15,6 +15,7 @@ extends Node
 signal sector_loaded(sector: Node)
 
 const SECTOR := "res://scenes/sector.tscn"
+const PUMP := "res://scripts/shader_pump.gd"
 ## Art the sector's setup loads: alien models (every map's aliens are created
 ## at start-up), the station and backdrop, and the console's icons and cards.
 const PRELOAD_FOLDERS := ["res://assets/aliens", "res://assets/sector", "res://assets/ui"]
@@ -48,6 +49,8 @@ const SETUP_END := 0.2
 ## A MenuBoot tip that names no key binding (bindings load with the sector).
 const TIP_INDEX := 3
 const HANDOFF := "dorbit_boot_handoff"
+## Shown while the sector's materials compile after its setup steps (ShaderStager).
+const SHADERS := "PREPARING GRAPHICS"
 const TIP := "Sell mined cargo in Cargo Trade; refined boosts strengthen shields, engines and lasers."
 
 var pending: PackedStringArray = []
@@ -71,6 +74,8 @@ var fill_glow: ColorRect
 var status: Label
 var percent: Label
 var tip: Label
+## Forward+ only: renders behind this screen until the sector has set up; see ShaderPump.
+var pump: SubViewport
 
 
 func _ready() -> void:
@@ -82,11 +87,24 @@ func _ready() -> void:
 	# textures from worker threads, so they load only the scene ahead.
 	if DisplayServer.get_name() != "headless":
 		build_screen()
+		start_pump()
 		paths.append_array(preload_paths(RenderingServer.get_current_rendering_method() == "gl_compatibility"))
 	for path in paths:
 		if ResourceLoader.load_threaded_request(path, "", true) == OK:
 			pending.append(path)
 	requested = pending.size()
+
+
+## Forward+ compiles shaders as a 3D render first meets them; this tiny view keeps
+## that going behind the screen. It is created before the threaded loads create
+## the sector's materials, and loaded here so the first frame needs only it and
+## GameSettings of the game's scripts.
+func start_pump() -> void:
+	if RenderingServer.get_current_rendering_method() != "forward_plus":
+		return
+	var script: GDScript = load(PUMP)
+	pump = script.new(script.call("start_effects"))
+	add_child(pump)
 
 
 ## Loadable resources under PRELOAD_FOLDERS. Listed from the folders rather than
@@ -265,6 +283,8 @@ func _process(delta: float) -> void:
 	if staged:
 		# MenuBoot, built with the console, continues the bar from here.
 		Engine.set_meta(HANDOFF, {"progress": shown_progress, "tip": TIP_INDEX})
+		if is_instance_valid(sector) and is_instance_valid(status) and sector.call("compiling_shaders") and sector.get("setup_queue").is_empty():
+			status.text = SHADERS
 		if is_instance_valid(sector) and not sector.get("setup_done"):
 			return
 		# The console and its boot screen are up.

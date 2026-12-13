@@ -132,6 +132,9 @@ var setup_done: bool = false
 var setup_progress: float = 0.0
 var setup_queue: Array[Callable] = []
 var setup_total: int = 0
+## Forward+ only: spreads the setup's shader compilation over its frames and,
+## once the last step has run, holds setup_done until it has finished.
+var shader_stager: ShaderStager
 ## Holds the station console's menus; the workshop menus join it a step later.
 var shop_layer: CanvasLayer
 
@@ -152,6 +155,9 @@ func _ready() -> void:
 	# ends; the boot screen covers the view meanwhile.
 	process_mode = Node.PROCESS_MODE_DISABLED
 	get_viewport().disable_3d = true
+	if ShaderStager.wanted():
+		shader_stager = ShaderStager.new(self)
+		add_child(shader_stager)
 	if run_setup_step():
 		get_tree().process_frame.connect(continue_setup)
 
@@ -173,19 +179,59 @@ func run_setup_step() -> bool:
 	var step: Callable = setup_queue.pop_front()
 	if step.call() == false:
 		setup_queue.clear()
+		end_shader_staging()
 		return false
-	setup_progress = 1.0 - float(setup_queue.size()) / float(setup_total)
-	if setup_queue.is_empty():
+	if is_instance_valid(shader_stager):
+		shader_stager.capture()
+	update_setup_progress()
+	if setup_queue.is_empty() and not compiling_shaders():
 		finish_setup()
 	return true
 
 
 func continue_setup() -> void:
-	if setup_queue.is_empty() or not run_setup_step() or setup_done:
+	if not setup_queue.is_empty():
+		if not run_setup_step():
+			get_tree().process_frame.disconnect(continue_setup)
+			return
+	elif not setup_done:
+		# After the last step, the parked materials come back a few per frame.
+		shader_stager.advance()
+		update_setup_progress()
+		if not compiling_shaders():
+			finish_setup()
+	if setup_done:
 		get_tree().process_frame.disconnect(continue_setup)
 
 
+## The shader stager still has geometry to give back its materials.
+func compiling_shaders() -> bool:
+	return is_instance_valid(shader_stager) and shader_stager.pending()
+
+
+## Steps run, plus material groups compiled when the shader stager runs. Groups
+## appear with the steps, so their total is estimated from the steps so far.
+func update_setup_progress() -> void:
+	var steps := setup_total - setup_queue.size()
+	if not is_instance_valid(shader_stager):
+		setup_progress = float(steps) / float(setup_total)
+		return
+	var groups := shader_stager.progress()
+	var expected := float(groups.y) * float(setup_total) / float(maxi(steps, 1))
+	var share := float(steps + groups.x) / (float(setup_total) + maxf(expected, float(groups.y)))
+	setup_progress = clampf(maxf(setup_progress, share), 0.0, 0.99)
+
+
+func end_shader_staging() -> void:
+	if is_instance_valid(shader_stager):
+		shader_stager.release()
+		shader_stager.free()
+	shader_stager = null
+
+
 func finish_setup() -> void:
+	end_shader_staging()
+	setup_progress = 1.0
 	setup_done = true
 	if staged_setup:
 		process_mode = Node.PROCESS_MODE_INHERIT

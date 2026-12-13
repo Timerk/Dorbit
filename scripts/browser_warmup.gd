@@ -304,7 +304,7 @@ func wants_sweep() -> bool:
 ## The highest preset a start sweeps: this machine's recommendation, or the
 ## player's own preset if higher.
 func sweep_ceiling() -> int:
-	return maxi(GameSettings.recommended_preset(), sector.settings.preset_index())
+	return sector.settings.warmup_ceiling()
 
 
 func pending_variants() -> Dictionary[String, GameSettings]:
@@ -376,7 +376,9 @@ func sweep_next() -> void:
 		finish()
 		return
 	sweep_current = sweep.keys()[0]
-	RenderPipeline.apply_view(sector, sweep[sweep_current])
+	# The player's soft-shadow filter stays: changing it would drop every
+	# pipeline compiled so far (RenderPipeline.apply).
+	RenderPipeline.apply_view(sector, sweep[sweep_current], false)
 	sweep.erase(sweep_current)
 	swept_variants += 1
 	restore()

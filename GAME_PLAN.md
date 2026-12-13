@@ -1517,6 +1517,17 @@ uses Compatibility; the dedicated server stays headless.
   step per frame (environment, backdrop, station, pilot, each map's aliens, HUD,
   menus), with the progress bar following the steps. The browser and dedicated
   servers load the sector directly and set it up in one frame.
+- Forward+ compiles a material's shaders the first time a 3D render processes
+  geometry that uses it, visible or not, so a cold first start compiled the
+  whole sector in its first drawn frame (about 21–24 s on an integrated GPU with
+  TAA). The boot scene now renders a tiny empty 3D view (`ShaderPump`) that turns
+  on the warm-up's effects (TAA, SSAO and others) before the loads create
+  materials. The setup parks each step's geometry on one shared material
+  (`ShaderStager`), then after the last step draws each material group as a
+  proxy in that view and gives it back its materials, one group per frame
+  (several when they are already compiled), under "PREPARING GRAPHICS". The
+  warm-up sweep keeps the player's soft-shadow filter, because changing it makes
+  Forward+ discard every compiled pipeline.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
   see `PERFORMANCE.md` for the integrated-GPU results.
 
