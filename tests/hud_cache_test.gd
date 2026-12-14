@@ -38,6 +38,7 @@ func run() -> void:
 	var safe := navigation.destination()
 	check(safe["key"] == "safe" and safe["position"].distance_to(SectorMaps.origin(sector.map_id)) < Sector.MAP_RADIUS, "Radiation guidance still points to safe space")
 	sector.player.position = Sector.SPAWN_POSITION
+	check_friend_labels(navigation)
 
 	var long_text := "DESTINATION / A VERY LONG CONTACT NAME THAT DOES NOT FIT"
 	var fitted := FlightHud.fit_pixels(long_text, 18, 120)
@@ -65,3 +66,27 @@ func run() -> void:
 	sector.queue_free()
 	await process_frame
 	quit(0 if failures == 0 else 1)
+
+
+func check_friend_labels(navigation: FlightNavigation) -> void:
+	var session := sector.session
+	var was_active := session.active
+	session.active = true
+	var first := 1733335337
+	var second := 1733205337
+	var newcomer := 1733065337
+	session.ships[first] = Pilot.new()
+	session.ships[second] = Pilot.new()
+	navigation.choose_contact("friend%d" % second)
+	var label := navigation.friend_label(second)
+	check(label == "FRIEND 02" and navigation.friend_label(first) == "FRIEND 01", "Similar ten-digit peers have distinct compact markers")
+	check(navigation.destination()["name"] == label and navigation.destination()["ship"] == session.ships[second], "The waypoint shares the marker label and retains the selected ship")
+	session.ships[first].free()
+	session.ships.erase(first)
+	session.ships[newcomer] = Pilot.new()
+	check(navigation.friend_label(newcomer) == "FRIEND 01" and navigation.destination()["name"] == label, "A new peer reuses the vacant slot without renumbering the remaining pilot")
+	for id in [second, newcomer]:
+		session.ships[id].free()
+		session.ships.erase(id)
+	session.active = was_active
+	navigation.sync_waypoint()

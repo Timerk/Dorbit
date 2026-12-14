@@ -33,6 +33,7 @@ var overview_legend: Label
 var tabs: TabContainer
 var network_plot: NetworkPlot
 var contact_cache: Array[Dictionary] = []
+var friend_labels: Dictionary[int, String] = {}
 var contact_cache_map := -1
 var contact_builds := 0
 var contact_buttons_build := -1
@@ -317,6 +318,19 @@ func has_contact(key: String) -> bool:
 	return false
 
 
+## Local to this HUD. Keep slots through docking and contact-list rebuilds.
+func friend_label(id: int) -> String:
+	if not friend_labels.has(id):
+		for peer: int in friend_labels.keys():
+			if not sector.session.ships.has(peer):
+				friend_labels.erase(peer)
+		var slot := 1
+		while friend_labels.find_key("FRIEND %02d" % slot) != null:
+			slot += 1
+		friend_labels[id] = "FRIEND %02d" % slot
+	return friend_labels[id]
+
+
 func build_contacts() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if sector.map_id == 0:
@@ -333,7 +347,7 @@ func build_contacts() -> Array[Dictionary]:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
 			if ship != sector.player and ship.alive and ship.map_id == sector.map_id and not ship.get_meta("docked", false):
-				result.append({"key": "friend%d" % id, "name": "Pilot %d" % id, "position": ship.position, "color": FlightHud.CYAN, "ship": ship})
+				result.append({"key": "friend%d" % id, "name": friend_label(id), "position": ship.position, "color": FlightHud.CYAN, "ship": ship})
 	if sector.wingman != null and sector.wingman.ship.visible:
 		result.append({"key": "wingman", "name": OfflineWingman.RADAR_NAME, "position": sector.wingman.ship.position, "color": OfflineWingman.COLOR, "ship": sector.wingman.ship, "bot": true})
 	return result
