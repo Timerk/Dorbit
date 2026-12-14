@@ -152,6 +152,8 @@ func check_campaign_backdrops() -> void:
 		check(planet_material.get_shader_parameter("volcanic_amount") == (1.0 if map == 5 else 0.0),
 			"Volcanic night terrain is specific to Korrath Bastion")
 		check(backdrop.has_node("PlanetDustRing") == (map in [1, 6]), "Dust rings mark the Outer Patrol and Sylith Hollow")
+		if map == 1:
+			check_outer_patrol_depth(backdrop)
 		check(backdrop.has_node("SupplyStaging") == (map == 0), "Outpost 01 has a dedicated reconstruction gantry")
 		check(backdrop.has_node("OrbitalDebris") == (map == 0), "The Outpost colony has its own orbital debris field")
 		if map == 0:
@@ -267,6 +269,25 @@ func static_obstacles(node: Node) -> Array:
 	for child: Node in node.get_children():
 		shapes.append_array(static_obstacles(child))
 	return shapes
+
+
+func check_outer_patrol_depth(backdrop: Node3D) -> void:
+	# Arrival looks down -Z. Project the entire tilted disc onto that axis,
+	# excluding the transparent corners of the square ring mesh.
+	var ring := backdrop.get_node("PlanetDustRing") as MeshInstance3D
+	var radius := (ring.mesh as PlaneMesh).size.x * 0.5
+	var near_edge := ring.global_position.z + radius * Vector2(ring.global_basis.x.z, ring.global_basis.z.z).length()
+	var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
+	var foreground := maxf(near_edge, planet.global_position.z + (planet.mesh as SphereMesh).radius)
+	var collectors := 0
+	for child: Node in backdrop.get_children():
+		if not child.has_meta("extraction_target"):
+			continue
+		collectors += 1
+		for part: MeshInstance3D in child.get_children():
+			var bounds: AABB = part.global_transform * part.get_aabb()
+			check(bounds.position.z > foreground, "M2 collector armor and trusses clear the planet and near dust band")
+	check(collectors == 2, "Both Outer Patrol collectors are present")
 
 
 func check_background_bounds(node: Node, origin: Vector3) -> void:
