@@ -166,6 +166,13 @@ ships are preserved. The renderer's `--review` flag adds hangar and six mesh
 views; without it, only shop thumbnails are rebuilt. Rendering requires a
 graphics display. The final import refreshes shop thumbnails for the game pack.
 
+Driftward (`yamato`) has a later frame and paint pass. The original Blender
+export alone omits the swept arch and engine braces. To reproduce the current
+ship, use the frozen base and scripts in the art archive at
+`art/driftward-profile-9094cbc/README.md`. Copy the verified `yamato.glb` to
+`assets/ships/` before importing and rendering its shop thumbnail. If the
+base mesh changes, recheck the attachment points and atlas mapping first.
+
 ## Validation
 
 Checked with Godot's Compatibility renderer on Windows:
