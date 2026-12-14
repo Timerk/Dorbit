@@ -30,7 +30,7 @@ func _draw() -> void:
 	draw_field()
 	draw_streaks()
 	draw_gate()
-	draw_route()
+	draw_route(unit)
 
 
 func draw_field() -> void:
@@ -88,18 +88,25 @@ func draw_gate() -> void:
 			draw_colored_polygon(PackedVector2Array([axis * 168, axis * 175 + wing, axis * 175 - wing]), StationUi.AMBER)
 
 
-func title_size() -> int:
-	var width := StationUi.BOLD.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x
-	return floori(48 * minf(1.0, TITLE_WIDTH / width))
+func title_size(unit: float) -> int:
+	var pixels := maxi(1, roundi(48 * unit))
+	var width := StationUi.BOLD.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	return maxi(1, floori(pixels * minf(1.0, TITLE_WIDTH * unit / width)))
 
 
-func draw_route() -> void:
-	draw_string(StationUi.FONT, Vector2(-100, -43), "GATE TRANSIT", HORIZONTAL_ALIGNMENT_CENTER, 200, 17, StationUi.AMBER)
+func draw_route(unit: float) -> void:
 	for side in [-1, 1]:
 		draw_line(Vector2(side * 57, -49), Vector2(side * 88, -49), Color(StationUi.AMBER, 0.64))
-	var pixels := title_size()
-	draw_string(StationUi.BOLD, Vector2(-170, roundf(pixels * 0.33)), title, HORIZONTAL_ALIGNMENT_CENTER, 340, pixels, Color("f1faff"))
-	draw_string(StationUi.FONT, Vector2(-82, 61), departure, HORIZONTAL_ALIGNMENT_CENTER, 48, 21, Color("a6bbc9"))
 	draw_line(Vector2(-31, 54), Vector2(30, 54), Color(ICE, 0.55), 1.0, true)
 	draw_polyline(PackedVector2Array([Vector2(23, 49), Vector2(30, 54), Vector2(23, 59)]), accent, 2.0, true)
-	draw_string(StationUi.BOLD, Vector2(34, 63), arrival, HORIZONTAL_ALIGNMENT_CENTER, 48, 27, accent)
+	# Rasterize at the actual viewport size so the ring never magnifies small glyphs.
+	draw_set_transform((size * 0.5).round())
+	var pixels := title_size(unit)
+	draw_string(StationUi.FONT, (Vector2(-100, -43) * unit).round(), "GATE TRANSIT",
+			HORIZONTAL_ALIGNMENT_CENTER, 200 * unit, roundi(17 * unit), StationUi.AMBER)
+	draw_string(StationUi.BOLD, Vector2(-170 * unit, pixels * 0.33).round(), title,
+			HORIZONTAL_ALIGNMENT_CENTER, 340 * unit, pixels, Color("f1faff"))
+	draw_string(StationUi.FONT, (Vector2(-82, 61) * unit).round(), departure,
+			HORIZONTAL_ALIGNMENT_CENTER, 48 * unit, roundi(21 * unit), Color("a6bbc9"))
+	draw_string(StationUi.BOLD, (Vector2(34, 63) * unit).round(), arrival,
+			HORIZONTAL_ALIGNMENT_CENTER, 48 * unit, roundi(27 * unit), accent)

@@ -52,8 +52,10 @@ func check_gate_covers() -> void:
 		check(cover.departure == SectorMaps.code(source) and cover.arrival + " / " + cover.title == map["name"].to_upper(), "Transit shows the departure code and full destination")
 		check(cover.accent == map["color"] and cover.color.a == 1.0, "Transit uses the destination tint on an opaque field")
 		check(cover.anchor_right == 1.0 and cover.anchor_bottom == 1.0 and not cover.is_processing(), "Transit fills the viewport without continuous animation")
-		var width := StationUi.BOLD.get_string_size(cover.title, HORIZONTAL_ALIGNMENT_LEFT, -1, cover.title_size()).x
-		check(width <= GateCover.TITLE_WIDTH + 2.0, "Destination fits between gate markers at minimum window size")
+		for unit in [1.0, 2.4]:
+			var pixels := cover.title_size(unit)
+			var width := StationUi.BOLD.get_string_size(cover.title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+			check(width <= GateCover.TITLE_WIDTH * unit + 2.0 and pixels >= 28 * unit, "Destination fits at native size between gate markers")
 		cover.free()
 
 
