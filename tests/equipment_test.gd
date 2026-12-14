@@ -154,6 +154,13 @@ func check_inventory_layout(client: Sector) -> void:
 		check(fitting.get_global_rect().position.y >= MainMenu.HEADER_HEIGHT and fitting.specifications.is_visible_in_tree() and not client.main_menu.start_button.is_visible_in_tree(), "Docked grouped inventory retains specifications and keeps Start exclusive to Overview")
 	scroll.scroll_vertical = 0
 	await screenshot(client, "equipment-large-window")
+	client.get_viewport().size = Vector2i(2560, 1440)
+	await settle()
+	var lower_tile := fitting.stored.values()[21] as EquipmentTile
+	lower_tile.grab_focus()
+	await settle()
+	check(scroll.get_global_rect().encloses(lower_tile.get_global_rect()), "The full focus border fits after scrolling to a lower row at 1440p")
+	lower_tile.release_focus()
 	client.get_viewport().size = Vector2i(960, 600)
 	combat.inventory = committed
 	await settle()

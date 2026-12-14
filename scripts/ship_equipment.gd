@@ -15,7 +15,9 @@ var browse_shop: Button
 var storage_groups: VBoxContainer
 var storage_filter: OptionButton
 var filter_category: String = "all"
-var empty_storage: Label
+var empty_storage: VBoxContainer
+var storage_title: Label
+var storage_hint: Label
 var remove_button: Button
 var trade_button: Button
 var trade_menu: PlayerTradeMenu
@@ -126,13 +128,25 @@ func _ready() -> void:
 	storage_groups.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	storage_groups.add_theme_constant_override("separation", 8)
 	scroll.add_child(storage_groups)
-	empty_storage = StationUi.text(storage_rows, "Inventory empty", 18, StationUi.MUTED)
+	empty_storage = VBoxContainer.new()
+	empty_storage.alignment = BoxContainer.ALIGNMENT_CENTER
 	empty_storage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	empty_storage.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	empty_storage.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	empty_storage.add_theme_constant_override("separation", 10)
+	storage_rows.add_child(empty_storage)
+	var crate := TextureRect.new()
+	crate.texture = preload("res://assets/ui/menu/cargo.svg")
+	crate.modulate = FlightHud.CYAN
+	crate.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	crate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	empty_storage.add_child(crate)
+	storage_title = StationUi.text(empty_storage, "", 20)
+	storage_title.add_theme_font_override("font", StationUi.BOLD)
+	storage_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	storage_hint = StationUi.text(empty_storage, "", 16, StationUi.MUTED)
+	storage_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	browse_shop = StationUi.button(storage_rows, "BROWSE SHOP", func(): sector.main_menu.select_page("shop"))
 	# Forward drops across the whole inventory, including its caption and empty area.
-	for control: Control in [storage_rows.get_parent(), storage_rows, scroll, storage_groups, storage_count, empty_storage]:
+	for control: Control in [storage_rows.get_parent(), storage_rows, scroll, storage_groups, storage_count, empty_storage, storage_title, storage_hint]:
 		control.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
 	# Reserve a line so inspecting an item never moves the grid under the pointer.
 	detail = StationUi.text(rows, "", 16)
@@ -232,6 +246,7 @@ func rebuild_slots(model_id: String) -> void:
 			tile.slot = slot
 			tile.compact = true
 			tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tile.focus_entered.connect(reveal_tile.bind(tile, slot_rows.get_parent()), CONNECT_DEFERRED)
 			group.add_child(tile)
 			slots[slot] = tile
 	# Leave clearance below the last row when the shared menu scales its scroll
@@ -383,14 +398,29 @@ func refresh_storage() -> void:
 			var tile := EquipmentTile.new()
 			tile.screen = self
 			tile.item_id = id
+			tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tile.focus_entered.connect(reveal_tile.bind(tile, storage_groups.get_parent()), CONNECT_DEFERRED)
 			grid.add_child(tile)
 			stored[id] = tile
 	storage_count.text = "INVENTORY / %d" % total if filter_category == "all" else "INVENTORY / %d OF %d" % [stored.size(), total]
 	empty_storage.visible = stored.is_empty()
 	browse_shop.visible = total == 0 and is_instance_valid(sector.main_menu) and sector.main_menu.visible
 	(storage_groups.get_parent() as ScrollContainer).visible = not stored.is_empty()
-	empty_storage.text = "No spare equipment\n\nDrag fitted items here to store them, or buy equipment in the shop." if total == 0 else "No %s" % STORAGE_CATEGORIES.get(filter_category, "items").to_lower()
+	storage_title.text = "No spare equipment" if total == 0 else "No %s" % STORAGE_CATEGORIES.get(filter_category, "items").to_lower()
+	storage_hint.text = "Drag fitted items here to store them." if total == 0 else "Choose another filter to see stored items."
 	empty_storage.tooltip_text = "Buy items in the shop or drag an installed item here to remove it." if total == 0 else "Choose another inventory filter."
+
+
+## Native follow_focus can round down by one logical pixel on a scaled page.
+## Leave room for the border after the scroll container has followed the key.
+func reveal_tile(tile: EquipmentTile, scroll: ScrollContainer) -> void:
+	if not is_instance_valid(tile) or not tile.has_focus():
+		return
+	var rect := scroll.get_global_transform().affine_inverse() * tile.get_global_rect()
+	if rect.end.y > scroll.size.y - 4:
+		scroll.scroll_vertical += ceili(rect.end.y - scroll.size.y + 4)
+	elif rect.position.y < 4:
+		scroll.scroll_vertical -= ceili(4 - rect.position.y)
 
 
 func quick_equip(id: String) -> void:
