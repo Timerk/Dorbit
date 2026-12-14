@@ -1342,6 +1342,10 @@ func update_ship_shield(value: float, maximum: float, delta: float, flying: bool
 	var tracking := flying and ship_shield.primed and maximum > 0.0
 	var hit := ship_shield.update(value, maximum, delta)
 	var charge := ship_shield.target
+	if charge == 0.0:
+		# Clear the trail so it cannot reappear when recharge starts.
+		ship_shield.ghost = 0.0
+		ship_shield.hold = 0.0
 	if not tracking or charge >= 1.0:
 		shield_depleted = false
 		shield_recovery = 0.0
@@ -1361,7 +1365,15 @@ func ship_tag(critical: bool) -> String:
 		return "SHIELDS DOWN"
 	if critical:
 		return "HULL CRITICAL"
+	if shield_depleted:
+		return "SHIELDS DOWN"
 	return SHIELD_RECOVERY_TAG if shield_recovery > 0.0 else ""
+
+
+func ship_tag_alpha(critical: bool, pulse: float, reduce_motion: bool) -> float:
+	if reduce_motion or (not critical and ship_shield.broken <= 0.0):
+		return 1.0
+	return 0.55 + 0.45 * pulse
 
 
 func draw_ship_panel() -> void:
@@ -1383,7 +1395,7 @@ func draw_ship_panel() -> void:
 	if not tag.is_empty():
 		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12
 		var tag_color := RED if tag == "HULL CRITICAL" else CYAN
-		var blink := 1.0 if tag == SHIELD_RECOVERY_TAG or sector.settings.reduce_motion else 0.55 + 0.45 * pulse
+		var blink := ship_tag_alpha(critical, pulse, sector.settings.reduce_motion)
 		text_at(Vector2(rect.end.x - 18 - tag_width + 12, rect.position.y + 27), tag, 13, Color(tag_color, blink))
 	text_at(rect.position + Vector2(18, 28), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
 	divider(rect, 40.0, accent)
