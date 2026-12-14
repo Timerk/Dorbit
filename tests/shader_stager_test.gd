@@ -49,7 +49,7 @@ func check_effects() -> void:
 	pump.free()
 
 
-## A finished staging is recorded, so a warm cache skips the pump next start.
+## A finished staging is recorded. Warm TAA views must never restart staging.
 func check_record() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ShaderPump.RECORD_PATH))
 	var high := {"temporal": true, "ssao": true, "bloom": true}
@@ -57,6 +57,21 @@ func check_record() -> void:
 	ShaderPump.record_compiled(high)
 	check(ShaderPump.compiled(high) and ShaderPump.compiled(high.merged({"ssr": false})), "A record covers the same effects")
 	check(not ShaderPump.compiled(high.merged({"ssr": true})), "More effects need a new staging")
+	var cold := ShaderPump.for_effects(high.merged({"ssr": true}), 1, true)
+	root.add_child(cold)
+	check(ShaderPump.current == cold and cold.effects_left.has("ssr"), "A cache miss still stages every effect")
+	cold.free()
+	check(ShaderPump.for_effects(high, 1, false) == null, "A cached start on other hardware skips the pump")
+	for aa in [0, 2]:
+		check(ShaderPump.for_effects(high, aa, true) == null, "Off and FSR 2 skip the warm view even when the sweep includes TAA")
+	var warm := ShaderPump.for_effects(high, 1, true)
+	root.add_child(warm)
+	check(warm.use_taa and warm.effects_left.is_empty() and warm.stage == null, "A warm desktop TAA view needs no proxies or effect sweep")
+	check(ShaderPump.current == null and ShaderPump.compiled(high), "The warm view never registers as the staging pump")
+	check(warm.render_target_update_mode == SubViewport.UPDATE_DISABLED and RenderingServer.frame_post_draw.is_connected(warm.begin_warm_view), "The loading screen draws before the warm view")
+	warm.begin_warm_view()
+	check(warm.render_target_update_mode == SubViewport.UPDATE_ONCE, "After the first draw the warm view prepares motion vectors once")
+	warm.free()
 	BrowserWarmup.record_variants(PackedStringArray(["fsr2"]))
 	check(ShaderPump.compiled(high) and "fsr2" in BrowserWarmup.recorded_variants(), "The warm-up's record keeps the staging record")
 	ShaderPump.record_compiled({})

@@ -192,6 +192,7 @@ func run() -> void:
 
 	# Boot screen: completes on its own and lets input through.
 	var boot := fx.boot
+	check_boot_handoff(boot)
 	boot.start()
 	await process_frame
 	check(boot.visible and boot.running and boot.mouse_filter == Control.MOUSE_FILTER_IGNORE, "The boot screen starts without taking mouse input")
@@ -287,6 +288,31 @@ class SweepWarmup extends Node:
 class PlainWarmup extends Node:
 	func busy() -> bool:
 		return true
+
+
+func check_boot_handoff(boot: MenuBoot) -> void:
+	# The console is ready. Simulate a short load, then the final staged handoff.
+	Engine.set_meta(MenuBoot.HANDOFF, {"first_draw_ms": Time.get_ticks_msec() - 150, "progress": 0.2})
+	boot.start()
+	boot.shown_progress = 1.0
+	boot._process(0.01)
+	check(boot.done and boot.running, "A short desktop load still gets the rest of the reveal")
+	var start := Time.get_ticks_msec() - 2000
+	Engine.set_meta(MenuBoot.HANDOFF, {"first_draw_ms": start, "progress": 0.2})
+	boot._process(0.01)
+	check(boot.finished and boot.elapsed < 0.1, "The final handoff counts visible time without advancing the timeout")
+	Engine.set_meta(MenuBoot.HANDOFF, {"first_draw_ms": start, "progress": 0.2})
+	boot.start()
+	boot._process(0.01)
+	check(boot.running and boot.shown_progress < 1.0, "A long load still waits for the progress bar")
+	boot.shown_progress = 1.0
+	boot._process(0.01)
+	check(boot.finished, "The initial handoff counts the same loading screen once")
+	boot.start()
+	boot.shown_progress = 1.0
+	boot._process(0.01)
+	check(boot.running, "Starting without a handoff gets a fresh minimum")
+	boot.finish(0.0)
 
 
 ## The boot screen shows a cold profile's preset sweep as a readiness step,

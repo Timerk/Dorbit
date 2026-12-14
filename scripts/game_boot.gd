@@ -62,6 +62,7 @@ var hold: int = 0
 var requested: int = 0
 var elapsed: float = 0.0
 var shown_progress: float = 0.0
+var first_draw_ms := -1
 var screen: Control
 var beam: TextureRect
 var halo: TextureRect
@@ -103,12 +104,9 @@ func start_pump() -> void:
 	if RenderingServer.get_current_rendering_method() != "forward_plus":
 		return
 	var script: GDScript = load(PUMP)
-	var effects: Dictionary = script.call("start_effects")
-	# A warm shader cache compiles faster in one frame than spread out.
-	if script.call("compiled", effects):
-		return
-	pump = script.new(effects)
-	add_child(pump)
+	pump = script.call("for_start")
+	if pump != null:
+		add_child(pump)
 
 
 ## Loadable resources under PRELOAD_FOLDERS. Listed from the folders rather than
@@ -135,6 +133,7 @@ static func collect(folder: String, paths: PackedStringArray) -> void:
 
 
 func build_screen() -> void:
+	RenderingServer.frame_post_draw.connect(record_first_draw, CONNECT_ONE_SHOT)
 	var layer := CanvasLayer.new()
 	layer.layer = 100
 	add_child(layer)
@@ -278,6 +277,20 @@ func load_fraction() -> float:
 	return done / float(requested)
 
 
+func record_first_draw() -> void:
+	first_draw_ms = Time.get_ticks_msec()
+
+
+func hand_over_screen() -> void:
+	Engine.set_meta(HANDOFF, {"progress": shown_progress, "tip": TIP_INDEX, "first_draw_ms": first_draw_ms})
+
+
+func clear_unused_handoff() -> void:
+	# A skip during setup_finished can stop MenuBoot before its first tick.
+	if Engine.has_meta(HANDOFF) and Engine.get_meta(HANDOFF).get("first_draw_ms") == first_draw_ms:
+		Engine.remove_meta(HANDOFF)
+
+
 func _process(delta: float) -> void:
 	elapsed += delta
 	if is_instance_valid(screen):
@@ -286,13 +299,14 @@ func _process(delta: float) -> void:
 		layout()
 	if staged:
 		# MenuBoot, built with the console, continues the bar from here.
-		Engine.set_meta(HANDOFF, {"progress": shown_progress, "tip": TIP_INDEX})
+		hand_over_screen()
 		if is_instance_valid(sector) and is_instance_valid(status) and sector.call("compiling_shaders") and sector.get("setup_queue").is_empty():
 			status.text = SHADERS
 		if is_instance_valid(sector) and not sector.get("setup_done"):
 			return
 		# The console and its boot screen are up.
 		staged = false
+		clear_unused_handoff.call_deferred()
 		for child in get_children():
 			child.queue_free()
 	if is_instance_valid(sector):
@@ -320,7 +334,7 @@ func swap(scene: PackedScene) -> void:
 	if is_instance_valid(screen):
 		# MenuBoot continues this screen without replaying its reveal. Engine
 		# metadata keeps MenuBoot's script graph out of this scene.
-		Engine.set_meta(HANDOFF, {"progress": shown_progress, "tip": TIP_INDEX})
+		hand_over_screen()
 	sector = scene.instantiate()
 	# Behind the drawn screen, the sector builds itself across frames.
 	staged = is_instance_valid(screen) and "staged_setup" in sector

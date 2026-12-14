@@ -34,6 +34,9 @@ var sector: Sector
 var running := false
 var finished := false
 var elapsed := 0.0
+## GameBoot and this screen share one minimum display time. Timeouts and
+## animation clocks still start when the console takes over.
+var first_draw_ms := -1
 var progress := 0.0
 var shown_progress := 0.0
 var tip_index := 0
@@ -171,6 +174,7 @@ func start() -> void:
 	running = true
 	finished = false
 	elapsed = 0.0
+	first_draw_ms = -1
 	progress = 0.0
 	shown_progress = 0.0
 	tip_time = 0.0
@@ -188,9 +192,7 @@ func start() -> void:
 	# GameBoot drew this same screen while the sector loaded: continue it
 	# (bar, tip, light sweep) instead of replaying the brand reveal.
 	if Engine.has_meta(HANDOFF):
-		var handoff: Dictionary = Engine.get_meta(HANDOFF)
-		Engine.remove_meta(HANDOFF)
-		shown_progress = float(handoff.get("progress", 0.0))
+		var handoff := take_handoff()
 		tip_index = int(handoff.get("tip", tip_index)) % tips().size()
 		tip.text = tips()[tip_index]
 		brand.modulate.a = 1.0
@@ -324,14 +326,21 @@ func _input(event: InputEvent) -> void:
 		finish(0.18)
 
 
+func take_handoff() -> Dictionary:
+	var handoff: Dictionary = Engine.get_meta(HANDOFF)
+	Engine.remove_meta(HANDOFF)
+	shown_progress = maxf(shown_progress, float(handoff.get("progress", 0.0)))
+	first_draw_ms = int(handoff.get("first_draw_ms", first_draw_ms))
+	return handoff
+
+
 func _process(delta: float) -> void:
 	if not running:
 		return
 	# GameBoot kept its screen up while the sector set up in steps; the bar
 	# continues from where that screen left it.
 	if Engine.has_meta(HANDOFF):
-		shown_progress = maxf(shown_progress, float((Engine.get_meta(HANDOFF) as Dictionary).get("progress", 0.0)))
-		Engine.remove_meta(HANDOFF)
+		take_handoff()
 	# Scripts that hide the console to render the flight view (galleries,
 	# benchmarks) and flight itself never show the boot screen.
 	if not console_in_use():
@@ -355,7 +364,10 @@ func _process(delta: float) -> void:
 	StationUi.set_text(status, phase)
 	StationUi.set_text(percent, "%d%%" % roundi(shown_progress * 100.0))
 	var timed_out := elapsed >= LIMIT and (stall >= STALL or not warming())
-	if (done and shown_progress >= 0.999 and elapsed >= (0.6 if MenuMotion.reduced else MINIMUM)) or timed_out:
+	var displayed := elapsed
+	if first_draw_ms >= 0:
+		displayed = maxf(elapsed, (Time.get_ticks_msec() - first_draw_ms) * 0.001)
+	if (done and shown_progress >= 0.999 and displayed >= (0.6 if MenuMotion.reduced else MINIMUM)) or timed_out:
 		finish(0.5)
 
 

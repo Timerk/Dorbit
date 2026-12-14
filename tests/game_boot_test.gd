@@ -61,23 +61,31 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	await staged_boot()
+	await staged_boot(true)
 	print("Boot checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(1 if failures > 0 else 0)
 
 
 ## A rendered start keeps the boot screen up while the sector sets up one step
 ## per frame, fills the bar to MenuBoot's start and then hands over.
-func staged_boot() -> void:
+func staged_boot(skip := false) -> void:
 	var boot: GameBoot = preload("res://scenes/boot.tscn").instantiate()
 	root.add_child(boot)
 	# Headless runs draw no boot screen; build it as a rendered start would.
 	boot.build_screen()
+	boot.record_first_draw()
 	var frames := 0
 	while not is_instance_valid(boot.sector) and frames < 3000:
 		await process_frame
 		frames += 1
 	var sector: Sector = boot.sector
 	check(sector != null and sector.staged_setup and not sector.setup_done and boot.staged, "Behind the boot screen the sector sets up in steps")
+	if skip:
+		sector.setup_finished.connect(func():
+			var event := InputEventKey.new()
+			event.keycode = KEY_A
+			event.pressed = true
+			sector.main_menu.fx.boot._input(event), CONNECT_ONE_SHOT)
 	check(boot.status.text == "INITIALIZING SYSTEMS", "The boot screen names the setup step")
 	var shown: Array[float] = []
 	var covered := true
@@ -97,7 +105,13 @@ func staged_boot() -> void:
 	await process_frame
 	var menu_boot: MenuBoot = sector.main_menu.fx.boot
 	check(not is_instance_valid(boot.screen) and not Engine.has_meta(GameBoot.HANDOFF), "The boot screen hands over once setup ends")
-	check(menu_boot.running and menu_boot.shown_progress >= last - 0.001, "MenuBoot continues the bar without running backwards (%.3f from %.3f)" % [menu_boot.shown_progress, last])
+	check(menu_boot.first_draw_ms >= 0 and menu_boot.first_draw_ms == boot.first_draw_ms, "The console keeps the timestamp of the first loading frame")
+	if skip:
+		check(menu_boot.finished, "The console accepts a skip before its first process tick")
+		menu_boot.start()
+		check(menu_boot.first_draw_ms == -1 and menu_boot.shown_progress == 0.0, "A skipped handoff cannot carry over to another reveal")
+	else:
+		check(menu_boot.running and menu_boot.shown_progress >= last - 0.001, "MenuBoot continues the bar without running backwards (%.3f from %.3f)" % [menu_boot.shown_progress, last])
 	for i in GameBoot.HOLD_FRAMES + 2:
 		await process_frame
 	check(not is_instance_valid(boot), "The boot scene frees itself after the staged setup")

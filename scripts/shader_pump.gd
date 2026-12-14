@@ -16,10 +16,11 @@ extends SubViewport
 ## the sector's materials keeps that from queueing one large compile.
 ##
 ## Once a staged setup has compiled every material for this game version,
-## driver and set of effects, RECORD_PATH says so and later starts skip the
-## pump and the staging: from the shader cache, the whole compile took about
+## driver and set of effects, RECORD_PATH says so and later starts skip
+## staging. From the shader cache, the whole compile took about
 ## 4 s of one frame on an integrated GPU, and spreading it slowed the loads and
-## setup steps around it by more than that.
+## setup steps around it by more than that. On high-end Windows Vulkan GPUs
+## a small TAA view can prepare motion vectors without restaging geometry.
 ##
 ## It depends only on GameSettings, so GameBoot can load it without the game's
 ## script graph.
@@ -33,7 +34,7 @@ const PROPERTIES := {"ssao": "ssao_enabled", "ssil": "ssil_enabled", "ssr": "ssr
 ## Shared with BrowserWarmup's record of swept variants.
 const RECORD_PATH := "user://shader-warmup.cfg"
 
-## The pump GameBoot is rendering, if any; ShaderStager draws proxies in it.
+## Only the full pump registers here. ShaderStager draws proxies in it.
 static var current: ShaderPump
 
 ## Holds the proxies drawn this frame.
@@ -41,11 +42,11 @@ var stage: Node3D
 var camera: Camera3D
 ## Effects still to switch on, one per frame, so their compiles spread out.
 var effects_left: Array[String] = []
-## The effects this pump compiles for, as start_effects() gave them.
+## The effects this pump compiles for.
 var effects: Dictionary = {}
 
 
-func _init(start: Dictionary = {}) -> void:
+func _init(start: Dictionary = {}, staging := true) -> void:
 	effects = start
 	name = "ShaderPump"
 	size = SIZE
@@ -58,6 +59,10 @@ func _init(start: Dictionary = {}) -> void:
 		if effects.get(effect, false):
 			effects_left.append(effect)
 	add_child(camera)
+	if not staging:
+		# Let the loading screen draw once before preparing motion vectors.
+		render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
 	stage = Node3D.new()
 	stage.name = "Stage"
 	stage.position = Vector3(0.0, 0.0, -STAGE_DISTANCE)
@@ -65,7 +70,14 @@ func _init(start: Dictionary = {}) -> void:
 
 
 func _enter_tree() -> void:
-	current = self
+	if stage != null:
+		current = self
+	else:
+		RenderingServer.frame_post_draw.connect(begin_warm_view, CONNECT_ONE_SHOT)
+
+
+func begin_warm_view() -> void:
+	render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func _exit_tree() -> void:
@@ -81,7 +93,7 @@ func _process(_delta: float) -> void:
 
 ## Effects for this start: the saved settings, or this machine's recommended
 ## preset on a first start, plus every preset the warm-up will sweep.
-static func start_effects() -> Dictionary:
+static func for_start() -> ShaderPump:
 	var settings := GameSettings.new()
 	var config := ConfigFile.new()
 	if config.load(GameSettings.PATH) == OK:
@@ -89,7 +101,17 @@ static func start_effects() -> Dictionary:
 		settings.normalize_antialiasing()
 	else:
 		settings.apply_preset(GameSettings.recommended_preset())
-	return settings.warmup_effects()
+	var desktop := OS.has_feature("windows") and RenderingServer.get_current_rendering_driver_name() == "vulkan" and GameSettings.recommended_preset() == 3
+	return for_effects(settings.warmup_effects(), settings.temporal_aa, desktop)
+
+
+static func for_effects(start: Dictionary, temporal_aa: int, warm_taa: bool) -> ShaderPump:
+	if not compiled(start):
+		return ShaderPump.new(start)
+	# The sweep includes TAA even on some Off and FSR 2 configurations.
+	if warm_taa and temporal_aa == 1:
+		return ShaderPump.new({"temporal": true}, false)
+	return null
 
 
 static func environment(enabled: Dictionary) -> Environment:
