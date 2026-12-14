@@ -171,6 +171,9 @@ func check_departure(client: Sector) -> void:
 		camera.elapsed = lerpf(BayDeparture.CUT, BayDeparture.DURATION, step / 60.0)
 		camera.frame(0.0)
 		var offset := camera.global_position - camera.hull.global_position
+		if step == 0:
+			var bearing := offset.slide(Vector3.UP)
+			check(bearing.angle_to(camera.hull.global_basis.x) < deg_to_rad(5.0), "The exterior cut opens broadside with the bay clear of the hull")
 		minimum_elevation = minf(minimum_elevation, offset.normalized().dot(camera.hull.global_basis.y))
 		closest = minf(closest, offset.length())
 		if offset.angle_to(camera.global_basis.z) > deg_to_rad(camera.fov * 0.4):

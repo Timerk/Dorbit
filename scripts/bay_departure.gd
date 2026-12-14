@@ -94,11 +94,11 @@ func frame(delta: float) -> void:
 		var bank := sin(PI * u)
 		hull.global_transform = Transform3D(Basis.looking_at(tangent).rotated(tangent, -0.32 * bank), point)
 		var chase := sector.player.camera
-		# Track relative to the moving hull. Crane over the outside wing as it
-		# banks, then settle into the actual chase offset for this pilot's berth.
+		# Open broadside to keep the bay sill and arm clear of the hull.
+		# Crane over the outside wing, then settle into this pilot's chase offset.
 		# Ease the pan separately so it settles into chase without an abrupt swing.
 		var pan := t * (1.5 - 0.5 * t * t)
-		var offset := Vector3(-15, 8, 9).bezier_interpolate(
+		var offset := Vector3(-17, 8, 0).bezier_interpolate(
 			Vector3(-16, 8, -4), Vector3(-12, 6, 3), chase.global_position - destination, pan)
 		global_position = point + offset
 		var settle := smoothstep(0.4, 1.0, t)
