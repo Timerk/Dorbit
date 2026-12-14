@@ -142,6 +142,51 @@ func launch_gate_clearance(client: Sector, pixels: Vector2i) -> float:
 	return clearance
 
 
+func check_departure(client: Sector) -> void:
+	# The headless client skips rendering on launch. Exercise the same rig
+	# explicitly there, and check the real Start hand-off in rendered runs.
+	if DisplayServer.get_name() == "headless":
+		BayDeparture.play(client)
+	var camera := client.departure
+	check(is_instance_valid(camera) and camera.current, "The bay camera follows launch confirmation")
+	if not is_instance_valid(camera):
+		return
+	var pilot := client.player
+	var spawn := pilot.global_transform
+	var briefing := client.story_sites.comm_time
+	check(not client.hud.visible and not pilot.model.visible, "The launch shows a single hull without flight panels")
+	check(camera.hull.global_position.distance_to(Sector.STATION_POSITION + BayDeparture.PAD) < 1.0, "The active hull lifts from inside the service bay")
+	await settle(0.18)
+	check(client.story_sites.comm_time == briefing and briefing > 0.0, "The briefing waits for the pilot to see it")
+	camera.elapsed = BayDeparture.CUT - 0.01
+	camera.frame(0.0)
+	var mouth := camera.hull.global_position - Sector.STATION_POSITION
+	check(absf(mouth.x) < 1.0 and absf(mouth.y) < 8.0 and mouth.z > 14.5, "The hull clears the aperture before the exterior cut")
+	camera.elapsed = BayDeparture.DURATION
+	camera.frame(0.0)
+	check(camera.hull.global_transform.is_equal_approx(spawn) and camera.global_transform.is_equal_approx(pilot.camera.global_transform), "The exterior arc meets the pilot and chase camera")
+	check(await wait_until(func(): return client.departure == null), "The bay camera retires on its own")
+	check(pilot.global_transform.is_equal_approx(spawn) and pilot.velocity.is_zero_approx(), "Departure never displaces the network pilot")
+	check(pilot.camera.current and pilot.model.visible and client.hud.visible, "Normal flight resumes with its hull, camera and instruments")
+	client.settings.reduce_motion = true
+	BayDeparture.play(client)
+	check(client.departure == null, "Reduce motion skips the bay sequence")
+	client.settings.reduce_motion = false
+	BayDeparture.play(client)
+	var skip := InputEventKey.new()
+	skip.pressed = true
+	skip.keycode = KEY_W
+	client.get_viewport().push_input(skip)
+	check(client.departure == null and pilot.camera.current and client.hud.visible, "The first flight input immediately restores the chase view")
+	skip.pressed = false
+	client.get_viewport().push_input(skip)
+	await process_frame
+	BayDeparture.play(client)
+	client.set_paused(true)
+	check(await wait_until(func(): return client.departure == null) and pilot.model.visible, "Pausing ends the launch even without a key press")
+	client.set_paused(false)
+
+
 func run() -> void:
 	OfflineAuthority.discard_save()
 	OfflineOwnership.remove_lock()
@@ -155,8 +200,9 @@ func run() -> void:
 	layout.save_path = "user://first-flight-test.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(layout.save_path))
 	layout.entries.clear()
-	client.session.launch()
+	client.main_menu.start_button.pressed.emit()
 	check(await wait_until(func(): return not client.preflight and client.story_state() == Story.empty()), "The new pilot launches on the first Operations step")
+	await check_departure(client)
 	await settle(1.0)
 	# The launch view shows the rendezvous gate off to one side, not behind the reticle.
 	for pixels in [Vector2i(1440, 900), Vector2i(1920, 1080), Vector2i(960, 600)]:
@@ -300,12 +346,20 @@ func run() -> void:
 	var away := Sector.STATION_POSITION + Vector3(0, 0, Sector.REPAIR_RADIUS + 300)
 	ship.position = away
 	check(await wait_until(func(): return player.global_position.distance_to(Sector.STATION_POSITION) > Sector.REPAIR_RADIUS), "The client ship follows the server beyond the repair radius")
-	player.repair_seconds = 30.0
-	player.robot_repairing = true
+	# Stage repairs on the authority. A snapshot between the two draw frames
+	# would otherwise overwrite a client-only repair flag on slower renderers.
+	ship.repair_seconds = 30.0
+	ship.hull = ship.max_hull * 0.5
+	ship.time_since_hit = 10.0
+	ship.time_since_attack = 10.0
+	ship.repair_requested = true
+	check(await wait_until(func(): return player.robot_repairing), "The client receives the running repair")
 	check(await station_drawn(client), "A working repair robot reports its status before Beacon Parts")
-	player.robot_repairing = false
+	ship.repair_requested = false
+	check(await wait_until(func(): return not player.robot_repairing), "The client receives the stopped repair")
 	check(not await station_drawn(client), "An idle repair robot keeps the station panel hidden before Beacon Parts")
-	player.repair_seconds = 0.0
+	ship.repair_seconds = 0.0
+	ship.hull = ship.max_hull
 	ship.position = Sector.STATION_POSITION + Vector3(0, 0, 60)
 	# Opening the editor before StorySites refreshes still ticks the new lesson.
 	client.story_sites.set_process(false)

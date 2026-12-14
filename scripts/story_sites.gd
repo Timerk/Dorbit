@@ -180,7 +180,7 @@ func burst(location: Vector3, radius: float) -> void:
 
 func _process(delta: float) -> void:
 	# Hold transmissions while menus cover the HUD, such as a step finished in Skylab.
-	if not sector.paused:
+	if not sector.paused and sector.departure == null:
 		comm_time = maxf(0.0, comm_time - delta)
 		comm_unseen = false
 		if comm_time == 0.0 and not comm_queue.is_empty():

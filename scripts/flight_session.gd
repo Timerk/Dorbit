@@ -904,6 +904,8 @@ func flight_launched(id: int) -> void:
 		menu.hide()
 		sector.set_paused(false)
 		sector.notify(launch_notice())
+		if DisplayServer.get_name() != "headless":
+			BayDeparture.play(sector)
 
 
 ## The steering reminder, unless an open Controls pop-up already teaches it.
@@ -969,7 +971,8 @@ func tick(delta: float) -> void:
 		return
 	if not active:
 		return
-	sector.toast_time = maxf(0.0, sector.toast_time - delta)
+	if sector.departure == null:
+		sector.toast_time = maxf(0.0, sector.toast_time - delta)
 	if not sector.dedicated_server:
 		sector.validate_target()
 		sector.weapon_status = sector.player.firing_blocker(sector.target)

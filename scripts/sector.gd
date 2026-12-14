@@ -72,6 +72,7 @@ var settings := GameSettings.new()
 var settings_menu: SettingsMenu
 var spawn_rng := RandomNumberGenerator.new()
 var main_menu: MainMenu
+var departure: BayDeparture
 var skylab_menu: SkylabMenu
 ## Docked at the station console. Launching releases any held flight hint.
 var preflight: bool = false:

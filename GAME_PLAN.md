@@ -506,7 +506,12 @@ cards; the rail glow and a shared hover/focus glow glide between items; wallet
 changes count up; cards use a shared glass material; the hangar backdrop drifts
 under a vignette; and the Overview hull orbits slowly. Desktop windows open on a
 boot screen with real start-up progress and tips, and Start plays a short
-launch transition over the live flight view. Quiet synthesized interface sounds
+launch transition over the live flight view. After the server confirms Start,
+the desktop camera tracks the selected hull rising through the service bay,
+then cuts outside for the turn into chase view. This is local presentation.
+The authoritative pilot remains at the assigned spawn until the pilot flies.
+The briefing and instruments wait for the chase view. Flight input cuts to it
+immediately and still reaches the controls. Quiet synthesized interface sounds
 follow the audio settings. Settings > Graphics > Interface > Reduce motion turns
 every animation off. None of this blocks input or delays launch. See the
 [front-end finish rules](docs/menu-design/README.md#front-end-finish).

@@ -330,6 +330,12 @@ func play_launch() -> void:
 	overlay.queue_redraw()
 
 
+func end_launch() -> void:
+	launch_tween = MenuMotion.stop(launch_tween)
+	launch = 1.0
+	overlay.queue_redraw()
+
+
 func draw_overlay() -> void:
 	var size := overlay.size
 	if sweep < 1.0:
