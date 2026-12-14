@@ -161,6 +161,7 @@ func check_inventory_layout(client: Sector) -> void:
 	await settle()
 	check(scroll.get_global_rect().encloses(lower_tile.get_global_rect()), "The full focus border fits after scrolling to a lower row at 1440p")
 	lower_tile.release_focus()
+	scroll.scroll_vertical = 0
 	client.get_viewport().size = Vector2i(960, 600)
 	combat.inventory = committed
 	await settle()
