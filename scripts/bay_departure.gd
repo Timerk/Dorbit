@@ -92,14 +92,19 @@ func frame(delta: float) -> void:
 		var point := start.bezier_interpolate(a, b, destination, u)
 		var tangent := start.bezier_derivative(a, b, destination, u).normalized()
 		var bank := sin(PI * u)
-		hull.global_transform = Transform3D(Basis.looking_at(tangent).rotated(tangent, -0.55 * bank), point)
+		hull.global_transform = Transform3D(Basis.looking_at(tangent).rotated(tangent, -0.32 * bank), point)
 		var chase := sector.player.camera
-		var settle := smoothstep(0.1, 1.0, t)
-		var eye := start + Vector3(17, 12, 32)
-		global_position = eye.lerp(chase.global_position, settle)
-		look_at(point + Vector3.UP * 0.85)
+		# Track relative to the moving hull. Crane over the outside wing as it
+		# banks, then settle into the actual chase offset for this pilot's berth.
+		# Ease the pan separately so it settles into chase without an abrupt swing.
+		var pan := t * (1.5 - 0.5 * t * t)
+		var offset := Vector3(-15, 8, 9).bezier_interpolate(
+			Vector3(-16, 8, -4), Vector3(-12, 6, 3), chase.global_position - destination, pan)
+		global_position = point + offset
+		var settle := smoothstep(0.4, 1.0, t)
+		look_at(point + tangent * 0.95 + Vector3.UP * 0.65)
 		global_basis = global_basis.slerp(chase.global_basis, settle)
-		fov = lerpf(38.0, chase.fov, settle)
+		fov = lerpf(45.0, chase.fov, smoothstep(0.12, 1.0, t))
 	drive.throttle = lerpf(ShipExhaust.IDLE_THROTTLE, 0.92, spool * (1.0 - smoothstep(CUT, DURATION, elapsed)))
 	drive.record_trail(delta)
 	drive.present()
