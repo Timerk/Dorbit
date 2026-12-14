@@ -19,6 +19,7 @@ const LOUVERS := -7.0
 const BEARING := -8.0
 const VANE := -9.0
 const GLAZING := -10.0
+const SPINDLE := -11.0
 const COBALT := Color("24417b")
 const DOCK_X := -11.0
 const LIFT_X := -0.88
@@ -188,8 +189,8 @@ func pump(center: Vector3, diameter: float, yaw: float) -> void:
 	# the fixed hub to avoid coplanar faces at their intersection.
 	for i in 3:
 		block(Vector3(0, 0, 0.02 + i * 0.04), Vector3(diameter * 0.78, diameter * 0.11, 0.04),
-			ENAMEL if i == 0 else PEARL, VANE, i * PI / 3.0)
-	block(Vector3(0, 0, 0.07), Vector3(diameter * 0.23, diameter * 0.23, 0.18), WORK, BEZEL)
+			ENAMEL if i == 0 else STEEL, VANE, i * PI / 3.0)
+	block(Vector3(0, 0, 0.07), Vector3(diameter * 0.23, diameter * 0.23, 0.18), STEEL, SPINDLE)
 	for i in range(first, parts.size()):
 		parts[i] = mount * parts[i]
 

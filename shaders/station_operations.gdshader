@@ -45,7 +45,14 @@ void fragment() {
 	METALLIC = 0.35;
 	ROUGHNESS = 0.47;
 	EMISSION = finish.rgb * max(0.0, finish.a);
-	if (finish.a < -9.5) {
+	if (finish.a < -10.5) {
+		float r = length(panel);
+		float aa = max(fwidth(r) * 0.5, 0.001);
+		float axle = 1.0 - smoothstep(0.27 - aa, 0.27 + aa, r);
+		float collar = 1.0 - smoothstep(0.055 - aa, 0.055 + aa, abs(r - 0.4));
+		ALBEDO = finish.rgb * (0.12 + 0.65 * collar + 0.48 * axle);
+		METALLIC = 0.7;
+	} else if (finish.a < -9.5) {
 		// Watch floor glazing wraps around the cantilever. Resolve the
 		// mullions into a single warm ribbon at approach distance.
 		float bay = panel.x * 6.0;
@@ -55,12 +62,15 @@ void fragment() {
 		ALBEDO = vec3(0.035, 0.055, 0.09);
 		EMISSION = finish.rgb * glass * (OUTPUT_IS_SRGB ? 1.25 : 1.9);
 	} else if (finish.a < -8.5) {
-		// Recessed blade root, bright wear strip and painted tip.
+		// A folded steel face and a narrow painted wear strip. Keep the
+		// working parts below the brightness of the landing guides.
 		vec2 q = abs(panel);
-		float tip = smoothstep(0.32, 0.35, q.x);
-		float seam = smoothstep(0.28, 0.33, q.y);
-		ALBEDO = finish.rgb * (0.4 + 0.6 * max(tip, seam));
-		EMISSION = finish.rgb * (0.12 + 0.68 * tip);
+		float tip = smoothstep(0.39, 0.43, q.x);
+		float facet = smoothstep(-0.2, 0.12, sign(panel.x) * panel.y);
+		float exposed = smoothstep(0.13, 0.29, q.x);
+		ALBEDO = mix(vec3(0.13, 0.17, 0.22), finish.rgb, tip) * (0.35 + 0.65 * exposed) * (0.33 + 0.58 * facet);
+		METALLIC = 0.62;
+		EMISSION = finish.rgb * (0.04 + 0.16 * tip);
 	} else if (finish.a < -7.5) {
 		// Concentric machined races around the swept blade tips. The
 		// fixed radial stops make the speed of the moving shaft readable.
@@ -70,8 +80,10 @@ void fragment() {
 		float track = 1.0 - smoothstep(0.009 - aa, 0.009 + aa, abs(r - 0.433));
 		float slot = min(abs(panel.x), abs(panel.y));
 		float stop = 1.0 - smoothstep(0.035 - aa, 0.035 + aa, slot);
-		ALBEDO = finish.rgb * (0.08 + rim * (1.35 - track));
-		EMISSION = ALBEDO * 0.22 + vec3(1.0, 0.57, 0.19) * stop * rim;
+		float casing = smoothstep(0.45, 0.49, r);
+		float corner = 1.0 - smoothstep(0.025 - aa, 0.025 + aa, length(abs(panel) - 0.424));
+		ALBEDO = finish.rgb * (0.06 + casing * 0.42 + rim * (0.64 - 0.52 * track) + corner * 0.52);
+		EMISSION = ALBEDO * 0.08 + vec3(0.92, 0.38, 0.06) * stop * rim;
 		METALLIC = 0.68;
 	} else if (finish.a < -6.5) {
 		float row = panel.y * 6.0;
