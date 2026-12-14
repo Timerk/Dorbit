@@ -18,6 +18,10 @@ const DRIVES := {
 static func apply_to(hull: Node3D, model: String) -> void:
 	var drive: Drive = DRIVES[model]
 	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	# Keep overrides alive until all child rendering instances are released,
+	# including hulls measured and freed before their first draw.
+	var coatings: Array[Material] = []
+	hull.set_meta("_coatings", coatings)
 	for part: MeshInstance3D in hull.find_children("*", "MeshInstance3D", true, false):
 		for index in part.mesh.get_surface_count():
 			var source := part.mesh.surface_get_material(index) as BaseMaterial3D
@@ -56,4 +60,5 @@ static func apply_to(hull: Node3D, model: String) -> void:
 				surface.metallic_specular *= 0.65
 				surface.metallic *= 0.8
 				surface.roughness = source.roughness
+			coatings.append(surface)
 			part.set_surface_override_material(index, surface)
