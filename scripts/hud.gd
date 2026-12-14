@@ -262,6 +262,7 @@ func _process(delta: float) -> void:
 	if player.alive and (shield_lost or hull_lost):
 		hit_flash = HudMeter.FLASH_TIME
 		hit_color = RED if hull_lost else CYAN
+	var previous_lock := metered_target
 	if sector.target != metered_target:
 		metered_target = sector.target
 		lock_at_edge = false
@@ -274,7 +275,8 @@ func _process(delta: float) -> void:
 		target_hull.update(metered_target.hull, metered_target.max_hull, delta)
 	for alien_id: int in sector.aliens:
 		var enemy := sector.aliens[alien_id]
-		feedback.observe(enemy, enemy == sector.target)
+		# The same snapshot can destroy a ship and release its lock.
+		feedback.observe(enemy, enemy == sector.target or (not enemy.alive and enemy == previous_lock))
 	feedback.tick(delta)
 	ammo_bar.modulate.a = reveal("ammo")
 
@@ -1648,7 +1650,7 @@ func draw_lock(point: Vector2, color: Color) -> float:
 	var radius := lock_radius(point, progress)
 	var spin := (1.0 - progress) * PI * 0.5
 	var arm := minf(lerpf(18.0, 9.0, progress) * contact_scale, radius * 0.65)
-	var line := Color(color, lerpf(0.4, 1.0, progress))
+	var line := color if sector.settings.reduce_motion else color.lerp(INK, 0.8 * (1.0 - progress))
 	for corner: Vector2 in CORNERS:
 		var start: Vector2 = point + (corner * radius).rotated(spin)
 		var bracket := PackedVector2Array([start - Vector2(corner.x * arm, 0).rotated(spin),
@@ -1732,9 +1734,29 @@ func lift_damage(rect: Rect2, obstacles: Array[Rect2]) -> Rect2:
 	return rect
 
 
+## Stay close to the former lock. Leave the flash and the aiming point clear.
+func destruction_rect(center: Vector2) -> Rect2:
+	if not Rect2(Vector2.ZERO, size).has_point(center):
+		return Rect2()
+	var extent := font.get_string_size("DESTROYED", HORIZONTAL_ALIGNMENT_LEFT, -1, caption_pixels) + Vector2(16, 6)
+	for direction in [Vector2.UP, Vector2.DOWN]:
+		var point: Vector2 = center + direction * (50.0 * contact_scale + extent.y * 0.5)
+		var rect := Rect2(point - extent * 0.5, extent)
+		if caption_fits(rect, caption_bounds()):
+			return rect
+	return Rect2()
+
+
 ## Floating damage numbers, the hit marker on the locked target and kill confirmations.
 func draw_combat_feedback() -> void:
 	var camera := sector.player.camera
+	if feedback.kill_locked and feedback.kill_time > 0.0 and not camera.is_position_behind(feedback.kill_world):
+		var rect := destruction_rect(project(feedback.kill_world))
+		if rect.has_area():
+			marker_labels.append(rect)
+			var alpha := minf(1.0, feedback.kill_time / 0.15)
+			draw_rect(rect, Color(DAMAGE_OUTLINE, 0.9 * alpha))
+			text_at(rect.position + Vector2(8, 3 + font.get_ascent(caption_pixels)), "DESTROYED", caption_pixels, Color(AMBER, alpha))
 	for offset in HudFeedback.SIZE:
 		var index := posmod(feedback.next - 1 - offset, HudFeedback.SIZE)
 		var age := feedback.age[index]

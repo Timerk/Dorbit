@@ -56,6 +56,7 @@ var health: Dictionary[int, Vector3] = {}
 var hit_time := 0.0
 var hit_world := Vector3.ZERO
 var kill_time := 0.0
+var kill_locked := false
 var kill_world := Vector3.ZERO
 
 
@@ -197,7 +198,9 @@ func observe(alien: Alien, locked: bool) -> void:
 		if locked:
 			hit_time = HIT_TIME
 			hit_world = alien.global_position
-	if now.z < 0.5:
+	# Keep the former lock's confirmation if several enemies die together.
+	if now.z < 0.5 and (locked or not kill_locked or kill_time <= 0.0):
+		kill_locked = locked
 		kill_time = KILL_TIME
 		kill_world = alien.global_position
 
@@ -215,6 +218,7 @@ func reset() -> void:
 	owners.fill(-1)
 	hit_time = 0.0
 	kill_time = 0.0
+	kill_locked = false
 
 
 ## Where an edge arrow sits for a contact outside `bounds`, as position (x, y)

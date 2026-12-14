@@ -60,10 +60,25 @@ func run() -> void:
 	alien.shield = alien.max_shield
 	await process_frame
 	check(feedback.spawned == before + 1, "Shield regeneration never spawns a number")
+	var other := HudFeedback.new()
+	other.remember(alien)
 	alien.take_damage(alien.max_shield + alien.max_hull * 4.0, null)
+	sector.select_target(null)
 	await process_frame
 	await process_frame
 	check(feedback.kill_time > 0.0 and not alien.alive, "A destroyed alien shows a kill confirmation")
+	check(feedback.kill_locked, "A lethal snapshot that clears the lock retains its destruction caption")
+	other.observe(alien, false)
+	check(other.kill_time > 0.0 and not other.kill_locked, "An unrelated death shows only the ordinary kill mark")
+	var neighbor: Alien = sector.aliens[2]
+	other.reset()
+	other.health[alien.alien_id] = Vector3(0, 100, 1)
+	other.observe(alien, true)
+	other.health[neighbor.alien_id] = Vector3(0, 100, 1)
+	neighbor.alive = false
+	other.observe(neighbor, false)
+	neighbor.alive = true
+	check(other.kill_locked and other.kill_world == alien.global_position, "Another death cannot steal the selected confirmation")
 
 	# Bars: the target card animates the authoritative values.
 	sector.select_target(sector.aliens[2])
@@ -563,6 +578,17 @@ func check_damage_clearance(hud: FlightHud) -> void:
 	check(hud.damage_position(Vector2(700, 300), digits) == Vector2.INF, "A blocked column never sends damage above the screen")
 	hud.marker_labels.clear()
 	hud.marker_symbols.clear()
+	hud.damage_labels.clear()
+	var center := hud.size * 0.5
+	var cue := hud.destruction_rect(center)
+	check(cue.has_area() and cue.end.y < center.y, "The destruction caption clears the explosion")
+	hud.marker_labels.append(cue)
+	var number := hud.damage_position(cue.get_center(), digits)
+	check(number != Vector2.INF and number.y < cue.position.y, "Older damage yields to the destruction caption")
+	var alternate := hud.destruction_rect(center)
+	check(alternate.has_area() and not alternate.intersects(cue), "A blocked caption uses the opposite side")
+	check(not hud.destruction_rect(Vector2(-1, center.y)).has_area(), "An offscreen death keeps its caption offscreen")
+	hud.marker_labels.clear()
 	hud.damage_labels.clear()
 
 
