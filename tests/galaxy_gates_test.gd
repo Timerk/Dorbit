@@ -462,12 +462,26 @@ func run() -> void:
 	check(pilot.gate_menu.visible and pilot.gate_menu.preview_button.visible and pilot.gate_menu.run_label.text.contains("GATE OPEN"), "The Galaxy Gates page shows the open gate and preview tool")
 	# Gate tabs behave as one group: re-clicking the selected tab keeps it pressed.
 	var menu := pilot.gate_menu
+	check(menu.parts_label.text == "2 / 20" and menu.tabs[VASHAR].text.contains("2 / 20"), "Preview preserves the pilot's Vashar stock on the ring and tab")
 	var pressed_tabs := func() -> Array: return menu.tabs.keys().filter(func(gate: String): return menu.tabs[gate].button_pressed)
 	await click_control(pilot, menu.tabs[menu.selected])
 	check(pressed_tabs.call() == [menu.selected], "Clicking the selected gate tab keeps it highlighted")
 	await click_control(pilot, menu.tabs[KORRATH])
 	check(menu.selected == KORRATH and pressed_tabs.call() == [KORRATH] and menu.title.text == "KORRATH GATE", "Clicking another gate tab moves the highlight")
+	var korrath_stock := "%d / 24" % saved(server, pilot, KORRATH)["parts"]
+	check(menu.parts_label.text == korrath_stock and menu.run_label.text.contains("VASHAR GATE OPEN") and menu.assemble_button.disabled,
+		"The selected gate shows its own cost while the open run stays visible")
+	# Exercise presentation only, without modifying either pilot's inventory.
+	menu.update_parts({"gates": {KORRATH: {"parts": 999}}})
+	check(menu.tabs[KORRATH].text.ends_with("READY") and menu.parts_label.text == "999 / 24", "Ready gates retain the full stock count")
+	var signal_info: Dictionary = GalaxyGates.info(KORRATH)["signal"]
+	menu.update_operation({"signal": "active", "progress": 9}, signal_info)
+	check(menu.signal_progress.visible and menu.signal_state.text.contains("M3") and menu.signal_state.text.contains("9 / 10"), "Active operation shows the map and progress")
+	menu.update_operation({"signal": "done", "progress": 0}, signal_info)
+	check(not menu.signal_progress.visible and menu.briefing.text == signal_info["done"] and menu.accept_button.text == "OPERATION COMPLETE",
+		"Completed operations replace the briefing and acceptance prompt")
 	await click_control(pilot, menu.tabs[VASHAR])
+	check(menu.accept_button.text == "ACCEPT OPERATION" and menu.parts_label.text == "2 / 20", "Reselecting Vashar restores its available operation and stock")
 	# Quitting to the station mid-wave costs a life instead of a free repair.
 	var retreating: String = await enter(server, partner)
 	gate.tick(GalaxyGates.FIRST_WAVE_DELAY + 0.1)
