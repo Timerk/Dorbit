@@ -2,7 +2,33 @@ extends "res://tests/hunting_contracts_test.gd"
 ## Chapter rules, every objective type through authenticated play, skipping and persistence.
 
 
+func check_story_card_routes() -> void:
+	var hud := FlightHud.new()
+	var story := Story.empty()
+	check(hud.story_card_objective(story, 3, 0.0) == "Gate to M2 / Rendezvous (M1)",
+		"Comms Check on M4 names the first gate and the final site")
+	check(hud.story_gate == 1, "The M4 guidance caption prioritizes M2 rather than the arrival gate")
+	check(hud.story_hint.contains(GameSettings.binding_text("jump_gate")), "Remote guidance uses the bound jump key")
+	check(hud.story_card_objective(story, 1, 0.0) == "Gate to M1 / Rendezvous (M1)",
+		"Changing maps refreshes the next gate without advancing the story")
+	check(hud.story_gate == 0, "The gate caption follows the changed route")
+	check(hud.story_card_objective(story, 0, 0.0) == Story.objective(story) and hud.story_hint == Story.hint(Story.current(story)),
+		"Returning home restores the steering tutorial")
+	check(hud.story_gate == -1, "A local objective releases the previous gate caption")
+	check(hud.story_card_objective(story, -1, 0.0) == "No route / Rendezvous (M1)",
+		"An unavailable route still names the destination without inventing a gate")
+	var scan := {"step": 2, "progress": 0}
+	check(hud.story_card_objective(scan, 2, 0.0) == "Gate to M2 / Defense ring wreck (M1)",
+		"Ring Scan names its own site away from home")
+	for seconds: float in [1.0, 2.6]:
+		check(hud.story_card_objective(scan, 0, seconds) == Story.objective(scan, seconds), "Local scan progress stays live")
+	var hunt := {"step": 3, "progress": 1}
+	check(hud.story_card_objective(hunt, 3, 0.0) == Story.objective(hunt), "Kills have no fixed destination")
+	hud.free()
+
+
 func run_rules() -> void:
+	check_story_card_routes()
 	var story := Story.empty()
 	check(Story.valid(story) and Story.STEPS.size() == 16, "An empty story is valid and the chapters have sixteen steps")
 	check(Story.CHAPTERS.size() == 2 and Story.chapter_end(0) == 10 and Story.chapter_end(1) == 16, "The prologue has ten steps and chapter 1 has six")

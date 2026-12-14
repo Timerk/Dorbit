@@ -108,9 +108,11 @@ var story_deliver: Button
 var story_skip: Button
 # The chapter the armed skip confirmation applies to, or -1 when unarmed.
 var story_skip_chapter := -1
-# The flight card's hint height changes only with the step or the bindings.
+# Cache route and hint measurements by step, map and bindings. Progress stays live.
 var story_hint := ""
-var story_hint_key := Vector2i(-2, -1)
+var story_card_key := Vector3i(-2, -1, -1)
+var story_route := ""
+var story_gate := -1
 var story_hint_height := 0.0
 # Key-cap labels and widths for the controls pop-up, rebuilt after rebinding.
 var tip_keys: Array[Array] = []
@@ -714,12 +716,37 @@ func story_height() -> float:
 	var story := sector.story_state()
 	if story.is_empty() or Story.complete(story):
 		return 0.0
-	var key := Vector2i(int(story["step"]), GameSettings.binding_revision)
-	if key != story_hint_key:
-		story_hint_key = key
-		story_hint = Story.hint(Story.current(story))
-		story_hint_height = font.get_multiline_string_size(story_hint, HORIZONTAL_ALIGNMENT_LEFT, 244, 14).y
+	update_story_card(story, sector.map_id)
 	return 58.0 + story_hint_height
+
+
+func update_story_card(story: Dictionary, map: int) -> void:
+	var key := Vector3i(int(story["step"]), map, GameSettings.binding_revision)
+	if key == story_card_key:
+		return
+	story_card_key = key
+	var step := Story.current(story)
+	story_route = ""
+	story_gate = -1
+	if step["type"] in Story.POSITIONAL and step["map"] != map:
+		var destination: int = step["map"]
+		var site := "%s (%s)" % [step["site"], SectorMaps.code(destination)]
+		story_gate = SectorMaps.first_hop(map, destination)
+		if story_gate < 0:
+			story_route = "No route / " + site
+			story_hint = "No gate route from this sector."
+		else:
+			story_route = "Gate to %s / %s" % [SectorMaps.code(story_gate), site]
+			story_hint = "Fly to the gate and press %s to jump." % GameSettings.binding_text("jump_gate")
+	else:
+		story_hint = Story.hint(step)
+	story_hint_height = font.get_multiline_string_size(story_hint, HORIZONTAL_ALIGNMENT_LEFT, 244, 14).y
+
+
+func story_card_objective(story: Dictionary, map: int, scan_seconds: float) -> String:
+	# Compact transmissions can draw without measuring the full card first.
+	update_story_card(story, map)
+	return Story.objective(story, scan_seconds) if story_route.is_empty() else story_route
 
 
 func draw_story(rect: Rect2) -> void:
@@ -733,7 +760,7 @@ func draw_story(rect: Rect2) -> void:
 	var reveal_step := objective_reveal()
 	draw_rect(Rect2(rect.position + Vector2(18, 39), Vector2(244.0 * (current - 1 + reveal_step) / count, 2)), tone(GOLD))
 	text_at(rect.position + Vector2(18, 66), str(step["title"]).to_upper(), 20, INK, 244)
-	text_at(rect.position + Vector2(18, 90), Story.objective(story, sector.story_sites.scan_seconds), 15, INK, 244)
+	text_at(rect.position + Vector2(18, 90), story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds), 15, INK, 244)
 	paragraph(rect.position + Vector2(18, 112), story_hint, 244, 14, MUTED)
 
 
@@ -936,7 +963,7 @@ func draw_compact_transmission(width: float) -> Rect2:
 	var origin := rect.position + Vector2(12, 0)
 	if mission:
 		text_at(origin + Vector2(0, 20), str(Story.current(story)["title"]).to_upper(), 17, AMBER, text_width)
-		text_at(origin + Vector2(0, 40), Story.objective(story, sector.story_sites.scan_seconds), 15, INK, text_width)
+		text_at(origin + Vector2(0, 40), story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds), 15, INK, text_width)
 		draw_line(origin + Vector2(0, 49), origin + Vector2(text_width, 49), tone(LINE))
 	else:
 		text_at(origin + Vector2(0, 19), "INCOMING TRANSMISSION", 13, CYAN)
@@ -1230,7 +1257,8 @@ func draw_flight() -> void:
 	if is_instance_valid(sector.target) and sector.target is Alien:
 		alien_marker(sector.target as Alien)
 	draw_gate_parts()
-	var site := Story.site(sector.story_state(), sector.map_id)
+	var story := sector.story_state()
+	var site := Story.site(story, sector.map_id)
 	if not site.is_empty():
 		draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
 	# Keep the distant gate label off the rendezvous. Restore navigation on
@@ -1240,8 +1268,16 @@ func draw_flight() -> void:
 	if not rendezvous:
 		if sector.map_id == 0:
 			marker(Sector.STATION_POSITION, "OUTPOST 01", GREEN, false)
+		# Give the gate named in Operations a clear caption while it is in view.
+		# Keep the usual edge and targeting behavior during combat.
+		var route_gate := -1
+		if layout.shown("objectives") and not is_instance_valid(sector.target) and not Story.current(story).is_empty():
+			update_story_card(story, sector.map_id)
+			route_gate = story_gate
 		for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
-			marker(SectorMaps.gate_position(sector.map_id, destination), SectorMaps.gate_label(destination), SectorMaps.MAPS[destination]["color"], false, null, false)
+			var gate := SectorMaps.gate_position(sector.map_id, destination)
+			var guidance := destination == route_gate and not player.camera.is_position_behind(gate) and marker_bounds().has_point(project(gate))
+			marker(gate, SectorMaps.gate_label(destination), SectorMaps.MAPS[destination]["color"], false, null, guidance)
 	for alien_id: int in sector.aliens:
 		var enemy := sector.aliens[alien_id]
 		if enemy != sector.target and enemy.alive and enemy.visible:
