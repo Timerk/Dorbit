@@ -214,12 +214,17 @@ func target_rect() -> Rect2:
 func retarget(candidate: Control, tab: int) -> void:
 	if candidate == target and tab == target_tab and (candidate == null or is_instance_valid(candidate)):
 		return
-	var had_target := is_instance_valid(target) and shown
+	# A hidden page no longer provides a visible origin for the focus outline.
+	var had_target := is_instance_valid(target) and shown and target.is_visible_in_tree()
 	target = candidate
 	target_tab = tab
 	if candidate == null:
 		shown = false
-		fade_glow(0.0, 0.14)
+		if had_target:
+			fade_glow(0.0, 0.14)
+		else:
+			alpha_tween = MenuMotion.stop(alpha_tween)
+			glow.modulate.a = 0.0
 		return
 	target_clip = null
 	var node := candidate.get_parent()
@@ -306,7 +311,7 @@ func page_sweep(area: Rect2) -> void:
 	sweep_rect = area
 	sweep = 0.0
 	sweep_tween.set_trans(Tween.TRANS_QUART)
-	sweep_tween.tween_property(self, "sweep", 1.0, 0.42)
+	sweep_tween.tween_property(self, "sweep", 1.0, 0.26)
 
 
 ## Start leaves the hangar through opening doors and a flash of light. The

@@ -49,6 +49,39 @@ func check_single_active(client: Sector, page: String) -> void:
 	check(not rail_target or fx.target == expected, "The hover/focus glow is not left on a stale rail entry on %s" % page)
 
 
+## Sample the actual entrance before idle tweens run, then advance only the
+## fades so the 100 ms check is independent of the test machine's frame rate.
+func check_shop_entrance(client: Sector) -> void:
+	var menu := client.main_menu
+	var fx := menu.fx
+	var shop := client.shop
+	fx.pointer_mode = false
+	menu.start_button.grab_focus()
+	await settle(0.3)
+	check(fx.target == menu.start_button and fx.glow.modulate.a > 0.9, "Keyboard focus starts on Overview")
+	menu.select_page("shop")
+	menu._process(0.0)
+	fx._process(0.0)
+	var entry: Button = menu.navigation["shop"]
+	check(entry.button_pressed and entry.has_focus() and fx.target == entry and fx.rect.is_equal_approx(fx.target_rect()), "Shop focus never outlines the hidden Start button")
+	check(menu.rail_glow.get_rect().has_point(entry.get_rect().get_center()), "The active glow already covers Shop on entry")
+	check(shop.visible and shop.modulate.a >= 0.85 and shop.modulate.a < 1.0 and menu.page_slide > 0.0, "Shop opens readable with a fade and slide")
+	check(menu.stagger_items.size() > 3, "Shop catalog cards enter staggered (%d)" % menu.stagger_items.size())
+	for product: Control in shop.cards.values():
+		check(shop.modulate.a * product.modulate.a >= 0.7, "Shop products are visible before the first tween step")
+	var fades: Array[Tween] = [shop.get_meta(MenuMotion.FADE)]
+	for item in menu.stagger_items:
+		check(shop.modulate.a * item.modulate.a >= 0.7, "Every card starts readable, including delayed products")
+		fades.append(item.get_meta(MenuMotion.FADE))
+	for fade in fades:
+		fade.custom_step(0.1)
+	for item in menu.stagger_items:
+		check(shop.modulate.a * item.modulate.a >= 0.85, "Every card is bright by 100 ms")
+	check(menu.stagger_items.front().modulate.a > menu.stagger_items.back().modulate.a, "The first card leads the last")
+	for fade in fades:
+		check(not fade.custom_step(0.2), "Even the last fade ends within 300 ms")
+
+
 func run() -> void:
 	MenuMotion.reduced = false
 	var client := make_sector("MotionPilot")
@@ -65,11 +98,10 @@ func run() -> void:
 	await process_frame
 	var shop := client.shop
 	check(shop.visible and shop.modulate.a < 1.0 and menu.page_slide > 0.0, "Shop enters with a fade and slide")
-	check(menu.stagger_items.size() > 3, "Shop catalog cards enter staggered (%d)" % menu.stagger_items.size())
 	var model: String = shop.cards.keys()[1]
 	await click(client, shop.cards[model])
 	check(shop.selected_model == model, "A card can be selected while the page is still entering")
-	await settle(0.7)
+	await settle(0.3)
 	check(is_equal_approx(shop.modulate.a, 1.0) and menu.page_slide == 0.0, "The entrance settles fully opaque in place")
 	for card: Control in menu.stagger_items:
 		if not is_equal_approx(card.modulate.a, 1.0):
@@ -105,6 +137,12 @@ func run() -> void:
 	await settle(0.3)
 	check(fx.target == menu.navigation["quests"] and fx.glow.modulate.a > 0.9, "The hover glow lights the hovered rail entry")
 	check(fx.glow.get_global_rect().grow(2).encloses(menu.navigation["quests"].get_global_rect()), "The glow surrounds the hovered entry")
+
+	# Return from pointer navigation, then switch pages with keyboard focus.
+	menu.show_home()
+	menu._process(0.0)
+	check(menu.start_button.modulate.a >= 0.7 and menu.ship_title.modulate.a >= 0.7, "Overview title and Start are readable immediately")
+	await check_shop_entrance(client)
 
 	# The wallet counts toward a new balance but always holds the exact text.
 	menu.show_home()
@@ -438,10 +476,11 @@ func check_reduce_mid_motion(client: Sector) -> void:
 	await process_frame
 	await process_frame
 	check(menu.wallet_ticker.visible and menu.page_slide > 0.0, "A count-up and a page entrance are running")
+	var entering := menu.stagger_items.duplicate()
 	toggle.button_pressed = true
 	check(not menu.wallet_ticker.visible and menu.wallet.self_modulate.a == 1.0 and is_equal_approx(menu.shown_credits, client.credits), "Reduce motion ends a running count-up on the exact balance")
 	check(menu.page_slide == 0.0 and is_equal_approx(client.shop.modulate.a, 1.0) and menu.fx.sweep == 1.0, "Reduce motion ends a running page entrance")
-	for item: Control in menu.stagger_items:
+	for item: Control in entering:
 		check(is_equal_approx(item.modulate.a, 1.0), "Reduce motion finishes staggered cards")
 	await set_balance(client, client.credits + 1234)
 	await process_frame

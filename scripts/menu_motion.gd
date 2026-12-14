@@ -7,13 +7,17 @@ extends RefCounted
 ## Set from GameSettings.reduce_motion by the main menu and the Settings switch.
 static var reduced: bool = false
 
-const PAGE_FADE := 0.22
-const PAGE_SLIDE := 22.0
-const CARD_FADE := 0.26
-const CARD_STAGGER := 0.035
+const PAGE_FADE := 0.18
+const PAGE_SLIDE := 14.0
+## Parent and card modulation multiply. Keep even the last card above 70%
+## on the first frame, before the first tween step.
+const PAGE_ALPHA := 0.9
+const CARD_ALPHA := 0.8
+const CARD_FADE := 0.18
+const CARD_STAGGER := 0.01
 ## Cards beyond this many enter together, so long catalogs never wait.
-const STAGGER_LIMIT := 10
-const RAIL_GLIDE := 0.24
+const STAGGER_LIMIT := 8
+const RAIL_GLIDE := 0.18
 const COUNT_UP := 0.55
 const FADE := &"menu_motion_fade"
 
@@ -28,16 +32,15 @@ static func tween(node: Node) -> Tween:
 	return value
 
 
-## Fades item in from transparent. Modulation never changes layout or input,
-## so a control can be clicked while it is still fading.
-static func fade_in(item: CanvasItem, duration: float = PAGE_FADE, delay: float = 0.0) -> Tween:
+## Only decorative elements such as boot tips start transparent.
+static func fade_in(item: CanvasItem, duration: float = PAGE_FADE, delay: float = 0.0, start_alpha: float = 0.0) -> Tween:
 	# One fade per item: a quick re-entry restarts it instead of stacking a
 	# second tween that would fight the first.
 	finish_fade(item)
 	var motion := tween(item)
 	if motion == null:
 		return null
-	item.modulate.a = 0.0
+	item.modulate.a = start_alpha
 	motion.tween_property(item, "modulate:a", 1.0, duration).set_delay(delay)
 	item.set_meta(FADE, motion)
 	return motion
@@ -72,7 +75,7 @@ static func stagger(root: Control, items: Array[Control]) -> int:
 		var pb := b.global_position
 		return pa.y < pb.y - 4.0 or (absf(pa.y - pb.y) <= 4.0 and pa.x < pb.x))
 	for index in items.size():
-		fade_in(items[index], CARD_FADE, mini(index, STAGGER_LIMIT) * CARD_STAGGER + 0.05)
+		fade_in(items[index], CARD_FADE, mini(index, STAGGER_LIMIT) * CARD_STAGGER, CARD_ALPHA)
 	return items.size()
 
 

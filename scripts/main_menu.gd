@@ -807,6 +807,9 @@ func layout_rail() -> void:
 		if rail_tween == null:
 			rail_y = rail_goal
 		else:
+			# Glide into the active row without lighting unrelated pages on the way.
+			var travel := current.size.y * 0.2
+			rail_y = clampf(rail_y, rail_goal - travel, rail_goal + travel)
 			rail_tween.tween_property(self, "rail_y", rail_goal, MenuMotion.RAIL_GLIDE)
 	rail_glow.position = Vector2(current.position.x, rail_y)
 
@@ -847,7 +850,7 @@ func play_entrance() -> void:
 		MenuMotion.finish_fade(entered_panel)
 	entered_panel = panel
 	if panel != null:
-		MenuMotion.fade_in(panel, MenuMotion.PAGE_FADE)
+		MenuMotion.fade_in(panel, MenuMotion.PAGE_FADE, 0.0, MenuMotion.PAGE_ALPHA)
 		slide_tween = MenuMotion.tween(self)
 		if slide_tween != null:
 			page_slide = MenuMotion.PAGE_SLIDE
@@ -858,13 +861,13 @@ func play_entrance() -> void:
 		MenuMotion.settle(stagger_items)
 		var delay := 0.0
 		for part: CanvasItem in home_parts():
-			MenuMotion.fade_in(part, 0.34, delay)
-			delay += 0.05
+			MenuMotion.fade_in(part, MenuMotion.CARD_FADE, delay, MenuMotion.CARD_ALPHA)
+			delay += MenuMotion.CARD_STAGGER
 		intro_tween = MenuMotion.tween(self)
 		if intro_tween != null:
 			intro = 0.0
 			intro_tween.set_trans(Tween.TRANS_QUART)
-			intro_tween.tween_property(self, "intro", 1.0, 0.5)
+			intro_tween.tween_property(self, "intro", 1.0, 0.26)
 	fx.page_sweep(content_rect())
 
 
