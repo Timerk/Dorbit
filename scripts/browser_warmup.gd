@@ -53,6 +53,7 @@ const SWEEP_PATH := ShaderPump.RECORD_PATH
 enum State { IDLE, DRAWING, FINAL, SWEEP, BAY }
 
 ## Compatibility links different light variants inside and outside the bay.
+## Forward+ also stalls on first use of the lit hull and departure views.
 ## Sample the pad, cut, bank and return with the actual hull and assigned berth.
 const BAY_VIEWS := [0.0, BayDeparture.CUT, BayDeparture.CUT + 0.7, BayDeparture.DURATION - 0.35]
 var bay_preview: BayDeparture
@@ -128,8 +129,7 @@ func wants_bay() -> bool:
 	return bay_frame == 0 and is_instance_valid(sector) and sector.preflight and not sector.browser \
 		and not sector.settings.reduce_motion and sector.main_menu.is_visible_in_tree() \
 		and sector.session.received_snapshot and not sector.session.combat.inventory.is_empty() \
-		and sector.player.get_meta("docked", false) and DisplayServer.get_name() != "headless" \
-		and RenderingServer.get_current_rendering_method() == "gl_compatibility"
+		and sector.player.get_meta("docked", false) and DisplayServer.get_name() != "headless"
 
 
 func on_frame_drawn() -> void:
