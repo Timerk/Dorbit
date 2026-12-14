@@ -419,6 +419,8 @@ static func effect_resource(key: String) -> Resource:
 
 
 static func _create_effect_resource(key: String) -> Resource:
+	if key.begins_with("fragment_"):
+		return CombatVfx.hull_fragment(key.trim_prefix("fragment_"))
 	match key:
 		"beam_low", "beam_high":
 			var beam := CylinderMesh.new()
@@ -445,8 +447,6 @@ static func _create_effect_resource(key: String) -> Resource:
 			shell.radial_segments = 16 if key == "shell_low" else 32
 			shell.rings = 8 if key == "shell_low" else 16
 			return shell
-		"debris_0", "debris_1", "debris_2":
-			return CombatVfx.hull_fragment(int(key.right(1)))
 		"shield_shards":
 			return CombatVfx.shield_shards()
 	var surface := ShaderMaterial.new()
@@ -478,8 +478,13 @@ static func destruction_size(ship: SpaceShip) -> float:
 	if ship is Pilot:
 		return float(ShipCatalog.info(ship.ship_model).get("visual_diameter", 7.0))
 	if ship is Alien:
-		return float(Alien.VISUAL_DIAMETERS.get(ship.kind, 7.0 * ship.tuning()["scale"].length() / sqrt(3.0))) * float(Alien.VISUAL_SCALE[ship.kind])
+		return alien_diameter(ship.kind)
 	return Vector3(6.6253, 1.895, 6.83).length()
+
+
+static func alien_diameter(kind: String) -> float:
+	var diameter := float(Alien.VISUAL_DIAMETERS.get(kind, 7.0 * Alien.TYPES[kind]["scale"].length() / sqrt(3.0)))
+	return diameter * float(Alien.VISUAL_SCALE[kind])
 
 
 static func explosion_active(parent: Node3D, location: Vector3) -> bool:
