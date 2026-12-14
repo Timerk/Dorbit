@@ -43,7 +43,24 @@ func travel(server: Sector, client: Sector, destination: int) -> void:
 	check((client.get_node("SpaceDust") as SpaceDust).visible, "Space dust stays visible after jumping to M%d" % [destination + 1])
 
 
+func check_gate_covers() -> void:
+	# Headless travel skips the first-visit presentation entirely.
+	for destination: int in SectorMaps.MAPS:
+		var source := 1 if destination == 0 else 0
+		var cover := GateCover.new(source, destination)
+		var map: Dictionary = SectorMaps.MAPS[destination]
+		check(cover.departure == SectorMaps.code(source) and cover.arrival + " / " + cover.title == map["name"].to_upper(), "Transit shows the departure code and full destination")
+		check(cover.accent == map["color"] and cover.color.a == 1.0, "Transit uses the destination tint on an opaque field")
+		check(cover.anchor_right == 1.0 and cover.anchor_bottom == 1.0 and not cover.is_processing(), "Transit fills the viewport without continuous animation")
+		for unit in [1.0, 2.4]:
+			var pixels := cover.title_size(unit)
+			var width := StationUi.BOLD.get_string_size(cover.title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+			check(width <= GateCover.TITLE_WIDTH * unit + 2.0 and pixels >= 28 * unit, "Destination fits at native size between gate markers")
+		cover.free()
+
+
 func run() -> void:
+	check_gate_covers()
 	var server := make_sector("MapServer", true)
 	var orientation_probe := Alien.new()
 	orientation_probe.render_enabled = false

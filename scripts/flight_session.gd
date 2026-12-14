@@ -1607,16 +1607,7 @@ func request_jump() -> void:
 		var was_active := active
 		jump_cover = CanvasLayer.new()
 		jump_cover.layer = 20
-		var curtain := ColorRect.new()
-		curtain.color = Color("071723")
-		curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		jump_cover.add_child(curtain)
-		var caption := Label.new()
-		caption.text = "GATE TRANSIT"
-		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		curtain.add_child(caption)
+		jump_cover.add_child(GateCover.new(sector.map_id, destination))
 		add_child(jump_cover)
 		await RenderingServer.frame_post_draw
 		jump_pending = false
