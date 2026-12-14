@@ -619,9 +619,22 @@ func draw_instruments() -> void:
 	if layout.begin_draw(self, "radar"):
 		draw_radar()
 		layout.end_draw(self)
-	if layout.begin_draw(self, "guidance"):
+	if not fold_guidance(selected) and layout.begin_draw(self, "guidance"):
 		draw_guidance(selected, local_goal)
 		layout.end_draw(self)
+
+
+func fold_guidance(selected: Dictionary) -> bool:
+	var hud := sector.hud
+	return hud.combat_focus() and not hud.layout.entries.has("guidance") and compact_guidance(selected)
+
+
+## Expand the inner part of the scope so a dogfight doesn't collapse into
+## the pilot icon. Bearing and the range cutoff remain exact at every zoom.
+static func radar_offset(planar: Vector2, span: float) -> Vector2:
+	var distance := planar.length()
+	# Each doubling occupies about ten pixels outside the immediate vicinity.
+	return planar.normalized() * (58.0 * log(1.0 + 63.0 * distance / span) / log(64.0))
 
 
 func draw_radar() -> void:
@@ -659,14 +672,17 @@ func draw_radar() -> void:
 	label_at(self, center + Vector2(-10, -46), "FWD", 10, FlightHud.MUTED)
 	var selected := destination()
 	var pulse := 0.5 + 0.5 * sin(hud.clock * TAU * 1.2)
+	var selected_point := Vector2.INF
+	var foes := 0
+	var allies := 0
 	for contact in contacts():
 		var local := relative_position(sector.player.global_transform, contact["position"])
 		if local.length() > RANGES[range_index]:
 			continue
-		var floor_point := center + Vector2(local.x, local.z) / RANGES[range_index] * 58
+		var floor_point := center + radar_offset(Vector2(local.x, local.z), RANGES[range_index])
 		# Elevation stem from the contact's plane position up or down to the contact.
 		var lift := clampf(-local.y / RANGES[range_index] * 58.0, -16.0, 16.0)
-		var point := floor_point + Vector2(0, lift)
+		var point := center + (floor_point - center + Vector2(0, lift)).limit_length(58.0)
 		var color: Color = contact["color"]
 		var bearing := atan2(floor_point.y - center.y, floor_point.x - center.x)
 		var lit := exp(-wrapf(sweep - bearing, 0.0, TAU) * 1.4)
@@ -681,9 +697,17 @@ func draw_radar() -> void:
 			draw_line(tip, tip + Vector2(2.5, -sign_y * 2.5), hud.tone(color))
 		if lit > 0.05:
 			draw_circle(point, 4.0 + 4.0 * lit, hud.tone(Color(color, 0.28 * lit)))
-		contact_icon(point, contact, hud.tone(color.lerp(Color.WHITE, lit * 0.35)))
+		if contact["ship"] is Alien:
+			foes += 1
+		elif contact["ship"] != null:
+			allies += 1
 		if contact["key"] == selected["key"]:
-			draw_arc(point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5, true)
+			selected_point = point
+		else:
+			contact_icon(point, contact, hud.tone(color.lerp(Color.WHITE, lit * 0.35)))
+	if selected_point != Vector2.INF:
+		contact_icon(selected_point, selected, hud.tone(selected["color"]))
+		draw_arc(selected_point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5, true)
 	var local_goal := relative_position(sector.player.global_transform, selected["position"])
 	if local_goal.length() > RANGES[range_index] or selected["key"] == "safe":
 		var direction := Vector2(local_goal.x, local_goal.z).normalized()
@@ -696,6 +720,13 @@ func draw_radar() -> void:
 	icon_points[2] = center + Vector2(0, 3)
 	icon_points[3] = center + Vector2(-5, 5)
 	draw_colored_polygon(icon_points, hud.tone(Color.WHITE))
+	if hud.combat_focus():
+		# Exact counts stay legible even when multiple blips share a bearing.
+		diamond(origin + Vector2(170, 68), 4.0, hud.tone(FlightHud.RED))
+		label_at(self, origin + Vector2(184, 74), "HOSTILES   %d" % foes, 16, FlightHud.RED)
+		draw_circle(origin + Vector2(170, 98), 3.0, hud.tone(FlightHud.CYAN))
+		label_at(self, origin + Vector2(184, 104), "ALLIES   %d" % allies, 16, FlightHud.CYAN)
+		return
 	label_at(self, origin + Vector2(163, 61), "↑↓  HEIGHT", 13, FlightHud.MUTED)
 	draw_arc(origin + Vector2(168, 78), 4, 0, TAU, 20, hud.tone(FlightHud.AMBER), 1.5, true)
 	label_at(self, origin + Vector2(180, 82), "WAYPOINT", 13, FlightHud.MUTED)
@@ -710,7 +741,7 @@ func draw_radar() -> void:
 func contact_icon(point: Vector2, contact: Dictionary, color: Color) -> void:
 	var key: String = contact["key"]
 	if key.begins_with("alien"):
-		diamond(point, 4.0, color)
+		diamond(point, 3.0, color)
 	elif key == "station":
 		draw_rect(Rect2(point - Vector2(3, 3), Vector2(6, 6)), color)
 	elif key.begins_with("gate"):
@@ -719,7 +750,7 @@ func contact_icon(point: Vector2, contact: Dictionary, color: Color) -> void:
 		diamond(point, 5.0, color)
 		diamond(point, 2.0, Color(0.02, 0.035, 0.045, color.a))
 	else:
-		draw_circle(point, 3, color)
+		draw_circle(point, 2.5, color)
 	if contact.get("bot", false):
 		# A square frame sets the AI wingman apart from human pilots.
 		draw_rect(Rect2(point - Vector2(5, 5), Vector2(10, 10)), color, false, 1.5)

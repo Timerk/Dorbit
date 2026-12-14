@@ -126,8 +126,7 @@ func default_rect(id: String) -> Rect2:
 		"speed": return speed_rect()
 		"controls":
 			if hud.compact_panel("controls"):
-				var right := speed_rect().position.x - 10 if hud.compact_panel("speed") and shown("speed") else hud.size.x - FlightHud.SIDE_MARGIN
-				return Rect2(FlightHud.SIDE_MARGIN, hud.size.y - 36, right - FlightHud.SIDE_MARGIN, 32)
+				return Rect2(FlightHud.SIDE_MARGIN, hud.size.y - 36, FlightHud.CARD_WIDTH, 32)
 			return Rect2(FlightHud.SIDE_MARGIN, size.y - 46, size.x - 2 * FlightHud.SIDE_MARGIN, 32)
 		"context": return Rect2(FlightHud.SIDE_MARGIN, hud.objectives_rect().end.y + 12, hud.context_width(), 170)
 		"station": return Rect2(hud.target_rect().position - Vector2(0, 88 if hud.sector.session.active else 66), Vector2(290, 78 if hud.sector.session.active else 56))
