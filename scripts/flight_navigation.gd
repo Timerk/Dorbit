@@ -684,6 +684,10 @@ static func separate_blips(items: Array[RadarBlip]) -> void:
 					continue
 				var distance := diff.length()
 				var normal := diff / distance if distance > 0.01 else Vector2.from_angle(i * 2.4 + j)
+				if distance < 0.01 and a.point.length() > BLIP_LIMIT - gap:
+					# With no sideways room on an axis at the rim, peel
+					# the unselected symbol inward instead of pushing it out.
+					normal = a.point.normalized() * (1.0 if a.selected else -1.0)
 				var push := normal * (gap - distance)
 				var share := 0.25 if a.selected else (0.75 if b.selected else 0.5)
 				a.point += push * share
@@ -695,8 +699,19 @@ static func separate_blips(items: Array[RadarBlip]) -> void:
 			var before := item.point
 			var inner := 7.0 + item.radius
 			item.point = item.anchor + (before - item.anchor).limit_length(4.0 if item.selected else 18.0)
+			# Narrow the available shuffle near either axis. The interval
+			# contracts continuously as a ship crosses the bow or beam.
+			# Right over the arrow there is no useful left/right bearing.
+			# Let coincident overhead contacts fan out with their leaders.
+			if item.anchor.length_squared() >= 7.0 * 7.0:
+				var near := item.anchor * 0.35
+				var far := item.anchor * 2.0
+				item.point = item.point.clamp(near.min(far), near.max(far))
 			item.point = item.point.limit_length(BLIP_LIMIT)
-			if item.point.length_squared() < inner * inner:
+			if item.selected and item.anchor.length_squared() < inner * inner:
+				# At wide zoom, an entire flyby can fit under our own arrow.
+				item.point = item.anchor
+			elif item.point.length_squared() < inner * inner:
 				var direction := item.point.normalized() if not item.point.is_zero_approx() else Vector2.from_angle(i * 2.4)
 				item.point = direction * inner
 			if before.distance_squared_to(item.point) > 0.01:
@@ -811,9 +826,6 @@ func draw_radar() -> void:
 			selected_point = point
 		else:
 			contact_icon(point, contact, hud.tone(color.lerp(Color.WHITE, lit * 0.35)))
-	if selected_point != Vector2.INF:
-		contact_icon(selected_point, selected, hud.tone(selected["color"]))
-		draw_arc(selected_point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5, true)
 	var local_goal := relative_position(sector.player.global_transform, selected["position"])
 	if local_goal.length() > RANGES[range_index] or selected["key"] == "safe":
 		var direction := Vector2(local_goal.x, local_goal.z).normalized()
@@ -826,6 +838,11 @@ func draw_radar() -> void:
 	icon_points[2] = center + Vector2(0, 3)
 	icon_points[3] = center + Vector2(-5, 5)
 	draw_colored_polygon(icon_points, hud.tone(Color.WHITE))
+	if selected_point != Vector2.INF:
+		if selected_point.distance_squared_to(center) < 16 * 16:
+			draw_circle(selected_point, 4.0, hud.tone(Color("0b1821")))
+		contact_icon(selected_point, selected, hud.tone(selected["color"]))
+		draw_arc(selected_point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5, true)
 	if hud.combat_focus():
 		# Exact counts stay legible even when multiple blips share a bearing.
 		diamond(origin + Vector2(170, 68), 4.0, hud.tone(FlightHud.RED))
