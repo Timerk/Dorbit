@@ -21,6 +21,8 @@ static func play(client: Sector) -> void:
 		return
 	client.departure = BayDeparture.new()
 	client.departure.sector = client
+	client.player.model.hide()
+	client.hud.hide()
 	client.add_child(client.departure)
 
 
@@ -45,8 +47,6 @@ func _ready() -> void:
 	fill.light_specular = 0.3
 	fill.light_volumetric_fog_energy = 0.0
 	hull.add_child(fill)
-	pilot.model.hide()
-	sector.hud.hide()
 	make_current()
 	frame(0.0)
 

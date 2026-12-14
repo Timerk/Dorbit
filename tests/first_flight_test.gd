@@ -201,6 +201,45 @@ func check_departure(client: Sector) -> void:
 	client.set_paused(false)
 
 
+func check_bay_warmup(client: Sector) -> void:
+	var warmup := client.browser_warmup
+	if warmup == null:
+		# Headless CI can still exercise an early START before the pad draws.
+		warmup = BrowserWarmup.new()
+		warmup.sector = client
+		client.add_child(warmup)
+		var model_visible := client.player.model.visible
+		var hud_visible := client.hud.visible
+		warmup.begin_bay()
+		var preview := warmup.bay_preview
+		warmup._process(0.0)
+		check(preview.current and not preview.can_process() and preview.elapsed == 0.0,
+			"A preview waits for the pad to draw without processing flight input")
+		check(client.departure == null and client.player.model.visible == model_visible and client.hud.visible == hud_visible,
+			"Previewing the bay leaves live flight presentation alone")
+		client.main_menu.hide()
+		check(not is_instance_valid(preview) and client.player.camera.current and not client.warming_flight_view,
+			"Leaving the menu immediately releases the preview and restores the chase camera")
+		warmup.free()
+		client.main_menu.show()
+		return
+	var poses := {}
+	var viewport := client.get_viewport()
+	var observe := func():
+		var camera := viewport.get_camera_3d()
+		if camera is BayDeparture and not viewport.disable_3d:
+			poses[camera.global_position] = true
+			check(client.departure == null and client.preflight and client.main_menu.visible,
+				"Only the hidden warm-up camera runs before launch")
+	RenderingServer.frame_post_draw.connect(observe)
+	check(await wait_until(func(): return not warmup.busy(), 60.0, "flight warm-up", true), "Warm-up finishes")
+	RenderingServer.frame_post_draw.disconnect(observe)
+	var expected := not client.browser and RenderingServer.get_current_rendering_method() == "gl_compatibility" and not client.settings.reduce_motion
+	check(poses.size() >= 3 if expected else poses.is_empty(), "Compatibility draws the pad, exterior cut and turn behind the menu")
+	check(client.player.camera.current and viewport.disable_3d and client.departure == null,
+		"The docked pilot gets its camera back with the flight viewport parked")
+
+
 func run() -> void:
 	OfflineAuthority.discard_save()
 	OfflineOwnership.remove_lock()
@@ -210,6 +249,7 @@ func run() -> void:
 	if failures:
 		finish()
 		return
+	await check_bay_warmup(client)
 	var layout := client.hud.layout
 	layout.save_path = "user://first-flight-test.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(layout.save_path))
