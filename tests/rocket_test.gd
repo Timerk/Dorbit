@@ -159,7 +159,12 @@ func run() -> void:
 		await settle()
 		var bar := client.hud.ammo_bar
 		check(Rect2(Vector2.ZERO, dimensions).encloses(bar.get_global_rect()) and not bar.get_global_rect().intersects(client.hud.ship_rect()) and not bar.get_global_rect().intersects(client.hud.target_rect()), "Ammo bar fits above status cards at %s" % dimensions)
-		check(client.player.rockets.loaded == 5 and (bar.launcher_fire as QuickslotTile).amount.text.count("●") == 5, "Confirmed launcher reservations replicate into capacity dots")
+		check(client.player.rockets.loaded == 5, "Confirmed launcher reservations replicate at %s" % dimensions)
+		var amount := (bar.launcher_fire as QuickslotTile).amount
+		if dimensions.x == 960:
+			check(amount.text == "5/5 FIRE", "The compact bar shows the loaded count and capacity")
+		else:
+			check(amount.text.count("●") == 5, "The full bar shows five filled capacity dots")
 		check(bar.state_for("rocket:launcher")["name"] == "Rook II" and bar.state_for("ammo:eco-10")["name"] == "Rook S" and bar.state_for("ammo:x1")["name"] == "Pulse I", "Quickslots display catalog labels for the fitted launcher and saved ammunition keys")
 		var launcher_art := (bar.launcher_fire as QuickslotTile).art.texture
 		check(launcher_art != null and launcher_art.resource_path.ends_with("/hst-2.png"), "Equipped Rook II artwork appears on its fire/load button")
