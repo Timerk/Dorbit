@@ -10,6 +10,8 @@ const LUT_SIZE := 32
 const POST_SHADER := preload("res://shaders/film_post.gdshader")
 const SHADOW_SIZES := [1024, 2048, 4096]
 const SHADOW_DISTANCES := [180.0, 300.0, 500.0]
+const COOL_HAZE := Color("8fb4d6")
+const SUN_SCATTER := 1.4
 
 ## Per-channel output curves (17 points over 0..1) that move the Compatibility
 ## image onto the Cinematic one. They come from histogram-matching the cool and
@@ -64,7 +66,7 @@ static func configure_environment(settings: Environment) -> void:
 		# Faint forward-scattering dust: the sun's direction picks up a soft
 		# glow and occluders cast shafts. The sky itself stays untouched.
 		settings.volumetric_fog_density = 0.0003
-		settings.volumetric_fog_albedo = Color("8fb4d6")
+		settings.volumetric_fog_albedo = COOL_HAZE
 		settings.volumetric_fog_anisotropy = 0.78
 		settings.volumetric_fog_length = 420.0
 		settings.volumetric_fog_detail_spread = 1.6
@@ -89,7 +91,7 @@ static func configure_sun(sun: DirectionalLight3D) -> void:
 		# The angular size produces PCSS-style penumbrae that widen with distance
 		# from the occluder; Compatibility ignores it.
 		sun.light_angular_distance = 0.6
-		sun.light_volumetric_fog_energy = 1.4
+		sun.light_volumetric_fog_energy = SUN_SCATTER
 		sun.shadow_blur = 1.0
 		sun.directional_shadow_blend_splits = true
 

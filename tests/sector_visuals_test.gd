@@ -25,6 +25,7 @@ func run() -> void:
 	check(render_nodes(server) == 0, "Dedicated server creates no meshes, lights or environment")
 	check(client.get_node_or_null("DistantScenery") != null, "Client has distant scenery")
 	check(server.get_node_or_null("DistantScenery") == null, "Server skips distant scenery")
+	check_station_operations(client)
 	space_dust_checks(client, server)
 	await sync_physics()
 	await sun_flare_checks(client)
@@ -63,6 +64,79 @@ func run() -> void:
 	await check_campaign_backdrops()
 	print("Sector visual checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_station_operations(client: Node3D) -> void:
+	var ops := client.get_node("Outpost01/StationOperations") as StationOperations
+	check(ops.multimesh.instance_count <= 128 and ops.multimesh.mesh.get_surface_count() == 1
+		and ops.visibility_range_end == StationOperations.RANGE
+		and ops.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"Station activity shares a single small shadowless batch")
+	var on_facade := ops.facade_end > 0 and ops.facade_end <= ops.port
+	var faces := {}
+	var mounted: Array[AABB] = []
+	for i in ops.facade_end:
+		var bounds := ops.parts[i] * ops.multimesh.mesh.get_aabb()
+		var center := bounds.get_center() - Vector3(0, 0, -4)
+		var flank := absf(center.x) > 32.0
+		var depth := absf(center.x) - 46.0 if flank else absf(center.z) - 31.0
+		var half_depth := (bounds.size.x if flank else bounds.size.z) * 0.5
+		var offset := absf(center.z) if flank else absf(center.x)
+		var half_width := (bounds.size.z if flank else bounds.size.x) * 0.5
+		var anchored := depth < half_depth
+		for support in mounted:
+			if support.intersects(bounds):
+				anchored = true
+				break
+		if anchored:
+			mounted.append(bounds)
+		faces[Vector2(signf(center.x), 0) if flank else Vector2(0, signf(center.z))] = true
+		on_facade = on_facade and anchored and ops.multimesh.custom_aabb.encloses(bounds) \
+			and bounds.position.y > 143.0 and bounds.end.y < 151.0 \
+			and depth - half_depth >= -0.05 and depth + half_depth < 0.7 \
+			and offset - half_width > 7.0 and offset + half_width < (21.0 if flank else 32.0)
+	check(on_facade and faces.size() == 4,
+		"Hardware stays within the batch bounds and clear of the 01, windows and chamfers")
+	# Check the actual parts and both travel limits without GPU readback.
+	# The dummy rendering server doesn't retain MultiMesh transforms.
+	var on_rails := true
+	var on_deck := true
+	for t in [0.0, 5.0]:
+		var offset := Vector3.UP * StationOperations.inspection_height(t)
+		for i in range(ops.port, ops.shoes):
+			var bounds := ops.parts[i].translated(offset) * ops.multimesh.mesh.get_aabb()
+			on_rails = on_rails and bounds.position.y > 6.7 and bounds.end.y < 21.3 \
+				and minf(absf(bounds.position.x), absf(bounds.end.x)) > 20.25 and bounds.end.z < 10.3
+	for t in [0.0, 1.0]:
+		var offset := Vector3.BACK * StationOperations.shoe_position(t)
+		for i in range(ops.shoes, ops.lenses):
+			var bounds := ops.parts[i].translated(offset) * ops.multimesh.mesh.get_aabb()
+			on_deck = on_deck and bounds.end.y < -8.65 and bounds.end.z < 14.25 \
+				and absf(absf(bounds.get_center().x) - 4.68) < 0.01
+	check(on_rails and on_deck, "Crawlers and release shoes stay on the tank ladders and deck tracks")
+	check(StationOperations.inspection_height(5.0) - StationOperations.inspection_height(0.0) > 10
+		and StationOperations.inspection_height(5.0) == StationOperations.inspection_height(5.3),
+		"Inspection units traverse the tank and dwell at the landing")
+	check(StationOperations.shoe_position(1.0) - StationOperations.shoe_position(0.0) > 10
+		and StationOperations.shoe_position(BayDeparture.DURATION) == StationOperations.shoe_position(0.0),
+		"Launch shoes run ahead of the ship and return before the chase view")
+	check(StationOperations.signal_color(0.6, 3.5).is_equal_approx(StationOperations.CLEAR)
+		and StationOperations.signal_color(0.6, 12.5).is_equal_approx(StationOperations.ENAMEL),
+		"Clearance progresses from the pad to the mouth during spool")
+	var camera := Camera3D.new()
+	client.add_child(camera)
+	camera.make_current()
+	ops.departure(0.6)
+	check(ops.launching and ops.multimesh.visible_instance_count == ops.multimesh.instance_count,
+		"Spooling exposes the deck and wall inserts in the same batch")
+	var reduced := MenuMotion.reduced
+	MenuMotion.reduced = true
+	var before := ops.clock
+	ops._process(0.5)
+	check(ops.clock == before and not ops.launching and ops.multimesh.visible_instance_count == ops.lenses,
+		"Reduced motion freezes inspection and restores the original bay lights after a skip")
+	MenuMotion.reduced = reduced
+	camera.free()
 
 
 func check_backdrop_faces() -> void:
@@ -151,8 +225,10 @@ func check_campaign_backdrops() -> void:
 		check(backdrop.is_visible_in_tree() and backdrop.position == SectorMaps.origin(map), "Current map backdrop follows its sector origin")
 		check(backdrop.find_children("*", "CollisionObject3D", true, false).is_empty(), "Background landmarks add no collision or targeting bodies")
 		check_asteroid_art(flight, backdrop, map)
+		check(backdrop.has_node("SeveredDrive") == (map == 2), "Only Debris Fields has the severed drive")
 		if map == 2:
 			check_freighter_finish(backdrop.get_node("DerelictFreighter"))
+			check_salvage_approach(backdrop)
 		var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
 		var sphere := planet.mesh as SphereMesh
 		check(planet.position.length() - sphere.radius > Sector.MAP_RADIUS, "Colony planet is outside the entire flight volume")
@@ -186,6 +262,16 @@ func check_campaign_backdrops() -> void:
 		var panorama := sky.get_shader_parameter("nebula_panorama") as Texture2D
 		check(panorama != null and panorama.get_width() == panorama.get_height()*2, "Sky has its panoramic texture after map activation")
 		check(sky.get_shader_parameter("nebula_warm") == SectorBackdrop.THEMES[map]["warm"], "Map transfer updates its nebula palette")
+		if RenderPipeline.cinematic():
+			var haze_color := (flight.get_node("WorldEnvironment") as WorldEnvironment).environment.volumetric_fog_albedo
+			var sunlight := (flight.get_node("Sun") as DirectionalLight3D).light_volumetric_fog_energy
+			var fill := (flight.get_node("Fill") as DirectionalLight3D).light_volumetric_fog_energy
+			if map in [1, 2]:
+				check(haze_color.r > haze_color.b and sunlight < 1.0 and fill < 0.2,
+					"Warm sectors retain dark relief on the backlit salvage and belt")
+			else:
+				check(haze_color.b > haze_color.r and sunlight > 1.0 and is_equal_approx(fill, 1.0),
+					"Leaving the warm sectors restores the cool light shafts")
 		for key: int in flight.map_scenery:
 			for node: Node3D in flight.map_scenery[key]:
 				check(node.visible == (key == map), "Map transfer hides all other maps' scenery")
@@ -205,6 +291,31 @@ func check_campaign_backdrops() -> void:
 		OS.set_environment("DORBIT_DATA_DIR",previous_directory)
 	flight.free()
 	authority.free()
+
+
+func check_salvage_approach(backdrop: Node3D) -> void:
+	var drive := backdrop.get_node_or_null("SeveredDrive") as Node3D
+	if drive == null:
+		return
+	var arrival := SectorMaps.arrival(2, 1, 2)
+	var inward := arrival.direction_to(SectorMaps.origin(2))
+	var right := inward.cross(Vector3.UP).normalized()
+	var left_edge := INF
+	var right_edge := -INF
+	var surfaces := 0
+	for part: MeshInstance3D in drive.get_children():
+		check(part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "Salvage casts no distant shadows")
+		surfaces += part.mesh.get_surface_count()
+		var transform := part.global_transform
+		transform.origin -= arrival
+		for vertex: Vector3 in part.mesh.get_faces():
+			var point := transform * vertex
+			var angle := atan2(point.dot(right), point.dot(inward))
+			left_edge = minf(left_edge, angle)
+			right_edge = maxf(right_edge, angle)
+	check(surfaces <= 4 and not backdrop.has_node("LostDefensePlatform"), "Salvage replaces the defense frame within its draw budget")
+	check(left_edge > deg_to_rad(-50) and right_edge < deg_to_rad(-12) and right_edge - left_edge > deg_to_rad(15),
+		"M2 arrivals see a broad wreck silhouette left of the central flight corridor")
 
 
 func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:

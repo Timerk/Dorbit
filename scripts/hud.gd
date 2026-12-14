@@ -77,6 +77,8 @@ var lock_caption_side := 0
 var damage_labels: Array[Rect2] = []
 ## Leading marker_labels entries that are HUD cards rather than world captions.
 var cards_reserved := 0
+var combat_remaining := 0.0
+var combat_waypoint: Dictionary
 var contract_panel: PanelContainer
 var contract_status: Label
 var contract_choices: Dictionary[String, Button] = {}
@@ -241,6 +243,7 @@ func _process(delta: float) -> void:
 	# Launch, rescue and every jump replay the instrument entrance.
 	var key := Vector3i(int(flying), sector.map_id, int(player.get_meta("life", 0)))
 	if key != flight_key:
+		combat_remaining = 0.0
 		if flying and (flight_key.x != 1 or flight_key.y != key.y or flight_key.z != key.z):
 			intro_time = 0.0
 			feedback.reset()
@@ -262,6 +265,11 @@ func _process(delta: float) -> void:
 	hit_flash = maxf(0.0, hit_flash - delta)
 	var shield_lost := update_ship_shield(player.shield, player.max_shield, delta, flying)
 	var hull_lost := ship_hull.update(player.hull, player.max_hull, delta)
+	# Don't flash the full navigation display between volleys or target switches.
+	if flying and (shield_lost or hull_lost or (sector.auto_fire and is_instance_valid(sector.target))):
+		combat_remaining = 3.0
+	else:
+		combat_remaining = maxf(0.0, combat_remaining - delta)
 	ship_boost.update(player.energy, 100.0, delta)
 	if player.alive and (shield_lost or hull_lost):
 		hit_flash = HudMeter.FLASH_TIME
@@ -281,6 +289,14 @@ func _process(delta: float) -> void:
 		feedback.observe(enemy, enemy == sector.target)
 	feedback.tick(delta)
 	ammo_bar.modulate.a = reveal("ammo")
+
+
+## The departure camera finishes after the HUD ticks. Clear the docked
+## reveal state before showing the canvas, including on an input skip.
+func resume_from_bay() -> void:
+	intro_time = 0.0
+	ammo_bar.modulate.a = reveal("ammo")
+	show()
 
 
 ## Entrance progress (0 to 1) for one panel, eased; the editor shows everything.
@@ -715,7 +731,17 @@ func target_rect() -> Rect2:
 	return status_rect("target", size.x - SIDE_MARGIN - CARD_WIDTH)
 
 
+func combat_focus() -> bool:
+	return combat_remaining > 0.0 and not layout.editing
+
+
+func fold_objectives() -> bool:
+	return combat_focus() and not layout.entries.has("objectives") and not layout.placed("context")
+
+
 func objectives_rect() -> Rect2:
+	if fold_objectives():
+		return Rect2(SIDE_MARGIN, TOP_MARGIN, 280, 38)
 	var shared := sector.session.active
 	var rows := sector.active_contracts.size() if shared else 0
 	var story := story_height()
@@ -831,6 +857,21 @@ func segments(bar: Rect2, filled: float, ghost: float, color: Color, flash: floa
 
 func draw_objectives() -> void:
 	var rect := objectives_rect()
+	if fold_objectives():
+		var state := sector.story_state()
+		if not state.is_empty() and not Story.complete(state):
+			var objective := story_card_objective(state, sector.map_id, sector.story_sites.scan_seconds)
+			panel(rect, GOLD, 0.2)
+			text_at(rect.position + Vector2(16, 25), objective, fit_pixels(objective, 17, 248), INK, 248)
+		elif sector.target is Alien:
+			# Only show the hunt affected by this engagement.
+			var kind := (sector.target as Alien).kind.to_lower()
+			if sector.active_contracts.has(kind):
+				var contract: Dictionary = sector.active_contracts[kind]
+				panel(rect, AMBER, 0.2)
+				text_at(rect.position + Vector2(16, 25), kind.to_upper() + " HUNT", 16, AMBER)
+				value_at(rect.position + Vector2(264, 25), "%d / %d" % [contract.progress, contract.required], 16, INK)
+		return
 	var story := story_height()
 	card_title(rect, "OPERATIONS" if story > 0.0 else ("HUNTING CONTRACTS" if sector.session.active else "OBJECTIVE"))
 	if story > 0.0:
@@ -894,16 +935,26 @@ func draw_controls() -> void:
 	var pixels := 14 if size.x < 1200 else 16
 	refresh_control_hints(pixels)
 	var spacing := 20.0
+	var trim := 0
 	if compact_panel("controls"):
 		var content := 0.0
 		for hint: Array in control_hints:
 			content += hint[1] + 8 + hint[3]
-		spacing = clampf((rect.size.x - content) / (control_hints.size() - 1), 6, 20)
+		var intervals := control_hints.size() - 1
+		# Keep the font size even beside a wrapped dock. Trim keycap
+		# margins before dropping whole hints from the end of the row.
+		if content + 6 * intervals > rect.size.x:
+			trim = 4
+			content -= 3 * trim * control_hints.size()
+		spacing = clampf(floorf((rect.size.x - content) / intervals), 6, 20)
+	var gap := 8 - trim
 	for hint: Array in control_hints:
-		var key_width: float = hint[1]
+		var key_width: float = hint[1] - 2 * trim
+		if point.x + key_width + gap + hint[3] > rect.end.x:
+			break
 		draw_style_box(background, Rect2(point - Vector2(0, 18), Vector2(key_width, 26)))
-		text_at(point + Vector2(7, 0), hint[0], pixels)
-		point.x += key_width + 8
+		text_at(point + Vector2(7 - trim, 0), hint[0], pixels)
+		point.x += key_width + gap
 		text_at(point, hint[2], pixels, MUTED)
 		point.x += hint[3] + spacing
 
@@ -1127,7 +1178,7 @@ func tutorial_rect() -> Rect2:
 
 func defer_controls() -> bool:
 	# Operations already teaches steering and thrust while Vance speaks.
-	return opening_briefing() and layout.shown("objectives") and layout.shown("context") \
+	return opening_briefing() and not fold_objectives() and layout.shown("objectives") and layout.shown("context") \
 		and not layout.editing and not layout.entries.has("tutorial")
 
 
@@ -1229,7 +1280,11 @@ func draw_flight() -> void:
 	if sector.preflight or (is_instance_valid(sector.main_menu) and sector.main_menu.visible) or not is_instance_valid(sector.player):
 		return
 	var player := sector.player
+	if combat_focus():
+		combat_waypoint = navigation.destination()
 	for id: String in CARDS:
+		if id == "guidance" and combat_focus() and navigation.fold_guidance(combat_waypoint):
+			continue
 		if layout.shown(id):
 			marker_labels.append(layout.rect_for(id))
 	if ammo_bar.visible:
@@ -1261,7 +1316,7 @@ func draw_flight() -> void:
 		if not layout.shown("target"):
 			marker_labels.append(layout.rect_for("target"))
 	draw_station_actions()
-	if layout.begin_draw(self, "controls"):
+	if (not combat_focus() or layout.entries.has("controls")) and layout.begin_draw(self, "controls"):
 		draw_controls()
 		layout.end_draw(self)
 	var center := size * 0.5
@@ -1637,12 +1692,38 @@ func update_lock_edge(point: Vector2, behind: bool) -> bool:
 	return lock_at_edge
 
 
+func contact_detail(ship: SpaceShip) -> bool:
+	if ship == sector.target:
+		return true
+	if ship is Alien:
+		if combat_focus() and is_instance_valid(sector.target):
+			return false
+		# Distant patrols keep their diamonds. Expand radar range to identify
+		# more contacts, without ever losing nearby or engaged threats.
+		var reach := maxf(500.0, FlightNavigation.RANGES[navigation.range_index])
+		return ship.engaged or ship.returning or sector.player.global_position.distance_squared_to(ship.global_position) <= reach * reach
+	return not combat_focus() or (ship != null and combat_waypoint.get("ship") == ship)
+
+
 func marker(location: Vector3, label: String, color: Color, selected: bool, ship: SpaceShip = null, priority: bool = true) -> void:
 	var camera := sector.player.camera
 	var point := project(location)
 	var behind := camera.is_position_behind(location)
 	var bounds := marker_bounds()
 	var distance := sector.player.global_position.distance_to(location)
+	var detail := contact_detail(ship)
+	if not selected and (combat_focus() or not detail):
+		# Keep navigation within reach and allow inspecting any visible contact.
+		# The station and active story site are priority routes even while
+		# the player has an enemy selected. Only quiet unrelated gates.
+		if ship == null and not priority:
+			detail = distance < 120.0 or combat_waypoint.get("position") == location
+		if not behind and not sector.player.steering and point.distance_to(get_local_mouse_position()) < 28 * contact_scale:
+			detail = true
+		if not detail:
+			priority = false
+		elif ship is Alien and combat_focus():
+			label = label.trim_prefix("HOSTILE ")
 	var at_edge := update_lock_edge(point, behind) if selected else behind or not bounds.has_point(point)
 	if at_edge:
 		# Crossing the tracking boundary only retires the bracket. Protect
@@ -1680,12 +1761,14 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 				marker_symbols.append(hull)
 			if priority:
 				marker_caption(point, "%s / %d m" % [label, distance], color, true)
-			elif ship is Alien:
+			elif detail and ship is Alien:
 				var below := Vector2(symbol.get_center().x, symbol.end.y + 20)
 				marker_caption(below, "%s / %d m" % [label, distance], color, false, symbol.size.y, ship.get_instance_id())
 			return
 		var stroke := (1.1 if not priority and is_instance_valid(sector.target) else 1.5) * contact_scale
 		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
+		if not detail and not ship is Alien:
+			opacity *= 0.65
 		var line := Color(color, 0.85 * opacity)
 		if ship is Alien:
 			# Only attach a compact caption to a visible combat diamond.
@@ -1709,12 +1792,17 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		if hull.size.x < radius * 2:
 			draw_circle(point, stroke, Color(color, 0.7 * opacity))
 	marker_symbols.append(symbol)
+	if not detail:
+		return
 	var anchor := Vector2(symbol.get_center().x, symbol.end.y + 20)
 	if location == Sector.STATION_POSITION and tower_bounds.has_area():
 		# Keep the station's name below the deck, even from a steep approach.
 		anchor.y = maxf(anchor.y, tower_bounds.end.y + 21)
 	var contact_id := ship.get_instance_id() if ship != null else 0
-	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, contact_id, side_symbol)
+	var prefix := "LOCK / " if selected else ""
+	if selected and combat_focus():
+		label = label.trim_prefix("HOSTILE ")
+	marker_caption(anchor, "%s%s / %d m" % [prefix, label, distance], color, priority, symbol.size.y, contact_id, side_symbol)
 
 
 func lock_bounds(point: Vector2, radius: float) -> Rect2:

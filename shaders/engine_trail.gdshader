@@ -9,7 +9,8 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 // stage keeps the body faint and patchy so it reads as gas, not a solid beam.
 
 uniform vec4 core_color : source_color = vec4(0.82, 0.97, 1.0, 1.0);
-uniform vec4 plume_color : source_color = vec4(0.16, 0.48, 1.0, 1.0);
+instance uniform vec4 ion_color : source_color = vec4(0.16, 0.48, 1.0, 1.0);
+instance uniform float core_spacing = 0.0;
 uniform vec4 boost_color : source_color = vec4(0.42, 0.76, 1.0, 1.0);
 uniform vec4 tail_color : source_color = vec4(0.06, 0.16, 0.55, 1.0);
 // Renderer tuning set once on the shared material (CombatVfx.tune_material): Forward+
@@ -65,7 +66,10 @@ void fragment() {
 	// Gas, not a beam: a soft, dim sheath with no hard edge, and a hot core only in the
 	// first stretch behind the nozzle, where it continues the plume.
 	float sheath = exp(-x * x * 2.6) * (1.0 - smoothstep(0.7, 1.0, x));
-	float core = exp(-x * x * 10.0) * pow(max(0.0, 1.0 - along * 2.6), 2.0);
+	// Gas from an annular or divided throat merges into a single stream.
+	float split = core_spacing * (1.0 - smoothstep(0.02, 0.37, along));
+	float edge = x - split;
+	float core = exp(-edge * edge * (10.0 + 92.0 * split)) * pow(max(0.0, 1.0 - along * 2.6), 2.0);
 	// Pulses travel down the trail; boost packs them tighter and faster.
 	float pulse = 0.8 + 0.2 * sin((along * mix(7.0, 11.0, boost) - TIME * mix(9.0, 15.0, boost)) * 3.14159 + seed * 5.0);
 	// Patchy breakup along the length: the ribbon tears into drifting clumps and wisps.
@@ -75,10 +79,11 @@ void fragment() {
 	float flicker = 0.88 + 0.12 * noise1(TIME * 31.0 + seed * 23.0);
 	// Fades in just behind the nozzle flare and dies away well before the tail point.
 	float fade = smoothstep(0.0, 0.04, along) * pow(1.0 - along, 2.0);
-	vec3 body = mix(plume_color.rgb, boost_color.rgb, boost);
-	vec3 hot = mix(core_color.rgb, body, smoothstep(0.0, 0.35, along));
+	vec3 body = mix(ion_color.rgb, boost_color.rgb, boost * 0.38);
+	vec3 hot = mix(core_color.rgb, body, 0.32 + 0.68 * smoothstep(0.0, 0.35, along));
 	vec3 cool = mix(body, tail_color.rgb, smoothstep(0.15, 0.8, along));
-	vec3 color = hot * core * 0.9 + cool * sheath * 0.32 * mix(1.0, tail_gain, along);
+	float core_gain = OUTPUT_IS_SRGB ? 0.55 : 0.8;
+	vec3 color = hot * core * core_gain + cool * sheath * 0.32 * mix(1.0, tail_gain, along);
 	ALBEDO = color * energy * fade * breakup * flicker * pulse * heat * view_fade;
 	ALPHA = 1.0;
 }

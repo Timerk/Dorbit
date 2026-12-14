@@ -157,17 +157,70 @@ func check_twin_lenses(mesh: Mesh, nozzles: Array, material: String, id: String)
 		), "Each " + id + " plume is centered on its drive lens")
 
 
+func check_finish(part: MeshInstance3D, id: String) -> void:
+	var coated := false
+	for index in part.mesh.get_surface_count():
+		var source := part.mesh.surface_get_material(index) as BaseMaterial3D
+		var surface := part.get_active_material(index) as BaseMaterial3D
+		if source.emission_enabled:
+			check(surface == source, id + " retains the authored glass, lamps and lens emission")
+		if source != surface:
+			coated = coated or source.albedo_color != surface.albedo_color
+			check(source.albedo_texture == surface.albedo_texture and source.normal_texture == surface.normal_texture \
+				and source.roughness_texture == surface.roughness_texture, id + " reuses the imported finish maps")
+	check(coated, id + " separates painted panels from the machinery")
+
+
+func check_drive(hull: Node3D, id: String) -> void:
+	var pilot := Pilot.new()
+	pilot.ship_model = id
+	var exhaust := ShipExhaust.attach(hull, pilot)
+	root.add_child(hull)
+	var aperture := exhaust.flares[0].transform
+	exhaust.tracking = true
+	exhaust.throttle = 1.0
+	exhaust.boost = 1.0
+	exhaust.record_trail(0.1)
+	exhaust.record_trail(0.1)
+	exhaust.present()
+	check(exhaust.flares[0].transform == aperture, id + " keeps its luminous aperture fixed during boost")
+	for i in exhaust.nozzles.size():
+		var nozzle := exhaust.nozzles[i]
+		var anchor := Vector3(nozzle.x, nozzle.y, nozzle.z)
+		var plume := exhaust.plumes[i]
+		check((plume.transform * Vector3(0, 0.5, 0)).is_equal_approx(anchor), id + " jet starts on the lens")
+		check(maxf(plume.scale.x, plume.scale.z) <= nozzle.w, id + " boosted jet fits inside the vanes")
+		check(exhaust.flares[i].position.distance_to(anchor) < nozzle.w * 0.25, id + " aperture stays inside the throat")
+	var jet := exhaust.plumes[0].scale
+	var width := exhaust.half_widths[0][0] / exhaust.nozzles[0].w
+	var spacing: float = exhaust.trail.get_instance_shader_parameter("core_spacing")
+	var color: Color = exhaust.trail.get_instance_shader_parameter("ion_color")
+	match id:
+		"liberator":
+			check(jet.x > jet.z * 1.8 and is_zero_approx(spacing), "Waymark has a flat unsplit jet")
+		"goliath":
+			check(is_equal_approx(jet.x, jet.z) and spacing > 0.3 and width > 2.0, "Longspan has a broad annular wake")
+		"vengeance":
+			check(jet.x < jet.z and width < 1.3, "Breakline keeps its four jets narrow")
+		"aegis":
+			check(color.g > color.b and spacing > 0.0, "Havenframe's paired streams pick up its green lens")
+	pilot.free()
+
+
 func run() -> void:
 	for id: String in ShipCatalog.MODELS:
 		var nozzles: Array = ShipCatalog.info(id).get("exhausts", [])
 		check(not nozzles.is_empty(), id + " declares exhaust nozzles")
 		var hull := ShipCatalog.model_scene(id)
-		var mesh := (hull.find_children("*", "MeshInstance3D")[0] as MeshInstance3D).mesh
+		var part := hull.find_children("*", "MeshInstance3D")[0] as MeshInstance3D
+		check_finish(part, id)
+		var mesh := part.mesh
 		var bounds := mesh.get_aabb()
 		if id == "liberator":
 			check_twin_lenses(mesh, nozzles, "Ion blue", id)
 		elif id == "aegis":
 			check_twin_lenses(mesh, nozzles, "Green reactor lens", id)
+		check_drive(hull, id)
 		hull.free()
 		for nozzle: Array in nozzles:
 			var point := Vector3(nozzle[0], nozzle[1], nozzle[2])

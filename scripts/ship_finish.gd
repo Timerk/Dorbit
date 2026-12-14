@@ -1,0 +1,64 @@
+class_name ShipFinish
+extends RefCounted
+## Surface and drive treatments for the authored hulls. Keep these out of the
+## gameplay catalog and apply the same paint in flight and in the hangar.
+
+enum Drive { SLOT, TURBINE, NEEDLE, REACTOR }
+
+const DRIVES := {
+	"liberator": Drive.SLOT, "piranha": Drive.SLOT,
+	"nostromo": Drive.TURBINE, "bigboy": Drive.TURBINE,
+	"leonov": Drive.TURBINE, "goliath": Drive.TURBINE,
+	"phoenix": Drive.NEEDLE, "spearhead": Drive.NEEDLE,
+	"vengeance": Drive.NEEDLE, "yamato": Drive.NEEDLE,
+	"aegis": Drive.REACTOR, "defcom": Drive.REACTOR,
+}
+
+
+static func apply_to(hull: Node3D, model: String) -> void:
+	var drive: Drive = DRIVES[model]
+	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	# Keep overrides alive until all child rendering instances are released,
+	# including hulls measured and freed before their first draw.
+	var coatings: Array[Material] = []
+	hull.set_meta("_coatings", coatings)
+	for part: MeshInstance3D in hull.find_children("*", "MeshInstance3D", true, false):
+		for index in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_material(index) as BaseMaterial3D
+			if source == null:
+				continue
+			var label := source.resource_name
+			var painted := label.ends_with(" enamel") or label in ["Blue grey armor", "Muted green grey armor"]
+			var silver := label == "Satin silver armor"
+			if not painted and not silver and label != "Gunmetal":
+				continue
+			# Shallow copies retain the three atlas textures, normal detail and
+			# per-panel variation. Never tint the imported material or the lights.
+			var surface := source.duplicate() as BaseMaterial3D
+			if painted:
+				# Rich blue on the slotted airframes, matte pod jackets on the
+				# needle drives and deeper polished enamel on the green hulls.
+				match drive:
+					Drive.SLOT:
+						surface.albedo_color = Color("bedbff")
+						surface.roughness *= 0.88
+					Drive.TURBINE:
+						surface.albedo_color = Color("bbc6d6")
+					Drive.NEEDLE:
+						surface.albedo_color = Color("ffcece") if label == "Phoenix red enamel" else Color("c6d9db")
+						surface.metallic_specular *= 0.6
+					Drive.REACTOR:
+						surface.albedo_color = Color("baffdb")
+						surface.roughness *= 0.84
+			elif silver:
+				# A warm brushed shell against the dark turbine housings.
+				surface.albedo_color = Color("fff0d9") if drive == Drive.TURBINE else Color("dcecff")
+			else:
+				surface.albedo_color = Color("a6b3be") if drive == Drive.TURBINE else Color("c3d1db")
+			if compatibility:
+				# Keep the highlights off white under the direct sun and aft fill.
+				surface.metallic_specular *= 0.65
+				surface.metallic *= 0.8
+				surface.roughness = source.roughness
+			coatings.append(surface)
+			part.set_surface_override_material(index, surface)

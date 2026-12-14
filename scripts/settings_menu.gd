@@ -77,6 +77,10 @@ func _ready() -> void:
 	entry(pause_rows, "Quit to desktop", func(): get_tree().quit(), true).visible = not Sector.browser
 	pause_panel.tooltip_text = "In multiplayer, the world keeps running while menus are open."
 	pause_panel.hide()
+	# Hidden containers can retain an earlier text measurement. Recenter during
+	# the layout pass that resolves it, before the first visible frame is drawn.
+	pause_panel.minimum_size_changed.connect(layout_pause)
+	pause_panel.visibility_changed.connect(layout_pause)
 	panel = make_panel(Vector2(1050, 640))
 	var rows := content(panel)
 	for side in ["left", "right", "top", "bottom"]:
@@ -178,12 +182,16 @@ static func menu_theme() -> Theme:
 
 
 func layout() -> void:
-	for entry: PanelContainer in [panel, pause_panel]:
-		if entry == panel and is_instance_valid(sector.main_menu) and sector.main_menu.visible:
-			sector.main_menu.fit_panel(entry, Vector2(1050, 640))
-			continue
-		var preferred := Vector2(1050, 640) if entry == panel else pause_size()
-		StationUi.centered(entry, preferred)
+	if is_instance_valid(sector.main_menu) and sector.main_menu.visible:
+		sector.main_menu.fit_panel(panel, Vector2(1050, 640))
+	else:
+		StationUi.centered(panel, Vector2(1050, 640))
+	layout_pause()
+
+
+func layout_pause() -> void:
+	if pause_panel.is_visible_in_tree():
+		StationUi.centered(pause_panel, pause_size())
 
 
 func make_panel(dimensions: Vector2) -> PanelContainer:
@@ -756,9 +764,6 @@ func _process(_delta: float) -> void:
 		pause_panel.show()
 		resume_button.grab_focus()
 	pause_panel.visible = show_pause
-	if show_pause:
-		# Container minimum sizes settle after _ready and after button visibility changes.
-		StationUi.centered(pause_panel, pause_size())
 	if panel.visible:
 		layout()
 		master_label.text = "Master volume  /  %d%%" % master.value

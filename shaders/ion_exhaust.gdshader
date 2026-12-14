@@ -56,6 +56,6 @@ void fragment() {
 	vec3 tail = mix(plume_color.rgb, boost_color.rgb, boost);
 	ALBEDO = mix(core_color.rgb, tail, smoothstep(0.0, 0.45, along));
 	float glow = body * filaments * 0.8 + pulse * (0.3 + 0.5 * body);
-	float opacity = throttle * (1.0 + 0.5 * boost) * mix(1.0, 0.24, end_on);
+	float opacity = throttle * (1.0 + 0.5 * boost) * mix(1.0, OUTPUT_IS_SRGB ? 0.11 : 0.18, end_on);
 	ALPHA = clamp(glow * fade * wisps * flicker * opacity, 0.0, 1.0);
 }

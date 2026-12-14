@@ -7,6 +7,7 @@ extends Node3D
 
 const PLUME_SHADER := preload("res://shaders/ion_exhaust.gdshader")
 const TRAIL_SHADER := preload("res://shaders/engine_trail.gdshader")
+const THROAT_SHADER := preload("res://shaders/drive_throat.gdshader")
 const IDLE_THROTTLE: float = 0.12 # Nozzles keep a faint glow while drifting or parked.
 const CRUISE_THROTTLE: float = 0.3 # Holding cruise speed sustains a short plume.
 const FULL_THRUST_ACCELERATION: float = 30.0 # Flight acceleration is 40 m/s².
@@ -16,7 +17,6 @@ const BOOST_HOLD: float = 0.25 # Remote energy only updates with each snapshot.
 const REVERSE_FADE_START: float = 1.0 # Ignore small rendered drift near rest (m/s).
 const REVERSE_FADE_END: float = 10.0 # Keep only a hot nozzle glow in sustained reverse.
 const TELEPORT_SPEED: float = 400.0 # Rescues, jumps and corrections reset tracking.
-const GLOW_TINT := Color(0.45, 0.85, 1.0)
 const BOOST_GLOW_TINT := Color(0.62, 0.9, 1.0) # Hotter, whiter blue; stays in the engine's family.
 const GAS_SPEED: float = 45.0 # How fast plume gas leaves the nozzle; slower gas trails further.
 const MAX_BEND: float = 0.3 # Plume tail offset limit, as a fraction of plume length.
@@ -36,8 +36,15 @@ const TRAIL_TAPER: float = 0.35 # Half width left at the tail, as a fraction.
 const TRAIL_SCREEN_REACH: float = 0.3
 
 static var _trail_surface: ShaderMaterial
+static var _throat_surface: ShaderMaterial
 
 var ship: Pilot
+var drive: ShipFinish.Drive
+var ion_color: Color
+var lens_color: Color
+var jet_scale: Vector3 # Width, length and height relative to the round jet.
+var ribbon_width: float
+var core_spacing: float # Offset from ribbon centre to either bright streamline.
 var throttle: float = IDLE_THROTTLE
 var boost: float = 0.0
 var nozzles: Array[Vector4] = [] # Model-space position and nozzle radius.
@@ -67,6 +74,7 @@ var half_widths: Array[PackedFloat32Array] = []
 static func attach(model: Node3D, pilot: Pilot) -> ShipExhaust:
 	var exhaust := ShipExhaust.new()
 	exhaust.ship = pilot
+	exhaust.drive = ShipFinish.DRIVES[ShipCatalog.canonical(pilot.ship_model)]
 	exhaust.name = "Exhaust"
 	for entry: Array in ShipCatalog.info(pilot.ship_model).get("exhausts", []):
 		exhaust.nozzles.append(Vector4(entry[0], entry[1], entry[2], entry[3]))
@@ -74,7 +82,8 @@ static func attach(model: Node3D, pilot: Pilot) -> ShipExhaust:
 	return exhaust
 
 
-## The trail material every ship shares; all per-ship data travels in the vertices.
+## Every ship shares the trail and throat materials. Drive settings travel
+## with the instances so other pilots cannot recolor a live trail.
 static func trail_material() -> ShaderMaterial:
 	if _trail_surface == null:
 		_trail_surface = ShaderMaterial.new()
@@ -83,8 +92,49 @@ static func trail_material() -> ShaderMaterial:
 	return _trail_surface
 
 
+static func throat_material() -> ShaderMaterial:
+	if _throat_surface == null:
+		_throat_surface = ShaderMaterial.new()
+		_throat_surface.shader = THROAT_SHADER
+		_throat_surface.render_priority = -1 # Under the additive gas and combat flashes.
+	return _throat_surface
+
+
+func configure_drive() -> void:
+	match drive:
+		ShipFinish.Drive.SLOT:
+			# A broad, flat jet between Waymark's horizontal exhaust petals.
+			ion_color = Color("30baff")
+			jet_scale = Vector3(1.13, 1.0, 0.56)
+			ribbon_width = 1.05
+			core_spacing = 0.0
+		ShipFinish.Drive.TURBINE:
+			# A hollow annulus leaves two bright edges that converge downstream.
+			ion_color = Color("538aff")
+			jet_scale = Vector3(1.12, 0.84, 1.12)
+			ribbon_width = 1.28
+			core_spacing = 0.34
+		ShipFinish.Drive.NEEDLE:
+			# Narrow independent jets leave space between stacked nacelles.
+			ion_color = Color("777fff")
+			jet_scale = Vector3(0.66, 1.17, 0.87)
+			ribbon_width = 0.72
+			core_spacing = 0.0
+		ShipFinish.Drive.REACTOR:
+			# The green reactor feeds a compact mint-cyan wash.
+			ion_color = Color("24e7cb")
+			jet_scale = Vector3(1.05, 0.73, 0.93)
+			ribbon_width = 1.19
+			core_spacing = 0.19
+	# Only Havenframe has a green reactor lens. Watchpost has blue optics.
+	lens_color = Color("78ff67") if ship.ship_model == "aegis" else ion_color
+	plume_surface.set_shader_parameter("plume_color", ion_color)
+	plume_surface.set_shader_parameter("boost_color", ion_color.lerp(BOOST_GLOW_TINT, 0.38))
+
+
 func _ready() -> void:
 	plume_surface.shader = PLUME_SHADER
+	configure_drive()
 	var cone := CylinderMesh.new()
 	cone.top_radius = 1.0
 	cone.bottom_radius = 1.0 # ion_exhaust.gdshader tapers and bends the tube.
@@ -97,9 +147,15 @@ func _ready() -> void:
 		var plume := SectorVisuals.mesh(self, cone, Vector3.ZERO, plume_surface)
 		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		plume.rotation.x = -PI / 2.0 # The cone's wide +Y end sits on the nozzle; the tail extends aft (+Z).
+		plume.set_instance_shader_parameter("seed", plumes.size() * 0.37)
 		plumes.append(plume)
-		# Flares share the combat glow mesh and material; present() sets per-instance tint and fade.
-		var flare := SectorVisuals.effect_mesh(self, "glow", "glow_material", Vector3(nozzle.x, nozzle.y, nozzle.z + nozzle.w * 0.5), Vector3.ONE)
+		# The flare quad sits just clear of the imported lens. Its
+		# aperture banks with the housing and stays fixed as the gas expands.
+		var lens := Vector3(nozzle.x, nozzle.y, nozzle.z + nozzle.w * 0.2)
+		var flare := SectorVisuals.mesh(self, SectorVisuals.effect_resource("glow"), lens, throat_material())
+		flare.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flare.scale = Vector3.ONE * nozzle.w * 4.0
+		flare.set_instance_shader_parameter("drive", drive)
 		flares.append(flare)
 		histories.append({})
 	clear_trail()
@@ -114,6 +170,7 @@ func _ready() -> void:
 		engine_light.position = center / nozzles.size() + Vector3(0, 0, radius * 2.0)
 		engine_light.omni_range = maxf(radius * 14.0, 6.0)
 		engine_light.omni_attenuation = 1.6
+		engine_light.light_specular = 0.45 if CombatVfx.cinematic() else 0.18
 		add_child(engine_light)
 		# The trail lives in world space: it is drawn where the gas was left, not
 		# where the ship is now.
@@ -127,6 +184,8 @@ func _ready() -> void:
 		add_child(trail)
 		trail.global_transform = Transform3D.IDENTITY
 		trail.set_instance_shader_parameter("seed", randf() * 10.0)
+		trail.set_instance_shader_parameter("ion_color", ion_color)
+		trail.set_instance_shader_parameter("core_spacing", core_spacing)
 	present()
 
 
@@ -188,25 +247,24 @@ func track(delta: float) -> void:
 func present() -> void:
 	plume_surface.set_shader_parameter("throttle", throttle)
 	plume_surface.set_shader_parameter("boost", boost)
-	var tint := GLOW_TINT.lerp(BOOST_GLOW_TINT, boost)
-	# Keep the flare inside the throat at cruise. The lens supplies the hot core.
+	var heat := 0.18 + 0.28 * boost
+	var lens_tint := lens_color.lerp(BOOST_GLOW_TINT, heat)
 	var opacity := lerpf(0.07, 0.52, throttle) + 0.16 * boost
 	var flare_energy := lerpf(0.55, 1.05, throttle) + 0.25 * boost
 	if engine_light != null:
 		engine_light.visible = SectorVisuals.effects_quality(self) > 1
-		engine_light.light_color = tint
+		engine_light.light_color = ion_color.lerp(BOOST_GLOW_TINT, heat)
 		engine_light.light_energy = (0.4 + 2.2 * throttle) * (1.0 + 0.5 * boost)
 	for index in nozzles.size():
 		var nozzle := nozzles[index]
 		# The cone is only the hot, collimated neck; the trail ribbon carries the length.
-		var length := nozzle.w * (2.5 + 9.5 * throttle) * (1.0 + 0.3 * boost)
+		var length := nozzle.w * (2.5 + 9.5 * throttle) * (1.0 + 0.3 * boost) * jet_scale.y
 		var width := nozzle.w * (0.54 + 0.19 * throttle) * (1.0 + 0.12 * boost)
 		plumes[index].position = Vector3(nozzle.x, nozzle.y, nozzle.z + length * 0.5)
-		plumes[index].scale = Vector3(width, length, width)
-		plumes[index].set_instance_shader_parameter("bend", tail_offset(length) / width)
-		plumes[index].set_instance_shader_parameter("seed", index * 0.37)
-		flares[index].scale = Vector3.ONE * nozzle.w * (2.4 + 2.2 * throttle) * (1.0 + 0.2 * boost)
-		flares[index].set_instance_shader_parameter("tint", tint)
+		var radii := Vector2(jet_scale.x, jet_scale.z) * width
+		plumes[index].scale = Vector3(radii.x, length, radii.y)
+		plumes[index].set_instance_shader_parameter("bend", tail_offset(length) / radii)
+		flares[index].set_instance_shader_parameter("tint", lens_tint)
 		flares[index].set_instance_shader_parameter("opacity", opacity)
 		flares[index].set_instance_shader_parameter("energy", flare_energy)
 	build_trail()
@@ -349,7 +407,7 @@ func build_trail() -> void:
 				toward = -global_basis.z
 			var along := clampf(ages[step] / TRAIL_LIFE, 0.0, 1.0)
 			var state := heats[step]
-			var half_width := nozzle.w * TRAIL_WIDTH * lerpf(1.0, TRAIL_TAPER, along) * (0.7 + 0.3 * state.x) * (1.0 + 0.2 * state.y)
+			var half_width := nozzle.w * TRAIL_WIDTH * ribbon_width * lerpf(1.0, TRAIL_TAPER, along) * (0.7 + 0.3 * state.x) * (1.0 + 0.2 * state.y)
 			widths.append(half_width)
 			var heat := 0.25 + 0.75 * state.x
 			for side in [-1.0, 1.0]:

@@ -5,7 +5,7 @@ extends RefCounted
 const THEMES := [
 	{"planet": Vector3(-1900, 1050, -3400), "radius": 1300.0, "ocean": Color("164a70"), "land": Color("637457"), "atmosphere": Color("4789d4"), "water": 1.0, "clouds": 0.65, "mining": 0.0, "cool": Color("215d93"), "warm": Color("347c91"), "light": Color("74b7ce")},
 	{"planet": Vector3(2000, 1020, -3550), "radius": 1350.0, "ocean": Color("554632"), "land": Color("b48a56"), "atmosphere": Color("b68d52"), "water": 0.0, "clouds": 0.08, "mining": 1.0, "cool": Color("80653a"), "warm": Color("c48a3c"), "light": Color("e0b46a")},
-	{"planet": Vector3(-2150, 1200, -3750), "radius": 1150.0, "ocean": Color("382c29"), "land": Color("916957"), "atmosphere": Color("b36045"), "water": 0.0, "clouds": 0.04, "mining": 0.8, "cool": Color("68362e"), "warm": Color("bc5940"), "light": Color("d98660")},
+	{"planet": Vector3(-1830, 570, -4290), "radius": 865.0, "ocean": Color("382c29"), "land": Color("916957"), "atmosphere": Color("b36045"), "water": 0.0, "clouds": 0.04, "mining": 0.8, "cool": Color("68362e"), "warm": Color("bc5940"), "light": Color("d98660")},
 	{"planet": Vector3(2050, 1100, -3500), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.18, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
 	# Vashar Rift: the faction's staging space beyond the gate.
 	{"planet": Vector3(-1700, 900, -3600), "radius": 1500.0, "ocean": Color("1a0f24"), "land": Color("3b2346"), "atmosphere": Color("b04cff"), "water": 0.0, "clouds": 0.0, "mining": 1.0, "cool": Color("3a1752"), "warm": Color("b0367f"), "light": Color("c86bff")},
@@ -165,7 +165,7 @@ static func build_structures(root: Node3D, map: int) -> void:
 		salvage_rig(root, wreck + Vector3(150, 80, 180))
 		carrier(root, wreck, Vector3(0.15, -1.3, 0.22))
 		human_relay(root, Vector3(-1450, -280, -1500), 1.5)
-		human_ring(root, Vector3(-1800, 500, 1800), 330.0, Vector3(0.3, -0.7, 0.4), false)
+		human_ring(root, Vector3(-1800, 500, 2150), 330.0, Vector3(0.3, -0.7, 0.4), false)
 	elif map == 6:
 		# Choir relays ring the hollow; no human structures.
 		alien_relay(root, Vector3(1500, 300, -2300), 1.8)
@@ -218,6 +218,13 @@ static func activate(parent: Node3D, map: int) -> void:
 	sun.light_color = Color("ffdfbd") if map == 0 else (theme["light"] as Color).lerp(Color.WHITE,0.45)
 	surface.set_shader_parameter("sun_color", sun.light_color)
 	fill.light_color = Color("6e9edb") if map == 0 else (theme["cool"] as Color).lerp(Color.WHITE,0.35)
+	if RenderPipeline.cinematic():
+		# Cool scattered fill washes the unlit faces of the belt blue against
+		# gold and red dust. Keep direct hull lighting intact on both routes.
+		var warm_dust := map in [1, 2]
+		world.environment.volumetric_fog_albedo = Color("a99f99") if warm_dust else RenderPipeline.COOL_HAZE
+		sun.light_volumetric_fog_energy = 0.62 if warm_dust else RenderPipeline.SUN_SCATTER
+		fill.light_volumetric_fog_energy = 0.14 if warm_dust else 1.0
 
 
 static func planet(parent: Node3D, label: String, location: Vector3, radius: float, theme: Dictionary,
@@ -616,6 +623,9 @@ static func wreckage_field(parent: Node3D, map: int) -> void:
 		geometry.finish(parent,"BattlefieldDebris",Vector3(side*1800,-300,-2100),Vector3.ZERO,palette())
 	if map == 0:
 		return # The colony's broken defenses are visible in orbit.
+	if map == 2:
+		severed_drive(parent)
+		return
 	# A large snapped patrol-defense frame supplies a foreground scale reference.
 	var frame := Geometry.new()
 	for level in range(9):
@@ -637,6 +647,67 @@ static func wreckage_field(parent: Node3D, map: int) -> void:
 		frame.tube(Vector3(x,15,-30),Vector3(x+50,65,-30),3,1)
 		frame.tube(Vector3(x,15,30),Vector3(x+50,65,30),3,1)
 	frame.finish(parent,"LostDefensePlatform",Vector3(-1600,30,-1900),Vector3(0.1,0.15,-0.25),palette())
+
+
+## The M2 gate looks across the port side of a severed stern. Keep the break
+## against the bright gas left of the onward gate, with the drives in shadow.
+static func severed_drive(parent: Node3D) -> void:
+	var hull := Geometry.new()
+	# Staggered engine bells, compression bands and an exposed lower turbine.
+	hull.box(Vector3(-175, 0, 0), Vector3(380, 292, 224), 2)
+	for side: float in [-1, 1]:
+		var mount := Vector3(-250, side * 89, 0)
+		var bell := mount + Vector3.LEFT * (255 if side > 0 else 189)
+		hull.tube(mount, bell, 74, 2)
+		hull.tube(bell, bell + Vector3.RIGHT * 21, 86, 1)
+		hull.tube(bell, bell + Vector3.LEFT * 5, 65, 2)
+		for offset: int in [45, 70, 95]:
+			var band := bell + Vector3.RIGHT * offset
+			hull.tube(band, band + Vector3.RIGHT * 9, 79, 0)
+		hull.box(mount, Vector3(239, 157, 250), 0)
+		hull.box(mount + Vector3(8, 0, 127), Vector3(168, 102, 14), 1)
+		for vent in range(5):
+			hull.box(mount + Vector3(vent * 27 - 49, 0, 136), Vector3(12, 72, 8), 2, Vector3(0, 0, -0.24))
+	# A stepped dorsal fairing and a recessed strip of surviving service lights.
+	hull.box(Vector3(-110, 169, 0), Vector3(256, 57, 134), 1)
+	hull.box(Vector3(-127, 207, 0), Vector3(128, 28, 91), 0)
+	hull.tube(Vector3(-159, 218, 0), Vector3(-182, 308, 0), 5, 1)
+	hull.ball(Vector3(-182, 308, 0), 6, 3)
+	for deck in range(3):
+		var x := -86 + deck * 95
+		hull.box(Vector3(x, 87, 0), Vector3(90, 119, 239), 0)
+		hull.box(Vector3(x, 29, 122), Vector3(88, 31, 12), 2)
+		if deck != 2:
+			for port in range(3):
+				hull.box(Vector3(x - 26 + port * 26, 29, 130), Vector3(17, 7, 4), 3)
+	hull.box(Vector3(-47, -69, 0), Vector3(174, 123, 241), 1, Vector3(0, 0, -0.12))
+	# Missing skin exposes two open trusses with different fracture lengths.
+	for side: float in [-1, 1]:
+		var start := Vector3(0, -81, side * 88)
+		var bays := 3 if side > 0 else 5
+		for edge: float in [-1, 1]:
+			var rail := start + Vector3.UP * edge * 49
+			var tip := rail + Vector3.RIGHT * bays * 78
+			hull.tube(rail, tip, 9, 1)
+			hull.tube(tip, tip + Vector3(68 + edge * 36, 27 * edge, side * 29), 7, 1)
+		for bay in range(bays):
+			var rise := 49 if bay % 2 == 0 else -49
+			var joint := start + Vector3.RIGHT * bay * 78
+			hull.tube(joint + Vector3.DOWN * rise, joint + Vector3(78, rise, 0), 6, 0)
+	hull.box(Vector3(212, 115, -34), Vector3(185, 26, 146), 1, Vector3(0.1, 0, 0.32))
+	hull.box(Vector3(199, 61, 93), Vector3(144, 45, 39), 0, Vector3(-0.2, -0.4, -0.23))
+	# A detached bulkhead rolls away from the sheared rails.
+	var split := Vector3(520, -225, 75)
+	var tilt := Vector3(0.32, -0.28, 0.68)
+	var basis := Basis.from_euler(tilt)
+	hull.box(split, Vector3(156, 66, 197), 0, tilt)
+	for side: float in [-1, 1]:
+		var base := split + basis * Vector3(0, 0, side * 72)
+		hull.tube(base, base + basis * Vector3(-159, 21 * side, 0), 9, 1)
+		hull.box(base + basis * Vector3(0, 35, 0), Vector3(122, 8, 23), 1, tilt)
+	var materials := palette()
+	materials[3] = SectorVisuals.material(Color("ffb454"), true)
+	hull.finish(parent, "SeveredDrive", Vector3(-1690, 440, 690), Vector3(0.22, 1.48, -0.36), materials)
 
 
 static func carrier(parent: Node3D, location: Vector3, rotation: Vector3) -> void:
