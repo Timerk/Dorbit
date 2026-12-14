@@ -28,14 +28,44 @@ func run() -> void:
 	var has_enamel := false
 	var has_glazing := false
 	var drum_half_width := 0.0
+	var supported_corners := {}
+	var approach_light_ends := {}
 	for surface in shape.get_surface_count():
 		var mat := shape.surface_get_material(surface) as BaseMaterial3D
 		if mat == null or not has_mipmaps(mat.ao_texture):
 			fail("Station surface is missing its material or mipmapped portable occlusion map.")
 			return
 		var arrays := shape.surface_get_arrays(surface)
-		triangles += (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		triangles += indices.size() / 3
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var finish := mat.resource_name.get_slice(".", 0)
+		for i in range(0, indices.size(), 3):
+			var a := vertices[indices[i]]
+			var b := vertices[indices[i+1]]
+			var c := vertices[indices[i+2]]
+			var lo := a.min(b).min(c)
+			var hi := a.max(b).max(c)
+			# Test triangle bounds so even a span with both ends on solid
+			# hulls cannot bridge a flyable slot in the exported mesh.
+			if lo.y < 17.65 and hi.y > 11.35 and lo.x < 15.5 and hi.x > -15.5:
+				fail("Station mesh obstructs the passage above the launch bay.")
+				return
+			if lo.y < 35.7 and hi.y > 20.3 and lo.x < 12.7 and hi.x > -12.7 and hi.z > -10.7:
+				fail("Freight fittings must keep the upper bay open to the rear shutter.")
+				return
+			if lo.y < 37.5 and hi.y > -10.7 and ((lo.x < 20.0 and hi.x > 15.6)
+					or (lo.x < -15.6 and hi.x > -20.0)):
+				fail("Station mesh obstructs a passage beside the launch bay.")
+				return
+			if lo.y < -12.0 and hi.y > -12.0 and lo.x < 15.5 and hi.x > -15.5:
+				if lo.x < -15.24 or hi.x > 15.24 or lo.z < -14.24 or hi.z > 14.24:
+					fail("Cradle extends outside the protected overlap of the hub and deck.")
+					return
+				# Ties deep under the deck disappear behind the sill on departure.
+				var center := (lo + hi) * 0.5
+				if lo.y < -12.7 and hi.y > -11.3 and absf(center.x) > 6 and absf(center.z) > 12.5:
+					supported_corners[Vector2(signf(center.x), signf(center.z))] = true
 		# Godot can remap AO to UV1 on plain/emissive surfaces with no other map.
 		var ao_uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2 if mat.ao_on_uv2 else Mesh.ARRAY_TEX_UV]
 		if ao_uv.size() != vertices.size():
@@ -47,7 +77,9 @@ func run() -> void:
 				return
 			if vertex.y >= 125.0 and vertex.y <= 151.0:
 				drum_half_width = maxf(drum_half_width, absf(vertex.x))
-		var finish := mat.resource_name.get_slice(".", 0)
+			if (finish == "Amber navigation" and mat.emission_enabled and vertex.z > 14.5
+					and absf(vertex.x) >= 13 and absf(vertex.x) <= 15 and 2 < absf(vertex.y) and absf(vertex.y) < 5):
+				approach_light_ends[Vector2(signf(vertex.x), signf(vertex.y))] = true
 		if finish == "Habitat windows":
 			has_glazing = mat.emission_enabled and has_mipmaps(mat.emission_texture) and mat.emission_texture == mat.albedo_texture
 			continue
@@ -83,6 +115,12 @@ func run() -> void:
 		return
 	if not has_glazing:
 		fail("Habitat and dispatch windows need the shared mipmapped emissive glazing atlas.")
+		return
+	if supported_corners.size() != 4:
+		fail("All four launch deck corners need ties to the power hub.")
+		return
+	if approach_light_ends.size() != 4:
+		fail("The numbered service bay needs an amber approach light on each jamb.")
 		return
 	if not has_enamel or textured_surfaces != 9 or bay_surfaces != 2 or triangles > 150000:
 		fail("Station material or triangle budget changed (%d opaque surfaces, %d triangles)." %

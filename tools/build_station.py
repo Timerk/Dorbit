@@ -19,6 +19,7 @@ REVIEW = Path(os.environ.get('DORBIT_STATION_ART_OUT', ROOT / 'art/station-hero-
 COLLISION_MANIFEST = OUT / 'outpost-01-collision.json'
 MATERIALS = {}
 PARTS = []
+HUB_TIES = set()
 FINISH_REPEAT_METERS = 23.0
 
 
@@ -660,7 +661,7 @@ def flight_line():
             for slot in range(3):
                 box('Docking interlock blade', (side*13.97, y+(slot-1)*.39, 14.74),
                     (.98, .16, .055), ALLOY if slot else WINDOW)
-        for x in (4.2, 6.4, 8.6, 10.8, 13.0):
+        for x in (4.2, 6.4):
             box('Sill latch', (side*x, -10.06, 14.682), (1.49, .85, .09), DARK)
             box('Sill latch cap', (side*x, -10.03, 14.73), (1.18, .51, .062), SLATE)
         # Separate the upper cargo berth visually from the departure lane.
@@ -746,8 +747,10 @@ def service_bay(y):
             frame_plate('Chamfered jamb armor', center, (width, height, .68), .21, column, y)
             box('Recessed jamb catch', (x+side*.67, y+bottom+.42, 14.57),
                 (.24, .45, .23), DARK, .068)
-        fixture('Dock mouth diffuser', (x-side*.12, y+.55, 14.64),
-                3.65, .57, (0, 1, 0), (0, 0, 1))
+        # Two long amber jamb lights identify the service entrance even when
+        # the deck is edge-on. The cyan header still matches the lane inside.
+        fixture('Dock approach beacon', (x-side*.12, y, 14.64),
+                7.72, 1.14, (0, 1, 0), (0, 0, 1), BEACON)
         for offset in (-7.88, 7.89):
             fixture('Jamb aim point', (x, y+offset, 14.64), 1.20, .43, (1, 0, 0), (0, 0, 1), WORK)
         for z in (-8.8, -1.6, 5.7, 11.6):
@@ -817,6 +820,185 @@ def transfer_facade():
             box('Transfer lane', (side*9, y-7.94, z), (.35, .09, 5.2), WINDOW)
             box('Transfer service rail', (side*12.81, y+1.6, z),
                 (.12, .39, 5.7), WINDOW)
+
+
+def cheek(name, outline, back, front, side, finish):
+    """Mirrored, cut-to-profile armour on the forward face of a deck."""
+    n = len(outline)
+    vertices = [(side*x, y, z) for z in (back, front) for x, y in outline]
+    faces = [tuple(reversed(range(n))), tuple(range(n, 2*n))]
+    faces.extend((i, (i+1)%n, (i+1)%n+n, i+n) for i in range(n))
+    if side < 0:
+        faces = [tuple(reversed(f)) for f in faces]
+    mesh(name, vertices, faces, finish)
+
+
+def launch_fascia():
+    """Reinforce the sill above the cradle and flank the 01 plate."""
+    for side in (-1, 1):
+        cheek('Sill load plate', [(7.61, -9.43), (9.13, -10.96), (14.33, -10.96),
+              (15.22, -10.07), (15.22, -9.39), (13.98, -9.39), (13.39, -9.81),
+              (10.13, -9.81), (9.64, -9.43)], 14.42, 14.71, side, COBALT)
+        cheek('Sill corner insert', [(9.62, -10.05), (10.21, -10.72), (13.76, -10.72),
+              (14.43, -10.05)], 14.64, 14.76, side, ALLOY)
+        for x in (10.58, 11.14, 11.7):
+            box('Sill bolt recess', (side*x, -10.39, 14.76), (.27, .27, .039), DARK)
+        cheek('Identification bracket', [(2.63, 9.16), (4.21, 9.16), (6.21, 10.69),
+              (6.21, 10.97), (3.31, 10.97), (2.63, 10.34)], 14.48, 14.73, side, COBALT)
+        cheek('Identification inlay', [(3.12, 9.47), (3.96, 9.47), (5.52, 10.68),
+              (4.68, 10.68)], 14.68, 14.76, side, PEARL)
+        for x in (2.94, 3.39):
+            box('Identification telltale', (side*x, 10.14, 14.75), (.18, .24, .047), WINDOW)
+
+
+def clearance_marks():
+    """Mark the edges of the through-passages, keeping their centres dark."""
+    for side in (-1, 1):
+        # Matching stops turn around the forward corners onto the roof
+        # and soffit. Repeat them at the aft exit of the through-slot.
+        for y in (11.025, 17.97):
+            for z in (-13.72, 13.72):
+                box('Slot clearance stripe', (side*14.14, y, z), (1.84, .08, 1.12), HAZARD)
+        for y in (10.45, 18.93):
+            box('Slot corner stripe', (side*14.14, y, 14.60), (1.84, .76, .34), HAZARD)
+        # Wrap the stripe onto the jamb and lift faces beside each side slot.
+        for y in (0, 28):
+            box('Side clearance stripe', (side*15.17, y, 10.3), (.10, 2.45, 3.24), HAZARD)
+        for y in (-7.45, 7.45, 22.3, 34.7):
+            box('Flange clearance stripe', (side*20.08, y, 6.7), (.10, 2.45, 4.12), HAZARD)
+
+
+def freight_sign():
+    """Backlit parcel with a split lid on the shutter below the dispatch gallery."""
+    box('Freight sign backplate', (2.4, 28.36, -10.83), (6.6, 6.02, .14), STENCIL)
+    # Leave dark gutters between the faces of the carton. The constant
+    # indicator swatch in the windows atlas stays readable in deep shadow.
+    for outline in (
+            [(.16, -2.60), (2.38, -1.49), (2.38, 1.01), (.16, -.10)],
+            [(-2.38, -1.49), (-.16, -2.60), (-.16, -.10), (-2.38, 1.01)],
+            [(0, .18), (.92, .64), (-1.28, 1.74), (-2.20, 1.28)],
+            [(1.28, .82), (2.20, 1.28), (0, 2.38), (-.92, 1.92)]):
+        mesh('Freight sign glyph', [(2.4+x, 28.36+y, -10.73) for x, y in outline],
+             [(0, 1, 2, 3)], WINDOW)
+
+
+def freight_apron():
+    """Leave the through-slot open. Expose the guideways and freight hoists above it."""
+    for side in (-1, 1):
+        # A long sloping lip and a shorter counterweight break the straight
+        # sill. Keep the lip clear of the cargo floor at y=20.
+        cheek('Freight apron spar', [(2.8, 19.56), (4.2, 18.18), (12.8, 17.86),
+              (15.24, 18.47), (15.24, 19.89), (3.18, 19.89)], 13.82, 14.62, side, COBALT)
+        cheek('Freight apron blade', [(4.28, 19.36), (5.26, 18.51), (11.64, 18.24),
+              (12.86, 19.36)], 14.55, 14.71, side, PEARL)
+        cheek('Hoist corner shoe', [(12.17, 18.14), (13.27, 18.14),
+              (15.18, 18.66), (15.18, 19.83), (13.68, 19.83)], 14.59, 14.74, side, ALLOY)
+        for i in range(3):
+            x = side*(6.18+i*.56)
+            beam('Hoist cooling slot', (x, 18.66, 14.72), (x+side*.36, 19.16, 14.72), .11, DARK)
+        fixture('Freight limit light', (side*1.52, 18.98, 14.56),
+                2.26, .55, (1, 0, 0), (0, 0, 1), WORK)
+        # The underside is in shadow on departure. Give each rail a pair of
+        # flush work lamps and carry its striped stops around the leading edge.
+        for z, span in ((11.9, 3.8), (2, 14.8), (-9.8, 7.6)):
+            box('Hoist guide bed', (side*9.68, 17.84, z), (2.64, .18, span), DARK)
+            for dx in (-1.12, 1.12):
+                box('Hoist running rail', (side*(9.68+dx), 17.77, z), (.16, .08, span), ALLOY)
+        for z in (11.9, -3.2):
+            # A flat lens set into the bed avoids stacking another housing
+            # below the soffit's trim allowance.
+            bay_skin('Hoist work strip', (side*9.68, 17.721, z),
+                     (0, 0, 3.1), (-.54, 0, 0), WORK)
+        box('Hoist stop', (side*9.68, 18.03, 14.48), (2.01, .43, .48), HAZARD)
+        for x in (4.2, 12.96):
+            box('Roof guide socket', (side*x, 11.09, 13.8), (1.25, .17, .85), DARK)
+            box('Roof position strip', (side*x, 11.18, 13.81), (.82, .09, .28), WINDOW)
+        # Deep, faceted jambs tied into the lower deck and upper spine.
+        for y in (20, 36):
+            flip = 1 if y == 20 else -1
+            outline = [(12.89, y-.34*flip), (15.14, y-.34*flip), (15.14, y+4.72*flip),
+                       (14.69, y+4.72*flip), (12.89, y+.96*flip)]
+            cheek('Freight lift knuckle', outline[::flip], 12.36, 14.74, side, SLATE)
+        for z, height in ((5.9, 13.5), (10.4, 17.7)):
+            box('Freight lift casing', (side*15.02, 28.1, z), (.31, height, 3.91), COBALT)
+            for h in (22.65, 33.55):
+                box('Lift inspection cover', (side*15.18, h, z), (.14, 1.34, 3.31), ALLOY)
+        for z in (-1.85, -.82):
+            beam('Lift supply trunk', (side*15.02, 19.3, z), (side*15.02, 37, z), .46, ALLOY)
+
+
+def tank_foundations():
+    """Seat the two long pressure columns on the wing roots."""
+    for side in (-1, 1):
+        x = side*23.5
+        box('Tank plinth', (x, -23.02, 0), (6.48, 1.23, 12.65), DARK, .38)
+        box('Tank plinth seat', (x, -22.27, 0), (6.42, .61, 11.58), ALLOY)
+        for sign in (-1, 1):
+            z = sign*4.85
+            box('Tank plinth pier', (x, -20.53, z), (4.35, 4.26, 1.38), COBALT)
+            for dx in (-2.72, 2.72):
+                beam('Tank plinth stay', (x+dx, -22.85, z+sign*.82),
+                     (x+dx*.53, -16.22, z), .79, ALLOY)
+            box('Tank pedestal inset', (x, -21.17, z+sign*.71), (3.63, 1.1, .2), DARK)
+            box('Tank pedestal lamp', (x, -21.17, z+sign*.84), (2.42, .21, .14), WINDOW)
+        # A recessed vertical flange behind the ladder catches the silhouette
+        # at the narrowest part of the tank, between the two pressure vessels.
+        for base, top in ((-21.7, -9.45), (-9.13, 9.18), (9.54, 20.05), (20.36, 38.8)):
+            h = top-base
+            box('Tank inboard flange', (side*20.97, base+h*.5, 5.61),
+                (1.73, h, 6.93), SLATE, .29)
+            box('Flange leading edge', (side*20.37, base+h*.5, 9.01),
+                (.61, h-.5, .47), ALLOY)
+            for y in (base+.77, top-.77):
+                box('Flange shear key', (side*20.99, y, 9.27), (1.75, .57, .41), DARK)
+                box('Shear key warning', (side*20.51, y, 9.5), (.61, .26, .09), HAZARD)
+        # A circular inspection hatch between each ladder and its outboard
+        # riser. Stagger them to follow the different pressure vessel lengths.
+        center = side*23.65
+        level = 11.6 if side < 0 else .7
+        box('Tank hatch backing', (center, level, 8.29), (2.62, 3.35, 3.21), COBALT, .35)
+        first = len(PARTS)
+        hull('Tank hatch rim', (0, 0, 0), [(9.72, 1.26), (10.08, 1.26), (10.2, 1.13)], 20, ALLOY)
+        hull('Tank hatch seal', (0, 0, 0), [(10.17, .99), (10.23, .99)], 20, DARK)
+        hull('Tank hatch cover', (0, 0, 0), [(10.21, .83), (10.26, .78)], 20, SLATE)
+        transform_parts(first, lambda x, y, z: (center+x, level-z, y))
+        for i in range(8):
+            angle = math.tau*i/8
+            box('Hatch locking pin', (center+1.06*math.cos(angle), level+1.06*math.sin(angle), 10.22),
+                (.13, .13, .1), HAZARD if i % 2 else DARK)
+        box('Hatch state indicator', (center, level+1.43, 9.91), (.82, .13, .13), WINDOW)
+
+
+def bay_cradle():
+    """Splayed steel ties run from the circular hub to the rectangular deck."""
+    for side in (-1, 1):
+        for fore in (-1, 1):
+            # Keep the outer trusses near the sill. Inboard of this the deck
+            # hides their full height when looking down on the departure.
+            for x, z, dx, dz in ((8.1, 13.05, 2.1, .84), (12.2, 3.4, 1.15, .55)):
+                foot = (side*x, -13.1, fore*z)
+                head = (side*(x+dx), -10.97, fore*(z+dz))
+                box('Cradle deck socket', head, (3.93, .46, 1.52), DARK)
+                cheek('Cradle hub shoe', [(x-1.6, -16.26), (x+1.24, -16.26),
+                      (x+1.94, -15.36), (x+1.94, -13.07), (x-1.94, -13.07), (x-1.94, -15.8)],
+                      foot[2]-1.8, foot[2]+1.8, side, COBALT)
+                box('Cradle lower flange', foot, (3.87, .32, 3.59), ALLOY)
+                for offset, spread, finish in ((-.62, -1.52, PEARL), (.62, 1.52, PEARL),
+                                                (0, 0, ALLOY)):
+                    start = (foot[0]+side*offset, foot[1], foot[2])
+                    end = (head[0]+side*spread, head[1], head[2])
+                    HUB_TIES.add(beam('Cradle tie', start, end, .54, finish))
+                box('Cradle socket lamp', (head[0], -11.11, head[2]+fore*.78),
+                    (1.49, .16, .08), WINDOW)
+                if z > 10:
+                    for offset in (-1.47, 1.47):
+                        beam('Cradle gusset', (foot[0]+offset, -15.26, fore*14.64),
+                             (foot[0]+offset, -17.48, fore*12.69), .47, ALLOY)
+                box('Cradle service cover', (foot[0], -14.52, foot[2]+fore*1.8),
+                    (2.45, 1.71, .31), SLATE, .09)
+                for y in (-14.86, -14.34):
+                    box('Cradle service slot', (foot[0], y, foot[2]+fore*1.97),
+                        (1.91, .21, .11), DARK)
 
 
 def cargo_module(x, y, z, width, material):
@@ -889,12 +1071,12 @@ def dock_stack():
                 (.37, .82, 5.52), ALLOY, .075)
     for y in (19, 37):
         box('Transfer deck deckplate', (0, y, 0), (30.9, 2, 29), DARK, .19)
-        box('Transfer deck fascia', (0, y, 14.12), (29, 1.13, .88), SLATE, .17)
+        if y == 37:
+            box('Transfer deck fascia', (0, y, 14.12), (29, 1.13, .88), SLATE, .17)
         for x in (-10.9, -5.45, 0, 5.45, 10.9):
             box('Transfer soffit cassette', (x, y-1, -.44), (5.1, .34, 27.1), SLATE, .13)
             for z in (-8.2, 1.2, 10.6):
                 box('Transfer soffit seam cover', (x, y-1.12, z), (4.55, .21, .53), ALLOY, .05)
-            fixture('Transfer service marker', (x, y, 14.56), 2.0, .35, (1, 0, 0), (0, 0, 1))
     for x, z, length in ((-4.9, -6.7, 5.6), (5.7, 2.6, 3.8)):
         fixture('Transfer overhead work light', (x, 35.88, z), length, .62,
                 (1, 0, 0), (0, -1, 0), WORK)
@@ -1170,7 +1352,7 @@ def power_deck():
     hull('Power hub status belt', (0, 0, 0), [(-18.7, 16.52), (-18.18, 16.52)],
          32, WINDOW)
     hull('Lower power hub', (0, 0, 0), [(-41, 12.2), (-38, 16.5), (-23, 16.7),
-         (-16, 15.2), (-13, 13)], 32, SLATE, smooth=True)
+         (-16, 15.2), (-13, 13)], 32, PEARL, smooth=True)
     hull('Power hub ceramic collar', (0, 0, 0), [(-34, 16.38), (-32, 16.95),
          (-26.5, 16.95), (-24.1, 16.7)], 32, PEARL, smooth=True)
     # Indexed locking dogs cross the status belt and divide the collar
@@ -1187,9 +1369,9 @@ def power_deck():
         transform_parts(first, lambda x, y, z: (x*math.cos(angle)-z*math.sin(angle), y,
                                                 x*math.sin(angle)+z*math.cos(angle)))
     for side in (-1, 1):
-        box('Coolant exchange housing', (side*8.4, -23.8, 15.1), (9.5, 7.4, 3.42), DARK, .65)
+        box('Coolant exchange housing', (side*8.4, -23.8, 15.1), (9.5, 7.4, 3.42), PEARL, .65)
         for k in range(6):
-            box('Exchange louver', (side*8.4, -26.15+k*.9, 16.9), (7.4, .32, .40), ALLOY, .065)
+            box('Exchange louver', (side*8.4, -26.15+k*.9, 16.9), (7.4, .32, .40), DARK, .065)
         for offset, stop in ((0, -31.3), (.97, -39.3)):
             x = side*(8.1+offset)
             conduit('Power hub return pipe', [(x, -23.6, -12.8), (x, -24.8, -15.1),
@@ -1226,8 +1408,11 @@ def wing(radiator):
             for position, span, finish in ((-.32, .21, DARK), (-.03, .29, SLATE),
                                            (.28, .18, COBALT)):
                 px = x+length*position
-                box('Wing side panel bank', (px, center_y+.4, z-sign*.33),
-                    (length*span, height*.50, 1.30), finish)
+                # Continue the drum's ceramic belt out from the collar on all
+                # four arms. Retain the cobalt ends and exposed heat rails.
+                root = start == 14 and position < 0
+                box('Wing root armor' if root else 'Wing side panel bank', (px, center_y+.4, z-sign*.33),
+                    (length*span, height*(.76 if root else .50), 1.30), PEARL if root else finish)
                 box('Wing bank inspection seam', (px, center_y-height*.13, z+sign*.25),
                     (length*span-.9, .18, .16), ALLOY)
             for i in range(5):
@@ -1252,8 +1437,11 @@ def wing(radiator):
             px = edge+block*.5
             edge += block
             bank_width = width-(1.4 if i % 2 else 2.4)
+            finish = SLATE if i % 2 == 0 else COBALT
+            if start == 14 and i < 2:
+                finish = PEARL
             box('Wing panel bank face', (px, deck, 0), (block-.48, .43, bank_width),
-                (SLATE if i % 2 == 0 else COBALT) if radiator else SOLAR)
+                finish if radiator else SOLAR)
             if radiator:
                 for z in (-bank_width*.31, -.12, bank_width*.32):
                     box('Radiator raised cooling fin', (px, deck+.30, z),
@@ -1269,9 +1457,10 @@ def wing(radiator):
 
 
 DISTANT_PARTS = (
+    'Cradle tie', 'Cradle hub shoe', 'Tank plinth', 'Freight apron spar',
     'Main pressure spine', 'Forward spine armor', 'Machinery shoulder', 'Shoulder relief panel',
     'Spine frontal armor ribbon', 'Spine cabin light', 'Aft spine cabin light', 'Tank backbone',
-    'Dock structural deck', 'Dock threshold beam', 'Dock mouth diffuser',
+    'Dock structural deck', 'Dock threshold beam', 'Dock mouth diffuser', 'Dock approach beacon',
     'Hangar jamb', 'Hangar rear pressure wall', 'Hangar rear skin', 'Hangar full wall skin',
     'Hangar deck skin', 'Dock entrance armor',
     'Transfer deck pillars', 'Transfer deck deckplate', 'Transfer deck fascia',
@@ -1283,7 +1472,7 @@ DISTANT_PARTS = (
     'Habitat drum', 'Habitat keel', 'Drum ', 'Command pedestal', 'Command crown',
     'Aft command tower', 'Canted communications dish', 'Dark dish rim',
     'Dish focal receiver', 'Long-range communications mast', 'Lower power hub', 'Power hub ceramic collar',
-    'Wing panel bank', 'Radiator heat rail', 'Wing end cap',
+    'Wing panel bank', 'Wing root armor', 'Radiator heat rail', 'Wing end cap',
     'Wing proximity light', 'Reactor pressure shell', 'Reactor skirt', 'Navigation lamp',
     'Wing navigation lamp', 'Keel navigation lamp',
     'Tank crossover armor',
@@ -1292,6 +1481,12 @@ DISTANT_PARTS = (
 
 def lod_membership(obj):
     name = obj.name.split('.')[0]
+    if name in ('Dock approach beacon housing', 'Flange clearance stripe'):
+        return False, False
+    if name.startswith(('Freight lift casing', 'Flange leading edge', 'Hoist guide bed',
+                        'Tank inboard flange', 'Cradle socket lamp', 'Roof position strip',
+                        'Tank pedestal lamp', 'Identification telltale')):
+        return False, False
     if name.startswith(('Drum mullion', 'Drum wayfinding', 'Drum rib foot', 'Tank ladder',
                         'Wing load rib', 'Collar ', 'Bay outrigger', 'Cargo trunk clamp')):
         return False, False
@@ -1307,8 +1502,30 @@ def lod_membership(obj):
     return mid, far
 
 
+def check_hub_tie(coords, low, high):
+    """Only thin, straight ties can occupy the trapped seam below the deck."""
+    hub, deck = 32, 0
+    gap = low[deck, 1] - high[hub, 1]
+    if coords.shape != (12, 3) or not 0 < gap <= 2:
+        raise ValueError('Expected a hexagonal tie in the 2 m hub seam')
+    rings = coords.reshape(2, 6, 3)
+    centers = rings.mean(axis=1)
+    radius = np.linalg.norm(rings - centers[:, None], axis=2).max()
+    if radius > .28 or centers[0, 1] > high[hub, 1] or centers[1, 1] < low[deck, 1]:
+        raise ValueError('Cradle tie must be trim-sized and land inside both colliders')
+    # A 2.2 m ship sphere grazing both box edges can reach at most
+    # 2.2 - sqrt(2.2**2 - (gap/2)**2) < .25 m into their shared footprint.
+    # Keep the entire convex prism inset from that edge, including its caps.
+    lower = np.maximum(low[hub], low[deck]) + .28
+    upper = np.minimum(high[hub], high[deck]) - .28
+    lower[1], upper[1] = high[hub, 1]-.5, low[deck, 1]+.5
+    if (coords < lower).any() or (coords > upper).any():
+        raise ValueError('Cradle tie outside protected hub footprint')
+    return gap / 2
+
+
 def check_collision_envelope(boxes):
-    """Keep legacy parts within their box and check drum surfaces across its stepped boxes."""
+    """Check individual parts, the stepped drum and the enclosed hub seam."""
     centers = np.array([box['position'] for box in boxes])
     half_sizes = np.array([box['size'] for box in boxes]) / 2
     low, high = centers - half_sizes, centers + half_sizes
@@ -1316,6 +1533,9 @@ def check_collision_envelope(boxes):
     outside = []
     for obj in PARTS:
         coords = np.array([(v.co.x, v.co.z, -v.co.y) for v in obj.data.vertices])
+        if obj in HUB_TIES:
+            largest = max(largest, check_hub_tie(coords, low, high))
+            continue
         if obj.name.startswith(('Habitat drum ', 'Drum ')):
             # Sample the triangulated facets as well as their corners. A long
             # chamfer crosses several independent axis-aligned collision boxes.
@@ -1494,7 +1714,13 @@ def build():
     for label, build_section in (('Cargo decks and hangars', dock_stack),
                                  ('Pressure hull and shoulders', pressure_hull),
                                  ('Habitat and comms', habitat),
-                                 ('Power deck and wings', power_deck)):
+                                 ('Power deck and wings', power_deck),
+                                 ('Launch fascia', launch_fascia),
+                                 ('Cargo hoists', freight_apron),
+                                 ('Pressure column foundations', tank_foundations),
+                                 ('Launch cradle', bay_cradle),
+                                 ('Passage markings', clearance_marks),
+                                 ('Cargo identification', freight_sign)):
         first = len(PARTS)
         build_section()
         section = bpy.data.collections.new(label)
