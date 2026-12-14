@@ -37,6 +37,50 @@ def image(name, pixels, color=True):
     return result
 
 
+def panel_finish(x, y):
+    """Meter-scale access panels with stepped joints and captive fasteners."""
+    # The same joint field drives paint, roughness and normal relief. Broad
+    # unbroken areas keep it from turning into a grid at approach distance.
+    relief = np.zeros_like(x, dtype=float)
+    tint = np.ones_like(relief)
+    for left, bottom, right, top, notch, tone in (
+            (7, 26, 132, 205, 18, .94), (141, 27, 207, 204, 6, 1.07),
+            (225, 28, 477, 103, 13, .98), (268, 115, 478, 325, 29, 1.06),
+            (7, 223, 199, 470, 24, 1.03), (228, 352, 342, 466, 15, .90),
+            (352, 352, 478, 466, 8, .97)):
+        u, v = x-left, y-bottom
+        w, h = right-left, top-bottom
+        joint = np.minimum.reduce((u, v, w-u, h-v, u+h-v-notch, w-u+v-notch))
+        tint[joint > 0] = tone
+        tint[abs(joint) <= 1] *= .63
+        tint[joint == 3] *= 1.13
+        relief[abs(joint) <= 1] = -.16
+        relief[joint == 3] = .06
+        for cx, cy in ((7, 7), (w-7, h-7)):
+            bolt = (u-cx)**2+(v-cy)**2
+            tint[bolt <= 7] = .48
+            tint[bolt <= 1] = 1.23
+            relief[bolt <= 7] = -.2
+    return relief, tint
+
+
+def cabin_glass():
+    """Lit office glazing, with a solid strip reserved for non-window indicators."""
+    y, x = np.indices((128, 512))
+    pixels = np.ones((*x.shape, 4))
+    u, v = (x % 112)/112, y/128
+    color = np.array(((.99, .78, .54), (.70, .83, .91), (1, .84, .64), (.97, .68, .38)))
+    pane = np.minimum(x//112, 3)
+    light = .51+.39*v+.12*np.cos(5*u+pane)
+    light[(v < .2) | (v > .91)] *= .41
+    light[(v > .77) & (v < .86) & (u > .18) & (u < .82)] = 1.3
+    light[(u < .06) | (u > .94) | (abs(u-.32) < .017)] *= .16
+    light[(v < .42) & (u > .59) & (u < .82)] *= .22
+    pixels[:, :, :3] = np.clip(color[pane]*light[:, :, None], 0, 1)
+    pixels[x >= 448, :3] = (.95, .67, .44)
+    return image('cabin-glass', pixels)
+
+
 def surfaces():
     rng = np.random.default_rng(831)
     size = 512
@@ -50,7 +94,8 @@ def surfaces():
     streaks = (.5 + .5 * np.sin(tau * (37*x + y))) ** 5
     runoff = (.5 + .5 * np.cos(tau * (5*x - 2*y))) ** 3 * streaks * mottling
     chipped = (grain > .031) & (mottling > .61)
-    height = grain * .8 + .09*mottling - .08*runoff
+    relief, tint = panel_finish(x, y)
+    height = grain * .8 + .09*mottling - .08*runoff + relief
     dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * 1.4
     dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 1.4
     normals = np.stack((-dx, -dy, np.ones_like(dx)), axis=-1)
@@ -60,7 +105,7 @@ def surfaces():
     normal = image('normal', pixels, False)
     # glTF uses the separately baked UV2 for AO and UV1 for roughness/metal.
     pixels[:, :, 0] = 1
-    pixels[:, :, 1] = np.clip(.50 + .28*mottling + .13*runoff - .23*chipped, 0, 1)
+    pixels[:, :, 1] = np.clip(.41 + .29*mottling + .13*runoff - .23*chipped - relief, 0, 1)
     pixels[:, :, 2] = .25 + .42*chipped
     finish = image('finish', pixels, False)
     cell_x, cell_y = x % 96, y % 64
@@ -107,6 +152,13 @@ def surfaces():
             shader.inputs['Emission Strength'].default_value = glow
             shader.inputs['Roughness'].default_value = .38
             shader.inputs['Metallic'].default_value = 0
+        elif name == WINDOW:
+            tex = nodes.new('ShaderNodeTexImage')
+            tex.image = cabin_glass()
+            links.new(tex.outputs['Color'], shader.inputs['Base Color'])
+            links.new(tex.outputs['Color'], shader.inputs['Emission Color'])
+            shader.inputs['Emission Strength'].default_value = 1.18
+            shader.inputs['Roughness'].default_value = .27
         elif glow:
             shader.inputs['Emission Color'].default_value = (*color, 1)
             shader.inputs['Emission Strength'].default_value = glow
@@ -114,7 +166,7 @@ def surfaces():
             shader.inputs['Roughness'].default_value = .72
             shader.inputs['Metallic'].default_value = 0
         else:
-            variation = .82 + mottling * .24 + grain - .26*runoff
+            variation = (.82 + mottling * .24 + grain - .26*runoff) * tint
             paint = np.asarray(color) * variation[:, :, None]
             paint[chipped] = .80 * np.asarray(color) + np.array((.10, .10, .09))
             if name == 'Hazard markings':
@@ -160,6 +212,23 @@ def mesh(name, vertices, faces, material):
         for loop_index in poly.loop_indices:
             co = data.vertices[data.loops[loop_index].vertex_index].co
             uv.data[loop_index].uv = (co.dot(u) / repeat + phase, co.dot(v) / repeat)
+    if material == WINDOW:
+        if name in ('Dispatch window', 'Freight gallery', 'Drum observation glazing',
+                    'Spine cabin light', 'Gallery aft light', 'Aft spine cabin light'):
+            pane = (len(PARTS)*7+int(vertices[0][1])) % 4
+            for poly in data.polygons:
+                # Normalize the planar mapping across each pane, including
+                # angled glazing on the eight facets of the habitat.
+                coords = [uv.data[i].uv.copy() for i in poly.loop_indices]
+                low = Vector((min(p.x for p in coords), min(p.y for p in coords)))
+                high = Vector((max(p.x for p in coords), max(p.y for p in coords)))
+                for i, p in zip(poly.loop_indices, coords):
+                    u = (p.x-low.x)/(high.x-low.x)
+                    v = (p.y-low.y)/(high.y-low.y)
+                    uv.data[i].uv = ((112*pane+3+106*u)/512, .02+.96*v)
+        else:
+            for loop in uv.data:
+                loop.uv = (.94, .5)
     obj = bpy.data.objects.new(name, data)
     bpy.context.scene.collection.objects.link(obj)
     PARTS.append(obj)
@@ -222,13 +291,13 @@ def bay_surfaces():
             paint[hazard & ((u*13+v*15) % 1 < .52)] = (.54, .34, .09)
             stencil_mark(paint, u, v, "LZ", (.477, .61), (.0043, .0070))
             # Resurfaced center lane, worn stop bars and retractable lift covers.
-            lane = abs(u-.50) < .155 + .01*np.sin(v*18)
+            lane = abs(u-.50) < .155
             paint[lane] *= (.78, .82, .83)
             bars = (abs(u-.5) < .18) & ((abs(v-.19) < .008) | (abs(v-.70) < .006))
-            chevrons = (abs(u-.5) < .075) & (abs((v-.295) - abs(u-.5)*.8) < .012)
+            chevrons = (abs(u-.5) < .075) & (abs((v-.25) % .085 - abs(u-.5)*.8) < .009) & (v > .25) & (v < .50)
             worn_paint = (bars | chevrons) & (cloud + .23*noise*40 > -.43)
             paint[worn_paint] = .27*paint[worn_paint] + (.51, .38, .20)
-            wheel_tracks = np.exp(-((abs(u-.5)-.082-.008*np.sin(17*v))/.019)**2)
+            wheel_tracks = np.exp(-((abs(u-.5)-.082)/.019)**2)
             paint *= (1 - .27*wheel_tracks*(.58+.42*np.cos(14*v)**2))[:, :, None]
             for center, depth, width in ((.17, .72, .077), (.82, .4, .10), (.18, .37, .055)):
                 hatch = np.maximum(abs(u-center)/width, abs(v-depth)/.075)
@@ -541,6 +610,73 @@ def dock_hardware(y):
                 box('Berth hatch pull', (x+dx*width, y-8.765, z), (.13, .07, .42), ALLOY)
 
 
+def flight_line():
+    """Recessed pad tracks, dispatch gallery and human-scale berth fittings."""
+    for side in (-1, 1):
+        # A service race along the exposed outer jamb. Leave the docking
+        # clearance unchanged by sinking it into the original wall plane.
+        for z, height, finish in ((-10.5, 14.5, SLATE), (-5.8, 17.2, COBALT),
+                                  (4.8, 13.5, SLATE), (10.3, 17.8, PEARL)):
+            box('Bay outrigger', (side*15.01, -.64, z), (.25, height, 4.15), finish)
+            box('Bay outrigger vent', (side*15.16, height*.28, z), (.09, 3.15, 2.92), DARK)
+            for h in range(5):
+                box('Bay outrigger louver', (side*15.22, height*.28+(h-2)*.55, z),
+                    (.085, .26, 2.41), ALLOY)
+            box('Bay outrigger ticket', (side*15.16, -height*.31, z), (.065, .59, 2.38), HAZARD)
+        for z in (-1.88, -.84, 1.24):
+            beam('Cargo supply trunk', (side*15.02, -8.95, z), (side*15.02, 8.95, z),
+                 .45, ALLOY if z < 0 else COBALT)
+        for h in (-8.3, -3.2, 1.2, 7.8):
+            box('Cargo trunk clamp', (side*15.06, h, -.28), (.43, .48, 4.88), DARK)
+        x = side*4.68
+        box('Lift rail channel', (x, -8.97, 1.8), (.86, .07, 24.9), DARK)
+        for dx in (-.34, .34):
+            box('Lift running edge', (x+dx, -8.92, 1.8), (.065, .065, 24.9), ALLOY)
+        for i in range(12):
+            z = -9.48+i*2.03
+            box('Lift runner insert', (x, -8.92, z), (.40, .085, 1.68), SLATE)
+            box('Rail alignment tab', (x, -8.89, z+.85), (.57, .09, .12),
+                WINDOW if i % 3 == 2 else ALLOY)
+        # A narrow, sealed dispatch booth in each jamb. The two sides have
+        # different working levels. All fittings stay in the wall envelope.
+        height = 1.84 if side > 0 else 3.18
+        box('Dispatch glazing gasket', (side*12.86, height, 8.67), (.17, 2.26, 9.84), STENCIL)
+        for i in range(7):
+            z = 4.68+i*1.32
+            box('Dispatch window', (side*12.76, height, z), (.04, 1.15, 1.14),
+                WINDOW if (i+side) % 5 else SLATE)
+            box('Dispatch sill', (side*12.76, height-.79, z), (.06, .16, 1.28), ALLOY)
+            box('Dispatch sun shade', (side*12.76, height+.82, z), (.08, .27, 1.28), COBALT)
+        for z in (4.11, 6.75, 12.02):
+            beam('Dispatch brace', (side*12.80, height-1.10, z-.38),
+                 (side*12.80, height+1.10, z+.14), .14, DARK)
+        for z in (-4.2, 4.9, 10.1):
+            box('Deck utility gutter', (side*10.4, -8.955, z), (2.65, .082, 1.66), DARK)
+            for slot in range(7):
+                box('Deck utility grate', (side*10.4, -8.89, z+(slot-3)*.214), (2.46, .10, .086), ALLOY)
+        # Twin flush traffic lights and stacked dog locks at the mouth.
+        for y in (-5.85, 5.86):
+            box('Docking interlock', (side*13.97, y, 14.66), (1.36, 1.60, .12), DARK)
+            for slot in range(3):
+                box('Docking interlock blade', (side*13.97, y+(slot-1)*.39, 14.74),
+                    (.98, .16, .055), ALLOY if slot else WINDOW)
+        for x in (4.2, 6.4, 8.6, 10.8, 13.0):
+            box('Sill latch', (side*x, -10.06, 14.682), (1.49, .85, .09), DARK)
+            box('Sill latch cap', (side*x, -10.03, 14.73), (1.18, .51, .062), SLATE)
+        # Separate the upper cargo berth visually from the departure lane.
+        for i in range(4):
+            y = 21.68 + i*4.13
+            box('Freight lift tread', (side*14.03, y, 14.53), (1.80, 3.73, .19),
+                HAZARD if i == 0 else SLATE)
+            box('Freight lift guide', (side*14.38, y, 14.65), (.45, 2.62, .13), ALLOY)
+            box('Freight lift signal', (side*13.68, y, 14.66), (.16, 2.31, .12), WINDOW)
+        for i in range(5):
+            x = side*(1.1 + i*2.27)
+            box('Freight gallery gasket', (x, 32.6, -10.90), (2.25, 2.15, .16), STENCIL)
+            box('Freight gallery', (x, 32.6, -10.78), (1.78, 1.21, .075),
+                WINDOW if (i+side) % 4 else COBALT)
+
+
 def dock_roof(y):
     """Keep the exposed roof legible from the launch camera and high approaches."""
     for x, z, width, depth in ((-9.2, 4.7, 7.8, 11.6), (7.2, 2.8, 10.1, 15.4),
@@ -741,6 +877,7 @@ def tank_service_shield(x, y, length, side):
 def dock_stack():
     service_bay(0)
     transfer_facade()
+    flight_line()
     # The transfer deck stays open, with dark framing and a recessed cargo wall.
     for x in (-14, 14):
         box('Transfer deck pillars', (x, 28, 0), (2, 20, 28.9), DARK, .25)
@@ -829,10 +966,65 @@ def dock_stack():
                     5.12, .66, (1, 0, 0), (0, 0, 1), WORK)
 
 
+def tank_plumbing(x, side):
+    """Split feed, exposed flanges and service ladders along the tank fronts."""
+    for base, top in ((-15, -3), (6, 22), (32, 46), (73, 91)):
+        for i, width in enumerate((.52, .28)):
+            outer = x+side*(2.68-i*.64)
+            conduit('Tank riser', [(x+side*.62, base, 9.94), (outer-side*.58, base, 9.94),
+                    (outer, base+.87, 9.94), (outer, top-.86, 9.94),
+                    (outer-side*.58, top, 9.94), (x+side*.62, top, 9.94)],
+                    width, ALLOY if i == 0 else COBALT)
+        for h in (base+1.6, top-1.6, (base+top)/2):
+            box('Tank riser clamp', (x+side*2.35, h, 7.24), (1.55, .50, 6.03), DARK)
+            box('Tank ladder hanger', (x-side*1.88, h, 7.01), (1.40, .26, 5.40), SLATE)
+            box('Tank riser tag', (x+side*2.35, h, 10.27), (.95, .18, .018), HAZARD)
+        for dx in (-2.44, -1.32):
+            beam('Tank ladder stringer', (x+side*dx, base, 9.62), (x+side*dx, top, 9.62), .14, DARK)
+        for i in range(int((top-base)/.64)):
+            box('Tank ladder tread', (x-1.88*side, base+.27+i*.64, 9.64), (1.28, .10, .16), ALLOY)
+        for h in (base+.42, top-.42):
+            box('Tank inspection port', (x-side*1.88, h, 7.22), (1.6, .48, 5.72), DARK)
+            box('Tank inspection light', (x-side*1.88, h, 10.12), (1.18, .18, .10), WINDOW)
+
+
+def forward_services():
+    """Armour islands on either side of the inset utility chase."""
+    for x, width, spans, finish in (
+            (-12.3, 7.7, [(46, 61), (64, 88), (92, 113)], PEARL),
+            (-5.85, 4.1, [(50, 71), (77, 95), (97, 114)], SLATE),
+            (7.2, 10.3, [(44, 58), (61, 82), (87, 104), (106, 115)], COBALT)):
+        for bottom, top in spans:
+            y = (bottom+top)/2
+            box('Spine frontal armor ribbon', (x, y, 17.45), (width, top-bottom, 3.95), finish, .66)
+            box('Spine access recess', (x, bottom+2.35, 19.44), (width*.72, 2.45, .13), DARK)
+            for i in range(4):
+                box('Spine intake fin', (x, bottom+1.6+i*.48, 19.54), (width*.65, .21, .11), ALLOY)
+            box('Spine corner patch', (x-width*.26, top-1.21, 19.45), (width*.28, .74, .10), HAZARD)
+    for x, diameter, finish in ((-2.22, 1.38, ALLOY), (-.81, .78, COBALT), (.39, .87, PEARL)):
+        beam('Utility trunk', (x, 43, 18.39), (x, 115, 18.39), diameter, finish)
+        for y in range(47, 115, 8):
+            box('Utility flange', (x, y, 18.45), (diameter+.30, .65, diameter+.35), SLATE)
+    for y, start, count in ((62.5, -15.6, 4), (74, -7.5, 2), (90, -15.6, 4),
+                            (59.5, 2.85, 5), (84.5, 2.85, 5)):
+        box('Spine cabin recess', (start+count*.93, y, 17.75), (count*1.86, 2.89, 2.8), STENCIL)
+        for i in range(count):
+            box('Spine cabin light', (start+.85+i*1.86, y, 19.18), (1.45, 1.05, .14),
+                WINDOW if (i+int(y)) % 5 else SLATE)
+    for side in (-1, 1):
+        x = side*18.6
+        for y in (46, 61, 76, 91, 106):
+            beam('Spine crossbrace', (x-1.66, y, 15.92), (x+1.66, y+7, 15.92), .66, ALLOY)
+            beam('Spine return brace', (x+1.66, y+7, 15.92), (x-1.66, y+14, 15.92), .66, ALLOY)
+
+
 def pressure_hull():
     """Solid service hull and contrasting machinery shoulders above the transfer bay."""
     box('Main pressure spine', (0, 82.4, -3), (42, 89.2, 38), COBALT, 3.2)
-    box('Forward spine armor', (-2, 80, 14.3), (32, 75.6, 10.1), SLATE, 2.4)
+    box('Forward spine armor', (-2, 80, 12.9), (32, 75.6, 7.6), DARK, 1.3)
+    forward_services()
+    for side in (-1, 1):
+        tank_plumbing(side*23.5, side)
     for side, center_y, depth in ((-1, 68, 28), (1, 62, 33)):
         x = side*19
         box('Machinery shoulder', (x, center_y, -5), (31, 37, depth), COBALT, 3.6)
@@ -847,16 +1039,6 @@ def pressure_hull():
         for z in (-14, 3.1):
             box('Shoulder position beacon', (side*34.54, center_y-8, z),
                 (.32, 1.50, 1.22), BEACON)
-    for x, bottom, top, width, material in ((-10.4, 49.2, 108.0, 6.7, PEARL),
-                                           (-4.7, 62.5, 111.0, 3.3, ALLOY),
-                                           (7.2, 53.0, 101.0, 10.5, COBALT)):
-        box('Spine frontal armor ribbon', (x, (bottom+top)/2, 19.12),
-            (width, top-bottom, .74), material, .095)
-    for y, start, count in ((57, -10.5, 5), (79, -8.5, 6), (103, -6.5, 6), (108, .7, 3)):
-        for i in range(count):
-            x = start+i*2.7
-            box('Spine cabin recess', (x, y, 19.29), (2.26, 1.65, .25), DARK)
-            box('Spine cabin light', (x, y, 19.47), (1.44, .88, .085), WINDOW)
     for side in (-1, 1):
         for y, rail_height in ((56, 3.25), (78, 5), (103, 7)):
             box('Aft spine armor cassette', (side*9.5, y, -21.87), (15.5, 8.3, .64), SLATE)
@@ -903,15 +1085,29 @@ def drum_facade():
                     for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
             mesh(name, quad, [(0, 1, 2, 3)], finish)
 
-        for y, count, shift in ((132.1, 9 if span > 40 else 5 if span > 20 else 2, -.8),
-                                 (139.0, 9 if span > 40 else 5 if span > 20 else 2, 1.25)):
-            strip('Drum recessed observation band', 0, y, span, 3.75, .012, DARK)
+        # Two recessed decks, with a projecting maintenance belt between them.
+        # The glazing follows the inner octagon, leaving the outer corners
+        # at the collision envelope for the structural uprights.
+        depth = -.043 * (center-Vector((0, 0, DRUM_CENTER_Z))).dot(normal)
+        count = round(span/2.5)
+        for y, shift in ((132.1, -.25), (139.0, .35)):
+            strip('Drum recessed observation band', 0, y, span, 3.45, depth+.025, STENCIL)
             for i in range(count):
-                if (i + face + int(y)) % 7 == 0:
+                if (i*3 + face + int(y)) % 11 in (0, 1, 4):
                     continue
                 offset = (i-(count-1)*.5)*span/count+shift
-                strip('Drum observation glazing', offset, y, span/count*.74, 1.65, .028, WINDOW)
-        strip('Drum titanium fascia', 0, 135.55, span+1.0, 1.18, .042, ALLOY)
+                strip('Drum observation glazing', offset, y, span/count*.79,
+                      1.42 if i % 4 else 1.06, depth+.068, WINDOW)
+                strip('Drum mullion', offset+.38, y, .115, 1.55, depth+.096, DARK)
+        bays = max(2, round(span/8))
+        for i in range(bays+1):
+            first = len(PARTS)
+            offset = (i/bays-.5)*span
+            box('Drum rib', (offset, 136.5, depth*.5), (.89, 15.6, .20-depth), SLATE)
+            box('Drum rib foot', (offset, 129.6, -.24), (1.82, 3.65, .95), ALLOY)
+            box('Drum wayfinding light', (offset, 135.55, .14), (.39, 1.32, .16), WINDOW)
+            transform_parts(first, lambda x, y, z: center+along*x+Vector((0, y, 0))+normal*z)
+        strip('Drum titanium fascia', 0, 135.55, span+1.0, .45, .042, ALLOY)
         for offset in (-span*.42, span*.42):
             strip('Drum amber marker', offset, 144.3, 1.23, .93, .052, BEACON)
         if face in (0, 2, 4, 6):
@@ -923,7 +1119,8 @@ def drum_facade():
 def habitat():
     box('Habitat keel', (0, 121, -4), (58, 12, 42), SLATE, 2.2)
     drum_band('Habitat drum lower armor', [(123, .87), (126, 1), (130, 1)], PEARL, cap_bottom=True)
-    drum_band('Habitat drum pressure belt', [(130, 1), (143, 1)], SLATE)
+    drum_band('Habitat drum pressure belt', [(130, 1), (130.4, .957), (134.0, .957),
+              (134.7, 1), (136.4, 1), (137.1, .957), (141.15, .957), (142.6, 1), (143, 1)], COBALT)
     drum_band('Habitat drum livery band', [(143, 1), (151, 1)], PEARL)
     drum_band('Habitat drum upper chamfer', [(151, 1), (154, .87)], ALLOY, cap_top=True)
     drum_facade()
@@ -976,6 +1173,19 @@ def power_deck():
          (-16, 15.2), (-13, 13)], 32, SLATE, smooth=True)
     hull('Power hub ceramic collar', (0, 0, 0), [(-34, 16.38), (-32, 16.95),
          (-26.5, 16.95), (-24.1, 16.7)], 32, PEARL, smooth=True)
+    # Indexed locking dogs cross the status belt and divide the collar
+    # into bays. The taper follows the shoulder below the flight deck.
+    for i in range(24):
+        angle = math.tau*i/24
+        first = len(PARTS)
+        box('Collar separator', (0, -19.27, 16.46), (1.33, 5.57, .81), DARK, .12)
+        box('Collar locking dog', (0, -19.27, 16.9), (.76, 3.54, .38), ALLOY, .06)
+        box('Collar telltale', (0, -18.52, 17.12), (.52, .26, .08), GUIDE if i % 3 else BEACON)
+        beam('Collar return', (0, -16.85, 15.92), (0, -13.6, 13.84), .75, DARK)
+        if i % 3 == 1:
+            beam('Collar bypass', (.88, -16.85, 15.88), (.88, -13.60, 13.91), .32, ALLOY)
+        transform_parts(first, lambda x, y, z: (x*math.cos(angle)-z*math.sin(angle), y,
+                                                x*math.sin(angle)+z*math.cos(angle)))
     for side in (-1, 1):
         box('Coolant exchange housing', (side*8.4, -23.8, 15.1), (9.5, 7.4, 3.42), DARK, .65)
         for k in range(6):
@@ -1009,17 +1219,23 @@ def wing(radiator):
                                                  (72, 86, -27.2, 6.5, 7)):
         x = (start+end)/2
         length = end-start
-        box('Wing panel bank shell', (x, center_y, 0), (length-.04, height-.16, width-.18), DARK, .78)
+        box('Wing panel bank shell', (x, center_y, 0), (length-.04, height-.16, width-1.6), DARK, .78)
         for sign in (-1, 1):
             z = sign*(width/2-.29)
             box('Wing armored spar', (x, center_y-height*.36, z), (length-.35, .72, .68), ALLOY, .16)
             for position, span, finish in ((-.32, .21, DARK), (-.03, .29, SLATE),
                                            (.28, .18, COBALT)):
                 px = x+length*position
-                box('Wing side panel bank', (px, center_y+.4, z),
-                    (length*span, height*.50, .64), finish)
+                box('Wing side panel bank', (px, center_y+.4, z-sign*.33),
+                    (length*span, height*.50, 1.30), finish)
                 box('Wing bank inspection seam', (px, center_y-height*.13, z+sign*.25),
                     (length*span-.9, .18, .16), ALLOY)
+            for i in range(5):
+                px = start+.67+i*(length-1.34)/4
+                box('Wing load rib', (px, center_y, z-sign*.21),
+                    (.58, height*.95, 1.32), ALLOY if i in (0, 4) else SLATE)
+                box('Wing service hatch', (px, center_y+height*.31, z+sign*.46),
+                    (.45, .86, .14), HAZARD)
             if radiator:
                 count = 3 if length > 25 else 2
                 span = (length-4.0)/count
@@ -1076,6 +1292,11 @@ DISTANT_PARTS = (
 
 def lod_membership(obj):
     name = obj.name.split('.')[0]
+    if name.startswith(('Drum mullion', 'Drum wayfinding', 'Drum rib foot', 'Tank ladder',
+                        'Wing load rib', 'Collar ', 'Bay outrigger', 'Cargo trunk clamp')):
+        return False, False
+    if name == 'Drum rib':
+        return True, False
     # The unbroken tank shells already carry the silhouette. Drop their
     # jackets and inset aft fittings once the paint bands go subpixel.
     if name.startswith(('Tank insulation', 'Tank safety band', 'Gallery aft ', 'Power hub neck')):

@@ -108,30 +108,30 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 		configure_texture_filtering(model)
 		root.add_child(model)
 		var approach_light := OmniLight3D.new()
-		approach_light.position = Vector3(0, 7.8, 10.8)
-		approach_light.omni_range = 17.0
+		approach_light.position = Vector3(0, 7.8, 13.2)
+		approach_light.omni_range = 19.0
 		approach_light.omni_attenuation = 1.0
 		approach_light.light_color = Color("7edaff")
-		approach_light.light_energy = 2.4
+		approach_light.light_energy = 4.0
 		approach_light.light_specular = 0.15
 		root.add_child(approach_light)
 		var work_light := OmniLight3D.new()
 		work_light.name = "BayHatchWorkLight"
 		work_light.position = Vector3(0, 5.0, -7.5)
-		work_light.omni_range = 11.5
+		work_light.omni_range = 16.0
 		work_light.omni_attenuation = 1.0
 		work_light.light_color = Color("ffae62")
-		work_light.light_energy = 7.0
+		work_light.light_energy = 10.0
 		work_light.light_specular = 0.2
 		root.add_child(work_light)
 		for side in [-1, 1]:
 			var wall_light := OmniLight3D.new()
 			wall_light.name = "BayGuideSpill"
-			wall_light.position = Vector3(side * 11.45, -1.0, 2.0)
-			wall_light.omni_range = 8.7
+			wall_light.position = Vector3(side * 10.4, -1.0, 5.5)
+			wall_light.omni_range = 11.5
 			wall_light.omni_attenuation = 1.1
 			wall_light.light_color = Color("67ddff")
-			wall_light.light_energy = 2.4
+			wall_light.light_energy = 5.4
 			wall_light.light_specular = 0.1
 			root.add_child(wall_light)
 		var pad_light := SpotLight3D.new()
@@ -150,13 +150,14 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 		# ribs stay legible in the launch shot, including on Compatibility.
 		var transfer_light := SpotLight3D.new()
 		transfer_light.name = "TransferDeckWorkLight"
-		transfer_light.position = Vector3(-3.0, 34.3, -6.7)
-		transfer_light.rotation.x = deg_to_rad(-43.0)
-		transfer_light.spot_range = 12.5
-		transfer_light.spot_angle = 43.0
+		transfer_light.position = Vector3(-3.0, 34.3, 0.0)
+		transfer_light.rotation.x = deg_to_rad(-37.0)
+		transfer_light.spot_range = 25.0
+		transfer_light.spot_angle = 51.0
+		transfer_light.spot_attenuation = 0.7
 		transfer_light.spot_angle_attenuation = 1.8
 		transfer_light.light_color = Color("ffc19a")
-		transfer_light.light_energy = 12.0
+		transfer_light.light_energy = 24.0
 		transfer_light.light_specular = 0.15
 		transfer_light.light_volumetric_fog_energy = 0.0
 		root.add_child(transfer_light)

@@ -26,6 +26,7 @@ func run() -> void:
 	var has_stencil := false
 	var has_frame := false
 	var has_enamel := false
+	var has_glazing := false
 	var drum_half_width := 0.0
 	for surface in shape.get_surface_count():
 		var mat := shape.surface_get_material(surface) as BaseMaterial3D
@@ -47,6 +48,9 @@ func run() -> void:
 			if vertex.y >= 125.0 and vertex.y <= 151.0:
 				drum_half_width = maxf(drum_half_width, absf(vertex.x))
 		var finish := mat.resource_name.get_slice(".", 0)
+		if finish == "Habitat windows":
+			has_glazing = mat.emission_enabled and has_mipmaps(mat.emission_texture) and mat.emission_texture == mat.albedo_texture
+			continue
 		if finish in ["Cyan guidance", "Warm diffuser"]:
 			fixture_surfaces += 1
 			if not mat.emission_enabled or not has_mipmaps(mat.emission_texture):
@@ -76,6 +80,9 @@ func run() -> void:
 					return
 	if fixture_surfaces != 2 or not has_stencil or not has_frame:
 		fail("Station is missing its guide lenses, work lights, painted glyphs or mipmapped jamb enamel.")
+		return
+	if not has_glazing:
+		fail("Habitat and dispatch windows need the shared mipmapped emissive glazing atlas.")
 		return
 	if not has_enamel or textured_surfaces != 9 or bay_surfaces != 2 or triangles > 150000:
 		fail("Station material or triangle budget changed (%d opaque surfaces, %d triangles)." %
