@@ -114,6 +114,20 @@ func run() -> void:
 	quit(0 if failures == 0 else 1)
 
 
+## Test against actual triangles here only. Boxes include empty space above
+## the nose and between the wings, which let beams end in mid-air.
+func on_chase_silhouette(pilot: Pilot, point: Vector3) -> bool:
+	var eye := pilot.arm.to_global(Vector3.BACK * pilot.arm.spring_length)
+	for visual: MeshInstance3D in pilot.model.find_children("*", "MeshInstance3D", true, true):
+		var origin := visual.to_local(eye)
+		var direction := origin.direction_to(visual.to_local(point))
+		var faces := visual.mesh.get_faces()
+		for i in range(0, faces.size(), 3):
+			if Geometry3D.ray_intersects_triangle(origin, direction, faces[i], faces[i+1], faces[i+2]) != null:
+				return true
+	return false
+
+
 func pilot_contact_checks(world: Node3D) -> void:
 	var pilot := Pilot.new()
 	world.add_child(pilot)
@@ -130,9 +144,13 @@ func pilot_contact_checks(world: Node3D) -> void:
 	var ribbon := laser.get_child(0) as MeshInstance3D
 	var endpoint := ribbon.to_global(Vector3.UP * 0.5)
 	var local := model.to_local(endpoint)
-	check(local.normalized().distance_to(ray) < 0.001 and local.length() > 1.5 and local.length() < 2.2,
-		"An oblique laser meets the inset Waymark hull, excluding empty box corners and runtime meshes")
+	check(local.normalized().distance_to(ray) < 0.001 and on_chase_silhouette(pilot, endpoint),
+		"An oblique laser meets the Waymark silhouette, excluding runtime meshes")
 	extra.free()
+	for incoming: Vector3 in [Vector3(0, 0.16, -1), Vector3(-0.25, 0.09, -1), Vector3(0.35, -0.07, -1)]:
+		var offset := SectorVisuals.hull_contact(pilot, model.global_basis * incoming.normalized())
+		check(on_chase_silhouette(pilot, model.global_position + offset),
+			"An incoming beam from %s ends on the visible Waymark in chase view" % incoming)
 	# Turn and reconcile between the laser cue and the health update.
 	pilot.position += Vector3(4, 1, -3)
 	pilot.rotation.y += 0.5
