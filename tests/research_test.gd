@@ -146,4 +146,22 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(pilot.research_menu.visible and pilot.research_menu.summary.text.begins_with("4 RESEARCH POINTS"), "Research page shows the synchronized balance")
+	var menu := pilot.research_menu
+	for skill: String in Research.SKILLS:
+		var tile := menu.nodes[skill]
+		var title := menu.titles[skill]
+		var locked := not Research.previous_skill(skill).is_empty()
+		check(tile.modulate.a == 1.0 and title.text == Research.SKILLS[skill]["name"].to_upper(), "%s keeps its full title at full opacity" % skill)
+		check(title.get_line_count() <= 2 and tile.get_global_rect().encloses(menu.levels[skill].get_global_rect()), "%s fits its title and progression inside the tile" % skill)
+		check(menu.levels[skill].text == ("LOCKED" if locked else "0 / 5"), "%s distinguishes prerequisites from unspent levels" % skill)
+	menu.nodes["shield_capacitors"].pressed.emit()
+	await process_frame
+	await process_frame
+	check(menu.nodes["shield_capacitors"].button_pressed and not menu.nodes["reinforced_plating"].button_pressed, "Selecting a locked skill moves the highlight")
+	check(menu.learn_button.disabled and menu.prerequisite.visible and menu.prerequisite.text.contains("Reinforced Plating"), "The locked detail names the required skill")
+	check(menu.held_amounts.text.get_slice("\n", 1) == "4", "The detail shows the synchronized point balance")
+	menu.nodes["reinforced_plating"].pressed.emit()
+	await process_frame
+	await process_frame
+	check(not menu.prerequisite.visible, "Selecting a starting skill clears the prerequisite")
 	finish()
