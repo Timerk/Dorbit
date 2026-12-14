@@ -195,11 +195,44 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(plates.used == 0 and plates.shown == 0, "Docked pilots see no flight plates")
+	check_shield_recovery(hud)
 	sector.preflight = false
 	sector.queue_free()
 	await process_frame
 	print("HUD feedback: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_shield_recovery(hud: FlightHud) -> void:
+	hud.ship_shield.primed = false
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.update_ship_shield(20, 1000, 0.016, true)
+	check(hud.ship_tag(false).is_empty(), "Starting empty and charging is quiet")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	check(hud.ship_tag(false) == "SHIELDS DOWN", "Depletion still shows the break warning")
+	hud.update_ship_shield(0, 1000, 6.0, true)
+	check(hud.ship_tag(false).is_empty(), "The break warning expires before regeneration")
+	hud.update_ship_shield(1, 1000, 0.016, true)
+	hud.update_ship_shield(83, 1000, 1.0, true)
+	check(hud.ship_tag(false) == "SHIELD REGEN", "Recovery remains readable one second into recharge")
+	check(hud.ship_tag(true) == "HULL CRITICAL", "Critical hull takes priority over recovery")
+	hud.update_ship_shield(170, 1000, 1.1, true)
+	check(hud.ship_tag(false).is_empty(), "Continued regeneration does not renew the cue")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.update_ship_shield(10, 1000, 0.016, true)
+	check(hud.ship_tag(false) == "SHIELD REGEN", "A fast recovery immediately replaces the break warning")
+	hud.update_ship_shield(5, 1000, 0.016, true)
+	check(hud.ship_tag(false).is_empty(), "Fresh damage cancels recovery")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.ship_shield.primed = false
+	hud.update_ship_shield(50, 1000, 0.016, true)
+	check(hud.ship_tag(false).is_empty(), "A new life forgets the previous break")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.update_ship_shield(1000, 1000, 0.016, true)
+	check(hud.ship_tag(false).is_empty(), "An instant refill skips the recovery cue")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.update_ship_shield(10, 1000, 0.016, false)
+	check(hud.ship_tag(false).is_empty(), "Leaving flight suppresses recovery")
 
 
 func check_scale() -> void:

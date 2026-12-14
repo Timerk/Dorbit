@@ -39,6 +39,8 @@ const NOTICE_GAP := 0.25
 const ALERTS := ["disconnected", "cargo_full", "exit_sealed"]
 const SEGMENTS := 20
 const HULL_WARNING := 0.3
+const SHIELD_RECOVERY_TIME := 2.0
+const SHIELD_RECOVERY_TAG := "SHIELD REGEN"
 ## Damage number colours: amber for hull, cyan for shield.
 const DAMAGE_HULL := Color("ffb340")
 const DAMAGE_SHIELD := Color("5fe6f5")
@@ -125,6 +127,8 @@ var control_hints_state := Vector3i(-1, -1, -1)
 var plates: HudPlates
 var feedback := HudFeedback.new()
 var ship_shield := HudMeter.new()
+var shield_depleted := false
+var shield_recovery := 0.0
 var ship_hull := HudMeter.new()
 ## Boost energy is spent, not damaged: no trail or flash.
 var ship_boost := HudMeter.new(false)
@@ -251,7 +255,7 @@ func _process(delta: float) -> void:
 	objective_age = minf(1.0, objective_age + delta)
 	lock_time = minf(lock_time + delta, LOCK_TIME)
 	hit_flash = maxf(0.0, hit_flash - delta)
-	var shield_lost := ship_shield.update(player.shield, player.max_shield, delta)
+	var shield_lost := update_ship_shield(player.shield, player.max_shield, delta, flying)
 	var hull_lost := ship_hull.update(player.hull, player.max_hull, delta)
 	ship_boost.update(player.energy, 100.0, delta)
 	if player.alive and (shield_lost or hull_lost):
@@ -1324,6 +1328,35 @@ func draw_rescue(center: Vector2) -> void:
 	segments(Rect2(rect.position + Vector2(28, 100), Vector2(rect.size.x - 56, 6)), 1.0 - clampf(sector.player_respawn / Sector.RESPAWN_SECONDS, 0.0, 1.0), 0.0, RED)
 
 
+## Remember a witnessed break past the short warning pulse. A launch or rescue
+## primes the meter again, so starting empty cannot announce a recovery.
+func update_ship_shield(value: float, maximum: float, delta: float, flying: bool) -> bool:
+	var previous := ship_shield.target
+	var tracking := flying and ship_shield.primed and maximum > 0.0
+	var hit := ship_shield.update(value, maximum, delta)
+	var charge := ship_shield.target
+	if not tracking or charge >= 1.0:
+		shield_depleted = false
+		shield_recovery = 0.0
+	elif charge < previous:
+		shield_depleted = charge == 0.0
+		shield_recovery = 0.0
+	elif shield_depleted and charge > 0.0:
+		shield_depleted = false
+		shield_recovery = SHIELD_RECOVERY_TIME
+	else:
+		shield_recovery = maxf(0.0, shield_recovery - delta)
+	return hit
+
+
+func ship_tag(critical: bool) -> String:
+	if ship_shield.broken > 0.0:
+		return "SHIELDS DOWN"
+	if critical:
+		return "HULL CRITICAL"
+	return SHIELD_RECOVERY_TAG if shield_recovery > 0.0 else ""
+
+
 func draw_ship_panel() -> void:
 	var player := sector.player
 	var rect := ship_rect()
@@ -1338,17 +1371,12 @@ func draw_ship_panel() -> void:
 		accent = RED
 		glow = 0.6 + 0.9 * pulse
 	panel(rect, accent, glow)
-	var tag := ""
-	var tag_color := CYAN
-	if ship_shield.broken > 0.0:
-		tag = "SHIELDS DOWN"
-	elif critical:
-		tag = "HULL CRITICAL"
-		tag_color = RED
+	var tag := ship_tag(critical)
 	var tag_width := 0.0
 	if not tag.is_empty():
 		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12
-		var blink := 0.55 + 0.45 * pulse
+		var tag_color := RED if tag == "HULL CRITICAL" else CYAN
+		var blink := 1.0 if tag == SHIELD_RECOVERY_TAG or sector.settings.reduce_motion else 0.55 + 0.45 * pulse
 		text_at(Vector2(rect.end.x - 18 - tag_width + 12, rect.position.y + 27), tag, 13, Color(tag_color, blink))
 	text_at(rect.position + Vector2(18, 28), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
 	divider(rect, 40.0, accent)
