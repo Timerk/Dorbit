@@ -725,9 +725,10 @@ func compact_guidance(selected: Dictionary) -> bool:
 	if not is_instance_valid(target) or selected["ship"] != target or not target.alive:
 		return false
 	var hud := sector.hud
-	if hud.layout.editing or sector.autopilot.enabled or sector.player.camera.is_position_behind(target.global_position):
+	if hud.layout.editing or sector.autopilot.enabled:
 		return false
-	return hud.marker_bounds().has_point(hud.project(target.global_position))
+	var behind := sector.player.camera.is_position_behind(target.global_position)
+	return not hud.update_lock_edge(hud.project(target.global_position), behind)
 
 
 func draw_guidance(selected: Dictionary, local: Vector3) -> void:

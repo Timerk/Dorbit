@@ -240,6 +240,13 @@ func check_lock_guidance(hud: FlightHud, alien: Alien) -> void:
 	hud.layout.editing = false
 	alien.global_position = camera.to_global(Vector3(200, 0, -40))
 	check(not nav.compact_guidance(selected), "A target beyond the side edge restores full guidance")
+	var edge := Vector2(hud.marker_bounds().end.x, hud.size.y * 0.5)
+	alien.global_position = camera.project_position((edge - Vector2(2, 0)) * hud.ui_scale, 80)
+	check(not nav.compact_guidance(selected), "A lock grazing the edge keeps the arrow and full guidance")
+	alien.global_position = camera.project_position((edge - Vector2(60, 0)) * hud.ui_scale, 80)
+	check(nav.compact_guidance(selected), "The compact card returns once the lock moves clear of the edge")
+	alien.global_position = camera.project_position((edge - Vector2(2, 0)) * hud.ui_scale, 80)
+	check(nav.compact_guidance(selected), "An approaching lock keeps its brackets until it actually leaves")
 	alien.global_position = camera.to_global(Vector3(0, 0, 80))
 	check(not nav.compact_guidance(selected), "A target behind the pilot restores full guidance")
 	alien.global_position = original

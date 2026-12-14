@@ -126,6 +126,7 @@ var ship_boost := HudMeter.new(false)
 var target_shield := HudMeter.new()
 var target_hull := HudMeter.new()
 var metered_target: SpaceShip
+var lock_at_edge := false
 ## Seconds since the current target was locked, for the bracket animation.
 var lock_time := LOCK_TIME
 ## Seconds since the flight instruments last started their entrance.
@@ -253,6 +254,7 @@ func _process(delta: float) -> void:
 		hit_color = RED if hull_lost else CYAN
 	if sector.target != metered_target:
 		metered_target = sector.target
+		lock_at_edge = false
 		lock_time = 0.0
 		target_shield.primed = false
 		target_hull.primed = false
@@ -1367,13 +1369,24 @@ func marker_bounds() -> Rect2:
 	return Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - 245)
 
 
+## The chevron and guidance card must switch together. After a lock leaves the
+## frame, wait until it moves a bracket radius back inside to ignore edge jitter.
+func update_lock_edge(point: Vector2, behind: bool) -> bool:
+	var bounds := marker_bounds()
+	if lock_at_edge:
+		bounds = bounds.grow(-CONTACT_RADIUS * contact_scale)
+	lock_at_edge = behind or not bounds.has_point(point)
+	return lock_at_edge
+
+
 func marker(location: Vector3, label: String, color: Color, selected: bool, ship: SpaceShip = null, priority: bool = true) -> void:
 	var camera := sector.player.camera
 	var point := project(location)
 	var behind := camera.is_position_behind(location)
 	var bounds := marker_bounds()
 	var distance := sector.player.global_position.distance_to(location)
-	if behind or not bounds.has_point(point):
+	var at_edge := update_lock_edge(point, behind) if selected else behind or not bounds.has_point(point)
+	if at_edge:
 		if not priority:
 			return
 		var edge := HudFeedback.edge_marker(point, behind, size * 0.5, bounds)
