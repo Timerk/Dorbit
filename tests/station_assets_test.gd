@@ -54,6 +54,11 @@ func run() -> void:
 			if lo.y < 35.7 and hi.y > 20.3 and lo.x < 12.7 and hi.x > -12.7 and hi.z > -10.7:
 				fail("Freight fittings must keep the upper bay open to the rear shutter.")
 				return
+			# The shelf and lift share a right-angle recess above the opening.
+			if hi.z > 15.8 and lo.x < 2.5 and hi.y > 42.9 and ( \
+					(hi.x > -14.4 and lo.y < 54.4) or (hi.x > -4.3 and lo.y < 114.3)):
+				fail("The station skin intersects the loading rack or hoist at %s to %s." % [lo, hi])
+				return
 			if lo.y < 37.5 and hi.y > -10.7 and ((lo.x < 20.0 and hi.x > 15.6)
 					or (lo.x < -15.6 and hi.x > -20.0)):
 				fail("Station mesh obstructs a passage beside the launch bay.")
@@ -153,6 +158,8 @@ func check_service_traffic(station: Node3D) -> bool:
 	var staged := StationOperations.transfer_position(6.0)
 	var feeding := StationOperations.transfer_position(9.0)
 	var locked := StationOperations.transfer_position(16.0)
+	if not check_freight_exchange(ops):
+		return false
 	if ops.cross_slide - ops.feeder < 2 or ops.sled - ops.cross_slide < 2:
 		fail("The side feed and rear traverse each need a load and a locking shoe.")
 		return false
@@ -185,6 +192,9 @@ func check_service_traffic(station: Node3D) -> bool:
 		elif i >= ops.feeder:
 			start = Vector3.BACK * staged.y
 			finish = Vector3.BACK * locked.y
+		elif i >= ops.freight:
+			start = StationOperations.freight_offset(16.0)
+			finish = StationOperations.freight_offset(6.0)
 		elif i >= ops.lift:
 			start = Vector3.UP * bottom
 			finish = Vector3.UP * top
@@ -209,6 +219,49 @@ func check_service_traffic(station: Node3D) -> bool:
 			if not supported:
 				fail("A transfer carrier runs off its rail.")
 				return false
+	return true
+
+
+func check_freight_exchange(ops: StationOperations) -> bool:
+	var dock := StationOperations.freight_offset(16.0)
+	var lifted := StationOperations.freight_offset(6.0)
+	var shell := ops.parts[ops.freight] * ops.multimesh.mesh.get_aabb()
+	if shell.size.z < 2.5 or shell.size.x < 5.0 or shell.size.y < 7.5 \
+			or lifted.x - dock.x < 9.0 or lifted.y - dock.y < 55.0:
+		fail("Carry a full-depth freight module from the loading rack up the station.")
+		return false
+	var module := shell
+	for i in range(ops.freight + 1, ops.feeder):
+		module = module.merge(ops.parts[i] * ops.multimesh.mesh.get_aabb())
+	var platform := ops.parts[ops.lift + 1] * ops.multimesh.mesh.get_aabb()
+	var shelf := ops.parts[ops.shelf] * ops.multimesh.mesh.get_aabb()
+	var jaw := ops.parts[ops.clamp_jaw] * ops.multimesh.mesh.get_aabb()
+	if not is_equal_approx(module.position.y, platform.end.y) \
+			or not is_equal_approx(shelf.end.x, platform.position.x) \
+			or not is_equal_approx(shelf.end.y, dock.y + platform.end.y) \
+			or dock.x + module.position.x < shelf.position.x \
+			or lifted.x + module.end.x > platform.end.x \
+			or not is_equal_approx(module.end.y, jaw.position.y) \
+			or StationOperations.jaw_lift(16.0) < 0.6:
+		fail("The container needs a supporting deck, a closing jaw and clearance during loading.")
+		return false
+	var last := dock
+	for tick in range(1, 1201):
+		var time := 16.0 + tick / 60.0
+		var offset := StationOperations.freight_offset(time)
+		var height := StationOperations.lift_height(time)
+		var opening := StationOperations.jaw_lift(time)
+		if (height > dock.y and opening > 0.0) or (offset.x < lifted.x and opening < 0.6):
+			fail("Clamps must clear the load before traversing and close before the carriage moves.")
+			return false
+		if absf(offset.y - height) > 0.001 or offset.distance_to(last) > 0.25 \
+				or (height > dock.y and offset.x != lifted.x):
+			fail("The load must lock into the cradle before lifting and stay attached through reversal.")
+			return false
+		last = offset
+	if not last.is_equal_approx(dock):
+		fail("The cargo handoff must close without a visible reset.")
+		return false
 	return true
 
 
