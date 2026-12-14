@@ -1585,31 +1585,48 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, ship.get_instance_id() if ship != null else 0)
 
 
+func lock_radius(point: Vector2, progress: float) -> float:
+	var radius := lerpf(64.0, 25.0, progress) * contact_scale
+	# A rotating square reaches furthest halfway through the turn. Keep the
+	# lock centred on the target while it slides alongside an instrument.
+	var spin := (1.0 - progress) * PI * 0.5
+	var reach := sin(spin) + cos(spin)
+	for index in mini(cards_reserved, marker_labels.size()):
+		var card := marker_labels[index]
+		var gap := (point - card.get_center()).abs() - card.size * 0.5
+		radius = minf(radius, (maxf(gap.x, gap.y) - 4.0 * contact_scale) / reach)
+	return maxf(radius, 12.0 * contact_scale)
+
+
 ## Lock-on brackets close in and square up after a new lock, then hold with a
 ## slow orbiting ring and compact shield/hull bars. Returns the bracket radius.
 func draw_lock(point: Vector2, color: Color) -> float:
 	var progress := ease(lock_time / LOCK_TIME, 0.35)
-	var radius := lerpf(64.0, 25.0, progress) * contact_scale
+	var radius := lock_radius(point, progress)
 	var spin := (1.0 - progress) * PI * 0.5
-	var arm := lerpf(18.0, 9.0, progress) * contact_scale
+	var arm := minf(lerpf(18.0, 9.0, progress) * contact_scale, radius * 0.65)
 	var line := Color(color, lerpf(0.4, 1.0, progress))
 	for corner: Vector2 in CORNERS:
 		var start: Vector2 = point + (corner * radius).rotated(spin)
 		var bracket := PackedVector2Array([start - Vector2(corner.x * arm, 0).rotated(spin),
 			start, start - Vector2(0, corner.y * arm).rotated(spin)])
+		if over_card(Rect2(start, Vector2.ZERO).expand(bracket[0]).expand(bracket[2]).grow(3.0 * contact_scale)):
+			continue
 		draw_polyline(bracket, Color(DAMAGE_OUTLINE, line.a * 0.9), 5.0 * contact_scale, true)
 		draw_polyline(bracket, line, 2.5 * contact_scale, true)
-	if progress >= 1.0:
+	var center := Rect2(point, Vector2.ZERO)
+	if progress >= 1.0 and not over_card(center.grow(radius + 8.0 * contact_scale)):
 		var orbit := clock * 0.8
 		for index in 3:
 			var angle := orbit + index * TAU / 3.0
 			draw_arc(point, radius + 7.0 * contact_scale, angle, angle + 0.6, 8, Color(color, 0.45), 1.2 * contact_scale, true)
-		draw_circle(point, 2.0 * contact_scale, color)
-	else:
+	elif progress < 1.0 and not over_card(center.grow(radius + 10.0 * (1.0 - progress) + 2.0)):
 		# The lock confirms with a ring that snaps inward.
 		draw_arc(point, radius + 10.0 * (1.0 - progress), 0, TAU, 40, Color(color, 0.5 * (1.0 - progress)), 1.5, true)
+	if progress >= 1.0 and not over_card(center.grow(3.0 * contact_scale)):
+		draw_circle(point, 2.0 * contact_scale, color)
 	var bars := Rect2(point + Vector2(-radius, radius + 6 * contact_scale), Vector2(radius * 2.0, 3 * contact_scale))
-	if is_instance_valid(metered_target) and metered_target.alive:
+	if is_instance_valid(metered_target) and metered_target.alive and not over_card(bars.grow_individual(0, 0, 0, 6 * contact_scale)):
 		draw_rect(bars, Color(LINE, 0.8))
 		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_shield.shown, bars.size.y)), CYAN)
 		bars.position.y += 5 * contact_scale

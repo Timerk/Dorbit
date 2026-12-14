@@ -18,6 +18,7 @@ func run() -> void:
 	await sync_physics()
 	var hud := sector.hud
 	check_speed_direction()
+	check_lock_clearance(hud)
 	var bounds := Rect2(38, 24, 1364, 630)
 	var operations := Rect2(32, 24, 280, 160)
 	hud.marker_labels.assign([operations])
@@ -234,6 +235,28 @@ func check_shield_recovery(hud: FlightHud) -> void:
 	hud.update_ship_shield(0, 1000, 0.016, true)
 	hud.update_ship_shield(10, 1000, 0.016, false)
 	check(hud.ship_tag(false).is_empty(), "Leaving flight suppresses recovery")
+
+
+func check_lock_clearance(hud: FlightHud) -> void:
+	var original := hud.contact_scale
+	hud.contact_scale = 1.0
+	var panel := Rect2(638, 355, 290, 175)
+	hud.marker_labels.assign([panel])
+	hud.cards_reserved = 1
+	# The second lock in a 960 x 600 fight sits just above its target panel.
+	var point := Vector2(725, 331)
+	var clear := true
+	for step in 41:
+		var progress := step / 40.0
+		var spin := (1.0 - progress) * PI * 0.5
+		var radius := hud.lock_radius(point, progress)
+		clear = clear and radius >= 12 and point.y + radius * (sin(spin) + cos(spin)) + 3 < panel.position.y
+	check(clear, "The rotating lock clears the target name for the entire acquisition")
+	check(hud.lock_radius(Vector2(400, 310), 0.0) == 64 and hud.lock_radius(Vector2(400, 310), 1.0) == 25,
+		"Locks with open space keep the full acquisition and orbit")
+	hud.cards_reserved = 0
+	hud.marker_labels.clear()
+	hud.contact_scale = original
 
 
 func check_speed_direction() -> void:
