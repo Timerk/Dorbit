@@ -79,7 +79,10 @@ func check_shop_entrance(client: Sector) -> void:
 		check(shop.modulate.a * item.modulate.a >= 0.85, "Every card is bright by 100 ms")
 	check(menu.stagger_items.front().modulate.a > menu.stagger_items.back().modulate.a, "The first card leads the last")
 	for fade in fades:
-		check(not fade.custom_step(0.2), "Even the last fade ends within 300 ms")
+		fade.custom_step(0.2)
+		check(not fade.is_running(), "Even the last fade ends within 300 ms")
+	for item in menu.stagger_items:
+		check(is_equal_approx(shop.modulate.a * item.modulate.a, 1.0), "All products are opaque by 300 ms")
 
 
 func run() -> void:
