@@ -48,6 +48,7 @@ func run() -> void:
 	for frame in range(3):
 		await process_frame
 	check_lock_guidance(hud, alien)
+	check_combat_focus(hud, alien)
 
 	var feedback := hud.feedback
 	var before := feedback.spawned
@@ -208,6 +209,8 @@ func run() -> void:
 				check(fits and apart, "Flight cards fit without overlap at %s" % label)
 				var hull := hud.projected_hull(sector.player)
 				check(hull.has_area() and not hud.ammo_bar.get_rect().intersects(hull.grow(6)), "Quickslots clear the player hull at %s" % label)
+				if hud.size.y < 740 and hud.ammo_bar.size.y > 100:
+					check(hud.ammo_bar.get_rect().end.y >= hud.size.y - 20, "Wrapped slots use the bottom gap at %s" % label)
 				var keys := hud.ammo_bar.tiles.all(func(tile: QuickslotTile): return tile.key_label.size.x > 0.0 and tile.get_global_rect().grow(0.01).encloses(tile.key_label.get_global_rect()))
 				check(keys, "Quickslot keys stay visible inside their tiles at %s" % label)
 	sector.settings.hud_scale = HudScale.AUTO
@@ -327,6 +330,45 @@ func check_scale() -> void:
 	loaded.load_from(path)
 	DirAccess.remove_absolute(path)
 	check(loaded.hud_scale == 1.3, "The HUD scale setting persists")
+
+
+func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
+	var nav := hud.navigation
+	var selected := nav.destination()
+	check(not hud.combat_focus(), "Selecting without firing leaves the full HUD")
+	sector.auto_fire = true
+	hud._process(0.01)
+	check(hud.combat_focus() and nav.fold_guidance(selected), "Firing folds guidance for a visible lock")
+	var original := alien.global_position
+	for panel in ["objectives", "radar"]:
+		var center := hud.layout.rect_for(panel).get_center()
+		alien.global_position = sector.player.camera.project_position(center * hud.ui_scale, 80)
+		check(not nav.fold_guidance(selected), "A lock behind %s retains turn guidance" % panel)
+	alien.global_position = original
+	check(not nav.fold_guidance(nav.safe_contact), "Combat preserves radiation guidance")
+	check(hud.contact_detail(alien) and not hud.contact_detail(sector.aliens[2]), "The lock takes priority over passing contacts")
+	hud.layout.editing = true
+	check(not hud.combat_focus() and not nav.fold_guidance(selected), "Layout editing restores the instruments")
+	hud.layout.editing = false
+	sector.auto_fire = false
+	hud._process(0.5)
+	check(hud.combat_focus(), "The layout holds through a brief target change")
+	hud._process(4.0)
+	check(not hud.combat_focus(), "Instruments return after disengagement")
+	var patrol := sector.aliens[2]
+	var location := patrol.global_position
+	var zoom := nav.range_index
+	patrol.global_position = sector.player.global_position + Vector3.RIGHT * 1200
+	nav.range_index = 1
+	check(not hud.contact_detail(patrol), "Distant patrols keep just their diamonds at cruise range")
+	nav.range_index = 3
+	check(hud.contact_detail(patrol), "A wider radar range identifies distant patrols")
+	nav.range_index = zoom
+	patrol.global_position = location
+	var near := FlightNavigation.radar_offset(Vector2(0, -50), 500)
+	check(near.y < -15 and near.x == 0, "Close contacts clear the pilot while preserving bearing")
+	check(FlightNavigation.radar_offset(Vector2.ZERO, 500) == Vector2.ZERO, "An overhead contact stays centered")
+	check(FlightNavigation.radar_offset(Vector2(300, 400), 500).is_equal_approx(Vector2(0.6, 0.8) * 58), "The range boundary stays fixed")
 
 
 func check_lock_guidance(hud: FlightHud, alien: Alien) -> void:

@@ -159,7 +159,10 @@ func run() -> void:
 		var bar := client.hud.ammo_bar.get_rect()
 		check(client.hud.ammo_bar.counts["x4"].get_theme_color("font_color") == FlightHud.RED and client.hud.ammo_bar.buttons["x4"].get_tooltip(Vector2.ZERO).contains("4 rounds per volley"), "HUD marks an incomplete volley and explains the fitted round cost")
 		check(not bar.intersects(client.hud.navigation.guidance_rect()) and not bar.intersects(client.hud.ship_rect()) and not bar.intersects(client.hud.target_rect()), "Ammo bar clears other HUD panels at %s" % dimensions)
-		check(absf(bar.get_center().x - client.hud.size.x * 0.5) < 1 and bar.end.y < client.hud.size.y - 45, "Ammo bar is centered above controls at %s" % dimensions)
+		var hud := client.hud
+		check(absf(bar.get_center().x - hud.size.x * 0.5) < 1 and bar.end.y <= hud.size.y - 16
+			and not bar.intersects(hud.layout.rect_for("controls")) and not bar.intersects(hud.layout.rect_for("speed")),
+			"Ammo stays centered and clears controls and speed at %s" % dimensions)
 		for button: Button in client.hud.ammo_bar.buttons.values():
 			var rows := button.get_child(0) as Control
 			check(button.get_global_rect().encloses(rows.get_global_rect()), "Ammo contents fit within their framed slot at %s" % dimensions)

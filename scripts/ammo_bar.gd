@@ -366,6 +366,10 @@ func update_geometry() -> void:
 		pitch = minf(pitch, floorf((room - 35) / columns))
 		size = Vector2(columns * pitch + 35, tile_height if count <= columns else tile_height * 2 + 5)
 		position = Vector2(floorf((area.x - size.x) * 0.5), sector.hud.ship_rect().end.y - size.y)
+		# In the short layout hints and speed occupy the two corners. Give
+		# tall hulls breathing room above the wrapped bar between them.
+		if count > columns and sector.hud.compact_panel("controls"):
+			position.y = area.y - size.y - 16
 		if layout.placed("speed") and layout.shown("speed"):
 			var speed := layout.rect_for("speed").grow(6)
 			if get_rect().intersects(speed):
