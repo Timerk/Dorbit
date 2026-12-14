@@ -27,7 +27,6 @@ var selected_item: String = ""
 var last_inventory: Dictionary = {}
 var last_revision: int = -1
 var fitting_stats := Equipment.StatsCache.new()
-var drop_hint: String = ""
 var ship_title: Label
 var ship_art: ShipHangarPreview
 var ship_choice: OptionButton
@@ -40,7 +39,11 @@ var inspected: Button
 var current_slot_model: String = ""
 var specifications: PanelContainer
 var stat_values: Dictionary[String, Label] = {}
+var comparisons: Dictionary[String, Label] = {}
 var stat_notes: Dictionary[String, Label] = {}
+var proposed_stats: Dictionary = {}
+var proposal_item := ""
+var proposal_slot := ""
 
 
 func _ready() -> void:
@@ -86,16 +89,20 @@ func _ready() -> void:
 	fitting_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	fitting_rows.add_child(fitting_scroll)
 	slot_rows = VBoxContainer.new()
-	slot_rows.add_theme_constant_override("separation", 10)
+	slot_rows.add_theme_constant_override("separation", 4)
 	slot_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fitting_scroll.add_child(slot_rows)
 	rebuild_slots(starter_model)
-	remove_button = StationUi.button(fitting_rows, "REMOVE", func(): move_item(selected_item, ""))
+	var actions := HBoxContainer.new()
+	fitting_rows.add_child(actions)
+	remove_button = StationUi.button(actions, "REMOVE", func(): move_item(selected_item, ""))
+	remove_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	remove_button.mouse_entered.connect(preview_removal)
 	remove_button.focus_entered.connect(preview_removal)
 	remove_button.mouse_exited.connect(leave_inspection.bind(remove_button))
 	remove_button.focus_exited.connect(leave_inspection.bind(remove_button))
-	trade_button = StationUi.button(fitting_rows, "PLAYER TRADE", func(): trade_menu.open())
+	trade_button = StationUi.button(actions, "PLAYER TRADE", func(): trade_menu.open())
+	trade_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var trade_layer := CanvasLayer.new()
 	trade_layer.layer = 9
 	add_child(trade_layer)
@@ -110,6 +117,9 @@ func _ready() -> void:
 	storage_panel.custom_minimum_size.x = 260
 	storage_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	storage_panel.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
+	storage_panel.mouse_exited.connect(func():
+		if get_viewport().gui_is_dragging():
+			clear_proposal())
 	var storage_rows := StationUi.rows(storage_panel, 12)
 	storage_count = StationUi.heading(storage_rows, "INVENTORY", 20)
 	storage_filter = OptionButton.new()
@@ -126,7 +136,7 @@ func _ready() -> void:
 	storage_rows.add_child(scroll)
 	storage_groups = VBoxContainer.new()
 	storage_groups.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	storage_groups.add_theme_constant_override("separation", 8)
+	storage_groups.add_theme_constant_override("separation", 5)
 	scroll.add_child(storage_groups)
 	empty_storage = VBoxContainer.new()
 	empty_storage.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -149,15 +159,31 @@ func _ready() -> void:
 	for control: Control in [storage_rows.get_parent(), storage_rows, scroll, storage_groups, storage_count, empty_storage, storage_title, storage_hint]:
 		control.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
 	# Reserve a line so inspecting an item never moves the grid under the pointer.
-	detail = StationUi.text(rows, "", 16)
-	detail.autowrap_mode = TextServer.AUTOWRAP_OFF
-	detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var feedback := HBoxContainer.new()
+	feedback.custom_minimum_size.y = 26
+	rows.add_child(feedback)
+	detail = StationUi.text(feedback, "", 18)
+	preview = StationUi.text(feedback, "", 18, Color.WHITE)
+	preview.add_theme_font_override("font", StationUi.BOLD)
+	status = StationUi.text(feedback, "", 18, StationUi.AMBER)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	for line: Label in [detail, preview, status]:
+		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.autowrap_mode = TextServer.AUTOWRAP_OFF
+		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	detail.size_flags_stretch_ratio = 2
+	hidden.connect(clear_proposal)
 	update_detail()
-	preview = StationUi.text(rows, "", 16, Color.WHITE)
-	status = StationUi.text(rows, "", 16, StationUi.AMBER)
 	specifications = StationUi.card(rows)
 	var stats_rows := StationUi.rows(specifications, 12)
-	StationUi.heading(stats_rows, "SHIP SPECIFICATIONS", 14, StationUi.MUTED).add_theme_font_override("font", StationUi.tracked(true, 3))
+	var heading := HBoxContainer.new()
+	stats_rows.add_child(heading)
+	StationUi.heading(heading, "SHIP SPECIFICATIONS", 14, StationUi.MUTED).add_theme_font_override("font", StationUi.tracked(true, 3))
+	ship_stats = StationUi.text(heading, "", 14, StationUi.MUTED)
+	ship_stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ship_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ship_stats.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ship_stats.clip_text = true
 	# The same accent rule and divided stat bar as the Overview specifications.
 	var rule := Control.new()
 	rule.custom_minimum_size.y = 4
@@ -190,13 +216,22 @@ func _ready() -> void:
 		values.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		values.add_theme_constant_override("separation", 0)
 		cell.add_child(values)
-		stat_values[entry[0]] = StationUi.text(values, "", 24)
-		stat_values[entry[0]].add_theme_font_override("font", StationUi.BOLD)
-		stat_values[entry[0]].autowrap_mode = TextServer.AUTOWRAP_OFF
-		var caption := StationUi.heading(values, entry[1].to_upper(), 13, StationUi.MUTED)
+		var current := StationUi.text(values, "", 24)
+		stat_values[entry[0]] = current
+		var comparison := StationUi.text(values, "", 24, Color.WHITE)
+		comparisons[entry[0]] = comparison
+		comparison.hide()
+		for line: Label in [current, comparison]:
+			line.add_theme_font_override("font", StationUi.BOLD)
+			line.autowrap_mode = TextServer.AUTOWRAP_OFF
+			line.clip_text = true
+			line.custom_minimum_size.y = StationUi.BOLD.get_height(24)
+			line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			line.resized.connect(fit_stat.bind(line))
+		StationUi.heading(values, entry[1].to_upper(), 13, StationUi.MUTED)
 		stat_notes[entry[0]] = StationUi.text(values, "", 14, StationUi.MUTED)
 		stat_notes[entry[0]].autowrap_mode = TextServer.AUTOWRAP_OFF
-	ship_stats = StationUi.text(stats_rows, "", 14, StationUi.MUTED)
+		stat_notes[entry[0]].clip_text = true
 	fit_window()
 	hide()
 
@@ -236,7 +271,7 @@ func rebuild_slots(model_id: String) -> void:
 		var group := GridContainer.new()
 		group.columns = 4
 		group.add_theme_constant_override("h_separation", 6)
-		group.add_theme_constant_override("v_separation", 6)
+		group.add_theme_constant_override("v_separation", 4)
 		slot_rows.add_child(group)
 		for slot: String in available:
 			if available[slot] != kind:
@@ -302,7 +337,6 @@ func open() -> void:
 
 func close() -> void:
 	hide()
-	drop_hint = ""
 	sector.set_paused(false)
 
 
@@ -337,9 +371,8 @@ func refresh_inventory() -> void:
 	refresh_storage()
 	update_targets()
 	update_detail()
+	clear_proposal()
 	update_stats()
-	drop_hint = ""
-	preview.text = ""
 
 
 func storage_category(model: String) -> String:
@@ -357,8 +390,7 @@ func set_filter(category: String) -> void:
 	var selected: Dictionary = inventory().get("items", {}).get(selected_item, {})
 	if not selected.is_empty() and selected["ship"].is_empty() and category != "all" and storage_category(selected["model"]) != category:
 		selected_item = ""
-	preview.text = ""
-	drop_hint = ""
+	clear_proposal()
 	refresh_storage()
 	update_targets()
 	update_detail()
@@ -426,7 +458,7 @@ func reveal_tile(tile: EquipmentTile, scroll: ScrollContainer) -> void:
 func quick_equip(id: String) -> void:
 	var blocked := StationUi.blocker(sector)
 	if not blocked.is_empty():
-		drop_hint = blocked
+		clear_proposal()
 		return
 	var data := inventory()
 	var item: Dictionary = data.get("items", {}).get(id, {})
@@ -437,27 +469,59 @@ func quick_equip(id: String) -> void:
 		if Equipment.fitting_blocker(data, id, data["active_ship"], slot).is_empty():
 			move_item(id, slot)
 			return
-	drop_hint = "No compatible empty slot on the active ship."
 	preview.modulate = StationUi.AMBER
-	preview.text = drop_hint
+	preview.text = "No compatible empty slot on the active ship."
+
+
+# Keep each column and its baseline fixed, even for six-digit shield comparisons.
+func fit_stat(line: Label) -> void:
+	if line.size.x <= 0 or line.text.is_empty():
+		return
+	var font_size := 24
+	while font_size > 14 and StationUi.BOLD.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > line.size.x:
+		font_size -= 1
+	if line.get_theme_font_size("font_size") != font_size:
+		line.add_theme_font_size_override("font_size", font_size)
+
+
+func display_stat(key: String, current: String, comparison: String = "") -> void:
+	var value := stat_values[key]
+	var change := comparisons[key]
+	if value.text != current:
+		value.text = current
+		fit_stat(value)
+	if change.text != comparison:
+		change.text = comparison
+		change.modulate = preview.modulate
+		fit_stat(change)
+	value.visible = comparison.is_empty()
+	change.visible = not comparison.is_empty()
 
 
 func update_stats() -> void:
-	var values := ResourceBoosts.stats(fitting_stats.get_stats(inventory()), sector.player.resource_boosts)
-	StationUi.set_text(stat_values["hull"], StationShop.credits_text(int(values["hull"])))
-	StationUi.set_text(stat_values["shield"], StationShop.credits_text(int(values["shield"])))
-	StationUi.set_text(stat_values["damage"], str(int(values["damage"])))
-	StationUi.set_text(stat_values["speed"], "%d m/s" % values["speed"])
-	StationUi.set_text(stat_values["cargo"], "%d / %d" % [CargoResources.units(sector.cargo), CargoResources.capacity(inventory())])
-	StationUi.set_text(stat_notes["shield"], "%d%% absorption" % roundi(values["absorption"] * 100))
-	StationUi.set_text(stat_notes["speed"], "%d m/s boost" % values["boost"])
+	var boosts := sector.player.resource_boosts
+	var values := ResourceBoosts.stats(fitting_stats.get_stats(inventory()), boosts)
+	var after := values if proposed_stats.is_empty() else ResourceBoosts.stats(proposed_stats, boosts)
+	var capacity := CargoResources.capacity(inventory())
+	var new_capacity := int(after.get("cargo", capacity))
+	var used := CargoResources.units(sector.cargo)
+	var shield := StationShop.credits_text(int(values["shield"]))
+	var absorption := roundi(values["absorption"] * 100)
+	var new_absorption := roundi(after["absorption"] * 100)
+	display_stat("hull", StationShop.credits_text(int(values["hull"])))
+	display_stat("shield", shield, "%s to %s" % [shield, StationShop.credits_text(int(after["shield"]))] if values["shield"] != after["shield"] else "")
+	display_stat("damage", str(int(values["damage"])), "%d to %d" % [values["damage"], after["damage"]] if values["damage"] != after["damage"] else "")
+	display_stat("speed", "%d m/s" % values["speed"], "%d to %d m/s" % [values["speed"], after["speed"]] if values["speed"] != after["speed"] else "")
+	display_stat("cargo", "%d / %d" % [used, capacity], "%d to %d" % [capacity, new_capacity] if capacity != new_capacity else "")
+	StationUi.set_text(stat_notes["cargo"], "%d used" % used if capacity != new_capacity else "")
+	StationUi.set_text(stat_notes["shield"], "%d to %d%% absorbed" % [absorption, new_absorption] if absorption != new_absorption else "%d%% absorption" % absorption)
+	StationUi.set_text(stat_notes["speed"], "%d to %d m/s boost" % [values["boost"], after["boost"]] if values["boost"] != after["boost"] else "%d m/s boost" % values["boost"])
 	var bonuses := ""
 	if values["npc_damage"] > 0.0:
 		bonuses = "+%.2f damage against aliens" % values["npc_damage"]
 	if values["regen_bonus"] > 0.0:
 		bonuses += ("   /   " if not bonuses.is_empty() else "") + "+%.2f%% shield regeneration" % (values["regen_bonus"] * 100)
 	StationUi.set_text(ship_stats, bonuses)
-	ship_stats.visible = not ship_stats.text.is_empty()
 
 
 func select_item(id: String) -> void:
@@ -470,7 +534,7 @@ func select_item(id: String) -> void:
 			stored[key].refresh()
 	update_targets()
 	update_detail()
-	preview.text = ""
+	clear_proposal()
 
 
 func update_targets() -> void:
@@ -485,7 +549,7 @@ func update_detail() -> void:
 		id = inspected.item_id
 	var item: Dictionary = inventory().get("items", {}).get(id, {})
 	if item.is_empty():
-		detail.text = "Select an item to see matching slots   /   Drag to fit or store   /   Shift-click inventory to equip"
+		detail.text = "Select to see matching slots   /   Drag to fit or store   /   Shift-click to equip"
 		detail.modulate = StationUi.MUTED
 		return
 	var model: String = item["model"]
@@ -507,18 +571,19 @@ func inspect_tile(tile: EquipmentTile) -> void:
 	if not selected_item.is_empty() and not tile.slot.is_empty() and tile.item_id.is_empty():
 		show_proposal(selected_item, tile.slot)
 	else:
-		preview.text = ""
+		clear_proposal()
 
 
 func leave_inspection(button: Button) -> void:
-	if inspected == button and not button.has_focus():
+	if inspected == button and (not button.has_focus() or get_viewport().gui_is_dragging()):
 		inspected = null
 		update_detail()
-		preview.text = ""
+		clear_proposal()
 
 
 func preview_removal() -> void:
-	if not selected_item.is_empty():
+	var item: Dictionary = inventory().get("items", {}).get(selected_item, {})
+	if not item.get("ship", "").is_empty():
 		inspected = remove_button
 		show_proposal(selected_item, "")
 
@@ -530,21 +595,53 @@ func reason(id: String, slot: String) -> String:
 	return Equipment.fitting_blocker(inventory(), id, inventory()["active_ship"] if not slot.is_empty() else "", slot)
 
 
-func show_proposal(id: String, slot: String) -> void:
+func clear_proposal() -> void:
+	proposal_item = ""
+	preview.text = ""
+	if not proposed_stats.is_empty():
+		proposed_stats = {}
+		if is_visible_in_tree() and not inventory().is_empty():
+			update_stats()
+
+
+func show_proposal(id: String, slot: String) -> bool:
 	var blocked := reason(id, slot)
-	preview.modulate = Color("a7e277") if blocked.is_empty() else StationUi.AMBER
 	if not blocked.is_empty():
+		clear_proposal()
+		preview.modulate = StationUi.AMBER
+		if blocked.begins_with("Incompatible slot"):
+			var item: Dictionary = Equipment.MODELS[inventory()["items"][id]["model"]]
+			blocked = "Incompatible slot. Fit %s under %s." % [item["name"], item["kind"].to_upper() + "S"]
 		preview.text = blocked
-		return
+		return false
+	# Drag motion can ask about the same target many times per frame.
+	if proposal_item == id and proposal_slot == slot and is_same(last_inventory, inventory()) and last_revision == int(inventory()["revision"]):
+		return true
+	proposal_item = id
+	proposal_slot = slot
 	var proposed := inventory().duplicate(true)
-	Equipment.move(proposed, id, proposed["active_ship"] if not slot.is_empty() else "", slot)
-	var values := ResourceBoosts.stats(Equipment.stats(proposed), sector.player.resource_boosts)
-	preview.text = "After %s: %d damage / %d shield (%d%%) / %d m/s cruise / %d m/s boost" % ["install" if not slot.is_empty() else "removal", values["damage"], values["shield"], roundi(values["absorption"] * 100), values["speed"], values["boost"]]
-	if values["npc_damage"] > 0.0:
-		preview.text += " / +%.2f alien damage" % values["npc_damage"]
-	if values["regen_bonus"] > 0.0:
-		preview.text += " / +%.2f%% shield regeneration" % (values["regen_bonus"] * 100)
-	preview.text += " / %d cargo / %s" % [CargoResources.capacity(proposed), StationUi.count(Equipment.slots(proposed).values().count("extra"), "extra slot")]
+	var removing := slot.is_empty()
+	Equipment.move(proposed, id, "" if removing else proposed["active_ship"], slot)
+	proposed_stats = Equipment.stats(proposed)
+	proposed_stats["cargo"] = CargoResources.capacity(proposed)
+	var info: Dictionary = Equipment.MODELS[proposed["items"][id]["model"]]
+	preview.modulate = StationUi.AMBER if removing else Color("a7e277")
+	var summary := "After %s   /   %s" % ["removal" if removing else "install", info["name"]]
+	if info.get("family") == "slots":
+		summary += "   /   " + StationUi.count(Equipment.slots(proposed).values().count("extra"), "extra slot")
+	# These bonuses are independent of live engine and shield boosts.
+	var values := fitting_stats.get_stats(inventory())
+	if proposed_stats["damage"] != values["damage"]:
+		summary += "   /   %d damage" % proposed_stats["damage"]
+	if proposed_stats["npc_damage"] != values["npc_damage"]:
+		summary += "   /   +%.2f alien damage" % proposed_stats["npc_damage"]
+	if proposed_stats["regen_bonus"] != values["regen_bonus"]:
+		summary += "   /   +%.2f%% shield regeneration" % (proposed_stats["regen_bonus"] * 100)
+	if proposed_stats["launcher_capacity"] != values["launcher_capacity"]:
+		summary += "   /   %d rockets per volley" % proposed_stats["launcher_capacity"]
+	StationUi.set_text(preview, summary)
+	update_stats()
+	return true
 
 
 func valid_drag(data: Variant) -> bool:
@@ -553,10 +650,9 @@ func valid_drag(data: Variant) -> bool:
 
 func can_drop(data: Variant, slot: String) -> bool:
 	if not visible or not valid_drag(data):
+		clear_proposal()
 		return false
-	drop_hint = reason(data["equipment_item"], slot)
-	show_proposal(data["equipment_item"], slot)
-	return drop_hint.is_empty()
+	return show_proposal(data["equipment_item"], slot)
 
 
 func drop_item(data: Variant, slot: String) -> void:
@@ -573,19 +669,16 @@ func storage_drop(_position: Vector2, data: Variant) -> void:
 
 
 func move_item(id: String, slot: String) -> void:
-	var blocked := reason(id, slot)
-	if not blocked.is_empty():
-		drop_hint = blocked
+	if not reason(id, slot).is_empty():
+		show_proposal(id, slot)
 		return
+	clear_proposal()
 	sector.session.combat.request_station("fit", id, inventory()["active_ship"] if not slot.is_empty() else "", slot)
-	drop_hint = ""
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_DRAG_END:
-		drop_hint = ""
-		if is_instance_valid(preview):
-			preview.text = ""
+	if what == NOTIFICATION_DRAG_END and is_instance_valid(preview):
+		clear_proposal()
 
 
 func _process(_delta: float) -> void:
@@ -597,8 +690,10 @@ func _process(_delta: float) -> void:
 		return
 	fit_window()
 	refresh_inventory()
-	update_stats()
 	var blocked := StationUi.blocker(sector)
+	if not blocked.is_empty() and not preview.text.is_empty():
+		clear_proposal()
+	update_stats()
 	if targets_enabled != (not selected_item.is_empty() and blocked.is_empty()):
 		update_targets()
 	activate_button.disabled = not blocked.is_empty() or ship_choice.selected < 0 or owned_ships[ship_choice.selected] == inventory()["active_ship"]
@@ -607,10 +702,10 @@ func _process(_delta: float) -> void:
 	trade_button.tooltip_text = blocked if not blocked.is_empty() else "Exchange stored equipment and credits with another pilot at Outpost 01."
 	activate_button.tooltip_text = blocked if not blocked.is_empty() else "Switch for free. Fittings and cargo stay with each ship; switching does not repair hull or recharge shields."
 	activate_button.text = "ACTIVE" if ship_choice.selected >= 0 and owned_ships[ship_choice.selected] == inventory()["active_ship"] else "ACTIVATE"
-	remove_button.visible = not selected_item.is_empty() and not inventory()["items"].get(selected_item, {}).get("ship", "").is_empty()
 	remove_button.disabled = selected_item.is_empty() or not reason(selected_item, "").is_empty()
 	remove_button.tooltip_text = "Select an installed item to remove it." if selected_item.is_empty() else reason(selected_item, "")
-	StationUi.set_text(status, blocked if not blocked.is_empty() else (drop_hint if not drop_hint.is_empty() else combat.station_message))
-	status.visible = not status.text.is_empty()
+	StationUi.set_text(status, blocked if not blocked.is_empty() else combat.station_message)
 	preview.visible = not preview.text.is_empty()
-	detail.visible = not preview.visible
+	status.visible = not preview.visible and not status.text.is_empty()
+	status.tooltip_text = status.text
+	detail.visible = not preview.visible and blocked.is_empty()

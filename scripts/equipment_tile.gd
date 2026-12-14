@@ -13,11 +13,10 @@ var is_target := false
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(72, 64 if compact else 86)
+	custom_minimum_size = Vector2(72, 56 if compact else 72)
 	add_theme_stylebox_override("focus", tile_style("focus"))
 	var rows := VBoxContainer.new()
-	if compact:
-		rows.add_theme_constant_override("separation", 0)
+	rows.add_theme_constant_override("separation", 0)
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	rows.offset_left = 6
@@ -28,7 +27,7 @@ func _ready() -> void:
 	artwork = TextureRect.new()
 	artwork.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	artwork.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	artwork.custom_minimum_size.y = 32 if compact else 50
+	artwork.custom_minimum_size.y = 32 if compact else 42
 	artwork.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	artwork.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_child(artwork)
@@ -67,7 +66,7 @@ func refresh() -> void:
 		var model: String = item["model"]
 		artwork.show()
 		caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		caption.add_theme_font_size_override("font_size", 12)
+		caption.add_theme_font_size_override("font_size", 14)
 		artwork.modulate = Color.WHITE
 		StationUi.show_art(artwork, model, false)
 		var info: Dictionary = Equipment.MODELS[model]
