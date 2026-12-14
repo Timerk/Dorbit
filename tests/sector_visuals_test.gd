@@ -243,7 +243,9 @@ func check_campaign_backdrops() -> void:
 			"Volcanic night terrain is specific to Korrath Bastion")
 		check(backdrop.has_node("PlanetDustRing") == (map in [1, 6]), "Dust rings mark the Outer Patrol and Sylith Hollow")
 		check_collector_clearance(backdrop, map)
-		check(backdrop.has_node("CapturedHumanRing") == (map == 3), "Only Frontier has a captured ring")
+		check(backdrop.has_node("FrontierOrbit/CapturedHumanRing") == (map == 3), "Only Frontier has a captured ring")
+		if map == 3:
+			check_frontier_arrival(flight.player, backdrop)
 		check(backdrop.has_node("SupplyStaging") == (map == 0), "Outpost 01 has a dedicated reconstruction gantry")
 		check(backdrop.has_node("OrbitalDebris") == (map == 0), "The Outpost colony has its own orbital debris field")
 		if map == 0:
@@ -398,21 +400,22 @@ func static_obstacles(node: Node) -> Array:
 
 func check_collector_clearance(backdrop: Node3D, map: int) -> void:
 	var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
-	var foreground := planet.global_position.z + (planet.mesh as SphereMesh).radius
+	var orbit := backdrop.get_node("FrontierOrbit") as Node3D if map == 3 else backdrop
+	var foreground := orbit.to_local(planet.global_position).z + (planet.mesh as SphereMesh).radius
 	var ring := backdrop.get_node_or_null("PlanetDustRing") as MeshInstance3D
 	if ring != null:
 		# Project the tilted disc onto the approach axis, excluding its transparent corners.
 		var radius := (ring.mesh as PlaneMesh).size.x * 0.5
-		var near_edge := ring.global_position.z + radius * Vector2(ring.global_basis.x.z, ring.global_basis.z.z).length()
+		var near_edge := ring.position.z + radius * Vector2(ring.global_basis.x.z, ring.global_basis.z.z).length()
 		foreground = maxf(foreground, near_edge)
 	var collectors: Dictionary[Node3D, float] = {}
-	for child: Node in backdrop.get_children():
+	for child: Node in orbit.get_children():
 		if not child.has_meta("extraction_target"):
 			continue
 		var machine := child as Node3D
 		var reach := 0.0
 		for part: MeshInstance3D in child.get_children():
-			var bounds: AABB = part.global_transform * part.get_aabb()
+			var bounds: AABB = machine.transform * part.transform * part.get_aabb()
 			check(bounds.position.z > foreground, "Collector clears planet and dust on map %d" % map)
 			# Bound actual vertices so rotated panels don't inflate the clearance envelope.
 			var transform := part.global_transform
@@ -427,13 +430,14 @@ func check_collector_clearance(backdrop: Node3D, map: int) -> void:
 		check(collectors.size() == 2, "Both Outer Patrol collectors are present")
 	elif map == 3:
 		check(collectors.size() == 3, "Frontier retains all three extractors")
-		check_captured_ring(backdrop.get_node("CapturedHumanRing"), planet, collectors)
+		check_captured_ring(orbit.get_node("CapturedHumanRing"), planet, collectors)
 
 
 func check_captured_ring(ring: Node3D, planet: MeshInstance3D, collectors: Dictionary[Node3D, float]) -> void:
 	var clamp_node := ring.get_node("OccupationClamp") as Node3D
 	var parts := ring.find_children("*", "MeshInstance3D", true, false)
 	check(parts.size() <= 8, "The captured deck and its alien clamp each fit four material batches")
+	var orbit := ring.get_parent_node_3d()
 	var nearest := INF
 	var front := -INF
 	var mount_distance := INF
@@ -442,15 +446,15 @@ func check_captured_ring(ring: Node3D, planet: MeshInstance3D, collectors: Dicti
 	var left := INF
 	var right := -INF
 	for part: MeshInstance3D in parts:
-		var bounds: AABB = part.global_transform * part.get_aabb()
+		var bounds: AABB = orbit.global_transform.affine_inverse() * part.global_transform * part.get_aabb()
 		front = maxf(front, bounds.end.z)
 		for vertex: Vector3 in part.mesh.get_faces():
 			var point := part.global_transform * vertex
 			var radius := point.distance_to(planet.global_position)
 			nearest = minf(nearest, radius)
 			if part.get_parent() == ring:
-				left = minf(left, point.x - planet.global_position.x)
-				right = maxf(right, point.x - planet.global_position.x)
+				left = minf(left, orbit.to_local(point).x)
+				right = maxf(right, orbit.to_local(point).x)
 				mount_distance = minf(mount_distance, point.distance_to(clamp_node.global_position))
 				inner = minf(inner, radius)
 				outer = maxf(outer, radius)
@@ -459,7 +463,57 @@ func check_captured_ring(ring: Node3D, planet: MeshInstance3D, collectors: Dicti
 	check(nearest > planet_radius + 100.0, "Ring and clamp clear the planetary limb")
 	check(outer - inner >= 120.0 and mount_distance < 100.0, "A broad human deck runs under the alien clamp")
 	for machine: Node3D in collectors:
-		check(front < machine.global_position.z - collectors[machine], "The ring stays behind the extractor claws")
+		check(front < machine.position.z - collectors[machine], "The ring stays behind the extractor claws")
+
+
+func check_frontier_arrival(pilot: Pilot, backdrop: Node3D) -> void:
+	# Use the pilot's actual chase arm and lens without moving the test ship
+	# or relying on a physics frame to extend the spring arm.
+	var arrival := SectorMaps.arrival(3, 2)
+	var ship := Transform3D(Basis.looking_at(SectorMaps.origin(3) - arrival), arrival)
+	var arm := Transform3D(pilot.arm.basis, Pilot.ARM_POSITION)
+	var camera := (ship * arm).translated_local(Vector3.BACK * pilot.arm.spring_length)
+	var lens := Projection.create_perspective(pilot.camera.fov, 16.0 / 9.0, pilot.camera.near, pilot.camera.far)
+	var view := lens * Projection(camera.affine_inverse())
+	var orbit := backdrop.get_node("FrontierOrbit") as Node3D
+	var ring := orbit.get_node("CapturedHumanRing") as Node3D
+	var clamp_node := ring.get_node("OccupationClamp") as Node3D
+	var gate := frontier_screen_point(view, SectorMaps.gate_position(3, 1))
+	var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
+	var center := frontier_screen_point(view, planet.global_position)
+	var grip := frontier_screen_point(view, clamp_node.global_position)
+	check(center.x > 0.70 and center.x < 0.86 and center.y > 0.22 and center.y < 0.46,
+		"The Frontier planet anchors the upper right of the M3 approach")
+	check(grip.x > gate.x + 0.07 and grip.x < center.x - 0.10 and grip.y > 0.15 and grip.y < 0.36,
+		"The clamp silhouettes above the gate lane and left of the planet")
+	var machinery: Array[Rect2] = []
+	for child: Node3D in orbit.get_children():
+		if not child.has_meta("extraction_target"):
+			continue
+		var bounds := Rect2(frontier_screen_point(view, child.global_position), Vector2.ZERO)
+		for part: MeshInstance3D in child.get_children():
+			for vertex: Vector3 in part.mesh.get_faces():
+				bounds = bounds.expand(frontier_screen_point(view, part.global_transform * vertex))
+		machinery.append(bounds)
+	var clear := true
+	var span := Rect2(grip, Vector2.ZERO)
+	for part: MeshInstance3D in ring.find_children("*", "MeshInstance3D", true, false):
+		for vertex: Vector3 in part.mesh.get_faces():
+			var point := frontier_screen_point(view, part.global_transform * vertex)
+			span = span.expand(point)
+			for bounds: Rect2 in machinery:
+				clear = clear and not bounds.has_point(point)
+	check(clear, "The three collector silhouettes leave the broken deck and clamp exposed")
+	check(span.position.x > gate.x + 0.05 and span.position.y > 0.0 and span.end.y < 0.80
+		and span.size.y > 0.55 and span.size.x > 0.28,
+		"Both broken spans frame the limb without crossing the M2 gate label")
+
+
+func frontier_screen_point(view: Projection, point: Vector3) -> Vector2:
+	var clip := view * Vector4(point.x, point.y, point.z, 1.0)
+	if clip.w <= 0.0:
+		return Vector2(-1, -1)
+	return Vector2(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w)
 
 
 func check_background_bounds(node: Node, origin: Vector3) -> void:
