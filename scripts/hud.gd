@@ -262,7 +262,6 @@ func _process(delta: float) -> void:
 	if player.alive and (shield_lost or hull_lost):
 		hit_flash = HudMeter.FLASH_TIME
 		hit_color = RED if hull_lost else CYAN
-	var previous_lock := metered_target
 	if sector.target != metered_target:
 		metered_target = sector.target
 		lock_at_edge = false
@@ -275,8 +274,7 @@ func _process(delta: float) -> void:
 		target_hull.update(metered_target.hull, metered_target.max_hull, delta)
 	for alien_id: int in sector.aliens:
 		var enemy := sector.aliens[alien_id]
-		# The same snapshot can destroy a ship and release its lock.
-		feedback.observe(enemy, enemy == sector.target or (not enemy.alive and enemy == previous_lock))
+		feedback.observe(enemy, enemy == sector.target)
 	feedback.tick(delta)
 	ammo_bar.modulate.a = reveal("ammo")
 
@@ -1583,8 +1581,7 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	if selected:
 		radius = draw_lock(point, color)
 		# The orbit extends past the corners, and two health bars sit below.
-		var orbit := 7 * contact_scale
-		symbol = symbol.merge(Rect2(point, Vector2.ZERO).grow(radius + orbit).grow_individual(0, 0, 0, orbit))
+		symbol = symbol.merge(lock_bounds(point, radius))
 		side_symbol = symbol
 	else:
 		# Small brackets behind a HUD card would read as part of that card.
@@ -1630,6 +1627,12 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, contact_id, side_symbol)
 
 
+func lock_bounds(point: Vector2, radius: float) -> Rect2:
+	var spin := (1.0 - ease(lock_time / LOCK_TIME, 0.35)) * PI * 0.5
+	var reach := maxf(radius + 7 * contact_scale, radius * (sin(spin) + cos(spin)) + 3 * contact_scale)
+	return Rect2(point, Vector2.ZERO).grow(reach).grow_individual(0, 0, 0, 7 * contact_scale)
+
+
 func lock_radius(point: Vector2, progress: float) -> float:
 	var radius := lerpf(64.0, 25.0, progress) * contact_scale
 	# A rotating square reaches furthest halfway through the turn. Keep the
@@ -1671,14 +1674,31 @@ func draw_lock(point: Vector2, color: Color) -> float:
 	if progress >= 1.0 and not over_card(center.grow(3.0 * contact_scale)):
 		draw_circle(point, 2.0 * contact_scale, color)
 	var bars := Rect2(point + Vector2(-radius, radius + 6 * contact_scale), Vector2(radius * 2.0, 3 * contact_scale))
-	if is_instance_valid(metered_target) and metered_target.alive and not over_card(bars.grow_individual(0, 0, 0, 6 * contact_scale)):
-		draw_rect(bars, Color(LINE, 0.8))
-		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_shield.shown, bars.size.y)), CYAN)
-		bars.position.y += 5 * contact_scale
-		draw_rect(bars, Color(LINE, 0.8))
-		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.ghost, bars.size.y)), Color(1.0, 0.93, 0.85, 0.6))
-		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.shown, bars.size.y)), RED)
+	# The lock is the next symbol. Wait for the other ships' bounds before
+	# drawing its meters, so they can't appear to belong to a passing hull.
+	priority_captions.append(draw_lock_bars.bind(bars, marker_symbols.size()))
 	return radius
+
+
+func lock_bars_clear(bars: Rect2, lock_index: int) -> bool:
+	var area := bars.grow_individual(0, 0, 0, 6 * contact_scale)
+	if over_card(area):
+		return false
+	for index in marker_symbols.size():
+		if index != lock_index and marker_symbols[index].intersects(area):
+			return false
+	return true
+
+
+func draw_lock_bars(bars: Rect2, lock_index: int) -> void:
+	if not is_instance_valid(metered_target) or not metered_target.alive or not lock_bars_clear(bars, lock_index):
+		return
+	draw_rect(bars, Color(LINE, 0.8))
+	draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_shield.shown, bars.size.y)), CYAN)
+	bars.position.y += 5 * contact_scale
+	draw_rect(bars, Color(LINE, 0.8))
+	draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.ghost, bars.size.y)), Color(1.0, 0.93, 0.85, 0.6))
+	draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.shown, bars.size.y)), RED)
 
 
 ## Slide along the same edge, keeping the bearing and leaving room for the halo.
@@ -1750,11 +1770,11 @@ func destruction_rect(center: Vector2) -> Rect2:
 ## Floating damage numbers, the hit marker on the locked target and kill confirmations.
 func draw_combat_feedback() -> void:
 	var camera := sector.player.camera
-	if feedback.kill_locked and feedback.kill_time > 0.0 and not camera.is_position_behind(feedback.kill_world):
-		var rect := destruction_rect(project(feedback.kill_world))
+	if feedback.confirmation_time > 0.0 and not camera.is_position_behind(feedback.confirmation_world):
+		var rect := destruction_rect(project(feedback.confirmation_world))
 		if rect.has_area():
 			marker_labels.append(rect)
-			var alpha := minf(1.0, feedback.kill_time / 0.15)
+			var alpha := minf(1.0, feedback.confirmation_time / 0.15)
 			draw_rect(rect, Color(DAMAGE_OUTLINE, 0.9 * alpha))
 			text_at(rect.position + Vector2(8, 3 + font.get_ascent(caption_pixels)), "DESTROYED", caption_pixels, Color(AMBER, alpha))
 	for offset in HudFeedback.SIZE:
@@ -1937,14 +1957,14 @@ func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id :=
 	# Priority captions search farther and recheck all cards after each move.
 	for step in range(2 + ceili(bounds.size.y / 28) * 2 if priority else 2):
 		# Scenery alone must never send a lock or navigation cue to a distant row.
-		if step == 2 and fallback.has_area():
-			if fallback_above and contact_id != 0:
-				above_this_frame[contact_id] = true
-			return fallback
 		if step == 2 and try_sides:
 			var beside := beside_contact(side_symbol, preferred.size, true)
 			if beside.has_area():
 				return beside
+		if step == 2 and fallback.has_area():
+			if fallback_above and contact_id != 0:
+				above_this_frame[contact_id] = true
+			return fallback
 		var above := (step % 2 == 1) != above_first
 		var offset := floorf(step * 0.5) * 28
 		if above:
@@ -1999,15 +2019,19 @@ func beside_contact(symbol: Rect2, dimensions: Vector2, locked: bool) -> Rect2:
 		rect.position.y = maxf(symbol.position.y, symbol.get_center().y - dimensions.y)
 	for side: int in [first, -first]:
 		rect.position.x = symbol.end.x + gap if side > 0 else symbol.position.x - dimensions.x - gap
-		if tower_bounds.has_area() and rect.grow(4).intersects(tower_bounds):
-			continue
-		if not caption_fits(rect, caption_bounds()):
-			continue
-		if locked:
-			lock_caption_side = side
-		elif not exposed_diamond_tip(symbol, side):
-			continue
-		return rect
+		# A wing can skim the bottom of the label. Try the upper corner
+		# before sending the lock below the player's entire silhouette.
+		for row in (2 if locked else 1):
+			var candidate := Rect2(rect.position - Vector2(0, row * dimensions.y), dimensions)
+			if tower_bounds.has_area() and candidate.grow(4).intersects(tower_bounds):
+				continue
+			if not caption_fits(candidate, caption_bounds()):
+				continue
+			if locked:
+				lock_caption_side = side
+			elif not exposed_diamond_tip(symbol, side):
+				continue
+			return candidate
 	if locked:
 		lock_caption_side = 0
 	return Rect2()

@@ -56,8 +56,10 @@ var health: Dictionary[int, Vector3] = {}
 var hit_time := 0.0
 var hit_world := Vector3.ZERO
 var kill_time := 0.0
-var kill_locked := false
 var kill_world := Vector3.ZERO
+var destroyed_lock: Alien
+var confirmation_time := 0.0
+var confirmation_world := Vector3.ZERO
 
 
 func _init() -> void:
@@ -177,6 +179,8 @@ func tick(delta: float) -> void:
 				age[index] = -1.0
 	hit_time = maxf(0.0, hit_time - delta)
 	kill_time = maxf(0.0, kill_time - delta)
+	confirmation_time = maxf(0.0, confirmation_time - delta)
+	destroyed_lock = null
 
 
 ## Compares an alien's health with the last frame and reports any loss.
@@ -198,11 +202,13 @@ func observe(alien: Alien, locked: bool) -> void:
 		if locked:
 			hit_time = HIT_TIME
 			hit_world = alien.global_position
-	# Keep the former lock's confirmation if several enemies die together.
-	if now.z < 0.5 and (locked or not kill_locked or kill_time <= 0.0):
-		kill_locked = locked
+	if now.z < 0.5:
 		kill_time = KILL_TIME
 		kill_world = alien.global_position
+		# Other kills keep their own mark while the caption fades.
+		if locked or alien == destroyed_lock:
+			confirmation_time = KILL_TIME
+			confirmation_world = kill_world
 
 
 ## Records health without feedback, so changes while paused do not arrive as
@@ -218,7 +224,8 @@ func reset() -> void:
 	owners.fill(-1)
 	hit_time = 0.0
 	kill_time = 0.0
-	kill_locked = false
+	confirmation_time = 0.0
+	destroyed_lock = null
 
 
 ## Where an edge arrow sits for a contact outside `bounds`, as position (x, y)

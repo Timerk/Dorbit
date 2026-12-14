@@ -63,22 +63,23 @@ func run() -> void:
 	var other := HudFeedback.new()
 	other.remember(alien)
 	alien.take_damage(alien.max_shield + alien.max_hull * 4.0, null)
-	sector.select_target(null)
 	await process_frame
 	await process_frame
 	check(feedback.kill_time > 0.0 and not alien.alive, "A destroyed alien shows a kill confirmation")
-	check(feedback.kill_locked, "A lethal snapshot that clears the lock retains its destruction caption")
+	check(sector.target == null and feedback.confirmation_time > 0.0, "A lethal hit that clears the lock retains its destruction caption")
 	other.observe(alien, false)
-	check(other.kill_time > 0.0 and not other.kill_locked, "An unrelated death shows only the ordinary kill mark")
+	check(other.kill_time > 0.0 and other.confirmation_time == 0.0, "An unrelated death shows only the ordinary kill mark")
 	var neighbor: Alien = sector.aliens[2]
-	other.reset()
-	other.health[alien.alien_id] = Vector3(0, 100, 1)
-	other.observe(alien, true)
-	other.health[neighbor.alien_id] = Vector3(0, 100, 1)
+	sector.select_target(neighbor)
+	sector.release_destroyed_target(alien)
+	check(sector.target == neighbor and feedback.destroyed_lock == null, "A former target dying cannot claim the new lock")
+	feedback.remember(neighbor)
 	neighbor.alive = false
-	other.observe(neighbor, false)
+	feedback.observe(neighbor, false)
 	neighbor.alive = true
-	check(other.kill_locked and other.kill_world == alien.global_position, "Another death cannot steal the selected confirmation")
+	feedback.remember(neighbor)
+	check(feedback.confirmation_world == alien.global_position and feedback.kill_world == neighbor.global_position,
+		"Another death keeps its own mark without stealing the selected confirmation")
 
 	# Bars: the target card animates the authoritative values.
 	sector.select_target(sector.aliens[2])
@@ -440,6 +441,15 @@ func check_crowded_captions(hud: FlightHud) -> void:
 	hud.contact_scale = 1.0
 	# Another alien above the lock and the player's hull below it.
 	var bracket := Rect2(520, 312, 64, 70)
+	var old_time := hud.lock_time
+	hud.lock_time = FlightHud.LOCK_TIME * (1.0 - pow(0.5, 0.35))
+	check(hud.lock_bounds(bracket.get_center(), 45).size.x >= 2 * (45 * sqrt(2) + 2.9), "The rotating lock reserves its diagonal corners")
+	hud.lock_time = old_time
+	var bars := Rect2(528, 370, 48, 3)
+	hud.marker_symbols.assign([bracket])
+	check(hud.lock_bars_clear(bars, 0), "The lock's own symbol leaves its meters visible")
+	hud.marker_symbols.append(Rect2(564, 376, 40, 20))
+	check(not hud.lock_bars_clear(bars, 0), "A passing hull cannot inherit the selected ship's meters")
 	var below := Rect2(442, 386, 220, 26)
 	hud.marker_symbols.assign([bracket, Rect2(470, 258, 150, 50), Rect2(410, 364, 230, 124)])
 	var side := hud.caption_rect(below, true, bracket.size.y, 73, bracket)

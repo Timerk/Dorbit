@@ -902,6 +902,14 @@ func select_target(ship: SpaceShip) -> void:
 		objective_stage = maxi(objective_stage, 2)
 
 
+## A lethal snapshot can release the lock before the HUD observes the loss.
+func release_destroyed_target(enemy: Alien) -> void:
+	if target == enemy:
+		if is_instance_valid(hud):
+			hud.feedback.destroyed_lock = enemy
+		select_target(null)
+
+
 func on_laser(start: Vector3, finish: Vector3, hostile: bool, shooter: SpaceShip = null) -> void:
 	var ammo_type: String = shooter.ammo_type if shooter is Pilot else "x1"
 	if session.active:
@@ -925,8 +933,7 @@ func on_destroyed(ship: SpaceShip, attacker: SpaceShip) -> void:
 			kills += 1
 			objective_stage = maxi(objective_stage, 3)
 			notify("Alien destroyed. +%d credits. Return to Outpost 01 to repair." % reward)
-		if target == enemy:
-			select_target(null)
+		release_destroyed_target(enemy)
 		enemy.respawn = enemy.tuning()["respawn"]
 	else:
 		var fee := mini(credits, RESPAWN_FEE)

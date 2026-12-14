@@ -357,7 +357,7 @@ func tick(delta: float) -> void:
 		alien.check_retreat(choose_target(alien))
 		if sector.target == alien and not alien.available():
 			if not alien.alive:
-				sector.select_target(null)
+				sector.release_destroyed_target(alien)
 			else:
 				sector.auto_fire = false
 	if sector.dedicated_server: session.store.begin_combat_tick()
@@ -513,8 +513,7 @@ func destroyed(ship: SpaceShip, attacker: SpaceShip = null) -> void:
 			if wingman.leader_id != 0:
 				message(wingman.leader_id, "Your AI wingman destroyed an alien alone. Damage aliens yourself to earn their credits and loot.")
 			alien.respawn = alien.tuning()["respawn"]
-			if session.sector.target == alien:
-				session.sector.select_target(null)
+			session.sector.release_destroyed_target(alien)
 			for id: int in session.commands:
 				if session.commands[id].get("target", -1) == alien.alien_id:
 					session.commands[id]["fire"] = false
@@ -571,8 +570,7 @@ func destroyed(ship: SpaceShip, attacker: SpaceShip = null) -> void:
 				publish_inventory(id)
 		contributors.clear()
 		alien.respawn = alien.tuning()["respawn"]
-		if session.sector.target == alien:
-			session.sector.select_target(null)
+		session.sector.release_destroyed_target(alien)
 		for id: int in session.commands:
 			if session.commands[id].get("target", -1) == alien.alien_id:
 				session.commands[id]["fire"] = false
@@ -906,7 +904,7 @@ func apply_alien(data: Dictionary, tick: int = 0) -> void:
 	var reset: bool = alien.life != data["encounter"] or alien.alive != data["alive"]
 	if session.sector.target == alien:
 		if not data["alive"]:
-			session.sector.select_target(null)
+			session.sector.release_destroyed_target(alien)
 		elif reset or data["returning"]:
 			# Keep tracking the living alien, but never carry fire into a reset encounter.
 			session.sector.auto_fire = false
