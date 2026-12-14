@@ -1685,12 +1685,16 @@ func update_lock_edge(point: Vector2, behind: bool) -> bool:
 
 
 func contact_detail(ship: SpaceShip) -> bool:
-	if not combat_focus() or ship == sector.target:
+	if ship == sector.target:
 		return true
 	if ship is Alien:
-		# Restore threat identification immediately when choosing the next lock.
-		return not is_instance_valid(sector.target)
-	return ship != null and combat_waypoint.get("ship") == ship
+		if combat_focus() and is_instance_valid(sector.target):
+			return false
+		# Distant patrols keep their diamonds. Expand radar range to identify
+		# more contacts, without ever losing nearby or engaged threats.
+		var reach := maxf(500.0, FlightNavigation.RANGES[navigation.range_index])
+		return ship.engaged or ship.returning or sector.player.global_position.distance_squared_to(ship.global_position) <= reach * reach
+	return not combat_focus() or (ship != null and combat_waypoint.get("ship") == ship)
 
 
 func marker(location: Vector3, label: String, color: Color, selected: bool, ship: SpaceShip = null, priority: bool = true) -> void:
@@ -1700,7 +1704,7 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	var bounds := marker_bounds()
 	var distance := sector.player.global_position.distance_to(location)
 	var detail := contact_detail(ship)
-	if combat_focus() and not selected:
+	if not selected and (combat_focus() or not detail):
 		# Keep navigation within reach and allow inspecting any visible contact.
 		# The station and active story site are priority routes even while
 		# the player has an enemy selected. Only quiet unrelated gates.
@@ -1710,7 +1714,7 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 			detail = true
 		if not detail:
 			priority = false
-		elif ship is Alien:
+		elif ship is Alien and combat_focus():
 			label = label.trim_prefix("HOSTILE ")
 	var at_edge := update_lock_edge(point, behind) if selected else behind or not bounds.has_point(point)
 	if at_edge:

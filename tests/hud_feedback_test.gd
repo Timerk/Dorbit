@@ -355,6 +355,16 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	check(hud.combat_focus(), "The layout holds through a brief target change")
 	hud._process(4.0)
 	check(not hud.combat_focus(), "Instruments return after disengagement")
+	var patrol := sector.aliens[2]
+	var location := patrol.global_position
+	var zoom := nav.range_index
+	patrol.global_position = sector.player.global_position + Vector3.RIGHT * 1200
+	nav.range_index = 1
+	check(not hud.contact_detail(patrol), "Distant patrols keep just their diamonds at cruise range")
+	nav.range_index = 3
+	check(hud.contact_detail(patrol), "A wider radar range identifies distant patrols")
+	nav.range_index = zoom
+	patrol.global_position = location
 	var near := FlightNavigation.radar_offset(Vector2(0, -50), 500)
 	check(near.y < -15 and near.x == 0, "Close contacts clear the pilot while preserving bearing")
 	check(FlightNavigation.radar_offset(Vector2.ZERO, 500) == Vector2.ZERO, "An overhead contact stays centered")
