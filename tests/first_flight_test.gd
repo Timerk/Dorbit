@@ -309,6 +309,7 @@ func check_small_arrival(client: Sector) -> void:
 	hud.size = Vector2(960, 600)
 	hud.layout.entries["guidance"] = {"visible": true}
 	var clear_lane := Rect2(0, 208, 960, 228)
+	check(hud.marker_bounds().has_point(Vector2(356, 380)), "Contacts below the old card edge still receive brackets")
 	for id: String in ["ship", "target", "speed", "tutorial"]:
 		check(not clear_lane.intersects(hud.layout.rect_for(id)), "Default %s clears the aim and chase lane at minimum size" % id)
 	var hints := hud.layout.rect_for("controls")

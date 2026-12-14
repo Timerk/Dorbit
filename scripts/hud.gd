@@ -1620,7 +1620,11 @@ func draw_objective_marker(location: Vector3, title: String) -> void:
 
 
 func marker_bounds() -> Rect2:
-	return Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - 245)
+	var bottom := BOTTOM_MARGIN + CARD_HEIGHT
+	if compact_panel("ship") and compact_panel("target"):
+		# The edge chevron's halo needs 26 units above the instruments.
+		bottom = COMPACT_MARGIN + COMPACT_HEIGHT + 26
+	return Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - bottom)
 
 
 ## The chevron and guidance card must switch together. After a lock leaves the
@@ -1641,6 +1645,12 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	var distance := sector.player.global_position.distance_to(location)
 	var at_edge := update_lock_edge(point, behind) if selected else behind or not bounds.has_point(point)
 	if at_edge:
+		# Crossing the tracking boundary only retires the bracket. Protect
+		# any visible part of the hull from other captions and damage numbers.
+		if ship != null and not behind:
+			var visible_hull := projected_hull(ship)
+			if visible_hull.has_area() and visible_hull.intersects(Rect2(Vector2.ZERO, size)):
+				marker_symbols.append(visible_hull)
 		if not priority:
 			return
 		if selected:

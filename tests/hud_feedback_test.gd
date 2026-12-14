@@ -363,6 +363,13 @@ func check_hull_projection(hud: FlightHud) -> void:
 	check(far_hull.has_area() and far_hull.size.x < near_hull.size.x * 0.5, "Cached hull bounds shrink in projection as a pilot pulls away")
 	ally.model.position.x += 3.0
 	check(hud.projected_hull(ally).get_center().x > far_hull.get_center().x, "A pilot's marker follows visual smoothing between snapshots")
+	# A marker can leave the tracking area while its hull is still on screen.
+	var edge := Vector2(hud.size.x * 0.5, hud.marker_bounds().end.y + 2)
+	ally.global_position = camera.project_position(edge * hud.ui_scale, 42)
+	var count := hud.marker_symbols.size()
+	hud.marker(ally.global_position, "FRIEND 01", FlightHud.CYAN, false, ally, false)
+	check(hud.marker_symbols.size() > count and not hud.clear_of_symbols(hud.projected_hull(ally)), "Captions avoid a visible ally below the marker boundary")
+	hud.marker_symbols.resize(count)
 	ally.global_transform = camera.global_transform
 	check(not hud.projected_hull(ally).has_area(), "Hulls that straddle the camera cannot block the entire HUD")
 	ally.free()
