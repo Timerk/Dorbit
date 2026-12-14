@@ -76,6 +76,51 @@ func scroll_map(point: Vector2, up: bool, ctrl: bool = false) -> void:
 	await process_frame
 
 
+func check_plot_clearance(navigation: FlightNavigation) -> void:
+	var labels := navigation.plot_labels(true)
+	var bounds := Rect2(Vector2(0, 41), navigation.plot.size - Vector2(0, 41))
+	var occupied: Array[Rect2] = [Rect2(navigation.plot_point(sector.player.position), Vector2.ZERO).grow(5)]
+	for contact in navigation.contacts():
+		var position: Vector3 = contact["position"]
+		occupied.append(Rect2(navigation.plot_point(position), Vector2.ZERO).grow(14))
+		occupied.append(Rect2(navigation.plot_point(Vector3(position.x, 0, position.z)), Vector2.ZERO).grow(2))
+	for key: String in labels:
+		var rect := labels[key]
+		check(bounds.encloses(rect), "%s stays inside the plot below its header" % key)
+		check(not occupied.any(func(other: Rect2): return other.intersects(rect)), "%s clears markers, rings and other names" % key)
+		occupied.append(rect)
+		for point: Vector2 in [rect.position + Vector2.ONE, rect.get_center(), rect.end - Vector2.ONE]:
+			check(navigation.contact_at(point) == ("" if key == "you" else key), "%s picks consistently across its caption" % key)
+
+
+func check_crowded_outpost(navigation: FlightNavigation) -> void:
+	var previous := navigation.waypoint_key
+	var first := sector.aliens[0].position
+	var second := sector.aliens[2].position
+	navigation.waypoint_key = "station"
+	# Put two markers directly over the original upper-right Outpost caption.
+	navigation.view_yaw = 0
+	navigation.view_pitch = 0
+	var scale := navigation.plot.size.y * 0.44 / Sector.MAP_RADIUS
+	sector.aliens[0].position = Sector.STATION_POSITION + Vector3(22, 9, 0) / scale
+	sector.aliens[2].position = Sector.STATION_POSITION + Vector3(52, 14, 0) / scale
+	check(navigation.plot_labels().has("station"), "Crowded Outpost keeps its caption")
+	check_plot_clearance(navigation)
+	navigation.view_yaw = 0.8
+	navigation.view_pitch = -0.5
+	for zoom: float in [0.6, 3.0]:
+		navigation.view_zoom = zoom
+		for corner: Vector2 in [Vector2(4, 44), navigation.plot.size - Vector2(4, 4)]:
+			navigation.view_offset += corner - navigation.plot_point(Sector.STATION_POSITION)
+			check(navigation.plot_labels().has("station"), "Rotated edge waypoint keeps its caption at zoom %s" % zoom)
+			check(navigation.contact_at(corner) == "station", "Edge waypoint marker remains clickable")
+			check_plot_clearance(navigation)
+	navigation.waypoint_key = previous
+	sector.aliens[0].position = first
+	sector.aliens[2].position = second
+	navigation.reset_view()
+
+
 func run() -> void:
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
@@ -121,6 +166,7 @@ func run() -> void:
 		await sync_physics()
 		check(navigation.overview.visible and sector.paused and not sector.auto_fire and not sector.player.steering, "M opens overview and releases flight/fire controls")
 		await capture("map-overview-%d" % pixels.x)
+		check_crowded_outpost(navigation)
 		for button in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			var previous_yaw := navigation.view_yaw
 			var previous_pitch := navigation.view_pitch

@@ -8,6 +8,7 @@ extends RefCounted
 
 const SIZE := 24
 const LIFE := 0.95
+const FADE_IN := 0.04
 const HIT_TIME := 0.22
 const KILL_TIME := 0.6
 ## Ignore tiny regeneration rounding and snapshot noise.
@@ -35,6 +36,8 @@ const DIGIT_WIDTH := 0.46
 
 var world := PackedVector3Array()
 var age := PackedFloat32Array()
+## Fade the previous volley as its replacement appears on the same ship.
+var fade_start := PackedFloat32Array()
 ## Seconds since a number last changed, for its pop.
 var pop := PackedFloat32Array()
 var amounts := PackedFloat32Array()
@@ -66,6 +69,7 @@ func _init() -> void:
 	# Packed arrays are values, so each member is resized directly.
 	world.resize(SIZE)
 	age.resize(SIZE)
+	fade_start.resize(SIZE)
 	pop.resize(SIZE)
 	amounts.resize(SIZE)
 	texts.resize(SIZE)
@@ -102,10 +106,13 @@ func spawn(location: Vector3, amount: float, color: Color, pixels: int, owner: i
 			kills[newest] = 1
 		merged += 1
 		return newest
+	if newest >= 0:
+		fade_start[newest] = age[newest]
 	var slot := next
 	next = (next + 1) % SIZE
 	world[slot] = location
 	age[slot] = 0.0
+	fade_start[slot] = LIFE
 	pop[slot] = 0.0
 	amounts[slot] = amount
 	texts[slot] = str(roundi(amount))
@@ -152,7 +159,8 @@ func scale(index: int) -> float:
 ## Opacity over a number's life: a quick fade in, a hold and a gentle fade out.
 func opacity(index: int) -> float:
 	var progress := clampf(age[index] / LIFE, 0.0, 1.0)
-	return clampf(age[index] / 0.04, 0.0, 1.0) * (1.0 - smoothstep(0.5, 1.0, progress))
+	var fade := clampf((age[index] - fade_start[index]) / FADE_IN, 0.0, 1.0)
+	return clampf(age[index] / FADE_IN, 0.0, 1.0) * (1.0 - smoothstep(0.5, 1.0, progress)) * (1.0 - fade)
 
 
 ## Screen-space digit box of a number relative to its anchor, centered on its offset.

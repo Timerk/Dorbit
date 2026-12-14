@@ -1960,7 +1960,7 @@ func draw_combat_feedback() -> void:
 	for offset in HudFeedback.SIZE:
 		var index := posmod(feedback.next - 1 - offset, HudFeedback.SIZE)
 		var age := feedback.age[index]
-		if age < 0.0 or camera.is_position_behind(feedback.world[index]):
+		if age < 0.0 or feedback.opacity(index) <= 0.0 or camera.is_position_behind(feedback.world[index]):
 			continue
 		var box := feedback.box(index)
 		var point := damage_position(project(feedback.world[index]) + box.get_center(), box.size)
