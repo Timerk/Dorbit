@@ -72,6 +72,7 @@ func staged_boot() -> void:
 	root.add_child(boot)
 	# Headless runs draw no boot screen; build it as a rendered start would.
 	boot.build_screen()
+	boot.record_first_draw()
 	var frames := 0
 	while not is_instance_valid(boot.sector) and frames < 3000:
 		await process_frame
@@ -97,6 +98,7 @@ func staged_boot() -> void:
 	await process_frame
 	var menu_boot: MenuBoot = sector.main_menu.fx.boot
 	check(not is_instance_valid(boot.screen) and not Engine.has_meta(GameBoot.HANDOFF), "The boot screen hands over once setup ends")
+	check(menu_boot.first_draw_ms >= 0 and menu_boot.first_draw_ms == boot.first_draw_ms, "The console keeps the timestamp of the first loading frame")
 	check(menu_boot.running and menu_boot.shown_progress >= last - 0.001, "MenuBoot continues the bar without running backwards (%.3f from %.3f)" % [menu_boot.shown_progress, last])
 	for i in GameBoot.HOLD_FRAMES + 2:
 		await process_frame
