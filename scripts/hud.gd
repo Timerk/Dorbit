@@ -14,6 +14,8 @@ const TOP_MARGIN := 24.0
 const SIDE_MARGIN := 32.0
 const BOTTOM_MARGIN := 71.0
 const CONTACT_RADIUS := 12.0
+## Service deck to communications mast, including the habitat drum but excluding wings.
+const OUTPOST_TOWER := AABB(Vector3(-46, -12, -35), Vector3(92, 220, 62))
 ## Ship and target status cards in the bottom corners.
 const CARD_WIDTH := 290.0
 const CARD_HEIGHT := 174.0
@@ -59,6 +61,7 @@ var marker_labels: Array[Rect2] = []
 ## every fixed symbol is known. The lock leads the priority queue.
 var marker_symbols: Array[Rect2] = []
 var reticle_bounds := Rect2()
+var tower_bounds := Rect2()
 var priority_captions: Array[Callable] = []
 var pending_captions: Array[Callable] = []
 ## Keep a clear upper row while its contact stays on screen.
@@ -1133,6 +1136,7 @@ func draw_flight() -> void:
 	# Keep the distant gate label off the rendezvous. Restore navigation on
 	# leaving the starting area, even if the pilot ignores the tutorial.
 	var rendezvous := focus_rendezvous(site)
+	tower_bounds = projected_tower() if sector.map_id == 0 and not rendezvous else Rect2()
 	if not rendezvous:
 		if sector.map_id == 0:
 			marker(Sector.STATION_POSITION, "OUTPOST 01", GREEN, false)
@@ -1335,7 +1339,8 @@ func draw_boundary_warning() -> void:
 	if outside:
 		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.MAP_RADIUS - 50.0)
 		marker(safe_point, "RETURN TO SAFE SPACE", RED, false)
-		draw_pending_captions()
+		# This second pass has no ship captions. Keep their row history intact.
+		draw_priority_captions()
 
 
 func focus_rendezvous(site: Dictionary) -> bool:
@@ -1423,6 +1428,9 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 			draw_circle(point, stroke, Color(color, 0.7))
 	marker_symbols.append(symbol)
 	var anchor := Vector2(symbol.get_center().x, symbol.end.y + 20)
+	if location == Sector.STATION_POSITION and tower_bounds.has_area():
+		# Keep the station's name below the deck, even from a steep approach.
+		anchor.y = maxf(anchor.y, tower_bounds.end.y + 21)
 	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, ship.get_instance_id() if ship != null else 0)
 
 
@@ -1577,8 +1585,21 @@ func projected_hull(ship: SpaceShip) -> Rect2:
 	var box: AABB = model.get_meta("hud_bounds")
 	if not box.has_volume():
 		return Rect2()
+	return projected_box(box, model.global_transform)
+
+
+func projected_tower() -> Rect2:
+	if sector.player.global_position.distance_to(Sector.STATION_POSITION) < 260.0:
+		return Rect2()
+	var tower := projected_box(OUTPOST_TOWER, Transform3D(Basis.IDENTITY, Sector.STATION_POSITION))
+	# Close approaches and oblique views must never reserve a large part of the HUD.
+	if tower.size.x > size.x * 0.25 or tower.size.y > size.y * 0.45:
+		return Rect2()
+	return tower.intersection(Rect2(Vector2.ZERO, size))
+
+
+func projected_box(box: AABB, transform_3d: Transform3D) -> Rect2:
 	var rect := Rect2()
-	var transform_3d := model.global_transform
 	for index in 8:
 		var corner := transform_3d * box.get_endpoint(index)
 		# A hull crossing the camera plane has no finite screen rectangle.
@@ -1602,10 +1623,14 @@ func marker_caption(point: Vector2, caption: String, color: Color, priority: boo
 	queue.append(draw_marker_caption.bind(point, caption, color, priority, height, contact_id))
 
 
-func draw_pending_captions(include_feedback := false) -> void:
+func draw_priority_captions() -> void:
 	for caption in priority_captions:
 		caption.call()
 	priority_captions.clear()
+
+
+func draw_pending_captions(include_feedback := false) -> void:
+	draw_priority_captions()
 	if include_feedback:
 		draw_combat_feedback()
 	for caption in pending_captions:
@@ -1630,19 +1655,30 @@ func draw_marker_caption(point: Vector2, caption: String, color: Color, priority
 	else:
 		draw_style_box(background, rect)
 		draw_rect(Rect2(rect.position + Vector2(1, 4), Vector2(2, rect.size.y - 8)), color)
-		if contact_id != 0 and is_instance_valid(sector.target) and contact_id == sector.target.get_instance_id():
+		if is_lock_caption(contact_id):
 			color = color.lerp(INK, 0.35)
 	text_at(rect.position + Vector2(7, 3 + font.get_ascent(pixels)), caption, pixels, color)
+
+
+func is_lock_caption(contact_id: int) -> bool:
+	return contact_id != 0 and is_instance_valid(sector.target) and contact_id == sector.target.get_instance_id()
 
 
 func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id := 0) -> Rect2:
 	var bounds := Rect2(12, TOP_MARGIN, size.x - 24, size.y - TOP_MARGIN - BOTTOM_MARGIN - 8)
 	var above_first := above_last_frame.has(contact_id)
 	var rise := preferred.size.y + maxf(height, CONTACT_RADIUS * contact_scale * 2) + 8
+	var fallback := Rect2()
+	var fallback_above := false
 	# Ordinary contacts get one alternative directly above their bracket.
 	# A more distant caption could look like it belongs to a different ship.
 	# Priority captions search farther and recheck all cards after each move.
 	for step in range(2 + ceili(bounds.size.y / 28) * 2 if priority else 2):
+		# Scenery alone must never send a lock or navigation cue to a distant row.
+		if step == 2 and fallback.has_area():
+			if fallback_above and contact_id != 0:
+				above_this_frame[contact_id] = true
+			return fallback
 		var above := (step % 2 == 1) != above_first
 		var offset := floorf(step * 0.5) * 28
 		if above:
@@ -1657,9 +1693,41 @@ func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id :=
 			var x := reticle_bounds.position.x - rect.size.x - 4 if left else reticle_bounds.end.x + 4
 			if absf(x - rect.position.x) <= rect.size.x * 0.25:
 				rect.position.x = x
-		if bounds.encloses(rect) and not occupied(rect.grow(10.0)) and clear_of_symbols(rect):
-			if above and contact_id != 0:
-				above_this_frame[contact_id] = true
+		var over_tower := tower_bounds.has_area() and tower_bounds.intersects(rect.grow(4))
+		# When the reticle blocks the station name, look farther down
+		# instead of placing it across the tower and displacing ships.
+		if over_tower and priority and contact_id == 0 and above:
+			continue
+		if over_tower and step < 2:
+			if priority and not fallback.has_area() and caption_fits(rect, bounds):
+				fallback = rect
+				fallback_above = above
+			# Keep guidance centred. Ships can sit beside the tower on the same row.
+			if contact_id == 0 and priority:
+				continue
+			var travel := rect.size.x * 0.5 + rect.size.y * (4.0 if priority else 1.0)
+			if is_lock_caption(contact_id):
+				travel = rect.size.x * 0.42
+			rect = beside_tower(rect, preferred.get_center().x, bounds, travel)
+			if not rect.has_area():
+				continue
+		elif not caption_fits(rect, bounds):
+			continue
+		if above and contact_id != 0:
+			above_this_frame[contact_id] = true
+		return rect
+	return Rect2()
+
+
+func caption_fits(rect: Rect2, bounds: Rect2) -> bool:
+	return bounds.encloses(rect) and not occupied(rect.grow(10.0)) and clear_of_symbols(rect)
+
+
+func beside_tower(rect: Rect2, anchor_x: float, bounds: Rect2, travel: float) -> Rect2:
+	var right_first := anchor_x >= tower_bounds.get_center().x
+	for right in [right_first, not right_first]:
+		rect.position.x = tower_bounds.end.x + 5 if right else tower_bounds.position.x - rect.size.x - 5
+		if absf(rect.get_center().x - anchor_x) <= travel and caption_fits(rect, bounds):
 			return rect
 	return Rect2()
 
