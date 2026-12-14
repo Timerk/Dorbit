@@ -17,7 +17,7 @@ void vertex() {
 	}
 	panel = VERTEX.xy;
 	flank = abs(NORMAL.x);
-	if (energy == -1.0 && flank > 0.5) {
+	if ((energy == -1.0 || energy == -10.0) && flank > 0.5) {
 		panel.x = VERTEX.z;
 	} else if (energy == -6.0) {
 		if (NORMAL.y > 0.5) {
@@ -45,7 +45,42 @@ void fragment() {
 	METALLIC = 0.35;
 	ROUGHNESS = 0.47;
 	EMISSION = finish.rgb * max(0.0, finish.a);
-	if (finish.a < -5.5) {
+	if (finish.a < -9.5) {
+		// Watch floor glazing wraps around the cantilever. Resolve the
+		// mullions into a single warm ribbon at approach distance.
+		float bay = panel.x * 6.0;
+		float detail = 1.0 - smoothstep(0.23, 0.6, fwidth(bay));
+		float pane = mix(0.72, smoothstep(0.06, 0.15, abs(fract(bay) - 0.5)), detail);
+		float glass = pane * (1.0 - smoothstep(0.24, 0.37, abs(panel.y)));
+		ALBEDO = vec3(0.035, 0.055, 0.09);
+		EMISSION = finish.rgb * glass * (OUTPUT_IS_SRGB ? 1.25 : 1.9);
+	} else if (finish.a < -8.5) {
+		// Recessed blade root, bright wear strip and painted tip.
+		vec2 q = abs(panel);
+		float tip = smoothstep(0.32, 0.35, q.x);
+		float seam = smoothstep(0.28, 0.33, q.y);
+		ALBEDO = finish.rgb * (0.4 + 0.6 * max(tip, seam));
+		EMISSION = finish.rgb * (0.12 + 0.68 * tip);
+	} else if (finish.a < -7.5) {
+		// Concentric machined races around the swept blade tips. The
+		// fixed radial stops make the speed of the moving shaft readable.
+		float r = length(panel);
+		float aa = max(fwidth(r) * 0.5, 0.001);
+		float rim = 1.0 - smoothstep(0.041 - aa, 0.041 + aa, abs(r - 0.445));
+		float track = 1.0 - smoothstep(0.009 - aa, 0.009 + aa, abs(r - 0.433));
+		float slot = min(abs(panel.x), abs(panel.y));
+		float stop = 1.0 - smoothstep(0.035 - aa, 0.035 + aa, slot);
+		ALBEDO = finish.rgb * (0.08 + rim * (1.35 - track));
+		EMISSION = ALBEDO * 0.22 + vec3(1.0, 0.57, 0.19) * stop * rim;
+		METALLIC = 0.68;
+	} else if (finish.a < -6.5) {
+		float row = panel.y * 6.0;
+		float detail = 1.0 - smoothstep(0.23, 0.55, fwidth(row));
+		float lip = mix(0.38, smoothstep(0.42, 0.9, fract(row)), detail);
+		float frame = smoothstep(0.42, 0.46, max(abs(panel.x), abs(panel.y)));
+		ALBEDO = finish.rgb * (0.09 + 1.35 * max(lip, frame));
+		EMISSION = ALBEDO * 0.15;
+	} else if (finish.a < -5.5) {
 		float detail = 1.0 - smoothstep(0.18, 0.5, fwidth(panel.x));
 		float roller = cos(TAU * panel.x) * detail;
 		float inset = 1.0 - smoothstep(0.39, 0.42, abs(panel.y));
