@@ -165,7 +165,7 @@ static func build_structures(root: Node3D, map: int) -> void:
 		salvage_rig(root, wreck + Vector3(150, 80, 180))
 		carrier(root, wreck, Vector3(0.15, -1.3, 0.22))
 		human_relay(root, Vector3(-1450, -280, -1500), 1.5)
-		human_ring(root, Vector3(-1800, 500, 2150), 330.0, Vector3(0.3, -0.7, 0.4), false)
+		human_ring(root, Vector3(-1800, 500, 2150), 330.0, Vector3(0.3, -0.7, 0.4))
 	elif map == 6:
 		# Choir relays ring the hollow; no human structures.
 		alien_relay(root, Vector3(1500, 300, -2300), 1.8)
@@ -187,7 +187,7 @@ static func build_structures(root: Node3D, map: int) -> void:
 		alien_relay(root, Vector3(-1500, -260, 1900), 0.9)
 		alien_collar(root, Vector3(1900, -120, 1500), 260.0, Vector3(0.4, 0.2, -0.3), "StagingCollar")
 	else:
-		human_ring(root, planet_position, radius*1.3, Vector3(0.18, 0.32, -0.4), true)
+		captured_ring(root, planet_position, radius * 1.3)
 		planet_collectors(root, planet_position, radius, 3)
 		alien_relay(root, Vector3(-1650, 120, -2450))
 		human_relay(root, Vector3(-1500, -160, -2150), 1.0)
@@ -306,7 +306,7 @@ static func palette(alien: bool = false) -> Array[Material]:
 	return [hull, frame, dark, light]
 
 
-static func human_ring(parent: Node3D, location: Vector3, radius: float, rotation: Vector3, captured: bool) -> void:
+static func human_ring(parent: Node3D, location: Vector3, radius: float, rotation: Vector3) -> void:
 	var geometry := Geometry.new()
 	for index in range(40):
 		if index % 10 in [0, 1, 2]:
@@ -328,10 +328,52 @@ static func human_ring(parent: Node3D, location: Vector3, radius: float, rotatio
 		if index % 4 == 0:
 			geometry.box(center+radial*75, Vector3(62, 105, 72), 0, Vector3(0,0,angle))
 			geometry.tube(center+radial*85, center+radial*155, 8.0, 2)
-	var node := geometry.finish(parent, "CapturedHumanRing" if captured else "ShatteredDefenses", location, rotation, palette())
-	if captured:
-		for angle: float in [0.5, 2.3, 3.6, 5.4]:
-			alien_collar(node, Vector3(cos(angle), sin(angle), 0)*radius, 150, Vector3(0.1, 0.2, angle), "OccupationClamp")
+	geometry.finish(parent, "ShatteredDefenses", location, rotation, palette())
+
+
+static func captured_ring(parent: Node3D, location: Vector3, radius: float) -> void:
+	# Keep the long span on the left limb and the breach behind the extractors.
+	const STEP := TAU / 40.0
+	var deck := Geometry.new()
+	var span := 2.0 * radius * tan(STEP * 0.5)
+	for index in range(11, 37):
+		if index in [16, 17, 30, 31, 32]:
+			continue
+		var angle := index * STEP
+		var radial := Vector3(cos(angle), sin(angle), 0)
+		var center := radial * radius
+		var rotation := Vector3(0, 0, angle)
+		# Continuous edge girders show through the gaps between armored bays.
+		for offset: float in [-50, 50]:
+			var edge := radius + offset
+			deck.tube(radial.rotated(Vector3.BACK, -STEP * 0.5) * edge + Vector3.BACK * 32,
+				radial.rotated(Vector3.BACK, STEP * 0.5) * edge + Vector3.BACK * 32, 16, 1)
+		deck.box(center, Vector3(102, span * 0.94, 94), 0, rotation)
+		deck.box(center + Vector3.BACK * 50, Vector3(78, span * 0.84, 16), 1, rotation)
+		deck.box(center + Vector3.BACK * 60, Vector3(22, span * 0.86, 8), 2, rotation)
+		if index % 3 == 0:
+			deck.box(center, Vector3(160, 62, 148), 0, rotation)
+			deck.box(center + Vector3.BACK * 75, Vector3(86, 14, 6), 3, rotation)
+	var materials := palette()
+	var plating := materials[1] as StandardMaterial3D
+	plating.albedo_color = Color("dbcbb2")
+	plating.metallic = 0.22
+	var ring := deck.finish(parent, "CapturedHumanRing", location, Vector3(0.18, -0.13, -0.4), materials)
+
+	# A stepped alien saddle grips the outside rail and folds over two human bays.
+	var clamp_geometry := Geometry.new()
+	clamp_geometry.box(Vector3(92, 0, 0), Vector3(120, 394, 172), 2)
+	clamp_geometry.box(Vector3(162, -76, 12), Vector3(156, 226, 190), 0, Vector3(0, 0, -0.22))
+	for jaw in range(3):
+		var y := (jaw - 1) * 142.0
+		var reach := 248.0 - jaw * 39.0
+		var tip := Vector3(146 - reach, y, 98)
+		clamp_geometry.box(Vector3(146 - reach * 0.5, y, 98), Vector3(reach, 108, 76), 0)
+		clamp_geometry.box(tip, Vector3(62, 84, 104), 1, Vector3(0, -0.35, 0))
+		clamp_geometry.box(tip + Vector3(-18, 0, 50), Vector3(15, 54, 8), 3, Vector3(0, -0.35, 0))
+	var mount := 19.0 * STEP
+	clamp_geometry.finish(ring, "OccupationClamp", Vector3(cos(mount), sin(mount), 0) * radius,
+		Vector3(0, 0, mount), palette(true))
 
 
 static func orbital_debris(parent: Node3D, location: Vector3, radius: float) -> void:

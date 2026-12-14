@@ -243,6 +243,7 @@ func check_campaign_backdrops() -> void:
 			"Volcanic night terrain is specific to Korrath Bastion")
 		check(backdrop.has_node("PlanetDustRing") == (map in [1, 6]), "Dust rings mark the Outer Patrol and Sylith Hollow")
 		check_collector_clearance(backdrop, map)
+		check(backdrop.has_node("CapturedHumanRing") == (map == 3), "Only Frontier has a captured ring")
 		check(backdrop.has_node("SupplyStaging") == (map == 0), "Outpost 01 has a dedicated reconstruction gantry")
 		check(backdrop.has_node("OrbitalDebris") == (map == 0), "The Outpost colony has its own orbital debris field")
 		if map == 0:
@@ -424,6 +425,41 @@ func check_collector_clearance(backdrop: Node3D, map: int) -> void:
 		collectors[machine] = reach
 	if map == 1:
 		check(collectors.size() == 2, "Both Outer Patrol collectors are present")
+	elif map == 3:
+		check(collectors.size() == 3, "Frontier retains all three extractors")
+		check_captured_ring(backdrop.get_node("CapturedHumanRing"), planet, collectors)
+
+
+func check_captured_ring(ring: Node3D, planet: MeshInstance3D, collectors: Dictionary[Node3D, float]) -> void:
+	var clamp_node := ring.get_node("OccupationClamp") as Node3D
+	var parts := ring.find_children("*", "MeshInstance3D", true, false)
+	check(parts.size() <= 8, "The captured deck and its alien clamp each fit four material batches")
+	var nearest := INF
+	var front := -INF
+	var mount_distance := INF
+	var inner := INF
+	var outer := 0.0
+	var left := INF
+	var right := -INF
+	for part: MeshInstance3D in parts:
+		var bounds: AABB = part.global_transform * part.get_aabb()
+		front = maxf(front, bounds.end.z)
+		for vertex: Vector3 in part.mesh.get_faces():
+			var point := part.global_transform * vertex
+			var radius := point.distance_to(planet.global_position)
+			nearest = minf(nearest, radius)
+			if part.get_parent() == ring:
+				left = minf(left, point.x - planet.global_position.x)
+				right = maxf(right, point.x - planet.global_position.x)
+				mount_distance = minf(mount_distance, point.distance_to(clamp_node.global_position))
+				inner = minf(inner, radius)
+				outer = maxf(outer, radius)
+	var planet_radius := (planet.mesh as SphereMesh).radius
+	check(left < -planet_radius and right < planet_radius, "The arc frames the left limb and leaves the extractor side open")
+	check(nearest > planet_radius + 100.0, "Ring and clamp clear the planetary limb")
+	check(outer - inner >= 120.0 and mount_distance < 100.0, "A broad human deck runs under the alien clamp")
+	for machine: Node3D in collectors:
+		check(front < machine.global_position.z - collectors[machine], "The ring stays behind the extractor claws")
 
 
 func check_background_bounds(node: Node, origin: Vector3) -> void:
