@@ -104,12 +104,9 @@ func start_pump() -> void:
 	if RenderingServer.get_current_rendering_method() != "forward_plus":
 		return
 	var script: GDScript = load(PUMP)
-	var effects: Dictionary = script.call("start_effects")
-	# A warm shader cache compiles faster in one frame than spread out.
-	if script.call("compiled", effects):
-		return
-	pump = script.new(effects)
-	add_child(pump)
+	pump = script.call("for_start")
+	if pump != null:
+		add_child(pump)
 
 
 ## Loadable resources under PRELOAD_FOLDERS. Listed from the folders rather than
@@ -288,6 +285,12 @@ func hand_over_screen() -> void:
 	Engine.set_meta(HANDOFF, {"progress": shown_progress, "tip": TIP_INDEX, "first_draw_ms": first_draw_ms})
 
 
+func clear_unused_handoff() -> void:
+	# A skip during setup_finished can stop MenuBoot before its first tick.
+	if Engine.has_meta(HANDOFF) and Engine.get_meta(HANDOFF).get("first_draw_ms") == first_draw_ms:
+		Engine.remove_meta(HANDOFF)
+
+
 func _process(delta: float) -> void:
 	elapsed += delta
 	if is_instance_valid(screen):
@@ -303,6 +306,7 @@ func _process(delta: float) -> void:
 			return
 		# The console and its boot screen are up.
 		staged = false
+		clear_unused_handoff.call_deferred()
 		for child in get_children():
 			child.queue_free()
 	if is_instance_valid(sector):
