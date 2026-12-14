@@ -1,5 +1,19 @@
 # Outpost 01 station review
 
+## Service bays and habitat
+
+The dispatch windows and lift tracks set the scale for the launch shot.
+At the threshold the cyan guides illuminate the jambs. A wider amber work
+light reveals the cargo shutter above them. At approach distance the service
+trunk separates banks of armour on the spine. Two inset observation decks
+wrap the habitat, with lit and dark cabins behind projecting ribs.
+
+The current mesh has 87,540 / 28,756 / 9,756 triangles and 15 material
+surfaces. Cabin lighting shares a 512 × 128 emissive atlas. This pass keeps
+all 47 collision boxes, including both open approaches, and the same bounds.
+The editable source is in the art archive under
+`art/station-hero-landmark/desktop-v6-architecture`.
+
 ## Primary massing pass
 
 The upper frames give way to a solid pressure spine, offset machinery
@@ -18,7 +32,7 @@ detail build, and the right column shows the new upper hull. The rows cover
 START, about 200 m, about 900 m and about 1.5 km. The 900 m row uses matching
 crops and the last row shows the full viewport.
 
-The mesh uses 15 surfaces and 68,120 / 24,354 / 9,062 triangles across its
+The massing pass used 15 surfaces and 68,120 / 24,354 / 9,062 triangles across its
 three LODs. The upper hull and octagonal drum use stepped box collision.
 The station now has 47 boxes, down from 53. The collision change requires
 matching schema 27 clients and servers. Overall bounds stay about 172 m
