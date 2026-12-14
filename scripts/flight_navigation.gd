@@ -445,7 +445,8 @@ func build_overview() -> void:
 	network_plot.custom_minimum_size = Vector2(810, 360)
 	tabs.add_child(network_plot)
 	var sidebar := StationUi.card(body)
-	sidebar.custom_minimum_size.x = 230
+	# Leave room for the site, range and scrollbar at the smallest map size.
+	sidebar.custom_minimum_size.x = 260
 	var left := StationUi.rows(sidebar, 12)
 	StationUi.text(left, "CONTACTS / SET WAYPOINT", 16, FlightHud.AMBER)
 	left.add_child(HSeparator.new())
@@ -518,8 +519,10 @@ func update_contacts() -> void:
 			button.add_theme_color_override("font_color", contact["color"])
 			contact_buttons[key] = button
 		var distance := sector.player.position.distance_to(contact["position"])
-		contact_buttons[key].text = "%s / %.0f m" % [contact["name"], distance]
-		contact_buttons[key].tooltip_text = contact_buttons[key].text
+		var caption := "%s / %.0f m" % [contact["name"], distance]
+		contact_buttons[key].tooltip_text = caption
+		# Gold already identifies the objective in the map legend.
+		contact_buttons[key].text = caption.trim_prefix("Objective: ")
 		contact_buttons[key].set_pressed_no_signal(key == waypoint_key)
 	var selected := destination()
 	info.text = "Waypoint: %s / %.0f m%s" % [selected["name"], sector.player.position.distance_to(selected["position"]), " / RADIATION: return to safety first" if selected["key"] == "safe" else ""]

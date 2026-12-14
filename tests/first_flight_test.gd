@@ -499,6 +499,16 @@ func run() -> void:
 	check(not navigation.range_less.visible and not navigation.map_button.visible, "Hidden radar buttons cannot be clicked")
 	check(is_equal_approx(hud.tutorial_rect().position.y, FlightHud.TOP_MARGIN), "Controls tips move up into the free top centre")
 	check(layout.entries.is_empty(), "Tutorial reveals are not written to the saved layout")
+	navigation.open_overview()
+	await settle()
+	var rendezvous := navigation.contact_buttons.get("story_comms_check") as Button
+	check(rendezvous != null and rendezvous.is_visible_in_tree(), "The local map lists the rendezvous")
+	if rendezvous != null:
+		var font := rendezvous.get_theme_font("font")
+		var width := font.get_string_size(rendezvous.text, HORIZONTAL_ALIGNMENT_LEFT, -1, rendezvous.get_theme_font_size("font_size")).x
+		var padding := rendezvous.get_theme_stylebox("normal").get_minimum_size().x
+		check(rendezvous.text.contains("Rendezvous") and rendezvous.text.ends_with(" m") and width + padding <= rendezvous.size.x, "The rendezvous name and distance fit inside the map contact button")
+	navigation.close_overview()
 	# Complete the first step for real: the server sees the ship at the rendezvous.
 	ship.position = Story.site_position(Story.STEPS[0])
 	check(await wait_until(func(): return int(client.story_state().get("step", 0)) == 1), "Reaching the rendezvous advances the offline story")

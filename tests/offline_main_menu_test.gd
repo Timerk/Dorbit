@@ -111,6 +111,15 @@ func run() -> void:
 	check(not client.hud.navigation.overview.visible, "Offline preparation blocks the flight map")
 	await click(client, menu.start_button)
 	check(not client.preflight and not client.paused and not menu.visible and not client.session.active, "Offline Start enters solo flight")
+	# Sample the first completed layout pass before another _process can repair it.
+	await process_frame
+	client.set_paused(true)
+	await process_frame
+	var first_pause := client.settings_menu.pause_panel.get_global_rect()
+	check(client.settings_menu.pause_panel.is_visible_in_tree() and first_pause.size.x >= 500 and first_pause.size.y <= 450, "First pause opens at readable proportions")
+	await process_frame
+	check(first_pause.is_equal_approx(client.settings_menu.pause_panel.get_global_rect()), "The pause panel stays in place after its first frame")
+	client.set_paused(false)
 	client.credits = 42
 	client.player.hull -= 100
 	var hull := client.player.hull
