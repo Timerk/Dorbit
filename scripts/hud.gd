@@ -60,6 +60,9 @@ var marker_labels: Array[Rect2] = []
 var marker_symbols: Array[Rect2] = []
 var reticle_bounds := Rect2()
 var pending_captions: Array[Callable] = []
+## Keep a clear upper row while its contact stays on screen.
+var above_last_frame: Dictionary[int, bool] = {}
+var above_this_frame: Dictionary[int, bool] = {}
 var damage_labels: Array[Rect2] = []
 ## Leading marker_labels entries that are HUD cards rather than world captions.
 var cards_reserved := 0
@@ -1141,10 +1144,10 @@ func draw_flight() -> void:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
 			if ship != player and ship.alive and ship.map_id == sector.map_id and not ship.get_meta("docked", false):
-				marker(ship.global_position, "FRIEND %s" % id, CYAN, false, ship)
+				marker(ship.global_position, "FRIEND %s" % id, CYAN, false, ship, false)
 	if sector.wingman != null and sector.wingman.ship.visible:
 		# Labelled as a bot wherever it appears; off screen, an edge arrow points to it.
-		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false)
+		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false, sector.wingman.ship)
 	draw_pending_captions()
 	draw_combat_feedback()
 	if not player.alive:
@@ -1290,7 +1293,7 @@ func draw_target_panel() -> void:
 
 
 func alien_marker(enemy: Alien) -> void:
-	marker(enemy.global_position, "HOSTILE %s %d%s" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, " / RETURNING" if enemy.returning else ""], AMBER if sector.target == enemy else enemy.tuning()["color"], sector.target == enemy, null, sector.target == enemy)
+	marker(enemy.global_position, "HOSTILE %s %d%s" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, " / RETURNING" if enemy.returning else ""], AMBER if sector.target == enemy else enemy.tuning()["color"], sector.target == enemy, enemy, sector.target == enemy)
 
 
 func draw_boundary_warning() -> void:
@@ -1358,14 +1361,14 @@ func marker_bounds() -> Rect2:
 	return Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - 245)
 
 
-func marker(location: Vector3, label: String, color: Color, selected: bool, teammate: Pilot = null, priority: bool = true) -> void:
+func marker(location: Vector3, label: String, color: Color, selected: bool, ship: SpaceShip = null, priority: bool = true) -> void:
 	var camera := sector.player.camera
 	var point := project(location)
 	var behind := camera.is_position_behind(location)
 	var bounds := marker_bounds()
 	var distance := sector.player.global_position.distance_to(location)
 	if behind or not bounds.has_point(point):
-		if teammate != null or not priority:
+		if not priority:
 			return
 		var edge := HudFeedback.edge_marker(point, behind, size * 0.5, bounds)
 		point = clear_edge_point(Vector2(edge.x, edge.y), bounds)
@@ -1375,27 +1378,33 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, team
 		marker_caption(point + Vector2(0, 26), "%s / %d m" % [label, distance], color, true)
 		return
 	var radius := CONTACT_RADIUS * contact_scale
+	var hull := projected_hull(ship) if ship != null else Rect2()
+	var symbol := Rect2(point, Vector2.ZERO).grow(radius)
+	if hull.has_area():
+		symbol = symbol.merge(hull.grow(3 * contact_scale))
 	if selected:
 		radius = draw_lock(point, color)
+		# The orbit extends past the corners, and two health bars sit below.
+		var orbit := 7 * contact_scale
+		symbol = symbol.merge(Rect2(point, Vector2.ZERO).grow(radius + orbit).grow_individual(0, 0, 0, orbit))
 	else:
 		# Small brackets behind a HUD card would read as part of that card.
-		if over_card(Rect2(point - Vector2(radius, radius), Vector2(radius, radius) * 2.0)):
+		if over_card(symbol):
+			if hull.has_area():
+				marker_symbols.append(hull)
 			if priority:
 				marker_caption(point, "%s / %d m" % [label, distance], color, true)
 			return
 		var stroke := 1.5 * contact_scale
 		for corner: Vector2 in CORNERS:
-			var start: Vector2 = point + corner * radius
+			var start := symbol.get_center() + corner * symbol.size * 0.5
 			draw_line(start, start - Vector2(corner.x * radius * 0.5, 0), Color(color, 0.85), stroke)
 			draw_line(start, start - Vector2(0, corner.y * radius * 0.5), Color(color, 0.85), stroke)
-		draw_circle(point, stroke, Color(color, 0.7))
-	var symbol := Rect2(point, Vector2.ZERO).grow(radius)
-	if selected:
-		# The orbit extends past the corners, and two health bars sit below.
-		var orbit := 7 * contact_scale
-		symbol = symbol.grow_individual(orbit, orbit, orbit, 2 * orbit)
+		if hull.size.x < radius * 2:
+			draw_circle(point, stroke, Color(color, 0.7))
 	marker_symbols.append(symbol)
-	marker_caption(Vector2(point.x, symbol.end.y + 20), "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority and teammate == null)
+	var anchor := Vector2(symbol.get_center().x, symbol.end.y + 20)
+	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, ship.get_instance_id() if ship != null else 0)
 
 
 ## Lock-on brackets close in and square up after a new lock, then hold with a
@@ -1534,35 +1543,58 @@ func draw_damage_number(point: Vector2, index: int) -> void:
 	draw_string(combat_digits, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, fill)
 
 
-## Approximate the chase-view silhouette in HUD units. Project from the
-## smoothed model so zoom, camera offsets and HUD scale all move it together.
+## Cache the imported hull in model space. Runtime additions such as the
+## exhaust trail have no scene owner and must not stretch the brackets.
+func projected_hull(ship: SpaceShip) -> Rect2:
+	var model := ship.model
+	if not is_instance_valid(model):
+		return Rect2()
+	if not model.has_meta("hud_bounds"):
+		var bounds := AABB()
+		var local := model.global_transform.affine_inverse()
+		for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, true):
+			var part := (local * mesh.global_transform) * mesh.get_aabb()
+			bounds = bounds.merge(part) if bounds.has_volume() else part
+		model.set_meta("hud_bounds", bounds)
+	var box: AABB = model.get_meta("hud_bounds")
+	if not box.has_volume():
+		return Rect2()
+	var rect := Rect2()
+	var transform_3d := model.global_transform
+	for index in 8:
+		var corner := transform_3d * box.get_endpoint(index)
+		# A hull crossing the camera plane has no finite screen rectangle.
+		if sector.player.camera.is_position_behind(corner):
+			return Rect2()
+		var point := project(corner)
+		rect = Rect2(point, Vector2.ZERO) if index == 0 else rect.expand(point)
+	return rect
+
+
 func reserve_player_hull() -> void:
 	var player := sector.player
-	if not player.alive or not is_instance_valid(player.model):
-		return
-	var location := player.model.global_position
-	if player.camera.is_position_behind(location):
-		return
-	var center := project(location)
-	var span := project(location + player.camera.global_basis.x * SectorVisuals.destruction_size(player)).distance_to(center)
-	var extent := Vector2(span, span * 0.5)
-	marker_symbols.append(Rect2(center - extent * 0.5, extent))
+	if player.alive:
+		var hull := projected_hull(player)
+		if hull.has_area():
+			marker_symbols.append(hull)
 
 
-func marker_caption(point: Vector2, caption: String, color: Color, priority: bool) -> void:
-	pending_captions.append(draw_marker_caption.bind(point, caption, color, priority))
+func marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height := 0.0, contact_id := 0) -> void:
+	pending_captions.append(draw_marker_caption.bind(point, caption, color, priority, height, contact_id))
 
 
 func draw_pending_captions() -> void:
 	for caption in pending_captions:
 		caption.call()
 	pending_captions.clear()
+	above_last_frame = above_this_frame
+	above_this_frame = {}
 
 
-func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool) -> void:
+func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height: float, contact_id: int) -> void:
 	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_pixels)
 	var origin := Vector2(clampf(point.x - text_size.x * 0.5 - 5, 12, size.x - text_size.x - 22), point.y - 16)
-	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority)
+	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority, height, contact_id)
 	if not rect.has_area():
 		return
 	marker_labels.append(rect)
@@ -1571,33 +1603,55 @@ func draw_marker_caption(point: Vector2, caption: String, color: Color, priority
 	text_at(rect.position + Vector2(7, 3 + font.get_ascent(caption_pixels)), caption, caption_pixels, color)
 
 
-func caption_rect(preferred: Rect2, priority: bool) -> Rect2:
+func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id := 0) -> Rect2:
 	var bounds := Rect2(12, TOP_MARGIN, size.x - 24, size.y - TOP_MARGIN - BOTTOM_MARGIN - 8)
+	var above_first := above_last_frame.has(contact_id)
+	var rise := preferred.size.y + maxf(height, CONTACT_RADIUS * contact_scale * 2) + 8
 	# Ordinary contacts get one alternative directly above their bracket.
 	# A more distant caption could look like it belongs to a different ship.
 	# Priority captions search farther and recheck all cards after each move.
-	for step in range(1 + ceili(bounds.size.y / 28) * 2 if priority else 2):
-		var offset := ceilf(step / 2.0) * 28 * (1 if step % 2 == 1 else -1)
-		if not priority and step == 1:
-			offset = -preferred.size.y - 2.0 * (CONTACT_RADIUS * contact_scale + 4.0)
+	for step in range(2 + ceili(bounds.size.y / 28) * 2 if priority else 2):
+		var above := (step % 2 == 1) != above_first
+		var offset := floorf(step * 0.5) * 28
+		if above:
+			offset = -rise - offset
 		var rect := Rect2(preferred.position + Vector2(0, offset), preferred.size)
 		# Let a wide caption slide slightly along its bracket to clear the
 		# crosshair. Keep the bracket over the middle half of the label.
-		if reticle_bounds.has_area() and rect.grow(3).intersects(reticle_bounds):
+		if priority and contact_id != 0 and step < 2:
+			rect = tuck_caption(rect)
+		elif reticle_bounds.has_area() and rect.grow(3).intersects(reticle_bounds):
 			var left := rect.get_center().x < reticle_bounds.get_center().x
 			var x := reticle_bounds.position.x - rect.size.x - 4 if left else reticle_bounds.end.x + 4
 			if absf(x - rect.position.x) <= rect.size.x * 0.25:
 				rect.position.x = x
-		if not bounds.encloses(rect) or occupied(rect.grow(10.0)):
-			continue
-		var clear := true
-		for symbol in marker_symbols:
-			if symbol.intersects(rect.grow(3)):
-				clear = false
-				break
-		if clear:
+		if bounds.encloses(rect) and not occupied(rect.grow(10.0)) and clear_of_symbols(rect):
+			if above and contact_id != 0:
+				above_this_frame[contact_id] = true
 			return rect
 	return Rect2()
+
+
+## Keep the lock next to its target when the player banks under it. The
+## target must stay over the label, even at the limit of lateral travel.
+func tuck_caption(rect: Rect2) -> Rect2:
+	var origin := rect.position.x
+	var center := rect.get_center().x
+	for symbol in marker_symbols:
+		if not symbol.intersects(rect.grow(3)):
+			continue
+		var left := symbol.get_center().x < center
+		var x := symbol.end.x + 4 if left else symbol.position.x - rect.size.x - 4
+		if absf(x - origin) <= rect.size.x * 0.42:
+			rect.position.x = x
+	return rect
+
+
+func clear_of_symbols(rect: Rect2) -> bool:
+	for symbol in marker_symbols:
+		if symbol.intersects(rect.grow(3)):
+			return false
+	return true
 
 
 ## Whether a rect overlaps an instrument card, ignoring world captions.

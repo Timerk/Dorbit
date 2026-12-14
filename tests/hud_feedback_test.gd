@@ -26,6 +26,7 @@ func run() -> void:
 	check(next_arrow.y == 24 and absf(next_arrow.x - arrow.x) >= 52, "Two chevrons reserve separate space")
 	hud.marker_labels.clear()
 	check_contact_captions(hud)
+	check_hull_projection(hud)
 	check_damage_clearance(hud)
 	hud.damage_labels.clear()
 	var hit_point := Vector2(700, 300)
@@ -224,6 +225,23 @@ func check_scale() -> void:
 	check(loaded.hud_scale == 1.3, "The HUD scale setting persists")
 
 
+func check_hull_projection(hud: FlightHud) -> void:
+	var camera := sector.player.camera
+	var ally := Pilot.new()
+	sector.add_child(ally)
+	ally.global_transform = camera.global_transform.translated_local(Vector3(0, 0, -14))
+	var near_hull := hud.projected_hull(ally)
+	check(near_hull.has_area() and near_hull.has_point(hud.project(ally.global_position)), "Brackets enclose a close pilot's rendered model")
+	ally.global_transform = camera.global_transform.translated_local(Vector3(0, 0, -42))
+	var far_hull := hud.projected_hull(ally)
+	check(far_hull.has_area() and far_hull.size.x < near_hull.size.x * 0.5, "Cached hull bounds shrink in projection as a pilot pulls away")
+	ally.model.position.x += 3.0
+	check(hud.projected_hull(ally).get_center().x > far_hull.get_center().x, "A pilot's marker follows visual smoothing between snapshots")
+	ally.global_transform = camera.global_transform
+	check(not hud.projected_hull(ally).has_area(), "Hulls that straddle the camera cannot block the entire HUD")
+	ally.free()
+
+
 func check_contact_captions(hud: FlightHud) -> void:
 	# The Scout 3 caption normally falls across the gate bracket at 1440p.
 	var scout := Rect2(600, 300, 24, 24)
@@ -244,6 +262,22 @@ func check_contact_captions(hud: FlightHud) -> void:
 	var shifted := hud.caption_rect(below, false)
 	check(shifted.has_area() and shifted.end.x < hud.reticle_bounds.position.x and shifted.position.y == below.position.y, "A wide gate label clears the reticle without leaving its bracket")
 	hud.reticle_bounds = Rect2()
+	# A pilot six metres away fills much more than the default 24 px bracket.
+	var close_ship := Rect2(480, 210, 264, 114)
+	hud.marker_symbols.assign([close_ship, gate])
+	var high := hud.caption_rect(below, false, close_ship.size.y, 37)
+	check(high.has_area() and high.end.y < close_ship.position.y, "A nearby pilot's alternate caption clears the entire visible hull")
+	hud.marker_symbols.pop_back()
+	hud.draw_pending_captions()
+	check(hud.caption_rect(below, false, close_ship.size.y, 37) == high, "A passing gate does not bounce the pilot's caption straight back")
+	check(hud.caption_rect(below, false, close_ship.size.y, 42) == below, "Another pilot has an independent caption preference")
+	hud.draw_pending_captions()
+	hud.draw_pending_captions()
+	check(hud.caption_rect(below, false, close_ship.size.y, 37) == below, "A contact returning after leaving the view starts below")
+	var own_ship := Rect2(360, 312, 230, 160)
+	hud.marker_symbols.assign([scout, own_ship, Rect2(540, 230, 150, 69)])
+	var tucked := hud.caption_rect(below, true, scout.size.y, 73)
+	check(tucked.position.y == below.position.y and tucked.position.x > own_ship.end.x and tucked.position.x < scout.get_center().x, "The lock caption slides beside the player instead of jumping below the player's hull")
 	hud.marker_symbols.clear()
 
 
