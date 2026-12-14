@@ -18,6 +18,7 @@ func run() -> void:
 	var tile := bar.tiles[1]
 	check(bar.tiles[9].title.text == "—" and not bar.tiles[9].key_label.text.is_empty(), "An unassigned flight slot marks its binding as vacant")
 	check(bar.tiles[8].amount.text.is_empty(), "An idle unload action does not advertise zero rounds")
+	check(bar.tiles[9].get_tooltip(Vector2.ZERO).is_empty(), "Vacant shortcuts do not promise a flight action")
 	var notices := [0]
 	tile.amount.theme_changed.connect(func(): notices[0] += 1)
 	var styles := [0]
@@ -75,6 +76,8 @@ func run() -> void:
 	check(picker_tile.amount.text == shown_before, "Hidden picker tiles are not refreshed")
 	bar.begin_editing()
 	check(bar.tiles[9].title.text == "Empty", "Editing identifies the free slot")
+	var empty_help := bar.tiles[9].get_tooltip(Vector2.ZERO)
+	check(empty_help.contains("assign") and not empty_help.contains("Press"), "Vacant slots explain assignment while editing")
 	check(picker_tile.amount.text == "777" and tile.amount.text == "777", "Opening the picker refreshes its tiles")
 	bar.close_picker()
 	bar.config.reset_slots()

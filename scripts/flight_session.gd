@@ -1762,6 +1762,13 @@ func loot_for_map(map: int) -> Dictionary:
 	return result
 
 
+static func arrival_notice(map: int, include_hint := true) -> String:
+	var arrival := "Arrived at %s." % SectorMaps.MAPS[map]["name"]
+	if include_hint:
+		arrival += " Gates are protected; press %s nearby to return." % GameSettings.binding_text("jump_gate")
+	return arrival
+
+
 func finish_local_jump() -> void:
 	sector.player.velocity = Vector3.ZERO
 	sector.player.pending_look = Vector2.ZERO
@@ -1776,6 +1783,6 @@ func finish_local_jump() -> void:
 	if not arena.is_empty():
 		sector.notify("Entered the %s. The gate behind you returns to M1 between waves (%s)." % [GalaxyGates.info(arena)["arena"], GameSettings.binding_text("jump_gate")])
 	else:
-		sector.notify("Arrived at %s. Gates are protected; press %s nearby to return." % [SectorMaps.MAPS[sector.map_id]["name"], GameSettings.binding_text("jump_gate")])
+		sector.notify(arrival_notice(sector.map_id))
 	WarpTransit.play(sector)
 	reveal_jump()

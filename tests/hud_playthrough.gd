@@ -48,7 +48,8 @@ func run() -> void:
 		# The bar shares the cards' bottom edge wherever it fits between them,
 		# which every window does at the 1440 x 900 stretch base.
 		var bar := hud.ammo_bar.get_rect()
-		if pixels.x >= 1440:
+		check(not bar.grow(24).has_point(hud.size * 0.5), "The quickslot bar clears the aiming area at %d" % pixels.x)
+		if pixels.x >= 1440 or pixels == Vector2i(960, 600):
 			check(is_equal_approx(bar.end.y, hud.ship_rect().end.y) and bar.end.y <= hud.layout.rect_for("controls").position.y - 8, "The quickslot bar sits on the bottom edge above the control hints at %d" % pixels.x)
 		else:
 			check(bar.end.y <= hud.ship_rect().position.y - 8, "The quickslot bar stacks above the status cards at %d" % pixels.x)
@@ -90,6 +91,7 @@ func run() -> void:
 		sector.notify("Reward pending: wallet full. Cargo full; return to Outpost 01 to trade.")
 		sector.show_performance = true
 		await capture("hud-alerts-%d" % pixels.x)
+		check(not hud.layout.rect_for("performance").intersects(hud.ship_rect()), "Performance figures clear the ship name at %d" % pixels.x)
 		sector.show_performance = false
 		sector.active_contracts["scout"]["required"] = 3
 		sector.active_contracts["scout"]["progress"] = 1

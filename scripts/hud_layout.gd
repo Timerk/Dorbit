@@ -130,7 +130,9 @@ func default_rect(id: String) -> Rect2:
 		"radiation": return Rect2(maxf(FlightHud.SIDE_MARGIN, (size.x - 764) * 0.5), 248, 410, 62)
 		"reticle": return Rect2(size * 0.5 - Vector2(48, 20), Vector2(96, 40))
 		"autopilot": return Rect2(hud.navigation.radar_rect().position + Vector2(14, 190), Vector2(170, 26))
-		"performance": return Rect2(FlightHud.SIDE_MARGIN, hud.objectives_rect().end.y + 192, 350, 26)
+		"performance":
+			var top := minf(hud.objectives_rect().end.y + 192, hud.ship_rect().position.y - 29)
+			return Rect2(FlightHud.SIDE_MARGIN, top, FlightHud.CARD_WIDTH, 26)
 		"tutorial": return hud.tutorial_rect()
 		"netcode": return Rect2(Vector2(size.x - FlightHud.SIDE_MARGIN - NetcodeOverlay.SIZE.x, hud.navigation.radar_rect().end.y + 14), NetcodeOverlay.SIZE)
 	return Rect2()
@@ -140,9 +142,13 @@ func default_rect(id: String) -> Rect2:
 func speed_rect() -> Rect2:
 	var low := Rect2(hud.ship_rect().end.x + 20, size.y - 124, 130, 50)
 	var bar := hud.ammo_bar.default_rect()
-	if size.x >= 1200 and (hud.ammo_bar.config.vertical or not low.grow(12).intersects(bar)):
+	if size.x >= 1200 and not hud.ammo_bar.needs_dock(bar) and (hud.ammo_bar.config.vertical or not low.grow(12).intersects(bar)):
 		return low
 	return Rect2(low.position.x, size.y - 236, 130, 50)
+
+
+func placed(id: String) -> bool:
+	return entries.get(id, NO_ENTRY).has("position")
 
 
 func shown(id: String) -> bool:
@@ -206,7 +212,11 @@ func begin_draw(canvas: Control, id: String, always: bool = false) -> bool:
 	# Launches and jumps slide each panel in from its nearest edge while it fades up.
 	var amount := hud.reveal(id)
 	hud.fade = amount
-	draw_origin = actual.position - base.position * factor + hud.reveal_offset(actual, amount)
+	draw_origin = actual.position - base.position * factor
+	# Aim stays on axis. Fade Speed in place when sliding down would
+	# cross the first row of the docked quickslots.
+	if id != "reticle" and not (id == "speed" and hud.ammo_bar.needs_dock(hud.ammo_bar.default_rect())):
+		draw_origin += hud.reveal_offset(actual, amount)
 	draw_factor = factor
 	canvas.draw_set_transform(draw_origin, 0, Vector2.ONE * factor)
 	return true
