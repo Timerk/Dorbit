@@ -34,7 +34,7 @@ var owned_ships: Array[String] = []
 var slot_rows: VBoxContainer
 var slot_headers: Dictionary[String, Label] = {}
 var targets_enabled := false
-var inspected: EquipmentTile
+var inspected: Button
 var current_slot_model: String = ""
 var specifications: PanelContainer
 var stat_values: Dictionary[String, Label] = {}
@@ -91,6 +91,8 @@ func _ready() -> void:
 	remove_button = StationUi.button(fitting_rows, "REMOVE", func(): move_item(selected_item, ""))
 	remove_button.mouse_entered.connect(preview_removal)
 	remove_button.focus_entered.connect(preview_removal)
+	remove_button.mouse_exited.connect(leave_inspection.bind(remove_button))
+	remove_button.focus_exited.connect(leave_inspection.bind(remove_button))
 	trade_button = StationUi.button(fitting_rows, "PLAYER TRADE", func(): trade_menu.open())
 	var trade_layer := CanvasLayer.new()
 	trade_layer.layer = 9
@@ -202,7 +204,9 @@ func slots_kind(slot: String) -> String:
 
 func rebuild_slots(model_id: String) -> void:
 	var available := Equipment.slots(inventory()) if not inventory().is_empty() else ShipCatalog.slots(model_id)
-	if current_slot_model == model_id and slots.keys() == available.keys():
+	# The catalogue starts with launchers. The UI groups lasers first.
+	# Keep the focused control alive across replies that only move items.
+	if current_slot_model == model_id and slots.size() == available.size() and available.has_all(slots.keys()):
 		return
 	current_slot_model = model_id
 	for child in slot_rows.get_children():
@@ -447,7 +451,7 @@ func update_targets() -> void:
 
 func update_detail() -> void:
 	var id := selected_item
-	if is_instance_valid(inspected) and inspected.is_inside_tree() and not inspected.item_id.is_empty():
+	if is_instance_valid(inspected) and inspected is EquipmentTile and inspected.is_inside_tree() and not inspected.item_id.is_empty():
 		id = inspected.item_id
 	var item: Dictionary = inventory().get("items", {}).get(id, {})
 	if item.is_empty():
@@ -476,8 +480,8 @@ func inspect_tile(tile: EquipmentTile) -> void:
 		preview.text = ""
 
 
-func leave_tile(tile: EquipmentTile) -> void:
-	if inspected == tile:
+func leave_inspection(button: Button) -> void:
+	if inspected == button and not button.has_focus():
 		inspected = null
 		update_detail()
 		preview.text = ""
@@ -485,6 +489,7 @@ func leave_tile(tile: EquipmentTile) -> void:
 
 func preview_removal() -> void:
 	if not selected_item.is_empty():
+		inspected = remove_button
 		show_proposal(selected_item, "")
 
 

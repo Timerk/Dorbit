@@ -40,8 +40,8 @@ func _ready() -> void:
 	pressed.connect(func(): screen.choose(self))
 	mouse_entered.connect(func(): screen.inspect_tile(self))
 	focus_entered.connect(func(): screen.inspect_tile(self))
-	mouse_exited.connect(func(): screen.leave_tile(self))
-	focus_exited.connect(func(): screen.leave_tile(self))
+	mouse_exited.connect(screen.leave_inspection.bind(self))
+	focus_exited.connect(screen.leave_inspection.bind(self))
 	refresh()
 
 

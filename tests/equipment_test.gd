@@ -126,6 +126,8 @@ func check_inventory_layout(client: Sector) -> void:
 	destination.grab_focus()
 	await settle()
 	check(fitting.preview.text.contains("After install") and fitting.selected_item == "layout-0", "Keyboard focus previews the destination without moving the selection")
+	destination.mouse_exited.emit()
+	check(fitting.preview.text.contains("After install"), "Pointer exit preserves a keyboard-focused proposal")
 	destination.release_focus()
 	check(fitting.preview.text.is_empty(), "Leaving the destination clears the proposal")
 	combat.station_pending = true
@@ -188,8 +190,14 @@ func check_quick_equip() -> void:
 	await click_item(client, fitting.stored["purchase-1"])
 	check(combat.inventory["revision"] == 9, "Shift-click respects station damage restrictions")
 	client.player.time_since_hit = 5
+	var original_slot := fitting.slots["laser2"]
 	await click_item(client, fitting.stored["purchase-1"], true, 2)
 	check(combat.inventory["revision"] == 10 and fitting.slots["laser2"].item_id == "purchase-1", "Rapid Shift-clicks commit once into the first empty laser slot")
+	check(is_instance_valid(original_slot) and original_slot == fitting.slots["laser2"], "The server reply preserves controls when the slot layout is unchanged")
+	fitting.remove_button.mouse_entered.emit()
+	check(fitting.preview.text.contains("After removal"), "Inspecting Remove previews the new stats")
+	fitting.remove_button.mouse_exited.emit()
+	check(fitting.preview.text.is_empty(), "Leaving Remove restores the item detail")
 	check(fitting.slot_headers["laser"].text.ends_with("2 / 4") and not fitting.slots["laser2"].is_target, "Fitted capacity and destination markers follow the server reply")
 	for index in [2, 3]:
 		await click_item(client, fitting.stored["purchase-%d" % index])
