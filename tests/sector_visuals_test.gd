@@ -430,6 +430,14 @@ func check_collector_clearance(backdrop: Node3D, map: int) -> void:
 		check(collectors.size() == 2, "Both Outer Patrol collectors are present")
 	elif map == 3:
 		check(collectors.size() == 3, "Frontier retains all three extractors")
+		var surface := planet.material_override as ShaderMaterial
+		var axis = surface.get_shader_parameter("mining_axis")
+		for machine: Node3D in collectors:
+			var endpoint := orbit.to_global(machine.get_meta("extraction_target"))
+			var direction := planet.to_local(endpoint).normalized()
+			var facing := Vector2(direction.x, direction.z)
+			check(axis is Vector2 and facing.dot(axis) > 0.98 and absf(facing.dot(Vector2(axis.y, -axis.x)) + 0.12) < 0.01
+				and absf(direction.y - 0.08) < 0.01, "Frontier streams land inside the rotated surface excavation")
 		check_captured_ring(orbit.get_node("CapturedHumanRing"), planet, collectors)
 
 

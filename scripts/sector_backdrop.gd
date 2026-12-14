@@ -6,7 +6,7 @@ const THEMES := [
 	{"planet": Vector3(-1900, 1050, -3400), "radius": 1300.0, "ocean": Color("164a70"), "land": Color("637457"), "atmosphere": Color("4789d4"), "water": 1.0, "clouds": 0.65, "mining": 0.0, "cool": Color("215d93"), "warm": Color("347c91"), "light": Color("74b7ce")},
 	{"planet": Vector3(2000, 1020, -3550), "radius": 1350.0, "ocean": Color("554632"), "land": Color("b48a56"), "atmosphere": Color("b68d52"), "water": 0.0, "clouds": 0.08, "mining": 1.0, "cool": Color("80653a"), "warm": Color("c48a3c"), "light": Color("e0b46a")},
 	{"planet": Vector3(-1830, 570, -4290), "radius": 865.0, "ocean": Color("382c29"), "land": Color("916957"), "atmosphere": Color("b36045"), "water": 0.0, "clouds": 0.04, "mining": 0.8, "cool": Color("68362e"), "warm": Color("bc5940"), "light": Color("d98660")},
-	{"planet": Vector3(-3650, 890, -1220), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.18, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
+	{"orbit_yaw": PI * 0.5, "planet": Vector3(-3650, 890, -1220), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.18, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
 	# Vashar Rift: the faction's staging space beyond the gate.
 	{"planet": Vector3(-1700, 900, -3600), "radius": 1500.0, "ocean": Color("1a0f24"), "land": Color("3b2346"), "atmosphere": Color("b04cff"), "water": 0.0, "clouds": 0.0, "mining": 1.0, "cool": Color("3a1752"), "warm": Color("b0367f"), "light": Color("c86bff")},
 	# Korrath Bastion: a scorched forge world behind the siege fleet.
@@ -195,11 +195,11 @@ static func build_structures(root: Node3D, map: int) -> void:
 		var orbit := Node3D.new()
 		orbit.name = "FrontierOrbit"
 		orbit.position = planet_position
-		orbit.rotation.y = PI * 0.5
+		orbit.rotation.y = theme["orbit_yaw"]
 		root.add_child(orbit)
 		captured_ring(orbit, Vector3.ZERO, radius * 1.3)
 		# Tighten the cluster in its own plane, clear of the two broken spans.
-		planet_collectors(orbit, Vector3.ZERO, radius, 3, Vector3(480, -800, radius + 330), 0.78)
+		planet_collectors(orbit, Vector3.ZERO, radius, 3, Vector3(360, -1110, radius + 330), 0.7)
 		alien_relay(root, Vector3(-1650, 120, -2450))
 		human_relay(root, Vector3(-1500, -160, -2150), 1.0)
 		alien_relay(root, Vector3(1750, -250, 1800), 0.55)
@@ -262,6 +262,9 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 	surface.set_shader_parameter("surface_rotation", 0.16 if theme["water"] == 1.0 else seed_value*0.17)
 	surface.set_shader_parameter("atmosphere_color", theme["atmosphere"])
 	surface.set_shader_parameter("mining_amount", theme["mining"])
+	if label == "ColonyPlanet" and theme.has("orbit_yaw"):
+		var yaw: float = theme["orbit_yaw"]
+		surface.set_shader_parameter("mining_axis", Vector2(sin(yaw), cos(yaw)))
 	surface.set_shader_parameter("terrain_seed", seed_value)
 	surface.set_shader_parameter("settlement_amount", settlements)
 	surface.set_shader_parameter("water_amount", theme["water"])
