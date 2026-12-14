@@ -4,6 +4,16 @@ extends RefCounted
 
 const EFFECT_LIMIT: int = 64
 const HULL_FLASH_OFFSET: float = 0.08
+# Local centres for the damage effect on asymmetric hulls. The full bounds
+# include wings and fins, and their centre can be in empty space.
+const PILOT_HIT_CENTERS := {
+	"goliath": Vector3(0, -0.32, 0.9),
+	"leonov": Vector3(0, -0.2, 0.7),
+	"spearhead": Vector3(0, -0.79, 0),
+	"aegis": Vector3(0, 0, 1.15),
+	"nostromo": Vector3(0, -0.16, 0),
+	"phoenix": Vector3(0, 0.51, 0),
+}
 const DESTRUCTION_LIMIT: int = 80
 const EXPLOSION_DURATION: float = 1.2
 const EFFECT_LIGHT_LIMIT: int = 12 # Laser, rocket and blast lights stay within the renderer's light budget.
@@ -553,6 +563,11 @@ static func hull_bounds(model: Node3D) -> AABB:
 	return model.get_meta("hud_bounds")
 
 
+static func pilot_hit_center(pilot: Pilot) -> Vector3:
+	var center: Vector3 = PILOT_HIT_CENTERS.get(pilot.ship_model, hull_bounds(pilot.model).get_center())
+	return pilot.model.global_basis * center
+
+
 ## World-space offset from the rendered centre. The pilot's imported hull is
 ## centred on its model, which can bank and move independently of the body.
 static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
@@ -560,11 +575,10 @@ static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
 		var model: Node3D = ship.model
 		var box := hull_bounds(model)
 		if box.has_volume() and not direction.is_zero_approx():
-			# Aim into the central fifth of the hull. The depth test stops the
-			# ribbon at the plating even on the taper ahead of the cockpit.
+			# Aim inside the fuselage. The depth test stops the ribbon at the plating.
 			var radii := box.size * 0.1
 			var ray := model.global_basis.inverse() * direction
-			return model.global_basis * box.get_center() + direction * (1.0 / (ray / radii).length() + HULL_FLASH_OFFSET)
+			return pilot_hit_center(ship) + direction * (1.0 / (ray / radii).length() + HULL_FLASH_OFFSET)
 	# Visual mesh bounds approximate the surface, so sparks are not buried in long noses.
 	# This ray never touches the physics world or participates in damage validation.
 	var distance := 0.0

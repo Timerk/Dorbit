@@ -199,7 +199,40 @@ func pilot_contact_checks(world: Node3D) -> void:
 	check(ribbon.to_global(Vector3.UP * 0.5).distance_to(endpoint) < 0.001 and SectorVisuals.hull_contact(pilot, -pilot.model.global_basis.z).length() < 1.1,
 		"A replacement Pinhole gets its own bounds and does not inherit the previous beam")
 	laser.free()
+	fleet_contact_checks(pilot)
 	pilot.free()
+
+
+func fleet_contact_checks(pilot: Pilot) -> void:
+	pilot.position = Vector3(250, 10, 0)
+	pilot.set_visual_offset(Vector3.ZERO)
+	# The Pinhole's deep, rounded nose used to swallow the entire cooling mark.
+	var nose := SectorVisuals.hull_contact(pilot, -pilot.model.global_basis.z)
+	CombatVfx.scorch(pilot, nose)
+	var mark := pilot.model.get_node("Scorch0") as MeshInstance3D
+	var reaches_plating := false
+	for mesh: MeshInstance3D in pilot.model.find_children("*", "MeshInstance3D", true, true):
+		var point := mesh.to_local(mark.global_position)
+		for vertex: Vector3 in mesh.mesh.get_faces():
+			if vertex.distance_to(point) < 0.24: # Smallest scorch radius.
+				reaches_plating = true
+				break
+	check(reaches_plating, "Pinhole's cooling mark reaches the nose plating")
+
+	# Shots into gaps between wings and fuselage, including a full strafe bank.
+	var shots := {
+		"goliath": Vector3(0, -0.3, -1), "leonov": Vector3(-0.9, 0, -1),
+		"spearhead": Vector3(-0.9, -0.2, -1), "aegis": Vector3(-0.2, 0.5, -1),
+		"nostromo": Vector3(0.6, 0.3, -1),
+	}
+	for id: String in shots:
+		pilot.set_ship_model(id)
+		if id in ["aegis", "nostromo"]:
+			pilot.model.rotation.z = -0.23
+		var incoming: Vector3 = pilot.model.global_basis * shots[id]
+		var contact := SectorVisuals.hull_contact(pilot, incoming.normalized())
+		check(on_chase_silhouette(pilot, pilot.model.global_position + contact),
+			"Incoming laser ends on the visible %s hull" % id)
 
 
 func shared_resource_checks() -> void:

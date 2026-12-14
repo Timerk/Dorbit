@@ -322,7 +322,9 @@ static func hit_sparks(context: Node, point: Vector3, jet: Vector3, size: float,
 static func scorch(ship: Node3D, contact: Vector3) -> void:
 	if not ship is SpaceShip or not ship.is_inside_tree():
 		return
+	var center := Vector3.ZERO
 	if ship is Pilot and is_instance_valid(ship.model):
+		center = SectorVisuals.pilot_hit_center(ship)
 		ship = ship.model
 	var marks: Array = ship.get_meta("scorch_marks", [])
 	var mark: MeshInstance3D
@@ -342,7 +344,7 @@ static func scorch(ship: Node3D, contact: Vector3) -> void:
 		if previous != null and previous.is_valid():
 			previous.kill()
 	# Undo the flash clearance in metres, independent of hull length.
-	mark.position = ship.global_basis.inverse() * contact.move_toward(Vector3.ZERO, SectorVisuals.HULL_FLASH_OFFSET)
+	mark.position = ship.global_basis.inverse() * contact.move_toward(center, SectorVisuals.HULL_FLASH_OFFSET)
 	mark.scale = Vector3.ONE * randf_range(0.48, 0.68)
 	mark.set_instance_shader_parameter("seed", randf())
 	mark.show()
