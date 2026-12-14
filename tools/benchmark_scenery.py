@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -34,6 +35,8 @@ def main():
                 command = [str(args.engine.resolve()), "--path", str(args.project.resolve()), "--max-fps", "60"]
                 if dedicated:
                     command.append("--headless")
+                elif sys.platform == "win32":
+                    command = [sys.executable, str(ROOT / "tools/background.py"), *command, "--audio-driver", "Dummy"]
                 command += ["--script", "res://tests/scenery_startup_benchmark.gd", "--", "--port=25993"]
                 if dedicated:
                     command.append("--server")

@@ -110,6 +110,9 @@ jobs:
         run: echo "Documentation-only PR; game builds skipped." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: needs.changes.outputs.build == 'true'
+      - name: Test background launcher
+        if: needs.changes.outputs.build == 'true'
+        run: python -m unittest discover -s tests -p background_test.py
       - name: Test local offline launcher
         if: needs.changes.outputs.build == 'true'
         shell: pwsh

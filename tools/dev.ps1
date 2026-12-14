@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('setup', 'check', 'build', 'web', 'run', 'editor', 'bot')]
+    [ValidateSet('setup', 'check', 'build', 'web', 'run', 'background', 'editor', 'bot')]
     [string]$Task = 'run'
 )
 
@@ -157,6 +157,10 @@ if (-not (Test-GodotInstall $engineDir)) {
     throw 'Run tools/dev.ps1 setup first to download the pinned Godot editor.'
 }
 
+if ($Task -eq 'run' -and ($env:CODEX_THREAD_ID -or $env:CODEX_SESSION_ID)) {
+    $Task = 'background'
+}
+
 switch ($Task) {
     'check' {
         Invoke-Godot @('--headless', '--path', $projectRoot, '--editor', '--import')
@@ -218,6 +222,12 @@ switch ($Task) {
             Write-Host ('{0,-34} {1,12:N0} bytes' -f $_.Name, $_.Length)
         }
         Write-Host 'Serve it with: python -m http.server 8060 --directory build/web'
+    }
+    'background' {
+        # A plain launch is a bounded smoke test. Scripts normally quit themselves.
+        if (-not $args.Count) { $args = @('--quit-after', '300') }
+        & python (Join-Path $PSScriptRoot 'background.py') --temporary-profile $engine --path $projectRoot --audio-driver Dummy --max-fps 60 @args
+        exit $LASTEXITCODE
     }
     'run' { & $engine --path $projectRoot }
     'editor' { & $engine --path $projectRoot --editor }
