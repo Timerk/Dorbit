@@ -9,7 +9,7 @@ const LAUNCH_CONFIRMATION := "Launched at Outpost 01."
 const INPUT_TIMEOUT_TICKS: int = InputBuffer.TIMEOUT_TICKS
 const CONNECT_TIMEOUT: float = 10.0
 # Bump when packet contents or shared physics change without an RPC signature change.
-const NETWORK_SCHEMA: int = 26
+const NETWORK_SCHEMA: int = 27
 ## ENet packet throttle for every server/client peer: [interval ms,
 ## acceleration, deceleration]. ENet's default deceleration (2) discards
 ## unreliable packets at the sender whenever one round trip exceeds the

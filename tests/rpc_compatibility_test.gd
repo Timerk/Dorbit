@@ -69,14 +69,15 @@ func run() -> void:
 	# without revisions, so only the schema separates their fingerprints.
 	var preview := server.session.protocol_fingerprint(17)
 	check(preview != server.session.protocol_fingerprint(), "Profile revisions change the protocol fingerprint")
-	check(FlightSession.NETWORK_SCHEMA == 26 and server.session.protocol_fingerprint(25) != server.session.protocol_fingerprint(),
-		"Delta snapshots and their input acknowledgements change the protocol fingerprint")
-	var preview_server := func(id: int): server.multiplayer.send_auth(id, JSON.stringify({"nonce": "00".repeat(32), "protocol": preview}).to_utf8_buffer())
-	server.multiplayer.peer_authenticating.connect(preview_server)
+	var prior_station := server.session.protocol_fingerprint(26)
+	check(FlightSession.NETWORK_SCHEMA == 27 and prior_station != server.session.protocol_fingerprint(),
+		"The changed station collision layout requires matching client and server builds")
+	var prior_server := func(id: int): server.multiplayer.send_auth(id, JSON.stringify({"nonce": "00".repeat(32), "protocol": prior_station}).to_utf8_buffer())
+	server.multiplayer.peer_authenticating.connect(prior_server)
 	client.session.join("127.0.0.1", test_port(24683))
 	await attempt_ended(client, "the incompatible login attempt ends")
-	check(not client.session.active and client.session.status.contains("build"), "Clients reject schema 17 preview servers")
-	server.multiplayer.peer_authenticating.disconnect(preview_server)
+	check(not client.session.active and client.session.status.contains("build"), "Clients reject servers with the previous station collision layout")
+	server.multiplayer.peer_authenticating.disconnect(prior_server)
 	server.multiplayer.peer_authenticating.connect(server.session.begin_authentication)
 	client.multiplayer.auth_callback = func(id: int, data: PackedByteArray):
 		var envelope: Dictionary = JSON.parse_string(data.get_string_from_utf8())

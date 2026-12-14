@@ -1,6 +1,6 @@
 # Dorbit game requirements and development plan
 
-Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 26. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
+Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 27. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
 
 This document records the planning discussion. Proposed values and open questions are marked separately so they can be adjusted through playtesting.
 
@@ -1325,10 +1325,11 @@ spawn retain their current values. The user requested doubling the service radiu
 to 120 m and matching protection to that same 120 m radius;
 protection is around the service point, not the entire station. The larger upper
 hangars and outer docking arms do not extend station services or protection.
-Clients and dedicated servers load the same 53 simple collision boxes, with
-open hangar entrances. Autopilot chooses a clear service approach when the tower
-or reactor occupies its usual radial stopping point. The physical station layout change was introduced in network schema 16; current
-schema 21 requires matching builds. This layout change did not change saves.
+Clients and dedicated servers load the same collision boxes. Autopilot chooses
+a clear service approach when the tower or reactor occupies its usual radial
+stopping point. The larger station layout was introduced in network schema
+16 and revised in schema 27. Matching builds are required. The layout changes
+preserve saves.
 Final visual acceptance, scale, approach comfort and group performance remain
 playtesting decisions within Milestone 3.
 
@@ -1350,6 +1351,12 @@ maintenance rails and antenna clusters. Hull weathering follows the scale of
 the assemblies, and raised equipment and recessed panels define the larger
 surface breaks. The service deck has worn landing marks, lift covers and
 approach lights. The detail shares the station mesh and its distance LODs.
+
+The massing pass closes the upper frame stack with a solid aft pressure spine,
+offset machinery shoulders and a broad octagonal habitat drum. Two rows of
+warm observation windows read along the drum even on its shadow side. The
+lower launch and transfer bays retain their existing entrances and physics.
+The updated upper hull and existing lower structure use 47 box colliders.
 
 ### Realistic in-flight lighting and effects
 
