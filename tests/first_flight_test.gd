@@ -158,8 +158,12 @@ func check_departure(client: Sector) -> void:
 	check(camera.hull.global_position.distance_to(Sector.STATION_POSITION + BayDeparture.PAD) < 1.0, "The active hull lifts from inside the service bay")
 	await settle(0.18)
 	check(client.story_sites.comm_time == briefing and briefing > 0.0, "The briefing waits for the pilot to see it")
+	camera.elapsed = 0.79
+	camera.frame(0.0)
+	check(-camera.hull.global_basis.z.y > 0.08, "The hull pitches up as the drives lift it off the pad")
 	camera.elapsed = BayDeparture.CUT - 0.01
 	camera.frame(0.0)
+	check(absf(camera.hull.global_basis.z.y) < 0.001, "The hull levels out before the broadside")
 	var mouth := camera.hull.global_position - Sector.STATION_POSITION
 	var last_inside := camera.global_basis
 	var inside_fov := camera.fov
@@ -174,8 +178,8 @@ func check_departure(client: Sector) -> void:
 		camera.frame(0.0)
 		var offset := camera.global_position - camera.hull.global_position
 		if step == 0:
-			check(last_inside.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()) < deg_to_rad(65.0), "The bay camera establishes the broadside direction before the cut")
-			check(absf(camera.fov - inside_fov) <= 13, "The exterior cut retains a similar field of view")
+			check(last_inside.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()) < deg_to_rad(50.0), "The bay camera establishes the broadside direction before the cut")
+			check(absf(camera.fov - inside_fov) <= 10, "The exterior cut retains a similar field of view")
 			var bearing := offset.slide(Vector3.UP)
 			check(bearing.angle_to(camera.hull.global_basis.x) < deg_to_rad(5.0), "The exterior cut opens broadside with the bay clear of the hull")
 		minimum_elevation = minf(minimum_elevation, offset.normalized().dot(camera.hull.global_basis.y))
