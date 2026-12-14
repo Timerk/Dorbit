@@ -7,6 +7,7 @@ const ROW_COLORS := {"defense": FlightHud.CYAN, "economy": Color("c99bff"), "off
 var sector: Sector
 var selected := "reinforced_plating"
 var nodes: Dictionary[String, Button] = {}
+var titles: Dictionary[String, Label] = {}
 var levels: Dictionary[String, Label] = {}
 var connectors: Dictionary[String, ColorRect] = {}
 var summary: Label
@@ -15,7 +16,10 @@ var detail_row: Label
 var detail_image: TextureRect
 var artwork: Dictionary[String, Texture2D] = {}
 var detail_effect: Label
+var prerequisite: Label
 var detail_cost: Label
+var needed: Label
+var held_amounts: Label
 var learn_button: Button
 var reset_button: Button
 var test_points_button: Button
@@ -38,10 +42,11 @@ func _ready() -> void:
 	tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tree.size_flags_stretch_ratio = 1.8
 	var tree_rows := StationUi.rows(tree, 16)
-	tree_rows.add_theme_constant_override("separation", 14)
+	tree_rows.add_theme_constant_override("separation", 10)
 	for row: String in Research.ROWS:
-		StationUi.heading(tree_rows, Research.ROW_NAMES[row].to_upper(), 14, ROW_COLORS[row]).add_theme_font_override("font", StationUi.tracked(true, 3))
+		StationUi.heading(tree_rows, Research.ROW_NAMES[row].to_upper(), 17, ROW_COLORS[row]).add_theme_font_override("font", StationUi.tracked(true, 3))
 		var line := HBoxContainer.new()
+		line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		line.add_theme_constant_override("separation", 0)
 		tree_rows.add_child(line)
 		for id: String in Research.ROWS[row]:
@@ -52,27 +57,41 @@ func _ready() -> void:
 				connector.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				line.add_child(connector)
 				connectors[id] = connector
-			skill_node(line, id, row)
+			skill_node(line, id)
 	var detail := StationUi.card(body)
 	detail.custom_minimum_size.x = 340
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var detail_rows := StationUi.rows(detail, 16)
 	detail_rows.add_theme_constant_override("separation", 10)
-	detail_row = StationUi.heading(detail_rows, "", 13, StationUi.MUTED)
+	detail_row = StationUi.heading(detail_rows, "", 16)
 	detail_title = StationUi.heading(detail_rows, "", 26)
 	detail_image = TextureRect.new()
 	detail_image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	detail_image.custom_minimum_size = Vector2(0, 128)
+	detail_image.custom_minimum_size = Vector2(0, 96)
+	detail_image.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	detail_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	detail_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	detail_rows.add_child(detail_image)
-	detail_effect = StationUi.text(detail_rows, "", 16)
-	detail_cost = StationUi.text(detail_rows, "", 16, StationUi.MUTED)
-	detail_cost.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_effect = StationUi.text(detail_rows, "", 19)
+	prerequisite = StationUi.text(detail_rows, "", 18, StationUi.AMBER)
+	detail_rows.add_child(HSeparator.new())
+	var costs := HBoxContainer.new()
+	costs.add_theme_constant_override("separation", 20)
+	detail_rows.add_child(costs)
+	detail_cost = StationUi.text(costs, "", 18)
+	# All three columns share line breaks, including at the narrowest width.
+	detail_cost.autowrap_mode = TextServer.AUTOWRAP_OFF
+	detail_cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	needed = StationUi.text(costs, "", 18)
+	held_amounts = StationUi.text(costs, "", 18, StationUi.DISABLED_INK)
+	for column: Label in [needed, held_amounts]:
+		column.autowrap_mode = TextServer.AUTOWRAP_OFF
+		column.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	learn_button = StationUi.button(detail_rows, "RESEARCH", learn)
 	StationUi.primary(learn_button)
 	reset_button = StationUi.button(detail_rows, "RESET TREE", func(): sector.session.combat.request_station("research_reset", ""))
+	reset_button.add_theme_color_override("font_disabled_color", StationUi.DISABLED_INK)
 	test_points_button = StationUi.button(detail_rows, "Preview: +%d research points" % PilotStore.PREVIEW_RESEARCH_GRANT, func(): sector.session.combat.request_station("test_research", ""))
 	test_points_button.tooltip_text = "Adds saved test research points on an authorized preview server."
 	test_points_button.hide()
@@ -84,12 +103,18 @@ func _ready() -> void:
 	hide()
 
 
-func skill_node(parent: Node, id: String, row: String) -> void:
+func skill_node(parent: Node, id: String) -> void:
 	var button := StationUi.button(parent, "", func(): selected = id)
 	button.custom_minimum_size = Vector2(128, 148)
 	button.toggle_mode = true
-	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var active := StationUi.chamfer(Color("362718"), StationUi.AMBER, 0, 10)
+	active.set_border_width_all(2)
+	active.border_width_left = 5
+	for state: String in ["pressed", "hover_pressed"]:
+		button.add_theme_stylebox_override(state, active)
 	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 2)
 	button.add_child(rows)
 	rows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	rows.offset_left = 8
@@ -101,15 +126,21 @@ func skill_node(parent: Node, id: String, row: String) -> void:
 	var illustration := TextureRect.new()
 	illustration.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	illustration.texture = artwork[id]
-	illustration.custom_minimum_size = Vector2(0, 64)
+	illustration.custom_minimum_size = Vector2(0, 58)
+	illustration.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_child(illustration)
-	var name_label := StationUi.text(rows, Research.SKILLS[id]["name"].to_upper(), 14, ROW_COLORS[row])
+	var name_label := StationUi.text(rows, Research.SKILLS[id]["name"].to_upper(), 18)
+	name_label.add_theme_font_override("font", StationUi.BOLD)
+	name_label.add_theme_constant_override("line_spacing", -2)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_label.custom_minimum_size.y = 46
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	titles[id] = name_label
 	levels[id] = StationUi.heading(rows, "", 18)
 	levels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	levels[id].mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -165,30 +196,40 @@ func _process(_delta: float) -> void:
 		var previous := Research.previous_skill(id)
 		var unlocked := previous.is_empty() or Research.level(data, previous) >= Research.MAX_LEVEL
 		nodes[id].set_pressed_no_signal(id == selected)
-		nodes[id].modulate = Color.WHITE if unlocked else Color(1, 1, 1, 0.45)
-		StationUi.set_text(levels[id], "%d / %d" % [current, Research.MAX_LEVEL])
+		var accent: Color = ROW_COLORS[Research.row(id)]
+		levels[id].modulate = accent if unlocked else StationUi.DISABLED_INK
+		StationUi.set_text(levels[id], "%d / %d" % [current, Research.MAX_LEVEL] if unlocked else "LOCKED")
 		if connectors.has(id):
-			connectors[id].color = ROW_COLORS[Research.row(id)] if unlocked else StationUi.LINE
+			connectors[id].color = accent if unlocked else StationUi.LINE
 	var skill: Dictionary = Research.SKILLS[selected]
 	var row := Research.row(selected)
 	var current := Research.level(data, selected)
 	StationUi.set_text(detail_row, "%s  /  LEVEL %d OF %d" % [Research.ROW_NAMES[row].to_upper(), current, Research.MAX_LEVEL])
 	StationUi.set_text(detail_title, skill["name"].to_upper())
+	detail_row.modulate = ROW_COLORS[row]
 	if detail_image.texture != artwork[selected]:
 		detail_image.texture = artwork[selected]
 	StationUi.set_text(detail_effect, Research.describe(selected, current))
 	var cost := Research.cost(data, selected)
-	var lines: PackedStringArray = []
-	if cost.is_empty():
-		lines.append("Fully researched.")
-	else:
-		lines.append("NEXT LEVEL COSTS\n1 research point  /  %d held" % int(data["points"]))
-		for resource: String in cost:
-			lines.append("%d %s  /  %d in Foundry" % [cost[resource], CargoResources.TYPES[resource]["name"], int(lab.get(resource, 0))])
 	var previous := Research.previous_skill(selected)
-	if not previous.is_empty():
-		lines.append("\nRequires %s at level %d." % [Research.SKILLS[previous]["name"], Research.MAX_LEVEL])
-	StationUi.set_text(detail_cost, "\n".join(lines))
+	prerequisite.visible = not previous.is_empty() and Research.level(data, previous) < Research.MAX_LEVEL
+	if prerequisite.visible:
+		StationUi.set_text(prerequisite, "Complete %s  ·  %d / %d" % [Research.SKILLS[previous]["name"], Research.level(data, previous), Research.MAX_LEVEL])
+	needed.visible = not cost.is_empty()
+	held_amounts.visible = not cost.is_empty()
+	if cost.is_empty():
+		StationUi.set_text(detail_cost, "Fully researched.")
+	else:
+		var names := PackedStringArray(["NEXT LEVEL", "Research point"])
+		var amounts := PackedStringArray(["NEED", "1"])
+		var balances := PackedStringArray(["HELD", str(int(data["points"]))])
+		for resource: String in cost:
+			names.append(CargoResources.TYPES[resource]["name"])
+			amounts.append(str(cost[resource]))
+			balances.append(str(int(lab.get(resource, 0))))
+		StationUi.set_text(detail_cost, "\n".join(names))
+		StationUi.set_text(needed, "\n".join(amounts))
+		StationUi.set_text(held_amounts, "\n".join(balances))
 	var reason := StationUi.blocker(sector)
 	if reason.is_empty():
 		reason = Research.learn_blocker(data, selected, lab)
