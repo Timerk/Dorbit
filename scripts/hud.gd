@@ -43,6 +43,7 @@ const SEGMENTS := 20
 const HULL_WARNING := 0.3
 const SHIELD_RECOVERY_TIME := 2.0
 const SHIELD_RECOVERY_TAG := "SHIELD REGEN"
+const FLIGHT_VERBS := ["Steer", "Thrust", "Strafe"]
 ## Damage number colours: amber for hull, cyan for shield.
 const DAMAGE_HULL := Color("ffb340")
 const DAMAGE_SHIELD := Color("5fe6f5")
@@ -121,6 +122,7 @@ var story_hint_height := 0.0
 # Key-cap labels and widths for the controls pop-up, rebuilt after rebinding.
 var tip_keys: Array[Array] = []
 var tip_keys_key := Vector2i(-1, -1)
+var flight_hint_width := 0.0
 var navigation: FlightNavigation
 var ammo_bar: AmmoBar
 var netcode: NetcodeOverlay
@@ -282,7 +284,7 @@ func _process(delta: float) -> void:
 		target_shield.primed = false
 		target_hull.primed = false
 	if is_instance_valid(metered_target):
-		target_shield.update(metered_target.shield, metered_target.max_shield, delta)
+		target_shield.update_shield(metered_target.shield, metered_target.max_shield, delta)
 		target_hull.update(metered_target.hull, metered_target.max_hull, delta)
 	for alien_id: int in sector.aliens:
 		var enemy := sector.aliens[alien_id]
@@ -1173,7 +1175,16 @@ func notice_age(id: String) -> float:
 # or at the top while the first flight still holds that card back.
 func tutorial_rect() -> Rect2:
 	var top := navigation.guidance_rect().end.y + 12 if layout.shown("guidance") else TOP_MARGIN
+	if fold_flight_tips():
+		return Rect2((size.x - 300) * 0.5, top, 300, 38)
 	return Rect2((size.x - 300) * 0.5, top, 300, 92 if compact_panel("tutorial") else 130)
+
+
+func fold_flight_tips() -> bool:
+	# Only compress the opening movement lesson. Long custom bindings
+	# and all later lessons retain their full instructions.
+	return combat_focus() and not layout.entries.has("tutorial") and is_instance_valid(sector.story_sites) \
+		and sector.story_sites.tips == Story.CONTROLS["comms_check"] and flight_hint_width > 0 and flight_hint_width <= 280
 
 
 func defer_controls() -> bool:
@@ -1191,14 +1202,6 @@ func draw_tutorial() -> void:
 		return
 	# The editor previews the first step's rows when no pop-up is open.
 	var tips: Array = sites.tips if live else Story.CONTROLS["comms_check"]
-	if not layout.begin_draw(self, "tutorial"):
-		return
-	var rect := tutorial_rect()
-	var compact := compact_panel("tutorial")
-	if compact:
-		panel(rect, CYAN)
-	else:
-		card_title(rect, "CONTROLS", CYAN)
 	var key := Vector2i(sites.seen_step if live else -1, GameSettings.binding_revision)
 	if key != tip_keys_key:
 		tip_keys_key = key
@@ -1209,12 +1212,39 @@ func draw_tutorial() -> void:
 				labels.append(GameSettings.binding_text(action))
 			var caption := " / ".join(labels)
 			tip_keys.append([caption, font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 14])
+		flight_hint_width = 0.0
+		if tips == Story.CONTROLS["comms_check"]:
+			for index in tips.size():
+				var width := font.get_string_size(FLIGHT_VERBS[index], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+				tip_keys[index].append(width)
+				flight_hint_width += tip_keys[index][1] + 6 + width
+			flight_hint_width += 20
+	if not layout.begin_draw(self, "tutorial"):
+		return
+	var rect := tutorial_rect()
+	var folded := fold_flight_tips()
+	var compact := compact_panel("tutorial")
+	if folded:
+		panel(rect, MUTED, 0.2)
+	elif compact:
+		panel(rect, CYAN)
+	else:
+		card_title(rect, "CONTROLS", CYAN)
 	var point := rect.position + Vector2(18, 26 if compact else 64)
+	if folded:
+		point = rect.position + Vector2((rect.size.x - flight_hint_width) * 0.5, 24)
 	for index in tips.size():
 		var done: bool = live and sites.tips_used[index]
 		var key_width: float = tip_keys[index][1]
 		draw_style_box(background, Rect2(point - Vector2(0, 17), Vector2(key_width, 24)))
 		text_at(point + Vector2(7, 0), tip_keys[index][0], 14, GREEN if done else INK)
+		if folded:
+			if done:
+				draw_line(point + Vector2(4, 5), point + Vector2(key_width - 4, 5), GREEN, 2.0)
+			point.x += key_width + 6
+			text_at(point, FLIGHT_VERBS[index], 14, MUTED)
+			point.x += tip_keys[index][2] + 10
+			continue
 		var label_x := key_width + 10
 		text_at(point + Vector2(label_x, 0), tips[index][1], 14, GREEN if done else MUTED, rect.size.x - 36 - label_x - 20)
 		if done:
@@ -1413,7 +1443,7 @@ func draw_damage_vignette() -> void:
 	if hit_flash > 0.0:
 		strength = 0.26 * hit_flash / HudMeter.FLASH_TIME
 	if player.hull <= player.max_hull * HULL_WARNING:
-		var pulse := 0.5 + 0.5 * sin(clock * TAU * 0.8)
+		var pulse := 0.5 if sector.settings.reduce_motion else 0.5 + 0.5 * sin(clock * TAU * 0.8)
 		if 0.08 + 0.1 * pulse > strength:
 			strength = 0.08 + 0.1 * pulse
 			color = RED
@@ -1460,12 +1490,8 @@ func draw_rescue(center: Vector2) -> void:
 func update_ship_shield(value: float, maximum: float, delta: float, flying: bool) -> bool:
 	var previous := ship_shield.target
 	var tracking := flying and ship_shield.primed and maximum > 0.0
-	var hit := ship_shield.update(value, maximum, delta)
+	var hit := ship_shield.update_shield(value, maximum, delta)
 	var charge := ship_shield.target
-	if charge == 0.0:
-		# Clear the trail so it cannot reappear when recharge starts.
-		ship_shield.ghost = 0.0
-		ship_shield.hold = 0.0
 	if not tracking or charge >= 1.0:
 		shield_depleted = false
 		shield_recovery = 0.0
@@ -1500,7 +1526,7 @@ func draw_ship_panel() -> void:
 	var player := sector.player
 	var rect := ship_rect()
 	var critical := player.alive and player.hull <= player.max_hull * HULL_WARNING
-	var pulse := 0.5 + 0.5 * sin(clock * TAU * 1.6)
+	var pulse := 0.5 if sector.settings.reduce_motion else 0.5 + 0.5 * sin(clock * TAU * 1.6)
 	var accent := AMBER
 	var glow := 0.5
 	if hit_flash > 0.0:
@@ -1509,16 +1535,25 @@ func draw_ship_panel() -> void:
 	elif critical:
 		accent = RED
 		glow = 0.6 + 0.9 * pulse
+	elif shield_depleted:
+		accent = CYAN
+		glow = 0.85
 	panel(rect, accent, glow)
 	var tag := ship_tag(critical)
 	var compact := rect.size.y == COMPACT_HEIGHT
 	var header := 22 if compact else 28
 	var tag_width := 0.0
 	if not tag.is_empty():
-		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12
-		var tag_color := RED if tag == "HULL CRITICAL" else CYAN
-		var blink := ship_tag_alpha(critical, pulse, sector.settings.reduce_motion)
-		text_at(Vector2(rect.end.x - 18 - tag_width + 12, rect.position.y + header - 1), tag, 13, Color(tag_color, blink))
+		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 24
+		var baseline := Vector2(rect.end.x - tag_width, rect.position.y + header - 1)
+		if tag == SHIELD_RECOVERY_TAG:
+			text_at(baseline, tag, 15, CYAN)
+		else:
+			var tag_color := RED if tag == "HULL CRITICAL" else CYAN
+			var blink := ship_tag_alpha(critical, pulse, sector.settings.reduce_motion)
+			var badge := Rect2(baseline - Vector2(6, 15), Vector2(tag_width - 12, 20))
+			draw_rect(badge, tone(Color(tag_color, 0.5 + 0.5 * blink)))
+			text_at(baseline, tag, 15, DAMAGE_OUTLINE)
 	text_at(rect.position + Vector2(18, header), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
 	divider(rect, 30 if compact else 40, accent)
 	var origin := rect.position + Vector2(18, 51 if compact else 64)
@@ -1707,6 +1742,15 @@ func contact_detail(ship: SpaceShip) -> bool:
 	return not combat_focus() or (ship != null and combat_waypoint.get("ship") == ship)
 
 
+## Range is a potential threat, not evidence that the alien chose this pilot.
+func in_threat_range(enemy: Alien, distance: float) -> bool:
+	return combat_focus() and not enemy.returning and distance <= enemy.laser_range
+
+
+func hull_exposed(enemy: Alien) -> bool:
+	return is_instance_valid(enemy) and not enemy.returning and enemy.max_shield > 0.0 and enemy.shield <= 0.0
+
+
 func marker(location: Vector3, label: String, color: Color, selected: bool, ship: SpaceShip = null, priority: bool = true) -> void:
 	var camera := sector.player.camera
 	var point := project(location)
@@ -1769,7 +1813,13 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 			return
 		var stroke := (1.1 if not priority and is_instance_valid(sector.target) else 1.5) * contact_scale
 		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
-		if not detail and not ship is Alien:
+		var enemy := ship as Alien
+		var threat := enemy != null and in_threat_range(enemy, distance)
+		if threat:
+			stroke = (2.4 if enemy.engaged else 1.8) * contact_scale
+		elif not detail and combat_focus() and ship != null:
+			opacity *= 0.48
+		elif not detail and enemy == null:
 			opacity *= 0.65
 		var line := Color(color, 0.85 * opacity)
 		if ship is Alien:
@@ -1785,7 +1835,12 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 					var edge := hull.get_center() + outward * hull.size * 0.5
 					depth = minf(depth, outward.dot(tip - edge) - stroke * 0.5)
 				var base := tip - outward * depth
-				draw_polyline(PackedVector2Array([base - wing, tip, base + wing]), line, stroke, true)
+				var chevron := PackedVector2Array([base - wing, tip, base + wing])
+				if threat:
+					draw_polyline(chevron, Color(DAMAGE_OUTLINE, opacity), stroke + 2 * contact_scale, true)
+					if enemy.engaged and outward.y == 0 and depth > contact_scale:
+						draw_colored_polygon(chevron, line)
+				draw_polyline(chevron, line, stroke, true)
 		else:
 			for corner: Vector2 in CORNERS:
 				var start := symbol.get_center() + corner * symbol.size * 0.5
@@ -1802,6 +1857,8 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		anchor.y = maxf(anchor.y, tower_bounds.end.y + 21)
 	var contact_id := ship.get_instance_id() if ship != null else 0
 	var prefix := "LOCK / " if selected else ""
+	if selected and hull_exposed(ship as Alien):
+		prefix = "HULL / "
 	if selected and combat_focus():
 		label = label.trim_prefix("HOSTILE ")
 	marker_caption(anchor, "%s%s / %d m" % [prefix, label, distance], color, priority, symbol.size.y, contact_id, side_symbol)
@@ -1834,6 +1891,7 @@ func draw_lock(point: Vector2, color: Color) -> float:
 	var spin := (1.0 - progress) * PI * 0.5
 	var arm := minf(lerpf(18.0, 9.0, progress) * contact_scale, radius * 0.65)
 	var line := color if sector.settings.reduce_motion else color.lerp(INK, 0.8 * (1.0 - progress))
+	var exposed := hull_exposed(sector.target as Alien)
 	for corner: Vector2 in CORNERS:
 		var start: Vector2 = point + (corner * radius).rotated(spin)
 		var bracket := PackedVector2Array([start - Vector2(corner.x * arm, 0).rotated(spin),
@@ -1841,6 +1899,9 @@ func draw_lock(point: Vector2, color: Color) -> float:
 		if over_card(Rect2(start, Vector2.ZERO).expand(bracket[0]).expand(bracket[2]).grow(3.0 * contact_scale)):
 			continue
 		draw_polyline(bracket, Color(DAMAGE_OUTLINE, line.a * 0.9), 5.0 * contact_scale, true)
+		if exposed:
+			# Close the corners inside the existing lock footprint.
+			draw_colored_polygon(bracket, line)
 		draw_polyline(bracket, line, 2.5 * contact_scale, true)
 	var center := Rect2(point, Vector2.ZERO)
 	if progress >= 1.0 and not over_card(center.grow(radius + 8.0 * contact_scale)):

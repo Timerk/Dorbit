@@ -54,6 +54,16 @@ static func fraction(value: float, maximum: float) -> float:
 	return clampf(value / maxf(maximum, 0.001), 0.0, 1.0)
 
 
+## A broken shield must read empty immediately, including during the
+## break pulse. Discard its trail before the first recharge tick.
+func update_shield(value: float, maximum: float, delta: float) -> bool:
+	var hit := update(value, maximum, delta)
+	if target == 0.0:
+		ghost = 0.0
+		hold = 0.0
+	return hit
+
+
 ## Advances the animation; returns true when this update registered a hit.
 func update(value: float, maximum: float, delta: float) -> bool:
 	var next := fraction(value, maximum)

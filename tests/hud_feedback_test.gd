@@ -340,6 +340,17 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	sector.auto_fire = true
 	hud._process(0.01)
 	check(hud.combat_focus() and nav.fold_guidance(selected), "Firing folds guidance for a visible lock")
+	check(hud.in_threat_range(alien, alien.laser_range) and not hud.in_threat_range(alien, alien.laser_range + 1),
+		"Threat emphasis uses the alien's own range")
+	var charge := alien.shield
+	alien.shield = 0.0
+	check(hud.hull_exposed(alien), "A depleted target gets filled lock corners")
+	alien.returning = true
+	check(not hud.hull_exposed(alien) and not hud.in_threat_range(alien, 10),
+		"A returning alien is neither vulnerable nor threatening")
+	alien.returning = false
+	alien.shield = charge
+	check(not hud.hull_exposed(alien), "Charge restores the open lock corners")
 	var original := alien.global_position
 	for panel in ["objectives", "radar"]:
 		var center := hud.layout.rect_for(panel).get_center()
@@ -356,6 +367,7 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	check(hud.combat_focus(), "The layout holds through a brief target change")
 	hud._process(4.0)
 	check(not hud.combat_focus(), "Instruments return after disengagement")
+	check(not hud.in_threat_range(alien, 10), "Cruise restores ordinary contact weights")
 	var patrol := sector.aliens[2]
 	var location := patrol.global_position
 	var zoom := nav.range_index
@@ -781,6 +793,9 @@ func check_meter() -> void:
 	check(meter.broken > 0.0, "Emptying the bar triggers the break pulse")
 	meter.update(1000, 1000, 0.01)
 	check(meter.broken == 0.0, "Restoring shields immediately clears the break warning")
+	meter.update_shield(0, 1000, 0.01)
+	check(meter.broken > 0.0 and meter.ghost == 0.0 and meter.hold == 0.0,
+		"A broken target shield retains the break cue without a false trail")
 	meter.snap(500, 1000)
 	check(meter.shown == 0.5 and meter.ghost == 0.5 and meter.broken == 0.0, "Snapping skips feedback")
 	check(HudMeter.fraction(5, 0) == 1.0 and HudMeter.fraction(-5, 10) == 0.0, "Fractions stay within the bar")

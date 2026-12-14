@@ -443,6 +443,14 @@ func run() -> void:
 	var briefing_left := client.story_sites.comm_time
 	client.story_sites.comm_time = 0.0
 	check(not hud.defer_controls(), "Controls appear after the briefing")
+	hud.combat_remaining = 3.0
+	check(await panel_drawn(client, "tutorial") and hud.tutorial_rect().size.y == 38,
+		"Combat keeps all three opening bindings in a single row")
+	var row_width := hud.flight_hint_width
+	hud.flight_hint_width = 281
+	check(not hud.fold_flight_tips(), "Long bindings retain full movement instructions")
+	hud.flight_hint_width = row_width
+	hud.combat_remaining = 0.0
 	client.story_sites.comm_time = briefing_left
 	client.notify("Cargo full")
 	check(hud.show_toast(), "An actionable message still appears during the briefing")
@@ -596,6 +604,9 @@ func run() -> void:
 	check(not layout.shown("target") and await bar_slots(client) == starter_bar, "The target card and unused quickslots stay hidden before First Contact")
 	await at_step(client, Story.index("first_contact"))
 	check(layout.shown("target") and await panel_drawn(client, "target"), "First Contact brings back the target card")
+	hud.combat_remaining = 3.0
+	check(not hud.fold_flight_tips(), "Combat keeps the full targeting and fire instructions")
+	hud.combat_remaining = 0.0
 	check(await bar_slots(client) == starter_bar, "Unused quickslots stay hidden during First Contact")
 	await at_step(client, Story.index("heavier_resistance"))
 	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS and bar_packed(client), "Heavier Resistance brings back the whole quickslot bar")
