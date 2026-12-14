@@ -1940,7 +1940,13 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 func lock_bounds(point: Vector2, radius: float) -> Rect2:
 	var spin := (1.0 - ease(lock_time / LOCK_TIME, 0.35)) * PI * 0.5
 	var reach := maxf(radius + 7 * contact_scale, radius * (sin(spin) + cos(spin)) + 3 * contact_scale)
-	return Rect2(point, Vector2.ZERO).grow(reach).grow_individual(0, 0, 0, 7 * contact_scale)
+	return Rect2(point, Vector2.ZERO).grow(reach).grow_individual(0, 0, 0, 11 * contact_scale)
+
+
+func lock_meter_rect(point: Vector2, radius: float) -> Rect2:
+	# Both meters sit inside the reservation, below the rotating corners.
+	var top := lock_bounds(point, radius).end.y - 8 * contact_scale
+	return Rect2(point.x - radius, top, radius * 2.0, 3 * contact_scale)
 
 
 func lock_radius(point: Vector2, progress: float) -> float:
@@ -1989,7 +1995,7 @@ func draw_lock(point: Vector2, color: Color) -> float:
 	elif progress < 1.0 and not over_card(center.grow(radius + 10.0 * (1.0 - progress) + 2.0)):
 		# The lock confirms with a ring that snaps inward.
 		draw_arc(point, radius + 10.0 * (1.0 - progress), 0, TAU, 40, Color(color, 0.5 * (1.0 - progress)), 1.5, true)
-	var bars := Rect2(point + Vector2(-radius, radius + 6 * contact_scale), Vector2(radius * 2.0, 3 * contact_scale))
+	var bars := lock_meter_rect(point, radius)
 	# The lock is the next symbol. Wait for the other ships' bounds before
 	# drawing its meters, so they can't appear to belong to a passing hull.
 	priority_captions.append(draw_lock_bars.bind(bars, marker_symbols.size()))

@@ -629,6 +629,10 @@ func check_crowded_captions(hud: FlightHud) -> void:
 	var old_time := hud.lock_time
 	hud.lock_time = FlightHud.LOCK_TIME * (1.0 - pow(0.5, 0.35))
 	check(hud.lock_bounds(bracket.get_center(), 45).size.x >= 2 * (45 * sqrt(2) + 2.9), "The rotating lock reserves its diagonal corners")
+	var rotating_bars := hud.lock_meter_rect(bracket.get_center(), 45)
+	check(rotating_bars.position.y > bracket.get_center().y + 45 * sqrt(2) + 3
+			and rotating_bars.end.y + 5 <= hud.lock_bounds(bracket.get_center(), 45).end.y,
+		"Both lock meters clear the rotating hit confirmation and stay within the reservation")
 	hud.lock_time = old_time
 	var bars := Rect2(528, 370, 48, 3)
 	hud.marker_symbols.assign([bracket])
