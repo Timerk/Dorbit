@@ -9,12 +9,11 @@ var compact: bool = false
 var caption: Label
 var artwork: TextureRect
 var last_display: Array = []
+var is_target := false
 
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(72, 64 if compact else 86)
-	add_theme_stylebox_override("normal", tile_style("filled"))
-	add_theme_stylebox_override("hover", tile_style("hover"))
 	add_theme_stylebox_override("focus", tile_style("focus"))
 	var rows := VBoxContainer.new()
 	if compact:
@@ -41,6 +40,8 @@ func _ready() -> void:
 	pressed.connect(func(): screen.choose(self))
 	mouse_entered.connect(func(): screen.inspect_tile(self))
 	focus_entered.connect(func(): screen.inspect_tile(self))
+	mouse_exited.connect(screen.leave_inspection.bind(self))
+	focus_exited.connect(screen.leave_inspection.bind(self))
 	refresh()
 
 
@@ -50,6 +51,7 @@ func refresh() -> void:
 	if display == last_display:
 		return
 	last_display = display
+	queue_redraw()
 	if item.is_empty():
 		var kind: String = screen.slots_kind(slot)
 		artwork.texture = null
@@ -77,14 +79,37 @@ func refresh() -> void:
 	# The selected tile keeps a visible outline after focus moves to a destination.
 	if not item_id.is_empty() and item_id == screen.selected_item:
 		add_theme_stylebox_override("normal", tile_style("selected"))
+		add_theme_stylebox_override("hover", tile_style("selected"))
+	else:
+		add_theme_stylebox_override("hover", tile_style("hover"))
+
+
+func set_target(enabled: bool) -> void:
+	if is_target == enabled:
+		return
+	is_target = enabled
+	caption.add_theme_color_override("font_color", FlightHud.CYAN if enabled else FlightHud.INK)
+	queue_redraw()
+
+
+func _draw() -> void:
+	# Inset marks survive clipping at the edge of either scroll container.
+	if is_target:
+		draw_rect(Rect2(Vector2(2, 2), size - Vector2(5, 6)), Color(FlightHud.CYAN, 0.09))
+		for x: float in [5.0, size.x - 7.0]:
+			draw_rect(Rect2(x, size.y / 2 - 7, 2, 14), FlightHud.CYAN)
+	elif not item_id.is_empty() and item_id == screen.selected_item:
+		draw_colored_polygon(PackedVector2Array([Vector2(2, 2), Vector2(14, 2), Vector2(2, 14)]), StationUi.AMBER)
 
 
 static func tile_style(state: String) -> StyleBoxFlat:
 	var key := "tile:" + state
 	if not StationUi.cached.has(key):
 		var fill: Color = {"empty": Color(StationUi.DEEP, 0.75), "filled": Color("111a20"), "hover": Color("1f1e1a"), "focus": Color.TRANSPARENT, "selected": Color("2e2216")}[state]
-		var edge: Color = {"empty": Color(StationUi.LINE, 0.7), "filled": StationUi.LINE.lightened(0.12)}.get(state, StationUi.AMBER)
+		var edge: Color = {"empty": Color(StationUi.LINE, 0.7), "filled": StationUi.LINE.lightened(0.12), "focus": FlightHud.INK}.get(state, StationUi.AMBER)
 		var value := StationUi.chamfer(fill, edge, 0, 8)
+		if state == "focus":
+			value.set_border_width_all(2)
 		if state in ["hover", "selected"]:
 			value.border_width_bottom = 2
 		StationUi.cached[key] = value

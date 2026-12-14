@@ -1,7 +1,7 @@
 extends "res://tests/shop_test.gd"
 ## Docked console polish from the art-direction review: the grounded hero hull
 ## on Overview and Hangar, shop tiers, tabs, comparison and purchase lines,
-## slot wording, flight hints held while docked, and the wingman caption.
+## fitted capacity, flight hints held while docked, and the wingman caption.
 ## Run with -- --offline.
 
 
@@ -42,11 +42,12 @@ func run() -> void:
 	check(hangar.ship_art.is_visible_in_tree() and hangar.ship_art.model_id == menu.ship_art.model_id and hangar.ship_art.spotlight and is_instance_valid(hangar.ship_art.light_pool), "Hangar shows the live hull standing in a light pool")
 	check_hero(hangar.ship_art, "Hangar")
 	check(hangar.browse_shop.is_visible_in_tree(), "The empty hangar links directly to the shop")
-	var headings: Array[String] = []
-	for child: Node in hangar.slot_rows.get_children():
-		if child is Label:
-			headings.append((child as Label).text)
-	check(headings.has("LAUNCHERS / 1 SLOT") and not headings.any(func(text: String) -> bool: return text.ends_with(" 1 SLOTS")), "Slot headings count one slot in the singular (%s)" % [headings])
+	var launcher: Label = hangar.slot_headers["launcher"]
+	var lasers: Label = hangar.slot_headers["laser"]
+	check(launcher.is_visible_in_tree() and launcher.text.split(" ", false) == PackedStringArray(["LAUNCHERS", "0", "/", "1"]),
+		"The starter shows one available launcher slot and none fitted (%s)" % launcher.text)
+	check(lasers.is_visible_in_tree() and lasers.text.split(" ", false) == PackedStringArray(["LASERS", "1", "/", "4"]),
+		"The starter shows its fitted laser against total capacity (%s)" % lasers.text)
 	check(StationUi.count(1, "extra slot") == "1 extra slot" and StationUi.count(2, "extra slot") == "2 extra slots", "Counts pluralise their noun")
 
 	hangar.browse_shop.pressed.emit()

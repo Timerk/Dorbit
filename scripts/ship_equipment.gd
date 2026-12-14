@@ -15,7 +15,9 @@ var browse_shop: Button
 var storage_groups: VBoxContainer
 var storage_filter: OptionButton
 var filter_category: String = "all"
-var empty_storage: Label
+var empty_storage: VBoxContainer
+var storage_title: Label
+var storage_hint: Label
 var remove_button: Button
 var trade_button: Button
 var trade_menu: PlayerTradeMenu
@@ -32,6 +34,9 @@ var ship_choice: OptionButton
 var activate_button: Button
 var owned_ships: Array[String] = []
 var slot_rows: VBoxContainer
+var slot_headers: Dictionary[String, Label] = {}
+var targets_enabled := false
+var inspected: Button
 var current_slot_model: String = ""
 var specifications: PanelContainer
 var stat_values: Dictionary[String, Label] = {}
@@ -76,6 +81,7 @@ func _ready() -> void:
 	var fitting_rows := StationUi.rows(fitting, 12)
 	StationUi.heading(fitting_rows, "EQUIPMENT", 20)
 	var fitting_scroll := ScrollContainer.new()
+	fitting_scroll.follow_focus = true
 	fitting_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	fitting_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	fitting_rows.add_child(fitting_scroll)
@@ -87,6 +93,8 @@ func _ready() -> void:
 	remove_button = StationUi.button(fitting_rows, "REMOVE", func(): move_item(selected_item, ""))
 	remove_button.mouse_entered.connect(preview_removal)
 	remove_button.focus_entered.connect(preview_removal)
+	remove_button.mouse_exited.connect(leave_inspection.bind(remove_button))
+	remove_button.focus_exited.connect(leave_inspection.bind(remove_button))
 	trade_button = StationUi.button(fitting_rows, "PLAYER TRADE", func(): trade_menu.open())
 	var trade_layer := CanvasLayer.new()
 	trade_layer.layer = 9
@@ -111,6 +119,7 @@ func _ready() -> void:
 	storage_filter.item_selected.connect(func(index: int): set_filter("all" if index == 0 else STORAGE_CATEGORIES.keys()[index - 1]))
 	storage_rows.add_child(storage_filter)
 	var scroll := ScrollContainer.new()
+	scroll.follow_focus = true
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -119,16 +128,32 @@ func _ready() -> void:
 	storage_groups.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	storage_groups.add_theme_constant_override("separation", 8)
 	scroll.add_child(storage_groups)
-	empty_storage = StationUi.text(storage_rows, "Inventory empty", 18, StationUi.MUTED)
+	empty_storage = VBoxContainer.new()
+	empty_storage.alignment = BoxContainer.ALIGNMENT_CENTER
 	empty_storage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	empty_storage.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	empty_storage.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	empty_storage.add_theme_constant_override("separation", 10)
+	storage_rows.add_child(empty_storage)
+	var crate := TextureRect.new()
+	crate.texture = preload("res://assets/ui/menu/cargo.svg")
+	crate.modulate = FlightHud.CYAN
+	crate.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	crate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	empty_storage.add_child(crate)
+	storage_title = StationUi.text(empty_storage, "", 20)
+	storage_title.add_theme_font_override("font", StationUi.BOLD)
+	storage_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	storage_hint = StationUi.text(empty_storage, "", 16, StationUi.MUTED)
+	storage_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	browse_shop = StationUi.button(storage_rows, "BROWSE SHOP", func(): sector.main_menu.select_page("shop"))
 	# Forward drops across the whole inventory, including its caption and empty area.
-	for control: Control in [storage_rows.get_parent(), storage_rows, scroll, storage_groups, storage_count, empty_storage]:
+	for control: Control in [storage_rows.get_parent(), storage_rows, scroll, storage_groups, storage_count, empty_storage, storage_title, storage_hint]:
 		control.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
-	detail = StationUi.text(rows, "", 16, StationUi.MUTED)
-	preview = StationUi.text(rows, "", 16, Color("a7e277"))
+	# Reserve a line so inspecting an item never moves the grid under the pointer.
+	detail = StationUi.text(rows, "", 16)
+	detail.autowrap_mode = TextServer.AUTOWRAP_OFF
+	detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	update_detail()
+	preview = StationUi.text(rows, "", 16, Color.WHITE)
 	status = StationUi.text(rows, "", 16, StationUi.AMBER)
 	specifications = StationUi.card(rows)
 	var stats_rows := StationUi.rows(specifications, 12)
@@ -193,16 +218,21 @@ func slots_kind(slot: String) -> String:
 
 func rebuild_slots(model_id: String) -> void:
 	var available := Equipment.slots(inventory()) if not inventory().is_empty() else ShipCatalog.slots(model_id)
-	if current_slot_model == model_id and slots.keys() == available.keys():
+	# The catalogue starts with launchers. The UI groups lasers first.
+	# Keep the focused control alive across replies that only move items.
+	if current_slot_model == model_id and slots.size() == available.size() and available.has_all(slots.keys()):
 		return
 	current_slot_model = model_id
 	for child in slot_rows.get_children():
 		slot_rows.remove_child(child)
 		child.queue_free()
 	slots.clear()
+	slot_headers.clear()
 	for kind: String in ["laser", "launcher", "generator", "extra"]:
 		var count: int = available.values().count(kind)
-		StationUi.heading(slot_rows, "%s / %d %s" % [kind.to_upper() + "S", count, "SLOT" if count == 1 else "SLOTS"], 13, Color("f4c778") if kind == "laser" else FlightHud.CYAN)
+		var header := StationUi.heading(slot_rows, "", 14, Color("f4c778") if kind == "laser" else FlightHud.CYAN)
+		slot_headers[kind] = header
+		header.draw.connect(draw_capacity.bind(header, count))
 		var group := GridContainer.new()
 		group.columns = 4
 		group.add_theme_constant_override("h_separation", 6)
@@ -216,6 +246,7 @@ func rebuild_slots(model_id: String) -> void:
 			tile.slot = slot
 			tile.compact = true
 			tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tile.focus_entered.connect(reveal_tile.bind(tile, slot_rows.get_parent()), CONNECT_DEFERRED)
 			group.add_child(tile)
 			slots[slot] = tile
 	# Leave clearance below the last row when the shared menu scales its scroll
@@ -223,6 +254,30 @@ func rebuild_slots(model_id: String) -> void:
 	var bottom_clearance := Control.new()
 	bottom_clearance.custom_minimum_size.y = 6
 	slot_rows.add_child(bottom_clearance)
+
+
+func draw_capacity(header: Label, count: int) -> void:
+	# Keep the meter inside the existing heading, even on high-capacity hulls.
+	var width := minf(96, header.size.x - header.get_minimum_size().x - 12)
+	if count == 0 or width < count * 4:
+		return
+	var step := minf(16, width / count)
+	var used: int = header.get_meta("used", 0)
+	for index in count:
+		var color := header.get_theme_color("font_color") if index < used else StationUi.LINE
+		header.draw_rect(Rect2(header.size.x - step * (count - index), floorf(header.size.y / 2) - 2, step - 2, 4), color)
+
+
+func update_capacity(data: Dictionary) -> void:
+	var kinds := Equipment.slots(data)
+	for kind: String in slot_headers:
+		var used := 0
+		for slot: String in kinds:
+			if kinds[slot] == kind and not slots[slot].item_id.is_empty():
+				used += 1
+		var header := slot_headers[kind]
+		header.set_meta("used", used)
+		header.text = "%sS   %d / %d" % [kind.to_upper(), used, kinds.values().count(kind)]
 
 
 func activate_selected() -> void:
@@ -278,7 +333,10 @@ func refresh_inventory() -> void:
 			slots[item["slot"]].item_id = id
 	for tile: EquipmentTile in slots.values():
 		tile.refresh()
+	update_capacity(data)
 	refresh_storage()
+	update_targets()
+	update_detail()
 	update_stats()
 	drop_hint = ""
 	preview.text = ""
@@ -299,10 +357,11 @@ func set_filter(category: String) -> void:
 	var selected: Dictionary = inventory().get("items", {}).get(selected_item, {})
 	if not selected.is_empty() and selected["ship"].is_empty() and category != "all" and storage_category(selected["model"]) != category:
 		selected_item = ""
-		detail.text = "Shift-click an inventory item to equip it in a compatible empty slot."
 	preview.text = ""
 	drop_hint = ""
 	refresh_storage()
+	update_targets()
+	update_detail()
 	(storage_groups.get_parent() as ScrollContainer).scroll_vertical = 0
 
 
@@ -339,14 +398,29 @@ func refresh_storage() -> void:
 			var tile := EquipmentTile.new()
 			tile.screen = self
 			tile.item_id = id
+			tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tile.focus_entered.connect(reveal_tile.bind(tile, storage_groups.get_parent()), CONNECT_DEFERRED)
 			grid.add_child(tile)
 			stored[id] = tile
 	storage_count.text = "INVENTORY / %d" % total if filter_category == "all" else "INVENTORY / %d OF %d" % [stored.size(), total]
 	empty_storage.visible = stored.is_empty()
 	browse_shop.visible = total == 0 and is_instance_valid(sector.main_menu) and sector.main_menu.visible
 	(storage_groups.get_parent() as ScrollContainer).visible = not stored.is_empty()
-	empty_storage.text = "No spare equipment\n\nDrag fitted items here to store them, or buy equipment in the shop." if total == 0 else "No %s" % STORAGE_CATEGORIES.get(filter_category, "items").to_lower()
+	storage_title.text = "No spare equipment" if total == 0 else "No %s" % STORAGE_CATEGORIES.get(filter_category, "items").to_lower()
+	storage_hint.text = "Drag fitted items here to store them." if total == 0 else "Choose another filter to see stored items."
 	empty_storage.tooltip_text = "Buy items in the shop or drag an installed item here to remove it." if total == 0 else "Choose another inventory filter."
+
+
+## Native follow_focus can round down by one logical pixel on a scaled page.
+## Leave room for the border after the scroll container has followed the key.
+func reveal_tile(tile: EquipmentTile, scroll: ScrollContainer) -> void:
+	if not is_instance_valid(tile) or not tile.has_focus():
+		return
+	var rect := scroll.get_global_transform().affine_inverse() * tile.get_global_rect()
+	if rect.end.y > scroll.size.y - 4:
+		scroll.scroll_vertical += ceili(rect.end.y - scroll.size.y + 4)
+	elif rect.position.y < 4:
+		scroll.scroll_vertical -= ceili(4 - rect.position.y)
 
 
 func quick_equip(id: String) -> void:
@@ -364,6 +438,7 @@ func quick_equip(id: String) -> void:
 			move_item(id, slot)
 			return
 	drop_hint = "No compatible empty slot on the active ship."
+	preview.modulate = StationUi.AMBER
 	preview.text = drop_hint
 
 
@@ -386,13 +461,37 @@ func update_stats() -> void:
 
 
 func select_item(id: String) -> void:
+	var previous := selected_item
 	selected_item = id
-	for tile: EquipmentTile in slots.values() + stored.values():
+	for tile: EquipmentTile in slots.values():
 		tile.refresh()
-	var item: Dictionary = inventory()["items"].get(id, {})
-	if not item.is_empty():
-		detail.text = "%s / %s" % [Equipment.MODELS[item["model"]]["name"], StationUi.bonus(item["model"])]
+	for key: String in [previous, id]:
+		if stored.has(key):
+			stored[key].refresh()
+	update_targets()
+	update_detail()
 	preview.text = ""
+
+
+func update_targets() -> void:
+	targets_enabled = not selected_item.is_empty() and StationUi.blocker(sector).is_empty()
+	for tile: EquipmentTile in slots.values():
+		tile.set_target(targets_enabled and tile.item_id.is_empty() and reason(selected_item, tile.slot).is_empty())
+
+
+func update_detail() -> void:
+	var id := selected_item
+	if is_instance_valid(inspected) and inspected is EquipmentTile and inspected.is_inside_tree() and not inspected.item_id.is_empty():
+		id = inspected.item_id
+	var item: Dictionary = inventory().get("items", {}).get(id, {})
+	if item.is_empty():
+		detail.text = "Select an item to see matching slots   /   Drag to fit or store   /   Shift-click inventory to equip"
+		detail.modulate = StationUi.MUTED
+		return
+	var model: String = item["model"]
+	var location: String = "INVENTORY" if item["ship"].is_empty() else item["slot"].to_upper()
+	detail.text = "%s   /   %s   /   %s" % [location, Equipment.MODELS[model]["name"], StationUi.bonus(model).replace("\n", "   /   ")]
+	detail.modulate = StationUi.AMBER if id == selected_item else FlightHud.INK
 
 
 func choose(tile: EquipmentTile) -> void:
@@ -403,12 +502,24 @@ func choose(tile: EquipmentTile) -> void:
 
 
 func inspect_tile(tile: EquipmentTile) -> void:
-	if not selected_item.is_empty() and not tile.slot.is_empty():
+	inspected = tile
+	update_detail()
+	if not selected_item.is_empty() and not tile.slot.is_empty() and tile.item_id.is_empty():
 		show_proposal(selected_item, tile.slot)
+	else:
+		preview.text = ""
+
+
+func leave_inspection(button: Button) -> void:
+	if inspected == button and not button.has_focus():
+		inspected = null
+		update_detail()
+		preview.text = ""
 
 
 func preview_removal() -> void:
 	if not selected_item.is_empty():
+		inspected = remove_button
 		show_proposal(selected_item, "")
 
 
@@ -421,6 +532,7 @@ func reason(id: String, slot: String) -> String:
 
 func show_proposal(id: String, slot: String) -> void:
 	var blocked := reason(id, slot)
+	preview.modulate = Color("a7e277") if blocked.is_empty() else StationUi.AMBER
 	if not blocked.is_empty():
 		preview.text = blocked
 		return
@@ -487,6 +599,8 @@ func _process(_delta: float) -> void:
 	refresh_inventory()
 	update_stats()
 	var blocked := StationUi.blocker(sector)
+	if targets_enabled != (not selected_item.is_empty() and blocked.is_empty()):
+		update_targets()
 	activate_button.disabled = not blocked.is_empty() or ship_choice.selected < 0 or owned_ships[ship_choice.selected] == inventory()["active_ship"]
 	trade_button.disabled = not blocked.is_empty()
 	trade_button.text = "TRADE INVITATION" if not combat.trade_state.is_empty() and not combat.trade_state["joined"] and not combat.trade_state["inviter"] else "PLAYER TRADE"
@@ -499,4 +613,4 @@ func _process(_delta: float) -> void:
 	StationUi.set_text(status, blocked if not blocked.is_empty() else (drop_hint if not drop_hint.is_empty() else combat.station_message))
 	status.visible = not status.text.is_empty()
 	preview.visible = not preview.text.is_empty()
-	detail.visible = not selected_item.is_empty()
+	detail.visible = not preview.visible

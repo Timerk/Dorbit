@@ -104,6 +104,13 @@ func check_inventory_layout(client: Sector) -> void:
 	check(scroll.scroll_vertical > 0, "Inventory scrolls to items beyond the first visible rows")
 	check(fitting.storage_groups.get_rect().size.x <= scroll.size.x, "Inventory groups fit their available width at 960 pixels")
 	await screenshot(client, "equipment-inventory-scroll")
+	var first := fitting.stored.values().front() as EquipmentTile
+	var selection := fitting.selected_item
+	first.grab_focus()
+	await settle()
+	check(scroll.get_global_rect().grow(1).encloses(first.get_global_rect()), "Keyboard focus brings the inventory tile back into view")
+	check(fitting.detail.text.contains(first.caption.text) and fitting.selected_item == selection, "Focus inspects equipment without selecting or fitting it")
+	first.release_focus()
 	for index in range(1, 5):
 		fitting.storage_filter.item_selected.emit(index)
 		await settle()
@@ -114,8 +121,23 @@ func check_inventory_layout(client: Sector) -> void:
 	check(combat.inventory == fixture, "Filtering never changes ownership or fitting")
 	fitting.set_filter("all")
 	fitting.select_item("layout-0")
+	var destination := fitting.slots["laser3"]
+	check(destination.is_target and not fitting.slots["laser1"].is_target and not fitting.slots["generator3"].is_target, "Only compatible vacant destinations are marked")
+	destination.grab_focus()
+	await settle()
+	check(fitting.preview.text.contains("After install") and fitting.selected_item == "layout-0", "Keyboard focus previews the destination without moving the selection")
+	destination.mouse_exited.emit()
+	check(fitting.preview.text.contains("After install"), "Pointer exit preserves a keyboard-focused proposal")
+	destination.release_focus()
+	check(fitting.preview.text.is_empty(), "Leaving the destination clears the proposal")
+	combat.station_pending = true
+	await settle()
+	check(not destination.is_target, "Pending station transactions suspend destination markers")
+	combat.station_pending = false
+	await settle()
+	check(destination.is_target, "Destination markers return when the station is available")
 	fitting.set_filter("shield")
-	check(fitting.selected_item.is_empty(), "Filtering out a stored selection clears it")
+	check(fitting.selected_item.is_empty() and not destination.is_target, "Filtering out a stored selection clears its destinations")
 	await screenshot(client, "equipment-inventory-filter")
 	fitting.set_filter("all")
 	var payload := {"equipment_item": "starter-engine", "screen": fitting}
@@ -132,6 +154,14 @@ func check_inventory_layout(client: Sector) -> void:
 		check(fitting.get_global_rect().position.y >= MainMenu.HEADER_HEIGHT and fitting.specifications.is_visible_in_tree() and not client.main_menu.start_button.is_visible_in_tree(), "Docked grouped inventory retains specifications and keeps Start exclusive to Overview")
 	scroll.scroll_vertical = 0
 	await screenshot(client, "equipment-large-window")
+	client.get_viewport().size = Vector2i(2560, 1440)
+	await settle()
+	var lower_tile := fitting.stored.values()[21] as EquipmentTile
+	lower_tile.grab_focus()
+	await settle()
+	check(scroll.get_global_rect().encloses(lower_tile.get_global_rect()), "The full focus border fits after scrolling to a lower row at 1440p")
+	lower_tile.release_focus()
+	scroll.scroll_vertical = 0
 	client.get_viewport().size = Vector2i(960, 600)
 	combat.inventory = committed
 	await settle()
@@ -168,8 +198,15 @@ func check_quick_equip() -> void:
 	await click_item(client, fitting.stored["purchase-1"])
 	check(combat.inventory["revision"] == 9, "Shift-click respects station damage restrictions")
 	client.player.time_since_hit = 5
+	var original_slot := fitting.slots["laser2"]
 	await click_item(client, fitting.stored["purchase-1"], true, 2)
 	check(combat.inventory["revision"] == 10 and fitting.slots["laser2"].item_id == "purchase-1", "Rapid Shift-clicks commit once into the first empty laser slot")
+	check(is_instance_valid(original_slot) and original_slot == fitting.slots["laser2"], "The server reply preserves controls when the slot layout is unchanged")
+	fitting.remove_button.mouse_entered.emit()
+	check(fitting.preview.text.contains("After removal"), "Inspecting Remove previews the new stats")
+	fitting.remove_button.mouse_exited.emit()
+	check(fitting.preview.text.is_empty(), "Leaving Remove restores the item detail")
+	check(fitting.slot_headers["laser"].text.ends_with("2 / 4") and not fitting.slots["laser2"].is_target, "Fitted capacity and destination markers follow the server reply")
 	for index in [2, 3]:
 		await click_item(client, fitting.stored["purchase-%d" % index])
 		check(fitting.slots["laser%d" % (index + 1)].item_id == "purchase-%d" % index, "Shift-click fills the next empty weapon slot")
