@@ -2008,14 +2008,7 @@ func projected_hull(ship: SpaceShip) -> Rect2:
 	var model := ship.model
 	if not is_instance_valid(model):
 		return Rect2()
-	if not model.has_meta("hud_bounds"):
-		var bounds := AABB()
-		var local := model.global_transform.affine_inverse()
-		for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, true):
-			var part := (local * mesh.global_transform) * mesh.get_aabb()
-			bounds = bounds.merge(part) if bounds.has_volume() else part
-		model.set_meta("hud_bounds", bounds)
-	var box: AABB = model.get_meta("hud_bounds")
+	var box := SectorVisuals.hull_bounds(model)
 	if not box.has_volume():
 		return Rect2()
 	return projected_box(box, model.global_transform)

@@ -10,6 +10,7 @@ uniform float hdr_gain = 1.0; // Renderer tuning set on the shared material.
 uniform float streak_width = 0.08;
 uniform float streak_length = 1.0;
 uniform bool round_shape = false; // Soft glowing dot instead of a streak.
+uniform bool spark = false;
 
 void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
@@ -19,7 +20,14 @@ void vertex() {
 	scale *= size_scale;
 	vec3 sideways = cross(axis, INV_VIEW_MATRIX[3].xyz - center);
 	vec3 right = length(sideways) > 0.001 ? normalize(sideways) : INV_VIEW_MATRIX[0].xyz;
-	vec3 world = center + right * VERTEX.x * scale * streak_width + axis * VERTEX.y * scale * streak_length;
+	// Hot chips trail short tails. Only a few are long, and the tails contract
+	// as they slow. Shield shards and floating embers keep their own profiles.
+	float trail = streak_length;
+	if (spark) {
+		float chip = fract((float(INSTANCE_ID) + 0.5) * 0.618034);
+		trail *= (0.28 + chip * chip) * (1.0 - 0.8 * clamp(INSTANCE_CUSTOM.y, 0.0, 1.0));
+	}
+	vec3 world = center + right * VERTEX.x * scale * streak_width + axis * VERTEX.y * scale * trail;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 }
 
@@ -36,6 +44,7 @@ void fragment() {
 		tail = 1.0;
 	}
 	vec3 color = COLOR.rgb * tint.rgb;
-	ALBEDO = mix(color, vec3(1.0), core * 0.45) * shape * tail * COLOR.a * tint.a * energy * hdr_gain;
+	float white = spark ? 0.28 * tail * tail : 0.45;
+	ALBEDO = mix(color, vec3(1.0), core * white) * shape * tail * COLOR.a * tint.a * energy * hdr_gain;
 	ALPHA = 1.0;
 }

@@ -3,6 +3,17 @@ extends RefCounted
 ## Presentation kept outside flight and combat simulation.
 
 const EFFECT_LIMIT: int = 64
+const HULL_FLASH_OFFSET: float = 0.08
+# Local centres for the damage effect on asymmetric hulls. The full bounds
+# include wings and fins, and their centre can be in empty space.
+const PILOT_HIT_CENTERS := {
+	"goliath": Vector3(0, -0.32, 0.9),
+	"leonov": Vector3(0, -0.2, 0.7),
+	"spearhead": Vector3(0, -0.79, 0),
+	"aegis": Vector3(0, 0, 1.15),
+	"nostromo": Vector3(0, -0.16, 0),
+	"phoenix": Vector3(0, 0.51, 0),
+}
 const DESTRUCTION_LIMIT: int = 80
 const EXPLOSION_DURATION: float = 1.2
 const EFFECT_LIGHT_LIMIT: int = 12 # Laser, rocket and blast lights stay within the renderer's light budget.
@@ -458,26 +469,8 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	CombatVfx.laser(parent, start, finish, hostile, ammo_type)
 
 
-static func explosion(parent: Node3D, location: Vector3, diameter: float = 9.7) -> void:
-	CombatVfx.explosion(parent, location, diameter)
-
-
-static func debris(parent: Node3D, size: float) -> void:
-	# Charred hull plates and shards tumble apart; their torn edges glow, then cool to dark metal.
-	var offset := randi() % 3 # Every kill mixes all three fragment shapes.
-	for index in range(5 + randi() % 4):
-		var scale := size * 0.11 * randf_range(0.45, 1.5)
-		var chunk := effect_mesh(parent, "debris_%d" % ((index + offset) % 3), "debris_material", Vector3.ZERO, Vector3(randf_range(0.8, 1.25), randf_range(0.8, 1.25), randf_range(0.8, 1.25)) * scale)
-		chunk.rotation = Vector3(randf_range(-PI, PI), randf_range(-PI, PI), randf_range(-PI, PI))
-		var direction := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized()
-		var life := randf_range(0.95, 1.15)
-		chunk.set_instance_shader_parameter("heat", 1.0)
-		chunk.set_instance_shader_parameter("seed", randf())
-		var tween := chunk.create_tween().set_parallel(true)
-		tween.tween_property(chunk, "position", direction * size * randf_range(1.4, 3.2), life).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		var spin := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * randf_range(4.0, 12.0)
-		tween.tween_property(chunk, "rotation", chunk.rotation + spin, life)
-		tween.tween_method(func(value: float): chunk.set_instance_shader_parameter("heat", value), 1.0, 0.0, life)
+static func explosion(parent: Node3D, location: Vector3, diameter: float = 9.7, victim: SpaceShip = null) -> void:
+	CombatVfx.explosion(parent, location, diameter, victim)
 
 
 static func destruction_size(ship: SpaceShip) -> float:
@@ -557,7 +550,35 @@ static func shield_radius(ship: Node3D) -> float:
 	return 3.6
 
 
+## Cache the imported hull only. Runtime trails and impact marks must not
+## move HUD brackets or change the next cosmetic point of contact.
+static func hull_bounds(model: Node3D) -> AABB:
+	if not model.has_meta("hud_bounds"):
+		var bounds := AABB()
+		var local := model.global_transform.affine_inverse()
+		for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, true):
+			var part := (local * mesh.global_transform) * mesh.get_aabb()
+			bounds = bounds.merge(part) if bounds.has_volume() else part
+		model.set_meta("hud_bounds", bounds)
+	return model.get_meta("hud_bounds")
+
+
+static func pilot_hit_center(pilot: Pilot) -> Vector3:
+	var center: Vector3 = PILOT_HIT_CENTERS.get(pilot.ship_model, hull_bounds(pilot.model).get_center())
+	return pilot.model.global_basis * center
+
+
+## World-space offset from the rendered centre. The pilot's imported hull is
+## centred on its model, which can bank and move independently of the body.
 static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
+	if ship is Pilot and is_instance_valid(ship.model):
+		var model: Node3D = ship.model
+		var box := hull_bounds(model)
+		if box.has_volume() and not direction.is_zero_approx():
+			# Aim inside the fuselage. The depth test stops the ribbon at the plating.
+			var radii := box.size * 0.1
+			var ray := model.global_basis.inverse() * direction
+			return pilot_hit_center(ship) + direction * (1.0 / (ray / radii).length() + HULL_FLASH_OFFSET)
 	# Visual mesh bounds approximate the surface, so sparks are not buried in long noses.
 	# This ray never touches the physics world or participates in damage validation.
 	var distance := 0.0
@@ -572,7 +593,7 @@ static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
 			var hit: Variant = visual.get_aabb().intersects_segment(visual.to_local(start), visual.to_local(ship.global_position))
 			if hit is Vector3:
 				distance = maxf(distance, (visual.to_global(hit) - ship.global_position).dot(direction))
-	return direction * (distance + 0.08 if distance > 0.0 else 2.4)
+	return direction * (distance + HULL_FLASH_OFFSET if distance > 0.0 else 2.4)
 
 
 static func shot_target(parent: Node3D, endpoint: Vector3) -> SpaceShip:
@@ -581,6 +602,11 @@ static func shot_target(parent: Node3D, endpoint: Vector3) -> SpaceShip:
 	for child in parent.get_children():
 		if child is SpaceShip and child.alive:
 			var candidate: float = child.global_position.distance_squared_to(endpoint)
+			if child is Pilot and is_instance_valid(child.model):
+				if not child.model.is_visible_in_tree():
+					continue
+				# Network cues may already have been shifted by drawn_point().
+				candidate = minf(candidate, child.model.global_position.distance_squared_to(endpoint))
 			if candidate < distance:
 				distance = candidate
 				closest = child

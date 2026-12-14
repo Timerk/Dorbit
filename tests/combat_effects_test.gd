@@ -23,6 +23,13 @@ func run() -> void:
 	var health := Vector2(ship.shield, ship.hull)
 	var nose_hit := SectorVisuals.hull_contact(ship, -ship.global_basis.z)
 	check(nose_hit.length() > 4.0, "Hull sparks are placed outside the long visual nose instead of inside the physics sphere")
+	CombatVfx.scorch(ship, nose_hit)
+	var nose_mark := ship.get_node("Scorch0") as MeshInstance3D
+	var nose_surface := nose_hit.move_toward(Vector3.ZERO, SectorVisuals.HULL_FLASH_OFFSET)
+	check(nose_mark.global_position.is_equal_approx(ship.global_position + nose_surface),
+		"A scorch on a rotated long hull removes only the flash clearance")
+	check(nose_mark.scale.x <= 0.68 and nose_mark.mesh == SectorVisuals.effect_resource("glow"),
+		"Scorches reuse the unit quad with a sub-metre footprint")
 	var start := ship.global_position + Vector3(0, 0, 30)
 	for kind: String in Ammunition.TYPES:
 		SectorVisuals.laser(world, start, ship.global_position, false, kind)
@@ -95,6 +102,8 @@ func run() -> void:
 	check(get_nodes_in_group("transient_feedback").size() == SectorVisuals.DESTRUCTION_LIMIT, "Destruction has a bounded reserve when ordinary effects are saturated")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Saturated effects and destruction expire without leaked nodes")
+	await breakup_checks(world, ship)
+	pilot_contact_checks(world)
 	ship.render_enabled = false
 	ship.present_impact(true, true)
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Non-rendering ships do not allocate hit presentation")
@@ -103,6 +112,127 @@ func run() -> void:
 	await sector_effect_checks()
 	print("Combat effect checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+## Test against actual triangles here only. Boxes include empty space above
+## the nose and between the wings, which let beams end in mid-air.
+func on_chase_silhouette(pilot: Pilot, point: Vector3) -> bool:
+	var eye := pilot.arm.to_global(Vector3.BACK * pilot.arm.spring_length)
+	for visual: MeshInstance3D in pilot.model.find_children("*", "MeshInstance3D", true, true):
+		var origin := visual.to_local(eye)
+		var direction := origin.direction_to(visual.to_local(point))
+		var faces := visual.mesh.get_faces()
+		for i in range(0, faces.size(), 3):
+			if Geometry3D.ray_intersects_triangle(origin, direction, faces[i], faces[i+1], faces[i+2]) != null:
+				return true
+	return false
+
+
+func pilot_contact_checks(world: Node3D) -> void:
+	var pilot := Pilot.new()
+	world.add_child(pilot)
+	pilot.shield = 0.0
+	pilot.position = Vector3(50, 10, 0)
+	pilot.set_visual_offset(Vector3(7, 0.5, 0))
+	var model := pilot.model
+	var ray := Vector3(0.55, 0.12, -1.0).normalized()
+	var start := model.to_global(ray * 60.0)
+	# A runtime attachment must never enlarge the imported Waymark hull.
+	var extra := SectorVisuals.box(model, Vector3.ZERO, Vector3.ONE * 18.0, null)
+	SectorVisuals.laser(world, start, model.global_position, true)
+	var laser := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	var ribbon := laser.get_child(0) as MeshInstance3D
+	var endpoint := ribbon.to_global(Vector3.UP * 0.5)
+	var local := model.to_local(endpoint)
+	check(local.normalized().distance_to(ray) < 0.001 and on_chase_silhouette(pilot, endpoint),
+		"An oblique laser meets the Waymark silhouette, excluding runtime meshes")
+	extra.free()
+	for incoming: Vector3 in [Vector3(0, 0.16, -1), Vector3(-0.25, 0.09, -1), Vector3(0.35, -0.07, -1), Vector3(-0.35, 0.21, -1)]:
+		var offset := SectorVisuals.hull_contact(pilot, model.global_basis * incoming.normalized())
+		check(on_chase_silhouette(pilot, model.global_position + offset),
+			"An incoming beam from %s ends on the visible Waymark in chase view" % incoming)
+	# Turn and reconcile between the laser cue and the health update.
+	pilot.position += Vector3(4, 1, -3)
+	pilot.rotation.y += 0.5
+	model.rotation.z = 0.2
+	pilot.set_visual_offset(Vector3(-0.2, 0.3, 0.5))
+	laser._process(0.02)
+	pilot.present_impact(false, true)
+	var hit := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	var flash := hit.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var mark := model.get_node("Scorch0") as MeshInstance3D
+	check(flash.global_position.distance_to(model.to_global(local)) < 0.001,
+		"A delayed hull hit lights the same panel after a turn")
+	pilot.position.x += 3.0
+	model.rotation.z = -0.15
+	pilot.set_visual_offset(Vector3.ZERO)
+	laser._process(0.02)
+	hit._process(0.02)
+	endpoint = model.to_global(local)
+	var light := laser.find_children("*", "OmniLight3D", true, false)[0] as OmniLight3D
+	var splash := light.get_parent().get_child(0) as MeshInstance3D
+	check(ribbon.to_global(Vector3.DOWN * 0.5).distance_to(start) < 0.001 and ribbon.to_global(Vector3.UP * 0.5).distance_to(endpoint) < 0.001
+		and is_equal_approx(float(ribbon.get_instance_shader_parameter("beam_length")), start.distance_to(endpoint)),
+		"The ribbon keeps its muzzle and updates its axis, length and shader distance")
+	check(light.global_position.distance_to(endpoint) < 0.001 and splash.global_position.distance_to(endpoint) < 0.001
+		and flash.global_position.distance_to(endpoint) < 0.001 and mark.position.distance_to(local.move_toward(Vector3.ZERO, SectorVisuals.HULL_FLASH_OFFSET)) < 0.001,
+		"The splash, light, flash and cooling mark stay together through banking and reconciliation")
+	pilot.hide()
+	pilot.position += Vector3.ONE * 20.0
+	laser._process(0.02)
+	hit._process(0.02)
+	pilot.reset_health()
+	laser._process(0.02)
+	hit._process(0.02)
+	check(ribbon.to_global(Vector3.UP * 0.5).distance_to(endpoint) < 0.001 and flash.global_position.distance_to(endpoint) < 0.001 and not mark.visible,
+		"Hidden contacts finish at the last visible pose and rescue clears the scorch")
+	laser.free()
+	hit.free()
+	SectorVisuals.laser(world, start, pilot.global_position, true)
+	laser = get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	ribbon = laser.get_child(0) as MeshInstance3D
+	endpoint = ribbon.to_global(Vector3.UP * 0.5)
+	check(is_equal_approx(endpoint.distance_to(model.global_position), SectorVisuals.shield_radius(pilot)), "A shielded pilot still intercepts the shot at the dome")
+	pilot.set_ship_model("phoenix")
+	pilot.position.x += 5.0
+	laser._process(0.02)
+	check(ribbon.to_global(Vector3.UP * 0.5).distance_to(endpoint) < 0.001 and SectorVisuals.hull_contact(pilot, -pilot.model.global_basis.z).length() < 1.1,
+		"A replacement Pinhole gets its own bounds and does not inherit the previous beam")
+	laser.free()
+	fleet_contact_checks(pilot)
+	pilot.free()
+
+
+func fleet_contact_checks(pilot: Pilot) -> void:
+	pilot.position = Vector3(250, 10, 0)
+	pilot.set_visual_offset(Vector3.ZERO)
+	# The Pinhole's deep, rounded nose used to swallow the entire cooling mark.
+	var nose := SectorVisuals.hull_contact(pilot, -pilot.model.global_basis.z)
+	CombatVfx.scorch(pilot, nose)
+	var mark := pilot.model.get_node("Scorch0") as MeshInstance3D
+	var reaches_plating := false
+	for mesh: MeshInstance3D in pilot.model.find_children("*", "MeshInstance3D", true, true):
+		var point := mesh.to_local(mark.global_position)
+		for vertex: Vector3 in mesh.mesh.get_faces():
+			if vertex.distance_to(point) < 0.24: # Smallest scorch radius.
+				reaches_plating = true
+				break
+	check(reaches_plating, "Pinhole's cooling mark reaches the nose plating")
+
+	# Shots into gaps between wings and fuselage, including a full strafe bank.
+	var shots := {
+		"goliath": Vector3(0, -0.3, -1), "leonov": Vector3(-0.9, 0, -1),
+		"spearhead": Vector3(-0.9, -0.2, -1), "aegis": Vector3(-0.2, 0.5, -1),
+		"nostromo": Vector3(0.6, 0.3, -1),
+	}
+	for id: String in shots:
+		pilot.set_ship_model(id)
+		if id in ["aegis", "nostromo"]:
+			pilot.model.rotation.z = -0.23
+		var incoming: Vector3 = pilot.model.global_basis * shots[id]
+		var contact := SectorVisuals.hull_contact(pilot, incoming.normalized())
+		check(on_chase_silhouette(pilot, pilot.model.global_position + contact),
+			"Incoming laser ends on the visible %s hull" % id)
 
 
 func shared_resource_checks() -> void:
@@ -123,6 +253,66 @@ func shared_resource_checks() -> void:
 	for index in range(20):
 		SectorVisuals.laser(get_nodes_in_group("transient_feedback")[0].get_parent(), Vector3.ZERO, Vector3.FORWARD * 50, false)
 	check(Performance.get_monitor(Performance.OBJECT_COUNT) == objects, "Capped effect requests allocate no nodes or resources")
+
+
+func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
+	ship.reset_health()
+	ship.shield = 0.0
+	ship.velocity = Vector3.RIGHT * 6.0
+	var point := ship.global_position
+	var size := SectorVisuals.destruction_size(ship)
+	SectorVisuals.laser(world, point + Vector3.BACK * 50.0, point, false)
+	ship.take_damage(ship.hull + 1.0, null)
+	var wreck := CombatVfx.breakup_at(world, point, size, ship)
+	check(ship.velocity.is_zero_approx() and wreck.drift.x > 0.0 and wreck.drift.z < 0.0,
+		"Destruction retains pre-death motion and the laser impulse after the hidden body stops")
+	check(CombatVfx.breakup_at(world, point + Vector3.UP * 30, size).drift.is_zero_approx(),
+		"An unmatched destruction cue cannot inherit a nearby fight's momentum")
+	SectorVisuals.explosion(world, point, size, ship)
+	var blast := get_nodes_in_group("destruction_feedback")[0] as CombatEffect
+	var pieces: Array[MeshInstance3D] = []
+	var gas: Array[MeshInstance3D] = []
+	for child in blast.get_children():
+		if child is MeshInstance3D:
+			if child.material_override == SectorVisuals.effect_resource("debris_material"):
+				pieces.append(child)
+			elif child.material_override == SectorVisuals.effect_resource("fireball_material"):
+				gas.append(child)
+	check(gas.size() >= 3 and gas[0].visible and not gas[1].visible and not gas[2].visible,
+		"Only the core ignites immediately")
+	check(pieces.size() >= 5 and pieces.size() <= 8, "Breakup stays inside the fragment budget")
+	if pieces.size() >= 3 and gas.size() >= 3:
+		var wing := pieces[0]
+		var spar := pieces[1]
+		var casing := pieces[2]
+		var start := wing.basis
+		check(wing.position.dot(spar.position) < 0.0 and wing.scale.x > size * 0.3 and casing.scale.x > size * 0.3,
+			"Large, separate sections start on opposing sides of the hull")
+		check(spar.mesh.get_aabb().size.x > wing.mesh.get_aabb().size.x and casing.mesh.get_aabb().size.y > wing.mesh.get_aabb().size.y,
+			"The long spar and deep casing have distinct silhouettes")
+		await create_timer(0.35).timeout
+		check(gas[1].visible and gas[2].visible and wing.position.distance_to(spar.position) > size * 1.5,
+			"Secondary fires ignite as the two sides separate beyond the original hull")
+		check(not wing.basis.is_equal_approx(start) and blast.global_position.is_equal_approx(point),
+			"Sections tumble while the destruction root stays anchored to the loot")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	ship.reset_health()
+	CombatVfx.rocket_blast(world, point, true)
+	check(not CombatVfx.recent_contact(ship) and get_nodes_in_group("destruction_feedback").is_empty(),
+		"A missing rocket never marks a nearby hull or creates a destruction root")
+	CombatVfx.record_contact(ship, Vector3.RIGHT, true)
+	ship.take_damage(1.0, null)
+	ship.take_damage(ship.hull + ship.shield + 1.0, null)
+	wreck = CombatVfx.breakup_at(world, point, size, ship)
+	check(not wreck.rocket and wreck.drift.is_zero_approx(), "An earlier nonlethal rocket cannot supply the killing impulse")
+	ship.reset_health()
+	CombatVfx.record_contact(ship, Vector3.RIGHT, true)
+	ship.take_damage(ship.hull + ship.shield + 1.0, null)
+	wreck = CombatVfx.breakup_at(world, point, size, ship)
+	check(wreck.rocket and wreck.drift.x < 0.0, "A direct lethal rocket retains its faster breakup and impulse")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
 
 
 func destruction_checks() -> void:
@@ -217,8 +407,66 @@ func destruction_checks() -> void:
 	sector.loot.apply_drop(id, {})
 	await process_frame
 	check(not sector.loot.meshes.has(id), "Removing a drop cannot resurrect its visual")
+	snapshot_breakup_checks()
 	sector.queue_free()
 	await process_frame
+
+
+func snapshot_breakup_checks() -> void:
+	var combat := sector.session.combat
+	var enemy := sector.alien
+	enemy.reset_health()
+	enemy.simulation_authority = false
+	sector.settings.effects_quality = 2
+	sector.settings.reduce_motion = false
+	var point := enemy.position
+	var size := SectorVisuals.destruction_size(enemy)
+	var neighbour := Alien.new()
+	neighbour.kind = enemy.kind
+	neighbour.render_enabled = false
+	sector.add_child(neighbour)
+	neighbour.position = point
+	neighbour.velocity = Vector3.DOWN * 8.0
+	var live := combat.pack_alien(enemy)
+	live["position"] = point - Vector3.RIGHT * 0.25
+	combat.apply_alien(live, 6)
+	var normal := Vector3(3, 0, 4).normalized()
+	RocketEffect.spawn(sector, {"target": enemy.alien_id, "life": enemy.life, "id": "early", "kind": "r-310",
+		"index": 0, "count": 1, "origin": enemy.position + normal * 20.0})
+	RocketEffect.resolve(sector, "early", enemy.position, true)
+	var pool := EffectParticles.pool(sector)
+	var sparks := pool.emitters["blast_sparks"][pool.next_index["blast_sparks"] - 1] as GPUParticles3D
+	check(sparks.global_basis.y.normalized().is_equal_approx(normal) and CombatVfx.recent_contact(enemy),
+		"Even a rocket resolved before its first frame sprays back along its approach")
+	# No final laser cue. The live sample after the rocket is the last motion.
+	live = combat.pack_alien(enemy)
+	live["position"] = point
+	combat.apply_alien(live, 9)
+	var dead := live.duplicate()
+	dead.merge({"alive": false, "hull": 0.0, "position": point + Vector3.RIGHT * 0.002}, true)
+	combat.apply_alien(dead, 12)
+	var victim := CombatVfx.snapshot_victim(sector, point, size)
+	var wreck := CombatVfx.breakup_at(sector, point, size, victim)
+	check(victim == enemy and enemy.snapshot_buffer.samples.size() == 1 and wreck.drift.is_equal_approx(Vector3.RIGHT * 2.75),
+		"The dead snapshot preserves the last live slope even with a closer same-size survivor")
+	check(not wreck.rocket, "A delayed or lost laser cue cannot turn an earlier rocket into a replicated killing blow")
+	neighbour.alive = false
+	check(CombatVfx.snapshot_victim(sector, point, size) == null, "Two possible victims leave the breakup neutral")
+	neighbour.alive = true
+	combat.apply_alien(live, 15)
+	check(not enemy.has_meta("visual_drift"), "Respawn discards wreck motion")
+	live = live.duplicate()
+	live["position"] = point + Vector3.UP * 0.25
+	combat.apply_alien(live, 18)
+	sector.session.active = true
+	combat.show_explosion(point, size)
+	sector.session.active = false
+	var effect := get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
+	var pending := effect.get_meta("pending_breakup") as CombatVfx.Breakup
+	check(pending.drift.is_zero_approx() and effect.global_position == point, "A cue before death never borrows a live ship's motion")
+	combat.apply_alien(dead, 21)
+	check(pending.drift.is_equal_approx(Vector3.UP * 2.75) and not effect.has_meta("pending_breakup"),
+		"The later lethal snapshot supplies motion to the existing breakup")
 
 
 func sector_effect_checks() -> void:
@@ -239,7 +487,17 @@ func sector_effect_checks() -> void:
 	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -15), 10.0)
 	var pool := sector.get_node_or_null(EffectParticles.POOL_NAME) as EffectParticles
 	check(pool != null, "Rendered sectors create one particle pool on first use")
+	var spray := pool.emitters["sparks"][pool.next_index["sparks"] - 1] as GPUParticles3D
+	var alignment := spray.global_basis.y.normalized().dot(enemy.position.direction_to(player.position))
+	check(alignment > 0.25 and alignment < 0.7 and spray.amount_ratio < 0.8,
+		"Hull sparks form an oblique fan instead of a full burst aligned with the beam")
 	var emitters := pool.get_child_count()
+	var debris_before := pool.started["hit_debris"].duplicate()
+	var embers_before := pool.started["hit_embers"].duplicate()
+	player.present_impact(false, true)
+	var pilot_spray := pool.emitters["sparks"][pool.next_index["sparks"] - 1] as GPUParticles3D
+	check(pilot_spray.lifetime / pilot_spray.speed_scale < 0.3 and pool.started["hit_debris"] == debris_before and pool.started["hit_embers"] == embers_before,
+		"Pilot hits shed short sparks without long-lived glowing chunks or embers")
 	var expected := 0
 	for kind: String in EffectParticles.KINDS:
 		expected += int(EffectParticles.KINDS[kind]["emitters"])
@@ -383,6 +641,14 @@ func sector_effect_checks() -> void:
 	for fragment: MeshInstance3D in fragments:
 		shapes[fragment.mesh] = true
 	check(fragments.size() >= 5 and fragments.all(func(fragment: MeshInstance3D) -> bool: return fragment.mesh is ArrayMesh) and shapes.size() == 3, "Kill debris uses varied, irregular hull fragments rather than boxes")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	shake.settle()
+	sector.settings.reduce_motion = true
+	SectorVisuals.explosion(sector, enemy.position, 10.0)
+	check(effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0 and not effect_meshes.call("debris_material").is_empty(),
+		"Reduce motion retains the breakup without distortion or camera shake")
+	sector.settings.reduce_motion = false
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	# Pooled debris tumbles as real hull chunks, never as glowing streaks that read as lasers.
