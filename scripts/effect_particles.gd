@@ -107,8 +107,18 @@ func slot(kind: String) -> int:
 
 
 func _emitter(kind: String) -> GPUParticles3D:
-	var emitter := GPUParticles3D.new()
+	var emitter := configured(kind)
 	emitter.name = kind.capitalize() + str(get_child_count())
+	add_child(emitter)
+	return emitter
+
+
+## A pool emitter for `kind`, not yet in the tree. CombatVfx's warm-up probe draws
+## these too: Compatibility compiles a separate shader variant for particles drawn
+## in world or local space, so a probe emitter set up differently left the pool's
+## variants (lit by an effect light, for one) to compile mid-fight.
+static func configured(kind: String) -> GPUParticles3D:
+	var emitter := GPUParticles3D.new()
 	emitter.amount = int(KINDS[kind]["amount"])
 	emitter.lifetime = float(KINDS[kind]["lifetime"])
 	emitter.one_shot = true
@@ -126,7 +136,6 @@ func _emitter(kind: String) -> GPUParticles3D:
 	emitter.visibility_aabb = AABB(-Vector3.ONE * 40.0, Vector3.ONE * 80.0)
 	emitter.process_material = process_material(look)
 	emitter.draw_pass_1 = draw_mesh(look)
-	add_child(emitter)
 	return emitter
 
 

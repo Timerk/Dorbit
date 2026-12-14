@@ -11,6 +11,7 @@ var tag := "current"
 var effects := 2
 var preset := -1
 var size := Vector2i(1600, 900)
+var shots: Dictionary[String, Image] = {}
 
 
 func _initialize() -> void:
@@ -38,10 +39,23 @@ func frames(count: int) -> void:
 		await process_frame
 
 
-func capture(label: String) -> void:
+func capture(label: String, defer_write: bool = false) -> void:
 	await RenderingServer.frame_post_draw
+	var frame := root.get_texture().get_image()
+	if frame.get_size() != size:
+		push_error("Expected %s for %s but captured %s" % [size, label, frame.get_size()])
+		quit(1)
+		return
+	shots[label] = frame
+	if defer_write:
+		return
 	DirAccess.make_dir_recursive_absolute(OUTPUT)
-	root.get_texture().get_image().save_png(OUTPUT.path_join("%s-%s.png" % [tag, label]))
+	for name: String in shots:
+		if shots[name].save_png(OUTPUT.path_join("%s-%s.png" % [tag, name])) != OK:
+			push_error("Cannot write combat gallery shot " + name)
+			quit(1)
+			return
+	shots.clear()
 
 
 func clear_effects() -> void:
@@ -55,9 +69,6 @@ func run() -> void:
 		quit(1)
 		return
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	DisplayServer.window_set_size(size)
-	root.size = size
-	root.content_scale_size = size
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
 	root.add_child(sector)
@@ -70,6 +81,10 @@ func run() -> void:
 	sector.settings.effects_quality = effects
 	print("Combat gallery renderer: %s" % RenderingServer.get_current_rendering_method())
 	sector.apply_graphics(false)
+	# Sector setup clamps the saved window to the monitor. Apply review size last.
+	root.content_scale_size = size
+	root.size = size
+	DisplayServer.window_set_size(size)
 	sector.session.menu.hide()
 	if is_instance_valid(sector.main_menu):
 		sector.main_menu.hide()
@@ -146,8 +161,12 @@ func run() -> void:
 	enemy.shield = 0.0
 	SectorVisuals.laser(sector, muzzle, enemy.position, false)
 	enemy.present_impact(true, true, true)
-	await create_timer(0.12).timeout
-	await capture("07-shield-break")
+	# Defer PNG encoding until after all three captures so it cannot advance
+	# the simulation through the short initial flash.
+	await create_timer(0.03).timeout
+	await capture("07a-shield-break-flash", true)
+	await create_timer(0.09).timeout
+	await capture("07-shield-break", true)
 	await create_timer(0.16).timeout
 	await capture("07b-shield-break-shards")
 	await create_timer(0.64).timeout

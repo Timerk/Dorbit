@@ -7,8 +7,8 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 
 instance uniform float progress = 0.0;
 instance uniform vec4 tint : source_color = vec4(0.4, 0.88, 1.0, 1.0);
-// Renderer tuning set on the shared material: Forward+ tonemaps the HDR frame with
-// ACES, so the hot edges need more energy there to read as white-hot.
+// Renderer tuning set on the shared material. Forward+ lifts these thin additive rims
+// through ACES and spreads them over the plates, so it runs them dimmer.
 uniform float hdr_gain = 1.0;
 
 const vec2 HEX = vec2(1.0, 1.7320508);
@@ -46,13 +46,16 @@ void vertex() {
 void fragment() {
 	vec2 a = abs(UV);
 	float edge_distance = 0.5 - max(dot(a, HEX * 0.5), a.x);
-	float edges = exp(-max(edge_distance, 0.0) * 22.0);
+	float edges = exp(-max(edge_distance, 0.0) * 40.0);
 	float flicker = 0.75 + 0.25 * sin(TIME * 47.0 + flicker_seed);
 	float fade = 1.0 - smoothstep(0.3, 1.0, life);
-	float fill = 0.12 + 0.5 * heat;
+	// Glass plates: a faint cyan body the ship shows through, and hot rims that start
+	// white for a moment and cool to the shield's colour. Solid white bodies summed
+	// over the whole patch read as one overexposed ball hiding the ship.
 	vec3 white = vec3(0.85, 0.97, 1.0);
-	vec3 color = mix(tint.rgb, white, clamp(heat * 0.85 + edges * 0.25, 0.0, 1.0));
-	float energy = (edges * (1.4 + 2.2 * heat) + fill) * mix(1.0, hdr_gain, heat);
-	ALBEDO = color * energy * fade * flicker;
+	vec3 rim_color = mix(tint.rgb, white, heat * 0.6);
+	float rim = edges * (1.1 + 0.8 * heat) * hdr_gain;
+	float body = (0.02 + 0.03 * heat) * hdr_gain;
+	ALBEDO = (rim_color * rim + tint.rgb * body) * fade * flicker;
 	ALPHA = 1.0;
 }

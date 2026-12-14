@@ -1527,8 +1527,9 @@ uses Compatibility; the dedicated server stays headless.
   image-quality option. Cinematic-only options are disabled on Compatibility, where
   presets that rely on temporal AA use 2x MSAA instead. FSR 2 and MSAA are
   exclusive: with FSR 2 the MSAA selector shows Off and is disabled, and F4 turns
-  MSAA back on by switching temporal AA to TAA. A first desktop start picks High
-  on a dedicated GPU and Medium otherwise; saved profiles keep their settings.
+  MSAA back on by switching temporal AA to TAA. A first desktop start picks Ultra
+  for selected high-end desktop GPUs including the RX 6800, High for other
+  dedicated GPUs and Medium otherwise. Saved profiles keep their settings.
   OpenGL does not report the adapter type, so Compatibility recognises graphics
   cards by name (GeForce, Radeon RX/Pro, Intel Arc, Quadro).
 - Ultra is High plus what shows on screen: four-split 4096 shadows, SSR and the

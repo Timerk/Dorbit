@@ -253,10 +253,19 @@ static func renderer_notice(requested: String, startup: String, active: String) 
 	return "Active: %s." % names[active]
 
 
-## First-start preset: High on a dedicated GPU, Medium on integrated or unknown GPUs.
+## First-start preset: Ultra on a high-end desktop graphics card, High on other
+## dedicated GPUs, Medium on integrated or unknown GPUs.
 static func recommended_preset() -> int:
-	var discrete := RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU
-	return 2 if discrete or discrete_adapter_name(RenderingServer.get_video_adapter_name()) else 1
+	return adapter_preset(RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_type())
+
+
+## The preset recommended_preset() picks for an adapter name and Vulkan/D3D12
+## device type (OpenGL reports DEVICE_TYPE_OTHER, so there the name decides).
+static func adapter_preset(adapter: String, device_type: int) -> int:
+	# Only infer hardware from a name if the driver didn't classify it.
+	if device_type != RenderingDevice.DEVICE_TYPE_DISCRETE_GPU and not (device_type == RenderingDevice.DEVICE_TYPE_OTHER and discrete_adapter_name(adapter)):
+		return 1
+	return 3 if high_end_adapter_name(adapter) else 2
 
 
 ## OpenGL drivers do not report the adapter type, so Compatibility recognises
@@ -269,6 +278,17 @@ static func discrete_adapter_name(adapter: String) -> bool:
 		if integrated in name:
 			return false
 	var pattern := RegEx.create_from_string("geforce|quadro|nvidia rtx|radeon (\\(tm\\) )?(rx|pro)|intel\\(r\\) arc|intel arc")
+	return pattern.search(name) != null
+
+
+## Conservative desktop shortlist based on the RX 6800's measured headroom
+## at 1440p. Mobile parts using similar names have different power budgets.
+static func high_end_adapter_name(adapter: String) -> bool:
+	var name := adapter.to_lower()
+	for mobile: String in ["laptop", "mobile", "max-q", "notebook"]:
+		if mobile in name:
+			return false
+	var pattern := RegEx.create_from_string("(geforce rtx ?(30|40|50)[789]0(ti)?|radeon (\\(tm\\) )?rx ?(6800|6900|6950|7800|7900|9070)(xtx?)?)(?![0-9a-z])")
 	return pattern.search(name) != null
 
 
