@@ -161,6 +161,8 @@ func check_departure(client: Sector) -> void:
 	camera.elapsed = BayDeparture.CUT - 0.01
 	camera.frame(0.0)
 	var mouth := camera.hull.global_position - Sector.STATION_POSITION
+	var last_inside := camera.global_basis
+	var inside_fov := camera.fov
 	check(absf(mouth.x) < 1.0 and absf(mouth.y) < 8.0 and mouth.z > 14.5, "The hull clears the aperture before the exterior cut")
 	# Check the full bank, including the closest approach to the camera.
 	# Positive elevation in ship space keeps the dorsal panels in view.
@@ -172,6 +174,8 @@ func check_departure(client: Sector) -> void:
 		camera.frame(0.0)
 		var offset := camera.global_position - camera.hull.global_position
 		if step == 0:
+			check(last_inside.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()) < deg_to_rad(65.0), "The bay camera establishes the broadside direction before the cut")
+			check(absf(camera.fov - inside_fov) <= 13, "The exterior cut retains a similar field of view")
 			var bearing := offset.slide(Vector3.UP)
 			check(bearing.angle_to(camera.hull.global_basis.x) < deg_to_rad(5.0), "The exterior cut opens broadside with the bay clear of the hull")
 		minimum_elevation = minf(minimum_elevation, offset.normalized().dot(camera.hull.global_basis.y))

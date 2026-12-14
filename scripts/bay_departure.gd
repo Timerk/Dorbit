@@ -78,9 +78,12 @@ func frame(delta: float) -> void:
 		# Lift off the lit pad, accelerating straight through the clear aperture.
 		var point := origin + Vector3(0, lerpf(PAD.y, EXIT.y, rise), lerpf(PAD.z, EXIT.z, run * run))
 		hull.global_transform = Transform3D(Basis(Vector3.UP, PI), point)
-		global_position = point + Vector3(lerpf(1.6, 0.3, rise), 1.9, -8.8 - 3.0 * run)
-		look_at(point + Vector3(0, 0.55, 1.0))
-		fov = lerpf(63.0, 77.0, run * run)
+		# Track toward the side wall as the ship accelerates. Establish its
+		# rightward screen direction before cutting to the exterior broadside.
+		var crane := smoothstep(0.0, 1.0, run)
+		global_position = point + Vector3(1.6 - 9.6 * crane, 1.9 + 2.2 * crane, -8.8 - 3.0 * crane)
+		look_at(point + Vector3(0, 0.55, 1.0 + 0.65 * crane))
+		fov = lerpf(63.0, 57.0, crane)
 	else:
 		# Cut on motion to the exterior. Leave along +Z and return along -Z,
 		# matching the real ship and chase camera at the end of the turn.
