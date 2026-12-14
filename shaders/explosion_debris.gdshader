@@ -1,11 +1,12 @@
 shader_type spatial;
 render_mode cull_disabled, shadows_disabled;
 // Charred hull fragment. Broad faces are dark, rough scorched metal with a few glowing
-// cracks. Torn edges and the drive socket (COLOR.r) cool to dull red, with
-// cooler highlights on the armoured lips (COLOR.b).
+// cracks. Torn edges and the drive socket (COLOR.r) cool to dull red. Surviving
+// armour (COLOR.g) keeps its paint beside the bare machined bevels (COLOR.b).
 
 instance uniform float heat = 1.0;
 instance uniform float seed = 0.0;
+instance uniform vec4 plating : source_color = vec4(0.52, 0.65, 0.8, 1.0);
 varying vec3 local_position;
 varying float edge;
 
@@ -33,8 +34,8 @@ void fragment() {
 	float soot = noise3(p * 2.7 + 5.0);
 	// Charred metal: near-black with a faint gunmetal sheen where the paint burnt off.
 	ALBEDO = mix(vec3(0.018, 0.016, 0.016), vec3(0.075, 0.07, 0.068), smoothstep(0.45, 0.85, soot));
-	float lip = COLOR.b;
-	ALBEDO += vec3(0.24, 0.3, 0.36) * lip;
+	float lip = COLOR.g + COLOR.b;
+	ALBEDO += vec3(0.24, 0.3, 0.36) * COLOR.b + plating.rgb * COLOR.g * 0.36;
 	METALLIC = 0.22 + lip * 0.36;
 	ROUGHNESS = 0.8 + grain * 0.2 - lip * 0.46;
 	SPECULAR = 0.45;
@@ -43,6 +44,6 @@ void fragment() {
 	float glow = max(edge * (0.55 + 0.45 * soot), crack * 0.42);
 	// Hot ramp: orange torn edges, cooling through dull red to black.
 	vec3 hot = mix(vec3(0.55, 0.05, 0.01), vec3(1.0, 0.32, 0.05), smoothstep(0.3, 0.85, h));
-	// A dim sky reflection keeps the tumbling outline readable in shadow.
-	EMISSION = hot * glow * h * 2.6 + vec3(0.07, 0.10, 0.15) * lip;
+	// Separate the cooler outline from the hot fracture even on the unlit side.
+	EMISSION = hot * glow * h * 2.6 + vec3(0.12, 0.18, 0.26) * COLOR.b + plating.rgb * COLOR.g * 0.42;
 }

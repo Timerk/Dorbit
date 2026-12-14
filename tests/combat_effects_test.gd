@@ -286,6 +286,11 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 		var spar := pieces[1]
 		var casing := pieces[2]
 		var start := wing.basis
+		var tear: Vector3 = gas[0].get_instance_shader_parameter("vent_axis")
+		check(tear.is_normalized() and tear.dot(wing.position.normalized()) > 0.8 and tear.dot(spar.position.normalized()) < -0.7,
+			"The core vents along the split between the two wings")
+		check(wing.basis.x.dot(wing.position) > 0.0 and spar.basis.x.dot(spar.position) > 0.0,
+			"Both torn roots face inward as the wings detach")
 		check(wing.position.dot(spar.position) < 0.0 and wing.scale.x > size * 0.3 and casing.scale.x > size * 0.3,
 			"Large, separate sections start on opposing sides of the hull")
 		check(spar.mesh.get_aabb().size.x > wing.mesh.get_aabb().size.x and casing.mesh.get_aabb().size.y > wing.mesh.get_aabb().size.y,
@@ -295,6 +300,17 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 			"Secondary fires ignite as the two sides separate beyond the original hull")
 		check(not wing.basis.is_equal_approx(start) and blast.global_position.is_equal_approx(point),
 			"Sections tumble while the destruction root stays anchored to the loot")
+		# No active camera in this world, so the launch sight line is +Z.
+		# Local Y is the face normal of the XZ fragment outlines.
+		for part: MeshInstance3D in [wing, spar, casing]:
+			var facing := absf(part.basis.y.normalized().dot(Vector3.BACK))
+			var span := part.mesh.get_aabb().size.x * part.basis.x.slide(Vector3.BACK).length()
+			check(facing > 0.75 and span > size * (0.32 if part == casing else 0.55),
+				"Main sections keep a broad projected face after the flash")
+		var separation := wing.position.distance_to(spar.position)
+		await create_timer(0.3).timeout
+		check(not is_instance_valid(gas[0]) and wing.position.distance_to(spar.position) > separation,
+			"The core clears while the separated hull is still coasting")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	ship.reset_health()
@@ -464,9 +480,18 @@ func snapshot_breakup_checks() -> void:
 	var effect := get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
 	var pending := effect.get_meta("pending_breakup") as CombatVfx.Breakup
 	check(pending.drift.is_zero_approx() and effect.global_position == point, "A cue before death never borrows a live ship's motion")
+	var panels: Array[MeshInstance3D] = []
+	for child in effect.get_children():
+		if child is MeshInstance3D and child.material_override == SectorVisuals.effect_resource("debris_material"):
+			panels.append(child)
+	var tint: Color = enemy.tuning()["color"]
+	check(not panels.is_empty() and panels.all(func(panel: MeshInstance3D): return panel.get_instance_shader_parameter("plating") != tint),
+		"Unconfirmed wreckage does not borrow a live alien's paint")
 	combat.apply_alien(dead, 21)
 	check(pending.drift.is_equal_approx(Vector3.UP * 2.75) and not effect.has_meta("pending_breakup"),
 		"The later lethal snapshot supplies motion to the existing breakup")
+	check(panels.all(func(panel: MeshInstance3D): return panel.get_instance_shader_parameter("plating") == tint),
+		"The confirmed hull colours the existing pieces without replacing them")
 
 
 func sector_effect_checks() -> void:
