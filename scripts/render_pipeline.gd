@@ -224,9 +224,8 @@ static func grade_lut(full: bool, split_tone: bool) -> ImageTexture3D:
 
 ## The curves match the blue nebula and black space, which fill most of every
 ## view. Applied alone they also lifted blue into every dark warm pixel, so
-## brown asteroids read grey and the red alien hull salmon. Warm colours keep
-## their hue and take only the curves' brightness change; cool and neutral
-## colours take the full curves.
+## brown asteroids read grey and the red alien hull salmon. Preserve the hue
+## of warm colours and neutral paint while retaining the lift in deep space.
 static func compatibility_parity(color: Color) -> Color:
 	var curved := Color()
 	for channel in 3:
@@ -240,8 +239,10 @@ static func compatibility_parity(color: Color) -> Color:
 	var held := Color(color.r, color.g, color.b) * (lifted / luma)
 	held = Color(clampf(held.r, 0.0, 1.0), clampf(held.g, 0.0, 1.0), clampf(held.b, 0.0, 1.0))
 	var peak := maxf(color.r, maxf(color.g, color.b))
-	var warmth := smoothstep(-0.02, 0.12, (color.r - color.b) / maxf(peak, 0.02))
-	return curved.lerp(held, warmth)
+	# Blend across cool hues. A narrow ramp through grey turns subtle changes
+	# in the deck texture into blue bands as the bay lighting falls off.
+	var preserve := smoothstep(-0.34, -0.02, (color.r - color.b) / maxf(peak, 0.02))
+	return curved.lerp(held, preserve * smoothstep(0.0, 0.06, luma))
 
 
 static func parity_curve(channel: int, value: float) -> float:

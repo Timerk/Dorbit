@@ -112,6 +112,12 @@ func run() -> void:
 	var cyan := RenderPipeline.compatibility_parity(Color(0.55, 0.75, 0.85))
 	check(cyan.r < 0.5 and saturation(cyan) > saturation(Color(0.55, 0.75, 0.85)), "Parity deepens the pale cyan nebula")
 	check(RenderPipeline.compatibility_parity(Color.WHITE).is_equal_approx(Color.WHITE), "Parity keeps white")
+	# Subtle changes in the grey runway must not produce blue rings under the pad lights.
+	for value: float in [0.35, 0.5, 0.65]:
+		var neutral := RenderPipeline.compatibility_parity(Color(value, value, value))
+		var paint := RenderPipeline.compatibility_parity(Color(value + 0.01, value, value - 0.01))
+		check(saturation(neutral) < 0.02, "Parity keeps mid-grey paint neutral at %s" % value)
+		check(absf(paint.b - neutral.b) < 0.02 and absf(paint.r - neutral.r) < 0.02, "Small paint variations stay subtle at %s" % value)
 	for warm: Color in [Color(0.3, 0.2, 0.12), Color(0.12, 0.07, 0.04), Color(0.8, 0.25, 0.15)]:
 		var held := RenderPipeline.compatibility_parity(warm)
 		check(absf(held.h - warm.h) < 0.01 and absf(saturation(held) - saturation(warm)) < 0.02, "Parity keeps the hue of warm colours such as rock and alien hulls (%s -> %s)" % [warm, held])
