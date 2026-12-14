@@ -89,12 +89,23 @@ func run() -> void:
 		await finish()
 		return
 	await replicate(server)
-	for client in [first, second]:
-		client.session.launch()
-	await wait_until(func(): return not first.preflight and not second.preflight)
+	first.session.launch()
+	await wait_until(func(): return not first.preflight)
+	# Headless clients normally skip the launch shot. Exercise the same
+	# camera while the second pilot's real spawn arrives over ENet.
+	if DisplayServer.get_name() == "headless":
+		BayDeparture.play(first)
+	var departure := first.departure
+	var other_id := second.multiplayer.get_unique_id()
+	second.session.launch()
+	check(await wait_until(func(): return not second.preflight and first.session.ships.has(other_id)), "The first pilot sees the second pilot launch")
+	await process_frame
+	check(is_instance_valid(departure) and first.departure == departure and departure.current and not first.hud.visible, "A remote pilot launching leaves the local departure camera in control")
+	if is_instance_valid(first.departure):
+		first.departure.finish()
+	check(first.player.camera.current and first.hud.visible, "The local chase view resumes after departure")
 	await replicate(server)
 	var id := first.multiplayer.get_unique_id()
-	var other_id := second.multiplayer.get_unique_id()
 	var ship := server.session.ships[id]
 	var combat := server.session.combat
 	for map: int in SectorMaps.GATES:
