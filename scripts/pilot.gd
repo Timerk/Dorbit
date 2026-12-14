@@ -26,6 +26,8 @@ var boosting: bool = false
 var steering: bool = false
 var camera: Camera3D
 var arm: SpringArm3D
+var station_walls: Array[AABB] = []
+var chase_correction := Vector3.ZERO
 var pending_look: Vector2 = Vector2.ZERO
 var ship_model: String = "liberator"
 var radiation_exposure: float = 0.0
@@ -133,14 +135,85 @@ func _ready() -> void:
 	var sector := get_parent() as Sector
 	camera.current = sector == null or sector.player == self
 	arm.add_child(camera)
+	if camera.current and get_parent().has_node("Outpost01"):
+		for body in get_parent().get_node("Outpost01").get_children():
+			if body is StaticBody3D:
+				var box := body.get_child(0).shape as BoxShape3D
+				# Reserve space for the lens, shake and raised surface details.
+				station_walls.append(AABB(body.global_position - box.size * 0.5, box.size).grow(0.7))
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if render_enabled and camera.current:
 		arm.position = chase_position() + model.position
+		if not station_walls.is_empty() and camera.get_parent() == arm:
+			clear_station_camera(delta, get_real_velocity())
 	if render_enabled and robot_repairing and not is_instance_valid(repair_visual):
 		repair_visual = RepairBotVisual.new()
 		add_child(repair_visual)
+
+
+## The shoulder pivot can start inside a bay wall, so a spring cast from
+## there alone cannot protect the sightline. Slide the eye from the actual
+## rendered hull along the nearest wall, preserving room to see the ship.
+func slide_eye(origin: Vector3, offset: Vector3) -> Vector3:
+	var fixed := Vector3.ZERO
+	for step in 3:
+		var distance := INF
+		var axis := -1
+		var limit := 0.0
+		for wall in station_walls:
+			var hit: Variant = wall.intersects_segment(origin, origin + offset)
+			if hit == null or origin.distance_squared_to(hit) >= distance:
+				continue
+			# At a corner, keep the smaller slide instead of jumping to
+			# the other side when the ray changes its entry face.
+			var shortest := INF
+			for i in 3:
+				var edge := wall.position[i] if offset[i] > 0 else wall.end[i]
+				var shift := absf(origin[i] + offset[i] - edge)
+				if (edge - origin[i]) * offset[i] > 0 and shift < shortest:
+					axis = i
+					limit = edge - origin[i] - signf(offset[i]) * 0.01
+					distance = origin.distance_squared_to(hit)
+					shortest = shift
+		if axis < 0:
+			break
+		fixed[axis] = limit
+		offset[axis] = limit
+		var tangent := offset - fixed
+		if offset.length() < 10.0 and tangent.length() > 0.5:
+			offset = fixed + tangent.normalized() * sqrt(100.0 - fixed.length_squared())
+	return offset
+
+
+func clear_station_camera(delta: float, travel: Vector3) -> void:
+	var origin := model.global_position
+	var near_station := map_id == 0 and origin.distance_squared_to(Sector.STATION_POSITION) < 250.0 * 250.0
+	if not near_station and chase_correction.is_zero_approx():
+		return
+	var ideal := arm.global_position + arm.global_basis.z * arm.spring_length - origin
+	var offset := ideal
+	if near_station:
+		# Start the turn before passing the edge of a pier at boost speed.
+		# The final slide always uses the current pose, even after a correction.
+		var desired := slide_eye(origin, ideal)
+		if desired == ideal:
+			desired = slide_eye(origin + (travel * 0.22).limit_length(8.0), ideal)
+		offset += chase_correction.move_toward(desired - ideal, 50.0 * delta)
+		offset = slide_eye(origin, offset)
+	if offset.distance_squared_to(ideal) < 0.0001:
+		if not chase_correction.is_zero_approx():
+			camera.position = Vector3.BACK * arm.get_hit_length()
+			camera.rotation = Vector3(0, 0, camera.rotation.z)
+			chase_correction = Vector3.ZERO
+		return
+	chase_correction = offset - ideal
+	camera.global_position = origin + offset
+	var local := arm.global_basis.inverse() * offset
+	var turn := Basis(Quaternion((arm.global_basis.inverse() * ideal).normalized(), local.normalized()))
+	var angles := turn.get_euler()
+	camera.rotation = Vector3(angles.x, angles.y, camera.rotation.z)
 
 
 func chase_position() -> Vector3:
