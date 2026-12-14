@@ -928,6 +928,13 @@ func draw_plot_label(canvas: Control, rect: Rect2, caption: String, color: Color
 	label_at(canvas, rect.position + Vector2(2, 13), caption, 12, color)
 
 
+func plot_leader(canvas: Control, point: Vector2, rect: Rect2, color: Color) -> void:
+	# A displaced name can be closer to a neighbour than to its own marker.
+	var end := point.clamp(rect.position + Vector2(5, 2), rect.end - Vector2(5, 2))
+	if point.distance_squared_to(end) > 24 * 24:
+		canvas.draw_line(point, end, Color(color, 0.74), 1.0, true)
+
+
 func draw_sector(canvas: Control) -> void:
 	canvas.draw_style_box(sector_style, Rect2(Vector2.ZERO, canvas.size))
 	canvas.draw_line(Vector2(2, 2), Vector2(2, 38), FlightHud.AMBER, 3)
@@ -948,17 +955,25 @@ func draw_sector(canvas: Control) -> void:
 		var center := SectorMaps.origin(sector.map_id)
 		canvas.draw_line(plot_point(center + Vector3(-extent, 0, fraction * Sector.MAP_RADIUS)), plot_point(center + Vector3(extent, 0, fraction * Sector.MAP_RADIUS)), Color(FlightHud.MUTED, 0.15))
 		canvas.draw_line(plot_point(center + Vector3(fraction * Sector.MAP_RADIUS, 0, -extent)), plot_point(center + Vector3(fraction * Sector.MAP_RADIUS, 0, extent)), Color(FlightHud.MUTED, 0.15))
+	var player := plot_point(sector.player.position)
+	var labels := plot_labels(true)
 	var entries := contacts()
+	if labels.has("you"):
+		plot_leader(canvas, player, labels["you"], FlightHud.INK)
 	for contact in entries:
 		var floor_point := plot_floor(contact["position"])
+		var point := plot_point(contact["position"])
 		var color: Color = contact["color"]
-		canvas.draw_line(floor_point, plot_point(contact["position"]), Color(color, 0.6), 1.5)
+		canvas.draw_line(floor_point, point, Color(color, 0.6), 1.5)
 		canvas.draw_circle(floor_point, 2, Color(color, 0.4))
-	canvas.draw_circle(plot_point(sector.player.position), 5, Color.WHITE)
+		if labels.has(contact["key"]):
+			plot_leader(canvas, point, labels[contact["key"]], color)
 	for contact in entries:
 		canvas.draw_circle(plot_point(contact["position"]), 6, contact["color"])
+	# The wingman and Outpost can be closer than one marker width on launch.
+	canvas.draw_circle(player, 4, StationUi.SURFACE)
+	canvas.draw_circle(player, 3, Color.WHITE)
 	# A nearby marker must not paint over the selection or hover ring.
-	var labels := plot_labels(true)
 	if labels.has("you"):
 		draw_plot_label(canvas, labels["you"], "YOU", FlightHud.INK)
 	for contact in entries:
