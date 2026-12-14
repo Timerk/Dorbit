@@ -150,6 +150,19 @@ func check_service_traffic(station: Node3D) -> bool:
 	if outer - inner < 15.0 or ops.parts[ops.starboard].basis.x.length() < 3.9:
 		fail("The radiator sled must cross the cooling bank and the wide pod must face the launch turn.")
 		return false
+	var staged := StationOperations.transfer_position(6.0)
+	var feeding := StationOperations.transfer_position(9.0)
+	var locked := StationOperations.transfer_position(16.0)
+	if ops.cross_slide - ops.feeder < 2 or ops.sled - ops.cross_slide < 2:
+		fail("The side feed and rear traverse each need a load and a locking shoe.")
+		return false
+	if staged.y - locked.y < 17.0 or locked.x - staged.x < 5.9 \
+			or feeding.y > staged.y - 3.0 or feeding.x != staged.x \
+			or locked != StationOperations.transfer_position(15.3) \
+			or locked != StationOperations.transfer_position(16.7) \
+			or StationOperations.transfer_position(0.0) != StationOperations.transfer_position(20.0):
+		fail("Feed the upper bay before traversing, lock at the low stop and loop with the hoist.")
+		return false
 
 	# Check the entire swept box of each moving part against one existing
 	# collider, with the same trim allowance as build_station.py.
@@ -166,15 +179,36 @@ func check_service_traffic(station: Node3D) -> bool:
 		elif i >= ops.sled:
 			start = Vector3.RIGHT * inner
 			finish = Vector3.RIGHT * outer
+		elif i >= ops.cross_slide:
+			start = Vector3.RIGHT * staged.x
+			finish = Vector3.RIGHT * locked.x
+		elif i >= ops.feeder:
+			start = Vector3.BACK * staged.y
+			finish = Vector3.BACK * locked.y
 		elif i >= ops.lift:
 			start = Vector3.UP * bottom
 			finish = Vector3.UP * top
 		var mesh_bounds := ops.multimesh.mesh.get_aabb()
-		var swept := ops.parts[i].translated(start) * mesh_bounds
-		swept = swept.merge(ops.parts[i].translated(finish) * mesh_bounds)
+		var first := ops.parts[i].translated(start) * mesh_bounds
+		var last := ops.parts[i].translated(finish) * mesh_bounds
+		var swept := first.merge(last)
 		if not ops.multimesh.custom_aabb.encloses(swept) or not boxes.any(func(box: AABB): return box.encloses(swept)):
 			fail("Station hardware %d travels outside its collision or rendering envelope." % i)
 			return false
+		if i >= ops.feeder and i < ops.sled:
+			if swept.end.x > -12.7 and swept.end.z > -10.7:
+				fail("A transfer carrier enters the flyable upper bay.")
+				return false
+			# One fixed rail must support the whole stroke, including both stops.
+			var supported := false
+			for j in range(ops.facade_end, ops.lift):
+				var rail := ops.parts[j] * mesh_bounds
+				if rail.intersects(first) and rail.intersects(last):
+					supported = true
+					break
+			if not supported:
+				fail("A transfer carrier runs off its rail.")
+				return false
 	return true
 
 

@@ -10,8 +10,16 @@ const GRAPHITE := Color("192337")
 const WORK := Color("ffcb79")
 const CLEAR := Color("38eaff")
 const FREIGHT := -1.0 # Shader finish for the corrugated container.
+const TRANSFER := -2.0 # Container under the bay work lamps.
+const BEZEL := -3.0 # Lens and housing in one instance.
+const GUIDE := -4.0 # Recessed rail with a polished running surface.
 const LIFT_LOW := 51.0
 const LIFT_HIGH := 107.0
+const HOIST_PERIOD := 20.0
+const FEED_FRONT := 10.1
+const FEED_BACK := -7.6
+const CROSS_LEFT := -9.65
+const CROSS_RIGHT := -3.65
 const SLED_IN := 53.0
 const SLED_OUT := 68.5
 
@@ -21,6 +29,8 @@ var facade_end: int
 var lower_lamp: int
 var upper_lamp: int
 var lift: int
+var feeder: int
+var cross_slide: int
 var sled: int
 var port: int
 var starboard: int
@@ -47,7 +57,13 @@ func _ready() -> void:
 	# Bridge the outboard row of recessed sockets on the +X cooling arm.
 	for z in [2.26, 4.24]:
 		block(Vector3(60.75, -24.24, z), Vector3(19.2, 1.56, 0.26), STEEL)
+	# Flush rails meet at the port corner, below the gallery and the three
+	# side lamps. Leave the illuminated parcel on the shutter unobstructed.
+	for y in [20.68, 28.96]:
+		block(Vector3(-12.93, y, 1.45), Vector3(0.26, 0.68, 24.0), STEEL, GUIDE)
+		block(Vector3(-6.85, y, -10.91), Vector3(11.62, 0.68, 0.24), STEEL, GUIDE)
 	freight_hoist()
+	transfer_carriers()
 	radiator_sled()
 	port = parts.size()
 	crawler(-1.0)
@@ -70,7 +86,7 @@ func _ready() -> void:
 	batch.use_custom_data = true
 	batch.mesh = BoxMesh.new()
 	batch.instance_count = parts.size()
-	# The fixed rails and facade enclose both strokes. Include the bay too.
+	# The fixed rails and facade enclose the strokes. Include the bay too.
 	var bounds := AABB(Vector3(-23, -9, -1), Vector3(48, 31, 16))
 	for i in lift:
 		bounds = bounds.merge(parts[i] * batch.mesh.get_aabb())
@@ -115,11 +131,12 @@ func habitat_face(face: int) -> void:
 		block(outlet + Vector3(x, 0, 0.39), Vector3(0.48, 2.56, 0.42), STEEL)
 	block(outlet + Vector3(0, 1.36, 0.32), Vector3(4.42, 0.24, 0.72), PEARL)
 
-	# Seat the bezels over the original amber quads, above the glazing.
+	# Alternate honey and amber markers over the occupied decks. Keep the
+	# original dark rim over each quad without a second box for its lens.
 	for side in [-1.0, 1.0]:
 		var marker := Vector3(side * span * 0.42, 144.3, 0)
-		block(marker + Vector3.BACK * 0.13, Vector3(2.12, 1.34, 0.34), GRAPHITE)
-		block(marker + Vector3.BACK * 0.34, Vector3(1.54, 0.68, 0.16), ENAMEL, 2.4)
+		var tint := WORK if (side > 0) == wide else ENAMEL
+		block(marker + Vector3.BACK * 0.19, Vector3(2.12, 1.34, 0.46), tint, BEZEL)
 
 	for i in range(first, parts.size()):
 		parts[i] = wall * parts[i]
@@ -145,6 +162,19 @@ func freight_hoist() -> void:
 		block(Vector3(center.x + side * 2.44, 0, 19.51), Vector3(0.29, 8.8, 0.18), STEEL)
 		block(Vector3(center.x, side * 4.56, 19.48), Vector3(5.46, 0.68, 0.16), PEARL)
 		block(Vector3(center.x, side * 4.56, 19.57), Vector3(3.28, 0.46, 0.1), WORK, 3.2)
+
+
+func transfer_carriers() -> void:
+	# Only the door and locking shoe project out of each cargo recess.
+	# Clear the side sill at x=-12.815 and the rear lifting eyes at z=-10.81.
+	feeder = parts.size()
+	block(Vector3(-12.775, 25.22, 0), Vector3(4.32, 7.92, 0.07), ENAMEL, TRANSFER)
+	block(Vector3(-12.78, 20.81, 0), Vector3(5.04, 0.92, 0.11), WORK, BEZEL)
+	for i in range(feeder, parts.size()):
+		parts[i].basis = parts[i].basis.rotated(Vector3.UP, PI * 0.5)
+	cross_slide = parts.size()
+	block(Vector3(0, 25.22, -10.765), Vector3(4.32, 7.92, 0.07), Color("cad7df"), TRANSFER)
+	block(Vector3(0, 20.81, -10.77), Vector3(5.04, 0.92, 0.09), WORK, BEZEL)
 
 
 func radiator_sled() -> void:
@@ -200,7 +230,7 @@ func _process(delta: float) -> void:
 			or camera.global_position.distance_squared_to(global_position) > RANGE * RANGE:
 		return
 	if not MenuMotion.reduced:
-		clock = fmod(clock + delta, 20.0)
+		clock = fmod(clock + delta, HOIST_PERIOD)
 		move_hardware()
 	if camera is BayDeparture and not MenuMotion.reduced:
 		departure(camera.elapsed)
@@ -210,12 +240,15 @@ func _process(delta: float) -> void:
 
 func move_hardware() -> void:
 	var height := lift_height(clock)
-	place(lift, sled, Vector3.UP * height)
+	place(lift, feeder, Vector3.UP * height)
 	# A landing turns cyan only as the locks line up with the load.
 	var lower := smoothstep(0.0, 0.8, height - LIFT_LOW)
 	var upper := smoothstep(0.0, 0.8, LIFT_HIGH - height)
 	multimesh.set_instance_custom_data(lower_lamp, Color(CLEAR.lerp(ENAMEL, lower), 2.4))
 	multimesh.set_instance_custom_data(upper_lamp, Color(CLEAR.lerp(ENAMEL, upper), 2.4))
+	var transfer := transfer_position(clock)
+	place_carrier(feeder, cross_slide, Vector3.BACK * transfer.y, transfer.y - FEED_BACK)
+	place_carrier(cross_slide, sled, Vector3.RIGHT * transfer.x, CROSS_RIGHT - transfer.x)
 	place(sled, port, Vector3.RIGHT * sled_position(clock + 1.25))
 	# Coast to a stop for inspection before reversing. Stagger the cycles so
 	# one unit is always moving while the other works at a landing.
@@ -228,17 +261,36 @@ func place(first: int, end: int, offset: Vector3) -> void:
 		multimesh.set_instance_transform(i, parts[i].translated(offset))
 
 
+func place_carrier(first: int, end: int, offset: Vector3, remaining: float) -> void:
+	place(first, end, offset)
+	var lamp := CLEAR.lerp(WORK, smoothstep(0.0, 0.24, remaining))
+	multimesh.set_instance_custom_data(end - 1, Color(lamp, BEZEL))
+
+
 static func inspection_height(seconds: float) -> float:
 	var phase := fmod(seconds, 10.0)
 	var travel := smoothstep(0.45, 4.55, minf(phase, 10.0 - phase))
 	return lerpf(8.4, 19.6, travel)
 
 
+static func hoist_phase(seconds: float) -> float:
+	var phase := fmod(seconds + 4.0, HOIST_PERIOD)
+	return minf(phase, HOIST_PERIOD - phase)
+
+
+static func transfer_position(seconds: float) -> Vector2:
+	# Stage the next load as the hoist descends. The long feed starts
+	# first, then the short traverse clears the corner for its arrival.
+	var t := HOIST_PERIOD * 0.5 - hoist_phase(seconds)
+	var z := lerpf(FEED_FRONT, FEED_BACK, smoothstep(0.6, 8.0, t))
+	var x := lerpf(CROSS_LEFT, CROSS_RIGHT, smoothstep(3.2, 9.25, t))
+	return Vector2(x, z)
+
+
 static func lift_height(seconds: float) -> float:
 	# One second for the clamps at either end of each leg, then accelerate,
 	# haul at constant speed and brake over the last 1.5 seconds.
-	var phase := fmod(seconds + 4.0, 20.0)
-	var t := clampf(minf(phase, 20.0 - phase) - 1.0, 0.0, 8.0)
+	var t := clampf(hoist_phase(seconds) - 1.0, 0.0, 8.0)
 	var distance := t - 0.75
 	if t < 1.5:
 		distance = t * t / 3.0
