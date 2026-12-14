@@ -112,6 +112,7 @@ var story_skip_chapter := -1
 var story_hint := ""
 var story_card_key := Vector3i(-2, -1, -1)
 var story_route := ""
+var story_gate := -1
 var story_hint_height := 0.0
 # Key-cap labels and widths for the controls pop-up, rebuilt after rebinding.
 var tip_keys: Array[Array] = []
@@ -726,15 +727,16 @@ func update_story_card(story: Dictionary, map: int) -> void:
 	story_card_key = key
 	var step := Story.current(story)
 	story_route = ""
+	story_gate = -1
 	if step["type"] in Story.POSITIONAL and step["map"] != map:
 		var destination: int = step["map"]
 		var site := "%s (%s)" % [step["site"], SectorMaps.code(destination)]
-		var hop := SectorMaps.first_hop(map, destination)
-		if hop < 0:
+		story_gate = SectorMaps.first_hop(map, destination)
+		if story_gate < 0:
 			story_route = "No route / " + site
 			story_hint = "No gate route from this sector."
 		else:
-			story_route = "Gate to %s / %s" % [SectorMaps.code(hop), site]
+			story_route = "Gate to %s / %s" % [SectorMaps.code(story_gate), site]
 			story_hint = "Fly to the gate and press %s to jump." % GameSettings.binding_text("jump_gate")
 	else:
 		story_hint = Story.hint(step)
@@ -1255,7 +1257,8 @@ func draw_flight() -> void:
 	if is_instance_valid(sector.target) and sector.target is Alien:
 		alien_marker(sector.target as Alien)
 	draw_gate_parts()
-	var site := Story.site(sector.story_state(), sector.map_id)
+	var story := sector.story_state()
+	var site := Story.site(story, sector.map_id)
 	if not site.is_empty():
 		draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
 	# Keep the distant gate label off the rendezvous. Restore navigation on
@@ -1265,8 +1268,16 @@ func draw_flight() -> void:
 	if not rendezvous:
 		if sector.map_id == 0:
 			marker(Sector.STATION_POSITION, "OUTPOST 01", GREEN, false)
+		# Give the gate named in Operations a clear caption while it is in view.
+		# Keep the usual edge and targeting behavior during combat.
+		var route_gate := -1
+		if layout.shown("objectives") and not is_instance_valid(sector.target) and not Story.current(story).is_empty():
+			update_story_card(story, sector.map_id)
+			route_gate = story_gate
 		for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
-			marker(SectorMaps.gate_position(sector.map_id, destination), SectorMaps.gate_label(destination), SectorMaps.MAPS[destination]["color"], false, null, false)
+			var gate := SectorMaps.gate_position(sector.map_id, destination)
+			var guidance := destination == route_gate and not player.camera.is_position_behind(gate) and marker_bounds().has_point(project(gate))
+			marker(gate, SectorMaps.gate_label(destination), SectorMaps.MAPS[destination]["color"], false, null, guidance)
 	for alien_id: int in sector.aliens:
 		var enemy := sector.aliens[alien_id]
 		if enemy != sector.target and enemy.alive and enemy.visible:
