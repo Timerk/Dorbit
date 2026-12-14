@@ -10,6 +10,7 @@ uniform float surface_rotation = 0.0;
 uniform vec4 atmosphere_color : source_color = vec4(0.15, 0.48, 0.85, 1.0);
 uniform float settlement_amount = 1.0;
 uniform float mining_amount = 0.0;
+uniform vec2 mining_axis = vec2(0.0, 1.0);
 uniform float terrain_seed = 0.0;
 uniform float war_damage = 0.0;
 uniform float water_amount = 0.0;
@@ -107,9 +108,10 @@ void fragment() {
 		water * smoothstep(0.22, 0.74, shelves) * 0.4);
 
 	// The pit stays aligned with the orbital extraction stream endpoint.
-	float pit = length((d.xy - vec2(-0.12, 0.08)) * vec2(1.0, 1.4));
+	vec2 site = vec2(dot(d.xz, vec2(mining_axis.y, -mining_axis.x)), d.y);
+	float pit = length((site - vec2(-0.12, 0.08)) * vec2(1.0, 1.4));
 	pit += (ridges - 0.5) * 0.012;
-	float excavation = (1.0 - smoothstep(0.11, 0.125, pit)) * step(0.0, d.z) * mining_amount;
+	float excavation = (1.0 - smoothstep(0.11, 0.125, pit)) * step(0.0, dot(d.xz, mining_axis)) * mining_amount;
 	float terraces = smoothstep(0.1, 0.4, fract(pit * 155.0));
 	surface = mix(surface, surface * (0.35 + terraces * 0.36), excavation);
 
