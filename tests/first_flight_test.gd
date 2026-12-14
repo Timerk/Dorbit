@@ -162,8 +162,22 @@ func check_departure(client: Sector) -> void:
 	camera.frame(0.0)
 	var mouth := camera.hull.global_position - Sector.STATION_POSITION
 	check(absf(mouth.x) < 1.0 and absf(mouth.y) < 8.0 and mouth.z > 14.5, "The hull clears the aperture before the exterior cut")
-	camera.elapsed = BayDeparture.DURATION
-	camera.frame(0.0)
+	# Check the full bank, including the closest approach to the camera.
+	# Positive elevation in ship space keeps the dorsal panels in view.
+	var minimum_elevation := 1.0
+	var closest := INF
+	var stays_framed := true
+	for step in 61:
+		camera.elapsed = lerpf(BayDeparture.CUT, BayDeparture.DURATION, step / 60.0)
+		camera.frame(0.0)
+		var offset := camera.global_position - camera.hull.global_position
+		minimum_elevation = minf(minimum_elevation, offset.normalized().dot(camera.hull.global_basis.y))
+		closest = minf(closest, offset.length())
+		if offset.angle_to(camera.global_basis.z) > deg_to_rad(camera.fov * 0.4):
+			stays_framed = false
+	check(minimum_elevation > 0.15, "The exterior tracking shot keeps the top of the banking hull visible")
+	check(closest > 10.0, "The camera stays clear of the turning ship")
+	check(stays_framed, "The hull stays inside the frame through the exterior pan")
 	check(camera.hull.global_transform.is_equal_approx(spawn) and camera.global_transform.is_equal_approx(pilot.camera.global_transform), "The exterior arc meets the pilot and chase camera")
 	check(await wait_until(func(): return client.departure == null), "The bay camera retires on its own")
 	check(pilot.global_transform.is_equal_approx(spawn) and pilot.velocity.is_zero_approx(), "Departure never displaces the network pilot")
