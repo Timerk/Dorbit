@@ -540,21 +540,25 @@ static func shield_radius(ship: Node3D) -> float:
 	return 3.6
 
 
+## Cache the imported hull only. Runtime trails and impact marks must not
+## move HUD brackets or change the next cosmetic point of contact.
+static func hull_bounds(model: Node3D) -> AABB:
+	if not model.has_meta("hud_bounds"):
+		var bounds := AABB()
+		var local := model.global_transform.affine_inverse()
+		for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, true):
+			var part := (local * mesh.global_transform) * mesh.get_aabb()
+			bounds = bounds.merge(part) if bounds.has_volume() else part
+		model.set_meta("hud_bounds", bounds)
+	return model.get_meta("hud_bounds")
+
+
 ## World-space offset from the rendered centre. The pilot's imported hull is
 ## centred on its model, which can bank and move independently of the body.
 static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
 	if ship is Pilot and is_instance_valid(ship.model):
 		var model: Node3D = ship.model
-		# Same owned meshes as FlightHud.projected_hull. Exclude runtime
-		# additions such as the world-space exhaust trail and scorch quads.
-		if not model.has_meta("hud_bounds"):
-			var bounds := AABB()
-			var local := model.global_transform.affine_inverse()
-			for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, true):
-				var part := (local * mesh.global_transform) * mesh.get_aabb()
-				bounds = bounds.merge(part) if bounds.has_volume() else part
-			model.set_meta("hud_bounds", bounds)
-		var box: AABB = model.get_meta("hud_bounds")
+		var box := hull_bounds(model)
 		if box.has_volume() and not direction.is_zero_approx():
 			# Intersect an inset ellipsoid, avoiding empty corners above
 			# swept wings and the taper from the cockpit to the nose.
