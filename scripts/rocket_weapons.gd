@@ -6,6 +6,7 @@ extends RefCounted
 signal launched(event: Dictionary)
 signal resolved(id: String, location: Vector3, hit: bool)
 
+const LOADING_NOTICE := "LOADING LAUNCHER"
 const LOAD_INTERVAL: float = 1.0
 const LAUNCHER_COOLDOWN: float = 3.0
 const MAX_FLIGHT_TIME: float = 8.0
@@ -110,7 +111,7 @@ func activate(target: SpaceShip) -> String:
 		if not loading:
 			loading = true
 			load_clock = LOAD_INTERVAL
-		return "LOADING LAUNCHER"
+		return LOADING_NOTICE
 	var blocker := target_blocker(target, launcher_type)
 	if not blocker.is_empty():
 		return blocker

@@ -853,7 +853,11 @@ func draw_controls() -> void:
 
 
 func show_toast() -> bool:
-	# Only suppress the redundant acknowledgement. A steering reminder,
+	# The notice and the rack snapshot can arrive in either order. Match the
+	# quickslot whenever the server confirms completion or cancellation.
+	if sector.toast == RocketWeapons.LOADING_NOTICE:
+		return sector.toast_time > 0.0 and sector.player.rockets.loading
+	# Suppress only the redundant launch acknowledgement. A steering reminder,
 	# station reply, error or appended navigation hint must always get through.
 	var transmitting := is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0
 	return sector.toast_time > 0.0 and not (sector.toast == FlightSession.LAUNCH_CONFIRMATION and transmitting)

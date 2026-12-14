@@ -142,6 +142,8 @@ func run() -> void:
 	check(weapons.loaded == 0, "Launcher never loads before one second")
 	weapons.tick(1.2)
 	check(weapons.loaded == 2 and remote.ammo["hstrm-01"] == before["hstrm-01"] and weapons.available("hstrm-01") == before["hstrm-01"] - 2, "Loading reserves rounds without losing or charging them twice")
+	await replicate(server)
+	check(client.player.rockets.loading and client.toast == "LOADING LAUNCHER" and client.hud.show_toast(), "The flight notice confirms loading while it is in progress")
 	check(weapons.activate(null) == "INVALID TARGET" and weapons.loaded == 2, "Invalid partial firing preserves loaded rockets")
 	combat.request_ammo("eco-10")
 	await server_round_trip(client)
@@ -154,6 +156,7 @@ func run() -> void:
 	weapons.activate(null)
 	weapons.tick(5.1)
 	await replicate(server)
+	check(not client.player.rockets.loading and not client.hud.show_toast(), "The loading notice clears as soon as the full rack is confirmed")
 	for dimensions in [Vector2i(960, 600), Vector2i(1440, 900)]:
 		client.get_viewport().size = dimensions
 		await settle()
