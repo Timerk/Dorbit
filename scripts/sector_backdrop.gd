@@ -201,6 +201,7 @@ static func activate(parent: Node3D, map: int) -> void:
 	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	surface.set_shader_parameter("edge_softness", COMPATIBILITY_SKY_SOFTNESS if compatibility else 0.0)
 	surface.set_shader_parameter("nebula_gain", COMPATIBILITY_NEBULA_GAIN if compatibility else 1.0)
+	surface.set_shader_parameter("highlight_reduction", 0.0 if OS.has_feature("web") else 0.32)
 	# Match the metal and rock highlights to the sector's stellar light.
 	var sun := parent.get_node("Sun") as DirectionalLight3D
 	var fill := parent.get_node("Fill") as DirectionalLight3D
@@ -501,12 +502,18 @@ static func reconstruction(parent: Node3D) -> void:
 
 
 static func asteroid_belt(parent: Node3D, map: int) -> void:
+	const INNER_RADIUS := 1950.0
+	const OUTER_RADIUS := 2600.0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4671+map*41
+	var desktop := not OS.has_feature("web")
 	for variant in range(3):
 		var surface := SectorVisuals.asteroid_surface(map, variant)
 		surface.ao_enabled = false
-		surface.normal_scale = 1.12
+		# Keep the mineral colours, but soften glints on the distant low-detail meshes.
+		surface.normal_scale = 0.74 if desktop else 1.12
+		if desktop:
+			surface.metallic_specular *= 0.70
 		surface.uv1_scale = Vector3.ONE * 0.8
 		surface.vertex_color_use_as_albedo = true
 		var source := (load("res://assets/sector/asteroid-belt-%d.glb" % variant) as PackedScene).instantiate()
@@ -518,7 +525,7 @@ static func asteroid_belt(parent: Node3D, map: int) -> void:
 		instances.instance_count = 160
 		for index in range(instances.instance_count):
 			var angle := rng.randf_range(0,TAU)
-			var distance := rng.randf_range(1950,2600)
+			var distance := rng.randf_range(INNER_RADIUS, OUTER_RADIUS)
 			var location := Vector3(cos(angle)*distance,rng.randf_range(-640,-220)+sin(angle*2.0)*140.0,sin(angle)*distance)
 			var size_roll := rng.randf()
 			var radius := lerpf(5.5, 65.0, size_roll * size_roll)
@@ -527,6 +534,9 @@ static func asteroid_belt(parent: Node3D, map: int) -> void:
 			var basis := Basis.from_euler(Vector3(rng.randf(),rng.randf(),rng.randf())).scaled(Vector3.ONE*radius)
 			instances.set_instance_transform(index,Transform3D(basis,location))
 			var shade := lerpf(0.39, 1.0, rng.randf())
+			# Bake the radial falloff into the existing batch, with no per-frame updates.
+			if desktop:
+				shade *= lerpf(0.84, 0.58, inverse_lerp(INNER_RADIUS, OUTER_RADIUS, distance))
 			instances.set_instance_color(index, Color(shade, shade, shade))
 		var belt := MultiMeshInstance3D.new()
 		belt.name = "AsteroidBelt%d" % variant

@@ -214,6 +214,10 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		check(belt.multimesh.instance_count == 160 and shape.get_faces().size() == 320 * 3 and belt.multimesh.use_colors,
 			"Each asteroid belt family uses its low-detail mesh in one batch")
 		var belt_finish := belt.material_override as StandardMaterial3D
+		if not OS.has_feature("web"):
+			check(belt_finish.vertex_color_use_as_albedo and belt_finish.normal_scale < surface.normal_scale
+				and belt_finish.metallic_specular < surface.metallic_specular,
+				"Desktop belt rocks use instance shading and softer highlights than foreground rocks")
 		check(belt_finish.normal_enabled and belt_finish.normal_texture == surface.normal_texture
 			and belt_finish.roughness_texture == surface.roughness_texture
 			and belt_finish.metallic_texture == surface.metallic_texture,
