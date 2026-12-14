@@ -63,6 +63,10 @@ var sent_profiles: Dictionary[int, Dictionary] = {}
 var profile_revisions: Dictionary[Vector2i, Array] = {}
 var host_port: int = PORT
 var menu: PanelContainer
+var session_heading: Label
+var online_options: Button
+var server_fields: VBoxContainer
+var online_notice := ""
 var address: LineEdit
 var status_label: Label
 var host_button: Button
@@ -168,30 +172,35 @@ func build_menu() -> void:
 	form.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var rows := StationUi.rows(form, 22)
 	rows.add_theme_constant_override("separation", 12)
-	StationUi.heading(rows, "SERVER ADDRESS", 16, StationUi.MUTED)
+	session_heading = StationUi.heading(rows, "", 20, StationUi.AMBER)
+	status_label = StationUi.text(rows, "", 18)
+	online_options = add_button(rows, "Online options", show_online_options)
+	StationUi.primary(online_options)
+	server_fields = VBoxContainer.new()
+	server_fields.add_theme_constant_override("separation", 12)
+	rows.add_child(server_fields)
+	StationUi.heading(server_fields, "SERVER ADDRESS", 16, StationUi.MUTED)
 	address = LineEdit.new()
+	address.accessibility_name = "Server address"
 	address.placeholder_text = "Server address"
 	address.text = preferences.address
-	rows.add_child(address)
+	server_fields.add_child(address)
 	port_field = SpinBox.new()
+	port_field.get_line_edit().accessibility_name = "UDP port"
 	port_field.min_value = 1
 	port_field.max_value = 65535
 	port_field.value = preferences.port
 	port_field.prefix = "UDP port: "
-	rows.add_child(port_field)
-	host_button = add_button(rows, "Host encounter (development)", func(): host())
+	server_fields.add_child(port_field)
+	host_button = add_button(server_fields, "Host encounter (development)", host_from_menu)
 	host_button.visible = not sector.client_only
-	var actions := HBoxContainer.new()
-	rows.add_child(actions)
-	join_button = add_button(actions, "CONNECT", connect_from_menu)
+	join_button = add_button(server_fields, "Connect", connect_from_menu)
 	StationUi.primary(join_button)
-	leave_button = add_button(actions, "DISCONNECT", func(): disconnect_session("Connection cancelled." if connecting else "Disconnected. You can connect again when ready."))
+	leave_button = add_button(rows, "Disconnect", func(): disconnect_session("Connection cancelled." if connecting else "Disconnected. You can connect again when ready."))
 	leave_button.custom_minimum_size.y = 48
 	address.text_submitted.connect(func(_text: String): connect_from_menu())
 	port_field.get_line_edit().text_submitted.connect(func(_text: String): connect_from_menu.call_deferred())
-	preference_label = StationUi.text(rows, "", 16, FlightHud.RED)
-	status_label = StationUi.text(rows, "", 18, StationUi.MUTED)
-	status_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preference_label = StationUi.text(rows, "Could not save this connection for the next launch.", 16, FlightHud.RED)
 	var footer := HBoxContainer.new()
 	rows.add_child(footer)
 	back_button = add_button(footer, "Back", func(): menu.hide(); sector.set_paused(false))
@@ -229,9 +238,13 @@ func open_menu() -> void:
 	sector.set_paused(true)
 	if is_instance_valid(sector.settings_menu):
 		sector.settings_menu.dismiss()
+	online_options.visible = local
+	refresh_connection_menu()
 	menu.show()
 	layout_menu()
-	if active:
+	if local:
+		online_options.grab_focus()
+	elif active:
 		back_button.grab_focus()
 	elif connecting:
 		leave_button.grab_focus()
@@ -252,32 +265,80 @@ func _process(_delta: float) -> void:
 	if active and not multiplayer.is_server():
 		net_stats.sample_transport(multiplayer.multiplayer_peer)
 	if menu.visible:
+		refresh_connection_menu()
 		layout_menu()
-	status_label.text = status
-	if not attempted_address.is_empty():
-		status_label.text = "%s | UDP %d\n%s" % [attempted_address, attempted_port, status]
-	if net_simulator.is_running():
-		status_label.text += "\nRouted through the network simulator (debug)."
-	if connecting:
-		status_label.text += "\nWaiting for the server, up to %d seconds." % int(CONNECT_TIMEOUT)
-	preference_label.text = "Could not save this connection for the next launch." if preferences.save_failed else "Remembers the last successful connection on this device."
-	preference_label.visible = preferences.save_failed
-	host_button.visible = not sector.client_only
-	join_button.text = "Connect again" if not attempted_address.is_empty() else "Connect"
-	leave_button.text = "Cancel connection" if connecting else "Disconnect"
+
+
+func show_online_options() -> void:
+	online_options.hide()
+	refresh_connection_menu()
+	address.grab_focus()
+
+
+func refresh_connection_menu() -> void:
 	var busy := (active or connecting) and not local
+	if not local:
+		online_options.hide()
+	server_fields.visible = not busy and not online_options.visible
+	leave_button.visible = busy
+	leave_button.disabled = not busy
+	var description := status
+	if local:
+		session_heading.text = "SOLO  /  OFFLINE"
+		description = "Loading your offline pilot..."
+		if received_snapshot:
+			description = "Progress is saved on this device." if local_authority.saving() else "Progress lasts only for this session."
+		description += "\nOnline play uses a separate pilot."
+		if not sector.preflight and server_fields.visible:
+			description += "\nConnecting or hosting ends this solo flight, even if you cancel or the connection times out."
+		if not online_notice.is_empty():
+			description += "\n" + online_notice
+	else:
+		session_heading.text = "OFFLINE PREVIEW" if offline_main_menu() else "ONLINE PLAY"
+		if active and multiplayer.is_server():
+			session_heading.text = "HOSTING"
+		elif not attempted_address.is_empty():
+			description = "%s | UDP %d\n%s" % [attempted_address, attempted_port, status]
+		if net_simulator.is_running():
+			description += "\nRouted through the network simulator (debug)."
+		if connecting:
+			description += "\nWaiting for the server, up to %d seconds." % int(CONNECT_TIMEOUT)
+	StationUi.set_text(status_label, description)
+	preference_label.visible = preferences.save_failed and not local
+	host_button.visible = not sector.client_only
+	join_button.text = "Connect again" if not local and not attempted_address.is_empty() else "Connect"
+	leave_button.text = "Cancel connection" if connecting else "Disconnect"
 	host_button.disabled = busy
 	join_button.disabled = busy
 	address.editable = not busy
-	# The offline pilot reconnects by itself; Connect or Host leaves it instead.
-	leave_button.disabled = local or (not active and not connecting)
 	port_field.editable = not busy
 	back_button.disabled = sector.client_only and not active
 
 
 func connect_from_menu() -> void:
 	port_field.apply()
-	join(address.text.strip_edges(), int(port_field.value))
+	var from_local := local
+	online_notice = ""
+	var result := join(address.text, int(port_field.value))
+	if from_local:
+		if result == OK:
+			open_menu()
+		else:
+			online_notice = status
+			address.grab_focus()
+
+
+func host_from_menu() -> void:
+	port_field.apply()
+	online_notice = ""
+	if host(int(port_field.value)) != OK and local:
+		online_notice = status
+
+
+func return_to_solo(message: String) -> void:
+	online_notice = message
+	sector.notify(message)
+	start_local.call_deferred()
 
 
 func host(port: int = PORT) -> Error:
@@ -286,11 +347,9 @@ func host(port: int = PORT) -> Error:
 	if Sector.browser and peer == null:
 		status = "The browser build plays offline only. Download the Windows client to play online."
 		return ERR_UNAVAILABLE
-	if local:
-		# Development hosting from --offline leaves the offline pilot until it returns.
-		disconnect_session("Offline pilot saved.", false)
-	if active or connecting:
+	if not local and (active or connecting):
 		return ERR_ALREADY_IN_USE
+	attempted_address = ""
 	if sector.dedicated_server:
 		# Read only server configuration. Client environment variables grant no permissions.
 		preview_tools_enabled = peer == null and OS.get_environment("DORBIT_PREVIEW_TOOLS") == "1"
@@ -311,6 +370,9 @@ func host(port: int = PORT) -> Error:
 			status = "Cannot host: UDP port %d may already be in use." % port
 			return error
 		peer = enet
+	# A failed bind must leave the pilot in the same flight.
+	if local:
+		disconnect_session("Offline pilot saved.", false)
 	multiplayer.server_relay = false
 	multiplayer.multiplayer_peer = peer
 	host_port = port
@@ -332,28 +394,31 @@ func join(host_address: String, port: int = PORT) -> Error:
 	if Sector.browser:
 		status = "The browser build plays offline only. Download the Windows client to play online."
 		return ERR_UNAVAILABLE
-	if local:
-		# Joining a server from --offline leaves the offline pilot until it returns.
-		disconnect_session("Offline pilot saved.", false)
-	if active or connecting:
+	if not local and (active or connecting):
 		return ERR_ALREADY_IN_USE
 	host_address = host_address.strip_edges()
 	attempted_address = host_address
 	attempted_port = port
 	address.text = host_address
 	port_field.value = port
+	# A hidden SpinBox can retain the previous display text until the next
+	# frame. Immediate retries apply that text, so keep it in sync too.
+	port_field.get_line_edit().text = port_field.prefix + " " + str(port)
 	if host_address.is_empty():
 		status = "Enter a server address first."
 		return ERR_INVALID_PARAMETER
-	if credential_token.is_empty():
+	# Keep the offline guest signed in until ENet can start the online attempt.
+	var online_id := "" if local else credential_id
+	var online_token := "" if local else credential_token
+	if online_token.is_empty():
 		var credential_path := OS.get_environment("DORBIT_PILOT_FILE")
 		if not credential_path.is_empty() and FileAccess.file_exists(credential_path):
 			var json := JSON.new()
 			var credential: Variant = json.data if json.parse(FileAccess.get_file_as_string(credential_path)) == OK else null
 			if credential is Dictionary and credential.get("id") is String and credential.get("token") is String:
-				credential_id = credential["id"]
-				credential_token = credential["token"]
-	if sector.client_only and (not PilotStore.valid_id(credential_id) or not PilotStore.valid_hex(credential_token)):
+				online_id = credential["id"]
+				online_token = credential["token"]
+	if sector.client_only and (not PilotStore.valid_id(online_id) or not PilotStore.valid_hex(online_token)):
 		status = "Set DORBIT_PILOT_FILE to the pilot credential file supplied by the server operator."
 		return ERR_UNAUTHORIZED
 	# The debug relay is opt-in; the menu and status keep the real address.
@@ -372,6 +437,10 @@ func join(host_address: String, port: int = PORT) -> Error:
 		net_simulator.stop()
 		status = "Could not start the connection: %s. Check the address and UDP port." % error_string(error)
 		return error
+	if local:
+		disconnect_session("Offline pilot saved.", false)
+	credential_id = online_id
+	credential_token = online_token
 	net_stats.reset()
 	multiplayer.multiplayer_peer = peer
 	connecting = true
@@ -380,7 +449,7 @@ func join(host_address: String, port: int = PORT) -> Error:
 	connect_clock = 0.0
 	sector.set_paused(true)
 	status = "Connecting..."
-	leave_button.disabled = false
+	refresh_connection_menu()
 	leave_button.grab_focus()
 	return OK
 
@@ -424,6 +493,7 @@ func start_local() -> Error:
 	multiplayer.auth_timeout = 0.0
 	multiplayer.multiplayer_peer = peer
 	local = true
+	leave_button.disabled = true
 	local_attempts += 1
 	connecting = true
 	auth_proof_sent = false
@@ -690,7 +760,7 @@ func configure_throttle(id: int) -> void:
 
 func connected() -> void:
 	configure_throttle(1)
-	if sector.client_only:
+	if sector.client_only and not local:
 		preferences.remember(attempted_address, attempted_port)
 	# Offline pilots start docked at the station, like dedicated-server pilots.
 	sector.preflight = sector.client_only or local
@@ -1541,7 +1611,10 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 			sector.toast_time = 20.0
 			return
 		if reconnect_local:
-			start_local.call_deferred()
+			if was_local:
+				start_local.call_deferred()
+			else:
+				return_to_solo(message)
 			return
 		if was_local:
 			return # The caller joins, hosts or resets next.
@@ -1563,7 +1636,8 @@ func _exit_tree() -> void:
 
 
 func close_transport() -> void:
-	if net_simulator.is_running():
+	# When leaving loopback, a running relay belongs to the new online peer.
+	if not local and net_simulator.is_running():
 		net_simulator.stop(multiplayer.multiplayer_peer.close)
 	else:
 		multiplayer.multiplayer_peer.close()
