@@ -283,40 +283,33 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 	check(pieces.size() >= 5 and pieces.size() <= 8, "Breakup stays inside the fragment budget")
 	if pieces.size() >= 3 and gas.size() >= 3:
 		var wing := pieces[0]
-		var spar := pieces[1]
-		var casing := pieces[2]
+		var wedge := pieces[1]
+		var keel := pieces[2]
 		var start := wing.basis
 		var tear: Vector3 = gas[0].get_instance_shader_parameter("vent_axis")
-		check(tear.is_normalized() and tear.dot(wing.position.normalized()) > 0.8 and tear.dot(spar.position.normalized()) < -0.7,
+		check(tear.is_normalized() and tear.dot(wing.position.normalized()) > 0.8 and tear.dot(wedge.position.normalized()) < -0.7,
 			"The core vents along the split between the two wings")
-		check(wing.basis.x.dot(wing.position) > 0.0 and spar.basis.x.dot(spar.position) > 0.0,
+		check(wing.basis.x.dot(wing.position) > 0.0 and wedge.basis.x.dot(wedge.position) > 0.0,
 			"Both torn roots face inward as the wings detach")
-		check(wing.position.dot(spar.position) < 0.0 and wing.scale.x > size * 0.3 and casing.scale.x > size * 0.3,
-			"Large, separate sections start on opposing sides of the hull")
-		check(wing.mesh.get_aabb().size.x * wing.scale.x < size * 0.60
-			and spar.mesh.get_aabb().size.x * spar.scale.x < size * 0.60 and casing.scale.x < size * 0.36,
-			"Detached panels and drive fit the original hull silhouette")
-		check(spar.mesh.get_aabb().size.x > wing.mesh.get_aabb().size.x and casing.mesh.get_aabb().size.y > wing.mesh.get_aabb().size.y,
-			"The long spar and deep casing have distinct silhouettes")
+		check(wing.position.dot(wedge.position) < 0.0 and keel.scale.x < minf(wing.scale.x, wedge.scale.x),
+			"Two opposing main panels separate from a smaller central section")
+		check(wedge.mesh.get_aabb().size.z > wing.mesh.get_aabb().size.z and keel.mesh.get_aabb().size.y > wedge.mesh.get_aabb().size.y,
+			"The narrow fin, broad wedge and deep keel have distinct silhouettes")
 		await create_timer(0.35).timeout
-		check(gas[1].visible and gas[2].visible and wing.position.distance_to(spar.position) > size * 1.5,
+		check(gas[1].visible and gas[2].visible and wing.position.distance_to(wedge.position) > size * 1.5,
 			"Secondary fires ignite as the two sides separate beyond the original hull")
 		check(not wing.basis.is_equal_approx(start) and blast.global_position.is_equal_approx(point),
 			"Sections tumble while the destruction root stays anchored to the loot")
 		# No active camera in this world, so the launch sight line is +Z.
 		# Local Y is the face normal of the XZ fragment outlines.
-		for part: MeshInstance3D in [wing, spar, casing]:
+		for part: MeshInstance3D in [wing, wedge, keel]:
 			var facing := absf(part.basis.y.normalized().dot(Vector3.BACK))
 			var span := part.mesh.get_aabb().size.x * part.basis.x.slide(Vector3.BACK).length()
-			if part == casing:
-				check(span > size * 0.19 and span < size * 0.32,
-					"The tumbling drive stays smaller than the panels and wide enough to identify")
-			else:
-				check(facing > 0.75 and span > size * 0.48,
-					"The two torn panels each span roughly half the hull after the flash")
-		var separation := wing.position.distance_to(spar.position)
+			check(facing > 0.75 and span > size * (0.11 if part == keel else 0.16) and span < size * 0.24,
+				"Tumbling sections show broad faces at a fraction of the hull span after the flash")
+		var separation := wing.position.distance_to(wedge.position)
 		await create_timer(0.3).timeout
-		check(not is_instance_valid(gas[0]) and wing.position.distance_to(spar.position) > separation,
+		check(not is_instance_valid(gas[0]) and wing.position.distance_to(wedge.position) > separation,
 			"The core clears while the separated hull is still coasting")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
@@ -338,6 +331,58 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 		effect.free()
 
 
+## Compare against the actual head-on span of the scaled model.
+func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -> void:
+	var size := SectorVisuals.destruction_size(alien)
+	var wreck := CombatVfx.breakup_at(alien, alien.global_position, size, alien)
+	var effect := CombatEffect.new()
+	alien.add_child(effect)
+	CombatVfx.debris(effect, size, wreck)
+	var sections := 0
+	for part: MeshInstance3D in effect.get_children():
+		var bounds := part.mesh.get_aabb().size * part.scale
+		check(bounds.length() < width * 0.48, alien.kind + " fragments stay under half the wingspan at any angle")
+		if bounds.x > width * 0.19:
+			sections += 1
+			check(bounds.z > bounds.x * 0.38 and bounds.y > bounds.x * 0.17,
+				alien.kind + " sections retain broad faces and visible thickness")
+			var arrays := part.mesh.surface_get_arrays(0)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+			var hot_min := INF
+			var hot_max := -INF
+			for index in vertices.size():
+				if colors[index].r > 0.9:
+					hot_min = minf(hot_min, vertices[index].x)
+					hot_max = maxf(hot_max, vertices[index].x)
+			check(hot_min < -0.3 and hot_max < -0.14, alien.kind + " only the torn root is hot")
+	var lead := effect.get_child(0) as MeshInstance3D
+	var lead_mesh := lead.mesh
+	silhouettes[lead_mesh.get_aabb().size] = true
+	check(lead.scale.x > width * 0.28 and sections == {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind],
+		alien.kind + " sheds a readable class-specific number of main sections")
+	check(effect.get_child_count() >= 5 and effect.get_child_count() <= 8, alien.kind + " stays inside the draw budget")
+	effect.free()
+
+	# Record both geometry and launch transforms to catch accidental global RNG use.
+	var first := anonymous_sections(alien, size)
+	check(first == anonymous_sections(alien, size) and first[0] == lead_mesh,
+		alien.kind + " has repeatable geometry and launch directions before the lethal snapshot")
+
+
+func anonymous_sections(parent: Node3D, size: float) -> Array:
+	var effect := CombatEffect.new()
+	parent.add_child(effect)
+	var wreck := CombatVfx.breakup_at(parent, parent.global_position, size)
+	CombatVfx.debris(effect, size, wreck)
+	var result := []
+	for part: MeshInstance3D in effect.get_children():
+		result.append(part.mesh)
+		result.append(part.transform)
+	effect.free()
+	return result
+
+
 func destruction_checks() -> void:
 	var pilot := Pilot.new()
 	pilot.render_enabled = false
@@ -346,7 +391,10 @@ func destruction_checks() -> void:
 	pilot.ship_model = "liberator"
 	check(is_equal_approx(SectorVisuals.destruction_size(pilot), 7.0), "Other player hulls retain the default exported diameter")
 	pilot.free()
+	check(CombatVfx.wreck_profile(7.0, null) == CombatVfx.GENERIC_WRECK and CombatVfx.wreck_profile(8.0, null) == CombatVfx.GENERIC_WRECK,
+		"Pilot and unknown diameters use neutral fragments")
 	var sizes: Array[float] = []
+	var silhouettes := {}
 	for kind in ["Scout", "Sentinel", "Heavy"]:
 		var alien := Alien.new()
 		alien.kind = kind
@@ -362,7 +410,9 @@ func destruction_checks() -> void:
 		var diameter := SectorVisuals.destruction_size(alien)
 		sizes.append(diameter)
 		check(absf(diameter - bounds.size.length()) < 0.001, kind + " explosion size matches its actual scaled visual bounds")
+		check_wreck_sections(alien, bounds.size.x, silhouettes)
 		alien.free()
+	check(silhouettes.size() == 3, "Scout, Sentinel and Heavy have different leading shapes before scaling or paint")
 	check(sizes[0] < sizes[1] and sizes[1] < sizes[2], "Scout, Sentinel and Heavy destruction sizes increase with the modeled ship")
 	var overlord := Alien.new()
 	overlord.kind = "Overlord"

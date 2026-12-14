@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, shadows_disabled;
 // Charred hull fragment. Broad faces are dark, rough scorched metal with a few glowing
-// cracks. Torn edges and the drive socket (COLOR.r) cool to dull red. Surviving
+// cracks. The exposed fracture (COLOR.r) cools to dull red. Surviving
 // armour (COLOR.g) keeps its paint beside the bare machined bevels (COLOR.b).
 
 instance uniform float heat = 1.0;
@@ -39,11 +39,12 @@ void fragment() {
 	METALLIC = 0.22 + lip * 0.36;
 	ROUGHNESS = 0.8 + grain * 0.2 - lip * 0.46;
 	SPECULAR = 0.45;
-	// Thin cracks across the faces glow only while the fragment is hot.
-	float crack = 1.0 - smoothstep(0.0, 0.05, abs(grain - 0.5));
-	float glow = max(edge * (0.55 + 0.45 * soot), crack * 0.42);
+	// Hairline cracks die out a short distance from the broken root.
+	float crack = 1.0 - smoothstep(0.0, 0.035, abs(grain - 0.5));
+	crack *= 1.0 - smoothstep(-0.38, 0.02, local_position.x);
+	float glow = max(edge * (0.45 + 0.55 * soot), crack * 0.5);
 	// Hot ramp: orange torn edges, cooling through dull red to black.
 	vec3 hot = mix(vec3(0.55, 0.05, 0.01), vec3(1.0, 0.32, 0.05), smoothstep(0.3, 0.85, h));
 	// Separate the cooler outline from the hot fracture even on the unlit side.
-	EMISSION = hot * glow * h * 2.6 + vec3(0.12, 0.18, 0.26) * COLOR.b + plating.rgb * COLOR.g * 0.42;
+	EMISSION = hot * glow * h * 2.1 + vec3(0.12, 0.18, 0.26) * COLOR.b + plating.rgb * COLOR.g * (0.23 + 0.19 * soot);
 }

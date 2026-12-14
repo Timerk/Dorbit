@@ -68,10 +68,34 @@ const COMPATIBILITY_DEBRIS_GLOW: float = 1.0
 # Reach of the warm-up probe's light on Compatibility (see build_warm_probe).
 const WARM_LIGHT_RANGE: float = 120.0
 
+# Width / diagonal from the GLBs' bounds_godot in assets/aliens/export-stats.json.
+# The first pair separates along the breach. Additional sections leave across it.
+const WRECK_PROFILES := {
+	"Scout": {"width": 0.645, "parts": ["crescent", "fin"]},
+	"Sentinel": {"width": 0.657, "parts": ["talon", "wedge", "cowl"]},
+	"Heavy": {"width": 0.688, "parts": ["shoulder", "keel", "cowl", "wedge"]},
+	"Skirmisher": {"width": 0.542, "parts": ["fin", "talon"]},
+	"Raider": {"width": 0.616, "parts": ["talon", "crescent", "fin"]},
+	"Marauder": {"width": 0.539, "parts": ["cowl", "fin", "keel"]},
+	"Warden": {"width": 0.630, "parts": ["shoulder", "crescent", "keel", "cowl"]},
+	"Ravager": {"width": 0.532, "parts": ["fin", "talon", "wedge"]},
+	"Overlord": {"width": 0.577, "parts": ["keel", "shoulder", "talon", "cowl"]},
+	"Shardling": {"width": 0.575, "parts": ["crystal", "fin"]},
+	"Spireguard": {"width": 0.548, "parts": ["crystal", "wedge", "fin"]},
+	"Mothership": {"width": 0.685, "parts": ["wedge", "crystal", "crescent", "fin"]},
+	"Husk": {"width": 0.577, "parts": ["track", "fin"]},
+	"Bulwark": {"width": 0.590, "parts": ["track", "cowl", "shoulder"]},
+	"Siegebreaker": {"width": 0.605, "parts": ["shoulder", "track", "keel", "wedge"]},
+}
+const CHIP_SHAPES := ["fin", "wedge", "keel"]
+const GENERIC_WRECK := {"width": 0.62, "parts": CHIP_SHAPES}
+
 
 ## The root stays at the loot position while
 ## the two sides of the hull and the burning gas carry on moving.
 class Breakup:
+	var profile: Dictionary
+	var rng := RandomNumberGenerator.new()
 	var frame := Basis.IDENTITY
 	var drift := Vector3.ZERO
 	var rocket := false
@@ -492,8 +516,28 @@ static func snapshot_victim(parent: Node3D, point: Vector3, size: float) -> Spac
 	return victim
 
 
+## A cue can precede its victim. A unique catalog diameter determines geometry
+## only. Paint and motion still require a confirmed death, even for an exact match.
+static func wreck_profile(size: float, hull: SpaceShip) -> Dictionary:
+	if hull != null:
+		return WRECK_PROFILES.get(hull.kind, GENERIC_WRECK) if hull is Alien else GENERIC_WRECK
+	for model: Dictionary in ShipCatalog.MODELS.values():
+		if is_equal_approx(size, model.get("visual_diameter", 7.0)):
+			return GENERIC_WRECK
+	var match_kind := ""
+	for kind: String in Alien.TYPES:
+		if is_equal_approx(size, SectorVisuals.alien_diameter(kind)):
+			if not match_kind.is_empty():
+				return GENERIC_WRECK
+			match_kind = kind
+	return WRECK_PROFILES.get(match_kind, GENERIC_WRECK)
+
+
 static func breakup_at(parent: Node3D, location: Vector3, size: float, hull: SpaceShip = null) -> Breakup:
 	var wreck := Breakup.new()
+	wreck.profile = wreck_profile(size, hull)
+	if hull == null:
+		wreck.rng.seed = hash([location, snappedf(size, 0.001)])
 	var sector := SectorVisuals.sector_of(parent)
 	wreck.reduced = sector != null and sector.settings.reduce_motion
 	var camera := parent.get_viewport().get_camera_3d()
@@ -514,8 +558,8 @@ static func breakup_at(parent: Node3D, location: Vector3, size: float, hull: Spa
 	wing = wing.slide(view)
 	if wing.length_squared() < 0.09:
 		wing = shield_frame(view).x
-	var axis := wing.normalized().rotated(view, randf_range(-0.55, 0.55))
-	if randf() < 0.5:
+	var axis := wing.normalized().rotated(view, wreck.rng.randf_range(-0.65, 0.65))
+	if wreck.rng.randf() < 0.5:
 		axis = -axis
 	wreck.frame = Basis(axis, view.cross(axis), view)
 	return wreck
@@ -632,54 +676,50 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 	tween.chain().tween_callback(puff.queue_free)
 
 
-## Three large, related sections carry the silhouette. Smaller chips follow
-## the fast side. Keep the existing five-to-eight mesh budget even on bosses.
+## Two to four sections and a few faster offcuts, at most eight draws.
 static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> void:
-	var count := clampi(5 + int(size / 8.0), 5, 8)
+	var rng := wreck.rng
+	var parts: Array = wreck.profile["parts"]
+	var count := parts.size() + rng.randi_range(3, 4)
 	# Sublinear growth keeps boss fragments from sweeping across the entire view.
 	var span := minf(size, sqrt(size * 18.0))
+	var width := span * float(wreck.profile["width"])
 	var reach := span * (0.52 if wreck.reduced else 1.0)
-	# Diameter travels with the death cue even before the replica knows the
-	# victim. Lightweight craft shed more wing, heavy hulls more engine.
 	var mass := smoothstep(8.0, 18.0, size)
-	var proportions := Vector3(0.46, 0.37, 0.31).lerp(Vector3(0.32, 0.34, 0.44), mass)
 	var frame := wreck.frame
+	var cross_angle := PI * 0.5 if rng.randf() < 0.5 else -PI * 0.5
+	var chip_angle := rng.randf_range(-PI, PI)
 	for index in count:
-		var shape := index % 3
-		var large := index < 3
-		var extent := proportions[shape] if large else randf_range(0.09, 0.17)
-		var direction: Vector3 = [Vector3(1, 0.2, 0.24), Vector3(-1, 0.4, 0.1), Vector3(-0.18, -0.95, 0.36)][shape]
-		if not large:
-			direction = Vector3(1.0 if index % 2 else -0.6, randf_range(-1.0, 1.0), randf_range(-0.7, 0.7))
-		direction = frame * (direction + random_direction() * (0.16 if large else 0.42)).normalized()
-		var start := direction * span * (0.23 if large else 0.11)
-		var chunk := SectorVisuals.effect_mesh(effect, "debris_%d" % shape, "debris_material", start, Vector3.ONE)
-		var scale := span * extent
-		# Roll the main sections about the original sight line with a little
-		# pitch. A full cartwheel about the vertical hides both faces mid-burn.
-		# Flip the spar so both broken roots face the breach at launch.
-		var tilt := 0.2 if large else 0.7
-		var initial := frame * Basis(Vector3.RIGHT, PI * 0.5 + randf_range(-tilt, tilt))
-		if index == 1:
-			initial *= Basis(Vector3.BACK, PI)
-		elif index == 2:
-			# Show the casing's depth instead of presenting a face-on disc.
-			initial *= Basis(Vector3.RIGHT, lerpf(0.95, 0.38, mass))
-		var axis := (frame.z + random_direction() * 0.32 if large else frame.y + random_direction() * 0.9).normalized()
-		if index == 2:
-			axis = (axis - frame.x * 0.85).normalized()
-		var spin := randf_range(1.35, 2.25) if large else randf_range(7.0, 12.0)
+		var large := index < parts.size()
+		var shape: String = parts[index] if large else CHIP_SHAPES[rng.randi_range(0, 2)]
+		var extent := rng.randf_range(0.10, 0.16)
+		var angle := chip_angle + index * 2.4
 		if large:
-			spin *= lerpf(1.2, 0.72, mass)
+			extent = rng.randf_range(0.31, 0.36) if index < 2 else rng.randf_range(0.22, 0.27)
+			angle = (0.0 if index < 2 else cross_angle) + PI * (index % 2)
+		angle += rng.randf_range(-0.38, 0.38)
+		var outward := frame * Basis(Vector3.BACK, angle)
+		var direction := (outward.x + frame.z * rng.randf_range(-0.26, 0.26)).normalized()
+		var start := direction * span * (0.23 if large else 0.11)
+		var chunk := SectorVisuals.effect_mesh(effect, "fragment_" + shape, "debris_material", start, Vector3.ONE)
+		var scale := width * extent
+		# Keep the torn root (-X) inboard. Roll around a slightly canted
+		# sight line so the metal still has a broad face as the flash clears.
+		var tilt := 0.28 if large else 0.52
+		var initial := outward * Basis(Vector3.RIGHT, PI * 0.5 + rng.randf_range(-tilt, tilt))
+		var axis := (frame.z + outward.y * rng.randf_range(-tilt, tilt)).normalized()
+		var spin := rng.randf_range(1.35, 2.25) * lerpf(1.2, 0.72, mass) if large else rng.randf_range(7.0, 12.0)
 		if index % 2 == 1:
 			spin = -spin
 		if wreck.reduced:
 			spin *= 0.18
-		var speed: float = [2.4, 2.05, 1.6][shape] if large else randf_range(3.4, 5.2)
+		var speed := rng.randf_range(3.4, 5.2)
+		if large:
+			speed = rng.randf_range(2.15, 2.55) if index < 2 else rng.randf_range(1.6, 2.1)
 		var launch := direction * reach * speed * (1.24 if wreck.rocket else 1.0)
-		var life := randf_range(1.04, 1.15) if large else randf_range(0.76, 1.0)
+		var life := rng.randf_range(1.04, 1.15) if large else rng.randf_range(0.76, 1.0)
 		chunk.basis = initial.scaled(Vector3.ONE * scale)
-		chunk.set_instance_shader_parameter("seed", randf())
+		chunk.set_instance_shader_parameter("seed", rng.randf())
 		# One axis per body avoids Euler flips. Only the blast impulse falls
 		# off, so the shared hull velocity survives until the metal cools.
 		var tumble := func(t: float):
@@ -753,8 +793,11 @@ static func build_warm_probe() -> Node3D:
 		SectorVisuals.effect_mesh(probe, shell, "shield_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	# Spent shards draw black. Debris stays small but not degenerate (see the particles).
 	SectorVisuals.effect_mesh(probe, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
-	for variant in 3:
-		SectorVisuals.effect_mesh(probe, "debris_%d" % variant, "debris_material", Vector3.ZERO, Vector3.ONE * 0.02).set_instance_shader_parameter("heat", 0.0)
+	# All fragments share one vertex format and material. Cache every shape,
+	# but only one has to draw to warm the shader.
+	for shape: String in FRAGMENTS:
+		SectorVisuals.effect_resource("fragment_" + shape)
+	SectorVisuals.effect_mesh(probe, "fragment_fin", "debris_material", Vector3.ZERO, Vector3.ONE * 0.02).set_instance_shader_parameter("heat", 0.0)
 	# Set up like the pool's emitters, which draw the real bursts, at full node scale:
 	# Compatibility did not reliably pair a shrunken emitter with the probe's light.
 	# Their particles are kept tiny and black instead, and always alive, so every
@@ -827,27 +870,60 @@ static func rewarm(parent: Node3D) -> void:
 	probe.add_child(timer)
 
 
-## A hooked wing with a torn root, a forked spar and a thick drive casing.
-## Outlines wind around the origin so each face can use a triangle fan.
-const FRAGMENT_OUTLINES := [
-	[Vector2(-0.54, -0.34), Vector2(-0.04, -0.42), Vector2(0.46, -0.11),
-		Vector2(0.72, 0.51), Vector2(0.08, 0.14), Vector2(-0.43, 0.3), Vector2(-0.3, -0.02)],
-	[Vector2(-0.57, -0.29), Vector2(0.96, -0.24), Vector2(0.14, 0.005),
-		Vector2(0.66, 0.34), Vector2(-0.58, 0.22), Vector2(-0.34, 0.0)],
-	[Vector2(-0.43, -0.22), Vector2(-0.23, -0.4), Vector2(0.24, -0.4), Vector2(0.45, -0.18),
-		Vector2(0.45, 0.24), Vector2(0.28, 0.4), Vector2(-0.27, 0.4), Vector2(-0.43, 0.17)],
-]
+## X spans one unit from torn root to tip. The XZ outlines wind around
+## the origin so even a swept leading edge can use a flat-shaded fan.
+const FRAGMENTS := {
+	"crescent": {"depth": 0.06, "outline": [
+		Vector2(-0.50, -0.07), Vector2(-0.16, -0.23), Vector2(0.20, -0.19),
+		Vector2(0.42, 0.03), Vector2(0.50, 0.39), Vector2(0.11, 0.10),
+		Vector2(-0.42, 0.19), Vector2(-0.32, 0.02)]},
+	"fin": {"depth": 0.055, "outline": [
+		Vector2(-0.50, -0.18), Vector2(0.17, -0.16), Vector2(0.50, -0.04),
+		Vector2(0.14, 0.17), Vector2(-0.34, 0.24), Vector2(-0.26, 0.02)]},
+	"talon": {"depth": 0.08, "outline": [
+		Vector2(-0.50, -0.29), Vector2(0.28, -0.19), Vector2(0.50, -0.32),
+		Vector2(0.39, 0.10), Vector2(-0.03, 0.27), Vector2(-0.44, 0.19),
+		Vector2(-0.30, -0.06)]},
+	"wedge": {"depth": 0.09, "outline": [
+		Vector2(-0.50, -0.21), Vector2(-0.12, -0.34), Vector2(0.50, 0.07),
+		Vector2(0.09, 0.30), Vector2(-0.23, 0.24), Vector2(-0.40, 0.31),
+		Vector2(-0.31, -0.04)]},
+	"shoulder": {"depth": 0.14, "outline": [
+		Vector2(-0.50, -0.31), Vector2(0.18, -0.33), Vector2(0.50, 0.02),
+		Vector2(0.40, 0.29), Vector2(0.09, 0.29), Vector2(0.02, 0.16),
+		Vector2(-0.39, 0.25), Vector2(-0.27, 0.02)]},
+	"keel": {"depth": 0.17, "outline": [
+		Vector2(-0.50, -0.23), Vector2(0.47, -0.30), Vector2(0.50, 0.05),
+		Vector2(0.23, 0.08), Vector2(0.16, 0.33), Vector2(-0.25, 0.34),
+		Vector2(-0.40, 0.13), Vector2(-0.29, -0.02)]},
+	"cowl": {"depth": 0.12, "outline": [
+		Vector2(-0.48, -0.32), Vector2(-0.21, -0.19), Vector2(0.25, -0.21),
+		Vector2(0.52, -0.06), Vector2(0.41, 0.24), Vector2(-0.36, 0.19),
+		Vector2(-0.25, -0.06)]},
+	"crystal": {"depth": 0.11, "outline": [
+		Vector2(-0.50, -0.10), Vector2(-0.14, -0.31), Vector2(0.50, 0.06),
+		Vector2(-0.20, 0.32), Vector2(-0.36, 0.11), Vector2(-0.27, 0.02)]},
+	"track": {"depth": 0.13, "outline": [
+		Vector2(-0.50, -0.25), Vector2(-0.08, -0.25), Vector2(0.05, -0.13),
+		Vector2(0.50, -0.13), Vector2(0.50, 0.15), Vector2(0.32, 0.25),
+		Vector2(-0.43, 0.25), Vector2(-0.33, 0.05)]},
+}
 
 
-## A raised armour lip on the plates, a recessed hot socket on the casing.
-## RGB marks hot fractures, painted armour and bare bevels respectively.
-static func hull_fragment(variant: int, detailed: bool = true) -> ArrayMesh:
-	var outline: Array = FRAGMENT_OUTLINES[variant]
-	var depth: float = [0.065, 0.085, 0.22][variant]
-	var casing := variant == 2
+static func hull_fragment(shape: String) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	tool.set_smooth_group(-1)
+	append_fragment(tool, shape)
+	tool.generate_normals()
+	return tool.commit()
+
+
+## RGB marks hot fractures, painted armour and bare bevels respectively.
+## Pooled chips omit the bevel and use green for the particle shader's shape ID.
+static func append_fragment(tool: SurfaceTool, shape: String, chip: int = -1) -> void:
+	var outline: Array = FRAGMENTS[shape]["outline"]
+	var depth: float = FRAGMENTS[shape]["depth"]
 	for index in outline.size():
 		var a: Vector2 = outline[index]
 		var b: Vector2 = outline[(index + 1) % outline.size()]
@@ -855,56 +931,41 @@ static func hull_fragment(variant: int, detailed: bool = true) -> ArrayMesh:
 		var top_b := Vector3(b.x, depth, b.y)
 		var low_a := Vector3(a.x, -depth, a.y)
 		var low_b := Vector3(b.x, -depth, b.y)
-		var torn := a.x < -0.2 and b.x < -0.2
-		tool.set_color(Color(1.0 if torn else 0.12, 0.0, 0.0))
+		# Only the final two facets form the jagged break at the inboard end.
+		var torn := index >= outline.size() - 2
+		tool.set_color(Color(1.0 if torn else 0.0, maxf(chip * 0.5, 0.0), 0.0))
 		for point: Vector3 in [top_a, low_a, top_b, top_b, low_a, low_b]:
 			tool.add_vertex(point)
 		for top in [true, false]:
 			var inner_a := top_a if top else low_b
 			var inner_b := top_b if top else low_a
-			if detailed: # Skip the extra ring on subpixel pooled chips.
-				var inset := Vector3(0.68, 0.76, 0.68) if casing else Vector3(0.7, 1.65, 0.7)
+			if chip < 0:
+				var inset := Vector3(0.89, 1.28, 0.89)
 				var outer_a := inner_a
 				var outer_b := inner_b
 				inner_a *= inset
 				inner_b *= inset
-				var paint := Color.GREEN if index % 3 != 1 else Color.BLUE
-				tool.set_color(Color.RED if torn else paint)
+				tool.set_color(Color.RED if torn else Color.BLUE)
 				for point: Vector3 in [outer_a, outer_b, inner_b, outer_a, inner_b, inner_a]:
 					tool.add_vertex(point)
-				if casing:
-					# A hot ring around a dark, recessed drive throat.
-					var socket_a := inner_a * Vector3(0.6, 0.5, 0.6)
-					var socket_b := inner_b * Vector3(0.6, 0.5, 0.6)
-					tool.set_color(Color.RED)
-					for point: Vector3 in [inner_a, inner_b, socket_b, inner_a, socket_b, socket_a]:
-						tool.add_vertex(point)
-					inner_a = socket_a
-					inner_b = socket_b
-			tool.set_color(Color.BLACK)
-			tool.add_vertex(Vector3(0.0, inner_a.y, 0.0))
+				# The raised ridge continues over surviving plates. Leave the
+				# broken end and an exposed strip of machinery dark.
+				tool.set_color(Color.BLACK if torn or index == 2 else Color.GREEN)
+			else:
+				tool.set_color(Color(0.0, chip * 0.5, 0.0))
+			tool.add_vertex(Vector3(0.0, inner_a.y * 1.35, 0.0))
 			tool.add_vertex(inner_a)
 			tool.add_vertex(inner_b)
-	tool.generate_normals()
-	return tool.commit()
 
 
-## All three hull_fragment shapes in one mesh for the pooled debris particles, each
-## tagged with COLOR.g = shape / 2 so the particle shader keeps one shape per particle.
+## Build all three particle shapes into one surface without reading meshes back.
 static func fragment_set() -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for variant in 3:
-		var arrays := hull_fragment(variant, false).surface_get_arrays(0)
-		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-		var indices: Variant = arrays[Mesh.ARRAY_INDEX] # Null when the mesh is not indexed.
-		var order: Array = range(vertices.size()) if indices == null else Array(indices)
-		for index: int in order:
-			tool.set_color(Color(colors[index].r, variant * 0.5, 0.0))
-			tool.set_normal(normals[index])
-			tool.add_vertex(vertices[index])
+	tool.set_smooth_group(-1)
+	for index in CHIP_SHAPES.size():
+		append_fragment(tool, CHIP_SHAPES[index], index)
+	tool.generate_normals()
 	return tool.commit()
 
 
