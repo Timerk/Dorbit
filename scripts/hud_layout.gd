@@ -213,8 +213,9 @@ func begin_draw(canvas: Control, id: String, always: bool = false) -> bool:
 	var amount := hud.reveal(id)
 	hud.fade = amount
 	draw_origin = actual.position - base.position * factor
-	# Aim stays on the camera axis even while the instruments fade in.
-	if id != "reticle":
+	# Aim stays on axis. Fade Speed in place when sliding down would
+	# cross the first row of the docked quickslots.
+	if id != "reticle" and not (id == "speed" and hud.ammo_bar.needs_dock(hud.ammo_bar.default_rect())):
 		draw_origin += hud.reveal_offset(actual, amount)
 	draw_factor = factor
 	canvas.draw_set_transform(draw_origin, 0, Vector2.ONE * factor)

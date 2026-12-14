@@ -133,10 +133,14 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 
 # Built when Godot shows the tooltip instead of on every refresh.
 func _get_tooltip(_at_position: Vector2) -> String:
+	if action_id.is_empty() and not bar.slot_editing:
+		return ""
 	var state := bar.state_for(action_id, true)
 	var shortcut := key_label.text
 	var edit_toggle: bool = state.get("edit_toggle", false)
-	var text: String = state.get("tooltip", "Empty slot") + ("\nPress %s or click." % shortcut if not shortcut.is_empty() and not edit_toggle else "")
+	var text: String = state.get("tooltip", "Empty slot")
+	if not shortcut.is_empty() and not edit_toggle and not bar.slot_editing and state.get("available", true):
+		text += "\nPress %s or click." % shortcut
 	if bar.slot_editing:
 		text += "\nDrag to assign or swap. Shift-click a slot to select it." if edit_toggle else "\nDrag to assign or swap. Click a slot, then an item to assign."
 	return text
