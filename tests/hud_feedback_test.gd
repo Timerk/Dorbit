@@ -28,6 +28,7 @@ func run() -> void:
 	check(next_arrow.y == 24 and absf(next_arrow.x - arrow.x) >= 52, "Two chevrons reserve separate space")
 	hud.marker_labels.clear()
 	check_contact_captions(hud)
+	check_crowded_captions(hud)
 	check_tower_captions(hud)
 	check_hull_projection(hud)
 	check_contact_opacity(hud)
@@ -59,10 +60,26 @@ func run() -> void:
 	alien.shield = alien.max_shield
 	await process_frame
 	check(feedback.spawned == before + 1, "Shield regeneration never spawns a number")
+	var other := HudFeedback.new()
+	other.remember(alien)
 	alien.take_damage(alien.max_shield + alien.max_hull * 4.0, null)
 	await process_frame
 	await process_frame
 	check(feedback.kill_time > 0.0 and not alien.alive, "A destroyed alien shows a kill confirmation")
+	check(sector.target == null and feedback.confirmation_time > 0.0, "A lethal hit that clears the lock retains its destruction caption")
+	other.observe(alien, false)
+	check(other.kill_time > 0.0 and other.confirmation_time == 0.0, "An unrelated death shows only the ordinary kill mark")
+	var neighbor: Alien = sector.aliens[2]
+	sector.select_target(neighbor)
+	sector.release_destroyed_target(alien)
+	check(sector.target == neighbor and feedback.destroyed_lock == null, "A former target dying cannot claim the new lock")
+	feedback.remember(neighbor)
+	neighbor.alive = false
+	feedback.observe(neighbor, false)
+	neighbor.alive = true
+	feedback.remember(neighbor)
+	check(feedback.confirmation_world == alien.global_position and feedback.kill_world == neighbor.global_position,
+		"Another death keeps its own mark without stealing the selected confirmation")
 
 	# Bars: the target card animates the authoritative values.
 	sector.select_target(sector.aliens[2])
@@ -209,12 +226,22 @@ func run() -> void:
 func check_shield_recovery(hud: FlightHud) -> void:
 	hud.ship_shield.primed = false
 	hud.update_ship_shield(0, 1000, 0.016, true)
+	check(hud.ship_tag(false).is_empty(), "Starting empty is not a witnessed break")
 	hud.update_ship_shield(20, 1000, 0.016, true)
 	check(hud.ship_tag(false).is_empty(), "Starting empty and charging is quiet")
-	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.update_ship_shield(1000, 1000, 1.0, true)
+	hud.update_ship_shield(800, 1000, 0.016, true)
+	check(hud.ship_shield.ghost > hud.ship_shield.shown, "Partial shield damage keeps the recent loss visible")
+	check(hud.update_ship_shield(0, 1000, 0.016, true), "Depletion still registers a hit")
+	check(hud.ship_shield.shown == 0.0 and hud.ship_shield.ghost == 0.0, "Depletion immediately empties the shield bar")
 	check(hud.ship_tag(false) == "SHIELDS DOWN", "Depletion still shows the break warning")
+	check(hud.ship_tag(true) == "SHIELDS DOWN", "The initial break pulse takes priority over critical hull")
+	check(hud.ship_tag_alpha(false, 0.0, false) < 1.0, "The initial break warning pulses")
+	check(hud.ship_tag_alpha(false, 0.0, true) == 1.0, "Reduced motion keeps the break warning steady")
 	hud.update_ship_shield(0, 1000, 6.0, true)
-	check(hud.ship_tag(false).is_empty(), "The break warning expires before regeneration")
+	check(hud.ship_tag(false) == "SHIELDS DOWN", "The warning persists until charge returns")
+	check(hud.ship_tag_alpha(false, 0.0, false) == 1.0, "The depleted warning stays steady after the pulse")
+	check(hud.ship_tag(true) == "HULL CRITICAL", "Critical hull takes priority after the break pulse")
 	hud.update_ship_shield(1, 1000, 0.016, true)
 	hud.update_ship_shield(83, 1000, 1.0, true)
 	check(hud.ship_tag(false) == "SHIELD REGEN", "Recovery remains readable one second into recharge")
@@ -224,6 +251,7 @@ func check_shield_recovery(hud: FlightHud) -> void:
 	hud.update_ship_shield(0, 1000, 0.016, true)
 	hud.update_ship_shield(10, 1000, 0.016, true)
 	check(hud.ship_tag(false) == "SHIELD REGEN", "A fast recovery immediately replaces the break warning")
+	check(hud.ship_shield.ghost == hud.ship_shield.shown, "A fast recovery does not restore the old trail")
 	hud.update_ship_shield(5, 1000, 0.016, true)
 	check(hud.ship_tag(false).is_empty(), "Fresh damage cancels recovery")
 	hud.update_ship_shield(0, 1000, 0.016, true)
@@ -408,6 +436,69 @@ func check_contact_captions(hud: FlightHud) -> void:
 	hud.marker_symbols.clear()
 
 
+func check_crowded_captions(hud: FlightHud) -> void:
+	var original := hud.contact_scale
+	hud.contact_scale = 1.0
+	# Another alien above the lock and the player's hull below it.
+	var bracket := Rect2(520, 312, 64, 70)
+	var old_time := hud.lock_time
+	hud.lock_time = FlightHud.LOCK_TIME * (1.0 - pow(0.5, 0.35))
+	check(hud.lock_bounds(bracket.get_center(), 45).size.x >= 2 * (45 * sqrt(2) + 2.9), "The rotating lock reserves its diagonal corners")
+	hud.lock_time = old_time
+	var bars := Rect2(528, 370, 48, 3)
+	hud.marker_symbols.assign([bracket])
+	check(hud.lock_bars_clear(bars, 0), "The lock's own symbol leaves its meters visible")
+	hud.marker_symbols.append(Rect2(564, 376, 40, 20))
+	check(not hud.lock_bars_clear(bars, 0), "A passing hull cannot inherit the selected ship's meters")
+	var below := Rect2(442, 386, 220, 26)
+	hud.marker_symbols.assign([bracket, Rect2(470, 258, 150, 50), Rect2(410, 364, 230, 124)])
+	var side := hud.caption_rect(below, true, bracket.size.y, 73, bracket)
+	check(side.has_area() and side.position.x > bracket.end.x and side.end.y == bracket.get_center().y,
+		"A boxed-in lock stays beside its bracket instead of dropping below the player")
+	hud.draw_pending_captions()
+	hud.marker_symbols.assign([bracket])
+	check(hud.caption_rect(below, true, bracket.size.y, 73, bracket) == side,
+		"A momentary opening above or below the lock does not move its caption")
+	hud.marker_labels.assign([side])
+	hud.tower_bounds = Rect2(380, 312, 80, 40)
+	check(hud.caption_rect(below, true, bracket.size.y, 73, bracket) == below,
+		"An instrument and the tower close both sides and release the lock's row preference")
+	hud.marker_labels.clear()
+	hud.tower_bounds = Rect2()
+
+	# Two overlapping diamonds between a hit and the reticle during boost.
+	hud.contact_scale = 1.6
+	var sentinel := Rect2(478, 240, 38, 38)
+	var scout := Rect2(463, 267, 38, 38)
+	hud.reticle_bounds = Rect2(480, 336, 4, 4)
+	hud.marker_symbols.assign([sentinel, scout, hud.reticle_bounds])
+	hud.damage_labels.assign([Rect2(483, 211, 28, 28)])
+	check(not hud.caption_rect(Rect2(352, 282, 290, 40), false, sentinel.size.y).has_area(),
+		"Both ordinary rows are blocked by the hit and the other diamond")
+	var right := hud.beside_contact(sentinel, Vector2(190, 40), false)
+	hud.marker_labels.append(right)
+	var left := hud.beside_contact(scout, Vector2(170, 40), false)
+	check(right.has_area() and right.position.x > sentinel.end.x and right.get_center().y == sentinel.get_center().y
+		and left.has_area() and left.end.x < scout.position.x and left.get_center().y == scout.get_center().y,
+		"Crowded hostiles use opposite sides level with their own diamonds")
+	hud.marker_symbols.append(scout)
+	check(not hud.beside_contact(scout, left.size, false).has_area(),
+		"Coincident diamonds cannot claim the same tip even with room beside them")
+	hud.marker_symbols.pop_back()
+	hud.damage_labels.append(left)
+	check(not hud.beside_contact(scout, left.size, false).has_area(),
+		"A boxed-in hostile yields to damage and the other caption instead of drifting")
+	hud.marker_labels.clear()
+	hud.damage_labels.clear()
+	hud.reticle_bounds = Rect2()
+	var edge := Rect2(hud.size.x - 60, 200, 38, 38)
+	hud.marker_symbols.assign([edge])
+	var inner := hud.beside_contact(edge, Vector2(190, 40), false)
+	check(inner.has_area() and inner.end.x < edge.position.x, "A scaled hostile near the edge uses the inner side")
+	hud.marker_symbols.clear()
+	hud.contact_scale = original
+
+
 func check_tower_captions(hud: FlightHud) -> void:
 	var player := sector.player
 	var camera := player.camera
@@ -497,6 +588,17 @@ func check_damage_clearance(hud: FlightHud) -> void:
 	check(hud.damage_position(Vector2(700, 300), digits) == Vector2.INF, "A blocked column never sends damage above the screen")
 	hud.marker_labels.clear()
 	hud.marker_symbols.clear()
+	hud.damage_labels.clear()
+	var center := hud.size * 0.5
+	var cue := hud.destruction_rect(center)
+	check(cue.has_area() and cue.end.y < center.y, "The destruction caption clears the explosion")
+	hud.marker_labels.append(cue)
+	var number := hud.damage_position(cue.get_center(), digits)
+	check(number != Vector2.INF and number.y < cue.position.y, "Older damage yields to the destruction caption")
+	var alternate := hud.destruction_rect(center)
+	check(alternate.has_area() and not alternate.intersects(cue), "A blocked caption uses the opposite side")
+	check(not hud.destruction_rect(Vector2(-1, center.y)).has_area(), "An offscreen death keeps its caption offscreen")
+	hud.marker_labels.clear()
 	hud.damage_labels.clear()
 
 

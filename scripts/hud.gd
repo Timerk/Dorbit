@@ -71,6 +71,7 @@ var pending_captions: Array[Callable] = []
 ## Keep a clear upper row while its contact stays on screen.
 var above_last_frame: Dictionary[int, bool] = {}
 var above_this_frame: Dictionary[int, bool] = {}
+var lock_caption_side := 0
 var damage_labels: Array[Rect2] = []
 ## Leading marker_labels entries that are HUD cards rather than world captions.
 var cards_reserved := 0
@@ -264,6 +265,7 @@ func _process(delta: float) -> void:
 	if sector.target != metered_target:
 		metered_target = sector.target
 		lock_at_edge = false
+		lock_caption_side = 0
 		lock_time = 0.0
 		target_shield.primed = false
 		target_hull.primed = false
@@ -1342,6 +1344,10 @@ func update_ship_shield(value: float, maximum: float, delta: float, flying: bool
 	var tracking := flying and ship_shield.primed and maximum > 0.0
 	var hit := ship_shield.update(value, maximum, delta)
 	var charge := ship_shield.target
+	if charge == 0.0:
+		# Clear the trail so it cannot reappear when recharge starts.
+		ship_shield.ghost = 0.0
+		ship_shield.hold = 0.0
 	if not tracking or charge >= 1.0:
 		shield_depleted = false
 		shield_recovery = 0.0
@@ -1361,7 +1367,15 @@ func ship_tag(critical: bool) -> String:
 		return "SHIELDS DOWN"
 	if critical:
 		return "HULL CRITICAL"
+	if shield_depleted:
+		return "SHIELDS DOWN"
 	return SHIELD_RECOVERY_TAG if shield_recovery > 0.0 else ""
+
+
+func ship_tag_alpha(critical: bool, pulse: float, reduce_motion: bool) -> float:
+	if reduce_motion or (not critical and ship_shield.broken <= 0.0):
+		return 1.0
+	return 0.55 + 0.45 * pulse
 
 
 func draw_ship_panel() -> void:
@@ -1383,7 +1397,7 @@ func draw_ship_panel() -> void:
 	if not tag.is_empty():
 		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12
 		var tag_color := RED if tag == "HULL CRITICAL" else CYAN
-		var blink := 1.0 if tag == SHIELD_RECOVERY_TAG or sector.settings.reduce_motion else 0.55 + 0.45 * pulse
+		var blink := ship_tag_alpha(critical, pulse, sector.settings.reduce_motion)
 		text_at(Vector2(rect.end.x - 18 - tag_width + 12, rect.position.y + 27), tag, 13, Color(tag_color, blink))
 	text_at(rect.position + Vector2(18, 28), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
 	divider(rect, 40.0, accent)
@@ -1549,6 +1563,8 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	if at_edge:
 		if not priority:
 			return
+		if selected:
+			lock_caption_side = 0
 		var edge := HudFeedback.edge_marker(point, behind, size * 0.5, bounds)
 		point = clear_edge_point(Vector2(edge.x, edge.y), bounds)
 		if point == Vector2.INF:
@@ -1561,11 +1577,12 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	var symbol := Rect2(point, Vector2.ZERO).grow(radius)
 	if hull.has_area():
 		symbol = symbol.merge(hull.grow(3 * contact_scale))
+	var side_symbol := Rect2()
 	if selected:
 		radius = draw_lock(point, color)
 		# The orbit extends past the corners, and two health bars sit below.
-		var orbit := 7 * contact_scale
-		symbol = symbol.merge(Rect2(point, Vector2.ZERO).grow(radius + orbit).grow_individual(0, 0, 0, orbit))
+		symbol = symbol.merge(lock_bounds(point, radius))
+		side_symbol = symbol
 	else:
 		# Small brackets behind a HUD card would read as part of that card.
 		if over_card(symbol):
@@ -1581,6 +1598,9 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
 		var line := Color(color, 0.85 * opacity)
 		if ship is Alien:
+			# Only attach a compact caption to a visible combat diamond.
+			if opacity >= 0.5 and not ship.returning and (ship.engaged or distance <= sector.player.laser_range):
+				side_symbol = symbol
 			# Flatten each diamond tip as the hull approaches that edge.
 			for outward: Vector2 in DIAMOND_TIPS:
 				var tip := symbol.get_center() + outward * symbol.size * 0.5 - outward * stroke * 0.75
@@ -1603,7 +1623,14 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	if location == Sector.STATION_POSITION and tower_bounds.has_area():
 		# Keep the station's name below the deck, even from a steep approach.
 		anchor.y = maxf(anchor.y, tower_bounds.end.y + 21)
-	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, ship.get_instance_id() if ship != null else 0)
+	var contact_id := ship.get_instance_id() if ship != null else 0
+	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, contact_id, side_symbol)
+
+
+func lock_bounds(point: Vector2, radius: float) -> Rect2:
+	var spin := (1.0 - ease(lock_time / LOCK_TIME, 0.35)) * PI * 0.5
+	var reach := maxf(radius + 7 * contact_scale, radius * (sin(spin) + cos(spin)) + 3 * contact_scale)
+	return Rect2(point, Vector2.ZERO).grow(reach).grow_individual(0, 0, 0, 7 * contact_scale)
 
 
 func lock_radius(point: Vector2, progress: float) -> float:
@@ -1626,7 +1653,7 @@ func draw_lock(point: Vector2, color: Color) -> float:
 	var radius := lock_radius(point, progress)
 	var spin := (1.0 - progress) * PI * 0.5
 	var arm := minf(lerpf(18.0, 9.0, progress) * contact_scale, radius * 0.65)
-	var line := Color(color, lerpf(0.4, 1.0, progress))
+	var line := color if sector.settings.reduce_motion else color.lerp(INK, 0.8 * (1.0 - progress))
 	for corner: Vector2 in CORNERS:
 		var start: Vector2 = point + (corner * radius).rotated(spin)
 		var bracket := PackedVector2Array([start - Vector2(corner.x * arm, 0).rotated(spin),
@@ -1647,14 +1674,31 @@ func draw_lock(point: Vector2, color: Color) -> float:
 	if progress >= 1.0 and not over_card(center.grow(3.0 * contact_scale)):
 		draw_circle(point, 2.0 * contact_scale, color)
 	var bars := Rect2(point + Vector2(-radius, radius + 6 * contact_scale), Vector2(radius * 2.0, 3 * contact_scale))
-	if is_instance_valid(metered_target) and metered_target.alive and not over_card(bars.grow_individual(0, 0, 0, 6 * contact_scale)):
-		draw_rect(bars, Color(LINE, 0.8))
-		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_shield.shown, bars.size.y)), CYAN)
-		bars.position.y += 5 * contact_scale
-		draw_rect(bars, Color(LINE, 0.8))
-		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.ghost, bars.size.y)), Color(1.0, 0.93, 0.85, 0.6))
-		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.shown, bars.size.y)), RED)
+	# The lock is the next symbol. Wait for the other ships' bounds before
+	# drawing its meters, so they can't appear to belong to a passing hull.
+	priority_captions.append(draw_lock_bars.bind(bars, marker_symbols.size()))
 	return radius
+
+
+func lock_bars_clear(bars: Rect2, lock_index: int) -> bool:
+	var area := bars.grow_individual(0, 0, 0, 6 * contact_scale)
+	if over_card(area):
+		return false
+	for index in marker_symbols.size():
+		if index != lock_index and marker_symbols[index].intersects(area):
+			return false
+	return true
+
+
+func draw_lock_bars(bars: Rect2, lock_index: int) -> void:
+	if not is_instance_valid(metered_target) or not metered_target.alive or not lock_bars_clear(bars, lock_index):
+		return
+	draw_rect(bars, Color(LINE, 0.8))
+	draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_shield.shown, bars.size.y)), CYAN)
+	bars.position.y += 5 * contact_scale
+	draw_rect(bars, Color(LINE, 0.8))
+	draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.ghost, bars.size.y)), Color(1.0, 0.93, 0.85, 0.6))
+	draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_hull.shown, bars.size.y)), RED)
 
 
 ## Slide along the same edge, keeping the bearing and leaving room for the halo.
@@ -1710,9 +1754,29 @@ func lift_damage(rect: Rect2, obstacles: Array[Rect2]) -> Rect2:
 	return rect
 
 
+## Stay close to the former lock. Leave the flash and the aiming point clear.
+func destruction_rect(center: Vector2) -> Rect2:
+	if not Rect2(Vector2.ZERO, size).has_point(center):
+		return Rect2()
+	var extent := font.get_string_size("DESTROYED", HORIZONTAL_ALIGNMENT_LEFT, -1, caption_pixels) + Vector2(16, 6)
+	for direction in [Vector2.UP, Vector2.DOWN]:
+		var point: Vector2 = center + direction * (50.0 * contact_scale + extent.y * 0.5)
+		var rect := Rect2(point - extent * 0.5, extent)
+		if caption_fits(rect, caption_bounds()):
+			return rect
+	return Rect2()
+
+
 ## Floating damage numbers, the hit marker on the locked target and kill confirmations.
 func draw_combat_feedback() -> void:
 	var camera := sector.player.camera
+	if feedback.confirmation_time > 0.0 and not camera.is_position_behind(feedback.confirmation_world):
+		var rect := destruction_rect(project(feedback.confirmation_world))
+		if rect.has_area():
+			marker_labels.append(rect)
+			var alpha := minf(1.0, feedback.confirmation_time / 0.15)
+			draw_rect(rect, Color(DAMAGE_OUTLINE, 0.9 * alpha))
+			text_at(rect.position + Vector2(8, 3 + font.get_ascent(caption_pixels)), "DESTROYED", caption_pixels, Color(AMBER, alpha))
 	for offset in HudFeedback.SIZE:
 		var index := posmod(feedback.next - 1 - offset, HudFeedback.SIZE)
 		var age := feedback.age[index]
@@ -1821,9 +1885,9 @@ func contact_opacity(symbol: Rect2, hull: Rect2) -> float:
 	return maxf(clearance, nearby)
 
 
-func marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height := 0.0, contact_id := 0) -> void:
+func marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height := 0.0, contact_id := 0, side_symbol := Rect2()) -> void:
 	var queue := priority_captions if priority else pending_captions
-	queue.append(draw_marker_caption.bind(point, caption, color, priority, height, contact_id))
+	queue.append(draw_marker_caption.bind(point, caption, color, priority, height, contact_id, side_symbol))
 
 
 func draw_priority_captions() -> void:
@@ -1843,12 +1907,16 @@ func draw_pending_captions(include_feedback := false) -> void:
 	above_this_frame = {}
 
 
-func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height: float, contact_id: int) -> void:
+func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height: float, contact_id: int, side_symbol: Rect2) -> void:
 	var secondary := not priority and is_instance_valid(sector.target)
 	var pixels := roundi(14 * contact_scale) if secondary else caption_pixels
 	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
 	var origin := Vector2(clampf(point.x - text_size.x * 0.5 - 5, 12, size.x - text_size.x - 22), point.y - 16)
-	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority, height, contact_id)
+	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority, height, contact_id, side_symbol)
+	if not rect.has_area() and not priority and side_symbol.has_area():
+		caption = caption.trim_prefix("HOSTILE ")
+		text_size = font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
+		rect = beside_contact(side_symbol, text_size + Vector2(12, 6), false)
 	if not rect.has_area():
 		return
 	marker_labels.append(rect)
@@ -1867,8 +1935,19 @@ func is_lock_caption(contact_id: int) -> bool:
 	return contact_id != 0 and is_instance_valid(sector.target) and contact_id == sector.target.get_instance_id()
 
 
-func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id := 0) -> Rect2:
-	var bounds := Rect2(12, TOP_MARGIN, size.x - 24, size.y - TOP_MARGIN - BOTTOM_MARGIN - 8)
+func caption_bounds() -> Rect2:
+	return Rect2(12, TOP_MARGIN, size.x - 24, size.y - TOP_MARGIN - BOTTOM_MARGIN - 8)
+
+
+func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id := 0, side_symbol := Rect2()) -> Rect2:
+	var bounds := caption_bounds()
+	var try_sides := priority and side_symbol.has_area()
+	# Don't bounce back to a newly opened row while the same side stays clear.
+	if try_sides and lock_caption_side != 0:
+		var previous := beside_contact(side_symbol, preferred.size, true)
+		if previous.has_area():
+			return previous
+		try_sides = false
 	var above_first := above_last_frame.has(contact_id)
 	var rise := preferred.size.y + maxf(height, CONTACT_RADIUS * contact_scale * 2) + 8
 	var fallback := Rect2()
@@ -1878,6 +1957,10 @@ func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id :=
 	# Priority captions search farther and recheck all cards after each move.
 	for step in range(2 + ceili(bounds.size.y / 28) * 2 if priority else 2):
 		# Scenery alone must never send a lock or navigation cue to a distant row.
+		if step == 2 and try_sides:
+			var beside := beside_contact(side_symbol, preferred.size, true)
+			if beside.has_area():
+				return beside
 		if step == 2 and fallback.has_area():
 			if fallback_above and contact_id != 0:
 				above_this_frame[contact_id] = true
@@ -1924,6 +2007,46 @@ func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id :=
 
 func caption_fits(rect: Rect2, bounds: Rect2) -> bool:
 	return bounds.encloses(rect) and not occupied(rect.grow(10.0)) and clear_of_symbols(rect)
+
+
+## Keep the caption flush with its own bracket. Never slide it past another ship.
+func beside_contact(symbol: Rect2, dimensions: Vector2, locked: bool) -> Rect2:
+	var first := lock_caption_side if locked and lock_caption_side != 0 else 1
+	var gap := 6.0 * contact_scale
+	var rect := Rect2(symbol.get_center() - dimensions * 0.5, dimensions)
+	if locked:
+		# Use the upper half of the lock, away from the bars and player hull.
+		rect.position.y = maxf(symbol.position.y, symbol.get_center().y - dimensions.y)
+	for side: int in [first, -first]:
+		rect.position.x = symbol.end.x + gap if side > 0 else symbol.position.x - dimensions.x - gap
+		# A wing can skim the bottom of the label. Try the upper corner
+		# before sending the lock below the player's entire silhouette.
+		for row in (2 if locked else 1):
+			var candidate := Rect2(rect.position - Vector2(0, row * dimensions.y), dimensions)
+			if tower_bounds.has_area() and candidate.grow(4).intersects(tower_bounds):
+				continue
+			if not caption_fits(candidate, caption_bounds()):
+				continue
+			if locked:
+				lock_caption_side = side
+			elif not exposed_diamond_tip(symbol, side):
+				continue
+			return candidate
+	if locked:
+		lock_caption_side = 0
+	return Rect2()
+
+
+## A compact label needs an unambiguous tip, even if the label itself fits.
+func exposed_diamond_tip(symbol: Rect2, side: int) -> bool:
+	var tip := symbol.get_center() + Vector2(side * (symbol.size.x * 0.5 - contact_scale), 0)
+	var found := false
+	for other in marker_symbols:
+		if other.has_point(tip):
+			if found:
+				return false
+			found = true
+	return found
 
 
 func beside_tower(rect: Rect2, anchor_x: float, bounds: Rect2, travel: float) -> Rect2:
