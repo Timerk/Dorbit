@@ -1,7 +1,10 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
-// Molten hull spot left by a hit. It is pulled toward the camera so the hull does not
-// clip it, then cools from white-hot through orange to a dull red ember.
+render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+// The quad only bounds the work. Test the visible opaque surface against a
+// small sphere around the estimated contact, including when the quad is buried.
+uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
+varying vec3 center_view;
+varying float radius;
 
 instance uniform float heat = 1.0;
 instance uniform float seed = 0.0;
@@ -18,27 +21,32 @@ float noise2(vec2 p) {
 }
 
 void vertex() {
-	vec3 center = MODEL_MATRIX[3].xyz;
-	vec3 to_camera = INV_VIEW_MATRIX[3].xyz - center;
-	center += normalize(to_camera) * min(0.6, length(to_camera) * 0.1);
-	float size = length(MODEL_MATRIX[0].xyz);
-	vec3 world = center + (INV_VIEW_MATRIX[0].xyz * VERTEX.x + INV_VIEW_MATRIX[1].xyz * VERTEX.y) * size;
-	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
+	center_view = MODELVIEW_MATRIX[3].xyz;
+	radius = length(MODELVIEW_MATRIX[0].xyz) * 0.5;
+	POSITION = PROJECTION_MATRIX * vec4(center_view + vec3(VERTEX.xy * (2.0 * radius), 0.0), 1.0);
 }
 
 void fragment() {
-	vec2 p = UV * 2.0 - 1.0;
+	float depth = texture(depth_texture, SCREEN_UV).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec3 ndc = vec3(SCREEN_UV, depth) * 2.0 - 1.0;
+#else
+	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, depth);
+#endif
+	vec4 surface = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+	vec3 offset = (surface.xyz / surface.w - center_view) / radius;
+	float distance_sq = dot(offset, offset);
+	if (depth <= 0.0 || distance_sq >= 1.0) {
+		discard;
+	}
+
+	// Keep the grain fixed in ship space while the camera orbits.
+	vec3 local = (mat3(INV_VIEW_MATRIX) * offset) * mat3(MODEL_MATRIX) / (2.0 * radius);
+	vec2 p = local.xy + local.z * vec2(0.6, -0.8);
+	float n = noise2(p * 5.0 + seed * 37.0);
+	float spot = 1.0 - smoothstep(0.0, 0.85, distance_sq + (n - 0.5) * 0.25);
 	float h = clamp(heat, 0.0, 1.0);
-	float n = noise2(p * 4.0 + seed * 37.0) * 0.6 + noise2(p * 9.0 - seed * 11.0) * 0.4;
-	float radius = length(p) + (n - 0.5) * 0.5;
-	float spot = pow(max(0.0, 1.0 - radius), 2.0);
-	float crack = smoothstep(0.55, 0.75, n) * spot;
-	vec3 ember = vec3(0.55, 0.06, 0.01);
-	vec3 orange = vec3(1.0, 0.42, 0.08);
-	vec3 white = vec3(1.0, 0.88, 0.62);
-	vec3 color = mix(ember, orange, smoothstep(0.15, 0.55, h));
-	color = mix(color, white, smoothstep(0.7, 1.0, h));
-	float glow = (spot * 0.8 + crack * 1.2) * (0.25 + h * 2.6) * smoothstep(0.0, 0.12, h);
-	ALBEDO = color * glow;
+	vec3 ember = mix(vec3(0.38, 0.035, 0.008), vec3(1.0, 0.29, 0.045), h * h);
+	ALBEDO = ember * spot * (0.25 + 0.65 * smoothstep(0.42, 0.72, n)) * h;
 	ALPHA = 1.0;
 }

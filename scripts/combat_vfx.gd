@@ -291,8 +291,9 @@ static func scorch(ship: Node3D, contact: Vector3) -> void:
 		var previous := mark.get_meta("cooling") as Tween
 		if previous != null and previous.is_valid():
 			previous.kill()
-	mark.position = ship.global_basis.inverse() * contact * 0.97
-	mark.scale = Vector3.ONE * randf_range(0.8, 1.3)
+	# Undo the flash clearance in metres, independent of hull length.
+	mark.position = ship.global_basis.inverse() * contact.move_toward(Vector3.ZERO, SectorVisuals.HULL_FLASH_OFFSET)
+	mark.scale = Vector3.ONE * randf_range(0.48, 0.68)
 	mark.set_instance_shader_parameter("seed", randf())
 	mark.show()
 	var cooling := mark.create_tween()

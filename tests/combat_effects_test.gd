@@ -23,6 +23,13 @@ func run() -> void:
 	var health := Vector2(ship.shield, ship.hull)
 	var nose_hit := SectorVisuals.hull_contact(ship, -ship.global_basis.z)
 	check(nose_hit.length() > 4.0, "Hull sparks are placed outside the long visual nose instead of inside the physics sphere")
+	CombatVfx.scorch(ship, nose_hit)
+	var nose_mark := ship.get_node("Scorch0") as MeshInstance3D
+	var nose_surface := nose_hit.move_toward(Vector3.ZERO, SectorVisuals.HULL_FLASH_OFFSET)
+	check(nose_mark.global_position.is_equal_approx(ship.global_position + nose_surface),
+		"A scorch on a rotated long hull removes only the flash clearance")
+	check(nose_mark.scale.x <= 0.68 and nose_mark.mesh == SectorVisuals.effect_resource("glow"),
+		"Scorches reuse the unit quad with a sub-metre footprint")
 	var start := ship.global_position + Vector3(0, 0, 30)
 	for kind: String in Ammunition.TYPES:
 		SectorVisuals.laser(world, start, ship.global_position, false, kind)

@@ -3,6 +3,7 @@ extends RefCounted
 ## Presentation kept outside flight and combat simulation.
 
 const EFFECT_LIMIT: int = 64
+const HULL_FLASH_OFFSET: float = 0.08
 const DESTRUCTION_LIMIT: int = 80
 const EXPLOSION_DURATION: float = 1.2
 const EFFECT_LIGHT_LIMIT: int = 12 # Laser, rocket and blast lights stay within the renderer's light budget.
@@ -553,7 +554,7 @@ static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
 			var hit: Variant = visual.get_aabb().intersects_segment(visual.to_local(start), visual.to_local(ship.global_position))
 			if hit is Vector3:
 				distance = maxf(distance, (visual.to_global(hit) - ship.global_position).dot(direction))
-	return direction * (distance + 0.08 if distance > 0.0 else 2.4)
+	return direction * (distance + HULL_FLASH_OFFSET if distance > 0.0 else 2.4)
 
 
 static func shot_target(parent: Node3D, endpoint: Vector3) -> SpaceShip:
