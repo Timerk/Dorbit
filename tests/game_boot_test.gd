@@ -57,6 +57,8 @@ func run() -> void:
 		await process_frame
 	check(not is_instance_valid(boot), "The boot scene then releases it and frees itself")
 	if sector != null:
+		check(GameBoot.headless_protocol() == sector.session.protocol_fingerprint(),
+			"The headless diagnostic matches the running sector's authentication fingerprint")
 		sector.queue_free()
 	await process_frame
 	await process_frame
