@@ -290,6 +290,31 @@ func check_bay_warmup(client: Sector) -> void:
 		"The docked pilot gets its camera back with the flight viewport parked")
 
 
+func check_compact_hints(hud: FlightHud) -> void:
+	var layout := hud.layout
+	var bar := hud.ammo_bar
+	hud.refresh_control_hints(14)
+	var needed := 6.0 * (hud.control_hints.size() - 1)
+	for hint: Array in hud.control_hints:
+		needed += hint[1] + 8 + hint[3]
+	for mode in ["starter", "wrapped", "hidden", "vertical"]:
+		bar.config.customized = mode != "starter"
+		bar.config.vertical = mode == "vertical"
+		layout.entries["ammo"] = {"visible": mode != "hidden"}
+		bar.update_geometry()
+		var row := layout.rect_for("controls")
+		check(not row.intersects(layout.rect_for("speed")) and (mode == "hidden" or not row.intersects(bar.get_rect())),
+			"Compact hints clear Speed and the %s bar" % mode)
+		if mode == "wrapped":
+			check(row.size.x >= FlightHud.CARD_WIDTH, "Wrapped slots leave the original hint space available")
+		else:
+			check(row.size.x >= needed, "All seven hints through Menu fit with the %s bar at 960 x 600" % mode)
+	bar.config.vertical = false
+	bar.config.customized = false
+	layout.entries.erase("ammo")
+	bar.update_geometry()
+
+
 func check_small_arrival(client: Sector) -> void:
 	var hud := client.hud
 	var original_size := hud.size
@@ -312,6 +337,7 @@ func check_small_arrival(client: Sector) -> void:
 	check(hud.marker_bounds().has_point(Vector2(356, 380)), "Contacts below the old card edge still receive brackets")
 	for id: String in ["ship", "target", "speed", "tutorial"]:
 		check(not clear_lane.intersects(hud.layout.rect_for(id)), "Default %s clears the aim and chase lane at minimum size" % id)
+	check_compact_hints(hud)
 	var hints := hud.layout.rect_for("controls")
 	check(not hints.intersects(hud.layout.speed_rect()) and not hints.intersects(hud.ship_rect()), "Speed and control hints have separate space below ship status")
 	hud.layout.entries["ship"] = {"visible": true}

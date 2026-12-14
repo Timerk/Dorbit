@@ -927,18 +927,26 @@ func draw_controls() -> void:
 	var pixels := 14 if size.x < 1200 else 16
 	refresh_control_hints(pixels)
 	var spacing := 20.0
+	var trim := 0
 	if compact_panel("controls"):
 		var content := 0.0
 		for hint: Array in control_hints:
 			content += hint[1] + 8 + hint[3]
-		spacing = clampf((rect.size.x - content) / (control_hints.size() - 1), 6, 20)
+		var intervals := control_hints.size() - 1
+		# Keep the font size even beside a wrapped dock. Trim keycap
+		# margins before dropping whole hints from the end of the row.
+		if content + 6 * intervals > rect.size.x:
+			trim = 4
+			content -= 3 * trim * control_hints.size()
+		spacing = clampf(floorf((rect.size.x - content) / intervals), 6, 20)
+	var gap := 8 - trim
 	for hint: Array in control_hints:
-		var key_width: float = hint[1]
-		if point.x + key_width + 8 + hint[3] > rect.end.x:
+		var key_width: float = hint[1] - 2 * trim
+		if point.x + key_width + gap + hint[3] > rect.end.x:
 			break
 		draw_style_box(background, Rect2(point - Vector2(0, 18), Vector2(key_width, 26)))
-		text_at(point + Vector2(7, 0), hint[0], pixels)
-		point.x += key_width + 8
+		text_at(point + Vector2(7 - trim, 0), hint[0], pixels)
+		point.x += key_width + gap
 		text_at(point, hint[2], pixels, MUTED)
 		point.x += hint[3] + spacing
 

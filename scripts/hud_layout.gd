@@ -126,7 +126,7 @@ func default_rect(id: String) -> Rect2:
 		"speed": return speed_rect()
 		"controls":
 			if hud.compact_panel("controls"):
-				return Rect2(FlightHud.SIDE_MARGIN, hud.size.y - 36, FlightHud.CARD_WIDTH, 32)
+				return compact_controls_rect()
 			return Rect2(FlightHud.SIDE_MARGIN, size.y - 46, size.x - 2 * FlightHud.SIDE_MARGIN, 32)
 		"context": return Rect2(FlightHud.SIDE_MARGIN, hud.objectives_rect().end.y + 12, hud.context_width(), 170)
 		"station": return Rect2(hud.target_rect().position - Vector2(0, 88 if hud.sector.session.active else 66), Vector2(290, 78 if hud.sector.session.active else 56))
@@ -139,6 +139,27 @@ func default_rect(id: String) -> Rect2:
 		"tutorial": return hud.tutorial_rect()
 		"netcode": return Rect2(Vector2(size.x - FlightHud.SIDE_MARGIN - NetcodeOverlay.SIZE.x, hud.navigation.radar_rect().end.y + 14), NetcodeOverlay.SIZE)
 	return Rect2()
+
+
+## Use the widest clear stretch below the status cards. Only a wrapped
+## dock reaches this row, and either instrument can have a saved placement.
+func compact_controls_rect() -> Rect2:
+	var row := Rect2(FlightHud.SIDE_MARGIN, hud.size.y - 36, hud.size.x - 2 * FlightHud.SIDE_MARGIN, 32)
+	var bar := hud.ammo_bar.get_rect() if shown("ammo") else Rect2()
+	var speed := rect_for("speed") if shown("speed") else Rect2()
+	var left := row.position.x
+	var best := Rect2(row.position, Vector2(1, row.size.y))
+	var obstacles := [bar, speed] if bar.position.x <= speed.position.x else [speed, bar]
+	for obstacle: Rect2 in obstacles:
+		if not row.intersects(obstacle):
+			continue
+		var width := obstacle.position.x - 8 - left
+		if width > best.size.x:
+			best = Rect2(left, row.position.y, width, row.size.y)
+		left = maxf(left, obstacle.end.x + 8)
+	if row.end.x - left > best.size.x:
+		return Rect2(left, row.position.y, row.end.x - left, row.size.y)
+	return best
 
 
 ## Beside the ship card, or above that row when the quickslot bar needs the room.
