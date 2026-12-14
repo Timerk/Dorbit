@@ -13,7 +13,11 @@ const FREIGHT := -1.0 # Shader finish for the corrugated container.
 const TRANSFER := -2.0 # Container under the bay work lamps.
 const BEZEL := -3.0 # Lens and housing in one instance.
 const GUIDE := -4.0 # Recessed rail with a polished running surface.
-const LIFT_LOW := 51.0
+const CRADLE := -5.0 # Receiving plate with paired guideways.
+const ROLLERS := -6.0 # Conveyor surface on the shelf and lift.
+const DOCK_X := -11.0
+const LIFT_X := -0.88
+const LIFT_LOW := 48.0
 const LIFT_HIGH := 107.0
 const HOIST_PERIOD := 20.0
 const FEED_FRONT := 10.1
@@ -26,9 +30,12 @@ const SLED_OUT := 68.5
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
 var facade_end: int
+var shelf: int
 var lower_lamp: int
 var upper_lamp: int
 var lift: int
+var clamp_jaw: int
+var freight: int
 var feeder: int
 var cross_slide: int
 var sled: int
@@ -121,14 +128,14 @@ func habitat_face(face: int) -> void:
 	var inlet := Vector3(-span * 0.34, 147.1, 0)
 	var width := span * 0.12
 	block(inlet + Vector3.BACK * 0.09, Vector3(width, 3.42, 0.24), GRAPHITE)
-	for y in [-1.06, 0.0, 1.06]:
-		block(inlet + Vector3(0, y, 0.36), Vector3(width - 0.48, 0.42, 0.38), STEEL)
+	for y in [-0.86, 0.86]:
+		block(inlet + Vector3(0, y, 0.36), Vector3(width - 0.48, 0.62, 0.38), STEEL)
 
 	# A smaller fin bank with a protective cap opposite the inlet.
 	var outlet := Vector3(span * 0.29, 147.6, 0)
 	block(outlet + Vector3.BACK * 0.1, Vector3(4.2, 2.86, 0.28), GRAPHITE)
-	for x in [-1.24, 0.0, 1.24]:
-		block(outlet + Vector3(x, 0, 0.39), Vector3(0.48, 2.56, 0.42), STEEL)
+	for x in [-1.02, 1.02]:
+		block(outlet + Vector3(x, 0, 0.39), Vector3(0.78, 2.56, 0.42), STEEL)
 	block(outlet + Vector3(0, 1.36, 0.32), Vector3(4.42, 0.24, 0.72), PEARL)
 
 	# Alternate honey and amber markers over the occupied decks. Keep the
@@ -143,25 +150,36 @@ func habitat_face(face: int) -> void:
 
 
 func freight_hoist() -> void:
-	# Recess the rails beside the three vertical pipes. The highest flange
-	# reaches z=19.315, leaving the face of the carriage inside the armor trim.
-	var center := Vector3(-0.88, 79, 18.1)
+	# The shelf and the carriage meet at x=-4.24. Both support the same
+	# container as it crosses the joint, leaving the bay mouth clear.
 	for side in [-1.0, 1.0]:
-		block(center + Vector3.RIGHT * side * 2.55, Vector3(0.52, 70, 2.62), STEEL)
-	for y in [44.8, 113.2]:
-		block(Vector3(center.x, y, 18.1), Vector3(5.62, 1.6, 2.76), GRAPHITE)
+		block(Vector3(LIFT_X + side * 2.55, 78.5, 15.72), Vector3(0.56, 70, 0.92), STEEL)
+	shelf = parts.size()
+	block(Vector3(-9.24, 43.38, 17.38), Vector3(10, 0.84, 4.22), GRAPHITE, ROLLERS)
+	block(Vector3(-9.24, 54.0, 17.3), Vector3(10, 0.66, 4.08), STEEL, GUIDE)
+	block(Vector3(-14.11, 48.72, 17.24), Vector3(0.46, 9.84, 3.94), PEARL)
+	block(Vector3(LIFT_X, 113.53, 17.22), Vector3(6.7, 1.32, 3.92), GRAPHITE)
 	lower_lamp = parts.size()
-	block(Vector3(center.x, 44.8, 19.51), Vector3(3.72, 0.62, 0.16), ENAMEL, 2.4)
+	block(Vector3(-9.24, 54.0, 19.37), Vector3(9.92, 0.64, 0.1), ENAMEL, BEZEL)
 	upper_lamp = parts.size()
-	block(Vector3(center.x, 113.2, 19.51), Vector3(3.72, 0.62, 0.16), ENAMEL, 2.4)
+	block(Vector3(LIFT_X, 113.53, 19.24), Vector3(5.3, 0.82, 0.14), ENAMEL, BEZEL)
 
 	lift = parts.size()
-	block(Vector3(center.x, 0, 19.385), Vector3(5.58, 10.36, 0.11), GRAPHITE)
-	block(Vector3(center.x, 0, 19.49), Vector3(4.62, 8.44, 0.18), ENAMEL, FREIGHT)
+	block(Vector3(LIFT_X, 0.19, 16.28), Vector3(6.68, 10.36, 0.28), GRAPHITE, CRADLE)
+	block(Vector3(LIFT_X, -4.62, 17.83), Vector3(6.72, 0.84, 3.32), STEEL, ROLLERS)
+	block(Vector3(LIFT_X, -4.62, 19.53), Vector3(5.76, 0.68, 0.12), WORK, BEZEL)
+	clamp_jaw = parts.size()
+	block(Vector3(LIFT_X, 4.52, 17.82), Vector3(6.65, 0.64, 3.32), PEARL)
 	for side in [-1.0, 1.0]:
-		block(Vector3(center.x + side * 2.44, 0, 19.51), Vector3(0.29, 8.8, 0.18), STEEL)
-		block(Vector3(center.x, side * 4.56, 19.48), Vector3(5.46, 0.68, 0.16), PEARL)
-		block(Vector3(center.x, side * 4.56, 19.57), Vector3(3.28, 0.46, 0.1), WORK, 3.2)
+		block(Vector3(LIFT_X + side * 2.22, 4.52, 19.52), Vector3(1.86, 0.6, 0.13), WORK, BEZEL)
+
+	freight = parts.size()
+	block(Vector3(0, 0, 17.93), Vector3(5.24, 7.72, 2.84), ENAMEL, FREIGHT)
+	for side in [-1.0, 1.0]:
+		for z in [16.66, 19.24]:
+			block(Vector3(side * 2.53, 0, z), Vector3(0.42, 7.8, 0.46), GRAPHITE)
+		block(Vector3(0, side * 4.02, 17.93), Vector3(5.6, 0.36, 3.0), STEEL)
+	block(Vector3(0, -3.1, 19.38), Vector3(4.44, 0.54, 0.12), WORK, BEZEL)
 
 
 func transfer_carriers() -> void:
@@ -239,13 +257,18 @@ func _process(delta: float) -> void:
 
 
 func move_hardware() -> void:
-	var height := lift_height(clock)
-	place(lift, feeder, Vector3.UP * height)
-	# A landing turns cyan only as the locks line up with the load.
-	var lower := smoothstep(0.0, 0.8, height - LIFT_LOW)
-	var upper := smoothstep(0.0, 0.8, LIFT_HIGH - height)
-	multimesh.set_instance_custom_data(lower_lamp, Color(CLEAR.lerp(ENAMEL, lower), 2.4))
-	multimesh.set_instance_custom_data(upper_lamp, Color(CLEAR.lerp(ENAMEL, upper), 2.4))
+	var load_offset := freight_offset(clock)
+	var jaw := jaw_lift(clock)
+	place(lift, clamp_jaw, Vector3.UP * load_offset.y)
+	place(clamp_jaw, freight, Vector3.UP * (load_offset.y + jaw))
+	place(freight, feeder, load_offset)
+	var signal_tint := CLEAR.lerp(WORK, smoothstep(0.0, 0.2, jaw))
+	for i in range(clamp_jaw + 1, freight):
+		multimesh.set_instance_custom_data(i, Color(signal_tint, BEZEL))
+	var lower := smoothstep(0.0, 0.8, load_offset.y - LIFT_LOW)
+	var upper := smoothstep(0.0, 0.8, LIFT_HIGH - load_offset.y)
+	multimesh.set_instance_custom_data(lower_lamp, Color(CLEAR.lerp(ENAMEL, lower), BEZEL))
+	multimesh.set_instance_custom_data(upper_lamp, Color(CLEAR.lerp(ENAMEL, upper), BEZEL))
 	var transfer := transfer_position(clock)
 	place_carrier(feeder, cross_slide, Vector3.BACK * transfer.y, transfer.y - FEED_BACK)
 	place_carrier(cross_slide, sled, Vector3.RIGHT * transfer.x, CROSS_RIGHT - transfer.x)
@@ -288,15 +311,23 @@ static func transfer_position(seconds: float) -> Vector2:
 
 
 static func lift_height(seconds: float) -> float:
-	# One second for the clamps at either end of each leg, then accelerate,
-	# haul at constant speed and brake over the last 1.5 seconds.
-	var t := clampf(hoist_phase(seconds) - 1.0, 0.0, 8.0)
-	var distance := t - 0.75
-	if t < 1.5:
-		distance = t * t / 3.0
-	elif t > 6.5:
-		distance = 6.5 - (8.0 - t) * (8.0 - t) / 3.0
-	return lerpf(LIFT_LOW, LIFT_HIGH, distance / 6.5)
+	# One second of acceleration and braking around a constant-speed haul.
+	var t := clampf(hoist_phase(seconds) - 3.25, 0.0, 5.75)
+	var distance := t - 0.5
+	if t < 1.0:
+		distance = t * t * 0.5
+	elif t > 4.75:
+		distance = 4.75 - (5.75 - t) * (5.75 - t) * 0.5
+	return lerpf(LIFT_LOW, LIFT_HIGH, distance / 4.75)
+
+
+static func freight_offset(seconds: float) -> Vector3:
+	var slide := smoothstep(0.4, 2.6, hoist_phase(seconds))
+	return Vector3(lerpf(DOCK_X, LIFT_X, slide), lift_height(seconds), 0)
+
+
+static func jaw_lift(seconds: float) -> float:
+	return 0.74 * (1.0 - smoothstep(2.65, 3.15, hoist_phase(seconds)))
 
 
 static func sled_position(seconds: float) -> float:

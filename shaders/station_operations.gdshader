@@ -2,6 +2,7 @@ shader_type spatial;
 // Opaque painted hardware and luminous inserts share one instanced draw.
 varying vec4 finish;
 varying vec2 panel;
+varying float flank;
 
 void vertex() {
 	vec3 paint = INSTANCE_CUSTOM.rgb;
@@ -14,8 +15,19 @@ void vertex() {
 		paint = mix(paint / 12.92, pow((paint + 0.055) / 1.055, vec3(2.4)),
 			step(vec3(0.04045), paint));
 	}
-	finish = vec4(paint, energy);
 	panel = VERTEX.xy;
+	flank = abs(NORMAL.x);
+	if (energy == -1.0 && flank > 0.5) {
+		panel.x = VERTEX.z;
+	} else if (energy == -6.0) {
+		if (NORMAL.y > 0.5) {
+			// Match roller pitch across decks of different widths.
+			panel = vec2(VERTEX.x * round(length(MODEL_MATRIX[0].xyz) * 1.5), VERTEX.z);
+		} else {
+			energy = -4.0;
+		}
+	}
+	finish = vec4(paint, energy);
 }
 
 // Match the split-lid parcel stencil on the freight shutter below the hoist.
@@ -33,7 +45,25 @@ void fragment() {
 	METALLIC = 0.35;
 	ROUGHNESS = 0.47;
 	EMISSION = finish.rgb * max(0.0, finish.a);
-	if (finish.a < -3.5) {
+	if (finish.a < -5.5) {
+		float detail = 1.0 - smoothstep(0.18, 0.5, fwidth(panel.x));
+		float roller = cos(TAU * panel.x) * detail;
+		float inset = 1.0 - smoothstep(0.39, 0.42, abs(panel.y));
+		ALBEDO = mix(finish.rgb, vec3(0.31, 0.36, 0.42) * (1.0 + 0.86 * roller), inset);
+		METALLIC = 0.72;
+		EMISSION = ALBEDO * (OUTPUT_IS_SRGB ? 0.25 : 0.07);
+	} else if (finish.a < -4.5) {
+		// Expose the guideways and locating stops as the load slides off.
+		vec2 q = abs(panel);
+		float aa = max(0.001, max(fwidth(panel.x), fwidth(panel.y)));
+		float rail = abs(q.x - 0.29);
+		float channel = 1.0 - smoothstep(0.09 - aa, 0.09 + aa, rail);
+		float runner = 1.0 - smoothstep(0.03 - aa, 0.03 + aa, rail);
+		float stop = max(rail - 0.081, abs(q.y - 0.31) - 0.039);
+		ALBEDO = finish.rgb * (1.0 - 0.8 * channel) + vec3(0.28, 0.33, 0.39) * runner;
+		ALBEDO = mix(ALBEDO, vec3(0.85, 0.36, 0.045), 1.0 - smoothstep(-aa, aa, stop));
+		EMISSION = ALBEDO * (OUTPUT_IS_SRGB ? 0.25 : 0.09);
+	} else if (finish.a < -3.5) {
 		// Dark channel and a polished lower way catching the work lights.
 		float aa = max(0.001, fwidth(panel.y) * 0.5);
 		float groove = 1.0 - smoothstep(0.19 - aa, 0.19 + aa, abs(panel.y));
@@ -87,8 +117,17 @@ void fragment() {
 			vec2 p = vec2(panel.x, (panel.y - 0.08) * 1.83);
 			float plate = 1.0 - smoothstep(0.34 - aa, 0.34 + aa, max(abs(p.x), abs(p.y)));
 			float mark = parcel(p * 4.0, aa * 4.0);
-			ALBEDO = mix(paint, vec3(0.045), plate);
-			EMISSION = ALBEDO * (OUTPUT_IS_SRGB ? 0.36 : 0.12) + vec3(1.0, 0.86, 0.62) * mark;
+			// Reinforced corners and darker short ends separate the load
+			// from its carriage as it leaves the loading rack.
+			float rim = smoothstep(0.28, 0.42, abs(panel.x));
+			float strap = 1.0 - smoothstep(0.045 - aa, 0.045 + aa, abs(abs(panel.y) - 0.29));
+			vec3 end = mix(paint * vec3(0.56, 0.51, 0.44), vec3(0.085), rim);
+			end = mix(end, vec3(0.74, 0.77, 0.8), strap);
+			float corner = max(0.31 - abs(panel.x), 0.365 - abs(panel.y));
+			paint = mix(paint, vec3(0.055), 1.0 - smoothstep(-aa, aa, corner));
+			ALBEDO = mix(mix(paint, vec3(0.045), plate), end, flank);
+			EMISSION = ALBEDO * (OUTPUT_IS_SRGB ? 0.36 : 0.12) * (1.0 - 0.55 * flank)
+				+ vec3(1.0, 0.86, 0.62) * mark * (1.0 - flank);
 		}
 	}
 }
