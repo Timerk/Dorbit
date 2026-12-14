@@ -366,7 +366,7 @@ func update_geometry() -> void:
 			tile_height = 52.0
 		pitch = minf(pitch, floorf((room - 35) / columns))
 		size = Vector2(columns * pitch + 35, tile_height if count <= columns else tile_height * 2 + 5)
-		position = Vector2(floorf((area.x - size.x) * 0.5), area.y - FlightHud.BOTTOM_MARGIN - size.y)
+		position = Vector2(floorf((area.x - size.x) * 0.5), sector.hud.ship_rect().end.y - size.y)
 		if layout.placed("speed") and layout.shown("speed"):
 			var speed := layout.rect_for("speed").grow(6)
 			if get_rect().intersects(speed):

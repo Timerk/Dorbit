@@ -569,7 +569,8 @@ func radar_rect() -> Rect2:
 
 
 func guidance_rect() -> Rect2:
-	return Rect2(size.x * 0.5 - 140, FlightHud.TOP_MARGIN, 280, 114)
+	var short := sector.hud.compact_panel("guidance")
+	return Rect2(size.x * 0.5 - 140, FlightHud.TOP_MARGIN, 280, 72 if short else 114)
 
 
 func card(rect: Rect2, title: String, accent: Color = FlightHud.AMBER) -> void:
@@ -735,16 +736,23 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	var hud := sector.hud
 	var rect := guidance_rect()
 	var compact := compact_guidance(selected)
+	var short := hud.compact_panel("guidance")
 	var color := FlightHud.RED if selected["key"] == "safe" else FlightHud.AMBER
 	if compact:
 		rect.size.y = 72
 		plates.add(hud.layout.to_screen(rect), FlightHud.MUTED, 0.2, hud.fade)
+	elif short:
+		# Keep the compass fixed through target changes. Put the destination
+		# beside it so the tip rows below stay clear of the rotating lock.
+		plates.add(hud.layout.to_screen(rect), color, 0.5, hud.fade)
+		var title: String = selected["name"].to_upper()
+		label_at(self, rect.position + Vector2(82, 20), title, FlightHud.fit_pixels(title, 15, 186), FlightHud.INK)
 	else:
 		if selected["name"] != guidance_name:
 			guidance_name = selected["name"]
 			guidance_title = "DESTINATION / " + guidance_name.to_upper()
 		card(rect, guidance_title, color)
-	var center := rect.position + Vector2(43, 36 if compact else 70)
+	var center := rect.position + Vector2(43, 36 if compact or short else 70)
 	draw_circle(center, 27, hud.tone(Color(0.02, 0.035, 0.045, 0.9)))
 	draw_arc(center, 26, 0, TAU, 48, hud.tone(Color(FlightHud.MUTED, 0.6)), 1, true)
 	draw_arc(center, 13, 0, TAU, 32, hud.tone(Color(FlightHud.MUTED, 0.2)), 1, true)
@@ -763,7 +771,7 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		hint = "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
 		hint = GameSettings.binding_text("jump_gate") + " / JUMP THROUGH GATE"
-	label_at(self, center + Vector2(39, -4), hint, FlightHud.fit_pixels(hint, 16, 186), FlightHud.INK if compact else color)
+	label_at(self, center + Vector2(39, 5 if short and not compact else -4), hint, FlightHud.fit_pixels(hint, 16, 186), FlightHud.INK if compact else color)
 	var detail := center + Vector2(39, 18 if compact else 24)
 	if not compact:
 		var distance := "%.0f m" % local.length()
