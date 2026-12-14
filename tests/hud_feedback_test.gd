@@ -17,6 +17,7 @@ func run() -> void:
 	sector.settings.configure_input()
 	await sync_physics()
 	var hud := sector.hud
+	check_speed_direction()
 	var bounds := Rect2(38, 24, 1364, 630)
 	var operations := Rect2(32, 24, 280, 160)
 	hud.marker_labels.assign([operations])
@@ -233,6 +234,17 @@ func check_shield_recovery(hud: FlightHud) -> void:
 	hud.update_ship_shield(0, 1000, 0.016, true)
 	hud.update_ship_shield(10, 1000, 0.016, false)
 	check(hud.ship_tag(false).is_empty(), "Leaving flight suppresses recovery")
+
+
+func check_speed_direction() -> void:
+	var facing := Basis.from_euler(Vector3(0.6, PI / 2, 0))
+	for course: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.BACK + Vector3.RIGHT]:
+		var velocity := facing * course * 67.0
+		check(FlightHud.speed_direction(velocity, facing).is_equal_approx(course.normalized()), "Speed cue follows ship-relative travel %s" % course)
+	for vertical: Vector3 in [Vector3.UP, Vector3.DOWN]:
+		check(FlightHud.speed_direction(facing * (vertical * 5 + Vector3.LEFT), facing) == vertical, "Vertical flight stays distinct from forward and reverse")
+	check(FlightHud.speed_direction(Vector3.BACK * 0.49, Basis.IDENTITY) == Vector3.ZERO, "No cue when speed rounds to zero")
+	check(FlightHud.speed_direction(Vector3.BACK * 0.5, Basis.IDENTITY) == Vector3.BACK, "Reverse appears at the first displayed metre per second")
 
 
 func check_scale() -> void:

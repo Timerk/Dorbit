@@ -1386,6 +1386,17 @@ func draw_ship_panel() -> void:
 	meter(rect.position + Vector2(18, 150), "BOOST", player.energy, 100.0, AMBER, ship_boost)
 
 
+static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
+	# Match the rounded speed at rest. Use momentum even while counter-thrusting.
+	if velocity.length_squared() < 0.25:
+		return Vector3.ZERO
+	var local := facing.inverse() * velocity
+	var planar := Vector3(local.x, 0, local.z)
+	if local.y * local.y > planar.length_squared():
+		return Vector3.UP if local.y > 0 else Vector3.DOWN
+	return planar.normalized()
+
+
 func draw_speed() -> void:
 	var player := sector.player
 	var rect := layout.default_rect("speed")
@@ -1396,6 +1407,16 @@ func draw_speed() -> void:
 	text_at(origin + Vector2(68, 27), "m/s", 14, MUTED)
 	draw_rect(Rect2(origin + Vector2(0, 33), Vector2(3, 12)), tone(AMBER if player.boosting else LINE))
 	text_at(origin + Vector2(9, 44), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, AMBER if player.boosting else MUTED)
+	var direction := speed_direction(player.velocity, player.global_basis)
+	var center := rect.position + Vector2(115, 18)
+	if direction.y != 0:
+		text_at(center + Vector2(-8, 5), "UP" if direction.y > 0 else "DN", 12, INK)
+	elif direction != Vector3.ZERO:
+		# Nose-up plan view: local -Z points up, reverse points down.
+		var axis := Vector2(direction.x, direction.z)
+		var base := center - axis * 4
+		var wing := axis.orthogonal() * 6
+		draw_polyline(PackedVector2Array([base - wing, center + axis * 4, base + wing]), tone(INK), 2.5, true)
 
 
 func draw_target_panel() -> void:
