@@ -639,16 +639,20 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> void:
 	# Sublinear growth keeps boss fragments from sweeping across the entire view.
 	var span := minf(size, sqrt(size * 18.0))
 	var reach := span * (0.52 if wreck.reduced else 1.0)
+	# Diameter travels with the death cue even before the replica knows the
+	# victim. Lightweight craft shed more wing, heavy hulls more engine.
+	var mass := smoothstep(8.0, 18.0, size)
+	var proportions := Vector3(0.46, 0.37, 0.31).lerp(Vector3(0.32, 0.34, 0.44), mass)
 	var frame := wreck.frame
 	for index in count:
 		var shape := index % 3
 		var large := index < 3
-		var extent: float = [0.6, 0.45, 0.48][shape] if large else randf_range(0.09, 0.17)
+		var extent := proportions[shape] if large else randf_range(0.09, 0.17)
 		var direction: Vector3 = [Vector3(1, 0.2, 0.24), Vector3(-1, 0.4, 0.1), Vector3(-0.18, -0.95, 0.36)][shape]
 		if not large:
 			direction = Vector3(1.0 if index % 2 else -0.6, randf_range(-1.0, 1.0), randf_range(-0.7, 0.7))
 		direction = frame * (direction + random_direction() * (0.16 if large else 0.42)).normalized()
-		var start := direction * size * (0.29 if large else 0.11)
+		var start := direction * span * (0.23 if large else 0.11)
 		var chunk := SectorVisuals.effect_mesh(effect, "debris_%d" % shape, "debris_material", start, Vector3.ONE)
 		var scale := span * extent
 		# Roll the main sections about the original sight line with a little
@@ -658,8 +662,15 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> void:
 		var initial := frame * Basis(Vector3.RIGHT, PI * 0.5 + randf_range(-tilt, tilt))
 		if index == 1:
 			initial *= Basis(Vector3.BACK, PI)
+		elif index == 2:
+			# Show the casing's depth instead of presenting a face-on disc.
+			initial *= Basis(Vector3.RIGHT, lerpf(0.95, 0.38, mass))
 		var axis := (frame.z + random_direction() * 0.32 if large else frame.y + random_direction() * 0.9).normalized()
+		if index == 2:
+			axis = (axis - frame.x * 0.85).normalized()
 		var spin := randf_range(1.35, 2.25) if large else randf_range(7.0, 12.0)
+		if large:
+			spin *= lerpf(1.2, 0.72, mass)
 		if index % 2 == 1:
 			spin = -spin
 		if wreck.reduced:

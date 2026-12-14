@@ -293,6 +293,9 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 			"Both torn roots face inward as the wings detach")
 		check(wing.position.dot(spar.position) < 0.0 and wing.scale.x > size * 0.3 and casing.scale.x > size * 0.3,
 			"Large, separate sections start on opposing sides of the hull")
+		check(wing.mesh.get_aabb().size.x * wing.scale.x < size * 0.60
+			and spar.mesh.get_aabb().size.x * spar.scale.x < size * 0.60 and casing.scale.x < size * 0.36,
+			"Detached panels and drive fit the original hull silhouette")
 		check(spar.mesh.get_aabb().size.x > wing.mesh.get_aabb().size.x and casing.mesh.get_aabb().size.y > wing.mesh.get_aabb().size.y,
 			"The long spar and deep casing have distinct silhouettes")
 		await create_timer(0.35).timeout
@@ -305,8 +308,12 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 		for part: MeshInstance3D in [wing, spar, casing]:
 			var facing := absf(part.basis.y.normalized().dot(Vector3.BACK))
 			var span := part.mesh.get_aabb().size.x * part.basis.x.slide(Vector3.BACK).length()
-			check(facing > 0.75 and span > size * (0.32 if part == casing else 0.55),
-				"Main sections keep a broad projected face after the flash")
+			if part == casing:
+				check(span > size * 0.19 and span < size * 0.32,
+					"The tumbling drive stays smaller than the panels and wide enough to identify")
+			else:
+				check(facing > 0.75 and span > size * 0.48,
+					"The two torn panels each span roughly half the hull after the flash")
 		var separation := wing.position.distance_to(spar.position)
 		await create_timer(0.3).timeout
 		check(not is_instance_valid(gas[0]) and wing.position.distance_to(spar.position) > separation,
