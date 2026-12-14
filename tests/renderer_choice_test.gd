@@ -31,6 +31,11 @@ func run() -> void:
 	check(defaults.color_grade and defaults.film_effects, "The colour grade and film layer default to on")
 	check(ProjectSettings.get_setting("rendering/renderer/rendering_method.web") == "gl_compatibility", "The browser build keeps the Compatibility renderer")
 	check(ProjectSettings.get_setting("rendering/rendering_device/fallback_to_opengl3"), "Devices without Vulkan or Direct3D 12 fall back to Compatibility")
+	if OS.has_feature("windows"):
+		check(ProjectSettings.get_setting_with_override("rendering/rendering_device/vsync/frame_queue_size") == 3, "Windows uses the flight frame queue at startup")
+		var device := RenderingServer.get_rendering_device()
+		if device != null:
+			check(device.get_frame_delay() == 3, "The active rendering device uses the Windows frame queue")
 
 	# Renderer status covers the active path, a pending restart and a fallback.
 	check(GameSettings.renderer_notice("cinematic", "cinematic", "cinematic") == "Active: Cinematic.", "Active Cinematic is reported")
