@@ -4,6 +4,11 @@ extends SceneTree
 const PAINT := ["Blue grey armor", "Muted green grey armor", "Cobalt enamel",
 	"Aegis green enamel", "Defcom green enamel", "Phoenix red enamel"]
 const DRIVE_LENSES := ["Ion blue", "Green reactor lens"]
+const ATLAS_CHANNELS := [
+	BaseMaterial3D.TEXTURE_ALBEDO, BaseMaterial3D.TEXTURE_NORMAL,
+	BaseMaterial3D.TEXTURE_ROUGHNESS, BaseMaterial3D.TEXTURE_METALLIC,
+	BaseMaterial3D.TEXTURE_AMBIENT_OCCLUSION,
+]
 
 
 func _initialize() -> void:
@@ -20,14 +25,15 @@ func _initialize() -> void:
 		if meshes.size() != 1 or not hull.find_children("*", "Camera3D", true, false).is_empty() or not hull.find_children("*", "Light3D", true, false).is_empty():
 			fail("Ship export must contain one mesh and no studio: " + id)
 			return
-		var mesh := (meshes[0] as MeshInstance3D).mesh
+		var part := meshes[0] as MeshInstance3D
+		var mesh := part.mesh
 		var bounds := mesh.get_aabb()
 		var diameter: float = ShipCatalog.info(id).get("visual_diameter", 7.0)
 		if absf(bounds.size.length() - diameter) > 0.01 or bounds.get_center().length() > 0.01:
 			fail("Ship export must preserve its centered catalog visual diameter: " + id)
 			return
 		sizes[id] = bounds.size
-		if not check_finish(id, mesh):
+		if not check_finish(id, mesh) or not check_coatings(id, part):
 			return
 		hull.free()
 	var phoenix_size: Vector3 = sizes["phoenix"]
@@ -41,6 +47,31 @@ func _initialize() -> void:
 	print("Packaged ship assets: 12 centered hulls with finite geometry, previews and no studio; Phoenix is the smallest")
 	print("Roster finish: shared PBR atlases, coated armor, emissive glazing and position lights")
 	quit()
+
+
+func check_coatings(id: String, part: MeshInstance3D) -> bool:
+	for index in part.mesh.get_surface_count():
+		var source := part.mesh.surface_get_material(index) as BaseMaterial3D
+		var active := part.get_active_material(index) as BaseMaterial3D
+		var label := source.resource_name
+		if source.emission_enabled and active != source:
+			return fail("Glazing and lights must keep their authored material: " + id)
+		if active != source:
+			for channel in ATLAS_CHANNELS:
+				if active.get_texture(channel) != source.get_texture(channel):
+					return fail("Coating replaced an authored atlas: " + id + " " + label)
+		if PAINT.has(label):
+			if active.ao_light_affect <= 0.0 or not active.clearcoat_enabled or active.clearcoat > 0.20:
+				return fail("Paint must retain cavity shading and satin clearcoat: " + id)
+		if id == "liberator" and label == "Blue grey armor":
+			if active.albedo_color.b <= active.albedo_color.r or active.clearcoat <= source.clearcoat:
+				return fail("Waymark must keep its blue armor and distinct top coat.")
+		var wing_skin := (id == "nostromo" and label == "Graphite nose armor") or (
+			id == "spearhead" and label == "Gunmetal")
+		if wing_skin:
+			if active.metallic >= source.metallic * 0.8:
+				return fail("Dark wing skins need diffuse light in both renderers: " + id)
+	return true
 
 
 func check_finish(id: String, mesh: Mesh) -> bool:
