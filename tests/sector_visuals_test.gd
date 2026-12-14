@@ -151,8 +151,10 @@ func check_campaign_backdrops() -> void:
 		check(backdrop.is_visible_in_tree() and backdrop.position == SectorMaps.origin(map), "Current map backdrop follows its sector origin")
 		check(backdrop.find_children("*", "CollisionObject3D", true, false).is_empty(), "Background landmarks add no collision or targeting bodies")
 		check_asteroid_art(flight, backdrop, map)
+		check(backdrop.has_node("SeveredDrive") == (map == 2), "Only Debris Fields has the severed drive")
 		if map == 2:
 			check_freighter_finish(backdrop.get_node("DerelictFreighter"))
+			check_salvage_approach(backdrop)
 		var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
 		var sphere := planet.mesh as SphereMesh
 		check(planet.position.length() - sphere.radius > Sector.MAP_RADIUS, "Colony planet is outside the entire flight volume")
@@ -205,6 +207,31 @@ func check_campaign_backdrops() -> void:
 		OS.set_environment("DORBIT_DATA_DIR",previous_directory)
 	flight.free()
 	authority.free()
+
+
+func check_salvage_approach(backdrop: Node3D) -> void:
+	var drive := backdrop.get_node_or_null("SeveredDrive") as Node3D
+	if drive == null:
+		return
+	var arrival := SectorMaps.arrival(2, 1, 2)
+	var inward := arrival.direction_to(SectorMaps.origin(2))
+	var right := inward.cross(Vector3.UP).normalized()
+	var left_edge := INF
+	var right_edge := -INF
+	var surfaces := 0
+	for part: MeshInstance3D in drive.get_children():
+		check(part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "Salvage casts no distant shadows")
+		surfaces += part.mesh.get_surface_count()
+		var transform := part.global_transform
+		transform.origin -= arrival
+		for vertex: Vector3 in part.mesh.get_faces():
+			var point := transform * vertex
+			var angle := atan2(point.dot(right), point.dot(inward))
+			left_edge = minf(left_edge, angle)
+			right_edge = maxf(right_edge, angle)
+	check(surfaces <= 4 and not backdrop.has_node("LostDefensePlatform"), "Salvage replaces the defense frame within its draw budget")
+	check(left_edge > deg_to_rad(-50) and right_edge < deg_to_rad(-12) and right_edge - left_edge > deg_to_rad(15),
+		"M2 arrivals see a broad wreck silhouette left of the central flight corridor")
 
 
 func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
