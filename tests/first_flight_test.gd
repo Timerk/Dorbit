@@ -234,8 +234,8 @@ func check_bay_warmup(client: Sector) -> void:
 	RenderingServer.frame_post_draw.connect(observe)
 	check(await wait_until(func(): return not warmup.busy(), 60.0, "flight warm-up", true), "Warm-up finishes")
 	RenderingServer.frame_post_draw.disconnect(observe)
-	var expected := not client.browser and RenderingServer.get_current_rendering_method() == "gl_compatibility" and not client.settings.reduce_motion
-	check(poses.size() >= 3 if expected else poses.is_empty(), "Compatibility draws the pad, exterior cut and turn behind the menu")
+	var expected := not client.browser and not client.settings.reduce_motion
+	check(poses.size() >= 3 if expected else poses.is_empty(), "Desktop draws the pad, exterior cut and turn behind the menu")
 	check(client.player.camera.current and viewport.disable_3d and client.departure == null,
 		"The docked pilot gets its camera back with the flight viewport parked")
 
