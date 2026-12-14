@@ -15,6 +15,7 @@ uniform vec4 sun_color : source_color = vec4(1.0, 0.87, 0.74, 1.0);
 // mip for the gas structure and trims the gas brightness (RenderPipeline sets both).
 uniform float edge_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float nebula_gain = 1.0;
+uniform float highlight_reduction : hint_range(0.0, 1.0) = 0.0;
 
 vec3 stars(vec3 d, float scale, float threshold, float size) {
 	vec3 p = d * scale;
@@ -90,6 +91,8 @@ void sky() {
 		nebula += gas * pow(value, 1.29) * (0.24 + 0.31 * cloud_light);
 		nebula += core_color * (pow(value, 2.85) * cloud_light * 0.67 + filaments * 0.22);
 		nebula *= (1.0 - lane * 0.63) * nebula_gain;
+		// Use diffuse brightness so narrow filaments keep their contrast against the gas.
+		nebula *= 1.0 - highlight_reduction * smoothstep(0.25, 0.85, glow);
 		// Hold back bright gas in the chase view, leaving the sun, stars and
 		// cubemap lighting independent of the screen-space composition.
 		vec2 aim = (SCREEN_UV - vec2(0.5, 0.54)) * vec2(1.35, 1.0);

@@ -35,6 +35,16 @@ func run() -> void:
 	var hostile_effect: Node = get_nodes_in_group("transient_feedback")[-1]
 	var hostile_tint: Color = (hostile_effect.get_child(0) as MeshInstance3D).get_instance_shader_parameter("tint")
 	check(hostile_tint.is_equal_approx(Color("ff6245").lerp(Color.WHITE, 0.35)), "Alien lasers retain hostile red")
+	var stars: Array[MeshInstance3D] = []
+	for child in hostile_effect.get_children():
+		if child is MeshInstance3D and child.get_instance_shader_parameter("star") == true:
+			stars.append(child)
+	check(stars.size() == 2, "A shot marks both the muzzle and the impact")
+	if stars.size() == 2:
+		stars.sort_custom(func(a: MeshInstance3D, b: MeshInstance3D): return a.position.length_squared() < b.position.length_squared())
+		var muzzle_energy: float = stars[0].get_instance_shader_parameter("energy")
+		var hit_energy: float = stars[1].get_instance_shader_parameter("energy")
+		check(stars[0].scale.x < stars[1].scale.x and muzzle_energy > 1.0 and muzzle_energy < hit_energy, "The muzzle keeps a hot core but is smaller and dimmer than the hit")
 	hostile_effect.free()
 	# A long frame, such as a first-use shader compile on Compatibility, cannot skip a beam.
 	SectorVisuals.laser(world, start, ship.global_position, true)

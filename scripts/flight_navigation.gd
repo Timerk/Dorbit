@@ -718,15 +718,33 @@ func diamond(point: Vector2, radius: float, color: Color) -> void:
 	draw_colored_polygon(icon_points, color)
 
 
+## A visible lock already carries its identity and range. Retain the compass,
+## turn instruction and relative height. Edge arrows still get the full card.
+func compact_guidance(selected: Dictionary) -> bool:
+	var target := sector.target
+	if not is_instance_valid(target) or selected["ship"] != target or not target.alive:
+		return false
+	var hud := sector.hud
+	if hud.layout.editing or sector.autopilot.enabled:
+		return false
+	var behind := sector.player.camera.is_position_behind(target.global_position)
+	return not hud.update_lock_edge(hud.project(target.global_position), behind)
+
+
 func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	var hud := sector.hud
-	var origin := guidance_rect().position
+	var rect := guidance_rect()
+	var compact := compact_guidance(selected)
 	var color := FlightHud.RED if selected["key"] == "safe" else FlightHud.AMBER
-	if selected["name"] != guidance_name:
-		guidance_name = selected["name"]
-		guidance_title = "DESTINATION / " + guidance_name.to_upper()
-	card(guidance_rect(), guidance_title, color)
-	var center := origin + Vector2(43, 70)
+	if compact:
+		rect.size.y = 72
+		plates.add(hud.layout.to_screen(rect), FlightHud.MUTED, 0.2, hud.fade)
+	else:
+		if selected["name"] != guidance_name:
+			guidance_name = selected["name"]
+			guidance_title = "DESTINATION / " + guidance_name.to_upper()
+		card(rect, guidance_title, color)
+	var center := rect.position + Vector2(43, 36 if compact else 70)
 	draw_circle(center, 27, hud.tone(Color(0.02, 0.035, 0.045, 0.9)))
 	draw_arc(center, 26, 0, TAU, 48, hud.tone(Color(FlightHud.MUTED, 0.6)), 1, true)
 	draw_arc(center, 13, 0, TAU, 32, hud.tone(Color(FlightHud.MUTED, 0.2)), 1, true)
@@ -745,11 +763,13 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		hint = "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
 		hint = GameSettings.binding_text("jump_gate") + " / JUMP THROUGH GATE"
-	label_at(self, origin + Vector2(82, 66), hint, FlightHud.fit_pixels(hint, 16, 186), color)
-	var distance := "%.0f m" % local.length()
-	canvas_value(origin + Vector2(82, 94), distance, 18, FlightHud.INK)
-	var width := FlightHud.digits.get_string_size(distance, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	label_at(self, origin + Vector2(88 + width, 94), "%+.0f m HEIGHT" % local.y, 13, FlightHud.MUTED)
+	label_at(self, center + Vector2(39, -4), hint, FlightHud.fit_pixels(hint, 16, 186), FlightHud.INK if compact else color)
+	var detail := center + Vector2(39, 18 if compact else 24)
+	if not compact:
+		var distance := "%.0f m" % local.length()
+		canvas_value(detail, distance, 18, FlightHud.INK)
+		detail.x += 6 + FlightHud.digits.get_string_size(distance, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	label_at(self, detail, "%+.0f m HEIGHT" % local.y, 13, FlightHud.MUTED)
 
 
 func canvas_value(point: Vector2, text: String, pixels: int, color: Color) -> void:
