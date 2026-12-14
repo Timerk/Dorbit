@@ -232,11 +232,13 @@ func retarget(candidate: Control, tab: int) -> void:
 		candidate.set_meta("menu_fx", true)
 		(candidate as BaseButton).button_down.connect(pressed.bind(candidate))
 	var live := target_rect()
-	if had_target:
+	# Focus-follow scrolling moves the grid under the glow. Never outline an
+	# unrelated item between the old and new tile positions.
+	if glide_tween != null:
+		glide_tween.kill()
+	if had_target and not candidate is EquipmentTile:
 		from_rect = rect
 		glide = 0.0
-		if glide_tween != null:
-			glide_tween.kill()
 		glide_tween = MenuMotion.tween(self)
 		if glide_tween == null:
 			glide = 1.0
