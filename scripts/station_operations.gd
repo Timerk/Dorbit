@@ -1,7 +1,6 @@
 class_name StationOperations
 extends MultiMeshInstance3D
-## Local inspection crawlers and launch hardware. All dimensions are in the
-## service bay's space, matching the rails in tools/build_station.py.
+## Habitat and bay hardware in station space, matching tools/build_station.py.
 
 const RANGE := 360.0
 const ENAMEL := Color("ff921f")
@@ -13,6 +12,7 @@ const CLEAR := Color("38eaff")
 
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
+var facade_end: int
 var port: int
 var starboard: int
 var shoes: int
@@ -27,6 +27,10 @@ func _ready() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	visibility_range_end = RANGE
 	visibility_range_end_margin = 20.0
+	# Static parts precede the moving ranges and temporary launch lenses.
+	for face in 4:
+		habitat_face(face)
+	facade_end = parts.size()
 	# Keep the guide strips under the bogies even at coarser station LODs.
 	for side in [-1.0, 1.0]:
 		for x in [21.06, 22.18]:
@@ -52,7 +56,10 @@ func _ready() -> void:
 	batch.use_custom_data = true
 	batch.mesh = BoxMesh.new()
 	batch.instance_count = parts.size()
-	batch.custom_aabb = AABB(Vector3(-23, -9, -1), Vector3(46, 31, 16))
+	var bounds := AABB(Vector3(-23, -9, -1), Vector3(46, 31, 16)) # Full bay travel
+	for i in facade_end:
+		bounds = bounds.merge(parts[i] * batch.mesh.get_aabb())
+	batch.custom_aabb = bounds.grow(0.01)
 	for i in parts.size():
 		batch.set_instance_transform(i, parts[i])
 		batch.set_instance_custom_data(i, finishes[i])
@@ -67,6 +74,41 @@ func _ready() -> void:
 func block(center: Vector3, size: Vector3, paint: Color, glow := 0.0, angle := 0.0) -> void:
 	parts.append(Transform3D(Basis.from_scale(size).rotated(Vector3.BACK, angle), center))
 	finishes.append(Color(paint, glow))
+
+
+func habitat_face(face: int) -> void:
+	# drum_facade() uses shorter spans on the flanks. Leave the corner
+	# facets and the central identification stencil on the original mesh.
+	var wide := face % 2 == 0
+	var span := 57.0 if wide else 34.0
+	var radius := 31.0 if wide else 46.0
+	var frame := Basis(Vector3.UP, face * PI / 2.0)
+	var wall := Transform3D(frame, Vector3(0, 0, -4) + frame.z * radius)
+	var first := parts.size()
+
+	# Keep a cobalt border around the dark plenum and its projecting blades.
+	var inlet := Vector3(-span * 0.34, 147.1, 0)
+	var width := span * 0.12
+	block(inlet + Vector3.BACK * 0.09, Vector3(width, 3.42, 0.24), GRAPHITE)
+	for y in [-1.14, -0.38, 0.38, 1.14]:
+		block(inlet + Vector3(0, y, 0.36), Vector3(width - 0.48, 0.29, 0.38), STEEL)
+
+	# A smaller fin bank with a protective cap opposite the inlet.
+	var outlet := Vector3(span * 0.29, 147.6, 0)
+	block(outlet + Vector3.BACK * 0.1, Vector3(4.2, 2.86, 0.28), GRAPHITE)
+	for x in [-1.38, -0.46, 0.46, 1.38]:
+		block(outlet + Vector3(x, 0, 0.39), Vector3(0.35, 2.56, 0.42), STEEL)
+	block(outlet + Vector3(0, 1.36, 0.32), Vector3(4.42, 0.24, 0.72), PEARL)
+
+	# Seat the bezels over the original amber quads, above the glazing.
+	for side in [-1.0, 1.0]:
+		var marker := Vector3(side * span * 0.42, 144.3, 0)
+		block(marker + Vector3.BACK * 0.13, Vector3(2.12, 1.34, 0.34), GRAPHITE)
+		for x in [-0.44, 0.44]:
+			block(marker + Vector3(x, 0, 0.34), Vector3(0.69, 0.74, 0.16), ENAMEL, 2.4)
+
+	for i in range(first, parts.size()):
+		parts[i] = wall * parts[i]
 
 
 func crawler(side: float) -> void:

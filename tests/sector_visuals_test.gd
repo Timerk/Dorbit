@@ -68,9 +68,35 @@ func run() -> void:
 
 func check_station_operations(client: Node3D) -> void:
 	var ops := client.get_node("Outpost01/StationOperations") as StationOperations
-	check(ops.multimesh.instance_count <= 64 and ops.multimesh.mesh.get_surface_count() == 1
+	check(ops.multimesh.instance_count <= 128 and ops.multimesh.mesh.get_surface_count() == 1
+		and ops.visibility_range_end == StationOperations.RANGE
 		and ops.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 		"Station activity shares a single small shadowless batch")
+	var on_facade := ops.facade_end > 0 and ops.facade_end <= ops.port
+	var faces := {}
+	var mounted: Array[AABB] = []
+	for i in ops.facade_end:
+		var bounds := ops.parts[i] * ops.multimesh.mesh.get_aabb()
+		var center := bounds.get_center() - Vector3(0, 0, -4)
+		var flank := absf(center.x) > 32.0
+		var depth := absf(center.x) - 46.0 if flank else absf(center.z) - 31.0
+		var half_depth := (bounds.size.x if flank else bounds.size.z) * 0.5
+		var offset := absf(center.z) if flank else absf(center.x)
+		var half_width := (bounds.size.z if flank else bounds.size.x) * 0.5
+		var anchored := depth < half_depth
+		for support in mounted:
+			if support.intersects(bounds):
+				anchored = true
+				break
+		if anchored:
+			mounted.append(bounds)
+		faces[Vector2(signf(center.x), 0) if flank else Vector2(0, signf(center.z))] = true
+		on_facade = on_facade and anchored and ops.multimesh.custom_aabb.encloses(bounds) \
+			and bounds.position.y > 143.0 and bounds.end.y < 151.0 \
+			and depth - half_depth >= -0.05 and depth + half_depth < 0.7 \
+			and offset - half_width > 7.0 and offset + half_width < (21.0 if flank else 32.0)
+	check(on_facade and faces.size() == 4,
+		"Hardware stays within the batch bounds and clear of the 01, windows and chamfers")
 	# Check the actual parts and both travel limits without GPU readback.
 	# The dummy rendering server doesn't retain MultiMesh transforms.
 	var on_rails := true
