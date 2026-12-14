@@ -39,5 +39,8 @@ static func slots(model: String) -> Dictionary:
 
 
 static func model_scene(model: String) -> Node3D:
-	var scene: PackedScene = load("res://assets/ships/%s.glb" % canonical(model))
-	return scene.instantiate()
+	var id := canonical(model)
+	var scene: PackedScene = load("res://assets/ships/%s.glb" % id)
+	var hull := scene.instantiate() as Node3D
+	ShipFinish.apply_to(hull, id)
+	return hull
