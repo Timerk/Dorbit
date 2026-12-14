@@ -27,11 +27,10 @@ const FLASH_TINTS: Array[Color] = [Color("ffc46e"), Color("ffd59a"), Color("ffb3
 const SHOCKWAVE_DURATION: float = 0.3
 const BOOST_BURST_INTERVAL_MSEC: int = 1500
 const SHOCKWAVE_MIN_SIZE: float = 4.5 # Rocket blasts and the smallest hulls skip the heat ring.
-# Forward+ tonemaps the whole HDR frame with ACES and spreads only very bright
-# sources, so additive cores need more energy and lasers a wider halo there.
-# Compatibility tonemaps per material and keeps the original tuning.
+# Forward+ blooms the HDR core. Keep the surrounding light narrow and coloured
+# so crossing ribbons don't turn the whole aiming area white.
 const CINEMATIC_LASER_GAIN: float = 3.5
-const CINEMATIC_LASER_HALO: float = 1.9
+const CINEMATIC_LASER_HALO: float = 1.45
 const CINEMATIC_SPARK_GAIN: float = 1.8
 const CINEMATIC_FLASH_SCALE: float = 2.3
 const CINEMATIC_FLASH_ENERGY: float = 1.6
@@ -81,9 +80,9 @@ static func tune_material(key: String, surface: ShaderMaterial) -> void:
 		"laser_material":
 			surface.set_shader_parameter("hdr_gain", CINEMATIC_LASER_GAIN if full else COMPATIBILITY_LASER_CORE)
 			surface.set_shader_parameter("halo_scale", CINEMATIC_LASER_HALO if full else COMPATIBILITY_LASER_HALO)
-			surface.set_shader_parameter("tint_saturation", 1.0 if full else COMPATIBILITY_LASER_SATURATION)
+			surface.set_shader_parameter("tint_saturation", 1.6 if full else COMPATIBILITY_LASER_SATURATION)
 			surface.set_shader_parameter("halo_gain", 1.0 if full else COMPATIBILITY_LASER_HALO_GAIN)
-			surface.set_shader_parameter("core_white", 1.0 if full else COMPATIBILITY_LASER_CORE_WHITE)
+			surface.set_shader_parameter("core_white", 0.65 if full else COMPATIBILITY_LASER_CORE_WHITE)
 		"spark_look":
 			surface.set_shader_parameter("hdr_gain", CINEMATIC_SPARK_GAIN if full else 1.0)
 		"smoke_look":
@@ -135,16 +134,16 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	beam.set_instance_shader_parameter("beam_length", length)
 	beam.set_instance_shader_parameter("seed", randf())
 	effect.track(beam, "progress", 0.0, 1.0, 0.0, LASER_DURATION)
-	# Muzzle flash at the hardpoint.
-	var muzzle := steady_glow(effect, direction * 0.3, Vector2.ONE * (2.6 if high else 1.8), color, 0.09)
+	# The near hardpoint occupies more screen space than the distant hit.
+	var muzzle := steady_glow(effect, direction * 0.3, Vector2.ONE * (1.55 if high else 1.2), color, 0.09)
 	muzzle.set_instance_shader_parameter("star", true)
-	muzzle.set_instance_shader_parameter("energy", 3.0)
+	muzzle.set_instance_shader_parameter("energy", 2.0)
 	if high:
-		steady_glow(effect, Vector3.ZERO, Vector2.ONE * 4.5, color, 0.06).set_instance_shader_parameter("energy", 0.6)
-	# Impact splash once the bolt head arrives.
-	var splash := steady_glow(effect, endpoint - start, Vector2.ONE * (2.2 if high else 1.8), color, 0.12)
+		steady_glow(effect, Vector3.ZERO, Vector2.ONE * 2.6, color, 0.06).set_instance_shader_parameter("energy", 0.6)
+	# Leave room for the shield lattice or hull sparks at the same contact.
+	var splash := steady_glow(effect, endpoint - start, Vector2.ONE * (1.9 if high else 1.6), color, 0.12)
 	splash.set_instance_shader_parameter("star", true)
-	splash.set_instance_shader_parameter("energy", 3.5)
+	splash.set_instance_shader_parameter("energy", 2.7)
 	if target != null:
 		EffectParticles.burst(parent, "sparks", endpoint, -direction, 0.55, core, 0.45)
 		# Hits briefly light the target hull in the beam colour.

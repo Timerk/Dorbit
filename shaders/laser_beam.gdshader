@@ -20,6 +20,7 @@ uniform float halo_gain = 1.0;
 uniform float core_white = 1.0; // How white the core runs; Compatibility keeps some hue.
 
 varying float along;
+varying float view_depth;
 
 void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
@@ -27,7 +28,9 @@ void vertex() {
 	vec3 sideways = cross(axis, INV_VIEW_MATRIX[3].xyz - center);
 	vec3 right = length(sideways) > 0.001 ? normalize(sideways) : INV_VIEW_MATRIX[0].xyz;
 	vec3 world = center + right * VERTEX.x * length(MODEL_MATRIX[0].xyz) + axis * VERTEX.y * length(MODEL_MATRIX[1].xyz);
-	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
+	vec4 view = VIEW_MATRIX * vec4(world, 1.0);
+	view_depth = -view.z;
+	POSITION = PROJECTION_MATRIX * view;
 	along = VERTEX.y + 0.5;
 }
 
@@ -41,7 +44,10 @@ void fragment() {
 	// Heat shimmer: the profile wobbles slightly along the bolt.
 	float wobble = (wave(metres * 0.6 - TIME * 30.0 + seed * 9.0) - 0.5) * 0.025;
 	float x = abs(UV.x * 2.0 - 1.0 + wobble);
-	float width = mix(1.0, 0.35, t);
+	// Narrow either end near the chase camera, including incoming fire.
+	// Distant shots need the full profile to survive pixel sampling.
+	float distance_fade = smoothstep(15.0, 46.0, view_depth);
+	float width = mix(1.0, 0.35, t) * mix(0.65, 1.0, distance_fade);
 	x /= width;
 	// Energy noise scrolls from muzzle to target.
 	float flow = wave(metres * 0.9 - TIME * 95.0 + seed * 21.0) * wave(metres * 2.3 - TIME * 61.0 + seed * 5.0);
@@ -58,8 +64,12 @@ void fragment() {
 	float fade = pow(1.0 - t, 1.6);
 	vec3 white = vec3(1.0, 0.98, 0.95);
 	vec3 hue = clamp(mix(vec3(dot(tint.rgb, vec3(0.2126, 0.7152, 0.0722))), tint.rgb, tint_saturation), 0.0, 1.0);
-	vec3 color = mix(hue, white, core_white) * core * energy * hdr_gain + mix(hue, white, 0.2) * inner * energy * 0.55 * mix(1.0, hdr_gain, 0.6) + hue * halo * 0.9 * mix(1.0, hdr_gain, 0.3) * halo_gain;
-	color += mix(hue, white, 0.6) * flare * (1.0 + core * 4.0) * exp(-x * x * 6.0) * 1.6;
+	// Reserve the HDR boost for the filament. Keep the broader layers in
+	// cartridge colour, especially where several shots cross near the nose.
+	vec3 color = mix(hue, white, core_white) * core * energy * hdr_gain;
+	float body = inner * energy * 0.55 * mix(1.0, hdr_gain, 0.2);
+	color += hue * (body + halo * 0.9 * halo_gain) * mix(0.55, 1.0, distance_fade);
+	color += mix(hue, white, 0.35) * flare * (1.0 + core * 4.0) * exp(-x * x * 10.0) * 1.6;
 	ALBEDO = color * fade * ends * max(drawn, flare) * tint.a;
 	ALPHA = 1.0;
 }
