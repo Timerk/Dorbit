@@ -43,6 +43,9 @@ var safe_contact := {"key": "safe", "name": "Safe space", "position": Vector3.ZE
 var sector_style := StationUi.style(StationUi.SURFACE, FlightHud.LINE)
 var radar_title := ""
 var radar_title_state := Vector2i(-1, -1)
+var blips: Dictionary[String, RadarBlip] = {}
+var visible_blips: Array[RadarBlip] = []
+var last_scan := -1.0
 var guidance_name := ""
 var guidance_title := ""
 var overview_state := Vector3i(-1, -1, -1)
@@ -650,11 +653,108 @@ static func radar_offset(planar: Vector2, span: float) -> Vector2:
 	return planar.normalized() * (BLIP_LIMIT * log(1.0 + 63.0 * distance / span) / log(64.0))
 
 
+## Keep the projection exact for navigation. Only the ink on the scope moves.
+class RadarBlip:
+	var contact: Dictionary
+	var base: Vector2
+	var anchor: Vector2
+	var point: Vector2
+	var radius: float
+	var height: float
+	var selected: bool
+
+	func place(projected: Vector2, retain: float) -> void:
+		var offset := (point - anchor) * retain
+		anchor = projected
+		point = anchor if offset.length_squared() < 0.01 else anchor + offset
+
+
+## Resolve just the local clusters. Give the lock less travel so its ring
+## still encloses the bearing. The pilot arrow and rim take precedence.
+static func separate_blips(items: Array[RadarBlip]) -> void:
+	for _pass in 10:
+		var settled := true
+		for i in items.size():
+			var a := items[i]
+			for j in i:
+				var b := items[j]
+				var gap := a.radius + b.radius
+				var diff := a.point - b.point
+				if diff.length_squared() >= gap * gap:
+					continue
+				var distance := diff.length()
+				var normal := diff / distance if distance > 0.01 else Vector2.from_angle(i * 2.4 + j)
+				if distance < 0.01 and a.point.length() > BLIP_LIMIT - gap:
+					# With no sideways room on an axis at the rim, peel
+					# the unselected symbol inward instead of pushing it out.
+					normal = a.point.normalized() * (1.0 if a.selected else -1.0)
+				var push := normal * (gap - distance)
+				var share := 0.25 if a.selected else (0.75 if b.selected else 0.5)
+				a.point += push * share
+				b.point -= push * (1.0 - share)
+				if gap - distance > 0.1:
+					settled = false
+		for i in items.size():
+			var item := items[i]
+			var before := item.point
+			var inner := 7.0 + item.radius
+			item.point = item.anchor + (before - item.anchor).limit_length(4.0 if item.selected else 18.0)
+			# Narrow the available shuffle near either axis. The interval
+			# contracts continuously as a ship crosses the bow or beam.
+			# Right over the arrow there is no useful left/right bearing.
+			# Let coincident overhead contacts fan out with their leaders.
+			if item.anchor.length_squared() >= 7.0 * 7.0:
+				var near := item.anchor * 0.35
+				var far := item.anchor * 2.0
+				item.point = item.point.clamp(near.min(far), near.max(far))
+			item.point = item.point.limit_length(BLIP_LIMIT)
+			if item.selected and item.anchor.length_squared() < inner * inner:
+				# At wide zoom, an entire flyby can fit under our own arrow.
+				item.point = item.anchor
+			elif item.point.length_squared() < inner * inner:
+				var direction := item.point.normalized() if not item.point.is_zero_approx() else Vector2.from_angle(i * 2.4)
+				item.point = direction * inner
+			if before.distance_squared_to(item.point) > 0.01:
+				settled = false
+		if settled:
+			break
+
+
+func scan_radar(selected_key: String, clock: float) -> void:
+	var retain := exp(-9.0 * (clock - last_scan))
+	last_scan = clock
+	visible_blips.clear()
+	var span := RANGES[range_index]
+	for contact in contacts():
+		var key: String = contact["key"]
+		var local := relative_position(sector.player.global_transform, contact["position"])
+		if local.length_squared() > span * span:
+			blips.erase(key)
+			continue
+		if not blips.has(key):
+			blips[key] = RadarBlip.new()
+		var item := blips[key]
+		item.contact = contact
+		item.selected = key == selected_key
+		item.radius = 9.0 if item.selected else (7.5 if contact.get("bot", false) else 4.2)
+		item.base = radar_offset(Vector2(local.x, local.z), span)
+		item.height = local.y
+		var lift := clampf(-local.y / span * BLIP_LIMIT, -16.0, 16.0)
+		item.place((item.base + Vector2(0, lift)).limit_length(BLIP_LIMIT), retain)
+		visible_blips.append(item)
+	if blips.size() != visible_blips.size():
+		for key in blips.keys():
+			if not has_contact(key):
+				blips.erase(key)
+	separate_blips(visible_blips)
+
+
 func draw_radar() -> void:
 	var hud := sector.hud
 	var origin := radar_rect().position
 	var title_state := Vector2i(sector.map_id, range_index)
 	if title_state != radar_title_state:
+		blips.clear()
 		radar_title_state = title_state
 		radar_title = "%s / RADAR / %s m" % [SectorMaps.code(sector.map_id), FlightHud.number(RANGES[range_index])]
 	card(radar_rect(), radar_title)
@@ -693,23 +793,26 @@ func draw_radar() -> void:
 	var selected_point := Vector2.INF
 	var foes := 0
 	var allies := 0
-	for contact in contacts():
-		var local := relative_position(sector.player.global_transform, contact["position"])
-		if local.length() > RANGES[range_index]:
-			continue
-		var floor_point := center + radar_offset(Vector2(local.x, local.z), RANGES[range_index])
-		# Elevation stem from the contact's plane position up or down to the contact.
-		var lift := clampf(-local.y / RANGES[range_index] * BLIP_LIMIT, -16.0, 16.0)
-		var point := center + (floor_point - center + Vector2(0, lift)).limit_length(BLIP_LIMIT)
-		var color: Color = contact["color"]
-		var bearing := atan2(floor_point.y - center.y, floor_point.x - center.x)
-		var lit := exp(-wrapf(sweep - bearing, 0.0, TAU) * 1.4)
-		if absf(lift) > 2.0:
-			draw_line(floor_point, point, hud.tone(Color(color, 0.55)), 1.0)
+	scan_radar(selected["key"], hud.clock)
+	# Stems and short leaders end at the true bearing, below all icons.
+	for item in visible_blips:
+		var floor_point := center + item.base
+		var anchor := center + item.anchor
+		var color: Color = item.contact["color"]
+		if absf(item.base.y - item.anchor.y) > 2.0:
+			draw_line(floor_point, anchor, hud.tone(Color(color, 0.55)), 1.0)
 			draw_line(floor_point - Vector2(2, 0), floor_point + Vector2(2, 0), hud.tone(Color(color, 0.7)), 1.0)
-		if absf(local.y) > 15:
+		if item.point.distance_squared_to(item.anchor) > 16.0:
+			draw_line(anchor, center + item.point, hud.tone(Color(color, 0.40)), 1.0)
+	for item in visible_blips:
+		var contact := item.contact
+		var point := center + item.point
+		var color: Color = contact["color"]
+		var bearing := item.base.angle()
+		var lit := exp(-wrapf(sweep - bearing, 0.0, TAU) * 1.4)
+		if absf(item.height) > 15:
 			# Height arrow on the far end of the stem, pointing up or down.
-			var sign_y := -1.0 if local.y > 0 else 1.0
+			var sign_y := -1.0 if item.height > 0 else 1.0
 			var tip := point + Vector2(0, sign_y * 7)
 			draw_line(tip, tip + Vector2(-2.5, -sign_y * 2.5), hud.tone(color))
 			draw_line(tip, tip + Vector2(2.5, -sign_y * 2.5), hud.tone(color))
@@ -719,13 +822,10 @@ func draw_radar() -> void:
 			foes += 1
 		elif contact["ship"] != null:
 			allies += 1
-		if contact["key"] == selected["key"]:
+		if item.selected:
 			selected_point = point
 		else:
 			contact_icon(point, contact, hud.tone(color.lerp(Color.WHITE, lit * 0.35)))
-	if selected_point != Vector2.INF:
-		contact_icon(selected_point, selected, hud.tone(selected["color"]))
-		draw_arc(selected_point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5, true)
 	var local_goal := relative_position(sector.player.global_transform, selected["position"])
 	if local_goal.length() > RANGES[range_index] or selected["key"] == "safe":
 		var direction := Vector2(local_goal.x, local_goal.z).normalized()
@@ -738,6 +838,11 @@ func draw_radar() -> void:
 	icon_points[2] = center + Vector2(0, 3)
 	icon_points[3] = center + Vector2(-5, 5)
 	draw_colored_polygon(icon_points, hud.tone(Color.WHITE))
+	if selected_point != Vector2.INF:
+		if selected_point.distance_squared_to(center) < 16 * 16:
+			draw_circle(selected_point, 4.0, hud.tone(Color("0b1821")))
+		contact_icon(selected_point, selected, hud.tone(selected["color"]))
+		draw_arc(selected_point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5, true)
 	if hud.combat_focus():
 		# Exact counts stay legible even when multiple blips share a bearing.
 		diamond(origin + Vector2(170, 68), 4.0, hud.tone(FlightHud.RED))

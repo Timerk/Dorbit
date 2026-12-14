@@ -6,6 +6,7 @@ extends "res://tests/encounter_test.gd"
 func run() -> void:
 	check_edge_markers()
 	check_scale()
+	check_radar_crossing()
 	check_meter()
 	check_pool()
 	check_merging()
@@ -372,6 +373,87 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	for span in FlightNavigation.RANGES:
 		var ahead := FlightNavigation.radar_offset(Vector2.UP * span, span)
 		check(ahead.y - 9 > FlightNavigation.HEADING_TIP.y + 6, "A pulsing lock directly ahead clears the heading cue at %d m" % span)
+
+
+func check_radar_crossing() -> void:
+	var items: Array[FlightNavigation.RadarBlip] = []
+	for i in 9:
+		var item := FlightNavigation.RadarBlip.new()
+		item.selected = i == 1
+		item.radius = 9.0 if item.selected else 4.2
+		items.append(item)
+	var closest := INF
+	var largest_move := 0.0
+	var lock_error := 0.0
+	var max_offset := 0.0
+	for frame in 300:
+		var t := frame / 60.0
+		var previous := PackedVector2Array()
+		for i in items.size():
+			previous.append(items[i].point)
+			var j := i - 5
+			var ship := Vector2(24 * sin(0.95 * t + 1.4 * i), -33 - 10 * i)
+			if i >= 5:
+				ship = Vector2(32 * sin(1.2 * t + 2.5 * j), -22 - 9 * j)
+			items[i].place(FlightNavigation.radar_offset(ship, 500), exp(-9.0 / 60))
+		FlightNavigation.separate_blips(items)
+		for i in items.size():
+			var a := items[i]
+			if a.selected:
+				lock_error = maxf(lock_error, a.point.distance_to(a.anchor))
+			max_offset = maxf(max_offset, a.point.distance_to(a.anchor))
+			if frame:
+				largest_move = maxf(largest_move, previous[i].distance_to(a.point))
+			for j in i:
+				var b := items[j]
+				var ink := 8.75 + 3.0 if a.selected or b.selected else 6.0
+				closest = minf(closest, a.point.distance_to(b.point) - ink)
+	check(max_offset < 18.01, "Contacts stay within one ring diameter of their bearing")
+	check(lock_error < 4.01, "The selected ring encloses the true projection")
+	check(closest > 0.25, "Nine crossing symbols retain a gap between their painted edges (%f)" % closest)
+	check(largest_move < 5.0, "Crossings do not swap symbols between frames (%f)" % largest_move)
+	items.resize(2)
+	for item in items:
+		item.place(Vector2(0, -58), 0.0)
+	FlightNavigation.separate_blips(items)
+	check(items[0].point.length() <= 58.01 and items[0].point.distance_to(items[1].point) > 12, "Stacked contacts separate inside the range boundary")
+	items[0].place(Vector2.ZERO, 0.0)
+	FlightNavigation.separate_blips(items)
+	check(items[0].point.length() >= 11, "An overhead contact clears the pilot arrow")
+	items[0].place(Vector2(30, 0), 0.001)
+	FlightNavigation.separate_blips(items)
+	check(items[0].point == items[0].anchor, "An isolated blip returns to its precise anchor")
+
+	# At wide range an isolated flyby passes through the pilot glyph.
+	items.resize(1)
+	items[0].selected = true
+	items[0].radius = 9.0
+	for frame in range(-18, 19):
+		var anchor := FlightNavigation.radar_offset(Vector2(8, frame * 100.0 / 60.0), 2400)
+		items[0].place(anchor, 0.0 if frame == -18 else exp(-9.0 / 60))
+		FlightNavigation.separate_blips(items)
+		if frame == 0:
+			check(items[0].point.is_equal_approx(anchor), "An abeam lock stays centred on the bearing in a close pass")
+	items[0].selected = false
+	items[0].radius = 4.2
+	items.append(FlightNavigation.RadarBlip.new())
+	items[1].radius = 4.2
+	items[0].place(FlightNavigation.radar_offset(Vector2(1.5, -45), 500), 0.0)
+	items[1].place(FlightNavigation.radar_offset(Vector2(7.5, -45), 500), 0.0)
+	FlightNavigation.separate_blips(items)
+	check(items[0].point.x > 0 and items[1].point.x > 0, "Both allies stay to starboard when the nearer one is almost dead ahead")
+	check(items[0].point.distance_to(items[1].point) > 6, "The two near-axis allies stay distinct")
+	for i in 2:
+		items.append(FlightNavigation.RadarBlip.new())
+		items.back().radius = 4.2
+	for item in items:
+		item.place(Vector2(0, -2.32), 0.0)
+	FlightNavigation.separate_blips(items)
+	var nearest := INF
+	for i in items.size():
+		for j in i:
+			nearest = minf(nearest, items[i].point.distance_to(items[j].point))
+	check(nearest > 5.0, "Co-located allies above the pilot fan around its arrow")
 
 
 func check_lock_guidance(hud: FlightHud, alien: Alien) -> void:
