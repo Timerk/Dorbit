@@ -750,7 +750,6 @@ func _process(delta: float) -> void:
 	exit_buttons[0].disabled = not sector.session.active
 	# The offline pilot stays connected to its own server.
 	exit_buttons[0].visible = not Sector.browser and not sector.session.local
-	StationUi.set_text(start_caption, "SOLO ENCOUNTER" if offline else "LAUNCH FROM OUTPOST 01")
 	if wingman_toggle.visible:
 		if wingman_toggle.button_pressed != sector.settings.offline_wingman:
 			wingman_toggle.set_pressed_no_signal(sector.settings.offline_wingman)
@@ -758,7 +757,15 @@ func _process(delta: float) -> void:
 		if wingman_toggle.text != caption:
 			wingman_toggle.text = caption
 	start_button.disabled = not ready or not sector.player.alive or sector.session.combat.station_pending
-	start_button.tooltip_text = "Wait for rescue before launching." if not sector.player.alive else ("Waiting for server confirmation." if start_button.disabled else ("Fly the starter ship without saving progress." if offline else "Launch your active ship at Outpost 01."))
+	# An open tooltip keeps its original text until the pointer moves.
+	var launch_caption := "SOLO ENCOUNTER" if offline else "LAUNCH FROM OUTPOST 01"
+	if not sector.player.alive:
+		launch_caption = "AWAITING RESCUE"
+	elif start_button.disabled:
+		launch_caption = "WAITING FOR SERVER"
+	StationUi.set_text(start_caption, launch_caption)
+	start_button.tooltip_text = "Fly the starter ship without saving progress." if offline else ""
+	start_button.accessibility_description = start_button.tooltip_text if offline and not start_button.disabled else launch_caption
 	for page: String in navigation:
 		if navigation[page].button_pressed != (selected_page == page):
 			navigation[page].set_pressed_no_signal(selected_page == page)
