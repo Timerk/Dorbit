@@ -211,7 +211,8 @@ func _process(_delta: float) -> void:
 					end_pass()
 		State.APPROACH:
 			if drawn:
-				if approach_frame < APPROACH_HEIGHTS.size():
+				# Follow the tower and deck samples with one open-space draw.
+				if approach_frame < APPROACH_HEIGHTS.size() + 1:
 					draw_approach()
 				else:
 					end_approach()
@@ -261,8 +262,18 @@ func begin_approach() -> void:
 
 
 func draw_approach() -> void:
-	approach_camera.global_position = Sector.STATION_POSITION + Vector3(
-		0.0, APPROACH_DISTANCE + APPROACH_HEIGHTS[approach_frame], APPROACH_DISTANCE)
+	if approach_frame == APPROACH_HEIGHTS.size():
+		# The pilot's local light stays in view as the last station spotlight
+		# leaves it. Prepare the open-space variant behind the menu.
+		approach_camera.global_position = Sector.STATION_POSITION + Vector3(0, 4, -65)
+		var fill := OmniLight3D.new()
+		fill.name = "FlightLightWarmup"
+		fill.position = Vector3(0, 0, -14)
+		fill.omni_range = 10.0
+		approach_camera.add_child(fill)
+	else:
+		approach_camera.global_position = Sector.STATION_POSITION + Vector3(
+			0.0, APPROACH_DISTANCE + APPROACH_HEIGHTS[approach_frame], APPROACH_DISTANCE)
 	approach_frame += 1
 	drawn = false
 
