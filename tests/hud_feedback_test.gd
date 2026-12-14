@@ -191,6 +191,7 @@ func run() -> void:
 	root.size = native
 	root.content_scale_size = base
 	await process_frame
+	await check_radiation_clearance(hud)
 	sector.preflight = true
 	await process_frame
 	await process_frame
@@ -392,6 +393,26 @@ func check_tower_captions(hud: FlightHud) -> void:
 	hud.tower_bounds = Rect2()
 	hud.marker_symbols.clear()
 	hud.draw_pending_captions()
+
+
+func check_radiation_clearance(hud: FlightHud) -> void:
+	var original := sector.player.position
+	var origin := SectorMaps.origin(sector.map_id)
+	sector.player.position = origin + Vector3.RIGHT * (Sector.MAP_RADIUS + 286)
+	hud.layout.entries["radiation"] = {"position": Vector2(0.5, 0.35), "scale": 1.25, "visible": true}
+	await process_frame
+	await process_frame
+	var panel := hud.layout.rect_for("radiation")
+	# The hostile diamond crosses the exposure line near the panel's lower edge.
+	var diamond := Rect2(panel.position + Vector2(165, 52) * 1.25, Vector2.ZERO).grow(12)
+	check(hud.over_card(diamond), "The radiation readout blocks contact symbols before captions draw")
+	check(hud.marker_labels.count(panel) == 1, "The late warning pass does not reserve the panel twice")
+	hud.layout.entries["radiation"]["visible"] = false
+	await process_frame
+	await process_frame
+	check(not hud.over_card(diamond), "Hiding the warning releases the contact marker")
+	hud.layout.entries.erase("radiation")
+	sector.player.position = original
 
 
 func check_damage_clearance(hud: FlightHud) -> void:

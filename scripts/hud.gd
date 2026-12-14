@@ -1212,6 +1212,12 @@ func draw_flight() -> void:
 		draw_reticle(center)
 		marker_symbols.append(reticle_bounds)
 		layout.end_draw(self)
+	# The warning paints last, but contacts need its bounds before they draw.
+	var remaining := boundary_remaining()
+	if remaining != INF and layout.shown("radiation"):
+		var warning := layout.transform_rect("radiation", boundary_rect(remaining))
+		warning.position += reveal_offset(layout.rect_for("radiation"), reveal("radiation"))
+		marker_labels.append(warning)
 	cards_reserved = marker_labels.size()
 	reserve_player_hull()
 	# Reserve space for the locked contact ahead of scenery and loot labels.
@@ -1251,7 +1257,8 @@ func draw_flight() -> void:
 		draw_rescue(center)
 	if sector.paused and not layout.editing:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.012, 0.025, 0.88))
-	draw_boundary_warning()
+	if remaining != INF:
+		draw_boundary_warning(remaining)
 
 
 ## Gapped crosshair; the ring segments light while automatic fire is engaging.
@@ -1396,14 +1403,23 @@ func alien_marker(enemy: Alien) -> void:
 	marker(enemy.global_position, "HOSTILE %s %d%s" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, " / RETURNING" if enemy.returning else ""], AMBER if sector.target == enemy else enemy.tuning()["color"], sector.target == enemy, enemy, sector.target == enemy)
 
 
-func draw_boundary_warning() -> void:
+func boundary_remaining() -> float:
 	var player := sector.player
 	if not player.alive or (sector.client_only and not sector.session.active):
-		return
-	var local := player.position - SectorMaps.origin(sector.map_id)
-	var remaining := Sector.MAP_RADIUS - local.length()
-	if remaining > Sector.BOUNDARY_WARNING_DISTANCE and not layout.editing:
-		return
+		return INF
+	var remaining := Sector.MAP_RADIUS - player.position.distance_to(SectorMaps.origin(sector.map_id))
+	return remaining if remaining <= Sector.BOUNDARY_WARNING_DISTANCE or layout.editing else INF
+
+
+func boundary_rect(remaining: float) -> Rect2:
+	var rect := layout.default_rect("radiation")
+	if remaining >= 0.0:
+		rect.size.y = 42
+	return rect
+
+
+func draw_boundary_warning(remaining: float) -> void:
+	var player := sector.player
 	var outside := remaining < 0.0
 	var color := RED if outside else AMBER
 	# One soft pulse per second keeps the scene and instruments readable.
@@ -1412,7 +1428,7 @@ func draw_boundary_warning() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.01, 0.02, 0.025 + pulse * 0.09))
 		draw_rect(Rect2(3, 3, size.x - 6, size.y - 6), Color(RED, 0.35 + pulse * 0.6), false, 6)
 	if layout.begin_draw(self, "radiation"):
-		var rect := Rect2(maxf(SIDE_MARGIN, (size.x - 764) * 0.5), 248, 410, 62 if outside else 42)
+		var rect := boundary_rect(remaining)
 		panel(rect, color, 0.7 + pulse * (0.9 if outside else 0.4))
 		draw_rect(Rect2(rect.position + Vector2(0, 6), Vector2(3, rect.size.y - 12)), tone(color))
 		var caption := "RADIATION ZONE / RETURN TO SAFE SPACE" if outside else "SECTOR EDGE / %d m / RADIATION AHEAD" % ceili(remaining)
@@ -1423,8 +1439,8 @@ func draw_boundary_warning() -> void:
 			var rate := (Sector.RADIATION_BASE_RATE + Sector.RADIATION_RAMP_RATE * player.radiation_exposure) * 100.0
 			text_at(rect.position + Vector2(16, 47), "%d m outside / %.1f s exposed / %.1f%% max hull/s" % [ceili(-remaining), player.radiation_exposure, rate], 12, INK)
 		layout.end_draw(self)
-		marker_labels.append(layout.rect_for("radiation"))
 	if outside:
+		var local := player.position - SectorMaps.origin(sector.map_id)
 		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.MAP_RADIUS - 50.0)
 		marker(safe_point, "RETURN TO SAFE SPACE", RED, false)
 		# This second pass has no ship captions. Keep their row history intact.
@@ -1447,11 +1463,13 @@ func draw_objective_marker(location: Vector3, title: String) -> void:
 	# A hollow, outlined diamond closes on the site once per operation.
 	# Offset the label to leave the reticle clear when flying straight at it.
 	var radius := 15.0 + 14.0 * (1.0 - objective_reveal())
-	marker_symbols.append(Rect2(point, Vector2.ZERO).grow(radius))
-	var diamond := PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
-		point + Vector2.DOWN * radius, point + Vector2.LEFT * radius, point + Vector2.UP * radius])
-	draw_polyline(diamond, Color(0.02, 0.03, 0.04, 0.9), 5.0, true)
-	draw_polyline(diamond, GOLD, 2.0, true)
+	var symbol := Rect2(point, Vector2.ZERO).grow(radius)
+	if not over_card(symbol.grow(3)):
+		marker_symbols.append(symbol)
+		var diamond := PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
+			point + Vector2.DOWN * radius, point + Vector2.LEFT * radius, point + Vector2.UP * radius])
+		draw_polyline(diamond, Color(0.02, 0.03, 0.04, 0.9), 5.0, true)
+		draw_polyline(diamond, GOLD, 2.0, true)
 	var caption := "%s  /  %d m" % [title, sector.player.global_position.distance_to(location)]
 	var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_pixels).x
 	var side := 1.0 if point.x + width + 60.0 < size.x else -1.0
@@ -1506,6 +1524,9 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 				marker_symbols.append(hull)
 			if priority:
 				marker_caption(point, "%s / %d m" % [label, distance], color, true)
+			elif ship is Alien:
+				var below := Vector2(symbol.get_center().x, symbol.end.y + 20)
+				marker_caption(below, "%s / %d m" % [label, distance], color, false, symbol.size.y, ship.get_instance_id())
 			return
 		var stroke := (1.1 if not priority and is_instance_valid(sector.target) else 1.5) * contact_scale
 		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
