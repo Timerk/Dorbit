@@ -473,7 +473,7 @@ func build_home() -> void:
 			style.shadow_size = 24 if state == "hover" else 14
 		start_button.add_theme_stylebox_override(state, style)
 		start_button.add_theme_color_override("font_" + ("color" if state == "normal" else state + "_color"), Color("090e11"))
-	start_button.add_theme_color_override("font_disabled_color", Color("1d150d"))
+	start_button.add_theme_color_override("font_disabled_color", Color("ffe1a3"))
 	var focus := StationUi.chamfer(Color.TRANSPARENT, Color("ffe1a3"), 18, 18)
 	focus.set_border_width_all(2)
 	start_button.add_theme_stylebox_override("focus", focus)
@@ -763,7 +763,10 @@ func _process(delta: float) -> void:
 		launch_caption = "AWAITING RESCUE"
 	elif start_button.disabled:
 		launch_caption = "WAITING FOR SERVER"
-	StationUi.set_text(start_caption, launch_caption)
+	if start_caption.text != launch_caption:
+		start_caption.text = launch_caption
+		var ink := "font_disabled_color" if start_button.disabled else "font_color"
+		start_caption.add_theme_color_override("font_color", start_button.get_theme_color(ink))
 	start_button.tooltip_text = "Fly the starter ship without saving progress." if offline else ""
 	start_button.accessibility_description = start_button.tooltip_text if offline and not start_button.disabled else launch_caption
 	for page: String in navigation:
