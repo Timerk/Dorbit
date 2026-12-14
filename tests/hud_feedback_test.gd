@@ -20,6 +20,7 @@ func run() -> void:
 	var hud := sector.hud
 	check_speed_direction()
 	check_lock_clearance(hud)
+	check_alert_clearance(hud)
 	var bounds := Rect2(38, 24, 1364, 630)
 	var operations := Rect2(32, 24, 280, 160)
 	hud.marker_labels.assign([operations])
@@ -57,6 +58,8 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(feedback.spawned == before + 1 and feedback.hit_time > 0.0, "A hit on the locked target spawns one damage number and a hit marker")
+	check(feedback.hit_strength(alien) > 0.0 and feedback.hit_strength(sector.aliens[2]) == 0.0,
+		"Hit confirmation belongs to the damaged lock and cannot flash a new target")
 	var index := (feedback.next - 1 + HudFeedback.SIZE) % HudFeedback.SIZE
 	check(feedback.texts[index] == "80", "The number shows the authoritative loss across shield and hull")
 	alien.shield = alien.max_shield
@@ -248,9 +251,13 @@ func check_shield_recovery(hud: FlightHud) -> void:
 	check(hud.ship_tag_alpha(false, 0.0, true) == 1.0, "Reduced motion keeps the break warning steady")
 	hud.update_ship_shield(0, 1000, 6.0, true)
 	check(hud.ship_tag(false) == "SHIELDS DOWN", "The warning persists until charge returns")
+	check(hud.defense_label(0.7) == "SHIELDS DOWN", "An empty shield stays visible beside aim throughout the delay")
+	check(hud.defense_label(0.299) == "HULL 29%", "Critical hull overrides depletion and never rounds health up")
 	check(hud.ship_tag_alpha(false, 0.0, false) == 1.0, "The depleted warning stays steady after the pulse")
 	check(hud.ship_tag(true) == "HULL CRITICAL", "Critical hull takes priority after the break pulse")
 	hud.update_ship_shield(1, 1000, 0.016, true)
+	check(hud.defense_label(0.7).is_empty() and hud.defense_label(0.2) == "HULL 20%",
+		"Recharging retires the shield cue without hiding critical hull")
 	hud.update_ship_shield(83, 1000, 1.0, true)
 	check(hud.ship_tag(false) == "SHIELD REGEN", "Recovery remains readable one second into recharge")
 	check(hud.ship_tag(true) == "HULL CRITICAL", "Critical hull takes priority over recovery")
@@ -294,6 +301,23 @@ func check_lock_clearance(hud: FlightHud) -> void:
 	hud.cards_reserved = 0
 	hud.marker_labels.clear()
 	hud.contact_scale = original
+
+
+func check_alert_clearance(hud: FlightHud) -> void:
+	var view := Vector2(960, 600)
+	var aim := Rect2(view * 0.5, Vector2.ZERO).grow(18)
+	hud.marker_symbols.assign([aim])
+	var first := hud.defense_rect(view)
+	check(first.has_area() and not first.intersects(aim), "The shield warning clears the compact aiming crosshair")
+	hud.marker_symbols.append(first)
+	var second := hud.defense_rect(view)
+	check(second.has_area() and not second.intersects(first), "An incoming lock takes priority over the warning")
+	hud.marker_symbols.pop_back()
+	check(hud.defense_rect(view) == second, "The warning holds its new side after the lock passes")
+	hud.marker_labels.assign([Rect2(Vector2.ZERO, view)])
+	check(not hud.defense_rect(view).has_area(), "An obstructed warning yields to custom instruments")
+	hud.marker_labels.clear()
+	hud.marker_symbols.clear()
 
 
 func check_speed_direction() -> void:

@@ -41,6 +41,7 @@ const NOTICE_GAP := 0.25
 const ALERTS := ["disconnected", "cargo_full", "exit_sealed"]
 const SEGMENTS := 20
 const HULL_WARNING := 0.3
+const DEFENSE_OFFSETS := [Vector2(-144, 64), Vector2(144, 64), Vector2(-144, -64), Vector2(144, -64)]
 const SHIELD_RECOVERY_TIME := 2.0
 const SHIELD_RECOVERY_TAG := "SHIELD REGEN"
 const FLIGHT_VERBS := ["Steer", "Thrust", "Strafe"]
@@ -137,6 +138,7 @@ var plates: HudPlates
 var feedback := HudFeedback.new()
 var ship_shield := HudMeter.new()
 var shield_depleted := false
+var defense_slot := 0
 var shield_recovery := 0.0
 var ship_hull := HudMeter.new()
 ## Boost energy is spent, not damaged: no trail or flash.
@@ -278,6 +280,7 @@ func _process(delta: float) -> void:
 		hit_color = RED if hull_lost else CYAN
 	if sector.target != metered_target:
 		metered_target = sector.target
+		feedback.hit_time = 0.0
 		lock_at_edge = false
 		lock_caption_side = 0
 		lock_time = 0.0
@@ -1368,6 +1371,7 @@ func draw_flight() -> void:
 	# Reserve space for the locked contact ahead of scenery and loot labels.
 	if is_instance_valid(sector.target) and sector.target is Alien:
 		alien_marker(sector.target as Alien)
+	draw_defense_warning()
 	draw_gate_parts()
 	var story := sector.story_state()
 	var site := Story.site(story, sector.map_id)
@@ -1504,6 +1508,62 @@ func update_ship_shield(value: float, maximum: float, delta: float, flying: bool
 	else:
 		shield_recovery = maxf(0.0, shield_recovery - delta)
 	return hit
+
+
+func defense_label(hull_fraction: float) -> String:
+	if hull_fraction <= HULL_WARNING:
+		return "HULL <1%" if hull_fraction < 0.01 else "HULL %d%%" % floori(hull_fraction * 100.0)
+	return "SHIELDS DOWN" if shield_depleted else ""
+
+
+## Keep a stable place near aim until the lock, pilot or an instrument needs it.
+func defense_rect(view: Vector2) -> Rect2:
+	var extent := Vector2(148, 28) * contact_scale
+	for step in DEFENSE_OFFSETS.size():
+		var slot := (defense_slot + step) % DEFENSE_OFFSETS.size()
+		var offset: Vector2 = DEFENSE_OFFSETS[slot]
+		var rect := Rect2((view * 0.5 + offset * contact_scale - extent * 0.5).round(), extent)
+		if Rect2(Vector2.ZERO, view).encloses(rect) and clear_of_symbols(rect) and not occupied(rect):
+			defense_slot = slot
+			return rect
+	return Rect2()
+
+
+func draw_defense_warning() -> void:
+	var player := sector.player
+	if not player.alive or player.max_hull <= 0 or layout.editing or not layout.shown("ship"):
+		return
+	var fraction := player.hull / player.max_hull
+	var label := defense_label(fraction)
+	if label.is_empty():
+		defense_slot = 0
+		return
+	var rect := defense_rect(size)
+	if not rect.has_area():
+		return
+	marker_labels.append(rect)
+	cards_reserved = marker_labels.size()
+	var critical := fraction <= HULL_WARNING
+	var accent := RED if critical else CYAN
+	draw_rect(rect.grow(2), DAMAGE_OUTLINE)
+	draw_rect(rect, accent)
+	var origin := rect.position + Vector2(15, 14) * contact_scale
+	var icon := PackedVector2Array()
+	if critical:
+		icon = PackedVector2Array([Vector2(-9, 7), Vector2(0, -9), Vector2(9, 7), Vector2(-9, 7)])
+	else:
+		icon = PackedVector2Array([Vector2(-7, -7), Vector2(7, -7), Vector2(6, 3), Vector2(0, 8), Vector2(-6, 3), Vector2(-7, -7)])
+	for index in icon.size():
+		icon[index] = origin + icon[index] * contact_scale
+	draw_polyline(icon, DAMAGE_OUTLINE, 2 * contact_scale, true)
+	if critical:
+		draw_line(origin + Vector2.UP * 3 * contact_scale, origin + Vector2.DOWN * contact_scale, DAMAGE_OUTLINE, 2 * contact_scale)
+		draw_circle(origin + Vector2.DOWN * 4 * contact_scale, 1.2 * contact_scale, DAMAGE_OUTLINE)
+	else:
+		var slash := Vector2(9, -9) * contact_scale
+		draw_line(origin - slash, origin + slash, DAMAGE_OUTLINE, 2 * contact_scale, true)
+	draw_string(font, rect.position + Vector2(27, 20) * contact_scale, label, HORIZONTAL_ALIGNMENT_CENTER,
+		115 * contact_scale, roundi(17 * contact_scale), DAMAGE_OUTLINE)
 
 
 func ship_tag(critical: bool) -> String:
@@ -1857,7 +1917,7 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 				var start := symbol.get_center() + corner * symbol.size * 0.5
 				draw_line(start, start - Vector2(corner.x * radius * 0.5, 0), line, stroke)
 				draw_line(start, start - Vector2(0, corner.y * radius * 0.5), line, stroke)
-		if hull.size.x < radius * 2:
+		if hull.size.x < (6.0 * contact_scale if enemy != null else radius * 2):
 			draw_circle(point, stroke, Color(color, 0.7 * opacity))
 	marker_symbols.append(symbol)
 	if not detail:
@@ -1903,6 +1963,7 @@ func draw_lock(point: Vector2, color: Color) -> float:
 	var arm := minf(lerpf(18.0, 9.0, progress) * contact_scale, radius * 0.65)
 	var line := color if sector.settings.reduce_motion else color.lerp(INK, 0.8 * (1.0 - progress))
 	var exposed := hull_exposed(sector.target as Alien)
+	var hit := feedback.hit_strength(sector.target)
 	for corner: Vector2 in CORNERS:
 		var start: Vector2 = point + (corner * radius).rotated(spin)
 		var bracket := PackedVector2Array([start - Vector2(corner.x * arm, 0).rotated(spin),
@@ -1914,6 +1975,9 @@ func draw_lock(point: Vector2, color: Color) -> float:
 			# Close the corners inside the existing lock footprint.
 			draw_colored_polygon(bracket, line)
 		draw_polyline(bracket, line, 2.5 * contact_scale, true)
+		# Confirm damage at the corners, keeping even a distant hull visible.
+		if hit > 0.0:
+			draw_polyline(bracket, Color(Color.WHITE, hit), 3.5 * contact_scale, true)
 	var center := Rect2(point, Vector2.ZERO)
 	if progress >= 1.0 and not over_card(center.grow(radius + 8.0 * contact_scale)):
 		var orbit := clock * 0.8
@@ -1923,8 +1987,6 @@ func draw_lock(point: Vector2, color: Color) -> float:
 	elif progress < 1.0 and not over_card(center.grow(radius + 10.0 * (1.0 - progress) + 2.0)):
 		# The lock confirms with a ring that snaps inward.
 		draw_arc(point, radius + 10.0 * (1.0 - progress), 0, TAU, 40, Color(color, 0.5 * (1.0 - progress)), 1.5, true)
-	if progress >= 1.0 and not over_card(center.grow(3.0 * contact_scale)):
-		draw_circle(point, 2.0 * contact_scale, color)
 	var bars := Rect2(point + Vector2(-radius, radius + 6 * contact_scale), Vector2(radius * 2.0, 3 * contact_scale))
 	# The lock is the next symbol. Wait for the other ships' bounds before
 	# drawing its meters, so they can't appear to belong to a passing hull.
@@ -2038,13 +2100,6 @@ func draw_combat_feedback() -> void:
 		var point := damage_position(project(feedback.world[index]) + box.get_center(), box.size)
 		if point != Vector2.INF:
 			draw_damage_number(point, index)
-	if feedback.hit_time > 0.0 and not camera.is_position_behind(feedback.hit_world):
-		var hit := feedback.hit_time / HudFeedback.HIT_TIME
-		var center := project(feedback.hit_world)
-		var reach := 7.0 + 5.0 * hit
-		for corner: Vector2 in CORNERS:
-			var direction := corner.normalized()
-			draw_line(center + direction * reach, center + direction * (reach + 7.0), Color(Color.WHITE, hit), 2.0, true)
 	if feedback.kill_time > 0.0 and not camera.is_position_behind(feedback.kill_world):
 		var kill := feedback.kill_time / HudFeedback.KILL_TIME
 		var center := project(feedback.kill_world)
