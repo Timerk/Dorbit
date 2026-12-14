@@ -76,12 +76,39 @@ func check_trails(pilot: Pilot) -> void:
 	fly(pilot, 1.5, func(_t: float) -> float: return 0.0)
 
 
+## A plume can sit inside the hull bounds and still miss its nozzle.
+## Compare the two Waymark exhaust anchors to the imported drive lenses.
+func check_waymark_lenses(mesh: Mesh, nozzles: Array) -> void:
+	var lenses: Array[AABB] = []
+	for surface in mesh.get_surface_count():
+		if mesh.surface_get_material(surface).resource_name != "Ion blue":
+			continue
+		var points: PackedVector3Array = mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+		for side in [-1, 1]:
+			var bounds := AABB()
+			var found := false
+			for point in points:
+				if point.x * side > 0.0:
+					bounds = bounds.expand(point) if found else AABB(point, Vector3.ZERO)
+					found = true
+			if found:
+				lenses.append(bounds)
+	check(lenses.size() == 2 and nozzles.size() == 2, "Waymark has two distinct drive lenses and plumes")
+	for lens in lenses:
+		check(nozzles.any(func(n: Array) -> bool:
+			return lens.get_center().distance_to(Vector3(n[0], n[1], n[2])) < 0.025
+		), "Each Waymark plume is centered on its drive lens")
+
+
 func run() -> void:
 	for id: String in ShipCatalog.MODELS:
 		var nozzles: Array = ShipCatalog.info(id).get("exhausts", [])
 		check(not nozzles.is_empty(), id + " declares exhaust nozzles")
 		var hull := ShipCatalog.model_scene(id)
-		var bounds := (hull.find_children("*", "MeshInstance3D")[0] as MeshInstance3D).mesh.get_aabb()
+		var mesh := (hull.find_children("*", "MeshInstance3D")[0] as MeshInstance3D).mesh
+		var bounds := mesh.get_aabb()
+		if id == "liberator":
+			check_waymark_lenses(mesh, nozzles)
 		hull.free()
 		for nozzle: Array in nozzles:
 			var point := Vector3(nozzle[0], nozzle[1], nozzle[2])

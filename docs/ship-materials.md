@@ -1,9 +1,24 @@
 # Ship material review
 
-## Chase view
+## Waymark airframe
+
+[Compare the old hull on the left with the new hull on the right](feedback/waymark-airframe.webp).
+The rows show the hangar, idle flight and thrust. The flight rows are native
+crops from the same 2560 × 1440 Forward+ Ultra chase view on an RX 6800.
+
+The Waymark keeps its pointed nose, canopy and safety markings. Swept shoulders
+join the fuselage to the twin drives. Louvered intakes replace the circular pods,
+and segmented exhaust petals surround the recessed ion emitters. The existing
+plumes meet those emitters without changing the catalog or collision shape.
+The new hull has 56,392 triangles and 14 surfaces. The twelve GLBs total
+83.38 MB. The editable source and maps are in the local archive under
+`art/ship-review/waymark-airframe`. Use its `models/liberator.blend` for
+the Waymark when rebuilding the roster.
+
+## Earlier chase view
 
 [All twelve ships before and after at idle and cruise](feedback/ship-chase.webp).
-Each row pairs the previous finish and the current finish at both throttle
+Each row pairs the previous finish and the updated finish at both throttle
 settings. The images are native-size crops from the live chase camera at
 2560 × 1440 in Forward+ High with bloom on an RX 6800.
 
@@ -48,7 +63,7 @@ contains the fitting script, Blender files, maps and Godot renders under
 the game assets.
 
 Each GLB has 312 additional triangles and three shared 2048 × 2048 atlases.
-Waymark is the largest at 98,540 triangles and 8.8 MB. The desktop roster totals
+Waymark was the largest at 98,540 triangles and 8.8 MB. That desktop roster totaled
 83.6 MB. The original roster was 81.4 MB and the first hero pass was 126.2 MB,
 with 44.5 MB of growth in the three embedded PNG channels across the roster.
 The second pass uses smoother masks, quantized channels and lossless PNG row
