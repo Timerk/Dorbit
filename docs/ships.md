@@ -68,9 +68,11 @@ sizes, since PR 14 supplied no physical scale. Godot generates mesh LODs on
 import. The dedicated server never instantiates hull render meshes.
 
 Each catalog entry lists `exhausts` as `[x, y, z, radius]` in exported model
-space, taken from the rearmost ion-blue nozzle disc of each engine column
+space, taken from the ion emitter of each engine column
 (Havenframe uses the aft faces of its green reactor pods). Re-measure these after
-re-exporting a hull whose engines move or change size.
+re-exporting a hull whose engines move or change size. The
+[Waymark airframe](ship-materials.md#waymark-airframe) keeps its original
+exhaust anchors. The exhaust test checks them against both imported lenses.
 
 ## Validation
 
@@ -82,11 +84,11 @@ hull mesh (3.5 m bounding diameter for Pinhole, 7 m for the others), materials,
 finite vertices, shop previews and no studio nodes. The packaged asset check
 also requires Pinhole to be smallest by bounding diameter and longest dimension.
 The rendered authenticated ship replay passed 211 checks with no failures or
-stderr errors. See the current [flight capture](feedback/liberator-material-flight.png)
+stderr errors. See the October [flight capture](feedback/liberator-material-flight.png)
 and [roster material review](ship-materials.md).
 
-The full roster's base export triangle total rises from 689,638 to 762,142;
-Waymark is now the largest hull at 98,228 triangles. Godot still generates LODs
+The full roster's base export triangle total rose from 689,638 to 762,142.
+Waymark was then the largest hull at 98,228 triangles. Godot still generates LODs
 on import. These checks establish loading and presentation compatibility, not
 ten-player performance on the reference hardware or final art acceptance.
 The exported Windows client and Linux checks passed in
