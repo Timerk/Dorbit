@@ -89,6 +89,16 @@ func run() -> void:
 	check(not is_equal_approx(menu.rail_y, hangar_y), "The rail glow glides rather than jumps")
 	await settle(0.5)
 	check(is_equal_approx(menu.rail_y, hangar_y), "The rail glow arrives at Hangar")
+	fx.pointer_mode = false
+	client.equipment_menu.slots["laser1"].grab_focus()
+	await process_frame
+	await process_frame
+	var next_tile := client.equipment_menu.slots["generator1"]
+	next_tile.grab_focus()
+	await process_frame
+	await process_frame
+	check(fx.target == next_tile and fx.rect.is_equal_approx(fx.target_rect()), "The glow follows equipment focus without gliding across other tiles")
+	next_tile.release_focus()
 
 	# Hover glow follows menu buttons.
 	await hover(client, menu.navigation["quests"])

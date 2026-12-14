@@ -130,8 +130,21 @@ func check_inventory_layout(client: Sector, fitted_lasers: int) -> void:
 	var controls := fitting.trade_button.get_global_rect()
 	var shield_cell := fitting.stat_values["shield"].get_global_rect()
 	check(destination.is_target and not fitting.slots["laser1"].is_target and not fitting.slots["generator3"].is_target, "Only compatible vacant destinations are marked")
+	var prior_message := combat.station_message
+	combat.station_message = "Fitting saved."
+	fitting.stored["layout-28"].grab_focus()
+	await settle()
+	check(not scroll.get_global_rect().intersects(fitting.stored["layout-0"].get_global_rect()), "Inspecting a lower shield scrolls the selected laser out of view")
+	check(fitting.detail.text.contains("Ward I") and destination.is_target and fitting.selection_cue.is_visible_in_tree() and fitting.selection_cue.text.contains("Tern I") and not fitting.status.visible,
+		"The selection replaces the saved confirmation while inspecting another item")
+	check(fitting.stat_values["shield"].get_global_rect() == shield_cell and fitting.trade_button.get_global_rect() == controls, "The selection cue leaves the stats and actions in place")
+	combat.station_message = "Slot occupied."
+	await settle()
+	check(fitting.status.visible and fitting.status.text == combat.station_message and fitting.selection_cue.visible, "Station errors remain visible alongside the selection")
+	combat.station_message = prior_message
 	destination.grab_focus()
 	await settle()
+	check(not fitting.selection_cue.visible, "Destination previews have the full feedback row")
 	check(fitting.preview.text.contains("After install") and fitting.selected_item == "layout-0", "Keyboard focus previews the destination without moving the selection")
 	var damage := fitting.comparisons["damage"]
 	var volley := "%d to %d" % [65 * fitted_lasers, 65 * (fitted_lasers + 1)]

@@ -8,6 +8,7 @@ var sector: Sector
 var ship_stats: Label
 var storage_count: Label
 var detail: Label
+var selection_cue: Label
 var preview: Label
 var status: Label
 var storage_panel: PanelContainer
@@ -165,6 +166,9 @@ func _ready() -> void:
 	detail = StationUi.text(feedback, "", 18)
 	preview = StationUi.text(feedback, "", 18, Color.WHITE)
 	preview.add_theme_font_override("font", StationUi.BOLD)
+	selection_cue = StationUi.text(feedback, "", 18, StationUi.AMBER)
+	selection_cue.autowrap_mode = TextServer.AUTOWRAP_OFF
+	selection_cue.hide()
 	status = StationUi.text(feedback, "", 18, StationUi.AMBER)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for line: Label in [detail, preview, status]:
@@ -560,7 +564,12 @@ func update_detail() -> void:
 	var id := selected_item
 	if is_instance_valid(inspected) and inspected is EquipmentTile and inspected.is_inside_tree() and not inspected.item_id.is_empty():
 		id = inspected.item_id
-	var item: Dictionary = inventory().get("items", {}).get(id, {})
+	var items: Dictionary = inventory().get("items", {})
+	selection_cue.text = ""
+	if id != selected_item and items.has(selected_item):
+		var selected: Dictionary = Equipment.MODELS[items[selected_item]["model"]]
+		selection_cue.text = "SELECTED   /   " + selected.get("short_name", selected["name"])
+	var item: Dictionary = items.get(id, {})
 	if item.is_empty():
 		detail.text = "Select to see matching slots   /   Drag to fit or store   /   Shift-click to equip"
 		detail.modulate = StationUi.MUTED
@@ -719,6 +728,9 @@ func _process(_delta: float) -> void:
 	remove_button.tooltip_text = "Select an installed item to remove it." if selected_item.is_empty() else reason(selected_item, "")
 	StationUi.set_text(status, blocked if not blocked.is_empty() else combat.station_message)
 	preview.visible = not preview.text.is_empty()
-	status.visible = not preview.visible and not status.text.is_empty()
-	status.tooltip_text = status.text
 	detail.visible = not preview.visible and blocked.is_empty()
+	selection_cue.visible = detail.visible and not selection_cue.text.is_empty()
+	# Station replies are free text. Keep errors and unknown replies alongside the cue.
+	var redundant := selection_cue.visible and status.text == "Fitting saved."
+	status.visible = not preview.visible and not status.text.is_empty() and not redundant
+	status.tooltip_text = status.text
