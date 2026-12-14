@@ -38,6 +38,9 @@ renderer/rendering_method.web="gl_compatibility"
 ; Devices without Vulkan or Direct3D 12 start the Compatibility renderer instead.
 rendering_device/fallback_to_d3d12=true
 rendering_device/fallback_to_opengl3=true
+; Two frames in flight caused alternating short and long frames during
+; Windows Forward+ launches and chase flight at 1440p on the RX 6800.
+rendering_device/vsync/frame_queue_size.windows=3
 textures/default_filters/use_nearest_mipmap_filter=false
 ; Saved user overrides choose the Compatibility sampler maximum at startup.
 textures/default_filters/anisotropic_filtering_level=4
