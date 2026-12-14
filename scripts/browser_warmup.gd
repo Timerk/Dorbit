@@ -322,6 +322,9 @@ func add_probes() -> void:
 	var view := sector.player.camera.global_transform
 	for i in kinds.size():
 		var probe := Alien.model_scene(kinds[i])
+		# Keep the overrides alive until all child meshes have left the renderer,
+		# just as the live alien does while holding its flight surfaces.
+		probe.set_meta("flight_surfaces", Alien.prepare_flight_finish(probe, kinds[i]))
 		probe.name = "WarmupProbe%d" % i
 		sector.add_child(probe)
 		probe.global_position = view * (PROBE_VIEW + Vector3((i - (kinds.size() - 1) * 0.5) * PROBE_SPACING, 0.0, 0.0))

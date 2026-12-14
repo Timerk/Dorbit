@@ -358,6 +358,17 @@ func check_browser_passes(sector: Sector) -> void:
 	# Other systems may register extra probes (WarmupExtra*); count only the alien models.
 	var aliens := warmup.probes.filter(func(probe: Node3D): return not probe.name.begins_with("WarmupExtra"))
 	check(aliens.size() == kinds.size(), "Each alien kind of the map is drawn during the warm-up")
+	for i in aliens.size():
+		var kind: String = kinds.keys()[i]
+		if kind not in ["Scout", "Sentinel"]:
+			continue
+		var warmed := 0
+		for part: MeshInstance3D in aliens[i].find_children("*", "MeshInstance3D", true, false):
+			for index in part.mesh.get_surface_count():
+				var finish := part.get_surface_override_material(index) as BaseMaterial3D
+				if finish != null and finish.emission_enabled:
+					warmed += 1
+		check(warmed >= 3, kind + " warm-up includes the flight-only wing materials")
 	for probe in warmup.probes:
 		check(sector.player.camera.is_position_in_frustum(probe.global_position), "%s is in the warm-up view" % probe.name)
 	var probes := warmup.probes.duplicate()

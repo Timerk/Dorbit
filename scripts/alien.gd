@@ -70,6 +70,8 @@ const TYPES := {
 
 var alien_id: int = 0
 var kind: String = "Sentinel"
+var _flight_surfaces: Array[BaseMaterial3D] = []
+var _flight_lift := 0.0
 var home_position := Vector3(0.0, 8.0, -440.0)
 var patrol_time: float = 0.0
 var engaged: bool = false
@@ -169,7 +171,51 @@ func _ready() -> void:
 		model.queue_free()
 		model = model_scene(kind)
 		add_child(model)
+		_flight_surfaces = prepare_flight_finish(model, kind)
 		SectorVisuals.configure_texture_filtering(model, SectorVisuals.texture_filtering_enabled(self))
+	set_process(not _flight_surfaces.is_empty())
+
+
+static func prepare_flight_finish(root: Node3D, alien_kind: String) -> Array[BaseMaterial3D]:
+	var surfaces: Array[BaseMaterial3D] = []
+	if alien_kind not in ["Scout", "Sentinel"]:
+		return surfaces
+	# Front-on, graphite joins the painted tips to the nose and gunmetal
+	# wraps their outer edges. Keep the underslung hooks a step darker.
+	var accents := {
+		"Graphite armor": Color("637b91"),
+		"Dark mechanical structure": Color("374456"),
+		"Gunmetal": Color("ef962d") if alien_kind == "Scout" else Color("ef4234"),
+	}
+	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		for index in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_material(index) as BaseMaterial3D
+			if not accents.has(source.resource_name):
+				continue
+			# Each contact has its own distance. Share the maps and leave the
+			# imported surfaces used by the contract preview untouched.
+			var finish := source.duplicate() as BaseMaterial3D
+			finish.emission_enabled = true
+			finish.emission = accents[source.resource_name]
+			finish.emission_energy_multiplier = 0.0
+			surfaces.append(finish)
+			part.set_surface_override_material(index, finish)
+	return surfaces
+
+
+func _process(_delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var lift := smoothstep(60.0, 110.0, global_position.distance_to(camera.global_position))
+	if is_equal_approx(lift, _flight_lift):
+		return
+	_flight_lift = lift
+	var energy := 0.65 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0
+	for finish in _flight_surfaces:
+		finish.emission_energy_multiplier = lift * energy
 
 
 func available() -> bool:

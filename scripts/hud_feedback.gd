@@ -57,7 +57,7 @@ var merged := 0
 ## Last observed shield, hull and alive state per alien id.
 var health: Dictionary[int, Vector3] = {}
 var hit_time := 0.0
-var hit_world := Vector3.ZERO
+var hit_target_id := 0
 var kill_time := 0.0
 var kill_world := Vector3.ZERO
 var destroyed_lock: Alien
@@ -209,7 +209,7 @@ func observe(alien: Alien, locked: bool) -> void:
 		spawn(alien.global_position, loss, color, 22 if locked else 15, alien.alien_id, alien.max_shield + alien.max_hull, now.z < 0.5)
 		if locked:
 			hit_time = HIT_TIME
-			hit_world = alien.global_position
+			hit_target_id = alien.get_instance_id()
 	if now.z < 0.5:
 		kill_time = KILL_TIME
 		kill_world = alien.global_position
@@ -217,6 +217,12 @@ func observe(alien: Alien, locked: bool) -> void:
 		if locked or alien == destroyed_lock:
 			confirmation_time = KILL_TIME
 			confirmation_world = kill_world
+
+
+func hit_strength(target: SpaceShip) -> float:
+	if hit_time > 0.0 and is_instance_valid(target) and target.get_instance_id() == hit_target_id:
+		return hit_time / HIT_TIME
+	return 0.0
 
 
 ## Records health without feedback, so changes while paused do not arrive as
@@ -231,6 +237,7 @@ func reset() -> void:
 	age.fill(-1.0)
 	owners.fill(-1)
 	hit_time = 0.0
+	hit_target_id = 0
 	kill_time = 0.0
 	confirmation_time = 0.0
 	destroyed_lock = null

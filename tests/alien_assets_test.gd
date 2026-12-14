@@ -25,6 +25,7 @@ func run() -> void:
 		root.add_child(server_alien)
 		check(server_alien.model == null and server_alien.get_child_count() == 1,
 			kind + " server creates only the gameplay collider")
+		check(not server_alien.is_processing(), kind + " server skips camera-dependent finish")
 		check(not ResourceLoader.has_cached("res://assets/aliens/%s.glb" % kind.to_lower()),
 			kind + " server does not load a visual asset")
 		var diameter := SectorVisuals.destruction_size(server_alien)
@@ -34,6 +35,9 @@ func run() -> void:
 		server_alien.free()
 	var preview := ContractPreview.new()
 	root.add_child(preview)
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.make_current()
 	var sizes: Array[float] = []
 	for kind: String in Alien.VISUAL_DIAMETERS:
 		var alien := Alien.new()
@@ -67,6 +71,7 @@ func run() -> void:
 		preview.show_kind(kind)
 		var preview_mesh := preview.model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 		check(preview_mesh.mesh == mesh, kind + " preview shares the actual encounter mesh")
+		check_flight_finish(alien, instance, preview_mesh, camera)
 		check(preview.model.scale == alien.model.scale and preview.camera.size >= diameter * float(Alien.VISUAL_SCALE[kind]) * 0.7,
 			kind + " preview frames the same enlarged model")
 		check(preview.camera.position.length() > diameter * float(Alien.VISUAL_SCALE[kind]),
@@ -119,8 +124,51 @@ func run() -> void:
 		print("ALIEN_SIZE %s diameter=%.2f m" % [kind, diameter])
 		alien.free()
 	preview.free()
+	camera.free()
 	print("Alien asset checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstance3D, camera: Camera3D) -> void:
+	var kind := alien.kind
+	var light_hull := kind in ["Scout", "Sentinel"]
+	check(alien.is_processing() == light_hull, kind + " only tracks camera distance for light hulls")
+	check(alien.model.find_children("*", "Light3D", true, false).is_empty(),
+		kind + " needs no additional lights")
+	var finishes := {}
+	for index in part.mesh.get_surface_count():
+		var source := part.mesh.surface_get_material(index) as BaseMaterial3D
+		var finish := part.get_surface_override_material(index) as BaseMaterial3D
+		check(preview.get_active_material(index) == source, kind + " preview keeps the imported finish")
+		if not light_hull or source.resource_name not in ["Graphite armor", "Dark mechanical structure", "Gunmetal"]:
+			check(part.get_active_material(index) == source, kind + " keeps unaffected surfaces")
+			continue
+		if finish != null:
+			finishes[source.resource_name] = finish
+			check(finish != source and not source.emission_enabled and finish.emission_enabled
+				and finish.albedo_texture == source.albedo_texture and finish.next_pass == null,
+				kind + " lifts existing surfaces in one pass without changing shared maps")
+	if not light_hull:
+		return
+	check(finishes.size() == 3, kind + " defines the span, hooks and rim")
+	if finishes.size() != 3:
+		return
+	var rim: Color = finishes["Gunmetal"].emission
+	check(rim.r > rim.g and (rim.g > 0.5 if kind == "Scout" else rim.g < 0.35),
+		kind + " carries its amber or red paint to the wing edges")
+	check(finishes["Graphite armor"].emission.get_luminance() > finishes["Dark mechanical structure"].emission.get_luminance(),
+		kind + " keeps the hooks darker than the wing")
+	for distance in [110.0, 125.0, 145.0, 85.0, 30.0]:
+		camera.position = alien.global_position + Vector3.FORWARD * distance
+		alien._process(0.0)
+		for finish: BaseMaterial3D in finishes.values():
+			var energy := finish.emission_energy_multiplier
+			if distance >= 110.0:
+				check(energy >= 0.6 and energy <= 1.0, kind + " uses bounded combat fill")
+			elif distance == 85.0:
+				check(energy > 0.0 and energy < 0.6, kind + " fades the fill on approach")
+			else:
+				check(is_zero_approx(energy), kind + " restores close-up shading")
 
 
 func check_finish(kind: String, mesh: ArrayMesh) -> void:
