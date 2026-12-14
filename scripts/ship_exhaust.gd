@@ -115,11 +115,18 @@ func configure_drive() -> void:
 			ribbon_width = 1.28
 			core_spacing = 0.34
 		ShipFinish.Drive.NEEDLE:
-			# Narrow independent jets leave space between stacked nacelles.
-			ion_color = Color("777fff")
-			jet_scale = Vector3(0.66, 1.17, 0.87)
-			ribbon_width = 0.72
-			core_spacing = 0.0
+			if ship.ship_model == "yamato":
+				# Driftward's diamond apertures feed a broader, divided amber wake.
+				ion_color = Color("ff922c")
+				jet_scale = Vector3(0.86, 0.88, 1.04)
+				ribbon_width = 1.16
+				core_spacing = 0.27
+			else:
+				# Narrow independent jets leave space between stacked nacelles.
+				ion_color = Color("777fff")
+				jet_scale = Vector3(0.66, 1.17, 0.87)
+				ribbon_width = 0.72
+				core_spacing = 0.0
 		ShipFinish.Drive.REACTOR:
 			# The green reactor feeds a compact mint-cyan wash.
 			ion_color = Color("24e7cb")

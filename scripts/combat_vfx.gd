@@ -366,6 +366,7 @@ static func explosion(parent: Node3D, location: Vector3, diameter: float, victim
 	if victim == null:
 		effect.set_meta("pending_breakup", wreck)
 	blast(effect, parent, location, size, wreck)
+	paint_plating(effect, victim)
 	if not wreck.reduced:
 		CameraShake.add(parent, clampf(size / 14.0, 0.25, 0.85), location, 90.0 + size * 10.0)
 
@@ -459,7 +460,21 @@ static func snapshot_death(ship: SpaceShip, point: Vector3, buffer: SnapshotBuff
 	if pending != null:
 		var wreck := pending.get_meta("pending_breakup") as Breakup
 		wreck.inherit_motion(speed, size)
+		paint_plating(pending, ship)
 		pending.remove_meta("pending_breakup")
+
+
+## Keep the ship's armour colour on the surviving panels. An anonymous cue
+## starts with bare metal until a unique death confirms the hull.
+static func paint_plating(effect: CombatEffect, ship: SpaceShip) -> void:
+	var alien := ship as Alien
+	if alien == null or SectorVisuals.effects_quality(effect) < 2:
+		return
+	var material := SectorVisuals.effect_resource("debris_material")
+	var tint: Color = alien.tuning()["color"]
+	for child in effect.get_children():
+		if child is MeshInstance3D and child.material_override == material:
+			child.set_instance_shader_parameter("plating", tint)
 
 
 ## The reliable cue has no identity. Only a unique dead hull at the server
@@ -514,10 +529,10 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	var reduced := destruction and wreck.reduced
 	var flash_tint: Color = FLASH_TINTS[randi() % FLASH_TINTS.size()]
 	# Stage 1: flash. A blinding core and a wide soft bloom that drops away fast.
-	var core := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 1.3, Color(1.0, 0.93, 0.8), 0.12)
+	var core := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 1.3, Color(1.0, 0.93, 0.8), 0.09 if destruction else 0.12)
 	core.set_instance_shader_parameter("energy", 2.0 if reduced else 5.0)
 	# ACES and HDR glow on Forward+ spread the soft bloom much wider, so it is kept tighter there.
-	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (CINEMATIC_FLASH_SCALE if cinematic() else 3.2), flash_tint, 0.26)
+	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (CINEMATIC_FLASH_SCALE if cinematic() else 3.2), flash_tint, 0.17 if destruction else 0.26)
 	flash.set_instance_shader_parameter("energy", CINEMATIC_FLASH_ENERGY if cinematic() else 2.5)
 	effect.create_tween().tween_property(flash, "scale", flash.scale * 1.8, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	if high and not cinematic():
@@ -571,9 +586,11 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 	# A rocket tears both sides open together. A laser burns through to the
 	# opposite side later. Even Low keeps the three distinct ignition points.
 	var breach := 0.08 if wreck.rocket else randf_range(0.16, 0.22)
-	fire_puff(effect, Vector3.ZERO, size, 1.0, 0.0, wreck)
-	fire_puff(effect, axis * spread * 0.36, size * 0.62, 0.85, 0.04, wreck)
-	fire_puff(effect, -axis * spread * 0.43, size * 0.78, 0.95, breach, wreck)
+	# Vent along the tear. The core burns out first, then the smaller fires
+	# trail the two departing pieces, leaving the drive clear below the split.
+	fire_puff(effect, Vector3.ZERO, size * 0.92, 1.0, 0.0, wreck)
+	fire_puff(effect, (axis * 0.32 + wreck.frame.y * 0.09) * spread, size * 0.56, 0.85, 0.04, wreck)
+	fire_puff(effect, (-axis * 0.4 + wreck.frame.y * 0.14) * spread, size * 0.72, 0.95, breach, wreck)
 	if not high:
 		return
 	var count := 3 + randi() % 3
@@ -581,9 +598,9 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 		count += 1 if size < 16.0 else 2
 	for index in count:
 		var late := index % 2 == 0
-		var delay := (breach if late else 0.0) + randf_range(0.04, 0.16)
-		var offset := axis * (-0.38 if late else 0.22) + random_direction() * 0.3
-		fire_puff(effect, offset * spread, size * randf_range(0.42, 0.76), randf_range(0.6, 0.9), delay, wreck)
+		var delay := (breach if late else 0.0) + randf_range(0.04, 0.13)
+		var offset := axis * (-0.28 if late else 0.18) + random_direction() * 0.22
+		fire_puff(effect, offset * spread, size * randf_range(0.3, 0.52), randf_range(0.6, 0.9), delay, wreck)
 
 
 static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat: float, delay: float, wreck: Breakup = null) -> void:
@@ -592,7 +609,13 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 	puff.set_instance_shader_parameter("heat", heat)
 	puff.set_instance_shader_parameter("progress", 0.0)
 	# Every puff ends before the root's lifetime, so spent quads stop shading early.
-	var lifetime := minf(randf_range(0.85, 1.05), SectorVisuals.EXPLOSION_DURATION - 0.1 - delay)
+	var lifetime: float
+	if wreck != null:
+		puff.set_instance_shader_parameter("vent_axis", wreck.frame.x if offset.is_zero_approx() else offset.normalized())
+		lifetime = 0.48 if delay == 0.0 else randf_range(0.56, 0.68)
+	else:
+		lifetime = randf_range(0.85, 1.05)
+	lifetime = minf(lifetime, SectorVisuals.EXPLOSION_DURATION - 0.1 - delay)
 	puff.visible = delay <= 0.0
 	var tween := puff.create_tween().set_parallel(true)
 	if delay > 0.0:
@@ -600,8 +623,9 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 	tween.tween_method(func(value: float): puff.set_instance_shader_parameter("progress", value), 0.0, 1.0, lifetime).set_delay(delay)
 	tween.tween_property(puff, "scale", puff.scale * 2.1, lifetime).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	# Read motion at draw time like the fragments, including on Low.
+	var expansion := 0.72 if wreck != null else 1.2
 	var expand := func(t: float):
-		puff.position = offset * (1.0 + 1.2 * t)
+		puff.position = offset * (1.0 + expansion * t)
 		if wreck != null:
 			puff.position += wreck.drift * (delay + lifetime * 0.42 * t)
 	tween.tween_method(expand, 0.0, 1.0, lifetime).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -615,26 +639,43 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> void:
 	# Sublinear growth keeps boss fragments from sweeping across the entire view.
 	var span := minf(size, sqrt(size * 18.0))
 	var reach := span * (0.52 if wreck.reduced else 1.0)
+	# Diameter travels with the death cue even before the replica knows the
+	# victim. Lightweight craft shed more wing, heavy hulls more engine.
+	var mass := smoothstep(8.0, 18.0, size)
+	var proportions := Vector3(0.46, 0.37, 0.31).lerp(Vector3(0.32, 0.34, 0.44), mass)
 	var frame := wreck.frame
 	for index in count:
 		var shape := index % 3
 		var large := index < 3
-		var extent: float = [0.42, 0.26, 0.34][shape] if large else randf_range(0.09, 0.17)
-		var direction: Vector3 = [Vector3(1, 0.2, 0.2), Vector3(-1, 0.35, -0.1), Vector3(-0.2, -0.85, 0.4)][shape]
+		var extent := proportions[shape] if large else randf_range(0.09, 0.17)
+		var direction: Vector3 = [Vector3(1, 0.2, 0.24), Vector3(-1, 0.4, 0.1), Vector3(-0.18, -0.95, 0.36)][shape]
 		if not large:
 			direction = Vector3(1.0 if index % 2 else -0.6, randf_range(-1.0, 1.0), randf_range(-0.7, 0.7))
 		direction = frame * (direction + random_direction() * (0.16 if large else 0.42)).normalized()
-		var start := direction * size * (0.23 if large else 0.11)
+		var start := direction * span * (0.23 if large else 0.11)
 		var chunk := SectorVisuals.effect_mesh(effect, "debris_%d" % shape, "debris_material", start, Vector3.ONE)
 		var scale := span * extent
-		var initial := frame * Basis(Vector3.RIGHT, PI * 0.5 + randf_range(-0.7, 0.7))
-		var axis := (frame.y + random_direction() * 0.9).normalized()
-		var spin := randf_range(3.0, 6.5) if large else randf_range(7.0, 12.0)
+		# Roll the main sections about the original sight line with a little
+		# pitch. A full cartwheel about the vertical hides both faces mid-burn.
+		# Flip the spar so both broken roots face the breach at launch.
+		var tilt := 0.2 if large else 0.7
+		var initial := frame * Basis(Vector3.RIGHT, PI * 0.5 + randf_range(-tilt, tilt))
+		if index == 1:
+			initial *= Basis(Vector3.BACK, PI)
+		elif index == 2:
+			# Show the casing's depth instead of presenting a face-on disc.
+			initial *= Basis(Vector3.RIGHT, lerpf(0.95, 0.38, mass))
+		var axis := (frame.z + random_direction() * 0.32 if large else frame.y + random_direction() * 0.9).normalized()
+		if index == 2:
+			axis = (axis - frame.x * 0.85).normalized()
+		var spin := randf_range(1.35, 2.25) if large else randf_range(7.0, 12.0)
+		if large:
+			spin *= lerpf(1.2, 0.72, mass)
 		if index % 2 == 1:
 			spin = -spin
 		if wreck.reduced:
 			spin *= 0.18
-		var speed: float = [3.4, 2.7, 1.9][shape] if large else randf_range(3.4, 5.2)
+		var speed: float = [2.4, 2.05, 1.6][shape] if large else randf_range(3.4, 5.2)
 		var launch := direction * reach * speed * (1.24 if wreck.rocket else 1.0)
 		var life := randf_range(1.04, 1.15) if large else randf_range(0.76, 1.0)
 		chunk.basis = initial.scaled(Vector3.ONE * scale)
@@ -786,20 +827,20 @@ static func rewarm(parent: Node3D) -> void:
 	probe.add_child(timer)
 
 
-## A swept wing with a torn root, a snapped spar and a thick drive casing.
+## A hooked wing with a torn root, a forked spar and a thick drive casing.
 ## Outlines wind around the origin so each face can use a triangle fan.
 const FRAGMENT_OUTLINES := [
-	[Vector2(-0.49, -0.36), Vector2(-0.14, -0.41), Vector2(0.61, 0.13),
-		Vector2(0.48, 0.28), Vector2(-0.32, 0.21), Vector2(-0.48, 0.09), Vector2(-0.26, -0.04)],
-	[Vector2(-0.94, -0.19), Vector2(0.58, -0.18), Vector2(0.94, -0.06),
-		Vector2(0.69, 0.12), Vector2(-0.67, 0.19), Vector2(-0.52, 0.03)],
+	[Vector2(-0.54, -0.34), Vector2(-0.04, -0.42), Vector2(0.46, -0.11),
+		Vector2(0.72, 0.51), Vector2(0.08, 0.14), Vector2(-0.43, 0.3), Vector2(-0.3, -0.02)],
+	[Vector2(-0.57, -0.29), Vector2(0.96, -0.24), Vector2(0.14, 0.005),
+		Vector2(0.66, 0.34), Vector2(-0.58, 0.22), Vector2(-0.34, 0.0)],
 	[Vector2(-0.43, -0.22), Vector2(-0.23, -0.4), Vector2(0.24, -0.4), Vector2(0.45, -0.18),
 		Vector2(0.45, 0.24), Vector2(0.28, 0.4), Vector2(-0.27, 0.4), Vector2(-0.43, 0.17)],
 ]
 
 
 ## A raised armour lip on the plates, a recessed hot socket on the casing.
-## COLOR.r marks raw edges and COLOR.b the bevels that catch light mid-tumble.
+## RGB marks hot fractures, painted armour and bare bevels respectively.
 static func hull_fragment(variant: int, detailed: bool = true) -> ArrayMesh:
 	var outline: Array = FRAGMENT_OUTLINES[variant]
 	var depth: float = [0.065, 0.085, 0.22][variant]
@@ -814,23 +855,33 @@ static func hull_fragment(variant: int, detailed: bool = true) -> ArrayMesh:
 		var top_b := Vector3(b.x, depth, b.y)
 		var low_a := Vector3(a.x, -depth, a.y)
 		var low_b := Vector3(b.x, -depth, b.y)
-		# Break the edge glow at intact runs of panelling.
-		tool.set_color(Color(1.0 if a.x < -0.2 or index == 2 else 0.16, 0.0, 0.0))
+		var torn := a.x < -0.2 and b.x < -0.2
+		tool.set_color(Color(1.0 if torn else 0.12, 0.0, 0.0))
 		for point: Vector3 in [top_a, low_a, top_b, top_b, low_a, low_b]:
 			tool.add_vertex(point)
 		for top in [true, false]:
 			var inner_a := top_a if top else low_b
 			var inner_b := top_b if top else low_a
 			if detailed: # Skip the extra ring on subpixel pooled chips.
-				var inset := Vector3(0.6, 0.63, 0.6) if casing else Vector3(0.8, 1.65, 0.71)
+				var inset := Vector3(0.68, 0.76, 0.68) if casing else Vector3(0.7, 1.65, 0.7)
 				var outer_a := inner_a
 				var outer_b := inner_b
 				inner_a *= inset
 				inner_b *= inset
-				tool.set_color(Color(0.0, 0.0, 1.0))
+				var paint := Color.GREEN if index % 3 != 1 else Color.BLUE
+				tool.set_color(Color.RED if torn else paint)
 				for point: Vector3 in [outer_a, outer_b, inner_b, outer_a, inner_b, inner_a]:
 					tool.add_vertex(point)
-			tool.set_color(Color(1.0 if casing else 0.0, 0.0, 0.0))
+				if casing:
+					# A hot ring around a dark, recessed drive throat.
+					var socket_a := inner_a * Vector3(0.6, 0.5, 0.6)
+					var socket_b := inner_b * Vector3(0.6, 0.5, 0.6)
+					tool.set_color(Color.RED)
+					for point: Vector3 in [inner_a, inner_b, socket_b, inner_a, socket_b, socket_a]:
+						tool.add_vertex(point)
+					inner_a = socket_a
+					inner_b = socket_b
+			tool.set_color(Color.BLACK)
 			tool.add_vertex(Vector3(0.0, inner_a.y, 0.0))
 			tool.add_vertex(inner_a)
 			tool.add_vertex(inner_b)

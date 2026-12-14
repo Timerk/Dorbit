@@ -8,6 +8,7 @@ render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shado
 instance uniform float progress = 0.0;
 instance uniform float seed = 0.0;
 instance uniform float heat = 1.0;
+instance uniform vec3 vent_axis = vec3(0.0); // World-space tear. Rocket puffs stay radial.
 uniform float soot_gain = 1.0; // Renderer tuning: lifts the cooled smoke off black space.
 uniform float highlight_rolloff = 0.0; // Renderer tuning: 1 on Compatibility, see fragment().
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
@@ -40,7 +41,12 @@ void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
 	vec3 right = INV_VIEW_MATRIX[0].xyz;
 	vec3 up = INV_VIEW_MATRIX[1].xyz;
-	vec3 world = center + (right * VERTEX.x + up * VERTEX.y) * length(MODEL_MATRIX[0].xyz);
+	// Squeeze the billboard across the tear, keeping the noise mask inside
+	// its edges. A vent seen end-on smoothly returns to the round profile.
+	vec2 along = vec2(dot(right, vent_axis), dot(up, vent_axis));
+	vec2 across = vec2(-along.y, along.x);
+	vec2 plane = VERTEX.xy - across * dot(across, VERTEX.xy) * 0.53;
+	vec3 world = center + (right * plane.x + up * plane.y) * length(MODEL_MATRIX[0].xyz);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 	spin = seed * 6.2831853;
 }

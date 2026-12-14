@@ -129,9 +129,53 @@ func run() -> void:
 	if drum_half_width < 45.9 or station.find_children("*", "CollisionShape3D", true, false).size() != 47:
 		fail("The wide habitat drum and its collision layout must survive export.")
 		return
+	if not check_service_traffic(station):
+		return
 	room.free()
 	print("Station assets: %d triangles, fifteen portable finishes, mipmapped lenses and 47 collision boxes." % triangles)
 	quit()
+
+
+func check_service_traffic(station: Node3D) -> bool:
+	var ops := station.get_node("StationOperations") as StationOperations
+	var top := StationOperations.lift_height(6.0)
+	var bottom := StationOperations.lift_height(16.0)
+	if top - bottom < 55.0 or top != StationOperations.lift_height(6.8) \
+			or bottom != StationOperations.lift_height(15.2) \
+			or StationOperations.lift_height(0.0) != StationOperations.lift_height(20.0):
+		fail("The freight lift must dwell at both landings and loop without jumping.")
+		return false
+	var inner := StationOperations.sled_position(0.0)
+	var outer := StationOperations.sled_position(5.0)
+	if outer - inner < 15.0 or ops.parts[ops.starboard].basis.x.length() < 3.9:
+		fail("The radiator sled must cross the cooling bank and the wide pod must face the launch turn.")
+		return false
+
+	# Check the entire swept box of each moving part against one existing
+	# collider, with the same trim allowance as build_station.py.
+	var boxes: Array[AABB] = []
+	for collider: CollisionShape3D in station.find_children("*", "CollisionShape3D", true, false):
+		var size := (collider.shape as BoxShape3D).size
+		boxes.append(AABB(collider.global_position - size * 0.5, size).grow(0.28))
+	for i in range(ops.facade_end, ops.shoes):
+		var start := Vector3.ZERO
+		var finish := Vector3.ZERO
+		if i >= ops.port:
+			start = Vector3.UP * StationOperations.inspection_height(0.0)
+			finish = Vector3.UP * StationOperations.inspection_height(5.0)
+		elif i >= ops.sled:
+			start = Vector3.RIGHT * inner
+			finish = Vector3.RIGHT * outer
+		elif i >= ops.lift:
+			start = Vector3.UP * bottom
+			finish = Vector3.UP * top
+		var mesh_bounds := ops.multimesh.mesh.get_aabb()
+		var swept := ops.parts[i].translated(start) * mesh_bounds
+		swept = swept.merge(ops.parts[i].translated(finish) * mesh_bounds)
+		if not ops.multimesh.custom_aabb.encloses(swept) or not boxes.any(func(box: AABB): return box.encloses(swept)):
+			fail("Station hardware %d travels outside its collision or rendering envelope." % i)
+			return false
+	return true
 
 
 func has_mipmaps(texture: Texture2D) -> bool:
