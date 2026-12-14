@@ -44,6 +44,10 @@ func run() -> void:
 	var camera := sector.player.camera
 	await target_at(camera.unproject_position(sector.aliens[2].global_position))
 	check(sector.target == sector.aliens[2], "Tab selects the enemy nearest the cursor rather than the pilot")
+	# Input and drawing can both run before the next weapon check.
+	sector.auto_fire = true
+	check(sector.hud.fire_feedback() == "AUTO FIRE ON", "A new lock never shows NO TARGET while awaiting the first weapon check")
+	sector.auto_fire = false
 	await capture("targeting-cursor")
 	await tap_key(KEY_SPACE)
 	await target_at(cursor)
@@ -52,8 +56,10 @@ func run() -> void:
 	check(sector.target == sector.aliens[1] and not sector.auto_fire, "Moving the cursor and pressing Tab manually retargets")
 	await target_at(camera.unproject_position(sector.aliens[0].global_position))
 	check(sector.target == sector.aliens[0], "Cursor selection can acquire an enemy beyond the old 550 m limit")
+	sector.weapon_status = "OUT OF RANGE"
 	sector.select_target(sector.aliens[2])
 	sector.auto_fire = true
+	check(sector.hud.fire_feedback() == "AUTO FIRE ON", "A new lock cannot inherit the previous contact's range warning")
 	sector.aliens[2].position = Vector3(0, 200, -900)
 	sector.validate_target()
 	check(sector.target == sector.aliens[2] and sector.auto_fire, "Leaving selection and weapon range preserves lock and fire intent")
