@@ -14,11 +14,9 @@ const SHIELD_DURATION: float = 0.4
 const SHATTER_DURATION: float = 0.65
 const SHIELD_CELL_SCALE: float = 7.0 # Hex cells per unit of the shield shader's projected plane.
 const SHATTER_CELLS: float = 3.6 # Radius of the shed patch, in cells.
-# Shield break flare, as multiples of the shield radius. The glow shader draws its ring
-# at 0.85 of the quad's half-size, so 2.35 puts the ring on the bubble's outline.
+# Breach flare size is a multiple of the shield radius.
 const BREACH_SIZE: float = 0.75
 const BREACH_ENERGY: float = 2.4
-const RIM_RING_SIZE: float = 2.35
 const SCORCH_MARKS: int = 3 # Molten spots kept per ship, reused oldest first.
 const SCORCH_COOLING: float = 2.4
 const SHIELD_TINT := Color("65dfff")
@@ -220,16 +218,10 @@ static func shield_break(effect: CombatEffect, ship: Node3D, location: Vector3, 
 	shards.basis = shield_frame(direction).scaled(Vector3.ONE * radius * 1.04)
 	shards.set_instance_shader_parameter("tint", SHIELD_TINT)
 	shards.create_tween().tween_method(func(value: float): shards.set_instance_shader_parameter("progress", value), 0.0, 1.0, SHATTER_DURATION)
-	# A short, tight flare at the breach and a cyan ring that flashes round the
-	# bubble's outline and spreads. A wide soft bloom over the whole bubble summed
-	# with the shards into a white ball that hid the ship, so the centre stays clear.
+	# Keep the flash tight to the breach so the gaps between shards stay visible.
 	var breach := SectorVisuals.glow(effect, direction * radius, Vector2.ONE * radius * BREACH_SIZE, SHIELD_TINT.lerp(Color.WHITE, 0.45), 0.12)
 	breach.set_instance_shader_parameter("star", true)
 	breach.set_instance_shader_parameter("energy", BREACH_ENERGY)
-	var outline := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * radius * RIM_RING_SIZE, SHIELD_TINT, 0.24)
-	outline.set_instance_shader_parameter("ring", true)
-	outline.set_instance_shader_parameter("energy", 1.1 if cinematic() else 1.4)
-	effect.create_tween().tween_property(outline, "scale", outline.scale * 1.3, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	EffectParticles.burst(ship, "shards", location + direction * radius, direction, radius * 0.22, SHIELD_TINT.lerp(Color.WHITE, 0.3), 0.8 if quality > 1 else 0.5)
 	if quality > 1:
 		SectorVisuals.effect_light(effect, direction * radius, SHIELD_TINT, radius * 5.0, 3.0, 0.3)

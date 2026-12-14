@@ -282,11 +282,15 @@ func sector_effect_checks() -> void:
 	check(enemy.alive and float(shell.get_instance_shader_parameter("shatter")) == 1.0, "Direct damage that empties the shield shatters it")
 	# The break sheds hex shards around the hit, sparks the hull, then leaves no dome.
 	var breaking := shell.get_parent() as CombatEffect
-	var rim := false
+	var has_outline := false
+	var has_breach := false
 	for light: MeshInstance3D in breaking.find_children("*", "MeshInstance3D", true, false):
-		if light.material_override == SectorVisuals.effect_resource("glow_material") and light.position.is_zero_approx():
-			rim = light.get_instance_shader_parameter("ring") == true
-	check(rim, "The shield flashes at the rim and leaves the ship visible in the centre")
+		if light.material_override == SectorVisuals.effect_resource("glow_material"):
+			if light.position.is_zero_approx():
+				has_outline = true
+			elif light.get_instance_shader_parameter("star") == true:
+				has_breach = true
+	check(has_breach and not has_outline, "The breach flashes at the impact without a glow outlining the broken shield")
 	var shards := breaking.get_node_or_null("ShieldShards") as MeshInstance3D
 	check(shards != null and shards.mesh == SectorVisuals.effect_resource("shield_shards") and shards.material_override == SectorVisuals.effect_resource("shards_material"), "A shield break sheds hex shards")
 	var hit_direction: Vector3 = shell.get_instance_shader_parameter("hit_direction")

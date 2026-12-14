@@ -4,7 +4,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, 
 // One shared material and unit sphere; each ripple sets its own direction and progress.
 // A hexagonal energy lattice lights up around the hit and rides the expanding wave.
 // With shatter set, the patch around the breaking hit goes dark (its cells fly off as
-// shards), the torn edge burns out and a brief crackle runs over the whole bubble.
+// shards), scattered hexes burn out along the torn edge.
 instance uniform vec3 hit_direction = vec3(0.0, 0.0, 1.0);
 instance uniform float progress = 0.0;
 instance uniform float shatter = 0.0;
@@ -64,18 +64,15 @@ void fragment() {
 	float dome = (rim * 0.25 + 0.02) * (0.4 + 0.6 * local) * mix(0.2, 1.0, clamp(charge, 0.0, 1.0)) * dome_gain;
 	float intensity = (lattice * far_fade + dome + wave * local * 0.08 + flash) * fade;
 	if (shatter > 0.5) {
-		// The cells around the hit tear off as shards (CombatVfx.shield_break), so the
-		// patch they leave is dark. Around it the torn edge glows hot and burns out.
-		float torn = (angle - shatter_radius) / 0.12;
-		float tear = exp(-torn * torn) * exp(-t * 4.0);
-		// For a moment the failing field crackles over the whole bubble in flickering
-		// arcs along the lattice, then nothing is left: a 0 shield shows no dome.
-		// A brief bright rim outlines the bubble as it fails; the centre stays clear
-		// so the ship reads through the break.
-		float crackle_frame = floor(TIME * 36.0);
-		float arcs = step(0.72, hash2(cell.zw * 1.37 + crackle_frame)) * edges;
-		float crackle = arcs * exp(-t * 10.0) + rim * 1.1 * exp(-t * 14.0);
-		intensity = (tear * (edges * 1.6 + 0.2) + crackle + flash * 0.7) * far_fade;
+		// Leave gaps from the first frame. The breach widens through scattered
+		// cells, with the last remnants gone by 25% of the shard flight.
+		float distance_from_tear = angle - shatter_radius;
+		float band = 1.0 - smoothstep(0.0, 0.65, abs(distance_from_tear));
+		float remaining = step(0.48, cell_rand) * smoothstep(-0.15, 0.0, distance_from_tear);
+		float burnout = 0.12 * (1.0 - band) + 0.13 * cell_rand;
+		float collapse = 1.0 - smoothstep(burnout - 0.06, burnout, t);
+		float fragments = remaining * collapse * (edges * 1.5 + 0.06) * band;
+		intensity = (fragments + flash * 0.7 * (1.0 - smoothstep(0.0, 0.15, t))) * far_fade;
 	}
 	vec3 white = vec3(0.75, 0.95, 1.0);
 	float whiten = shatter > 0.5 ? flash * 0.25 + edges * 0.15 : wave * 0.6 + flash * 0.3 + edges * 0.2;
