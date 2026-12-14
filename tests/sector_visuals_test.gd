@@ -25,6 +25,7 @@ func run() -> void:
 	check(render_nodes(server) == 0, "Dedicated server creates no meshes, lights or environment")
 	check(client.get_node_or_null("DistantScenery") != null, "Client has distant scenery")
 	check(server.get_node_or_null("DistantScenery") == null, "Server skips distant scenery")
+	check_station_operations(client)
 	space_dust_checks(client, server)
 	await sync_physics()
 	await sun_flare_checks(client)
@@ -63,6 +64,79 @@ func run() -> void:
 	await check_campaign_backdrops()
 	print("Sector visual checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_station_operations(client: Node3D) -> void:
+	var ops := client.get_node("Outpost01/StationOperations") as StationOperations
+	check(ops.multimesh.instance_count <= 128 and ops.multimesh.mesh.get_surface_count() == 1
+		and ops.visibility_range_end == StationOperations.RANGE
+		and ops.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"Station activity shares a single small shadowless batch")
+	var on_facade := ops.facade_end > 0 and ops.facade_end <= ops.port
+	var faces := {}
+	var mounted: Array[AABB] = []
+	for i in ops.facade_end:
+		var bounds := ops.parts[i] * ops.multimesh.mesh.get_aabb()
+		var center := bounds.get_center() - Vector3(0, 0, -4)
+		var flank := absf(center.x) > 32.0
+		var depth := absf(center.x) - 46.0 if flank else absf(center.z) - 31.0
+		var half_depth := (bounds.size.x if flank else bounds.size.z) * 0.5
+		var offset := absf(center.z) if flank else absf(center.x)
+		var half_width := (bounds.size.z if flank else bounds.size.x) * 0.5
+		var anchored := depth < half_depth
+		for support in mounted:
+			if support.intersects(bounds):
+				anchored = true
+				break
+		if anchored:
+			mounted.append(bounds)
+		faces[Vector2(signf(center.x), 0) if flank else Vector2(0, signf(center.z))] = true
+		on_facade = on_facade and anchored and ops.multimesh.custom_aabb.encloses(bounds) \
+			and bounds.position.y > 143.0 and bounds.end.y < 151.0 \
+			and depth - half_depth >= -0.05 and depth + half_depth < 0.7 \
+			and offset - half_width > 7.0 and offset + half_width < (21.0 if flank else 32.0)
+	check(on_facade and faces.size() == 4,
+		"Hardware stays within the batch bounds and clear of the 01, windows and chamfers")
+	# Check the actual parts and both travel limits without GPU readback.
+	# The dummy rendering server doesn't retain MultiMesh transforms.
+	var on_rails := true
+	var on_deck := true
+	for t in [0.0, 5.0]:
+		var offset := Vector3.UP * StationOperations.inspection_height(t)
+		for i in range(ops.port, ops.shoes):
+			var bounds := ops.parts[i].translated(offset) * ops.multimesh.mesh.get_aabb()
+			on_rails = on_rails and bounds.position.y > 6.7 and bounds.end.y < 21.3 \
+				and minf(absf(bounds.position.x), absf(bounds.end.x)) > 20.25 and bounds.end.z < 10.3
+	for t in [0.0, 1.0]:
+		var offset := Vector3.BACK * StationOperations.shoe_position(t)
+		for i in range(ops.shoes, ops.lenses):
+			var bounds := ops.parts[i].translated(offset) * ops.multimesh.mesh.get_aabb()
+			on_deck = on_deck and bounds.end.y < -8.65 and bounds.end.z < 14.25 \
+				and absf(absf(bounds.get_center().x) - 4.68) < 0.01
+	check(on_rails and on_deck, "Crawlers and release shoes stay on the tank ladders and deck tracks")
+	check(StationOperations.inspection_height(5.0) - StationOperations.inspection_height(0.0) > 10
+		and StationOperations.inspection_height(5.0) == StationOperations.inspection_height(5.3),
+		"Inspection units traverse the tank and dwell at the landing")
+	check(StationOperations.shoe_position(1.0) - StationOperations.shoe_position(0.0) > 10
+		and StationOperations.shoe_position(BayDeparture.DURATION) == StationOperations.shoe_position(0.0),
+		"Launch shoes run ahead of the ship and return before the chase view")
+	check(StationOperations.signal_color(0.6, 3.5).is_equal_approx(StationOperations.CLEAR)
+		and StationOperations.signal_color(0.6, 12.5).is_equal_approx(StationOperations.ENAMEL),
+		"Clearance progresses from the pad to the mouth during spool")
+	var camera := Camera3D.new()
+	client.add_child(camera)
+	camera.make_current()
+	ops.departure(0.6)
+	check(ops.launching and ops.multimesh.visible_instance_count == ops.multimesh.instance_count,
+		"Spooling exposes the deck and wall inserts in the same batch")
+	var reduced := MenuMotion.reduced
+	MenuMotion.reduced = true
+	var before := ops.clock
+	ops._process(0.5)
+	check(ops.clock == before and not ops.launching and ops.multimesh.visible_instance_count == ops.lenses,
+		"Reduced motion freezes inspection and restores the original bay lights after a skip")
+	MenuMotion.reduced = reduced
+	camera.free()
 
 
 func check_backdrop_faces() -> void:

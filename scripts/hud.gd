@@ -291,6 +291,14 @@ func _process(delta: float) -> void:
 	ammo_bar.modulate.a = reveal("ammo")
 
 
+## The departure camera finishes after the HUD ticks. Clear the docked
+## reveal state before showing the canvas, including on an input skip.
+func resume_from_bay() -> void:
+	intro_time = 0.0
+	ammo_bar.modulate.a = reveal("ammo")
+	show()
+
+
 ## Entrance progress (0 to 1) for one panel, eased; the editor shows everything.
 func reveal(id: String) -> float:
 	if layout.editing or intro_time >= INTRO_TIME:
