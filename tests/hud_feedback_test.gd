@@ -176,12 +176,14 @@ func run() -> void:
 	await process_frame
 	check(hud.size.is_equal_approx(Vector2(1440, 900)) and plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.ship_rect())), "Stretched to 960 x 600, plates keep the cards' UI rects")
 	check(HudPlates.material.shader.code.contains("MODEL_MATRIX"), "The plate shader measures its rect in UI units")
-	# Resolution-aware HUD scale at 1080p, 1440p and 2160p, Auto and largest step,
-	# under the shipped stretch and with stretch disabled (as capture harnesses do).
+	# Check the default desktop canvas as well as native capture canvases.
+	# The intermediate 115% step used to put the slots over the chase hull.
 	var layer := hud.get_parent() as CanvasLayer
-	for window in [Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]:
+	for window in [Vector2i(1440, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]:
 		for stretched in [true, false]:
-			for step: float in [HudScale.AUTO, HudScale.STEPS[-1]]:
+			if not stretched and window == Vector2i(1440, 900):
+				continue # The native canvas already matches the design canvas.
+			for step: float in HudScale.STEPS:
 				sector.settings.hud_scale = step
 				root.content_scale_size = Vector2i(1440, 900) if stretched else window
 				root.size = window
@@ -204,6 +206,8 @@ func run() -> void:
 					for second in range(first + 1, cards.size()):
 						apart = apart and not cards[first].intersects(cards[second])
 				check(fits and apart, "Flight cards fit without overlap at %s" % label)
+				var hull := hud.projected_hull(sector.player)
+				check(hull.has_area() and not hud.ammo_bar.get_rect().intersects(hull.grow(6)), "Quickslots clear the player hull at %s" % label)
 				var keys := hud.ammo_bar.tiles.all(func(tile: QuickslotTile): return tile.key_label.size.x > 0.0 and tile.get_global_rect().grow(0.01).encloses(tile.key_label.get_global_rect()))
 				check(keys, "Quickslot keys stay visible inside their tiles at %s" % label)
 	sector.settings.hud_scale = HudScale.AUTO

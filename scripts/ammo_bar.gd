@@ -269,8 +269,8 @@ func toggle_orientation() -> void:
 	update_geometry()
 
 
-## Clearance from the status cards when the bar sits between them.
-const BOTTOM_GAP := 16.0
+## Leave 16 units beside each status card for the full-width bar.
+const FULL_ROW_INSET := FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH + 16.0
 ## Until this step teaches rockets and ammunition switching, a new pilot's
 ## untouched bar shows only the slots that can act now. See tutorial_bar().
 const REVEAL_STEP := "heavier_resistance"
@@ -283,10 +283,9 @@ func default_rect() -> Rect2:
 		return Rect2(Vector2(hud_size.x - 122, 24), Vector2(90, 548))
 	var dimensions := Vector2(745, 80)
 	var x := (hud_size.x - dimensions.x) * 0.5
-	# Sit on the status cards' bottom edge, just above the control hints, when
-	# the bar fits between the cards; narrower HUDs stack it above them.
-	var low := x - BOTTOM_GAP >= FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH
-	var lift := 0.0 if low else FlightHud.CARD_HEIGHT + 8
+	# Keep the editor's full-size placement. In flight, unplaced bars that
+	# cannot fit at full width use the flexible dock in update_geometry().
+	var lift := 0.0 if x >= FULL_ROW_INSET else FlightHud.CARD_HEIGHT + 8
 	return Rect2(Vector2(x, hud_size.y - FlightHud.BOTTOM_MARGIN - lift - dimensions.y), dimensions)
 
 
@@ -335,7 +334,7 @@ func needs_dock(rect: Rect2) -> bool:
 	var layout := sector.hud.layout
 	var area: Vector2 = get_parent().size
 	return area.x >= HudScale.MIN_UI.x and not config.vertical and not layout.editing \
-		and not layout.placed("ammo") and rect.position.y < area.y * 0.5 + 32
+		and not layout.placed("ammo") and rect.position.x < FULL_ROW_INSET
 
 
 func update_geometry() -> void:
@@ -358,8 +357,8 @@ func update_geometry() -> void:
 	var pitch := 71.0
 	var tile_height := 80.0
 	if needs_dock(rect):
-		# The normal raised row would intercept clicks on the reticle. Use the
-		# gap between status cards, wrapping the full set in shortcut order.
+		# A raised row can cover the chase hull even when it clears the reticle.
+		# Fit the space between status cards, wrapping in shortcut order.
 		var room := area.x - 2 * (FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH + 8)
 		if columns > 5 and columns * 53 + 35 > room:
 			columns = ceili(count / 2.0)
