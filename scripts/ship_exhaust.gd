@@ -137,7 +137,10 @@ func _process(delta: float) -> void:
 func track(delta: float) -> void:
 	# The drawn position, so hidden reconciliation corrections never pulse the plume.
 	var location := ship.global_position + ship.visual_offset
-	if not tracking or location.distance_to(last_position) > TELEPORT_SPEED * delta:
+	# One rendered frame can contain a whole physics step even on a fast display.
+	# Only the discontinuity check needs this floor. Gas still ages in render time.
+	var motion_window := maxf(delta, 1.0 / Engine.physics_ticks_per_second)
+	if not tracking or location.distance_to(last_position) > TELEPORT_SPEED * motion_window:
 		tracking = true
 		last_position = location
 		last_energy = ship.energy
