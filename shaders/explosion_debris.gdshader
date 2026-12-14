@@ -42,9 +42,12 @@ void fragment() {
 	// Hairline cracks die out a short distance from the broken root.
 	float crack = 1.0 - smoothstep(0.0, 0.035, abs(grain - 0.5));
 	crack *= 1.0 - smoothstep(-0.38, 0.02, local_position.x);
-	float glow = max(edge * (0.45 + 0.55 * soot), crack * 0.5);
+	// At combat range the bevel alone can be subpixel. Carry heat a short
+	// way onto the face, receding towards the fracture as the plate cools.
+	float burn = 1.0 - smoothstep(-0.45, -0.32 + 0.16 * h, local_position.x + (grain - 0.5) * 0.12);
+	float glow = max(edge * (0.45 + 0.55 * soot), max(crack * 0.5, burn * 0.68));
 	// Hot ramp: orange torn edges, cooling through dull red to black.
 	vec3 hot = mix(vec3(0.55, 0.05, 0.01), vec3(1.0, 0.32, 0.05), smoothstep(0.3, 0.85, h));
 	// Separate the cooler outline from the hot fracture even on the unlit side.
-	EMISSION = hot * glow * h * 2.1 + vec3(0.12, 0.18, 0.26) * COLOR.b + plating.rgb * COLOR.g * (0.23 + 0.19 * soot);
+	EMISSION = hot * glow * h * 2.4 + vec3(0.21, 0.31, 0.44) * COLOR.b + plating.rgb * COLOR.g * (0.34 + 0.19 * soot);
 }
