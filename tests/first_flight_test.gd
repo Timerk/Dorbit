@@ -194,11 +194,15 @@ func check_departure(client: Sector) -> void:
 	check(client.departure == null, "Reduce motion skips the bay sequence")
 	client.settings.reduce_motion = false
 	BayDeparture.play(client)
+	# Simulate the last hidden frame after a full-length departure.
+	client.hud.intro_time = FlightHud.INTRO_TIME
+	client.hud.ammo_bar.modulate.a = 1.0
 	var skip := InputEventKey.new()
 	skip.pressed = true
 	skip.keycode = KEY_W
 	client.get_viewport().push_input(skip)
 	check(client.departure == null and pilot.camera.current and client.hud.visible, "The first flight input immediately restores the chase view")
+	check(client.hud.reveal("ship") == 0.0 and client.hud.ammo_bar.modulate.a == 0.0, "Instruments start transparent before the first chase draw")
 	skip.pressed = false
 	client.get_viewport().push_input(skip)
 	await process_frame

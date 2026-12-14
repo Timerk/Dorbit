@@ -118,8 +118,8 @@ func finish() -> void:
 		return
 	sector.player.model.show()
 	sector.player.camera.make_current()
-	sector.hud.show()
 	sector.departure = null
+	sector.hud.resume_from_bay()
 	sector.main_menu.fx.end_launch()
 	hide()
 	queue_free()
