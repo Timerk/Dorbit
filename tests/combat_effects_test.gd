@@ -6,7 +6,7 @@ class LootHud extends FlightHud:
 	var captions: Array[String] = []
 	var tints: Array[Color] = []
 
-	func marker(_location: Vector3, label: String, color: Color, _selected: bool, _teammate: Pilot = null, _priority: bool = true) -> void:
+	func marker(_location: Vector3, label: String, color: Color, _selected: bool, _ship: SpaceShip = null, _priority: bool = true) -> void:
 		captions.append(label)
 		tints.append(color)
 
