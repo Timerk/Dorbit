@@ -171,7 +171,9 @@ static func build_structures(root: Node3D, map: int) -> void:
 		alien_relay(root, Vector3(1500, 300, -2300), 1.8)
 		alien_relay(root, Vector3(-1600, -200, 2000), 1.2)
 		alien_relay(root, Vector3(1900, -260, 1500), 0.8)
-		planet_collectors(root, planet_position, radius, 3)
+		# The return gate looks across the near side of Sylith's dust ring.
+		var approach := SectorMaps.arrival(map, 0, 2) - SectorMaps.origin(map)
+		planet_collectors(root, planet_position, radius, 3, approach, 0.70)
 	elif map == 5:
 		# Siege staging: heavy alien relays and extraction collars around the forge world.
 		planet_collectors(root, planet_position, radius, 5)
@@ -398,7 +400,7 @@ static func alien_collar(parent: Node3D, location: Vector3, radius: float, rotat
 			geometry.box(point+Vector3(0,0,radius*0.11), Vector3(radius*0.15,radius*0.065,radius*0.025), 2, Vector3(0.12,0,angle+PI/2))
 			geometry.box(point+Vector3(0,0,radius*0.128), Vector3(radius*0.105,radius*0.012,radius*0.008), 3, Vector3(0,0,angle+PI/2))
 		var angle := start_angle
-		geometry.tube(Vector3(cos(angle),sin(angle),0)*radius, Vector3(cos(angle),sin(angle),0)*radius*0.4, radius*0.045, 2)
+		geometry.tube(Vector3(cos(angle),sin(angle),0)*radius, Vector3(cos(angle),sin(angle),0)*radius*0.34, radius*0.045, 2)
 		geometry.box(Vector3(cos(angle),sin(angle),0)*radius*1.22, Vector3(radius*0.28,radius*0.38,radius*0.4), 0, Vector3(0.15,0,angle))
 	return geometry.finish(parent, label, location, rotation, palette(true))
 
@@ -406,10 +408,18 @@ static func alien_collar(parent: Node3D, location: Vector3, radius: float, rotat
 static func planet_collectors(parent: Node3D, center: Vector3, radius: float, count: int,
 		viewpoint := Vector3.ZERO, distance_scale := 1.0) -> void:
 	var target := center+Vector3(-0.12,0.08,1.0).normalized()*radius
+	# Stagger the claws around the extraction site. Allow three nominal radii
+	# between adjacent centers for the end caps and some clearance.
+	var scale_factor := 0.82 if count > 2 else 1.0
+	var largest := (340 + (count - 1) * 45) * scale_factor
+	var orbit := largest * 1.52 / sin(PI / count) if count > 1 else 0.0
 	for index in range(count):
-		var location := center+Vector3((float(index)-float(count-1)*0.5)*380-380, -280+index*90, radius+330)
+		var angle := 2.7 + index * TAU / count
+		var location := center + Vector3(-380, -280 if count == 1 else -100, radius + 330)
+		location += Vector3(cos(angle), sin(angle), 0) * orbit
 		location = viewpoint.lerp(location, distance_scale)
-		var collector := alien_collar(parent, location, (340+index*45)*distance_scale, Vector3(0.15,-0.1,index*0.45))
+		var size := (340 + index * 45) * scale_factor * distance_scale
+		var collector := alien_collar(parent, location, size, Vector3(0.15,-0.1,index*0.45))
 		collector.set_meta("extraction_target", target)
 		var geometry := Geometry.new()
 		geometry.tube(location, target, 4.0, 3)
@@ -421,7 +431,7 @@ static func planet_collectors(parent: Node3D, center: Vector3, radius: float, co
 		stream.shader = preload("res://shaders/mining_stream.gdshader")
 		materials[3] = stream
 		geometry.finish(parent, "ExtractionStream%d" % index, Vector3.ZERO, Vector3.ZERO, materials)
-		cargo_pods(parent, location+Vector3(300,100,80)*distance_scale, index+3, distance_scale)
+		cargo_pods(parent, location+Vector3(300,100,240)*distance_scale, index+3, distance_scale)
 
 
 static func salvage_rig(parent: Node3D, location: Vector3) -> void:

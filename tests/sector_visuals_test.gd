@@ -166,8 +166,7 @@ func check_campaign_backdrops() -> void:
 		check(planet_material.get_shader_parameter("volcanic_amount") == (1.0 if map == 5 else 0.0),
 			"Volcanic night terrain is specific to Korrath Bastion")
 		check(backdrop.has_node("PlanetDustRing") == (map in [1, 6]), "Dust rings mark the Outer Patrol and Sylith Hollow")
-		if map == 1:
-			check_outer_patrol_depth(backdrop)
+		check_collector_clearance(backdrop, map)
 		check(backdrop.has_node("SupplyStaging") == (map == 0), "Outpost 01 has a dedicated reconstruction gantry")
 		check(backdrop.has_node("OrbitalDebris") == (map == 0), "The Outpost colony has its own orbital debris field")
 		if map == 0:
@@ -285,23 +284,35 @@ func static_obstacles(node: Node) -> Array:
 	return shapes
 
 
-func check_outer_patrol_depth(backdrop: Node3D) -> void:
-	# Arrival looks down -Z. Project the entire tilted disc onto that axis,
-	# excluding the transparent corners of the square ring mesh.
-	var ring := backdrop.get_node("PlanetDustRing") as MeshInstance3D
-	var radius := (ring.mesh as PlaneMesh).size.x * 0.5
-	var near_edge := ring.global_position.z + radius * Vector2(ring.global_basis.x.z, ring.global_basis.z.z).length()
+func check_collector_clearance(backdrop: Node3D, map: int) -> void:
 	var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
-	var foreground := maxf(near_edge, planet.global_position.z + (planet.mesh as SphereMesh).radius)
-	var collectors := 0
+	var foreground := planet.global_position.z + (planet.mesh as SphereMesh).radius
+	var ring := backdrop.get_node_or_null("PlanetDustRing") as MeshInstance3D
+	if ring != null:
+		# Project the tilted disc onto the approach axis, excluding its transparent corners.
+		var radius := (ring.mesh as PlaneMesh).size.x * 0.5
+		var near_edge := ring.global_position.z + radius * Vector2(ring.global_basis.x.z, ring.global_basis.z.z).length()
+		foreground = maxf(foreground, near_edge)
+	var collectors: Dictionary[Node3D, float] = {}
 	for child: Node in backdrop.get_children():
 		if not child.has_meta("extraction_target"):
 			continue
-		collectors += 1
+		var machine := child as Node3D
+		var reach := 0.0
 		for part: MeshInstance3D in child.get_children():
 			var bounds: AABB = part.global_transform * part.get_aabb()
-			check(bounds.position.z > foreground, "M2 collector armor and trusses clear the planet and near dust band")
-	check(collectors == 2, "Both Outer Patrol collectors are present")
+			check(bounds.position.z > foreground, "Collector clears planet and dust on map %d" % map)
+			# Bound actual vertices so rotated panels don't inflate the clearance envelope.
+			var transform := part.global_transform
+			transform.origin -= machine.global_position
+			for vertex: Vector3 in part.mesh.get_faces():
+				reach = maxf(reach, (transform * vertex).length())
+		for other: Node3D in collectors:
+			check(machine.global_position.distance_to(other.global_position) > reach + collectors[other],
+				"Collector claws have independent clearance on map %d" % map)
+		collectors[machine] = reach
+	if map == 1:
+		check(collectors.size() == 2, "Both Outer Patrol collectors are present")
 
 
 func check_background_bounds(node: Node, origin: Vector3) -> void:
