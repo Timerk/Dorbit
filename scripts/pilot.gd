@@ -139,6 +139,9 @@ func _ready() -> void:
 		for body in get_parent().get_node("Outpost01").get_children():
 			if body is StaticBody3D:
 				var box := body.get_child(0).shape as BoxShape3D
+				# Only the hull cast handles this station. Mixing two different
+				# pivots would snap back to a compressed arm on release.
+				arm.add_excluded_object(body.get_rid())
 				# Reserve space for the lens, shake and raised surface details.
 				station_walls.append(AABB(body.global_position - box.size * 0.5, box.size).grow(0.7))
 
@@ -157,34 +160,65 @@ func _process(delta: float) -> void:
 ## there alone cannot protect the sightline. Slide the eye from the actual
 ## rendered hull along the nearest wall, preserving room to see the ship.
 func slide_eye(origin: Vector3, offset: Vector3) -> Vector3:
-	var fixed := Vector3.ZERO
 	for step in 3:
-		var distance := INF
-		var axis := -1
-		var limit := 0.0
+		var nearest := INF
+		var obstacle: AABB
 		for wall in station_walls:
 			var hit: Variant = wall.intersects_segment(origin, origin + offset)
-			if hit == null or origin.distance_squared_to(hit) >= distance:
-				continue
-			# At a corner, keep the smaller slide instead of jumping to
-			# the other side when the ray changes its entry face.
-			var shortest := INF
-			for i in 3:
-				var edge := wall.position[i] if offset[i] > 0 else wall.end[i]
-				var shift := absf(origin[i] + offset[i] - edge)
-				if (edge - origin[i]) * offset[i] > 0 and shift < shortest:
-					axis = i
-					limit = edge - origin[i] - signf(offset[i]) * 0.01
-					distance = origin.distance_squared_to(hit)
-					shortest = shift
-		if axis < 0:
-			break
-		fixed[axis] = limit
-		offset[axis] = limit
-		var tangent := offset - fixed
-		if offset.length() < 10.0 and tangent.length() > 0.5:
-			offset = fixed + tangent.normalized() * sqrt(100.0 - fixed.length_squared())
+			if hit != null and origin.distance_squared_to(hit) < nearest and not wall.has_point(origin):
+				nearest = origin.distance_squared_to(hit)
+				obstacle = wall
+		if nearest == INF:
+			return offset
+		offset = clear_box(obstacle, origin, offset)
+	# In a pocket the last extension may meet another wall. Prefer a
+	# closer view to losing the hull, and never extend again here.
+	for wall in station_walls:
+		var hit: Variant = wall.intersects_segment(origin, origin + offset)
+		if hit != null and not wall.has_point(origin):
+			offset = (hit - origin) * 0.99
 	return offset
+
+
+## Either slide along the near face or just past a visible edge. In the
+## latter case the plane through the edge and hull gives the smallest
+## lateral correction, even when only grazing a corner.
+static func clear_box(wall: AABB, origin: Vector3, offset: Vector3) -> Vector3:
+	var shortest := INF
+	var normal := Vector3.ZERO
+	var plane := 0.0
+	for i in 3:
+		var face := clampf(origin[i], wall.position[i], wall.end[i]) - origin[i]
+		if is_zero_approx(face):
+			continue
+		var outward := -signf(face)
+		var penetration := (face - offset[i]) * outward
+		if penetration < shortest:
+			normal = Vector3.ZERO
+			normal[i] = outward
+			plane = -absf(face)
+			shortest = penetration
+		for j in 3:
+			if j == i:
+				continue
+			for side in [-1.0, 1.0]:
+				var edge := (wall.end[j] if side > 0 else wall.position[j]) - origin[j]
+				if edge * side < 0:
+					continue
+				var n := Vector3.ZERO
+				n[i] = outward * absf(edge)
+				n[j] = side * absf(face)
+				n = n.normalized()
+				var slide := -offset.dot(n)
+				if slide < shortest:
+					normal = n
+					plane = 0.0
+					shortest = slide
+	var tangent := offset.slide(normal)
+	var depth := plane + 0.01
+	if tangent.length() > 0.5 and tangent.length_squared() + depth * depth < 100.0:
+		tangent = tangent.normalized() * sqrt(100.0 - depth * depth)
+	return normal * depth + tangent
 
 
 func clear_station_camera(delta: float, travel: Vector3) -> void:
@@ -192,7 +226,7 @@ func clear_station_camera(delta: float, travel: Vector3) -> void:
 	var near_station := map_id == 0 and origin.distance_squared_to(Sector.STATION_POSITION) < 250.0 * 250.0
 	if not near_station and chase_correction.is_zero_approx():
 		return
-	var ideal := arm.global_position + arm.global_basis.z * arm.spring_length - origin
+	var ideal := arm.global_position + arm.global_basis.z * arm.get_hit_length() - origin
 	var offset := ideal
 	if near_station:
 		# Start the turn before passing the edge of a pier at boost speed.

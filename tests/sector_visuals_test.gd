@@ -29,7 +29,10 @@ func run() -> void:
 	space_dust_checks(client, server)
 	await sync_physics()
 	await sun_flare_checks(client)
+	# Keep the server copy's overlapping colliders out of the client cast.
+	server.position = Vector3.DOWN * 10000.0
 	await check_pier_turn(client)
+	server.position = Vector3.ZERO
 	check(client.get_node_or_null("SunFlare") is SunFlare and server.get_node_or_null("SunFlare") == null, "Only rendering clients create the sun flare")
 	var clouds := client.get_node_or_null("DistantScenery/NebulaClouds") as MultiMeshInstance3D
 	check(clouds != null and clouds.multimesh.instance_count == SectorBackdrop.CLOUD_COUNT, "Nebula wisps share one instanced draw")
@@ -379,6 +382,36 @@ func check_pier_turn(world: Node3D) -> void:
 		pilot._process(1.0 / 60.0)
 	check(pilot.camera.position.is_equal_approx(Vector3.BACK * pilot.arm.spring_length)
 		and pilot.camera.basis.is_equal_approx(Basis.IDENTITY), "Chase returns to its launch framing in clear space")
+	pilot.position = Vector3(-60, 34, 20)
+	pilot.rotation = Vector3(0.45, deg_to_rad(101), 0)
+	await sync_physics()
+	pilot._process(1.0 / 60.0)
+	var before := pilot.camera.global_position
+	pilot.rotation.y = deg_to_rad(102)
+	await sync_physics()
+	pilot._process(1.0 / 60.0)
+	check(before.distance_to(pilot.camera.global_position) < 1.0, "One degree of steering across a grazing view stays smooth")
+	pilot.position = Vector3(-51, 34, 24)
+	pilot.rotation = Vector3(0, deg_to_rad(245), 0)
+	await sync_physics()
+	for frame in 60:
+		pilot._process(1.0 / 60.0)
+	pilot.rotation.y = deg_to_rad(250)
+	await sync_physics()
+	before = pilot.camera.global_position
+	var largest_step := 0.0
+	for frame in 60:
+		pilot._process(1.0 / 60.0)
+		largest_step = maxf(largest_step, before.distance_to(pilot.camera.global_position))
+		before = pilot.camera.global_position
+	check(largest_step < 2.0, "Releasing the wall does not snap to a shortened shoulder cast")
+	pilot.position = Vector3(-16, 24, -12)
+	pilot.rotation = Vector3.ZERO
+	await sync_physics()
+	pilot.chase_correction = Vector3.ZERO
+	pilot._process(1.0 / 60.0)
+	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(pilot.position, pilot.camera.global_position, 1)).is_empty(),
+		"A tight upper-bay corner preserves the sightline after the final slide")
 	pilot.free()
 
 
