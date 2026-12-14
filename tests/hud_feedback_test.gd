@@ -28,6 +28,7 @@ func run() -> void:
 	check_contact_captions(hud)
 	check_tower_captions(hud)
 	check_hull_projection(hud)
+	check_contact_opacity(hud)
 	check_damage_clearance(hud)
 	hud.damage_labels.clear()
 	var hit_point := Vector2(700, 300)
@@ -268,6 +269,31 @@ func check_hull_projection(hud: FlightHud) -> void:
 	ally.global_transform = camera.global_transform
 	check(not hud.projected_hull(ally).has_area(), "Hulls that straddle the camera cannot block the entire HUD")
 	ally.free()
+
+
+func check_contact_opacity(hud: FlightHud) -> void:
+	var original := hud.player_hull
+	var radius := FlightHud.CONTACT_RADIUS * hud.contact_scale
+	var center := Vector2(700, 500)
+	var extent := Vector2(9, 5) * radius
+	hud.player_hull = Rect2(center - extent, extent * 2)
+	var wing := Rect2(center + Vector2(4, 1) * radius, Vector2.ZERO).grow(radius)
+	var distant := Rect2(wing.get_center(), Vector2.ZERO).grow(radius * 0.5)
+	check(hud.contact_opacity(wing, distant) == 0.0, "A distant ship's brackets and dot disappear over wing armor")
+	var corner := Rect2(hud.player_hull.position, Vector2.ZERO).grow(radius)
+	check(hud.contact_opacity(corner, distant) == 1.0, "Empty sky in the bounding box corners stays usable")
+	var edge := Rect2(center + Vector2.RIGHT * (extent.x + radius), Vector2.ZERO).grow(radius)
+	check(is_zero_approx(hud.contact_opacity(edge, distant)), "The bracket edge clears the hull even when the dot is outside")
+	edge.position.x += radius * 0.8
+	var fade := hud.contact_opacity(edge, distant)
+	check(fade > 0.0 and fade < 1.0, "A contact fades back in as the bracket clears the wing")
+	edge.position.x += radius
+	check(hud.contact_opacity(edge, distant) == 1.0, "Clear contacts retain full opacity")
+	var close := wing.grow(radius * 1.5)
+	check(hud.contact_opacity(close, close) == 1.0, "Nearby ships retain their targeting brackets")
+	hud.player_hull = Rect2()
+	check(hud.contact_opacity(wing, distant) == 1.0, "No hull projection leaves all contacts visible")
+	hud.player_hull = original
 
 
 func check_contact_captions(hud: FlightHud) -> void:
