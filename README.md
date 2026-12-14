@@ -302,13 +302,15 @@ Settings checks also cover rebinding, conflicts, cancellation, default restorati
 
 Settings review captures at the minimum window size: [Controls](docs/feedback/settings-controls.png), [Audio](docs/feedback/settings-audio.png), [Graphics](docs/feedback/settings-graphics.png).
 
-For a rendered hunt-and-return replay:
+For a rendered hunt-and-return replay on a private Windows desktop:
 
 ```powershell
-& "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe" --path . --script res://tests/flight_playthrough.gd
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 background --script res://tests/flight_playthrough.gd
 ```
 
-The replay opens a 2560 x 1440 window, disables VSync for measurement, and saves screenshots under `build/validation`. Its scripted hunt ignores focus loss from capture tools; normal play still pauses input and disables fire on focus loss. These changes apply only to the replay. VSync is off by default and can be enabled in Settings > Graphics.
+The replay renders at 2560 x 1440 and saves screenshots under `build/validation`. The `background` task uses a temporary profile and disables audio. It still uses the GPU, and in-game graphics settings can override the initial 60 FPS limit. Without arguments it exits after 300 frames. Codex sessions use this task automatically for `run`. Manual `run` and `play.ps1` still open the game normally.
+
+Use Godot's `++` separator for script arguments through PowerShell. For tests that need to share settings across runs, set `APPDATA` to a disposable directory and invoke `python tools/background.py <godot> --path . --audio-driver Dummy --script res://tests/display_test.gd` directly. Append `++ --restart` for the second run.
 
 GitHub Actions runs the Windows checks, exports the Windows client, and tests the dedicated server on Linux for each pull request. `bash tools/server.sh check` covers ten authenticated clients, combat, reconnects, restart recovery, duplicate logins, malformed credentials, corrupted saves and write failures. It also starts separate Linux processes to test SIGTERM, Ctrl+C, repeated restart, concurrent-server exclusion, crashes and shutdown timeout. Tests provision isolated disposable data directories under Godot's user-data directory or the system temporary directory; they do not read production credentials or saves.
 

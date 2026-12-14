@@ -6,6 +6,7 @@ This is a Windows checkout; use PowerShell. Linux-only commands, such as the ser
 
 ## Checks
 
+- Keep Windows agent tests off the user's desktop. Use `--headless` whenever possible. For rendered tests and screenshots use `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 background --script res://tests/flight_playthrough.gd` with the appropriate script. For exported games use `python tools/background.py build/windows/Dorbit.exe --audio-driver Dummy` with a bounded test. Never fall back to a visible launch unless the user asks for one.
 - Client: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 check`. Run `setup` once first; `run` plays the game from source.
 - Server, in WSL: `bash tools/server.sh check`.
 - Repository and tooling: `py -3 -m unittest discover -s tests -p '<name>_test.py'` for the affected test. `repo_hygiene_test.py` and `docs_consistency_test.py` run on every PR. Deployment tests need Linux.
