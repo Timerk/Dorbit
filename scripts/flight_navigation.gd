@@ -869,24 +869,63 @@ func reset_view() -> void:
 	plot.queue_redraw()
 
 
-func plot_labels() -> Dictionary[String, Rect2]:
+# Reserve the full pick radius even before hover so the highlight never moves a label.
+const PLOT_PICK_RADIUS := 16.0
+
+
+func plot_floor(position: Vector3) -> Vector2:
+	return plot_point(Vector3(position.x, 0, position.z))
+
+
+func place_plot_label(point: Vector2, caption: String, occupied: Array[Rect2]) -> Rect2:
+	var bounds := Rect2(Vector2(3, 43), plot.size - Vector2(6, 46))
+	if not Rect2(Vector2.ZERO, plot.size).has_point(point):
+		return Rect2()
+	var width := ceilf(font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 4
+	if width > bounds.size.x:
+		return Rect2()
+	var center := point.round()
+	var half := floorf(width * 0.5)
+	# Try beside the marker first, then rows above and below a crowded cluster.
+	# Clamp horizontally so even a corner marker can use the inward-facing row.
+	for row: int in [0, -26, 26, -46, 46, -66, 66]:
+		for offset: float in [-half, 17.0, -width - 17]:
+			var x := clampf(center.x + offset, bounds.position.x, bounds.end.x - width)
+			var rect := Rect2(x, center.y + row - 9, width, 18)
+			if bounds.encloses(rect) and not occupied.any(func(other: Rect2): return rect.intersects(other)):
+				occupied.append(rect)
+				return rect
+	return Rect2()
+
+
+func plot_labels(include_player: bool = false) -> Dictionary[String, Rect2]:
 	var labels: Dictionary[String, Rect2] = {}
-	var captions: Array[Rect2] = [Rect2(Vector2.ZERO, Vector2(plot.size.x, 35))]
-	captions.append(Rect2(plot_point(sector.player.position) + Vector2(8, 4), Vector2(32, 16)))
-	# The waypoint label is placed first; the shared contact list stays unsorted.
+	var player := plot_point(sector.player.position)
+	var occupied: Array[Rect2] = [Rect2(player, Vector2.ZERO).grow(7)]
+	var entries := contacts()
+	for contact in entries:
+		var position: Vector3 = contact["position"]
+		occupied.append(Rect2(plot_point(position), Vector2.ZERO).grow(PLOT_PICK_RADIUS))
+		occupied.append(Rect2(plot_floor(position), Vector2.ZERO).grow(3))
+	# Keep the shared list in its original order (station and gates before ships).
 	for waypoint_pass: bool in [true, false]:
-		for contact in contacts():
+		for contact in entries:
 			if (contact["key"] == waypoint_key) != waypoint_pass:
 				continue
-			var point := plot_point(contact["position"])
-			var width := font.get_string_size(contact["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			for offset: Vector2 in [Vector2(12, -8), Vector2(12, 20), Vector2(-width - 12, -8), Vector2(-width - 12, 20)]:
-				var rect := Rect2(point + offset - Vector2(2, 13), Vector2(width + 4, 18))
-				if Rect2(Vector2.ZERO, plot.size).encloses(rect) and not captions.any(func(other: Rect2): return rect.intersects(other)):
-					labels[contact["key"]] = rect
-					captions.append(rect)
-					break
+			var rect := place_plot_label(plot_point(contact["position"]), contact["name"], occupied)
+			if rect.has_area():
+				labels[contact["key"]] = rect
+		if waypoint_pass:
+			var you := place_plot_label(player, "YOU", occupied)
+			if include_player and you.has_area():
+				labels["you"] = you
 	return labels
+
+
+func draw_plot_label(canvas: Control, rect: Rect2, caption: String, color: Color) -> void:
+	# Mask grid and height lines behind the text.
+	canvas.draw_rect(rect, StationUi.SURFACE)
+	label_at(canvas, rect.position + Vector2(2, 13), caption, 12, color)
 
 
 func draw_sector(canvas: Control) -> void:
@@ -909,30 +948,35 @@ func draw_sector(canvas: Control) -> void:
 		var center := SectorMaps.origin(sector.map_id)
 		canvas.draw_line(plot_point(center + Vector3(-extent, 0, fraction * Sector.MAP_RADIUS)), plot_point(center + Vector3(extent, 0, fraction * Sector.MAP_RADIUS)), Color(FlightHud.MUTED, 0.15))
 		canvas.draw_line(plot_point(center + Vector3(fraction * Sector.MAP_RADIUS, 0, -extent)), plot_point(center + Vector3(fraction * Sector.MAP_RADIUS, 0, extent)), Color(FlightHud.MUTED, 0.15))
-	var player_point := plot_point(sector.player.position)
-	canvas.draw_circle(player_point, 5, Color.WHITE)
-	label_at(canvas, player_point + Vector2(8, 16), "YOU", 12)
-	var labels := plot_labels()
-	for contact in contacts():
-		var point := plot_point(contact["position"])
-		var floor_point := plot_point(Vector3(contact["position"].x, 0, contact["position"].z))
+	var entries := contacts()
+	for contact in entries:
+		var floor_point := plot_floor(contact["position"])
 		var color: Color = contact["color"]
-		canvas.draw_line(floor_point, point, Color(color, 0.6), 1.5)
+		canvas.draw_line(floor_point, plot_point(contact["position"]), Color(color, 0.6), 1.5)
 		canvas.draw_circle(floor_point, 2, Color(color, 0.4))
-		canvas.draw_circle(point, 6, color)
+	canvas.draw_circle(plot_point(sector.player.position), 5, Color.WHITE)
+	for contact in entries:
+		canvas.draw_circle(plot_point(contact["position"]), 6, contact["color"])
+	# A nearby marker must not paint over the selection or hover ring.
+	var labels := plot_labels(true)
+	if labels.has("you"):
+		draw_plot_label(canvas, labels["you"], "YOU", FlightHud.INK)
+	for contact in entries:
+		var point := plot_point(contact["position"])
+		var color: Color = contact["color"]
 		if contact["key"] == waypoint_key:
 			canvas.draw_arc(point, 10, 0, TAU, 32, FlightHud.AMBER, 2, true)
 		if contact["key"] == plot.hovered_key:
 			canvas.draw_arc(point, 13, 0, TAU, 32, FlightHud.INK, 1, true)
 		if labels.has(contact["key"]):
-			label_at(canvas, labels[contact["key"]].position + Vector2(2, 13), contact["name"], 12, color)
+			draw_plot_label(canvas, labels[contact["key"]], contact["name"], color)
 	label_at(canvas, Vector2(14, 27), "2.4 km SECTOR / HEIGHT VIEW", 16, FlightHud.AMBER)
 
 
 func contact_at(point: Vector2) -> String:
 	if not Rect2(Vector2.ZERO, plot.size).has_point(point):
 		return ""
-	var nearest := 16.0
+	var nearest := PLOT_PICK_RADIUS
 	var key := ""
 	for contact in contacts():
 		var distance := plot_point(contact["position"]).distance_to(point)
@@ -941,13 +985,13 @@ func contact_at(point: Vector2) -> String:
 			key = contact["key"]
 	if not key.is_empty():
 		return key
-	var labels := plot_labels()
+	var labels := plot_labels(true)
 	for label_key: String in labels:
 		if labels[label_key].has_point(point):
-			return label_key
+			return "" if label_key == "you" else label_key
 	for contact in contacts():
 		var position: Vector3 = contact["position"]
-		var floor_point := plot_point(Vector3(position.x, 0, position.z))
+		var floor_point := plot_floor(position)
 		if point.distance_to(Geometry2D.get_closest_point_to_segment(point, floor_point, plot_point(position))) <= 5:
 			return contact["key"]
 	return ""
