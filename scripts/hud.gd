@@ -1388,7 +1388,7 @@ func draw_target_panel() -> void:
 	meter(origin + Vector2(0, 43), "HULL", enemy.hull, enemy.max_hull, RED, target_hull)
 	var status_color := MUTED
 	if sector.auto_fire:
-		status_color = AMBER if sector.weapon_status.is_empty() else RED
+		status_color = AMBER if sector.weapon_status.is_empty() or sector.weapon_status == Sector.FIRE_CHECK_PENDING else RED
 	paragraph(origin + Vector2(0, 81), fire_feedback(), 250, 16, status_color)
 
 

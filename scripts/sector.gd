@@ -13,6 +13,7 @@ const MAP_RADIUS: float = 1200.0
 const BOUNDARY_WARNING_DISTANCE: float = 120.0
 const RADIATION_BASE_RATE: float = 0.01
 const RADIATION_RAMP_RATE: float = 0.005
+const FIRE_CHECK_PENDING := "AUTO FIRE ON"
 const WINDOW_RESOLUTIONS: Array[Vector2i] = [
 	Vector2i(960, 600), Vector2i(1280, 720), Vector2i(1440, 900),
 	Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160),
@@ -892,6 +893,9 @@ func cycle_target(screen_position: Vector2 = Vector2.INF) -> void:
 func select_target(ship: SpaceShip) -> void:
 	if ship != target:
 		autopilot.cancel()
+		# A render can fall between selection and the next physics raycast.
+		# Discard the old blocker without promising a clear shot.
+		weapon_status = FIRE_CHECK_PENDING if ship != null else "NO TARGET"
 	target = ship
 	auto_fire = false
 	if ship != null:
