@@ -473,7 +473,7 @@ func build_home() -> void:
 			style.shadow_size = 24 if state == "hover" else 14
 		start_button.add_theme_stylebox_override(state, style)
 		start_button.add_theme_color_override("font_" + ("color" if state == "normal" else state + "_color"), Color("090e11"))
-	start_button.add_theme_color_override("font_disabled_color", Color("1d150d"))
+	start_button.add_theme_color_override("font_disabled_color", Color("ffe1a3"))
 	var focus := StationUi.chamfer(Color.TRANSPARENT, Color("ffe1a3"), 18, 18)
 	focus.set_border_width_all(2)
 	start_button.add_theme_stylebox_override("focus", focus)
@@ -750,7 +750,6 @@ func _process(delta: float) -> void:
 	exit_buttons[0].disabled = not sector.session.active
 	# The offline pilot stays connected to its own server.
 	exit_buttons[0].visible = not Sector.browser and not sector.session.local
-	StationUi.set_text(start_caption, "SOLO ENCOUNTER" if offline else "LAUNCH FROM OUTPOST 01")
 	if wingman_toggle.visible:
 		if wingman_toggle.button_pressed != sector.settings.offline_wingman:
 			wingman_toggle.set_pressed_no_signal(sector.settings.offline_wingman)
@@ -758,7 +757,18 @@ func _process(delta: float) -> void:
 		if wingman_toggle.text != caption:
 			wingman_toggle.text = caption
 	start_button.disabled = not ready or not sector.player.alive or sector.session.combat.station_pending
-	start_button.tooltip_text = "Wait for rescue before launching." if not sector.player.alive else ("Waiting for server confirmation." if start_button.disabled else ("Fly the starter ship without saving progress." if offline else "Launch your active ship at Outpost 01."))
+	# An open tooltip keeps its original text until the pointer moves.
+	var launch_caption := "SOLO ENCOUNTER" if offline else "LAUNCH FROM OUTPOST 01"
+	if not sector.player.alive:
+		launch_caption = "AWAITING RESCUE"
+	elif start_button.disabled:
+		launch_caption = "WAITING FOR SERVER"
+	if start_caption.text != launch_caption:
+		start_caption.text = launch_caption
+		var ink := "font_disabled_color" if start_button.disabled else "font_color"
+		start_caption.add_theme_color_override("font_color", start_button.get_theme_color(ink))
+	start_button.tooltip_text = "Fly the starter ship without saving progress." if offline else ""
+	start_button.accessibility_description = start_button.tooltip_text if offline and not start_button.disabled else launch_caption
 	for page: String in navigation:
 		if navigation[page].button_pressed != (selected_page == page):
 			navigation[page].set_pressed_no_signal(selected_page == page)
@@ -807,6 +817,9 @@ func layout_rail() -> void:
 		if rail_tween == null:
 			rail_y = rail_goal
 		else:
+			# Glide into the active row without lighting unrelated pages on the way.
+			var travel := current.size.y * 0.2
+			rail_y = clampf(rail_y, rail_goal - travel, rail_goal + travel)
 			rail_tween.tween_property(self, "rail_y", rail_goal, MenuMotion.RAIL_GLIDE)
 	rail_glow.position = Vector2(current.position.x, rail_y)
 
@@ -847,24 +860,28 @@ func play_entrance() -> void:
 		MenuMotion.finish_fade(entered_panel)
 	entered_panel = panel
 	if panel != null:
-		MenuMotion.fade_in(panel, MenuMotion.PAGE_FADE)
+		MenuMotion.fade_in(panel, MenuMotion.PAGE_FADE, 0.0, MenuMotion.PAGE_ALPHA)
 		slide_tween = MenuMotion.tween(self)
 		if slide_tween != null:
 			page_slide = MenuMotion.PAGE_SLIDE
 			slide_tween.set_trans(Tween.TRANS_QUART)
 			slide_tween.tween_property(self, "page_slide", 0.0, MenuMotion.PAGE_FADE + 0.06)
+		# Settings and Connection do their own layout before the shell processes.
+		# Apply this entrance's offset on the first frame, even on a rapid switch.
+		if panel == sector.settings_menu.panel or panel == sector.session.menu:
+			fit_panel(panel, panel.size)
 		MenuMotion.stagger(panel, stagger_items)
 	else:
 		MenuMotion.settle(stagger_items)
 		var delay := 0.0
 		for part: CanvasItem in home_parts():
-			MenuMotion.fade_in(part, 0.34, delay)
-			delay += 0.05
+			MenuMotion.fade_in(part, MenuMotion.CARD_FADE, delay, MenuMotion.CARD_ALPHA)
+			delay += MenuMotion.CARD_STAGGER
 		intro_tween = MenuMotion.tween(self)
 		if intro_tween != null:
 			intro = 0.0
 			intro_tween.set_trans(Tween.TRANS_QUART)
-			intro_tween.tween_property(self, "intro", 1.0, 0.5)
+			intro_tween.tween_property(self, "intro", 1.0, 0.26)
 	fx.page_sweep(content_rect())
 
 

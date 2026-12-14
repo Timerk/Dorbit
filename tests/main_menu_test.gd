@@ -2,6 +2,24 @@ extends "res://tests/shop_test.gd"
 ## Docked admission, server authority, real preparation transactions and launch.
 
 
+func check_start_hover(client: Sector) -> void:
+	var menu := client.main_menu
+	var viewport := client.get_viewport()
+	client.session.combat.station_pending = true
+	await wait_until(func(): return menu.start_button.disabled)
+	var motion := InputEventMouseMotion.new()
+	motion.position = menu.start_button.get_global_rect().get_center()
+	viewport.push_input(motion)
+	await process_frame
+	check(viewport.gui_get_hovered_control() == menu.start_button and menu.start_button.disabled, "Pointer rests on START during server confirmation")
+	check(menu.start_caption.text == "WAITING FOR SERVER" and menu.start_button.tooltip_text.is_empty(), "Waiting appears inline without a popup")
+	client.session.combat.station_pending = false
+	await wait_until(func(): return not menu.start_button.disabled)
+	check(viewport.gui_get_hovered_control() == menu.start_button and not menu.start_button.disabled, "START enables under the parked pointer")
+	check(menu.start_caption.text == "LAUNCH FROM OUTPOST 01" and menu.start_button.tooltip_text.is_empty(), "Ready caption replaces waiting without a popup")
+	check(menu.start_button.accessibility_description == menu.start_caption.text, "Accessible launch status follows the ready caption")
+
+
 func check_cached_readouts(client: Sector) -> void:
 	var combat := client.session.combat
 	var committed := combat.inventory
@@ -82,6 +100,7 @@ func run() -> void:
 	check(not menu.notice.visible, "Overview omits flight instructions and permanent filler")
 	check(menu.ship_art.model_id == "liberator" and menu.ship_art.stage.own_world_3d and menu.ship_art.stage.transparent_bg, "Docked overview renders the active hull separately over the approved menu backdrop")
 	await check_cached_readouts(client)
+	await check_start_hover(client)
 	await press(client, KEY_M)
 	check(not client.hud.navigation.overview.visible and menu.home.visible, "Docked menu does not open the flight map")
 	check(not observer.session.ships.has(id), "Docked pilot is absent from another pilot's map")
@@ -314,12 +333,14 @@ func run() -> void:
 	await replicate(server)
 	var rescue_wallet := client.credits
 	check(client.preflight and not client.player.alive and menu.start_button.disabled, "A destroyed pilot can quit to the menu while rescue is pending")
+	check(menu.start_caption.text == "AWAITING RESCUE" and menu.start_button.tooltip_text.is_empty(), "START shows rescue inline without a popup")
 	client.session.launch_request.rpc_id(1)
 	await server_round_trip(client)
 	check(ship.get_meta("docked") and not ship.alive, "Server rejects launch before rescue completes")
 	server.session.combat.tick(3.1)
 	await replicate(server)
 	await wait_until(func(): return client.player.alive and not menu.start_button.disabled)
+	check(menu.start_caption.text == "LAUNCH FROM OUTPOST 01", "Rescue restores the launch caption")
 	check(client.player.alive and not client.player.visible and ship.collision_layer == 0 and not menu.start_button.disabled and client.credits == rescue_wallet, "Rescue completes in the menu without launching or charging twice")
 	client.session.disconnect_session("Reconnect test")
 	await wait_until(func(): return not server.session.ships.has(id))

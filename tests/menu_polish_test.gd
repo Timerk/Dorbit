@@ -34,7 +34,7 @@ func run() -> void:
 	check(client.flight_hint.contains("choose a destination") and client.flight_hint.contains(GameSettings.binding_text("sector_map")), "The sector map hint waits for launch, naming the bound key")
 
 	check_hero(menu.ship_art, "Overview")
-	check_caption(menu)
+	await check_caption(menu)
 	await check_shop(client)
 	menu.select_page("hangar")
 	await settle(0.6)
@@ -121,6 +121,15 @@ func check_hero(art: ShipHangarPreview, page: String) -> void:
 
 func check_caption(menu: MainMenu) -> void:
 	check(menu.wingman_caption.text == "AI ESCORT FLIES AT YOUR SIDE" and not menu.wingman_caption.text.contains("BOT"), "The wingman caption speaks to the player")
+	var button := menu.start_button
+	for pending in [true, false]:
+		menu.sector.session.combat.station_pending = pending
+		await wait_until(func(): return button.disabled == pending)
+		var state := "disabled" if pending else "normal"
+		var style := button.get_theme_stylebox(state) as StyleBoxFlat
+		var ink := button.get_theme_color("font_disabled_color" if pending else "font_color")
+		check(contrast(ink, style.bg_color) >= 3.0, "START is legible when %s" % state)
+		check(contrast(menu.start_caption.get_theme_color("font_color"), style.bg_color) >= 4.5, "Launch status is legible when %s" % state)
 
 
 func check_shop(client: Sector) -> void:
