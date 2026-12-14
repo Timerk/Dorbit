@@ -871,6 +871,25 @@ func context_width() -> float:
 	return objectives_rect().size.x
 
 
+func context_toast(protected_jump: bool) -> String:
+	# Only the exact arrival notice duplicates the live gate prompt. A released
+	# flight hint can be appended to it and must survive the jump.
+	if protected_jump and not layout.editing and not layout.entries.has("context") \
+			and sector.toast == FlightSession.arrival_notice(sector.map_id):
+		return FlightSession.arrival_notice(sector.map_id, false)
+	return sector.toast
+
+
+func notice_origin(point: Vector2, extent: Vector2) -> Vector2:
+	# Keep the transmission with Operations. Move ordinary notices together
+	# into the opposite column if the stack would reach the ship instruments.
+	if layout.editing or layout.entries.has("context") or not layout.shown("ship") \
+			or not Rect2(point, extent).grow(8).intersects(layout.rect_for("ship")):
+		return point
+	var top := layout.rect_for("radar").end.y + 12 if layout.shown("radar") else TOP_MARGIN
+	return Vector2(size.x - SIDE_MARGIN - extent.x, top)
+
+
 func draw_context() -> void:
 	if not layout.begin_draw(self, "context"):
 		return
@@ -906,6 +925,7 @@ func draw_context() -> void:
 	# A stable id per notice keeps its animation while its text changes, such as
 	# the wave countdown or a changing connection status.
 	var ids: Array[String] = []
+	var protected_jump := false
 	for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
 		if sector.player.position.distance_to(SectorMaps.gate_position(sector.map_id, destination)) <= SectorMaps.JUMP_RADIUS:
 			var target_gate := GalaxyGates.for_map(destination)
@@ -917,6 +937,7 @@ func draw_context() -> void:
 			else:
 				messages.append("%s / JUMP TO %s%s" % [GameSettings.binding_text("jump_gate"), place, "" if in_arena else " / GATE PROTECTED"])
 				ids.append("jump%d" % destination)
+				protected_jump = not in_arena
 	var run := gate_status()
 	if not run.is_empty():
 		messages.append(run)
@@ -925,7 +946,7 @@ func draw_context() -> void:
 		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
 		ids.append("cargo_full")
 	if show_toast():
-		messages.append(sector.toast)
+		messages.append(context_toast(protected_jump))
 		ids.append("toast")
 		# Each toast is a new notification: a restarted timer or new text replays the entrance.
 		if sector.toast_time > toast_seen + 0.05 or sector.toast != toast_text:
@@ -941,12 +962,19 @@ func draw_context() -> void:
 	if layout.editing and messages.is_empty():
 		messages.append("Notifications appear here.")
 		ids.append("preview")
+	var notice_heights: Array[float] = []
+	var stack_height := 0.0
+	for message in messages:
+		var height := font.get_multiline_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, width - 28, 16).y + 16
+		notice_heights.append(height)
+		stack_height += height + 8
+	if not messages.is_empty():
+		point = notice_origin(point, Vector2(width, stack_height - 8))
 	var context_fade := fade
 	for index in messages.size():
 		var message := messages[index]
 		var id := ids[index]
-		var dimensions := font.get_multiline_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, width - 28, 16)
-		var rect := Rect2(point, Vector2(width, dimensions.y + 16))
+		var rect := Rect2(point, Vector2(width, notice_heights[index]))
 		# New notices slide in from the left and settle; alerts keep a soft pulse.
 		var age := notice_age(id)
 		var settle := ease(age, 0.3)

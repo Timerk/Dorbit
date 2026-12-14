@@ -349,14 +349,19 @@ func update_geometry() -> void:
 		if tile.visible:
 			count += 1
 	toolbar.position = Vector2(0, 510) if config.vertical else Vector2(710, 0)
+	var area: Vector2 = get_parent().size
 	if compact:
 		# Shrink to the kept slots and the + button, centred on the full bar.
 		var width := count * 71 + 35.0
 		position.x += (size.x - width) * 0.5 * scale.x
 		size.x = width
 		toolbar.position.x = count * 71
+		# On short windows the raised full bar crosses the reticle. Dock the
+		# packed bar below speed when it fits between the two status cards.
+		if not sector.hud.layout.entries.has("ammo") and position.y < area.y * 0.5 + BOTTOM_GAP \
+				and position.x >= FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH + BOTTOM_GAP:
+			position.y = area.y - FlightHud.BOTTOM_MARGIN - size.y
 	toolbar.size = Vector2(90, 38) if config.vertical else Vector2(35, 80)
-	var area: Vector2 = get_parent().size
 	var above := rect.position.y - 24
 	var below := area.y - rect.end.y - 24
 	var minimum_height := 300.0 if tabs.current_tab == 3 else 210.0

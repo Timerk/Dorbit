@@ -240,6 +240,39 @@ func check_bay_warmup(client: Sector) -> void:
 		"The docked pilot gets its camera back with the flight viewport parked")
 
 
+func check_small_arrival(client: Sector) -> void:
+	var hud := client.hud
+	var original_size := hud.size
+	var original_toast := client.toast
+	var arrival := FlightSession.arrival_notice(client.map_id)
+	client.toast = arrival
+	check(hud.context_toast(true) == "Arrived at M1 / Outpost 01.", "The live protected gate prompt leaves just the destination in the toast")
+	check(hud.context_toast(false) == arrival, "Outside jump range the full arrival instructions remain")
+	client.toast += " Hold RMB to steer."
+	check(hud.context_toast(true) == client.toast, "An appended reminder survives the gate prompt")
+	client.toast = original_toast
+
+	# Measured below the opening transmission at 960 x 600. Even a single
+	# line would run into the ship card, before adding the arrival toast.
+	var start := Vector2(32, 326)
+	var stack := Vector2(280, 82)
+	hud.size = Vector2(960, 600)
+	var notices := Rect2(hud.notice_origin(start, stack), stack)
+	check(Rect2(Vector2.ZERO, hud.size).encloses(notices) and not notices.intersects(hud.ship_rect().grow(8))
+		and not notices.intersects(hud.tutorial_rect()), "Small-window gate notices clear ship instruments and Controls")
+	hud.ammo_bar.update_geometry()
+	var bar := hud.ammo_bar.get_rect()
+	check(bar.end.y == hud.ship_rect().end.y and not bar.intersects(hud.layout.speed_rect())
+		and not bar.intersects(hud.ship_rect()) and not bar.intersects(hud.target_rect()), "The packed starter bar docks below speed between the status cards")
+	hud.layout.entries["context"] = {"visible": true}
+	check(hud.notice_origin(start, stack) == start, "Custom notifications retain their placement")
+	hud.layout.entries.erase("context")
+	hud.size = Vector2(1440, 900)
+	check(hud.notice_origin(start, stack) == start, "Roomy windows keep notices below the transmission")
+	hud.size = original_size
+	hud.ammo_bar.update_geometry()
+
+
 func run() -> void:
 	OfflineAuthority.discard_save()
 	OfflineOwnership.remove_lock()
@@ -291,6 +324,7 @@ func run() -> void:
 	check(client.toast == "Launched at Outpost 01." and client.story_sites.tips == Story.CONTROLS["comms_check"], "The launch notice leaves steering to the Controls pop-up")
 	check(not hud.show_toast(), "The briefing takes precedence over a redundant launch confirmation")
 	check(hud.defer_controls() and hud.context_width() == hud.objectives_rect().size.x, "The opening briefing shares the Operations column and defers the controls card")
+	check_small_arrival(client)
 	var briefing_left := client.story_sites.comm_time
 	client.story_sites.comm_time = 0.0
 	check(not hud.defer_controls(), "Controls appear after the briefing")
