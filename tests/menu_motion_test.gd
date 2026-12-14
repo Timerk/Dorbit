@@ -85,6 +85,26 @@ func check_shop_entrance(client: Sector) -> void:
 		check(is_equal_approx(shop.modulate.a * item.modulate.a, 1.0), "All products are opaque by 300 ms")
 
 
+## Sample the panel itself. Its own layout can run before the console starts
+## the slide, so a smooth page_slide tween alone doesn't guarantee smooth motion.
+func check_panel_slide(client: Sector, page: String) -> void:
+	var menu := client.main_menu
+	var panel := menu.page_node(page)
+	var goal := menu.page_area().position.x
+	await process_frame
+	menu.select_page(page)
+	await process_frame
+	var previous := panel.position.x
+	check(panel.visible and previous > goal, "%s starts offset on its first frame" % page)
+	var reversed := false
+	var deadline := Time.get_ticks_msec() + 1500
+	while Time.get_ticks_msec() < deadline and (menu.page_slide > 0.0 or not is_equal_approx(previous, goal)):
+		await process_frame
+		reversed = reversed or panel.position.x > previous + 0.01
+		previous = panel.position.x
+	check(not reversed and is_equal_approx(previous, goal), "%s moves directly to its final position" % page)
+
+
 func run() -> void:
 	MenuMotion.reduced = false
 	var client := make_sector("MotionPilot")
@@ -146,6 +166,9 @@ func run() -> void:
 	menu._process(0.0)
 	check(menu.start_button.modulate.a >= 0.7 and menu.ship_title.modulate.a >= 0.7, "Overview title and Start are readable immediately")
 	await check_shop_entrance(client)
+	await settle(0.3)
+	await check_panel_slide(client, "settings")
+	await check_panel_slide(client, "connection")
 
 	# The wallet counts toward a new balance but always holds the exact text.
 	menu.show_home()

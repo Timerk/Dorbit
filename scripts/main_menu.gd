@@ -856,6 +856,10 @@ func play_entrance() -> void:
 			page_slide = MenuMotion.PAGE_SLIDE
 			slide_tween.set_trans(Tween.TRANS_QUART)
 			slide_tween.tween_property(self, "page_slide", 0.0, MenuMotion.PAGE_FADE + 0.06)
+		# Settings and Connection do their own layout before the shell processes.
+		# Apply this entrance's offset on the first frame, even on a rapid switch.
+		if panel == sector.settings_menu.panel or panel == sector.session.menu:
+			fit_panel(panel, panel.size)
 		MenuMotion.stagger(panel, stagger_items)
 	else:
 		MenuMotion.settle(stagger_items)
