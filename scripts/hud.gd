@@ -56,9 +56,10 @@ var font: Font = StationUi.FONT
 var background: StyleBoxFlat
 var marker_labels: Array[Rect2] = []
 ## A later contact can project under an earlier caption. Place text only once
-## every fixed symbol is known, in the original order (locked target first).
+## every fixed symbol is known. The lock leads the priority queue.
 var marker_symbols: Array[Rect2] = []
 var reticle_bounds := Rect2()
+var priority_captions: Array[Callable] = []
 var pending_captions: Array[Callable] = []
 ## Keep a clear upper row while its contact stays on screen.
 var above_last_frame: Dictionary[int, bool] = {}
@@ -1072,6 +1073,7 @@ func _draw() -> void:
 func draw_flight() -> void:
 	marker_labels.clear()
 	marker_symbols.clear()
+	damage_labels.clear()
 	update_contract_panel()
 	if sector.preflight or (is_instance_valid(sector.main_menu) and sector.main_menu.visible) or not is_instance_valid(sector.player):
 		return
@@ -1148,8 +1150,9 @@ func draw_flight() -> void:
 	if sector.wingman != null and sector.wingman.ship.visible:
 		# Labelled as a bot wherever it appears; off screen, an edge arrow points to it.
 		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false, sector.wingman.ship)
-	draw_pending_captions()
-	draw_combat_feedback()
+	# Reserve the lock and navigation first. Routine captions can take the
+	# other side of a ship instead of pushing a confirmed hit out of view.
+	draw_pending_captions(true)
 	if not player.alive:
 		draw_rescue(center)
 	if sector.paused and not layout.editing:
@@ -1289,7 +1292,10 @@ func draw_target_panel() -> void:
 		return
 	meter(origin, "SHIELD", enemy.shield, enemy.max_shield, CYAN, target_shield)
 	meter(origin + Vector2(0, 43), "HULL", enemy.hull, enemy.max_hull, RED, target_hull)
-	paragraph(origin + Vector2(0, 81), fire_feedback(), 250, 16, RED if sector.auto_fire and not sector.weapon_status.is_empty() else MUTED)
+	var status_color := MUTED
+	if sector.auto_fire:
+		status_color = AMBER if sector.weapon_status.is_empty() else RED
+	paragraph(origin + Vector2(0, 81), fire_feedback(), 250, 16, status_color)
 
 
 func alien_marker(enemy: Alien) -> void:
@@ -1395,7 +1401,7 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 			if priority:
 				marker_caption(point, "%s / %d m" % [label, distance], color, true)
 			return
-		var stroke := 1.5 * contact_scale
+		var stroke := (1.1 if not priority and is_instance_valid(sector.target) else 1.5) * contact_scale
 		for corner: Vector2 in CORNERS:
 			var start := symbol.get_center() + corner * symbol.size * 0.5
 			draw_line(start, start - Vector2(corner.x * radius * 0.5, 0), Color(color, 0.85), stroke)
@@ -1420,7 +1426,7 @@ func draw_lock(point: Vector2, color: Color) -> float:
 		var bracket := PackedVector2Array([start - Vector2(corner.x * arm, 0).rotated(spin),
 			start, start - Vector2(0, corner.y * arm).rotated(spin)])
 		draw_polyline(bracket, Color(DAMAGE_OUTLINE, line.a * 0.9), 5.0 * contact_scale, true)
-		draw_polyline(bracket, line, 2.0 * contact_scale, true)
+		draw_polyline(bracket, line, 2.5 * contact_scale, true)
 	if progress >= 1.0:
 		var orbit := clock * 0.8
 		for index in 3:
@@ -1497,7 +1503,6 @@ func lift_damage(rect: Rect2, obstacles: Array[Rect2]) -> Rect2:
 ## Floating damage numbers, the hit marker on the locked target and kill confirmations.
 func draw_combat_feedback() -> void:
 	var camera := sector.player.camera
-	damage_labels.clear()
 	for offset in HudFeedback.SIZE:
 		var index := posmod(feedback.next - 1 - offset, HudFeedback.SIZE)
 		var age := feedback.age[index]
@@ -1580,10 +1585,16 @@ func reserve_player_hull() -> void:
 
 
 func marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height := 0.0, contact_id := 0) -> void:
-	pending_captions.append(draw_marker_caption.bind(point, caption, color, priority, height, contact_id))
+	var queue := priority_captions if priority else pending_captions
+	queue.append(draw_marker_caption.bind(point, caption, color, priority, height, contact_id))
 
 
-func draw_pending_captions() -> void:
+func draw_pending_captions(include_feedback := false) -> void:
+	for caption in priority_captions:
+		caption.call()
+	priority_captions.clear()
+	if include_feedback:
+		draw_combat_feedback()
 	for caption in pending_captions:
 		caption.call()
 	pending_captions.clear()
@@ -1592,15 +1603,23 @@ func draw_pending_captions() -> void:
 
 
 func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height: float, contact_id: int) -> void:
-	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_pixels)
+	var secondary := not priority and is_instance_valid(sector.target)
+	var pixels := roundi(14 * contact_scale) if secondary else caption_pixels
+	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
 	var origin := Vector2(clampf(point.x - text_size.x * 0.5 - 5, 12, size.x - text_size.x - 22), point.y - 16)
 	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority, height, contact_id)
 	if not rect.has_area():
 		return
 	marker_labels.append(rect)
-	draw_style_box(background, rect)
-	draw_rect(Rect2(rect.position + Vector2(1, 4), Vector2(2, rect.size.y - 8)), color)
-	text_at(rect.position + Vector2(7, 3 + font.get_ascent(caption_pixels)), caption, caption_pixels, color)
+	if secondary:
+		draw_rect(rect, Color(DAMAGE_OUTLINE, 0.72))
+		color = color.lerp(MUTED, 0.35)
+	else:
+		draw_style_box(background, rect)
+		draw_rect(Rect2(rect.position + Vector2(1, 4), Vector2(2, rect.size.y - 8)), color)
+		if contact_id != 0 and is_instance_valid(sector.target) and contact_id == sector.target.get_instance_id():
+			color = color.lerp(INK, 0.35)
+	text_at(rect.position + Vector2(7, 3 + font.get_ascent(pixels)), caption, pixels, color)
 
 
 func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id := 0) -> Rect2:
@@ -1663,6 +1682,9 @@ func over_card(rect: Rect2) -> bool:
 
 
 func occupied(rect: Rect2) -> bool:
+	for damage in damage_labels:
+		if damage.intersects(rect):
+			return true
 	for label: Rect2 in marker_labels:
 		if label.intersects(rect):
 			return true

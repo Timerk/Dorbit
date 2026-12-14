@@ -42,6 +42,7 @@ func run() -> void:
 	sector.select_target(alien)
 	for frame in range(3):
 		await process_frame
+	check_lock_guidance(hud, alien)
 
 	var feedback := hud.feedback
 	var before := feedback.spawned
@@ -225,6 +226,25 @@ func check_scale() -> void:
 	check(loaded.hud_scale == 1.3, "The HUD scale setting persists")
 
 
+func check_lock_guidance(hud: FlightHud, alien: Alien) -> void:
+	var nav := hud.navigation
+	nav.sync_waypoint()
+	var selected := nav.destination()
+	var camera := sector.player.camera
+	var original := alien.global_position
+	alien.global_position = camera.to_global(Vector3(0, 0, -80))
+	check(nav.compact_guidance(selected), "An on-screen lock only needs bearing and height guidance")
+	check(not nav.compact_guidance(nav.safe_contact), "Re-entry keeps full guidance even with a visible lock")
+	hud.layout.editing = true
+	check(not nav.compact_guidance(selected), "The editor keeps the full destination card")
+	hud.layout.editing = false
+	alien.global_position = camera.to_global(Vector3(200, 0, -40))
+	check(not nav.compact_guidance(selected), "A target beyond the side edge restores full guidance")
+	alien.global_position = camera.to_global(Vector3(0, 0, 80))
+	check(not nav.compact_guidance(selected), "A target behind the pilot restores full guidance")
+	alien.global_position = original
+
+
 func check_hull_projection(hud: FlightHud) -> void:
 	var camera := sector.player.camera
 	var ally := Pilot.new()
@@ -249,6 +269,10 @@ func check_contact_captions(hud: FlightHud) -> void:
 	var below := Rect2(537, 328, 150, 24)
 	hud.marker_symbols.assign([scout])
 	check(hud.caption_rect(below, false) == below, "An isolated scout keeps its caption below")
+	hud.damage_labels.assign([below])
+	var clear_of_hit := hud.caption_rect(below, false)
+	check(clear_of_hit.has_area() and clear_of_hit.end.y < scout.position.y, "An ordinary caption moves above its ship to leave a hit visible")
+	hud.damage_labels.clear()
 	hud.marker_symbols.append(gate)
 	var above := hud.caption_rect(below, false)
 	check(above.has_area() and above.end.y < scout.position.y, "A nearby gate moves the scout caption above its own bracket")
