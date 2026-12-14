@@ -583,7 +583,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("cycle_target"):
 		cycle_target()
 	if event.is_action_pressed("select_target"):
-		pick_target(get_viewport().get_mouse_position())
+		pick_target(event.position if event is InputEventMouseButton else get_viewport().get_mouse_position())
 	if event.is_action_pressed("fire"):
 		if is_instance_valid(target) and target.alive:
 			auto_fire = not auto_fire

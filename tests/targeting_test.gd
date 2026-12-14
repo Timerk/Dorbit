@@ -42,6 +42,16 @@ func run() -> void:
 	sector.aliens[4].position = Vector3(900, 200, -100)
 	await sync_physics()
 	var camera := sector.player.camera
+	# The headless cursor stays parked away from the projected alien.
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = camera.unproject_position(sector.aliens[1].global_position)
+	click.pressed = true
+	root.push_input(click, true)
+	check(sector.target == sector.aliens[1], "First click selects the alien at the press position even when the cursor is elsewhere")
+	click = click.duplicate()
+	click.pressed = false
+	root.push_input(click, true)
 	await target_at(camera.unproject_position(sector.aliens[2].global_position))
 	check(sector.target == sector.aliens[2], "Tab selects the enemy nearest the cursor rather than the pilot")
 	# Input and drawing can both run before the next weapon check.

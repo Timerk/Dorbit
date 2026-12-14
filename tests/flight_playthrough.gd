@@ -133,10 +133,8 @@ func feedback_checks() -> void:
 	if rendered:
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE_BUTTON_LEFT
-		click.position = sector.player.camera.unproject_position(sector.alien.position)
-		# Selection reads the viewport cursor; an injected event does not move it.
-		root.warp_mouse(click.position)
-		await process_frame
+		# Input.parse_input_event expects window coordinates before viewport scaling.
+		click.position = root.get_final_transform() * sector.player.camera.unproject_position(sector.alien.position)
 		click.pressed = true
 		# A slow draw can expire a scene timer before the press is delivered.
 		# Dispatch both edges through the input queue before checking selection.
