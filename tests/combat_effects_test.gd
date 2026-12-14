@@ -147,7 +147,7 @@ func pilot_contact_checks(world: Node3D) -> void:
 	check(local.normalized().distance_to(ray) < 0.001 and on_chase_silhouette(pilot, endpoint),
 		"An oblique laser meets the Waymark silhouette, excluding runtime meshes")
 	extra.free()
-	for incoming: Vector3 in [Vector3(0, 0.16, -1), Vector3(-0.25, 0.09, -1), Vector3(0.35, -0.07, -1)]:
+	for incoming: Vector3 in [Vector3(0, 0.16, -1), Vector3(-0.25, 0.09, -1), Vector3(0.35, -0.07, -1), Vector3(-0.35, 0.21, -1)]:
 		var offset := SectorVisuals.hull_contact(pilot, model.global_basis * incoming.normalized())
 		check(on_chase_silhouette(pilot, model.global_position + offset),
 			"An incoming beam from %s ends on the visible Waymark in chase view" % incoming)

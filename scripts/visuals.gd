@@ -560,9 +560,9 @@ static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
 		var model: Node3D = ship.model
 		var box := hull_bounds(model)
 		if box.has_volume() and not direction.is_zero_approx():
-			# Intersect an inset ellipsoid, avoiding empty corners above
-			# swept wings and the taper from the cockpit to the nose.
-			var radii := box.size * Vector3(0.14, 0.23, 0.12)
+			# Aim into the central fifth of the hull. The depth test stops the
+			# ribbon at the plating even on the taper ahead of the cockpit.
+			var radii := box.size * 0.1
 			var ray := model.global_basis.inverse() * direction
 			return model.global_basis * box.get_center() + direction * (1.0 / (ray / radii).length() + HULL_FLASH_OFFSET)
 	# Visual mesh bounds approximate the surface, so sparks are not buried in long noses.
