@@ -458,8 +458,8 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	CombatVfx.laser(parent, start, finish, hostile, ammo_type)
 
 
-static func explosion(parent: Node3D, location: Vector3, diameter: float = 9.7) -> void:
-	CombatVfx.explosion(parent, location, diameter)
+static func explosion(parent: Node3D, location: Vector3, diameter: float = 9.7, victim: SpaceShip = null) -> void:
+	CombatVfx.explosion(parent, location, diameter, victim)
 
 
 static func destruction_size(ship: SpaceShip) -> float:

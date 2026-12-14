@@ -141,12 +141,12 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 	var size := SectorVisuals.destruction_size(ship)
 	SectorVisuals.laser(world, point + Vector3.BACK * 50.0, point, false)
 	ship.take_damage(ship.hull + 1.0, null)
-	var wreck := CombatVfx.breakup_at(world, point, size)
+	var wreck := CombatVfx.breakup_at(world, point, size, ship)
 	check(ship.velocity.is_zero_approx() and wreck.drift.x > 0.0 and wreck.drift.z < 0.0,
 		"Destruction retains pre-death motion and the laser impulse after the hidden body stops")
 	check(CombatVfx.breakup_at(world, point + Vector3.UP * 30, size).drift.is_zero_approx(),
 		"An unmatched destruction cue cannot inherit a nearby fight's momentum")
-	SectorVisuals.explosion(world, point, size)
+	SectorVisuals.explosion(world, point, size, ship)
 	var blast := get_nodes_in_group("destruction_feedback")[0] as CombatEffect
 	var pieces: Array[MeshInstance3D] = []
 	var gas: Array[MeshInstance3D] = []
@@ -177,10 +177,18 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 		effect.free()
 	ship.reset_health()
 	CombatVfx.rocket_blast(world, point, true)
-	check(CombatVfx.breakup_at(world, point, size).rocket and get_nodes_in_group("destruction_feedback").is_empty(),
-		"A rocket selects a faster breakup without creating a second destruction root")
-	SectorVisuals.laser(world, point + Vector3.BACK * 50.0, point, false)
-	check(not CombatVfx.breakup_at(world, point, size).rocket, "A later laser replaces the rocket cue")
+	check(not CombatVfx.recent_contact(ship) and get_nodes_in_group("destruction_feedback").is_empty(),
+		"A missing rocket never marks a nearby hull or creates a destruction root")
+	CombatVfx.record_contact(ship, Vector3.RIGHT, true)
+	ship.take_damage(1.0, null)
+	ship.take_damage(ship.hull + ship.shield + 1.0, null)
+	wreck = CombatVfx.breakup_at(world, point, size, ship)
+	check(not wreck.rocket and wreck.drift.is_zero_approx(), "An earlier nonlethal rocket cannot supply the killing impulse")
+	ship.reset_health()
+	CombatVfx.record_contact(ship, Vector3.RIGHT, true)
+	ship.take_damage(ship.hull + ship.shield + 1.0, null)
+	wreck = CombatVfx.breakup_at(world, point, size, ship)
+	check(wreck.rocket and wreck.drift.x < 0.0, "A direct lethal rocket retains its faster breakup and impulse")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 
@@ -211,12 +219,6 @@ func destruction_checks() -> void:
 		check(absf(diameter - bounds.size.length()) < 0.001, kind + " explosion size matches its actual scaled visual bounds")
 		alien.free()
 	check(sizes[0] < sizes[1] and sizes[1] < sizes[2], "Scout, Sentinel and Heavy destruction sizes increase with the modeled ship")
-	var remote := Alien.new()
-	remote.snapshot_buffer.push(6, Vector3.ZERO, Vector3.ZERO)
-	remote.snapshot_buffer.push(9, Vector3.RIGHT, Vector3.ZERO)
-	check(CombatVfx.ship_velocity(remote).is_equal_approx(Vector3.RIGHT * 20.0) and remote.snapshot_buffer.samples.size() == 2,
-		"Remote alien debris inherits snapshot velocity without advancing interpolation")
-	remote.free()
 	var overlord := Alien.new()
 	overlord.kind = "Overlord"
 	root.add_child(overlord)
@@ -283,8 +285,66 @@ func destruction_checks() -> void:
 	sector.loot.apply_drop(id, {})
 	await process_frame
 	check(not sector.loot.meshes.has(id), "Removing a drop cannot resurrect its visual")
+	snapshot_breakup_checks()
 	sector.queue_free()
 	await process_frame
+
+
+func snapshot_breakup_checks() -> void:
+	var combat := sector.session.combat
+	var enemy := sector.alien
+	enemy.reset_health()
+	enemy.simulation_authority = false
+	sector.settings.effects_quality = 2
+	sector.settings.reduce_motion = false
+	var point := enemy.position
+	var size := SectorVisuals.destruction_size(enemy)
+	var neighbour := Alien.new()
+	neighbour.kind = enemy.kind
+	neighbour.render_enabled = false
+	sector.add_child(neighbour)
+	neighbour.position = point
+	neighbour.velocity = Vector3.DOWN * 8.0
+	var live := combat.pack_alien(enemy)
+	live["position"] = point - Vector3.RIGHT * 0.25
+	combat.apply_alien(live, 6)
+	var normal := Vector3(3, 0, 4).normalized()
+	RocketEffect.spawn(sector, {"target": enemy.alien_id, "life": enemy.life, "id": "early", "kind": "r-310",
+		"index": 0, "count": 1, "origin": enemy.position + normal * 20.0})
+	RocketEffect.resolve(sector, "early", enemy.position, true)
+	var pool := EffectParticles.pool(sector)
+	var sparks := pool.emitters["blast_sparks"][pool.next_index["blast_sparks"] - 1] as GPUParticles3D
+	check(sparks.global_basis.y.normalized().is_equal_approx(normal) and CombatVfx.recent_contact(enemy),
+		"Even a rocket resolved before its first frame sprays back along its approach")
+	# No final laser cue. The live sample after the rocket is the last motion.
+	live = combat.pack_alien(enemy)
+	live["position"] = point
+	combat.apply_alien(live, 9)
+	var dead := live.duplicate()
+	dead.merge({"alive": false, "hull": 0.0, "position": point + Vector3.RIGHT * 0.002}, true)
+	combat.apply_alien(dead, 12)
+	var victim := CombatVfx.snapshot_victim(sector, point, size)
+	var wreck := CombatVfx.breakup_at(sector, point, size, victim)
+	check(victim == enemy and enemy.snapshot_buffer.samples.size() == 1 and wreck.drift.is_equal_approx(Vector3.RIGHT * 2.75),
+		"The dead snapshot preserves the last live slope even with a closer same-size survivor")
+	check(not wreck.rocket, "A delayed or lost laser cue cannot turn an earlier rocket into a replicated killing blow")
+	neighbour.alive = false
+	check(CombatVfx.snapshot_victim(sector, point, size) == null, "Two possible victims leave the breakup neutral")
+	neighbour.alive = true
+	combat.apply_alien(live, 15)
+	check(not enemy.has_meta("visual_drift"), "Respawn discards wreck motion")
+	live = live.duplicate()
+	live["position"] = point + Vector3.UP * 0.25
+	combat.apply_alien(live, 18)
+	sector.session.active = true
+	combat.show_explosion(point, size)
+	sector.session.active = false
+	var effect := get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
+	var pending := effect.get_meta("pending_breakup") as CombatVfx.Breakup
+	check(pending.drift.is_zero_approx() and effect.global_position == point, "A cue before death never borrows a live ship's motion")
+	combat.apply_alien(dead, 21)
+	check(pending.drift.is_equal_approx(Vector3.UP * 2.75) and not effect.has_meta("pending_breakup"),
+		"The later lethal snapshot supplies motion to the existing breakup")
 
 
 func sector_effect_checks() -> void:

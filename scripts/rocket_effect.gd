@@ -35,6 +35,8 @@ static func spawn(parent: Sector, event: Dictionary) -> void:
 	effect.bend = Vector3(cos(angle), sin(angle), 0) * (18.0 if event["count"] > 1 else 0.0)
 	parent.add_child(effect)
 	effect.global_position = event["origin"]
+	# A short flight can resolve before the first rendered frame.
+	effect.face_target(enemy.global_position + effect.bend)
 	effect.add_to_group("transient_feedback")
 	effect.add_to_group("rocket_feedback")
 	SectorVisuals.box(effect, Vector3.ZERO, Vector3(0.28, 0.28, 1.5), SectorVisuals.material(Color("d9dee5")))
@@ -117,9 +119,15 @@ func _process(delta: float) -> void:
 		retire()
 		return
 	var destination := enemy.global_position + bend * maxf(0.0, 1.0 - age * 1.5)
-	var offset := destination - global_position
-	if offset.length_squared() > 0.01:
-		look_at(destination, Vector3.RIGHT if absf(offset.normalized().dot(Vector3.UP)) > 0.98 else Vector3.UP)
+	if face_target(destination):
 		global_position = global_position.move_toward(destination, speed * delta)
 	trail.scale.y = 5.0 * (0.85 + sin(age * 50) * 0.15)
 	engine.set_instance_shader_parameter("opacity", 0.8 + sin(age * 73.0) * 0.2)
+
+
+func face_target(destination: Vector3) -> bool:
+	var offset := destination - global_position
+	if offset.length_squared() <= 0.01:
+		return false
+	look_at(destination, Vector3.RIGHT if absf(offset.normalized().dot(Vector3.UP)) > 0.98 else Vector3.UP)
+	return true

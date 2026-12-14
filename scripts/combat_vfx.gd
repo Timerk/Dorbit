@@ -13,6 +13,8 @@ const LASER_DURATION: float = 0.18
 const SHIELD_DURATION: float = 0.4
 const SHATTER_DURATION: float = 0.65
 const HIT_MEMORY_MSEC: int = 500
+# Public snapshot positions are rounded to 1/256 m per axis.
+const WRECK_TOLERANCE: float = 0.01
 const SHIELD_CELL_SCALE: float = 7.0 # Hex cells per unit of the shield shader's projected plane.
 const SHATTER_CELLS: float = 3.6 # Radius of the shed patch, in cells.
 # Breach flare size is a multiple of the shield radius.
@@ -67,13 +69,18 @@ const COMPATIBILITY_DEBRIS_GLOW: float = 1.0
 const WARM_LIGHT_RANGE: float = 120.0
 
 
-## Frozen at the destruction cue. The root stays at the loot position while
+## The root stays at the loot position while
 ## the two sides of the hull and the burning gas carry on moving.
 class Breakup:
 	var frame := Basis.IDENTITY
 	var drift := Vector3.ZERO
 	var rocket := false
 	var reduced := false
+
+	func inherit_motion(speed: Vector3, size: float, hit: Vector3 = Vector3.ZERO) -> void:
+		drift = (speed * 0.55).limit_length(size * 1.1) - hit * size * 0.38
+		if reduced:
+			drift *= 0.35
 
 
 ## True on Forward+ (the Cinematic renderer) and Mobile, false on Compatibility.
@@ -117,7 +124,6 @@ static func record_contact(target: SpaceShip, normal: Vector3, rocket: bool) -> 
 	target.set_meta("visual_hit_direction", null if normal.is_zero_approx() else normal)
 	target.set_meta("visual_hit_time", Time.get_ticks_msec())
 	target.set_meta("visual_rocket_hit", rocket)
-	target.set_meta("visual_drift", ship_velocity(target))
 
 
 static func recent_contact(ship: Node) -> bool:
@@ -183,6 +189,13 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 	var world := ship.get_parent() as Node3D
 	if world == null or not (shield_hit or hull_hit):
 		return
+	var contact_direction: Vector3 = ship.get_meta("visual_hit_direction", Vector3.ZERO) if recent_contact(ship) else Vector3.ZERO
+	# Direct damage presents synchronously after subtracting hull, before stopping
+	# the body. Consume nonlethal contacts even when the effect pool is full.
+	if ship is SpaceShip and ship.simulation_authority and ship.hull <= 0.0:
+		ship.set_meta("visual_drift", ship.velocity)
+	elif ship.has_meta("visual_hit_time"):
+		ship.remove_meta("visual_hit_time")
 	SectorVisuals.sound(ship, "hull" if hull_hit else "shield", location)
 	var shatter := shield_hit and shield_broke
 	var duration := SHATTER_DURATION if shatter else SHIELD_DURATION
@@ -191,13 +204,10 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 		return
 	if ship is SpaceShip:
 		effect.follow = weakref(ship)
-		# Both local death and replicated health clear velocity after the final hit.
-		if not recent_contact(ship):
-			ship.set_meta("visual_drift", ship_velocity(ship))
 	var camera := ship.get_viewport().get_camera_3d()
 	var direction := (camera.global_position - location).normalized() if camera != null else Vector3.BACK
-	if recent_contact(ship):
-		direction = ship.get_meta("visual_hit_direction", direction)
+	if not contact_direction.is_zero_approx():
+		direction = contact_direction
 	if direction.is_zero_approx():
 		direction = Vector3.BACK
 	var radius := SectorVisuals.shield_radius(ship)
@@ -302,7 +312,7 @@ static func scorch(ship: Node3D, contact: Vector3) -> void:
 	mark.set_meta("cooling", cooling)
 
 
-static func explosion(parent: Node3D, location: Vector3, diameter: float) -> void:
+static func explosion(parent: Node3D, location: Vector3, diameter: float, victim: SpaceShip = null) -> void:
 	SectorVisuals.sound(parent, "destruction", location)
 	var effect := SectorVisuals.feedback_root(parent, location, SectorVisuals.EXPLOSION_DURATION, SectorVisuals.DESTRUCTION_LIMIT)
 	if effect == null:
@@ -310,7 +320,9 @@ static func explosion(parent: Node3D, location: Vector3, diameter: float) -> voi
 	effect.add_to_group("destruction_feedback")
 	var size := maxf(diameter, 1.0)
 	effect.set_meta("diameter", size)
-	var wreck := breakup_at(parent, location, size)
+	var wreck := breakup_at(parent, location, size, victim)
+	if victim == null:
+		effect.set_meta("pending_breakup", wreck)
 	blast(effect, parent, location, size, wreck)
 	if not wreck.reduced:
 		CameraShake.add(parent, clampf(size / 14.0, 0.25, 0.85), location, 90.0 + size * 10.0)
@@ -322,14 +334,12 @@ static func rocket_blast(parent: Node3D, location: Vector3, hit: bool, rocket: R
 	if effect == null:
 		return
 	if hit:
+		var normal := Vector3.ZERO
 		var target: Alien = rocket.target.get_ref() as Alien if rocket != null else null
 		if target != null and target.life == rocket.encounter:
-			record_contact(target, rocket.global_basis.z.normalized(), true)
-		else:
-			var nearby := SectorVisuals.shot_target(parent, location)
-			if nearby != null:
-				record_contact(nearby, Vector3.ZERO, true)
-		blast(effect, parent, location, 3.2)
+			normal = rocket.global_basis.z.normalized()
+			record_contact(target, normal, true)
+		blast(effect, parent, location, 3.2, null, normal)
 		var sector := SectorVisuals.sector_of(parent)
 		if sector != null and not sector.settings.reduce_motion:
 			CameraShake.add(parent, 0.3, location, 70.0)
@@ -387,17 +397,44 @@ static func clear_ship(ship: Node) -> void:
 			transit.stop()
 
 
-static func ship_velocity(ship: SpaceShip) -> Vector3:
-	# Remote aliens are drawn from snapshots without updating body velocity.
-	if ship is Alien and ship.snapshot_buffer.samples.size() >= 2:
-		var buffer: SnapshotBuffer = ship.snapshot_buffer
-		return buffer.slope(buffer.samples.size() - 1) * ServerClock.TICK_RATE
-	return ship.velocity
+## Capture the last live motion before a lethal snapshot clears interpolation.
+## If the reliable cue arrived first, its fragments are already in flight.
+static func snapshot_death(ship: SpaceShip, point: Vector3, buffer: SnapshotBuffer) -> void:
+	var speed := ship.velocity
+	if buffer != null and buffer.samples.size() >= 2:
+		speed = buffer.slope(buffer.samples.size() - 1) * ServerClock.TICK_RATE
+	ship.set_meta("visual_drift", speed)
+	var size := SectorVisuals.destruction_size(ship)
+	var pending: CombatEffect
+	for effect: Node3D in ship.get_tree().get_nodes_in_group("destruction_feedback"):
+		if effect.get_parent() != ship.get_parent() or effect.is_queued_for_deletion() or not effect.has_meta("pending_breakup"):
+			continue
+		if point.distance_to(effect.global_position) <= WRECK_TOLERANCE and is_equal_approx(size, effect.get_meta("diameter")):
+			if pending != null:
+				return
+			pending = effect as CombatEffect
+	if pending != null:
+		var wreck := pending.get_meta("pending_breakup") as Breakup
+		wreck.inherit_motion(speed, size)
+		pending.remove_meta("pending_breakup")
 
 
-## The reliable kill only carries a point and diameter. Look for its rendered
-## hull, including one hidden by a lethal snapshot, without depending on it.
-static func breakup_at(parent: Node3D, location: Vector3, size: float) -> Breakup:
+## The reliable cue has no identity. Only a unique dead hull at the server
+## position can confirm it. A live neighbour is never evidence of a death.
+static func snapshot_victim(parent: Node3D, point: Vector3, size: float) -> SpaceShip:
+	var sector := SectorVisuals.sector_of(parent)
+	var victim: SpaceShip
+	for child in parent.get_children():
+		if not child is SpaceShip or child.alive or (sector != null and child.map_id != sector.map_id):
+			continue
+		if point.distance_to(child.global_position) <= WRECK_TOLERANCE and is_equal_approx(SectorVisuals.destruction_size(child), size):
+			if victim != null:
+				return null
+			victim = child
+	return victim
+
+
+static func breakup_at(parent: Node3D, location: Vector3, size: float, hull: SpaceShip = null) -> Breakup:
 	var wreck := Breakup.new()
 	var sector := SectorVisuals.sector_of(parent)
 	wreck.reduced = sector != null and sector.settings.reduce_motion
@@ -405,26 +442,16 @@ static func breakup_at(parent: Node3D, location: Vector3, size: float) -> Breaku
 	var view := camera.global_position - location if camera != null else Vector3.BACK
 	view = Vector3.BACK if view.is_zero_approx() else view.normalized()
 	var wing := Vector3.RIGHT
-	var closest := 36.0
-	var hull: SpaceShip
-	for child in parent.get_children():
-		if not child is SpaceShip or (sector != null and child.map_id != sector.map_id):
-			continue
-		var distance := location.distance_squared_to(child.global_position)
-		if distance < closest and is_equal_approx(SectorVisuals.destruction_size(child), size):
-			closest = distance
-			hull = child
 	if hull != null:
 		wing = hull.global_basis.x
-		var speed := ship_velocity(hull)
-		if not hull.alive:
-			speed = hull.get_meta("visual_drift", speed)
-		wreck.drift = (speed * 0.55).limit_length(size * 1.1)
-		if recent_contact(hull):
+		var hit := Vector3.ZERO
+		# Replicated contact and death messages don't identify the killing
+		# shot. A lost or late laser must never promote an earlier rocket.
+		if hull.simulation_authority and not hull.alive and recent_contact(hull):
 			wreck.rocket = hull.get_meta("visual_rocket_hit", false)
-			var hit: Vector3 = hull.get_meta("visual_hit_direction", Vector3.ZERO)
-			wreck.drift -= hit * size * 0.38
+			hit = hull.get_meta("visual_hit_direction", Vector3.ZERO)
 			wing -= hit * 0.65
+		wreck.inherit_motion(hull.get_meta("visual_drift", hull.velocity), size, hit)
 	# Keep separation legible even when the ship is seen edge on.
 	wing = wing.slide(view)
 	if wing.length_squared() < 0.09:
@@ -433,14 +460,12 @@ static func breakup_at(parent: Node3D, location: Vector3, size: float) -> Breaku
 	if randf() < 0.5:
 		axis = -axis
 	wreck.frame = Basis(axis, view.cross(axis), view)
-	if wreck.reduced:
-		wreck.drift *= 0.35
 	return wreck
 
 
 ## Multi-stage blast: white-hot flash, rolling fireballs, shockwave, debris, then
 ## embers and lingering smoke. A rocket detonation alone has no wreck.
-static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size: float, wreck: Breakup = null) -> void:
+static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size: float, wreck: Breakup = null, normal: Vector3 = Vector3.ZERO) -> void:
 	var high := SectorVisuals.effects_quality(parent) > 1
 	var destruction := wreck != null
 	var reduced := destruction and wreck.reduced
@@ -489,7 +514,7 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 			debris(effect, size, wreck)
 	# Stage 4: sparks, burning debris trails, embers and smoke from the pooled emitters.
 	var scale := size / 8.0
-	var jet := wreck.frame.x if destruction else random_direction()
+	var jet := wreck.frame.x if destruction else normal
 	EffectParticles.burst(parent, "blast_sparks", location, jet, scale * (0.8 if reduced else 1.65), HULL_FLASH, 0.5 if reduced else 1.0)
 	EffectParticles.burst(parent, "embers", location, Vector3.ZERO, scale * 1.2, Color.WHITE, 1.0)
 	EffectParticles.burst(parent, "smoke", location, Vector3.ZERO, scale * 1.5, Color.WHITE, 1.0 if destruction else 0.5)
@@ -503,9 +528,9 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 	# A rocket tears both sides open together. A laser burns through to the
 	# opposite side later. Even Low keeps the three distinct ignition points.
 	var breach := 0.08 if wreck.rocket else randf_range(0.16, 0.22)
-	fire_puff(effect, Vector3.ZERO, size, 1.0, 0.0, wreck.drift)
-	fire_puff(effect, axis * spread * 0.36, size * 0.62, 0.85, 0.04, wreck.drift)
-	fire_puff(effect, -axis * spread * 0.43, size * 0.78, 0.95, breach, wreck.drift)
+	fire_puff(effect, Vector3.ZERO, size, 1.0, 0.0, wreck)
+	fire_puff(effect, axis * spread * 0.36, size * 0.62, 0.85, 0.04, wreck)
+	fire_puff(effect, -axis * spread * 0.43, size * 0.78, 0.95, breach, wreck)
 	if not high:
 		return
 	var count := 3 + randi() % 3
@@ -515,10 +540,10 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 		var late := index % 2 == 0
 		var delay := (breach if late else 0.0) + randf_range(0.04, 0.16)
 		var offset := axis * (-0.38 if late else 0.22) + random_direction() * 0.3
-		fire_puff(effect, offset * spread, size * randf_range(0.42, 0.76), randf_range(0.6, 0.9), delay, wreck.drift)
+		fire_puff(effect, offset * spread, size * randf_range(0.42, 0.76), randf_range(0.6, 0.9), delay, wreck)
 
 
-static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat: float, delay: float, drift: Vector3 = Vector3.ZERO) -> void:
+static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat: float, delay: float, wreck: Breakup = null) -> void:
 	var puff := SectorVisuals.effect_mesh(effect, "glow", "fireball_material", offset, Vector3.ONE * scale)
 	puff.set_instance_shader_parameter("seed", randf())
 	puff.set_instance_shader_parameter("heat", heat)
@@ -531,8 +556,12 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 		tween.tween_callback(puff.show).set_delay(delay)
 	tween.tween_method(func(value: float): puff.set_instance_shader_parameter("progress", value), 0.0, 1.0, lifetime).set_delay(delay)
 	tween.tween_property(puff, "scale", puff.scale * 2.1, lifetime).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	puff.position += drift * delay
-	tween.tween_property(puff, "position", offset * 2.2 + drift * (delay + lifetime * 0.42), lifetime).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	# Read motion at draw time like the fragments, including on Low.
+	var expand := func(t: float):
+		puff.position = offset * (1.0 + 1.2 * t)
+		if wreck != null:
+			puff.position += wreck.drift * (delay + lifetime * 0.42 * t)
+	tween.tween_method(expand, 0.0, 1.0, lifetime).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tween.chain().tween_callback(puff.queue_free)
 
 
