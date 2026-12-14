@@ -70,12 +70,15 @@ void fragment() {
 		float tear = exp(-torn * torn) * exp(-t * 4.0);
 		// For a moment the failing field crackles over the whole bubble in flickering
 		// arcs along the lattice, then nothing is left: a 0 shield shows no dome.
+		// A brief bright rim outlines the bubble as it fails; the centre stays clear
+		// so the ship reads through the break.
 		float crackle_frame = floor(TIME * 36.0);
 		float arcs = step(0.72, hash2(cell.zw * 1.37 + crackle_frame)) * edges;
-		float crackle = (arcs * 1.2 + rim * 0.45) * exp(-t * 10.0);
-		intensity = (tear * (edges * 1.6 + 0.25) + crackle + flash * 1.6) * far_fade;
+		float crackle = arcs * exp(-t * 10.0) + rim * 1.1 * exp(-t * 14.0);
+		intensity = (tear * (edges * 1.6 + 0.2) + crackle + flash * 0.7) * far_fade;
 	}
 	vec3 white = vec3(0.75, 0.95, 1.0);
-	ALBEDO = mix(tint.rgb, white, clamp(wave * 0.6 + flash * 0.3 + edges * 0.2, 0.0, 1.0)) * intensity;
+	float whiten = shatter > 0.5 ? flash * 0.25 + edges * 0.15 : wave * 0.6 + flash * 0.3 + edges * 0.2;
+	ALBEDO = mix(tint.rgb, white, clamp(whiten, 0.0, 1.0)) * intensity;
 	ALPHA = 1.0;
 }

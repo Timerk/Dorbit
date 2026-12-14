@@ -272,6 +272,11 @@ func sector_effect_checks() -> void:
 	check(enemy.alive and float(shell.get_instance_shader_parameter("shatter")) == 1.0, "Direct damage that empties the shield shatters it")
 	# The break sheds hex shards around the hit, sparks the hull, then leaves no dome.
 	var breaking := shell.get_parent() as CombatEffect
+	var rim := false
+	for light: MeshInstance3D in breaking.find_children("*", "MeshInstance3D", true, false):
+		if light.material_override == SectorVisuals.effect_resource("glow_material") and light.position.is_zero_approx():
+			rim = light.get_instance_shader_parameter("ring") == true
+	check(rim, "The shield flashes at the rim and leaves the ship visible in the centre")
 	var shards := breaking.get_node_or_null("ShieldShards") as MeshInstance3D
 	check(shards != null and shards.mesh == SectorVisuals.effect_resource("shield_shards") and shards.material_override == SectorVisuals.effect_resource("shards_material"), "A shield break sheds hex shards")
 	var hit_direction: Vector3 = shell.get_instance_shader_parameter("hit_direction")
@@ -328,6 +333,13 @@ func sector_effect_checks() -> void:
 	if factories is Array:
 		check((factories as Array).has(CombatVfx.build_warm_probe), "Combat effects register their warm-up probe with the loading passes")
 	var probe := CombatVfx.build_warm_probe()
+	var warmed := {}
+	for emitter: GPUParticles3D in probe.find_children("*", "GPUParticles3D", true, false):
+		if emitter.emitting and not emitter.local_coords:
+			warmed[emitter.draw_pass_1] = true
+	for look: String in ["sparks", "embers", "debris", "shards", "smoke"]:
+		check(warmed.has(EffectParticles.draw_mesh(look)), "Warm-up draws the live world-space %s variant" % look)
+	check(probe.has_node("EffectLightWarmup") == (not CombatVfx.cinematic()), "Only Compatibility needs a light to warm lit variants")
 	var drawn := {}
 	for visual: GeometryInstance3D in probe.find_children("*", "GeometryInstance3D", true, false):
 		if visual is MeshInstance3D and visual.material_override != null:

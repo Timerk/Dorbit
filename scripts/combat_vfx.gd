@@ -14,6 +14,11 @@ const SHIELD_DURATION: float = 0.4
 const SHATTER_DURATION: float = 0.65
 const SHIELD_CELL_SCALE: float = 7.0 # Hex cells per unit of the shield shader's projected plane.
 const SHATTER_CELLS: float = 3.6 # Radius of the shed patch, in cells.
+# Shield break flare, as multiples of the shield radius. The glow shader draws its ring
+# at 0.85 of the quad's half-size, so 2.35 puts the ring on the bubble's outline.
+const BREACH_SIZE: float = 0.75
+const BREACH_ENERGY: float = 2.4
+const RIM_RING_SIZE: float = 2.35
 const SCORCH_MARKS: int = 3 # Molten spots kept per ship, reused oldest first.
 const SCORCH_COOLING: float = 2.4
 const SHIELD_TINT := Color("65dfff")
@@ -30,7 +35,8 @@ const CINEMATIC_LASER_HALO: float = 1.9
 const CINEMATIC_SPARK_GAIN: float = 1.8
 const CINEMATIC_FLASH_SCALE: float = 2.3
 const CINEMATIC_FLASH_ENERGY: float = 1.6
-const CINEMATIC_SHARD_GAIN: float = 1.2
+const CINEMATIC_SHARD_GAIN: float = 0.6
+const COMPATIBILITY_SHARD_GAIN: float = 1.25
 # Compatibility has no HDR glow: the shield's faint shell needs more presence. Smoke is
 # lit on both renderers; Compatibility has no bloom or fog to lift it off black space, so it
 # gets more scattered light and opacity.
@@ -59,6 +65,8 @@ const CINEMATIC_TRAIL_ENERGY: float = 1.8
 const COMPATIBILITY_TRAIL_ENERGY: float = 2.6
 const COMPATIBILITY_TRAIL_TAIL: float = 2.4
 const COMPATIBILITY_DEBRIS_GLOW: float = 1.0
+# Reach of the warm-up probe's light on Compatibility (see build_warm_probe).
+const WARM_LIGHT_RANGE: float = 120.0
 
 
 ## True on Forward+ (the Cinematic renderer) and Mobile, false on Compatibility.
@@ -90,7 +98,7 @@ static func tune_material(key: String, surface: ShaderMaterial) -> void:
 		"shockwave_material":
 			surface.set_shader_parameter("rim_gain", 1.6 if full else 1.0)
 		"shards_material":
-			surface.set_shader_parameter("hdr_gain", CINEMATIC_SHARD_GAIN if full else 1.0)
+			surface.set_shader_parameter("hdr_gain", CINEMATIC_SHARD_GAIN if full else COMPATIBILITY_SHARD_GAIN)
 		"trail_material":
 			surface.set_shader_parameter("energy", CINEMATIC_TRAIL_ENERGY if full else COMPATIBILITY_TRAIL_ENERGY)
 			surface.set_shader_parameter("tail_gain", 1.0 if full else COMPATIBILITY_TRAIL_TAIL)
@@ -213,16 +221,19 @@ static func shield_break(effect: CombatEffect, ship: Node3D, location: Vector3, 
 	shards.basis = shield_frame(direction).scaled(Vector3.ONE * radius * 1.04)
 	shards.set_instance_shader_parameter("tint", SHIELD_TINT)
 	shards.create_tween().tween_method(func(value: float): shards.set_instance_shader_parameter("progress", value), 0.0, 1.0, SHATTER_DURATION)
-	# A white-hot starburst at the breach and a wide blue bloom over the bubble.
-	var breach := SectorVisuals.glow(effect, direction * radius, Vector2.ONE * radius * 1.3, Color(0.85, 0.97, 1.0), 0.2)
+	# A short, tight flare at the breach and a cyan ring that flashes round the
+	# bubble's outline and spreads. A wide soft bloom over the whole bubble summed
+	# with the shards into a white ball that hid the ship, so the centre stays clear.
+	var breach := SectorVisuals.glow(effect, direction * radius, Vector2.ONE * radius * BREACH_SIZE, SHIELD_TINT.lerp(Color.WHITE, 0.45), 0.12)
 	breach.set_instance_shader_parameter("star", true)
-	breach.set_instance_shader_parameter("energy", 5.0)
-	var bloom := SectorVisuals.glow(effect, direction * radius * 0.6, Vector2.ONE * radius * 2.6, SHIELD_TINT, 0.32)
-	bloom.set_instance_shader_parameter("energy", 1.6)
-	effect.create_tween().tween_property(bloom, "scale", bloom.scale * 1.5, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	EffectParticles.burst(ship, "shards", location + direction * radius, direction, radius * 0.22, Color.WHITE, 0.8 if quality > 1 else 0.5)
+	breach.set_instance_shader_parameter("energy", BREACH_ENERGY)
+	var outline := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * radius * RIM_RING_SIZE, SHIELD_TINT, 0.24)
+	outline.set_instance_shader_parameter("ring", true)
+	outline.set_instance_shader_parameter("energy", 1.1 if cinematic() else 1.4)
+	effect.create_tween().tween_property(outline, "scale", outline.scale * 1.3, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	EffectParticles.burst(ship, "shards", location + direction * radius, direction, radius * 0.22, SHIELD_TINT.lerp(Color.WHITE, 0.3), 0.8 if quality > 1 else 0.5)
 	if quality > 1:
-		SectorVisuals.effect_light(effect, direction * radius, SHIELD_TINT, radius * 5.0, 5.0, 0.3)
+		SectorVisuals.effect_light(effect, direction * radius, SHIELD_TINT, radius * 5.0, 3.0, 0.3)
 	# The shot carries through to the hull a beat later.
 	var contact := SectorVisuals.hull_contact(ship, direction)
 	var hull := effect.create_tween()
@@ -482,17 +493,24 @@ static func build_warm_probe() -> Node3D:
 		part.set_instance_shader_parameter(parts[surface], Color.TRANSPARENT if parts[surface] == "tint" else (0.0 if parts[surface] != "progress" else 1.0))
 	for shell in ["shell_low", "shell_high"]:
 		SectorVisuals.effect_mesh(probe, shell, "shield_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
-	SectorVisuals.effect_mesh(probe, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE * 0.001).set_instance_shader_parameter("progress", 1.0)
+	# Spent shards draw black. Debris stays small but not degenerate (see the particles).
+	SectorVisuals.effect_mesh(probe, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	for variant in 3:
-		SectorVisuals.effect_mesh(probe, "debris_%d" % variant, "debris_material", Vector3.ZERO, Vector3.ONE * 0.001).set_instance_shader_parameter("heat", 0.0)
-	for look in ["sparks", "embers", "debris", "shards", "smoke"]:
-		var particles := GPUParticles3D.new()
-		particles.amount = 1
-		particles.lifetime = 0.5
-		particles.process_material = EffectParticles.process_material(look)
-		particles.draw_pass_1 = EffectParticles.draw_mesh(look)
-		particles.local_coords = true
-		particles.scale = Vector3.ONE * 0.001
+		SectorVisuals.effect_mesh(probe, "debris_%d" % variant, "debris_material", Vector3.ZERO, Vector3.ONE * 0.02).set_instance_shader_parameter("heat", 0.0)
+	# Set up like the pool's emitters, which draw the real bursts, at full node scale:
+	# Compatibility did not reliably pair a shrunken emitter with the probe's light.
+	# Their particles are kept tiny and black instead, and always alive, so every
+	# drawn frame includes them.
+	for kind in ["sparks", "hit_embers", "hit_debris", "shards", "smoke"]:
+		var particles := EffectParticles.configured(kind)
+		var process := (particles.process_material as ParticleProcessMaterial).duplicate() as ParticleProcessMaterial
+		process.scale_min = 0.001
+		process.scale_max = 0.001
+		particles.process_material = process
+		particles.amount = 4
+		particles.explosiveness = 0.0
+		particles.one_shot = false
+		particles.emitting = true
 		probe.add_child(particles)
 		particles.set_instance_shader_parameter("tint", Color.BLACK)
 		particles.set_instance_shader_parameter("size_scale", 0.001)
@@ -501,6 +519,18 @@ static func build_warm_probe() -> Node3D:
 	trail.scale = Vector3.ONE * 0.001
 	trail.local_coords = true
 	probe.add_child(trail)
+	if not cinematic():
+		# Compatibility picks a shader variant per object by whether an omni light
+		# reaches it, so the first hit that lit a hull or smoke with an effect light
+		# compiled them mid-fight. This dim light covers the probe, the alien probes
+		# beside it and the pilot's ship near the camera about 90 m behind. Forward+
+		# clusters its lights and needs no variant for them.
+		var light := OmniLight3D.new()
+		light.name = "EffectLightWarmup"
+		light.omni_range = WARM_LIGHT_RANGE
+		light.light_energy = 0.001
+		light.shadow_enabled = false
+		probe.add_child(light)
 	var tunnel := WarpTransit.new()
 	probe.add_child(tunnel)
 	tunnel.ready.connect(func():
@@ -510,10 +540,12 @@ static func build_warm_probe() -> Node3D:
 
 
 ## Forward+ builds new pipeline variants for every effect material when the graphics
-## settings change (anti-aliasing, fog, shadows). Draw the warm-up probe for one frame
-## in front of the camera so that cost lands on the settings change, not the next kill.
+## settings change (anti-aliasing, fog, shadows), and Compatibility new shader variants
+## (bloom moves tonemapping out of each material, shadow splits change). Draw the
+## warm-up probe for a few frames in front of the camera so that cost lands on the
+## settings change, not the next kill.
 static func rewarm(parent: Node3D) -> void:
-	if not cinematic() or not parent is Sector or not parent.is_inside_tree() or SectorVisuals.effects_quality(parent) == 0:
+	if not parent is Sector or not parent.is_inside_tree() or SectorVisuals.effects_quality(parent) == 0:
 		return
 	var camera := parent.get_viewport().get_camera_3d()
 	if camera == null:

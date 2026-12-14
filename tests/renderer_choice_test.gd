@@ -45,6 +45,15 @@ func run() -> void:
 	for adapter: String in ["AMD Radeon(TM) Graphics", "AMD Radeon Vega 8 Graphics", "Intel(R) UHD Graphics 620", "Intel(R) Iris(R) Xe Graphics", "Intel(R) Arc(TM) Graphics", "AMD Radeon 780M", "llvmpipe (LLVM 15.0.7, 256 bits)", ""]:
 		check(not GameSettings.discrete_adapter_name(adapter), "%s counts as integrated" % adapter)
 
+	var other := RenderingDevice.DEVICE_TYPE_OTHER
+	for adapter: String in ["AMD Radeon RX 6800", "Radeon RX 7900XTX", "NVIDIA GeForce RTX 4070 Ti", "GeForce RTX 3080"]:
+		check(GameSettings.adapter_preset(adapter, other) == 3, "%s defaults to Ultra on desktop" % adapter)
+	for adapter: String in ["Radeon RX 6800M", "AMD Radeon RX 7600", "GeForce RTX 4080 Laptop GPU", "GeForce RTX 3070 Max-Q", "GeForce RTX 4060", "Quadro P2000"]:
+		check(GameSettings.adapter_preset(adapter, other) == 2, "%s stays on High" % adapter)
+	check(GameSettings.adapter_preset("Unknown", RenderingDevice.DEVICE_TYPE_DISCRETE_GPU) == 2, "Unlisted dedicated GPUs keep High")
+	check(GameSettings.adapter_preset("Unknown", other) == 1, "Unknown adapters keep Medium")
+	check(GameSettings.adapter_preset("Radeon RX 6800", RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU) == 1, "An explicit integrated device type wins over the name")
+
 	# Presets round-trip and any later change reads as Custom.
 	for index in GameSettings.PRESETS.size():
 		await select_preset(menu, index)
@@ -159,7 +168,7 @@ func run() -> void:
 	var missing := GameSettings.new()
 	missing.load_from("user://no-such-profile.cfg")
 	check(missing.fresh, "A missing profile is a first start")
-	check(GameSettings.recommended_preset() in [1, 2], "First starts recommend Medium or High")
+	check(GameSettings.recommended_preset() in [1, 2, 3], "First starts recommend Medium, High or Ultra")
 
 	select(menu.renderer, 1)
 	var override := ConfigFile.new()
