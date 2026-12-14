@@ -173,7 +173,7 @@ func transfer_carriers() -> void:
 	for i in range(feeder, parts.size()):
 		parts[i].basis = parts[i].basis.rotated(Vector3.UP, PI * 0.5)
 	cross_slide = parts.size()
-	block(Vector3(0, 25.22, -10.765), Vector3(4.32, 7.92, 0.07), Color("ffb559"), TRANSFER)
+	block(Vector3(0, 25.22, -10.765), Vector3(4.32, 7.92, 0.07), Color("cad7df"), TRANSFER)
 	block(Vector3(0, 20.81, -10.77), Vector3(5.04, 0.92, 0.09), WORK, BEZEL)
 
 

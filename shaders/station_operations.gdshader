@@ -58,22 +58,37 @@ void fragment() {
 		float ribs = cos(panel.x * TAU * 7.0) * (1.0 - smoothstep(0.035, 0.08, pixel.x));
 		float band = smoothstep(0.405 - aa, 0.405 + aa, abs(panel.y));
 		vec3 paint = mix(finish.rgb * (0.85 + 0.15 * ribs), vec3(0.85), band);
-		vec2 p = vec2(panel.x, (panel.y - 0.08) * 1.83);
-		float plate = 1.0 - smoothstep(0.34 - aa, 0.34 + aa, max(abs(p.x), abs(p.y)));
-		float mark = parcel(p * 4.0, aa * 4.0);
-		ALBEDO = mix(paint, vec3(0.045), plate);
-		EMISSION = ALBEDO * (OUTPUT_IS_SRGB ? 0.36 : 0.12) + vec3(1.0, 0.86, 0.62) * mark;
 		if (finish.a < -1.5) {
-			// The moving upper clamp lights the corrugations in the recess.
+			// Paired vertical locking rods, cam handles and dark door split.
+			// Keep the large parcel stencil on the fixed bay shutter.
+			vec2 door = vec2(abs(panel.x), panel.y * 1.83);
+			float split = 1.0 - smoothstep(0.04 - aa, 0.04 + aa, door.x);
+			float rod = abs(door.x - 0.235);
+			float handle = max(abs(door.x - 0.17) - 0.135, abs(door.y + 0.23) - 0.058);
+			float fitting = min(rod - 0.034, handle);
+			float shade = 1.0 - smoothstep(0.0, 0.045 + aa, fitting);
+			float metal = 1.0 - smoothstep(-aa, aa, fitting);
+			float catch_light = 1.0 - smoothstep(0.0, 0.032 + aa, abs(door.x - 0.22));
+			vec3 steel = vec3(0.10, 0.14, 0.20) + vec3(0.42) * catch_light;
+			ALBEDO = mix(paint * (1.0 - 0.84 * max(split, shade)), steel, metal);
+			// A small amber identification band high on the right door.
+			float tag = max(abs(panel.x - 0.135) - 0.078, abs(door.y - 0.53) - 0.115);
+			ALBEDO = mix(ALBEDO, vec3(1.0, 0.49, 0.06), 1.0 - smoothstep(-aa, aa, tag));
 			float edge = max(abs(panel.x), abs(panel.y) * 1.83 - 0.415);
 			float lip = smoothstep(0.435 - aa, 0.435 + aa, edge);
 			float recess = smoothstep(0.35, 0.44, edge);
-			float spill = 0.7 + 0.6 * panel.y + 0.25 * ribs;
+			float spill = 0.6 + 0.65 * panel.y + 0.12 * ribs;
 			ALBEDO = mix(ALBEDO * (1.0 - 0.62 * recess), vec3(0.16, 0.21, 0.29), lip);
 			float strip = max(abs(panel.x) - 0.32, abs(panel.y - 0.452) * 1.83 - 0.045);
 			float lamp = 1.0 - smoothstep(-aa, aa, strip);
 			EMISSION = ALBEDO * spill * (OUTPUT_IS_SRGB ? 0.87 : 0.61)
-				+ vec3(1.0, 0.84, 0.57) * (mark + lamp * (OUTPUT_IS_SRGB ? 1.6 : 2.8));
+				+ vec3(1.0, 0.84, 0.57) * lamp * (OUTPUT_IS_SRGB ? 1.6 : 2.8);
+		} else {
+			vec2 p = vec2(panel.x, (panel.y - 0.08) * 1.83);
+			float plate = 1.0 - smoothstep(0.34 - aa, 0.34 + aa, max(abs(p.x), abs(p.y)));
+			float mark = parcel(p * 4.0, aa * 4.0);
+			ALBEDO = mix(paint, vec3(0.045), plate);
+			EMISSION = ALBEDO * (OUTPUT_IS_SRGB ? 0.36 : 0.12) + vec3(1.0, 0.86, 0.62) * mark;
 		}
 	}
 }
