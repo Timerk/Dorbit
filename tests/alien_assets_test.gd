@@ -124,6 +124,9 @@ func run() -> void:
 
 
 func check_finish(kind: String, mesh: ArrayMesh) -> void:
+	var light_hull := kind in ["Scout", "Sentinel"]
+	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var diffuse_graphite := false
 	var textures := {}
 	var painted := false
 	var luminous := false
@@ -159,16 +162,28 @@ func check_finish(kind: String, mesh: ArrayMesh) -> void:
 			painted = material.clearcoat_enabled
 			# Vashar armor keeps a low lift so near-black crystal contrasts with its violet seams.
 			var minimum_lift := 2.0 if kind in ["Scout", "Sentinel", "Heavy"] else (0.1 if kind in GalaxyGates.arena_kinds() else 0.3)
+			if light_hull:
+				minimum_lift = 2.0 if compatibility else 3.5
+				check(material.emission_energy_multiplier <= (2.5 if compatibility else 4.5),
+					kind + " limits plate brightness to preserve paint detail")
 			check(material.emission_enabled and material.emission == Color.WHITE
 				and material.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY
 				and material.emission_energy_multiplier >= minimum_lift
 				and material.emission_texture == material.albedo_texture,
 				kind + " textured armor remains visible without direct light or bloom")
+		elif light_hull and material.resource_name == "Graphite armor":
+			diffuse_graphite = material.metallic < 0.6 and not material.emission_enabled
 		elif material.resource_name.ends_with("sensor emission") and material.emission_enabled:
 			luminous = true
+			if light_hull:
+				check(material.emission_energy_multiplier >= (2.0 if compatibility else 3.5)
+					and material.emission.r > material.emission.g and material.emission.g > material.emission.b,
+					kind + " keeps warm, bright optics and exhausts")
 			for vertex in vertices:
 				forward_optics = forward_optics or vertex.z < bounds.position.z + .04
 				rear_exhaust = rear_exhaust or vertex.z > bounds.end.z - bounds.size.length() * .08
+	if light_hull:
+		check(diffuse_graphite, kind + " graphite catches diffuse light without glowing")
 	check(textures.size() == 3 and painted and luminous, kind + " retains three shared maps, coated armor and emission")
 	# Vashar crystals are deliberately low-poly faceted hulls without forward optics.
 	var vashar := kind in GalaxyGates.arena_kinds()

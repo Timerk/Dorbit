@@ -110,6 +110,8 @@ static func model_scene(alien_kind: String) -> Node3D:
 	var instance := scene.instantiate() as Node3D
 	instance.scale *= float(VISUAL_SCALE[alien_kind])
 	var korrath: bool = alien_kind in GalaxyGates.info("korrath")["pool"]
+	var light_hull := alien_kind in ["Scout", "Sentinel"]
+	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	# Apply to shared materials at load time so existing imported assets also
 	# receive the visibility finish. Keep dark machinery and recesses distinct.
 	for node: MeshInstance3D in instance.find_children("*", "MeshInstance3D", true, false):
@@ -120,12 +122,27 @@ static func model_scene(alien_kind: String) -> Node3D:
 				material.emission = Color.WHITE
 				material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 				material.emission_texture = material.albedo_texture
-				# Vashar armor stays dark so its violet seams carry the contrast.
-				material.emission_energy_multiplier = 2.0 if alien_kind in ["Scout", "Sentinel", "Heavy"] else (0.12 if alien_kind in GalaxyGates.arena_kinds() else 0.35)
+				if light_hull:
+					# Compatibility already pushes the Scout's amber tips close to white.
+					if alien_kind == "Scout":
+						material.emission_energy_multiplier = 2.0 if compatibility else 3.6
+					else:
+						material.emission_energy_multiplier = 2.5 if compatibility else 4.2
+				elif alien_kind == "Heavy":
+					material.emission_energy_multiplier = 2.0
+				else:
+					material.emission_energy_multiplier = 0.12 if alien_kind in GalaxyGates.arena_kinds() else 0.35
 				if korrath:
 					# Scorched iron has a broad dull finish under the strong sector sun.
 					material.metallic_specular = 0.2
 					material.clearcoat = 0.04
+			elif light_hull and material.resource_name == "Graphite armor":
+				# Give the span between colored plates more diffuse light from the sky.
+				material.metallic = 0.45
+			elif light_hull and material.resource_name.ends_with("sensor emission"):
+				# A warmer, brighter pin of light survives averaging at combat distance.
+				material.emission = Color("ffbe52") if alien_kind == "Scout" else Color("ff5742")
+				material.emission_energy_multiplier = 2.0 if compatibility else 4.0
 			elif korrath and material.resource_name.ends_with("sensor emission"):
 				# Unlit furnace apertures retain orange instead of picking up white sun specular.
 				material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
