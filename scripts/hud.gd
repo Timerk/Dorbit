@@ -1339,7 +1339,8 @@ func draw_boundary_warning() -> void:
 	if outside:
 		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.MAP_RADIUS - 50.0)
 		marker(safe_point, "RETURN TO SAFE SPACE", RED, false)
-		draw_pending_captions()
+		# This second pass has no ship captions. Keep their row history intact.
+		draw_priority_captions()
 
 
 func focus_rendezvous(site: Dictionary) -> bool:
@@ -1427,6 +1428,9 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 			draw_circle(point, stroke, Color(color, 0.7))
 	marker_symbols.append(symbol)
 	var anchor := Vector2(symbol.get_center().x, symbol.end.y + 20)
+	if location == Sector.STATION_POSITION and tower_bounds.has_area():
+		# Keep the station's name below the deck, even from a steep approach.
+		anchor.y = maxf(anchor.y, tower_bounds.end.y + 21)
 	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, ship.get_instance_id() if ship != null else 0)
 
 
@@ -1619,10 +1623,14 @@ func marker_caption(point: Vector2, caption: String, color: Color, priority: boo
 	queue.append(draw_marker_caption.bind(point, caption, color, priority, height, contact_id))
 
 
-func draw_pending_captions(include_feedback := false) -> void:
+func draw_priority_captions() -> void:
 	for caption in priority_captions:
 		caption.call()
 	priority_captions.clear()
+
+
+func draw_pending_captions(include_feedback := false) -> void:
+	draw_priority_captions()
 	if include_feedback:
 		draw_combat_feedback()
 	for caption in pending_captions:
@@ -1685,14 +1693,19 @@ func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id :=
 			var x := reticle_bounds.position.x - rect.size.x - 4 if left else reticle_bounds.end.x + 4
 			if absf(x - rect.position.x) <= rect.size.x * 0.25:
 				rect.position.x = x
-		if step < 2 and tower_bounds.has_area() and tower_bounds.intersects(rect.grow(4)):
+		var over_tower := tower_bounds.has_area() and tower_bounds.intersects(rect.grow(4))
+		# When the reticle blocks the station name, look farther down
+		# instead of placing it across the tower and displacing ships.
+		if over_tower and priority and contact_id == 0 and above:
+			continue
+		if over_tower and step < 2:
 			if priority and not fallback.has_area() and caption_fits(rect, bounds):
 				fallback = rect
 				fallback_above = above
 			# Keep guidance centred. Ships can sit beside the tower on the same row.
 			if contact_id == 0 and priority:
 				continue
-			var travel := rect.size.x * 0.5 + rect.size.y * (3.0 if priority else 1.0)
+			var travel := rect.size.x * 0.5 + rect.size.y * (4.0 if priority else 1.0)
 			if is_lock_caption(contact_id):
 				travel = rect.size.x * 0.42
 			rect = beside_tower(rect, preferred.get_center().x, bounds, travel)

@@ -339,7 +339,18 @@ func check_tower_captions(hud: FlightHud) -> void:
 	hud.marker_labels.assign([Rect2(510, 340, 160, 24), Rect2(680, 250, 160, 70)])
 	var wingman := hud.caption_rect(below, true, 24, 91)
 	check(wingman.has_area() and wingman.end.x < 560 and wingman.end.x >= 540 and wingman.end.y < 300, "The wingman stays beside the tower when guidance occupies the nearer side")
+	hud.tower_bounds = Rect2(526, 180, 96, 165)
+	var approach := hud.caption_rect(below, true, 24, 94)
+	check(approach.has_area() and approach.end.x < 526, "A wingman on the far edge can still clear the approaching tower")
+	hud.draw_pending_captions()
+	hud.draw_priority_captions() # Second pass for the radiation warning.
+	check(hud.above_last_frame.has(94), "The boundary alert preserves the wingman's clear row")
 	hud.marker_labels.clear()
+	hud.tower_bounds = Rect2(560, 180, 64, 144)
+	hud.marker_symbols.append(Rect2(606, 350, 4, 4))
+	var outpost := hud.caption_rect(below, true, 24)
+	check(outpost.has_area() and outpost.position.y >= 356, "When the reticle blocks two rows the station name stays below the deck")
+	hud.marker_symbols.pop_back()
 	var previous := sector.target
 	sector.target = sector.aliens[1]
 	hud.tower_bounds = Rect2(560, 180, 64, 200)
