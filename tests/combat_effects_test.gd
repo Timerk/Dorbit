@@ -103,6 +103,7 @@ func run() -> void:
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Saturated effects and destruction expire without leaked nodes")
 	await breakup_checks(world, ship)
+	pilot_contact_checks(world)
 	ship.render_enabled = false
 	ship.present_impact(true, true)
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Non-rendering ships do not allocate hit presentation")
@@ -111,6 +112,76 @@ func run() -> void:
 	await sector_effect_checks()
 	print("Combat effect checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func pilot_contact_checks(world: Node3D) -> void:
+	var pilot := Pilot.new()
+	world.add_child(pilot)
+	pilot.shield = 0.0
+	pilot.position = Vector3(50, 10, 0)
+	pilot.set_visual_offset(Vector3(7, 0.5, 0))
+	var model := pilot.model
+	var ray := Vector3(0.55, 0.12, -1.0).normalized()
+	var start := model.to_global(ray * 60.0)
+	# A runtime attachment must never enlarge the imported Waymark hull.
+	var extra := SectorVisuals.box(model, Vector3.ZERO, Vector3.ONE * 18.0, null)
+	SectorVisuals.laser(world, start, model.global_position, true)
+	var laser := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	var ribbon := laser.get_child(0) as MeshInstance3D
+	var endpoint := ribbon.to_global(Vector3.UP * 0.5)
+	var local := model.to_local(endpoint)
+	check(local.normalized().distance_to(ray) < 0.001 and local.length() > 1.5 and local.length() < 2.2,
+		"An oblique laser meets the inset Waymark hull, excluding empty box corners and runtime meshes")
+	extra.free()
+	# Turn and reconcile between the laser cue and the health update.
+	pilot.position += Vector3(4, 1, -3)
+	pilot.rotation.y += 0.5
+	model.rotation.z = 0.2
+	pilot.set_visual_offset(Vector3(-0.2, 0.3, 0.5))
+	laser._process(0.02)
+	pilot.present_impact(false, true)
+	var hit := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	var flash := hit.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var mark := model.get_node("Scorch0") as MeshInstance3D
+	check(flash.global_position.distance_to(model.to_global(local)) < 0.001,
+		"A delayed hull hit lights the same panel after a turn")
+	pilot.position.x += 3.0
+	model.rotation.z = -0.15
+	pilot.set_visual_offset(Vector3.ZERO)
+	laser._process(0.02)
+	hit._process(0.02)
+	endpoint = model.to_global(local)
+	var light := laser.find_children("*", "OmniLight3D", true, false)[0] as OmniLight3D
+	var splash := light.get_parent().get_child(0) as MeshInstance3D
+	check(ribbon.to_global(Vector3.DOWN * 0.5).distance_to(start) < 0.001 and ribbon.to_global(Vector3.UP * 0.5).distance_to(endpoint) < 0.001
+		and is_equal_approx(float(ribbon.get_instance_shader_parameter("beam_length")), start.distance_to(endpoint)),
+		"The ribbon keeps its muzzle and updates its axis, length and shader distance")
+	check(light.global_position.distance_to(endpoint) < 0.001 and splash.global_position.distance_to(endpoint) < 0.001
+		and flash.global_position.distance_to(endpoint) < 0.001 and mark.position.distance_to(local.move_toward(Vector3.ZERO, SectorVisuals.HULL_FLASH_OFFSET)) < 0.001,
+		"The splash, light, flash and cooling mark stay together through banking and reconciliation")
+	pilot.hide()
+	pilot.position += Vector3.ONE * 20.0
+	laser._process(0.02)
+	hit._process(0.02)
+	pilot.reset_health()
+	laser._process(0.02)
+	hit._process(0.02)
+	check(ribbon.to_global(Vector3.UP * 0.5).distance_to(endpoint) < 0.001 and flash.global_position.distance_to(endpoint) < 0.001 and not mark.visible,
+		"Hidden contacts finish at the last visible pose and rescue clears the scorch")
+	laser.free()
+	hit.free()
+	SectorVisuals.laser(world, start, pilot.global_position, true)
+	laser = get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	ribbon = laser.get_child(0) as MeshInstance3D
+	endpoint = ribbon.to_global(Vector3.UP * 0.5)
+	check(is_equal_approx(endpoint.distance_to(model.global_position), SectorVisuals.shield_radius(pilot)), "A shielded pilot still intercepts the shot at the dome")
+	pilot.set_ship_model("phoenix")
+	pilot.position.x += 5.0
+	laser._process(0.02)
+	check(ribbon.to_global(Vector3.UP * 0.5).distance_to(endpoint) < 0.001 and SectorVisuals.hull_contact(pilot, -pilot.model.global_basis.z).length() < 1.1,
+		"A replacement Pinhole gets its own bounds and does not inherit the previous beam")
+	laser.free()
+	pilot.free()
 
 
 func shared_resource_checks() -> void:
@@ -370,6 +441,12 @@ func sector_effect_checks() -> void:
 	check(alignment > 0.25 and alignment < 0.7 and spray.amount_ratio < 0.8,
 		"Hull sparks form an oblique fan instead of a full burst aligned with the beam")
 	var emitters := pool.get_child_count()
+	var debris_before := pool.started["hit_debris"].duplicate()
+	var embers_before := pool.started["hit_embers"].duplicate()
+	player.present_impact(false, true)
+	var pilot_spray := pool.emitters["sparks"][pool.next_index["sparks"] - 1] as GPUParticles3D
+	check(pilot_spray.lifetime / pilot_spray.speed_scale < 0.3 and pool.started["hit_debris"] == debris_before and pool.started["hit_embers"] == embers_before,
+		"Pilot hits shed short sparks without long-lived glowing chunks or embers")
 	var expected := 0
 	for kind: String in EffectParticles.KINDS:
 		expected += int(EffectParticles.KINDS[kind]["emitters"])

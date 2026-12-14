@@ -10,12 +10,43 @@ extends Node3D
 const MAX_STEP: float = 1.0 / 15.0
 
 var follow: WeakRef
+var pilot_model: WeakRef
+var contact: Node3D
+var contact_offset: Vector3
+var on_hull: bool
+var beam: MeshInstance3D
 var steady: bool = false
 var age: float = 0.0
 var lifetime: float = 0.0
 ## Per-instance shader parameters animated on the steady clock:
 ## [instance, parameter, from, to, start, duration, ease_in].
 var tracks: Array[Array] = []
+
+
+## Keep the muzzle fixed. Only the ribbon and its end effects track the pilot.
+func aim_beam(endpoint: Vector3) -> void:
+	var span := endpoint - global_position
+	var length := span.length()
+	beam.visible = length > 0.001
+	if not beam.visible:
+		return
+	beam.position = span * 0.5
+	beam.quaternion = Quaternion(Vector3.UP, span / length)
+	beam.scale.y = length
+	beam.set_instance_shader_parameter("beam_length", length)
+
+
+## Hull hits stick to the same point through turns. The spherical shield
+## follows the model centre but retains the incoming world direction.
+func follow_pilot(pilot: Pilot, offset: Vector3, hull: bool) -> void:
+	follow = weakref(pilot)
+	pilot_model = weakref(pilot.model)
+	on_hull = hull
+	contact_offset = pilot.model.global_basis.inverse() * offset if hull else offset
+	if beam != null or hull:
+		contact = Node3D.new()
+		add_child(contact)
+		contact.global_position = pilot.model.global_position + offset
 
 
 ## Animates `parameter` on `instance` from `from` to `to` over `duration` seconds of the
@@ -41,10 +72,20 @@ func _process(delta: float) -> void:
 			set_process(false)
 		return
 	var ship := follow.get_ref() as SpaceShip
-	if is_instance_valid(ship) and ship.alive and ship.is_visible_in_tree():
-		global_position = ship.global_position
-	else:
-		# Leave the last hit visible at the death location when the ship is hidden or freed.
+	var tracking := ship != null and ship.alive and ship.is_visible_in_tree() and not ship.is_queued_for_deletion()
+	var model: Node3D
+	if tracking and pilot_model != null:
+		model = pilot_model.get_ref() as Node3D
+		tracking = model != null and model == ship.model and model.is_visible_in_tree() and not model.is_queued_for_deletion()
+	if not tracking:
+		# Finish at the last visible pose, even if a rescue or model swap follows.
 		follow = null
 		if not steady:
 			set_process(false)
+		return
+	if beam == null:
+		global_position = model.global_position if model != null else ship.global_position
+	if is_instance_valid(contact):
+		contact.global_position = model.to_global(contact_offset) if on_hull else model.global_position + contact_offset
+		if beam != null:
+			aim_beam(contact.global_position)

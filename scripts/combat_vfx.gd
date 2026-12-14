@@ -124,6 +124,9 @@ static func record_contact(target: SpaceShip, normal: Vector3, rocket: bool) -> 
 	target.set_meta("visual_hit_direction", null if normal.is_zero_approx() else normal)
 	target.set_meta("visual_hit_time", Time.get_ticks_msec())
 	target.set_meta("visual_rocket_hit", rocket)
+	if target is Pilot and is_instance_valid(target.model):
+		# A health snapshot may arrive after the pilot has turned.
+		target.model.set_meta("hull_hit_direction", target.model.global_basis.inverse() * normal)
 
 
 static func recent_contact(ship: Node) -> bool:
@@ -134,14 +137,22 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	SectorVisuals.sound(parent, "laser", start)
 	if start.distance_squared_to(finish) < 0.01:
 		return
-	var direction := (finish - start).normalized()
 	# Use the existing shot endpoints for presentation; no additional combat RPCs.
 	var target := SectorVisuals.shot_target(parent, finish)
-	var endpoint := finish
+	var pilot := target as Pilot
+	var drawn := pilot != null and is_instance_valid(pilot.model)
+	if drawn:
+		finish = pilot.model.global_position
+	var direction := start.direction_to(finish)
+	if direction.is_zero_approx():
+		return
+	var offset := Vector3.ZERO
 	if target != null:
 		record_contact(target, -direction, false)
-		var contact_radius := SectorVisuals.shield_radius(target) if target.shield > 0.0 else SectorVisuals.hull_contact(target, -direction).length()
-		endpoint -= direction * minf(contact_radius, start.distance_to(finish) * 0.5)
+		offset = -direction * SectorVisuals.shield_radius(target) if target.shield > 0.0 else SectorVisuals.hull_contact(target, -direction)
+		if not drawn or offset.length_squared() >= start.distance_squared_to(finish):
+			offset = offset.limit_length(start.distance_to(finish) * 0.5)
+	var endpoint := finish + offset
 	# Steady: the beam is drawn through its whole short life even across a frame hitch.
 	var effect := SectorVisuals.feedback_root(parent, start, LASER_DURATION, SectorVisuals.EFFECT_LIMIT, true)
 	if effect == null:
@@ -150,12 +161,12 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	var high := SectorVisuals.effects_quality(parent) > 1
 	var color: Color = Color("ff6245") if hostile else Ammunition.TYPES.get(ammo_type, Ammunition.TYPES["x1"])["color"]
 	var core := color.lerp(Color.WHITE, 0.35)
-	var length := start.distance_to(endpoint)
 	# One ribbon carries the white core, coloured falloff, energy noise and bolt head.
-	var beam := SectorVisuals.effect_mesh(effect, "glow", "laser_material", (endpoint - start) * 0.5, Vector3((1.2 if high else 0.9) * (CINEMATIC_LASER_HALO if cinematic() else COMPATIBILITY_LASER_HALO), length, 1.0))
-	beam.quaternion = Quaternion(Vector3.UP, direction)
+	var width := (1.2 if high else 0.9) * (CINEMATIC_LASER_HALO if cinematic() else COMPATIBILITY_LASER_HALO)
+	var beam := SectorVisuals.effect_mesh(effect, "glow", "laser_material", Vector3.ZERO, Vector3(width, 1.0, 1.0))
+	effect.beam = beam
+	effect.aim_beam(endpoint)
 	beam.set_instance_shader_parameter("tint", core)
-	beam.set_instance_shader_parameter("beam_length", length)
 	beam.set_instance_shader_parameter("seed", randf())
 	effect.track(beam, "progress", 0.0, 1.0, 0.0, LASER_DURATION)
 	# The near hardpoint occupies more screen space than the distant hit.
@@ -165,20 +176,26 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	if high:
 		steady_glow(effect, Vector3.ZERO, Vector2.ONE * 2.6, color, 0.06).set_instance_shader_parameter("energy", 0.6)
 	# Leave room for the shield lattice or hull sparks at the same contact.
-	var splash := steady_glow(effect, endpoint - start, Vector2.ONE * (1.9 if high else 1.6), color, 0.12)
+	var tip: Node3D = effect
+	var point := endpoint - start
+	if drawn:
+		effect.follow_pilot(pilot, offset, pilot.shield <= 0.0)
+		tip = effect.contact
+		point = Vector3.ZERO
+	var splash := steady_glow(effect, point, Vector2.ONE * (1.9 if high else 1.6), color, 0.12, tip)
 	splash.set_instance_shader_parameter("star", true)
 	splash.set_instance_shader_parameter("energy", 2.7)
 	if target != null:
 		# A few short flecks at beam contact. The damage cue owns the main spray.
-		EffectParticles.burst(parent, "sparks", endpoint, -direction, 0.38, core, 0.2)
+		hit_sparks(parent, endpoint, -direction, 0.38, core, 0.2, drawn)
 		# Hits briefly light the target hull in the beam colour.
 		if high:
-			SectorVisuals.effect_light(effect, endpoint - start, color, 12.0, 3.0, 0.16)
+			SectorVisuals.effect_light(tip, point, color, 12.0, 3.0, 0.16)
 
 
 ## SectorVisuals.glow on a steady effect's clock.
-static func steady_glow(effect: CombatEffect, location: Vector3, size: Vector2, color: Color, duration: float) -> MeshInstance3D:
-	var flash := SectorVisuals.effect_mesh(effect, "glow", "glow_material", location, Vector3(size.x, size.y, 1.0))
+static func steady_glow(effect: CombatEffect, location: Vector3, size: Vector2, color: Color, duration: float, parent: Node3D = null) -> MeshInstance3D:
+	var flash := SectorVisuals.effect_mesh(parent if parent != null else effect, "glow", "glow_material", location, Vector3(size.x, size.y, 1.0))
 	flash.set_instance_shader_parameter("tint", color)
 	effect.track(flash, "opacity", 1.0, 0.0, 0.0, duration, true)
 	return flash
@@ -190,6 +207,10 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 	if world == null or not (shield_hit or hull_hit):
 		return
 	var contact_direction: Vector3 = ship.get_meta("visual_hit_direction", Vector3.ZERO) if recent_contact(ship) else Vector3.ZERO
+	var pilot := ship as Pilot
+	var drawn := pilot != null and is_instance_valid(pilot.model)
+	if drawn:
+		location = pilot.model.global_position
 	# Direct damage presents synchronously after subtracting hull, before stopping
 	# the body. Consume nonlethal contacts even when the effect pool is full.
 	if ship is SpaceShip and ship.simulation_authority and ship.hull <= 0.0:
@@ -202,8 +223,6 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 	var effect := SectorVisuals.feedback_root(world, location, duration)
 	if effect == null:
 		return
-	if ship is SpaceShip:
-		effect.follow = weakref(ship)
 	var camera := ship.get_viewport().get_camera_3d()
 	var direction := (camera.global_position - location).normalized() if camera != null else Vector3.BACK
 	if not contact_direction.is_zero_approx():
@@ -231,16 +250,36 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 			EffectParticles.burst(ship, "shards", location + direction * radius, direction, 0.22, Color.WHITE, 0.2)
 		if shake_pilot:
 			CameraShake.add(ship, 0.45 if shatter else 0.12, null, 120.0, -direction)
+	var normal := direction
+	if drawn and not contact_direction.is_zero_approx() and pilot.model.has_meta("hull_hit_direction"):
+		var local: Vector3 = pilot.model.get_meta("hull_hit_direction")
+		normal = (pilot.model.global_basis * local).normalized()
+	var offset := SectorVisuals.hull_contact(ship, normal) if hull_hit or shatter else Vector3.ZERO
+	if drawn:
+		effect.follow_pilot(pilot, offset, hull_hit or shatter)
+	elif ship is SpaceShip:
+		effect.follow = weakref(ship)
+	var surface: Node3D = effect.contact if effect.contact != null else effect
+	var contact := Vector3.ZERO if drawn else offset
+	if shatter:
+		# Carry the shot through to the moving hull a beat later.
+		var hull := effect.create_tween()
+		hull.tween_interval(0.09)
+		hull.tween_callback(func():
+			var breach := SectorVisuals.glow(surface, contact, Vector2.ONE * 2.6, HULL_FLASH, 0.18)
+			breach.set_instance_shader_parameter("star", true)
+			breach.set_instance_shader_parameter("energy", 3.0)
+			hull_spray(effect, surface.to_global(contact), normal, drawn))
 	if hull_hit:
-		var contact := SectorVisuals.hull_contact(ship, direction)
-		var flash := SectorVisuals.glow(effect, contact, Vector2.ONE * 3.0, HULL_FLASH, 0.18)
+		var flash := SectorVisuals.glow(surface, contact, Vector2.ONE * 3.0, HULL_FLASH, 0.18)
 		flash.set_instance_shader_parameter("energy", 2.4)
 		if not shatter: # The breach already sends a delayed spray through to the hull.
-			hull_spray(ship, location + contact, direction)
-		if quality > 1:
+			hull_spray(ship, flash.global_position, normal, drawn)
+		# Long-lived world-space fragments quickly separate from the chase ship.
+		if quality > 1 and not drawn:
 			EffectParticles.burst(ship, "hit_debris", location + contact, direction, 0.22, Color.WHITE, 0.3)
 			EffectParticles.burst(ship, "hit_embers", location + contact, direction, 0.35, Color.WHITE, 0.25)
-		scorch(ship, contact)
+		scorch(ship, offset)
 		if shake_pilot:
 			CameraShake.add(ship, 0.22, null, 120.0, -direction)
 
@@ -261,22 +300,21 @@ static func shield_break(effect: CombatEffect, ship: Node3D, location: Vector3, 
 	EffectParticles.burst(ship, "shards", location + direction * radius, direction, radius * 0.22, SHIELD_TINT.lerp(Color.WHITE, 0.3), 0.8 if quality > 1 else 0.5)
 	if quality > 1:
 		SectorVisuals.effect_light(effect, direction * radius, SHIELD_TINT, radius * 5.0, 3.0, 0.3)
-	# The shot carries through to the hull a beat later.
-	var contact := SectorVisuals.hull_contact(ship, direction)
-	var hull := effect.create_tween()
-	hull.tween_interval(0.09)
-	hull.tween_callback(func():
-		var flash := SectorVisuals.glow(effect, contact, Vector2.ONE * 2.6, HULL_FLASH, 0.18)
-		flash.set_instance_shader_parameter("star", true)
-		flash.set_instance_shader_parameter("energy", 3.0)
-		hull_spray(effect, effect.global_position + contact, direction))
 
 
 ## Spall fans obliquely off the contact instead of radiating back along the beam.
-static func hull_spray(context: Node, contact: Vector3, normal: Vector3) -> void:
+static func hull_spray(context: Node, contact: Vector3, normal: Vector3, pilot_hit: bool) -> void:
 	var tangent := shield_frame(normal).x.rotated(normal, randf() * TAU)
 	var jet := normal * randf_range(0.35, 0.85) + tangent
-	EffectParticles.burst(context, "sparks", contact, jet, randf_range(0.58, 0.84), HULL_FLASH, randf_range(0.48, 0.78))
+	hit_sparks(context, contact, jet, randf_range(0.58, 0.84), HULL_FLASH, randf_range(0.48, 0.78), pilot_hit)
+
+
+static func hit_sparks(context: Node, point: Vector3, jet: Vector3, size: float, tint: Color, ratio: float, pilot_hit: bool) -> void:
+	var sparks := EffectParticles.burst(context, "sparks", point, jet, size, tint, ratio)
+	if sparks != null:
+		# Halve the trail of world-space sparks behind a moving pilot.
+		# Always reset the pooled emitter when an alien hit reuses it.
+		sparks.speed_scale = 2.0 if pilot_hit else 1.0
 
 
 ## A molten spot that sticks to the hull and cools. Each ship keeps a few marks and
@@ -284,6 +322,8 @@ static func hull_spray(context: Node, contact: Vector3, normal: Vector3) -> void
 static func scorch(ship: Node3D, contact: Vector3) -> void:
 	if not ship is SpaceShip or not ship.is_inside_tree():
 		return
+	if ship is Pilot and is_instance_valid(ship.model):
+		ship = ship.model
 	var marks: Array = ship.get_meta("scorch_marks", [])
 	var mark: MeshInstance3D
 	if marks.size() < SCORCH_MARKS:
@@ -379,7 +419,8 @@ static func clear_ship(ship: Node) -> void:
 	for key in ["visual_hit_direction", "visual_hit_time", "visual_rocket_hit", "visual_drift"]:
 		if ship.has_meta(key):
 			ship.remove_meta(key)
-	for mark: Variant in ship.get_meta("scorch_marks", []):
+	var surface: Node = ship.model if ship is Pilot and is_instance_valid(ship.model) else ship
+	for mark: Variant in surface.get_meta("scorch_marks", []):
 		if is_instance_valid(mark):
 			if mark.has_meta("cooling"):
 				var cooling := mark.get_meta("cooling") as Tween

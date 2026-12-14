@@ -539,7 +539,27 @@ static func shield_radius(ship: Node3D) -> float:
 	return 3.6
 
 
+## World-space offset from the rendered centre. The pilot's imported hull is
+## centred on its model, which can bank and move independently of the body.
 static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
+	if ship is Pilot and is_instance_valid(ship.model):
+		var model: Node3D = ship.model
+		# Same owned meshes as FlightHud.projected_hull. Exclude runtime
+		# additions such as the world-space exhaust trail and scorch quads.
+		if not model.has_meta("hud_bounds"):
+			var bounds := AABB()
+			var local := model.global_transform.affine_inverse()
+			for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, true):
+				var part := (local * mesh.global_transform) * mesh.get_aabb()
+				bounds = bounds.merge(part) if bounds.has_volume() else part
+			model.set_meta("hud_bounds", bounds)
+		var box: AABB = model.get_meta("hud_bounds")
+		if box.has_volume() and not direction.is_zero_approx():
+			# Intersect an inset ellipsoid, avoiding empty corners above
+			# swept wings and the taper from the cockpit to the nose.
+			var radii := box.size * 0.4
+			var ray := model.global_basis.inverse() * direction
+			return model.global_basis * box.get_center() + direction * (1.0 / (ray / radii).length() + HULL_FLASH_OFFSET)
 	# Visual mesh bounds approximate the surface, so sparks are not buried in long noses.
 	# This ray never touches the physics world or participates in damage validation.
 	var distance := 0.0
@@ -563,6 +583,11 @@ static func shot_target(parent: Node3D, endpoint: Vector3) -> SpaceShip:
 	for child in parent.get_children():
 		if child is SpaceShip and child.alive:
 			var candidate: float = child.global_position.distance_squared_to(endpoint)
+			if child is Pilot and is_instance_valid(child.model):
+				if not child.model.is_visible_in_tree():
+					continue
+				# Network cues may already have been shifted by drawn_point().
+				candidate = minf(candidate, child.model.global_position.distance_squared_to(endpoint))
 			if candidate < distance:
 				distance = candidate
 				closest = child
