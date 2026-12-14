@@ -28,6 +28,7 @@ func run() -> void:
 	check(next_arrow.y == 24 and absf(next_arrow.x - arrow.x) >= 52, "Two chevrons reserve separate space")
 	hud.marker_labels.clear()
 	check_contact_captions(hud)
+	check_crowded_captions(hud)
 	check_tower_captions(hud)
 	check_hull_projection(hud)
 	check_contact_opacity(hud)
@@ -417,6 +418,60 @@ func check_contact_captions(hud: FlightHud) -> void:
 	var tucked := hud.caption_rect(below, true, scout.size.y, 73)
 	check(tucked.position.y == below.position.y and tucked.position.x > own_ship.end.x and tucked.position.x < scout.get_center().x, "The lock caption slides beside the player instead of jumping below the player's hull")
 	hud.marker_symbols.clear()
+
+
+func check_crowded_captions(hud: FlightHud) -> void:
+	var original := hud.contact_scale
+	hud.contact_scale = 1.0
+	# Another alien above the lock and the player's hull below it.
+	var bracket := Rect2(520, 312, 64, 70)
+	var below := Rect2(442, 386, 220, 26)
+	hud.marker_symbols.assign([bracket, Rect2(470, 258, 150, 50), Rect2(410, 364, 230, 124)])
+	var side := hud.caption_rect(below, true, bracket.size.y, 73, bracket)
+	check(side.has_area() and side.position.x > bracket.end.x and side.end.y == bracket.get_center().y,
+		"A boxed-in lock stays beside its bracket instead of dropping below the player")
+	hud.draw_pending_captions()
+	hud.marker_symbols.assign([bracket])
+	check(hud.caption_rect(below, true, bracket.size.y, 73, bracket) == side,
+		"A momentary opening above or below the lock does not move its caption")
+	hud.marker_labels.assign([side])
+	hud.tower_bounds = Rect2(380, 312, 80, 40)
+	check(hud.caption_rect(below, true, bracket.size.y, 73, bracket) == below,
+		"An instrument and the tower close both sides and release the lock's row preference")
+	hud.marker_labels.clear()
+	hud.tower_bounds = Rect2()
+
+	# Two overlapping diamonds between a hit and the reticle during boost.
+	hud.contact_scale = 1.6
+	var sentinel := Rect2(478, 240, 38, 38)
+	var scout := Rect2(463, 267, 38, 38)
+	hud.reticle_bounds = Rect2(480, 336, 4, 4)
+	hud.marker_symbols.assign([sentinel, scout, hud.reticle_bounds])
+	hud.damage_labels.assign([Rect2(483, 211, 28, 28)])
+	check(not hud.caption_rect(Rect2(352, 282, 290, 40), false, sentinel.size.y).has_area(),
+		"Both ordinary rows are blocked by the hit and the other diamond")
+	var right := hud.beside_contact(sentinel, Vector2(190, 40), false)
+	hud.marker_labels.append(right)
+	var left := hud.beside_contact(scout, Vector2(170, 40), false)
+	check(right.has_area() and right.position.x > sentinel.end.x and right.get_center().y == sentinel.get_center().y
+		and left.has_area() and left.end.x < scout.position.x and left.get_center().y == scout.get_center().y,
+		"Crowded hostiles use opposite sides level with their own diamonds")
+	hud.marker_symbols.append(scout)
+	check(not hud.beside_contact(scout, left.size, false).has_area(),
+		"Coincident diamonds cannot claim the same tip even with room beside them")
+	hud.marker_symbols.pop_back()
+	hud.damage_labels.append(left)
+	check(not hud.beside_contact(scout, left.size, false).has_area(),
+		"A boxed-in hostile yields to damage and the other caption instead of drifting")
+	hud.marker_labels.clear()
+	hud.damage_labels.clear()
+	hud.reticle_bounds = Rect2()
+	var edge := Rect2(hud.size.x - 60, 200, 38, 38)
+	hud.marker_symbols.assign([edge])
+	var inner := hud.beside_contact(edge, Vector2(190, 40), false)
+	check(inner.has_area() and inner.end.x < edge.position.x, "A scaled hostile near the edge uses the inner side")
+	hud.marker_symbols.clear()
+	hud.contact_scale = original
 
 
 func check_tower_captions(hud: FlightHud) -> void:

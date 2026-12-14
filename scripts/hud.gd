@@ -71,6 +71,7 @@ var pending_captions: Array[Callable] = []
 ## Keep a clear upper row while its contact stays on screen.
 var above_last_frame: Dictionary[int, bool] = {}
 var above_this_frame: Dictionary[int, bool] = {}
+var lock_caption_side := 0
 var damage_labels: Array[Rect2] = []
 ## Leading marker_labels entries that are HUD cards rather than world captions.
 var cards_reserved := 0
@@ -264,6 +265,7 @@ func _process(delta: float) -> void:
 	if sector.target != metered_target:
 		metered_target = sector.target
 		lock_at_edge = false
+		lock_caption_side = 0
 		lock_time = 0.0
 		target_shield.primed = false
 		target_hull.primed = false
@@ -1561,6 +1563,8 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	if at_edge:
 		if not priority:
 			return
+		if selected:
+			lock_caption_side = 0
 		var edge := HudFeedback.edge_marker(point, behind, size * 0.5, bounds)
 		point = clear_edge_point(Vector2(edge.x, edge.y), bounds)
 		if point == Vector2.INF:
@@ -1573,11 +1577,13 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	var symbol := Rect2(point, Vector2.ZERO).grow(radius)
 	if hull.has_area():
 		symbol = symbol.merge(hull.grow(3 * contact_scale))
+	var side_symbol := Rect2()
 	if selected:
 		radius = draw_lock(point, color)
 		# The orbit extends past the corners, and two health bars sit below.
 		var orbit := 7 * contact_scale
 		symbol = symbol.merge(Rect2(point, Vector2.ZERO).grow(radius + orbit).grow_individual(0, 0, 0, orbit))
+		side_symbol = symbol
 	else:
 		# Small brackets behind a HUD card would read as part of that card.
 		if over_card(symbol):
@@ -1593,6 +1599,9 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
 		var line := Color(color, 0.85 * opacity)
 		if ship is Alien:
+			# Only attach a compact caption to a visible combat diamond.
+			if opacity >= 0.5 and not ship.returning and (ship.engaged or distance <= sector.player.laser_range):
+				side_symbol = symbol
 			# Flatten each diamond tip as the hull approaches that edge.
 			for outward: Vector2 in DIAMOND_TIPS:
 				var tip := symbol.get_center() + outward * symbol.size * 0.5 - outward * stroke * 0.75
@@ -1615,7 +1624,8 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	if location == Sector.STATION_POSITION and tower_bounds.has_area():
 		# Keep the station's name below the deck, even from a steep approach.
 		anchor.y = maxf(anchor.y, tower_bounds.end.y + 21)
-	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, ship.get_instance_id() if ship != null else 0)
+	var contact_id := ship.get_instance_id() if ship != null else 0
+	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, contact_id, side_symbol)
 
 
 func lock_radius(point: Vector2, progress: float) -> float:
@@ -1833,9 +1843,9 @@ func contact_opacity(symbol: Rect2, hull: Rect2) -> float:
 	return maxf(clearance, nearby)
 
 
-func marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height := 0.0, contact_id := 0) -> void:
+func marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height := 0.0, contact_id := 0, side_symbol := Rect2()) -> void:
 	var queue := priority_captions if priority else pending_captions
-	queue.append(draw_marker_caption.bind(point, caption, color, priority, height, contact_id))
+	queue.append(draw_marker_caption.bind(point, caption, color, priority, height, contact_id, side_symbol))
 
 
 func draw_priority_captions() -> void:
@@ -1855,12 +1865,16 @@ func draw_pending_captions(include_feedback := false) -> void:
 	above_this_frame = {}
 
 
-func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height: float, contact_id: int) -> void:
+func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height: float, contact_id: int, side_symbol: Rect2) -> void:
 	var secondary := not priority and is_instance_valid(sector.target)
 	var pixels := roundi(14 * contact_scale) if secondary else caption_pixels
 	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
 	var origin := Vector2(clampf(point.x - text_size.x * 0.5 - 5, 12, size.x - text_size.x - 22), point.y - 16)
-	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority, height, contact_id)
+	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority, height, contact_id, side_symbol)
+	if not rect.has_area() and not priority and side_symbol.has_area():
+		caption = caption.trim_prefix("HOSTILE ")
+		text_size = font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
+		rect = beside_contact(side_symbol, text_size + Vector2(12, 6), false)
 	if not rect.has_area():
 		return
 	marker_labels.append(rect)
@@ -1879,8 +1893,19 @@ func is_lock_caption(contact_id: int) -> bool:
 	return contact_id != 0 and is_instance_valid(sector.target) and contact_id == sector.target.get_instance_id()
 
 
-func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id := 0) -> Rect2:
-	var bounds := Rect2(12, TOP_MARGIN, size.x - 24, size.y - TOP_MARGIN - BOTTOM_MARGIN - 8)
+func caption_bounds() -> Rect2:
+	return Rect2(12, TOP_MARGIN, size.x - 24, size.y - TOP_MARGIN - BOTTOM_MARGIN - 8)
+
+
+func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id := 0, side_symbol := Rect2()) -> Rect2:
+	var bounds := caption_bounds()
+	var try_sides := priority and side_symbol.has_area()
+	# Don't bounce back to a newly opened row while the same side stays clear.
+	if try_sides and lock_caption_side != 0:
+		var previous := beside_contact(side_symbol, preferred.size, true)
+		if previous.has_area():
+			return previous
+		try_sides = false
 	var above_first := above_last_frame.has(contact_id)
 	var rise := preferred.size.y + maxf(height, CONTACT_RADIUS * contact_scale * 2) + 8
 	var fallback := Rect2()
@@ -1894,6 +1919,10 @@ func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id :=
 			if fallback_above and contact_id != 0:
 				above_this_frame[contact_id] = true
 			return fallback
+		if step == 2 and try_sides:
+			var beside := beside_contact(side_symbol, preferred.size, true)
+			if beside.has_area():
+				return beside
 		var above := (step % 2 == 1) != above_first
 		var offset := floorf(step * 0.5) * 28
 		if above:
@@ -1936,6 +1965,42 @@ func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id :=
 
 func caption_fits(rect: Rect2, bounds: Rect2) -> bool:
 	return bounds.encloses(rect) and not occupied(rect.grow(10.0)) and clear_of_symbols(rect)
+
+
+## Keep the caption flush with its own bracket. Never slide it past another ship.
+func beside_contact(symbol: Rect2, dimensions: Vector2, locked: bool) -> Rect2:
+	var first := lock_caption_side if locked and lock_caption_side != 0 else 1
+	var gap := 6.0 * contact_scale
+	var rect := Rect2(symbol.get_center() - dimensions * 0.5, dimensions)
+	if locked:
+		# Use the upper half of the lock, away from the bars and player hull.
+		rect.position.y = maxf(symbol.position.y, symbol.get_center().y - dimensions.y)
+	for side: int in [first, -first]:
+		rect.position.x = symbol.end.x + gap if side > 0 else symbol.position.x - dimensions.x - gap
+		if tower_bounds.has_area() and rect.grow(4).intersects(tower_bounds):
+			continue
+		if not caption_fits(rect, caption_bounds()):
+			continue
+		if locked:
+			lock_caption_side = side
+		elif not exposed_diamond_tip(symbol, side):
+			continue
+		return rect
+	if locked:
+		lock_caption_side = 0
+	return Rect2()
+
+
+## A compact label needs an unambiguous tip, even if the label itself fits.
+func exposed_diamond_tip(symbol: Rect2, side: int) -> bool:
+	var tip := symbol.get_center() + Vector2(side * (symbol.size.x * 0.5 - contact_scale), 0)
+	var found := false
+	for other in marker_symbols:
+		if other.has_point(tip):
+			if found:
+				return false
+			found = true
+	return found
 
 
 func beside_tower(rect: Rect2, anchor_x: float, bounds: Rect2, travel: float) -> Rect2:
