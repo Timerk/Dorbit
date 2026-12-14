@@ -672,6 +672,8 @@ func layout() -> void:
 	page_scrim.position = home.position
 	page_scrim.size = home.size
 	page_scrim.visible = selected_page != "overview"
+	# Connection has a single opaque form. Leave the hangar visible beside it.
+	page_scrim.self_modulate.a = 0.38 if selected_page == "connection" else 1.0
 	hints.visible = page_scrim.visible and selected_page != "skylab"
 	hints.position = Vector2(SIDEBAR_WIDTH + 28, canvas.size.y - 44)
 	hints.size = Vector2(canvas.size.x - SIDEBAR_WIDTH - 56, 28)
