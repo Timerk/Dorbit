@@ -91,6 +91,44 @@ func check_trails(pilot: Pilot) -> void:
 	fly(pilot, 1.5, func(_t: float) -> float: return 0.0)
 
 
+func check_reverse_boost(pilot: Pilot, fps: int) -> void:
+	var exhaust := pilot.exhaust
+	var nozzle := exhaust.nozzles[0]
+	var delta := 1.0 / fps
+	# Simulate a remote boost with only energy updates and stale reverse velocity.
+	var energy := pilot.energy
+	pilot.velocity = pilot.global_basis.z * 67.0
+	for frame in fps:
+		if frame * 20 % fps == 0:
+			pilot.energy -= 0.1
+		pilot.global_position -= pilot.global_basis.z * 67.0 * delta
+		exhaust._process(delta)
+	var full_length := exhaust.plumes[0].scale.y
+	check(exhaust.throttle > 0.95 and exhaust.boost > 0.95, "Rendered forward boost ignores stale reverse velocity")
+	pilot.velocity = Vector3.ZERO
+	pilot.boosting = true
+	var continuous := true
+	for frame in fps * 2:
+		# At 360 Hz only one frame in six moves. At 20 Hz each spans three ticks.
+		if frame * 60 % fps == 0:
+			pilot.global_position += pilot.global_basis.z * 67.0 * maxf(STEP, delta)
+		var previous := exhaust.throttle
+		exhaust._process(delta)
+		continuous = continuous and absf(previous - exhaust.throttle) < 0.15 \
+			and not exhaust.centerlines.is_empty() and exhaust.boost > 0.95
+		if frame >= fps and not exhaust.centerlines.is_empty():
+			var line := exhaust.centerlines[0]
+			var anchor := exhaust.to_global(Vector3(nozzle.x, nozzle.y, nozzle.z))
+			continuous = continuous and line[0].distance_to(anchor) < nozzle.w \
+				and (line[-1] - line[0]).dot(exhaust.global_basis.z) > nozzle.w \
+				and line[0].distance_to(line[-1]) < nozzle.w * 30.0
+	check(continuous, "Reverse boost fades smoothly into a short attached aft ribbon at %d Hz" % fps)
+	check(exhaust.plumes[0].scale.y < full_length * 0.4, "Reverse boost keeps the rear plume compact")
+	check(float(exhaust.flares[0].get_instance_shader_parameter("opacity")) > 0.25, "Reverse boost keeps a bright nozzle flare")
+	pilot.boosting = false
+	pilot.energy = energy
+
+
 ## A plume can sit inside the hull bounds and still miss its nozzle.
 ## Compare the two exhaust anchors to the imported drive lenses.
 func check_twin_lenses(mesh: Mesh, nozzles: Array, material: String, id: String) -> void:
@@ -192,6 +230,8 @@ func run() -> void:
 	fly(pilot, 1.5, func(_t: float) -> float: return 0.0)
 	# Engine trails are ribbons through each nozzle's world-space history.
 	check_trails(pilot)
+	check_reverse_boost(pilot, 20)
+	check_reverse_boost(pilot, 360)
 	pilot.set_ship_model("yamato")
 	check(is_instance_valid(pilot.exhaust) and pilot.exhaust.get_parent() == pilot.model and pilot.exhaust.nozzles.size() == 4, "Changing hulls rebuilds the exhaust on the new nozzles")
 	var server_pilot := Pilot.new()

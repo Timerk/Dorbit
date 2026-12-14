@@ -13,6 +13,8 @@ const FULL_THRUST_ACCELERATION: float = 30.0 # Flight acceleration is 40 m/s².
 const RISE_RATE: float = 12.0
 const FALL_RATE: float = 3.0
 const BOOST_HOLD: float = 0.25 # Remote energy only updates with each snapshot.
+const REVERSE_FADE_START: float = 1.0 # Ignore small rendered drift near rest (m/s).
+const REVERSE_FADE_END: float = 10.0 # Keep only a hot nozzle glow in sustained reverse.
 const TELEPORT_SPEED: float = 400.0 # Rescues, jumps and corrections reset tracking.
 const GLOW_TINT := Color(0.45, 0.85, 1.0)
 const BOOST_GLOW_TINT := Color(0.62, 0.9, 1.0) # Hotter, whiter blue; stays in the engine's family.
@@ -174,7 +176,10 @@ func track(delta: float) -> void:
 	if boost_target > 0.0 and not was_boosting:
 		CombatVfx.boost_burst(self)
 	if boost_target > 0.0:
-		target = 1.0
+		# Use filtered travel, since remote velocity can be stale and fast displays
+		# repeat poses between physics ticks. Boost heat stays independent of thrust.
+		var reverse := smoothstep(REVERSE_FADE_START, REVERSE_FADE_END, -forward_speed)
+		target = lerpf(1.0, IDLE_THROTTLE, reverse)
 	throttle = lerpf(throttle, target, 1.0 - exp(-delta * (RISE_RATE if target > throttle else FALL_RATE)))
 	boost = lerpf(boost, boost_target, 1.0 - exp(-delta * (RISE_RATE if boost_target > boost else FALL_RATE)))
 	record_trail(delta)
