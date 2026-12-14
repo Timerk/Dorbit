@@ -307,13 +307,28 @@ func check_small_arrival(client: Sector) -> void:
 	var start := Vector2(32, 326)
 	var stack := Vector2(280, 82)
 	hud.size = Vector2(960, 600)
+	hud.layout.entries["guidance"] = {"visible": true}
+	var clear_lane := Rect2(0, 208, 960, 228)
+	check(hud.marker_bounds().has_point(Vector2(356, 380)), "Contacts below the old card edge still receive brackets")
+	for id: String in ["ship", "target", "speed", "tutorial"]:
+		check(not clear_lane.intersects(hud.layout.rect_for(id)), "Default %s clears the aim and chase lane at minimum size" % id)
+	var hints := hud.layout.rect_for("controls")
+	check(not hints.intersects(hud.layout.speed_rect()) and not hints.intersects(hud.ship_rect()), "Speed and control hints have separate space below ship status")
+	hud.layout.entries["ship"] = {"visible": true}
+	check(not clear_lane.intersects(hud.ship_rect()), "Reopening status keeps the compact layout")
+	hud.layout.editing = true
+	hud.layout.store_rect("ship", Rect2(12, 300, 290, 174))
+	hud.layout.editing = false
+	check(hud.layout.rect_for("ship").is_equal_approx(Rect2(12, 300, 290, 174)), "Explicitly placed status retains the original meter layout")
+	hud.layout.entries.erase("ship")
+	hud.layout.entries.erase("guidance")
 	var notices := Rect2(hud.notice_origin(start, stack), stack)
 	check(Rect2(Vector2.ZERO, hud.size).encloses(notices) and not notices.intersects(hud.ship_rect().grow(8))
 		and not notices.intersects(hud.tutorial_rect()), "Small-window gate notices clear ship instruments and Controls")
 	hud.ammo_bar.update_geometry()
 	var bar := hud.ammo_bar.get_rect()
 	check(bar.end.y == hud.ship_rect().end.y and not bar.intersects(hud.layout.speed_rect())
-		and not bar.intersects(hud.ship_rect()) and not bar.intersects(hud.target_rect()), "The packed starter bar docks below speed between the status cards")
+		and not bar.intersects(hud.ship_rect()) and not bar.intersects(hud.target_rect()), "The packed starter bar docks between the status cards")
 	hud.layout.entries["context"] = {"visible": true}
 	check(hud.notice_origin(start, stack) == notices.position, "Reopening notifications preserves automatic placement")
 	hud.layout.store_rect("context", Rect2(24, 200, 440, 80))

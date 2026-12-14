@@ -13,6 +13,8 @@ const PORTRAIT := 64.0
 const TOP_MARGIN := 24.0
 const SIDE_MARGIN := 32.0
 const BOTTOM_MARGIN := 71.0
+const COMPACT_MARGIN := 48.0
+const COMPACT_HEIGHT := 112.0
 const CONTACT_RADIUS := 12.0
 ## Service deck to communications mast, including the habitat drum but excluding wings.
 const OUTPOST_TOWER := AABB(Vector3(-46, -12, -35), Vector3(92, 220, 62))
@@ -694,12 +696,23 @@ static func number(value: float) -> String:
 	return digits
 
 
+## Keep the editor and saved placements on their original coordinate system.
+func compact_panel(id: String) -> bool:
+	return size.y < 740 and is_instance_valid(layout) and not layout.editing and not layout.placed(id)
+
+
+func status_rect(id: String, x: float) -> Rect2:
+	if compact_panel(id):
+		return Rect2(x, size.y - COMPACT_MARGIN - COMPACT_HEIGHT, CARD_WIDTH, COMPACT_HEIGHT)
+	return Rect2(x, size.y - BOTTOM_MARGIN - CARD_HEIGHT, CARD_WIDTH, CARD_HEIGHT)
+
+
 func ship_rect() -> Rect2:
-	return Rect2(SIDE_MARGIN, size.y - BOTTOM_MARGIN - CARD_HEIGHT, CARD_WIDTH, CARD_HEIGHT)
+	return status_rect("ship", SIDE_MARGIN)
 
 
 func target_rect() -> Rect2:
-	return Rect2(size.x - SIDE_MARGIN - CARD_WIDTH, size.y - BOTTOM_MARGIN - CARD_HEIGHT, CARD_WIDTH, CARD_HEIGHT)
+	return status_rect("target", size.x - SIDE_MARGIN - CARD_WIDTH)
 
 
 func objectives_rect() -> Rect2:
@@ -779,23 +792,24 @@ static func panel_style() -> StyleBoxFlat:
 
 ## A labelled, segmented bar with tabular value, damage ghost and hit flash.
 ## `state` animates the fill; without one the bar shows the raw value.
-func meter(point: Vector2, title: String, value: float, maximum: float, color: Color, state: HudMeter = null) -> void:
+func meter(point: Vector2, title: String, value: float, maximum: float, color: Color, state: HudMeter = null, compact := false) -> void:
 	var flash := state.flash / HudMeter.FLASH_TIME if state != null else 0.0
 	text_at(point, title, 14, MUTED)
-	value_at(point + Vector2(250, 0), number(value), 18, color.lerp(Color.WHITE, flash * 0.6))
+	value_at(point + Vector2(250, 0), number(value), 16 if compact else 18, color.lerp(Color.WHITE, flash * 0.6))
 	var filled := state.shown if state != null else HudMeter.fraction(value, maximum)
 	var ghost := state.ghost if state != null else filled
-	segments(Rect2(point + Vector2(0, 9), Vector2(250, 6)), filled, ghost, color, flash)
+	var bar := Rect2(point + Vector2(56, -8), Vector2(120, 6)) if compact else Rect2(point + Vector2(0, 9), Vector2(250, 6))
+	segments(bar, filled, ghost, color, flash)
 	if state != null and state.broken > 0.0:
 		# An emptied bar flares once across its length.
 		var burst := state.broken / HudMeter.BREAK_TIME
-		draw_rect(Rect2(point + Vector2(-2, 7), Vector2(254, 10)), tone(Color(color, burst * 0.5)), false, 1.5)
+		draw_rect(bar.grow(2), tone(Color(color, burst * 0.5)), false, 1.5)
 
 
 ## Segmented bar: dim track, fading damage ghost, then the live fill with a lit leading edge.
 func segments(bar: Rect2, filled: float, ghost: float, color: Color, flash: float = 0.0) -> void:
 	var step := bar.size.x / SEGMENTS
-	var gap := 2.0
+	var gap := 1.0 if step < 8 else 2.0
 	for index in SEGMENTS:
 		var start := index * step
 		var cell := Rect2(bar.position + Vector2(start, 0), Vector2(step - gap, bar.size.y))
@@ -875,16 +889,23 @@ func refresh_control_hints(pixels: int) -> void:
 
 
 func draw_controls() -> void:
-	var point := Vector2(SIDE_MARGIN, size.y - 28)
+	var rect := layout.default_rect("controls")
+	var point := rect.position + Vector2(0, 18)
 	var pixels := 14 if size.x < 1200 else 16
 	refresh_control_hints(pixels)
+	var spacing := 20.0
+	if compact_panel("controls"):
+		var content := 0.0
+		for hint: Array in control_hints:
+			content += hint[1] + 8 + hint[3]
+		spacing = clampf((rect.size.x - content) / (control_hints.size() - 1), 6, 20)
 	for hint: Array in control_hints:
 		var key_width: float = hint[1]
 		draw_style_box(background, Rect2(point - Vector2(0, 18), Vector2(key_width, 26)))
 		text_at(point + Vector2(7, 0), hint[0], pixels)
 		point.x += key_width + 8
 		text_at(point, hint[2], pixels, MUTED)
-		point.x += hint[3] + 20
+		point.x += hint[3] + spacing
 
 
 func show_toast() -> bool:
@@ -1101,7 +1122,7 @@ func notice_age(id: String) -> float:
 # or at the top while the first flight still holds that card back.
 func tutorial_rect() -> Rect2:
 	var top := navigation.guidance_rect().end.y + 12 if layout.shown("guidance") else TOP_MARGIN
-	return Rect2((size.x - 300) * 0.5, top, 300, 130)
+	return Rect2((size.x - 300) * 0.5, top, 300, 92 if compact_panel("tutorial") else 130)
 
 
 func defer_controls() -> bool:
@@ -1122,7 +1143,11 @@ func draw_tutorial() -> void:
 	if not layout.begin_draw(self, "tutorial"):
 		return
 	var rect := tutorial_rect()
-	card_title(rect, "CONTROLS", CYAN)
+	var compact := compact_panel("tutorial")
+	if compact:
+		panel(rect, CYAN)
+	else:
+		card_title(rect, "CONTROLS", CYAN)
 	var key := Vector2i(sites.seen_step if live else -1, GameSettings.binding_revision)
 	if key != tip_keys_key:
 		tip_keys_key = key
@@ -1133,7 +1158,7 @@ func draw_tutorial() -> void:
 				labels.append(GameSettings.binding_text(action))
 			var caption := " / ".join(labels)
 			tip_keys.append([caption, font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 14])
-	var point := rect.position + Vector2(18, 64)
+	var point := rect.position + Vector2(18, 26 if compact else 64)
 	for index in tips.size():
 		var done: bool = live and sites.tips_used[index]
 		var key_width: float = tip_keys[index][1]
@@ -1288,7 +1313,7 @@ func draw_flight() -> void:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
 			if ship != player and ship.alive and ship.map_id == sector.map_id and not ship.get_meta("docked", false):
-				marker(ship.global_position, "FRIEND %s" % id, CYAN, false, ship, false)
+				marker(ship.global_position, navigation.friend_label(id), CYAN, false, ship, false)
 	if sector.wingman != null and sector.wingman.ship.visible:
 		# Labelled as a bot wherever it appears; off screen, an edge arrow points to it.
 		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false, sector.wingman.ship)
@@ -1429,18 +1454,22 @@ func draw_ship_panel() -> void:
 		glow = 0.6 + 0.9 * pulse
 	panel(rect, accent, glow)
 	var tag := ship_tag(critical)
+	var compact := rect.size.y == COMPACT_HEIGHT
+	var header := 22 if compact else 28
 	var tag_width := 0.0
 	if not tag.is_empty():
 		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12
 		var tag_color := RED if tag == "HULL CRITICAL" else CYAN
 		var blink := ship_tag_alpha(critical, pulse, sector.settings.reduce_motion)
-		text_at(Vector2(rect.end.x - 18 - tag_width + 12, rect.position.y + 27), tag, 13, Color(tag_color, blink))
-	text_at(rect.position + Vector2(18, 28), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
-	divider(rect, 40.0, accent)
-	meter(rect.position + Vector2(18, 64), "SHIELD", player.shield, player.max_shield, CYAN, ship_shield)
+		text_at(Vector2(rect.end.x - 18 - tag_width + 12, rect.position.y + header - 1), tag, 13, Color(tag_color, blink))
+	text_at(rect.position + Vector2(18, header), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
+	divider(rect, 30 if compact else 40, accent)
+	var origin := rect.position + Vector2(18, 51 if compact else 64)
+	var pitch := Vector2(0, 24 if compact else 43)
+	meter(origin, "SHIELD", player.shield, player.max_shield, CYAN, ship_shield, compact)
 	var hull_color := RED.lerp(Color.WHITE, pulse * 0.2) if critical else GREEN
-	meter(rect.position + Vector2(18, 107), "HULL", player.hull, player.max_hull, hull_color, ship_hull)
-	meter(rect.position + Vector2(18, 150), "BOOST", player.energy, 100.0, AMBER, ship_boost)
+	meter(origin + pitch, "HULL", player.hull, player.max_hull, hull_color, ship_hull, compact)
+	meter(origin + pitch * 2, "BOOST", player.energy, 100.0, AMBER, ship_boost, compact)
 
 
 static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
@@ -1460,10 +1489,13 @@ func draw_speed() -> void:
 	# A low glass plate keeps the readout legible over bright station hulls.
 	panel(rect, AMBER if player.boosting else LINE, 0.3)
 	var origin := rect.position + Vector2(12, 0)
-	value_at(origin + Vector2(62, 27), str(roundi(player.velocity.length())), 28, INK)
-	text_at(origin + Vector2(68, 27), "m/s", 14, MUTED)
-	draw_rect(Rect2(origin + Vector2(0, 33), Vector2(3, 12)), tone(AMBER if player.boosting else LINE))
-	text_at(origin + Vector2(9, 44), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, AMBER if player.boosting else MUTED)
+	var compact := compact_panel("speed")
+	var baseline := 23 if compact else 27
+	value_at(origin + Vector2(62, baseline), str(roundi(player.velocity.length())), 22 if compact else 28, INK)
+	text_at(origin + Vector2(68, baseline), "m/s", 14, MUTED)
+	var mode := origin + (Vector2(120, 11) if compact else Vector2(0, 33))
+	draw_rect(Rect2(mode, Vector2(3, 12)), tone(AMBER if player.boosting else LINE))
+	text_at(mode + Vector2(9, 11), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, AMBER if player.boosting else MUTED)
 	var direction := speed_direction(player.velocity, player.global_basis)
 	var center := rect.position + Vector2(115, 18)
 	if direction.y != 0:
@@ -1483,19 +1515,31 @@ func draw_target_panel() -> void:
 	var glow := 0.5
 	if valid:
 		glow += maxf(target_hull.flash, target_shield.flash) / HudMeter.FLASH_TIME * 1.1 + (1.0 - lock_time / LOCK_TIME) * 1.2
-	card_title(rect, "%s %d / %d m" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, sector.player.global_position.distance_to(enemy.global_position)] if valid else "NO TARGET", RED if valid else MUTED, glow)
-	var origin := rect.position + Vector2(18, 64)
+	var title := "%s %d / %d m" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, sector.player.global_position.distance_to(enemy.global_position)] if valid else "NO TARGET"
+	var compact := rect.size.y == COMPACT_HEIGHT
+	var accent := RED if valid else MUTED
+	if compact:
+		panel(rect, accent, glow)
+		text_at(rect.position + Vector2(18, 22), title, 18, AMBER, rect.size.x - 36)
+		divider(rect, 30, accent)
+	else:
+		card_title(rect, title, accent, glow)
+	var origin := rect.position + Vector2(18, 51 if compact else 64)
+	var pitch := Vector2(0, 24 if compact else 43)
 	if not is_instance_valid(sector.target) or not sector.target.alive:
-		paragraph(origin, bound("%s or %s to lock", "cycle_target", "select_target"), 250)
-		text_at(origin + Vector2(0, 42), "%d ALIENS DESTROYED" % sector.kills, 16, MUTED)
-		text_at(origin + Vector2(0, 86), "M / Choose a contact on the map", 16, MUTED, 250)
+		text_at(origin, bound("%s or %s to lock", "cycle_target", "select_target"), 16, INK, 250)
+		text_at(origin + pitch, "%d ALIENS DESTROYED" % sector.kills, 16, MUTED)
+		text_at(origin + pitch * 2, "M / Choose a contact on the map", 16, MUTED, 250)
 		return
-	meter(origin, "SHIELD", enemy.shield, enemy.max_shield, CYAN, target_shield)
-	meter(origin + Vector2(0, 43), "HULL", enemy.hull, enemy.max_hull, RED, target_hull)
+	meter(origin, "SHIELD", enemy.shield, enemy.max_shield, CYAN, target_shield, compact)
+	meter(origin + pitch, "HULL", enemy.hull, enemy.max_hull, RED, target_hull, compact)
 	var status_color := MUTED
 	if sector.auto_fire:
 		status_color = AMBER if sector.weapon_status.is_empty() or sector.weapon_status == Sector.FIRE_CHECK_PENDING else RED
-	paragraph(origin + Vector2(0, 81), fire_feedback(), 250, 16, status_color)
+	if compact:
+		text_at(origin + pitch * 2, fire_feedback(), 16, status_color, 250)
+	else:
+		paragraph(origin + Vector2(0, 81), fire_feedback(), 250, 16, status_color)
 
 
 func alien_marker(enemy: Alien) -> void:
@@ -1576,7 +1620,11 @@ func draw_objective_marker(location: Vector3, title: String) -> void:
 
 
 func marker_bounds() -> Rect2:
-	return Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - 245)
+	var bottom := BOTTOM_MARGIN + CARD_HEIGHT
+	if compact_panel("ship") and compact_panel("target"):
+		# The edge chevron's halo needs 26 units above the instruments.
+		bottom = COMPACT_MARGIN + COMPACT_HEIGHT + 26
+	return Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - bottom)
 
 
 ## The chevron and guidance card must switch together. After a lock leaves the
@@ -1597,6 +1645,12 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	var distance := sector.player.global_position.distance_to(location)
 	var at_edge := update_lock_edge(point, behind) if selected else behind or not bounds.has_point(point)
 	if at_edge:
+		# Crossing the tracking boundary only retires the bracket. Protect
+		# any visible part of the hull from other captions and damage numbers.
+		if ship != null and not behind:
+			var visible_hull := projected_hull(ship)
+			if visible_hull.has_area() and visible_hull.intersects(Rect2(Vector2.ZERO, size)):
+				marker_symbols.append(visible_hull)
 		if not priority:
 			return
 		if selected:

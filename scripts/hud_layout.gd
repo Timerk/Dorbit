@@ -124,7 +124,11 @@ func default_rect(id: String) -> Rect2:
 		"guidance": return hud.navigation.guidance_rect()
 		"ammo": return hud.ammo_bar.default_rect()
 		"speed": return speed_rect()
-		"controls": return Rect2(FlightHud.SIDE_MARGIN, size.y - 46, size.x - 2 * FlightHud.SIDE_MARGIN, 32)
+		"controls":
+			if hud.compact_panel("controls"):
+				var right := speed_rect().position.x - 10 if hud.compact_panel("speed") and shown("speed") else hud.size.x - FlightHud.SIDE_MARGIN
+				return Rect2(FlightHud.SIDE_MARGIN, hud.size.y - 36, right - FlightHud.SIDE_MARGIN, 32)
+			return Rect2(FlightHud.SIDE_MARGIN, size.y - 46, size.x - 2 * FlightHud.SIDE_MARGIN, 32)
 		"context": return Rect2(FlightHud.SIDE_MARGIN, hud.objectives_rect().end.y + 12, hud.context_width(), 170)
 		"station": return Rect2(hud.target_rect().position - Vector2(0, 88 if hud.sector.session.active else 66), Vector2(290, 78 if hud.sector.session.active else 56))
 		"radiation": return Rect2(maxf(FlightHud.SIDE_MARGIN, (size.x - 764) * 0.5), 248, 410, 62)
@@ -140,6 +144,8 @@ func default_rect(id: String) -> Rect2:
 
 ## Beside the ship card, or above that row when the quickslot bar needs the room.
 func speed_rect() -> Rect2:
+	if hud.compact_panel("speed"):
+		return Rect2(hud.size.x - FlightHud.SIDE_MARGIN - 224, hud.size.y - 40, 224, 34)
 	var low := Rect2(hud.ship_rect().end.x + 20, size.y - 124, 130, 50)
 	var bar := hud.ammo_bar.default_rect()
 	if size.x >= 1200 and not hud.ammo_bar.needs_dock(bar) and (hud.ammo_bar.config.vertical or not low.grow(12).intersects(bar)):
