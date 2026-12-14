@@ -107,6 +107,7 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 					blink.tween_interval(0.13)
 		configure_texture_filtering(model)
 		root.add_child(model)
+		root.add_child(StationOperations.new())
 		var approach_light := OmniLight3D.new()
 		approach_light.position = Vector3(0, 7.8, 13.2)
 		approach_light.omni_range = 19.0
