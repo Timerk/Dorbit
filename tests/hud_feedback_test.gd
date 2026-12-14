@@ -339,6 +339,12 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	sector.auto_fire = true
 	hud._process(0.01)
 	check(hud.combat_focus() and nav.fold_guidance(selected), "Firing folds guidance for a visible lock")
+	var original := alien.global_position
+	for panel in ["objectives", "radar"]:
+		var center := hud.layout.rect_for(panel).get_center()
+		alien.global_position = sector.player.camera.project_position(center * hud.ui_scale, 80)
+		check(not nav.fold_guidance(selected), "A lock behind %s retains turn guidance" % panel)
+	alien.global_position = original
 	check(not nav.fold_guidance(nav.safe_contact), "Combat preserves radiation guidance")
 	check(hud.contact_detail(alien) and not hud.contact_detail(sector.aliens[2]), "The lock takes priority over passing contacts")
 	hud.layout.editing = true

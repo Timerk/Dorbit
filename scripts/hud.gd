@@ -1162,13 +1162,13 @@ func tutorial_rect() -> Rect2:
 
 func defer_controls() -> bool:
 	# Operations already teaches steering and thrust while Vance speaks.
-	return opening_briefing() and layout.shown("objectives") and layout.shown("context") \
+	return opening_briefing() and not fold_objectives() and layout.shown("objectives") and layout.shown("context") \
 		and not layout.editing and not layout.entries.has("tutorial")
 
 
 func draw_tutorial() -> void:
 	var sites := sector.story_sites
-	if defer_controls() or (combat_focus() and not layout.entries.has("tutorial")):
+	if defer_controls():
 		return
 	var live := is_instance_valid(sites) and not sites.tips.is_empty()
 	if not live and not layout.editing:
@@ -1323,7 +1323,7 @@ func draw_flight() -> void:
 	draw_gate_parts()
 	var story := sector.story_state()
 	var site := Story.site(story, sector.map_id)
-	if not site.is_empty() and (not combat_focus() or sector.autopilot.enabled or navigation.waypoint_key.begins_with("story_")):
+	if not site.is_empty():
 		draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
 	# Keep the distant gate label off the rendezvous. Restore navigation on
 	# leaving the starting area, even if the pilot ignores the tutorial.
@@ -1694,7 +1694,9 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	var detail := contact_detail(ship)
 	if combat_focus() and not selected:
 		# Keep navigation within reach and allow inspecting any visible contact.
-		if ship == null:
+		# The station and active story site are priority routes even while
+		# the player has an enemy selected. Only quiet unrelated gates.
+		if ship == null and not priority:
 			detail = distance < 120.0 or combat_waypoint.get("position") == location
 		if not behind and not sector.player.steering and point.distance_to(get_local_mouse_position()) < 28 * contact_scale:
 			detail = true

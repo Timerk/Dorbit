@@ -629,7 +629,15 @@ func draw_instruments() -> void:
 
 func fold_guidance(selected: Dictionary) -> bool:
 	var hud := sector.hud
-	return hud.combat_focus() and not hud.layout.entries.has("guidance") and compact_guidance(selected)
+	if not hud.combat_focus() or hud.layout.entries.has("guidance") or not compact_guidance(selected):
+		return false
+	# The bracket clips against instruments. Keep the compass when the
+	# target crosses behind one, even inside the tracking rectangle.
+	var point := hud.project(sector.target.global_position)
+	for id: String in FlightHud.CARDS:
+		if id != "guidance" and hud.layout.shown(id) and hud.layout.rect_for(id).has_point(point):
+			return false
+	return true
 
 
 ## Expand the inner part of the scope so a dogfight doesn't collapse into
