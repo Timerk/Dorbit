@@ -5,6 +5,8 @@ extends Control
 const RANGES: Array[float] = [250.0, 500.0, 1000.0, 2400.0]
 const RADAR_RINGS := [21, 42]
 const SCOPE := 62.0
+const BLIP_LIMIT := SCOPE - 4.0
+const HEADING_TIP := Vector2(0, -74)
 const SWEEP_SECONDS := 3.2
 const SWEEP_TRAIL := 1.1
 var sector: Sector
@@ -645,7 +647,7 @@ func fold_guidance(selected: Dictionary) -> bool:
 static func radar_offset(planar: Vector2, span: float) -> Vector2:
 	var distance := planar.length()
 	# Each doubling occupies about ten pixels outside the immediate vicinity.
-	return planar.normalized() * (58.0 * log(1.0 + 63.0 * distance / span) / log(64.0))
+	return planar.normalized() * (BLIP_LIMIT * log(1.0 + 63.0 * distance / span) / log(64.0))
 
 
 func draw_radar() -> void:
@@ -656,7 +658,7 @@ func draw_radar() -> void:
 		radar_title_state = title_state
 		radar_title = "%s / RADAR / %s m" % [SectorMaps.code(sector.map_id), FlightHud.number(RANGES[range_index])]
 	card(radar_rect(), radar_title)
-	var center := origin + Vector2(84, 108)
+	var center := origin + Vector2(84, 110)
 	draw_circle(center, SCOPE + 2.0, hud.tone(Color(0.02, 0.035, 0.045, 0.92)))
 	# Rotating sweep: a fan whose leading edge is brightest.
 	var sweep := fmod(hud.clock * TAU / SWEEP_SECONDS, TAU)
@@ -674,13 +676,18 @@ func draw_radar() -> void:
 	draw_arc(center, SCOPE, 0, TAU, 64, hud.tone(Color(FlightHud.MUTED, 0.55)), 1.5, true)
 	# Bezel ticks every 15 degrees, longer every 90.
 	for index in 24:
+		if index == 18:
+			# The heading mark replaces the twelve o'clock tick.
+			continue
 		var angle := index * TAU / 24.0
 		var direction := Vector2(cos(angle), sin(angle))
 		var length := 5.0 if index % 6 == 0 else 2.5
 		draw_line(center + direction * (SCOPE + 1.0), center + direction * (SCOPE + 1.0 + length), hud.tone(Color(FlightHud.MUTED, 0.6 if index % 6 == 0 else 0.3)), 1.0)
 	draw_line(center - Vector2(SCOPE, 0), center + Vector2(SCOPE, 0), hud.tone(Color(FlightHud.MUTED, 0.12)))
 	draw_line(center - Vector2(0, SCOPE), center + Vector2(0, SCOPE), hud.tone(Color(FlightHud.MUTED, 0.12)))
-	label_at(self, center + Vector2(-10, -46), "FWD", 10, FlightHud.MUTED)
+	# Keep the forward cue outside even an elevated contact's selection ring.
+	var tip_forward := center + HEADING_TIP
+	draw_polyline(PackedVector2Array([tip_forward + Vector2(-7, 5), tip_forward, tip_forward + Vector2(7, 5)]), hud.tone(Color.WHITE), 2.0, true)
 	var selected := destination()
 	var pulse := 0.5 + 0.5 * sin(hud.clock * TAU * 1.2)
 	var selected_point := Vector2.INF
@@ -692,8 +699,8 @@ func draw_radar() -> void:
 			continue
 		var floor_point := center + radar_offset(Vector2(local.x, local.z), RANGES[range_index])
 		# Elevation stem from the contact's plane position up or down to the contact.
-		var lift := clampf(-local.y / RANGES[range_index] * 58.0, -16.0, 16.0)
-		var point := center + (floor_point - center + Vector2(0, lift)).limit_length(58.0)
+		var lift := clampf(-local.y / RANGES[range_index] * BLIP_LIMIT, -16.0, 16.0)
+		var point := center + (floor_point - center + Vector2(0, lift)).limit_length(BLIP_LIMIT)
 		var color: Color = contact["color"]
 		var bearing := atan2(floor_point.y - center.y, floor_point.x - center.x)
 		var lit := exp(-wrapf(sweep - bearing, 0.0, TAU) * 1.4)

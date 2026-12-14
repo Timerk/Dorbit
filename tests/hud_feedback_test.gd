@@ -369,6 +369,9 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	check(near.y < -15 and near.x == 0, "Close contacts clear the pilot while preserving bearing")
 	check(FlightNavigation.radar_offset(Vector2.ZERO, 500) == Vector2.ZERO, "An overhead contact stays centered")
 	check(FlightNavigation.radar_offset(Vector2(300, 400), 500).is_equal_approx(Vector2(0.6, 0.8) * 58), "The range boundary stays fixed")
+	for span in FlightNavigation.RANGES:
+		var ahead := FlightNavigation.radar_offset(Vector2.UP * span, span)
+		check(ahead.y - 9 > FlightNavigation.HEADING_TIP.y + 6, "A pulsing lock directly ahead clears the heading cue at %d m" % span)
 
 
 func check_lock_guidance(hud: FlightHud, alien: Alien) -> void:
@@ -729,6 +732,9 @@ func check_merging() -> void:
 	check(pool.offset(third).x != pool.offset(first).x, "A new number takes another lane from its first frame")
 	var other := pool.spawn(Vector3.ZERO, 10, Color.WHITE, 15, 8)
 	check(other != third and pool.texts[other] == "10", "Another alien's hits never merge into this alien's numbers")
+	check(pool.opacity(first) > 0.9, "The old hit stays readable while the new hit is transparent")
+	pool.tick(0.08)
+	check(pool.opacity(first) == 0.0 and pool.opacity(third) > 0.9 and pool.opacity(other) > 0.9, "Only the latest hit per ship remains after the handoff")
 	# Sustained fire every 0.13 s: live numbers on one alien never overlap, also
 	# for the largest heavy and killing numbers mid-pop. Sampled every 10 ms.
 	for heavy in [false, true]:
