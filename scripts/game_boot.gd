@@ -83,6 +83,10 @@ func _ready() -> void:
 	if OS.has_feature("web") or OS.has_feature("dedicated_server") or "--server" in OS.get_cmdline_user_args():
 		swap.call_deferred(load(SECTOR))
 		return
+	if DisplayServer.get_name() == "headless" and "--print-protocol" in OS.get_cmdline_user_args():
+		print("DORBIT_PROTOCOL=" + headless_protocol())
+		get_tree().quit()
+		return
 	var paths: PackedStringArray = [SECTOR]
 	# Headless runs draw nothing and their placeholder renderer cannot create
 	# textures from worker threads, so they load only the scene ahead.
@@ -94,6 +98,17 @@ func _ready() -> void:
 		if ResourceLoader.load_threaded_request(path, "", true) == OK:
 			pending.append(path)
 	requested = pending.size()
+
+
+## Reflect the real RPC nodes off-tree so their _ready methods never build a
+## session or menus. Load dynamically to keep the normal boot frame lightweight.
+static func headless_protocol() -> String:
+	var session = load("res://scripts/flight_session.gd").new()
+	session.combat = load("res://scripts/session_combat.gd").new()
+	var fingerprint: String = session.protocol_fingerprint()
+	session.combat.free()
+	session.free()
+	return fingerprint
 
 
 ## Forward+ compiles shaders as a 3D render first meets them; this tiny view keeps
