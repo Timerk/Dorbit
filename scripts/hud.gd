@@ -1321,10 +1321,12 @@ func draw_flight() -> void:
 		layout.end_draw(self)
 	var center := size * 0.5
 	reticle_bounds = Rect2()
-	if layout.begin_draw(self, "reticle"):
-		draw_reticle(center)
+	# Reserve the aim point before placing lock bars and captions, but paint
+	# it over the contact diamonds and their center dots.
+	var idle_dot := objective_step == 0 and not is_instance_valid(sector.target) and not layout.editing and not layout.entries.has("reticle")
+	if layout.shown("reticle"):
+		reticle_bounds = layout.transform_rect("reticle", Rect2(center, Vector2.ZERO).grow(2 if idle_dot else 16))
 		marker_symbols.append(reticle_bounds)
-		layout.end_draw(self)
 	# The warning paints last, but contacts need its bounds before they draw.
 	var remaining := boundary_remaining()
 	if remaining != INF and layout.shown("radiation"):
@@ -1372,6 +1374,9 @@ func draw_flight() -> void:
 	if sector.wingman != null and sector.wingman.ship.visible:
 		# Labelled as a bot wherever it appears; off screen, an edge arrow points to it.
 		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false, sector.wingman.ship)
+	if layout.begin_draw(self, "reticle"):
+		draw_reticle(center, idle_dot)
+		layout.end_draw(self)
 	# Reserve the lock and navigation first. Routine captions can take the
 	# other side of a ship instead of pushing a confirmed hit out of view.
 	draw_pending_captions(true)
@@ -1383,22 +1388,19 @@ func draw_flight() -> void:
 		draw_boundary_warning(remaining)
 
 
-## Gapped crosshair; the ring segments light while automatic fire is engaging.
-func draw_reticle(center: Vector2) -> void:
+## Keep the center open on the hull. Only the outer tips light during automatic fire.
+func draw_reticle(center: Vector2, idle_dot: bool) -> void:
 	# Keep only the aim point while the rendezvous ring is the navigation cue.
-	if objective_step == 0 and not is_instance_valid(sector.target) and not layout.editing and not layout.entries.has("reticle"):
+	if idle_dot:
 		draw_circle(center, 2.0, tone(AMBER))
-		reticle_bounds = layout.to_screen(Rect2(center, Vector2.ZERO).grow(2))
 		return
-	reticle_bounds = layout.to_screen(Rect2(center, Vector2.ZERO).grow(16))
 	var engaged := sector.auto_fire and is_instance_valid(sector.target) and sector.target.alive and sector.weapon_status.is_empty()
-	var ring := Color(AMBER, 0.85) if engaged else Color(INK, 0.28)
-	for index in 4:
-		var angle := index * PI * 0.5 + PI * 0.25
-		draw_arc(center, 15.0, angle - 0.42, angle + 0.42, 8, tone(ring), 1.5, true)
+	var reach := 16.0 if engaged else 13.0
 	for direction: Vector2 in CROSS:
-		draw_line(center + direction * 4.0, center + direction * 9.0, tone(Color(INK, 0.6)), 1.5)
-	draw_circle(center, 1.8, tone(AMBER))
+		draw_line(center + direction * 3.0, center + direction * reach, tone(DAMAGE_OUTLINE), 4.0)
+		draw_line(center + direction * 4.0, center + direction * 12.0, tone(Color.WHITE), 2.0)
+		if engaged:
+			draw_line(center + direction * 12.0, center + direction * 15.0, tone(AMBER), 2.0)
 
 
 ## Red or the hit colour softly washes the screen edges after a hit and while hull is critical.
