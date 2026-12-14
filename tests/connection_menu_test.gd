@@ -48,6 +48,7 @@ func run() -> void:
 	check(session.address.text == "localhost" and session.preferences.port == test_port(24731), "Successful endpoint is normalized and remembered")
 	session.open_menu()
 	await wait_until(func(): return session.menu.visible)
+	check(session.leave_button.is_visible_in_tree() and not session.address.is_visible_in_tree() and session.status_label.text.contains("localhost"), "Connected view identifies the server and offers Disconnect")
 	session.leave_button.pressed.emit()
 	await wait_until(func(): return not session.active and session.join_button.has_focus())
 	check(session.menu.visible and session.address.text == "localhost" and int(session.port_field.value) == test_port(24731), "Manual disconnect preserves both fields")
@@ -78,4 +79,45 @@ func run() -> void:
 	var saved := ConnectionPreferences.new()
 	saved.load_from()
 	check(saved.address == "localhost" and saved.port == test_port(24731), "Failed and cancelled attempts do not replace successful preferences")
+	await check_solo()
 	finish()
+
+
+func check_solo() -> void:
+	var client := make_sector("Solo")
+	client.get_viewport().size = Vector2i(960, 600)
+	client.offline = true
+	var session := client.session
+	var menu := client.main_menu
+	session.open_offline_main_menu()
+	session.start_local()
+	var docked := func(): return session.local and session.received_snapshot and not session.combat.inventory.is_empty()
+	check(await wait_until(docked), "Offline pilot docks")
+	menu.select_page("connection")
+	await settle()
+	check(session.session_heading.text.contains("OFFLINE") and session.status_label.text.contains("saved on this device"), "Solo identifies the local save")
+	check(not session.status_label.text.contains("Players") and not session.status_label.text.contains("UDP"), "Solo omits network diagnostics")
+	check(session.online_options.is_visible_in_tree() and not session.address.is_visible_in_tree() and not session.leave_button.is_visible_in_tree(), "Solo offers online options without network fields or Disconnect")
+	session.online_options.pressed.emit()
+	await settle()
+	check(session.address.has_focus() and session.port_field.is_visible_in_tree() and session.join_button.is_visible_in_tree() and session.host_button.is_visible_in_tree(), "Online options focus the address and expose server actions")
+	check(menu.content_rect().grow(1).encloses(session.menu.get_global_rect()), "Online options fit the small console")
+	session.address.text = " "
+	session.join_button.pressed.emit()
+	await settle()
+	check(docked.call() and session.status_label.text.contains("Enter a server address"), "Blank address keeps the offline pilot docked with a correction")
+	session.address.text = "127.0.0.1"
+	session.port_field.value = test_port(24689)
+	session.join_button.pressed.emit()
+	check(session.connecting and not session.local and session.leave_button.has_focus(), "An online attempt from solo focuses Cancel")
+	session.leave_button.pressed.emit()
+	check(await wait_until(docked), "Cancellation restores the offline pilot")
+	menu.select_page("connection")
+	await settle()
+	check(session.status_label.text.contains("cancelled") and not session.status_label.text.contains("UDP") and not session.address.is_visible_in_tree(), "Solo keeps the attempt result without a stale endpoint")
+	session.online_options.pressed.emit()
+	var port := reserve_port(24743)
+	session.port_field.get_line_edit().text = str(port)
+	session.host_button.pressed.emit()
+	session.open_menu()
+	check(session.active and not session.local and session.host_port == port and session.status_label.text.contains("UDP %d" % port), "Hosting uses the edited port and shows its listener")
