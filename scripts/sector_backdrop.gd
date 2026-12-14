@@ -138,7 +138,7 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		13.0, sun_direction)
 	if map in [1, 6]:
 		dust_ring(root, planet_position, radius, theme["atmosphere"], sun_direction)
-	asteroid_belt(root, map)
+	asteroid_belt(root, map, parent.settings if parent is Sector else null)
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
 	return root
@@ -587,9 +587,24 @@ static func reconstruction(parent: Node3D) -> void:
 		Vector3(1250, -220, -1100), Vector3(0, -0.5, 0))
 
 
-static func asteroid_belt(parent: Node3D, map: int) -> void:
+## Orbit the entire batch around its map origin. Keep the instance buffers static.
+class BeltLayer:
+	extends MultiMeshInstance3D
+
+	var settings: GameSettings
+	var angular_speed: float
+
+	func _process(delta: float) -> void:
+		if is_visible_in_tree() and not (settings and settings.reduce_motion):
+			rotation.y += angular_speed * delta
+
+
+static func asteroid_belt(parent: Node3D, map: int, settings: GameSettings = null) -> void:
 	const INNER_RADIUS := 1950.0
 	const OUTER_RADIUS := 2600.0
+	const ORBIT_SPEEDS := [0.0032, 0.0018, 0.0008]
+	# Compact boulders, split slabs and long shards, in mesh-local axes.
+	const PROFILES := [Vector3.ONE, Vector3(1.22, 0.54, 1.08), Vector3(1.45, 0.79, 0.62)]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4671+map*41
 	var desktop := not OS.has_feature("web")
@@ -611,20 +626,27 @@ static func asteroid_belt(parent: Node3D, map: int) -> void:
 		instances.instance_count = 160
 		for index in range(instances.instance_count):
 			var angle := rng.randf_range(0,TAU)
-			var distance := rng.randf_range(INNER_RADIUS, OUTER_RADIUS)
+			# Overlap neighbouring orbits so there are no hard seams between layers.
+			var depth := 0.30 * variant + 0.40 * rng.randf()
+			var distance := lerpf(INNER_RADIUS, OUTER_RADIUS, depth)
 			var location := Vector3(cos(angle)*distance,rng.randf_range(-640,-220)+sin(angle*2.0)*140.0,sin(angle)*distance)
 			var size_roll := rng.randf()
 			var radius := lerpf(5.5, 65.0, size_roll * size_roll)
 			if index % 23 == 0:
 				radius = lerpf(90.0, 138.0, size_roll)
-			var basis := Basis.from_euler(Vector3(rng.randf(),rng.randf(),rng.randf())).scaled(Vector3.ONE*radius)
+			# Reuse the original three orientation draws without shifting later rocks.
+			var angles := Vector3(asin(rng.randf() * 2.0 - 1.0), rng.randf() * TAU, rng.randf() * TAU)
+			var profile: Vector3 = PROFILES[(index + variant) % PROFILES.size()]
+			var basis := Basis.from_euler(angles) * Basis.from_scale(profile * radius * lerpf(1.0, 0.72, depth))
 			instances.set_instance_transform(index,Transform3D(basis,location))
 			var shade := lerpf(0.39, 1.0, rng.randf())
 			# Bake the radial falloff into the existing batch, with no per-frame updates.
 			if desktop:
-				shade *= lerpf(0.84, 0.58, inverse_lerp(INNER_RADIUS, OUTER_RADIUS, distance))
+				shade *= lerpf(0.89, 0.49, depth)
 			instances.set_instance_color(index, Color(shade, shade, shade))
-		var belt := MultiMeshInstance3D.new()
+		var belt := BeltLayer.new()
+		belt.settings = settings
+		belt.angular_speed = ORBIT_SPEEDS[variant]
 		belt.name = "AsteroidBelt%d" % variant
 		belt.multimesh = instances
 		belt.material_override = surface

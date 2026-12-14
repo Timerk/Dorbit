@@ -7,18 +7,20 @@ const SIZE := Vector2(1150, 690)
 var sector: Sector
 var selected: String = GalaxyGates.ORDER[0]
 var tabs: Dictionary[String, Button] = {}
-var summary: Label
-var faction: Label
+var arena: Label
 var title: Label
 var lore: Label
 var parts_label: Label
-var parts_bar: ProgressBar
+var ring: CenterContainer
+var collected := -1
 var facts: Label
+var rewards: Label
 var run_label: Label
 var assemble_button: Button
 var preview_button: Button
 var operation_title: Label
 var portrait: TextureRect
+var contact: Label
 var briefing: Label
 var operation_rules: Label
 var signal_state: Label
@@ -26,6 +28,7 @@ var signal_progress: ProgressBar
 var accept_button: Button
 var status: Label
 var shown := ""
+var shown_signal := ""
 
 
 func _ready() -> void:
@@ -33,7 +36,7 @@ func _ready() -> void:
 	var rows := StationUi.rows(self, 16)
 	rows.add_theme_constant_override("separation", 10)
 	var header := StationUi.header_row(StationUi.header(rows, "GALAXY GATES", "OPERATIONS"))
-	summary = StationUi.heading(header, "", 17, StationUi.MUTED)
+	var summary := StationUi.heading(header, "OUTPOST 01    /    ANY PILOT MAY JOIN", 17, StationUi.MUTED)
 	summary.size_flags_vertical = Control.SIZE_SHRINK_END
 	var tab_row := HBoxContainer.new()
 	rows.add_child(tab_row)
@@ -56,18 +59,31 @@ func _ready() -> void:
 	gate_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var gate_rows := StationUi.rows(gate_card, 16)
 	gate_rows.add_theme_constant_override("separation", 10)
-	faction = StationUi.heading(gate_rows, "", 13)
-	faction.add_theme_font_override("font", StationUi.tracked(true, 3))
-	title = StationUi.heading(gate_rows, "", 30)
+	var hero := HBoxContainer.new()
+	hero.add_theme_constant_override("separation", 24)
+	gate_rows.add_child(hero)
+	ring = CenterContainer.new()
+	ring.custom_minimum_size = Vector2(184, 184)
+	ring.draw.connect(draw_ring)
+	hero.add_child(ring)
+	var counter := VBoxContainer.new()
+	ring.add_child(counter)
+	parts_label = StationUi.heading(counter, "", 26)
+	parts_label.add_theme_font_override("font", StationUi.BOLD)
+	parts_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	StationUi.heading(counter, "PARTS", 14, StationUi.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var details := VBoxContainer.new()
+	details.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	details.add_theme_constant_override("separation", 6)
+	hero.add_child(details)
+	arena = StationUi.heading(details, "", 16)
+	title = StationUi.heading(details, "", 36)
+	facts = StationUi.heading(details, "", 16, StationUi.MUTED)
 	lore = StationUi.text(gate_rows, "", 16)
 	lore.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	parts_label = StationUi.heading(gate_rows, "", 18)
-	parts_bar = ProgressBar.new()
-	parts_bar.custom_minimum_size.y = 10
-	parts_bar.show_percentage = false
-	gate_rows.add_child(parts_bar)
-	facts = StationUi.text(gate_rows, "", 15, StationUi.MUTED)
-	run_label = StationUi.text(gate_rows, "", 16)
+	StationUi.heading(gate_rows, "VICTORY REWARDS PER PILOT", 14, StationUi.MUTED)
+	rewards = StationUi.text(gate_rows, "", 17)
+	run_label = StationUi.text(gate_rows, "", 18)
 	assemble_button = StationUi.button(gate_rows, "ASSEMBLE AND OPEN GATE", func(): act("gate_assemble"))
 	StationUi.primary(assemble_button)
 	preview_button = StationUi.button(gate_rows, "Preview: open gate without parts", func(): act("gate_preview"))
@@ -77,8 +93,6 @@ func _ready() -> void:
 	operation.custom_minimum_size.x = 420
 	var op_rows := StationUi.rows(operation, 16)
 	op_rows.add_theme_constant_override("separation", 10)
-	StationUi.heading(op_rows, "PARTS OPERATION", 13, StationUi.MUTED).add_theme_font_override("font", StationUi.tracked(true, 3))
-	operation_title = StationUi.heading(op_rows, "", 26)
 	var speaker := HBoxContainer.new()
 	speaker.add_theme_constant_override("separation", 14)
 	op_rows.add_child(speaker)
@@ -88,11 +102,16 @@ func _ready() -> void:
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	speaker.add_child(portrait)
-	briefing = StationUi.text(speaker, "", 15)
-	briefing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var identity := VBoxContainer.new()
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	speaker.add_child(identity)
+	StationUi.heading(identity, "PARTS OPERATION", 14, StationUi.MUTED)
+	operation_title = StationUi.heading(identity, "", 24)
+	contact = StationUi.heading(identity, "", 14, StationUi.MUTED)
+	briefing = StationUi.text(op_rows, "", 16)
 	briefing.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	operation_rules = StationUi.text(op_rows, "", 15, StationUi.MUTED)
-	signal_state = StationUi.heading(op_rows, "", 17)
+	operation_rules = StationUi.text(op_rows, "", 16, StationUi.MUTED)
+	signal_state = StationUi.heading(op_rows, "", 17, StationUi.AMBER)
 	signal_progress = ProgressBar.new()
 	signal_progress.custom_minimum_size.y = 8
 	signal_progress.show_percentage = false
@@ -106,39 +125,93 @@ func _ready() -> void:
 	hide()
 
 
+# One segment per required part. Keep the actual stock visible above the cost.
+func draw_ring() -> void:
+	var definition := GalaxyGates.info(selected)
+	var glow: Color = definition["glow"]
+	var center := ring.size * 0.5
+	var step := TAU / float(definition["parts_required"])
+	ring.draw_circle(center, 86, StationUi.DEEP)
+	ring.draw_arc(center, 88, 0, TAU, 96, Color(glow, 0.45), 1.5, true)
+	for radius in [58, 62, 66, 70]:
+		ring.draw_arc(center, radius, 0, TAU, 96, Color(glow, 0.06), 4, true)
+	ring.draw_arc(center, 58, 0, TAU, 96, glow, 2, true)
+	for index in range(definition["parts_required"]):
+		var angle := index * step - PI / 2
+		var radial := Vector2.from_angle(angle)
+		var color := glow if index < collected else StationUi.LINE
+		ring.draw_arc(center, 77, angle + 0.025, angle + step - 0.025, 8, color, 12, true)
+		ring.draw_line(center + radial * 84, center + radial * 89, glow, 1, true)
+
+
 func select(gate: String) -> void:
 	selected = gate
 
 
-# Static texts change only when another gate is selected.
 func show_gate() -> void:
 	shown = selected
+	shown_signal = ""
 	var definition := GalaxyGates.info(selected)
 	var operation: Dictionary = definition["signal"]
 	var reward: Dictionary = definition["reward"]
 	for gate: String in tabs:
 		tabs[gate].set_pressed_no_signal(gate == selected)
-	faction.text = definition["faction"].to_upper() + " FACTION"
-	faction.add_theme_color_override("font_color", definition["glow"])
-	run_label.add_theme_color_override("font_color", definition["glow"])
+	arena.text = definition["arena"].to_upper()
+	arena.add_theme_color_override("font_color", definition["glow"])
+	ring.queue_redraw()
 	title.text = definition["name"].to_upper()
 	lore.text = definition["summary"]
-	parts_bar.max_value = definition["parts_required"]
-	facts.text = "%d waves, ending with the %s  /  %d lives per pilot  /  any pilot may join\nVictory pays every participant %s, with a %d%% chance of an %s." % [
-		definition["waves"].size(), definition["boss"], definition["lives"], GalaxyGates.reward_text(selected, false),
-		roundi(reward["item_chance"] * 100), GalaxyGates.item_name(selected)]
+	facts.text = "%d WAVES    /    %d LIVES PER PILOT\nBOSS    %s" % [
+		definition["waves"].size(), definition["lives"], definition["boss"].to_upper()]
+	rewards.text = "%s\n%d%% chance of %s" % [
+		GalaxyGates.reward_text(selected, false), roundi(reward["item_chance"] * 100), GalaxyGates.item_name(selected)]
 	operation_title.text = str(operation["title"]).to_upper()
 	portrait.texture = StorySites.portrait(operation["contact"])
-	briefing.text = "%s\n%s" % [Story.CONTACTS[operation["contact"]]["name"].to_upper(), operation["briefing"]]
-	operation_rules.text = "Each %s kill you contribute to carries a %s part. Recover %d parts to complete the operation: +%d gate parts and %s. Other aliens sometimes carry parts too." % [
-		SectorMaps.code(operation["map"]), definition["faction"], operation["required"], operation["parts"],
-		Story.reward_text(operation["credits"], operation["research"])]
+	contact.text = Story.CONTACTS[operation["contact"]]["name"].to_upper()
 	signal_progress.max_value = operation["required"]
 
 
-func gates() -> Dictionary:
-	var inventory := StationUi.inventory(sector)
-	return GalaxyGates.empty() if inventory.is_empty() else GalaxyGates.state(inventory, selected)
+func update_parts(inventory: Dictionary) -> void:
+	for gate: String in tabs:
+		var definition := GalaxyGates.info(gate)
+		var count := int(GalaxyGates.state(inventory, gate)["parts"])
+		var cost := int(definition["parts_required"])
+		var progress := "READY" if count >= cost else "%d / %d" % [count, cost]
+		var caption := "%s    %s" % [definition["name"].to_upper(), progress]
+		if tabs[gate].text != caption:
+			tabs[gate].text = caption
+		if gate == selected:
+			StationUi.set_text(parts_label, "%d / %d" % [count, cost])
+			if collected != count:
+				collected = count
+				ring.queue_redraw()
+
+
+func update_operation(data: Dictionary, operation: Dictionary) -> void:
+	var map_code := SectorMaps.code(operation["map"])
+	signal_progress.value = int(data["progress"])
+	if data["signal"] == "active":
+		StationUi.set_text(signal_state, "%s    RECOVER PARTS    %d / %d" % [map_code, data["progress"], operation["required"]])
+	if shown_signal == data["signal"]:
+		return
+	shown_signal = data["signal"]
+	var done := shown_signal == "done"
+	StationUi.set_text(briefing, operation["done"] if done else operation["briefing"])
+	var rules := "During this operation, every alien you help destroy in %s drops a part. Recover %d there for +%d parts and %s." % [
+		map_code, operation["required"], operation["parts"], Story.reward_text(operation["credits"], operation["research"])]
+	if done:
+		rules = "Assemble this gate to unlock the next operation."
+	StationUi.set_text(operation_rules, rules)
+	signal_progress.visible = shown_signal == "active"
+	match shown_signal:
+		"active":
+			accept_button.text = "OPERATION ACTIVE"
+		"done":
+			StationUi.set_text(signal_state, "BONUS PAID    +%d PARTS" % operation["parts"])
+			accept_button.text = "OPERATION COMPLETE"
+		_:
+			StationUi.set_text(signal_state, "%s    RECOVER %d PARTS" % [map_code, operation["required"]])
+			accept_button.text = "ACCEPT OPERATION"
 
 
 func act(action: String) -> void:
@@ -174,23 +247,28 @@ func _process(_delta: float) -> void:
 		show_gate()
 	var definition := GalaxyGates.info(selected)
 	var required: int = definition["parts_required"]
-	var data := gates()
+	var inventory := StationUi.inventory(sector)
+	update_parts(inventory)
+	var data := GalaxyGates.state(inventory, selected)
 	var parts := int(data["parts"])
 	var run: Dictionary = sector.session.combat.gate_summary
-	StationUi.set_text(summary, "%d / %d %s PARTS" % [parts, required, definition["faction"].to_upper()])
-	StationUi.set_text(parts_label, "GATE PARTS  %d / %d" % [parts, required])
-	parts_bar.value = mini(parts, required)
-	var run_text := ""
+	var missing := required - parts
+	var run_text := "READY TO ASSEMBLE" if missing <= 0 else "%d MORE %s NEEDED" % [missing, "PART" if missing == 1 else "PARTS"]
+	if parts < required and data["signal"] == "done":
+		run_text += "    /    Hunt aliens in %s for more parts." % SectorMaps.code(definition["signal"]["map"])
 	if run.get("active", false):
 		var open_name: String = GalaxyGates.info(run["gate"])["name"]
 		if run["phase"] == "victory":
-			run_text = "The %s boss is down. The arena closes shortly." % open_name
+			run_text = "VICTORY    /    %s cleared. The arena closes shortly." % open_name
 		elif run["phase"] == "waiting":
-			run_text = "%s OPEN near Outpost 01, assembled by %s. Fly through it to join; the first wave starts when a pilot arrives." % [open_name.to_upper(), run["builder"]]
+			run_text = "%s OPEN near Outpost 01, assembled by %s. Fly through to join and start the first wave." % [open_name.to_upper(), run["builder"]]
 		else:
 			var progress := "Wave %d of %d in progress" % [run["wave"], run["waves"]] if run["phase"] == "fighting" else "Wave %d of %d cleared, next wave incoming" % [run["wave"], run["waves"]]
 			run_text = "%s OPEN near Outpost 01. %s, %d pilots inside. Your lives: %d." % [open_name.to_upper(), progress, run["pilots"], run["lives"]]
 	StationUi.set_text(run_label, run_text)
+	var accent: Color = GalaxyGates.info(run["gate"])["glow"] if run.get("active", false) else definition["glow"]
+	if run_label.get_theme_color("font_color") != accent:
+		run_label.add_theme_color_override("font_color", accent)
 	var station := StationUi.blocker(sector)
 	var reason := station
 	if reason.is_empty() and run.get("active", false):
@@ -202,15 +280,7 @@ func _process(_delta: float) -> void:
 	preview_button.visible = not StationUi.offline_preview(sector) and sector.session.combat.preview_tools_available
 	preview_button.disabled = not station.is_empty() or run.get("active", false)
 	preview_button.tooltip_text = "Opens the gate on an authorized preview server without consuming parts."
-	match data["signal"]:
-		"active":
-			StationUi.set_text(signal_state, GalaxyGates.signal_objective(data, selected))
-		"done":
-			StationUi.set_text(signal_state, "Operation complete. Assemble the gate to start the next one.")
-		_:
-			StationUi.set_text(signal_state, "Available")
-	signal_progress.value = int(data["progress"])
-	signal_progress.visible = data["signal"] == "active"
+	update_operation(data, definition["signal"])
 	var accept_reason := station if not station.is_empty() else GalaxyGates.accept_blocker(data, selected)
 	accept_button.disabled = not accept_reason.is_empty()
 	accept_button.tooltip_text = accept_reason

@@ -15,11 +15,18 @@ const BEZEL := -3.0 # Lens and housing in one instance.
 const GUIDE := -4.0 # Recessed rail with a polished running surface.
 const CRADLE := -5.0 # Receiving plate with paired guideways.
 const ROLLERS := -6.0 # Conveyor surface on the shelf and lift.
+const LOUVERS := -7.0
+const BEARING := -8.0
+const VANE := -9.0
+const GLAZING := -10.0
+const SPINDLE := -11.0
+const COBALT := Color("24417b")
 const DOCK_X := -11.0
 const LIFT_X := -0.88
 const LIFT_LOW := 48.0
 const LIFT_HIGH := 107.0
 const HOIST_PERIOD := 20.0
+const PUMP_TURNS := [1, -2, 3, 2]
 const FEED_FRONT := 10.1
 const FEED_BACK := -7.6
 const CROSS_LEFT := -9.65
@@ -30,6 +37,7 @@ const SLED_OUT := 68.5
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
 var facade_end: int
+var wheels: Array[int] = []
 var shelf: int
 var lower_lamp: int
 var upper_lamp: int
@@ -53,10 +61,12 @@ func _ready() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	visibility_range_end = RANGE
 	visibility_range_end_margin = 20.0
-	# Static parts precede the moving ranges and temporary launch lenses.
+	# Fixed mounts and their rotors precede the translating hardware.
 	for face in 4:
 		habitat_face(face)
 	facade_end = parts.size()
+	dispatch_tower()
+	exchanger()
 	# The larger starboard pod runs on a second rail out over the tank.
 	for x in [-21.06, -22.18, 21.06]:
 		block(Vector3(x, 14, 9.71), Vector3(0.18, 14.8, 0.18), STEEL)
@@ -124,19 +134,10 @@ func habitat_face(face: int) -> void:
 	var wall := Transform3D(frame, Vector3(0, 0, -4) + frame.z * radius)
 	var first := parts.size()
 
-	# Keep a cobalt border around the dark plenum and its projecting blades.
+	# Cast louver cassettes share a finish with the exchanger.
 	var inlet := Vector3(-span * 0.34, 147.1, 0)
 	var width := span * 0.12
-	block(inlet + Vector3.BACK * 0.09, Vector3(width, 3.42, 0.24), GRAPHITE)
-	for y in [-0.86, 0.86]:
-		block(inlet + Vector3(0, y, 0.36), Vector3(width - 0.48, 0.62, 0.38), STEEL)
-
-	# A smaller fin bank with a protective cap opposite the inlet.
-	var outlet := Vector3(span * 0.29, 147.6, 0)
-	block(outlet + Vector3.BACK * 0.1, Vector3(4.2, 2.86, 0.28), GRAPHITE)
-	for x in [-1.02, 1.02]:
-		block(outlet + Vector3(x, 0, 0.39), Vector3(0.78, 2.56, 0.42), STEEL)
-	block(outlet + Vector3(0, 1.36, 0.32), Vector3(4.42, 0.24, 0.72), PEARL)
+	block(inlet + Vector3.BACK * 0.25, Vector3(width, 3.42, 0.58), STEEL, LOUVERS)
 
 	# Alternate honey and amber markers over the occupied decks. Keep the
 	# original dark rim over each quad without a second box for its lens.
@@ -147,6 +148,51 @@ func habitat_face(face: int) -> void:
 
 	for i in range(first, parts.size()):
 		parts[i] = wall * parts[i]
+
+
+func dispatch_tower() -> void:
+	# Cantilever the watch floor over the starboard edge of the command
+	# crown, clear of the dish to port and the aerials aft.
+	block(Vector3(12, 169, 6), Vector3(6, 6.8, 8), COBALT)
+	block(Vector3(12, 169.2, 10.1), Vector3(4.6, 4.8, 0.6), STEEL, LOUVERS)
+	block(Vector3(11, 172.4, 7), Vector3(9.8, 1.6, 11), STEEL)
+	block(Vector3(11, 174.35, 7), Vector3(9.4, 2.4, 10.6), WORK, GLAZING)
+	block(Vector3(11, 176, 7), Vector3(10, 1.1, 11.4), PEARL)
+	block(Vector3(13.6, 177.1, 5), Vector3(3.2, 1.3, 5.4), GRAPHITE)
+	block(Vector3(13.6, 178.6, 5), Vector3(0.52, 2, 0.52), STEEL)
+	block(Vector3(13.6, 179.7, 5), Vector3(0.74, 0.42, 0.74), ENAMEL, 2.5)
+
+
+func exchanger() -> void:
+	# A tall bank of vanes wraps the forward corner of the right shoulder.
+	# The deep outer rail seats in the chamfer behind the face plate.
+	block(Vector3(32, 62, 11.24), Vector3(4.4, 33, 0.56), GRAPHITE)
+	block(Vector3(33.93, 62, 9.5), Vector3(1.08, 32, 4.3), PEARL)
+	for y in [51, 62, 73]:
+		block(Vector3(31.68, y, 11.61), Vector3(3.43, 9.9, 0.32), STEEL, LOUVERS)
+		block(Vector3(31.68, y + 5.17, 11.61), Vector3(3.5, 0.81, 0.33), WORK, BEZEL)
+	# The main drive faces outboard. Two smaller pump heads sit between
+	# the inspection tracks on the front of the same pressure column.
+	pump(Vector3(34.56, 65.6, -5), 21.6, PI * 0.5)
+	pump(Vector3(23.5, 26.4, 10.06), 6.3, 0.0)
+	pump(Vector3(22.7, -6.25, 10.1), 4.72, 0.0)
+	# A second drive sits on the blue armor beside the freight chase.
+	pump(Vector3(7.5, 72, 19.46), 9.2, 0.0)
+
+
+func pump(center: Vector3, diameter: float, yaw: float) -> void:
+	var mount := Transform3D(Basis(Vector3.UP, yaw), center)
+	var first := parts.size()
+	wheels.append(first)
+	block(Vector3(0, 0, -0.36), Vector3(diameter, diameter, 0.72), STEEL, BEARING)
+	# Three balanced pairs on one shaft. Stagger the blades axially inside
+	# the fixed hub to avoid coplanar faces at their intersection.
+	for i in 3:
+		block(Vector3(0, 0, 0.02 + i * 0.04), Vector3(diameter * 0.78, diameter * 0.11, 0.04),
+			ENAMEL if i == 0 else STEEL, VANE, i * PI / 3.0)
+	block(Vector3(0, 0, 0.07), Vector3(diameter * 0.23, diameter * 0.23, 0.18), STEEL, SPINDLE)
+	for i in range(first, parts.size()):
+		parts[i] = mount * parts[i]
 
 
 func freight_hoist() -> void:
@@ -215,20 +261,16 @@ func crawler(side: float) -> void:
 	block(center - Vector3.BACK * 0.04, Vector3(width, 2.96, 0.32), GRAPHITE)
 	block(center + Vector3.BACK * 0.16, Vector3(width - 0.33, 2.22, 0.24), ENAMEL)
 	for end in [-1.0, 1.0]:
-		block(center + Vector3(end * (width * 0.5 - 0.13), 0, 0.16), Vector3(0.23, 1.66, 0.28), PEARL)
-		block(center + Vector3(0, end * 1.26, 0.16), Vector3(width - 0.23, 0.33, 0.27), STEEL)
-		block(center + Vector3(0, end * 1.26, 0.32), Vector3(width - 0.8, 0.19, 0.1), WORK, 3.6)
+		if wide:
+			block(center + Vector3(end * (width * 0.5 - 0.13), 0, 0.16), Vector3(0.23, 1.66, 0.28), PEARL)
+		block(center + Vector3(0, end * 1.26, 0.21), Vector3(width - 0.23, 0.36, 0.32), WORK, BEZEL)
 	if wide:
 		# Offset cab and vertical grilles on the larger tank tender.
-		block(center + Vector3(-0.67, 0, 0.29), Vector3(1.58, 1.75, 0.12), GRAPHITE)
-		block(center + Vector3(-0.67, 0.37, 0.36), Vector3(1.26, 0.45, 0.06), CLEAR, 2.4)
-		for x in [0.46, 0.88, 1.30]:
-			block(center + Vector3(x, 0, 0.3), Vector3(0.21, 1.29, 0.08), GRAPHITE, 0.0, -0.18)
+		block(center + Vector3(-0.67, 0.26, 0.31), Vector3(1.58, 1.1, 0.16), CLEAR, BEZEL)
+		block(center + Vector3(0.88, 0, 0.3), Vector3(1.4, 1.25, 0.12), STEEL, LOUVERS, PI * 0.5)
 	else:
-		block(center + Vector3(0, 0.35, 0.29), Vector3(1.31, 0.69, 0.12), GRAPHITE)
-		block(center + Vector3(0, 0.4, 0.36), Vector3(1.01, 0.31, 0.06), CLEAR, 2.4)
-		for x in [-0.46, 0.0, 0.46]:
-			block(center + Vector3(x, -0.57, 0.3), Vector3(0.22, 0.71, 0.08), GRAPHITE, 0.0, -0.48)
+		block(center + Vector3(0, 0.4, 0.31), Vector3(1.31, 0.69, 0.16), CLEAR, BEZEL)
+		block(center + Vector3(0, -0.57, 0.3), Vector3(1.35, 0.71, 0.12), STEEL, LOUVERS)
 
 
 func launch_shoe(x: float) -> void:
@@ -257,6 +299,14 @@ func _process(delta: float) -> void:
 
 
 func move_hardware() -> void:
+	for index in wheels.size():
+		var first := wheels[index]
+		var axis := parts[first].basis.z.normalized()
+		var turn := Basis(axis, pump_angle(index, clock))
+		for i in range(first + 1, first + 4):
+			var blade := parts[i]
+			blade.basis = turn * blade.basis
+			multimesh.set_instance_transform(i, blade)
 	var load_offset := freight_offset(clock)
 	var jaw := jaw_lift(clock)
 	place(lift, clamp_jaw, Vector3.UP * load_offset.y)
@@ -288,6 +338,11 @@ func place_carrier(first: int, end: int, offset: Vector3, remaining: float) -> v
 	place(first, end, offset)
 	var lamp := CLEAR.lerp(WORK, smoothstep(0.0, 0.24, remaining))
 	multimesh.set_instance_custom_data(end - 1, Color(lamp, BEZEL))
+
+
+static func pump_angle(index: int, seconds: float) -> float:
+	# Integral turns per hoist cycle keep the orange index vane continuous.
+	return TAU * seconds * PUMP_TURNS[index] / HOIST_PERIOD
 
 
 static func inspection_height(seconds: float) -> float:

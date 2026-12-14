@@ -572,12 +572,13 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	var destruction := wreck != null
 	var reduced := destruction and wreck.reduced
 	var flash_tint: Color = FLASH_TINTS[randi() % FLASH_TINTS.size()]
-	# Stage 1: flash. A blinding core and a wide soft bloom that drops away fast.
-	var core := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 1.3, Color(1.0, 0.93, 0.8), 0.09 if destruction else 0.12)
+	# Keep the ignition inside the separating plates, even on the first frame.
+	var core := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (0.84 if destruction else 1.3), Color(1.0, 0.93, 0.8), 0.09 if destruction else 0.12)
 	core.set_instance_shader_parameter("energy", 2.0 if reduced else 5.0)
 	# ACES and HDR glow on Forward+ spread the soft bloom much wider, so it is kept tighter there.
 	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (CINEMATIC_FLASH_SCALE if cinematic() else 3.2), flash_tint, 0.17 if destruction else 0.26)
-	flash.set_instance_shader_parameter("energy", CINEMATIC_FLASH_ENERGY if cinematic() else 2.5)
+	var energy := CINEMATIC_FLASH_ENERGY if cinematic() else 2.5
+	flash.set_instance_shader_parameter("energy", energy * (0.65 if destruction else 1.0))
 	effect.create_tween().tween_property(flash, "scale", flash.scale * 1.8, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	if high and not cinematic():
 		# Compatibility has no HDR bloom to spread the flash into a warm halo, so draw one.
@@ -612,8 +613,6 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 		# Anamorphic streak across the flash.
 		SectorVisuals.glow(effect, Vector3.ZERO, Vector2(size * 4.0, size * 0.16), Color("ffd598"), 0.2).set_instance_shader_parameter("energy", 1.5)
 		SectorVisuals.effect_light(effect, Vector3.ZERO, Color("ffa04a"), maxf(size * 6.0, 20.0), 6.0, 0.7)
-		if destruction:
-			debris(effect, size, wreck)
 	# Stage 4: sparks, burning debris trails, embers and smoke from the pooled emitters.
 	var scale := size / 8.0
 	var jet := wreck.frame.x if destruction else normal
@@ -629,15 +628,22 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 	var spread := size * (0.6 if wreck.reduced else 1.0)
 	# A rocket tears both sides open together. A laser burns through to the
 	# opposite side later. Even Low keeps the three distinct ignition points.
-	var breach := 0.08 if wreck.rocket else randf_range(0.16, 0.22)
+	var breach := 0.08 if wreck.rocket else randf_range(0.21, 0.26)
 	# Vent along the tear. The core burns out first, then the smaller fires
 	# trail the two departing pieces, leaving the drive clear below the split.
 	fire_puff(effect, Vector3.ZERO, size * 0.92, 1.0, 0.0, wreck)
-	fire_puff(effect, (axis * 0.32 + wreck.frame.y * 0.09) * spread, size * 0.56, 0.85, 0.04, wreck)
+	fire_puff(effect, (axis * 0.39 + wreck.frame.y * 0.09) * spread, size * 0.56, 0.85, 0.025, wreck)
 	fire_puff(effect, (-axis * 0.4 + wreck.frame.y * 0.14) * spread, size * 0.72, 0.95, breach, wreck)
 	if not high:
 		return
-	var count := 3 + randi() % 3
+	# Spend two of the secondary puffs on the torn roots. Stagger the
+	# cookoffs so the first plate is already smoking when the other flares.
+	var sections := debris(effect, size, wreck)
+	for index in 2:
+		var section := sections[index]
+		var ignition := 0.13 if index == 0 else breach + 0.2
+		fire_puff(effect, section.position, section.scale.x * 2.25, 0.74, ignition, wreck, section)
+	var count := 1 + randi() % 3
 	if size > 8.0:
 		count += 1 if size < 16.0 else 2
 	for index in count:
@@ -647,7 +653,7 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 		fire_puff(effect, offset * spread, size * randf_range(0.3, 0.52), randf_range(0.6, 0.9), delay, wreck)
 
 
-static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat: float, delay: float, wreck: Breakup = null) -> void:
+static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat: float, delay: float, wreck: Breakup = null, section: MeshInstance3D = null) -> void:
 	var puff := SectorVisuals.effect_mesh(effect, "glow", "fireball_material", offset, Vector3.ONE * scale)
 	puff.set_instance_shader_parameter("seed", randf())
 	puff.set_instance_shader_parameter("heat", heat)
@@ -669,6 +675,11 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 	# Read motion at draw time like the fragments, including on Low.
 	var expansion := 0.72 if wreck != null else 1.2
 	var expand := func(t: float):
+		if section != null:
+			# Follow the inboard edge, including late snapshot drift. Leave
+			# cooling gas behind the plate so the metal stays in silhouette.
+			puff.position = section.position - section.basis.x * 0.42 - offset * (0.65 * t)
+			return
 		puff.position = offset * (1.0 + expansion * t)
 		if wreck != null:
 			puff.position += wreck.drift * (delay + lifetime * 0.42 * t)
@@ -677,7 +688,8 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 
 
 ## Two to four sections and a few faster offcuts, at most eight draws.
-static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> void:
+static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[MeshInstance3D]:
+	var sections: Array[MeshInstance3D] = []
 	var rng := wreck.rng
 	var parts: Array = wreck.profile["parts"]
 	var count := parts.size() + rng.randi_range(3, 4)
@@ -700,8 +712,10 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> void:
 		angle += rng.randf_range(-0.38, 0.38)
 		var outward := frame * Basis(Vector3.BACK, angle)
 		var direction := (outward.x + frame.z * rng.randf_range(-0.26, 0.26)).normalized()
-		var start := direction * span * (0.23 if large else 0.11)
+		var start := direction * span * (0.31 if large else 0.11)
 		var chunk := SectorVisuals.effect_mesh(effect, "fragment_" + shape, "debris_material", start, Vector3.ONE)
+		if large:
+			sections.append(chunk)
 		var scale := width * extent
 		# Keep the torn root (-X) inboard. Roll around a slightly canted
 		# sight line so the metal still has a broad face as the flash clears.
@@ -717,7 +731,7 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> void:
 		if large:
 			speed = rng.randf_range(2.15, 2.55) if index < 2 else rng.randf_range(1.6, 2.1)
 		var launch := direction * reach * speed * (1.24 if wreck.rocket else 1.0)
-		var life := rng.randf_range(1.04, 1.15) if large else rng.randf_range(0.76, 1.0)
+		var life := rng.randf_range(1.13, 1.18) if large else rng.randf_range(0.76, 1.0)
 		chunk.basis = initial.scaled(Vector3.ONE * scale)
 		chunk.set_instance_shader_parameter("seed", rng.randf())
 		# One axis per body avoids Euler flips. Only the blast impulse falls
@@ -725,10 +739,11 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> void:
 		var tumble := func(t: float):
 			var age := t * life
 			chunk.position = start + (wreck.drift + launch * (1.0 - 0.29 * t)) * age
-			var shrink := 1.0 - smoothstep(0.8, 1.0, t)
+			var shrink := 1.0 - smoothstep(0.86 if large else 0.8, 1.0, t)
 			chunk.basis = (Basis(axis, spin * age) * initial).scaled(Vector3.ONE * scale * maxf(0.001, shrink))
-			chunk.set_instance_shader_parameter("heat", 1.0 - smoothstep(0.14, 0.95, t))
+			chunk.set_instance_shader_parameter("heat", 1.0 - smoothstep(0.34 if large else 0.14, 0.95, t))
 		chunk.create_tween().tween_method(tumble, 0.0, 1.0, life)
+	return sections
 
 
 ## A short ion flash at each nozzle when boost engages, in the engine's own blue.

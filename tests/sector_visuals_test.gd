@@ -341,8 +341,22 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		and surface.metallic_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_BLUE,
 		"Foreground rocks have a detail normal and share packed mineral, roughness and occlusion data")
 	check(rock.mesh.get_faces().size() <= 5000 * 3, "Foreground rock geometry fits its authoring budget")
+	var previous_drift := INF
 	for variant in range(3):
-		var belt := backdrop.get_node("AsteroidBelt%d" % variant) as MultiMeshInstance3D
+		var belt := backdrop.get_node("AsteroidBelt%d" % variant) as SectorBackdrop.BeltLayer
+		var initial := belt.rotation
+		var reduced := flight.settings.reduce_motion
+		flight.settings.reduce_motion = false
+		belt._process(1.0)
+		var drift := belt.rotation.y - initial.y
+		check(drift > 0.0 and drift < previous_drift, "Outer belt layers drift more slowly")
+		previous_drift = drift
+		var moving := belt.rotation
+		flight.settings.reduce_motion = true
+		belt._process(1.0)
+		check(belt.rotation == moving, "Reduce motion freezes the belt in place")
+		flight.settings.reduce_motion = reduced
+		belt.rotation = initial
 		var shape := belt.multimesh.mesh
 		check(belt.multimesh.instance_count == 160 and shape.get_faces().size() == 320 * 3 and belt.multimesh.use_colors,
 			"Each asteroid belt family uses its low-detail mesh in one batch")
@@ -599,10 +613,16 @@ func check_background_bounds(node: Node, origin: Vector3) -> void:
 			"Decorative landmark %s stays outside safe space" % node.get_path())
 	# The dummy headless rendering server does not retain MultiMesh GPU transforms.
 	if node is MultiMeshInstance3D and str(node.name).begins_with("AsteroidBelt") and DisplayServer.get_name() != "headless":
+		var elongated := 0
 		for index in node.multimesh.instance_count:
 			var transform: Transform3D = node.global_transform * node.multimesh.get_instance_transform(index)
-			var radius: float = node.multimesh.mesh.get_aabb().size.length()*transform.basis.get_scale().x*0.5
+			var axes := transform.basis.get_scale()
+			if axes[axes.max_axis_index()] > 2.0 * axes[axes.min_axis_index()]:
+				elongated += 1
+			var bounds: AABB = node.multimesh.mesh.get_aabb()
+			var radius := ((bounds.get_center().abs() + bounds.size * 0.5) * axes).length()
 			check(transform.origin.distance_to(origin)-radius > Sector.MAP_RADIUS, "Instanced belt rock remains outside safe space")
+		check(elongated > 0 and elongated < node.multimesh.instance_count, "Each belt mixes compact and elongated rocks")
 	for child: Node in node.get_children():
 		check_background_bounds(child, origin)
 

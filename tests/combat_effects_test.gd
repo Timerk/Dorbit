@@ -278,10 +278,10 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 				pieces.append(child)
 			elif child.material_override == SectorVisuals.effect_resource("fireball_material"):
 				gas.append(child)
-	check(gas.size() >= 3 and gas[0].visible and not gas[1].visible and not gas[2].visible,
-		"Only the core ignites immediately")
+	check(gas.size() >= 6 and gas.size() <= 10 and gas[0].visible and gas.filter(func(puff): return puff.visible).size() == 1,
+		"Only the core ignites immediately and both plate fires fit the High puff budget")
 	check(pieces.size() >= 5 and pieces.size() <= 8, "Breakup stays inside the fragment budget")
-	if pieces.size() >= 3 and gas.size() >= 3:
+	if pieces.size() >= 3 and gas.size() >= 5:
 		var wing := pieces[0]
 		var wedge := pieces[1]
 		var keel := pieces[2]
@@ -298,6 +298,8 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 		await create_timer(0.35).timeout
 		check(gas[1].visible and gas[2].visible and wing.position.distance_to(wedge.position) > size * 1.5,
 			"Secondary fires ignite as the two sides separate beyond the original hull")
+		check(gas[3].visible and gas[3].position.distance_to(wing.position) < size * 0.35,
+			"The first fire trails the moving wing")
 		check(not wing.basis.is_equal_approx(start) and blast.global_position.is_equal_approx(point),
 			"Sections tumble while the destruction root stays anchored to the loot")
 		# No active camera in this world, so the launch sight line is +Z.
@@ -311,6 +313,11 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 		await create_timer(0.3).timeout
 		check(not is_instance_valid(gas[0]) and wing.position.distance_to(wedge.position) > separation,
 			"The core clears while the separated hull is still coasting")
+		check(gas[4].visible and gas[4].position.distance_to(wedge.position) < size * 0.35
+			and float(gas[4].get_instance_shader_parameter("progress")) < 0.65,
+			"The opposite plate carries a fresh fire after the central blast clears")
+		check(float(wing.get_instance_shader_parameter("heat")) > 0.4 and wing.scale.is_equal_approx(start.get_scale()),
+			"Main sections keep their original mass and a hot fracture through the second burn")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	ship.reset_health()

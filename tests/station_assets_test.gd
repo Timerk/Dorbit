@@ -177,6 +177,8 @@ func check_service_traffic(station: Node3D) -> bool:
 	for collider: CollisionShape3D in station.find_children("*", "CollisionShape3D", true, false):
 		var size := (collider.shape as BoxShape3D).size
 		boxes.append(AABB(collider.global_position - size * 0.5, size).grow(0.28))
+	if not check_pumps(ops, boxes):
+		return false
 	for i in range(ops.facade_end, ops.shoes):
 		var start := Vector3.ZERO
 		var finish := Vector3.ZERO
@@ -218,6 +220,35 @@ func check_service_traffic(station: Node3D) -> bool:
 					break
 			if not supported:
 				fail("A transfer carrier runs off its rail.")
+				return false
+	return true
+
+
+func check_pumps(ops: StationOperations, boxes: Array[AABB]) -> bool:
+	if ops.wheels.size() != StationOperations.PUMP_TURNS.size():
+		fail("Each pump needs a drive ratio.")
+		return false
+	var mesh_bounds := ops.multimesh.mesh.get_aabb()
+	for index in ops.wheels.size():
+		var first := ops.wheels[index]
+		var mount := ops.parts[first]
+		var axis := mount.basis.z.normalized()
+		var hub := ops.parts[first + 4] * mesh_bounds
+		var cycle := StationOperations.pump_angle(index, StationOperations.HOIST_PERIOD)
+		if not hub.intersects(mount * mesh_bounds) or absf(cycle) < 6.0 \
+				or not Basis(axis, cycle).is_equal_approx(Basis.IDENTITY):
+			fail("The pump needs a seated hub and a whole number of turns per cycle.")
+			return false
+		for i in range(first + 1, first + 4):
+			var blade := ops.parts[i]
+			# The half diagonal sweeps a circle in the plane of the bearing.
+			var diameter := (blade.basis.x + blade.basis.y).length()
+			var size := (Vector3.ONE - axis.abs()) * diameter + blade.basis.z.abs()
+			var swept := AABB(blade.origin - size * 0.5, size)
+			if not hub.has_point(blade.origin) or diameter >= mount.basis.x.length() \
+					or not ops.multimesh.custom_aabb.encloses(swept) \
+					or not boxes.any(func(box: AABB): return box.encloses(swept)):
+				fail("A pump vane leaves its hub, bearing or collision envelope.")
 				return false
 	return true
 
