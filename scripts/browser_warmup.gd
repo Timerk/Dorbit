@@ -50,7 +50,14 @@ const SNAPSHOT_WAIT_MSEC := 15000
 
 const SWEEP_PATH := ShaderPump.RECORD_PATH
 
-enum State { IDLE, DRAWING, FINAL, SWEEP }
+enum State { IDLE, DRAWING, FINAL, SWEEP, BAY }
+
+## Compatibility links different light variants inside and outside the bay.
+## Sample the pad, cut, bank and return with the actual hull and assigned berth.
+const BAY_VIEWS := [0.0, BayDeparture.CUT, BayDeparture.CUT + 0.7, BayDeparture.DURATION - 0.35]
+var bay_preview: BayDeparture
+var bay_frame := 0
+var dock_drawn := false
 
 ## Variants done and total while a preset sweep runs; emitted at its start, after
 ## each variant and at its end (done == total). A boot screen can follow this.
@@ -114,12 +121,23 @@ func request() -> void:
 
 
 func busy() -> bool:
-	return requested or state != State.IDLE
+	return requested or state != State.IDLE or wants_bay()
+
+
+func wants_bay() -> bool:
+	return bay_frame == 0 and is_instance_valid(sector) and sector.preflight and not sector.browser \
+		and not sector.settings.reduce_motion and sector.main_menu.is_visible_in_tree() \
+		and sector.session.received_snapshot and not sector.session.combat.inventory.is_empty() \
+		and sector.player.get_meta("docked", false) and DisplayServer.get_name() != "headless" \
+		and RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
 func on_frame_drawn() -> void:
 	first_draw = true
 	drawn = true
+	# Let the console draw the first snapshot before compiling the pad view.
+	if not dock_drawn and wants_bay():
+		dock_drawn = true
 
 
 ## The page's background compile has finished, failed, was stopped or never started.
@@ -142,8 +160,19 @@ func _process(_delta: float) -> void:
 		State.IDLE:
 			if requested and first_draw and prelink_settled():
 				begin()
+			elif not requested and dock_drawn and wants_bay():
+				begin_bay()
 			elif not requested and passes > 0 and not reported_ready and settled():
 				report_ready()
+		State.BAY:
+			if drawn:
+				if bay_frame == BAY_VIEWS.size():
+					finish()
+				else:
+					bay_preview.elapsed = BAY_VIEWS[bay_frame]
+					bay_preview.frame(ShipExhaust.TRAIL_STEP)
+					bay_frame += 1
+					drawn = false
 		State.DRAWING:
 			if drawn:
 				report_progress()
@@ -175,6 +204,21 @@ func _process(_delta: float) -> void:
 					report_sweep(sweep_progress.x + 1)
 					sweep_group = -1
 					drawn = false
+
+
+## A preview owns neither the HUD nor the pilot. Cancel it synchronously if
+## START opens the flight view before the last sample has drawn.
+func begin_bay() -> void:
+	state = State.BAY
+	sector.warming_flight_view = true
+	sector.update_sector_rendering()
+	bay_preview = BayDeparture.new()
+	bay_preview.sector = sector
+	bay_preview.process_mode = Node.PROCESS_MODE_DISABLED
+	sector.add_child(bay_preview)
+	sector.main_menu.hidden.connect(finish)
+	bay_frame = 1 # _ready positioned the camera on the pad.
+	drawn = false
 
 
 func begin() -> void:
@@ -406,6 +450,12 @@ func restore() -> void:
 
 
 func finish() -> void:
+	if state == State.BAY:
+		sector.main_menu.hidden.disconnect(finish)
+		if bay_preview.current:
+			sector.player.camera.make_current()
+		bay_preview.free()
+		bay_preview = null
 	if state == State.SWEEP:
 		restore()
 		sweep.clear()
