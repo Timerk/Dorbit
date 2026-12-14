@@ -171,21 +171,23 @@ func _ready() -> void:
 		model.queue_free()
 		model = model_scene(kind)
 		add_child(model)
-		if kind in ["Scout", "Sentinel"]:
-			_prepare_flight_finish()
+		_flight_surfaces = prepare_flight_finish(model, kind)
 		SectorVisuals.configure_texture_filtering(model, SectorVisuals.texture_filtering_enabled(self))
 	set_process(not _flight_surfaces.is_empty())
 
 
-func _prepare_flight_finish() -> void:
+static func prepare_flight_finish(root: Node3D, alien_kind: String) -> Array[BaseMaterial3D]:
+	var surfaces: Array[BaseMaterial3D] = []
+	if alien_kind not in ["Scout", "Sentinel"]:
+		return surfaces
 	# Front-on, graphite joins the painted tips to the nose and gunmetal
 	# wraps their outer edges. Keep the underslung hooks a step darker.
 	var accents := {
 		"Graphite armor": Color("637b91"),
 		"Dark mechanical structure": Color("374456"),
-		"Gunmetal": Color("ef962d") if kind == "Scout" else Color("ef4234"),
+		"Gunmetal": Color("ef962d") if alien_kind == "Scout" else Color("ef4234"),
 	}
-	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for index in part.mesh.get_surface_count():
 			var source := part.mesh.surface_get_material(index) as BaseMaterial3D
 			if not accents.has(source.resource_name):
@@ -196,8 +198,9 @@ func _prepare_flight_finish() -> void:
 			finish.emission_enabled = true
 			finish.emission = accents[source.resource_name]
 			finish.emission_energy_multiplier = 0.0
-			_flight_surfaces.append(finish)
+			surfaces.append(finish)
 			part.set_surface_override_material(index, finish)
+	return surfaces
 
 
 func _process(_delta: float) -> void:

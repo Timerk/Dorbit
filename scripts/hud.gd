@@ -1371,7 +1371,6 @@ func draw_flight() -> void:
 	# Reserve space for the locked contact ahead of scenery and loot labels.
 	if is_instance_valid(sector.target) and sector.target is Alien:
 		alien_marker(sector.target as Alien)
-	draw_defense_warning()
 	draw_gate_parts()
 	var story := sector.story_state()
 	var site := Story.site(story, sector.map_id)
@@ -1408,6 +1407,9 @@ func draw_flight() -> void:
 	if sector.wingman != null and sector.wingman.ship.visible:
 		# Labelled as a bot wherever it appears; off screen, an edge arrow points to it.
 		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false, sector.wingman.ship)
+	# All projected hulls and brackets have claimed their space. Reserve
+	# the warning before captions and damage numbers choose a position.
+	draw_defense_warning()
 	if layout.begin_draw(self, "reticle"):
 		draw_reticle(center, idle_dot)
 		layout.end_draw(self)
@@ -1542,7 +1544,6 @@ func draw_defense_warning() -> void:
 	if not rect.has_area():
 		return
 	marker_labels.append(rect)
-	cards_reserved = marker_labels.size()
 	var critical := fraction <= HULL_WARNING
 	var accent := RED if critical else CYAN
 	draw_rect(rect.grow(2), DAMAGE_OUTLINE)
@@ -1866,7 +1867,8 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		point = clear_edge_point(Vector2(edge.x, edge.y), bounds)
 		if point == Vector2.INF:
 			return
-		draw_edge_arrow(point, Vector2(edge.z, edge.w), color, selected)
+		var arrow_color := color.lerp(Color.WHITE, feedback.hit_strength(ship)) if selected else color
+		draw_edge_arrow(point, Vector2(edge.z, edge.w), arrow_color, selected)
 		marker_caption(point + Vector2(0, 26), "%s / %d m" % [label, distance], color, true)
 		return
 	var radius := CONTACT_RADIUS * contact_scale
