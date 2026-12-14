@@ -73,31 +73,50 @@ func check_trails(pilot: Pilot) -> void:
 	pilot.global_position += Vector3(0, 0, 5000)
 	pilot.exhaust._process(STEP)
 	check(exhaust.centerlines.is_empty(), "Rescues and jumps clear the trail instead of drawing it across the map")
+	pilot.boosting = true
+	fly(pilot, 0.6, func(_t: float) -> float: return 83.0)
+	# A 60 Hz pilot advances once per six frames on a 360 Hz display.
+	var continuous := true
+	for tick in 36:
+		pilot.global_position += -pilot.global_basis.z * 83.0 * STEP
+		for frame in 6:
+			exhaust._process(STEP / 6.0)
+			continuous = continuous and not exhaust.centerlines.is_empty() \
+				and exhaust.centerlines[0][0].distance_to(exhaust.centerlines[0][-1]) > radius * 40.0
+	check(continuous, "Fast rendering preserves a full boost ribbon between physics ticks")
+	pilot.global_position += Vector3(20, 0, 0)
+	exhaust._process(STEP / 6.0)
+	check(exhaust.centerlines.is_empty(), "A discontinuous correction still clears the ribbon at 360 Hz")
+	pilot.boosting = false
 	fly(pilot, 1.5, func(_t: float) -> float: return 0.0)
 
 
 ## A plume can sit inside the hull bounds and still miss its nozzle.
-## Compare the two Waymark exhaust anchors to the imported drive lenses.
-func check_waymark_lenses(mesh: Mesh, nozzles: Array) -> void:
+## Compare the two exhaust anchors to the imported drive lenses.
+func check_twin_lenses(mesh: Mesh, nozzles: Array, material: String, id: String) -> void:
 	var lenses: Array[AABB] = []
 	for surface in mesh.get_surface_count():
-		if mesh.surface_get_material(surface).resource_name != "Ion blue":
+		if mesh.surface_get_material(surface).resource_name != material:
 			continue
 		var points: PackedVector3Array = mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+		# Havenframe also uses the green lens material on the underside.
+		var aft := -INF
+		for point in points:
+			aft = maxf(aft, point.z)
 		for side in [-1, 1]:
 			var bounds := AABB()
 			var found := false
 			for point in points:
-				if point.x * side > 0.0:
+				if point.x * side > 0.0 and point.z >= aft - 0.04:
 					bounds = bounds.expand(point) if found else AABB(point, Vector3.ZERO)
 					found = true
 			if found:
 				lenses.append(bounds)
-	check(lenses.size() == 2 and nozzles.size() == 2, "Waymark has two distinct drive lenses and plumes")
+	check(lenses.size() == 2 and nozzles.size() == 2, id + " has two distinct drive lenses and plumes")
 	for lens in lenses:
 		check(nozzles.any(func(n: Array) -> bool:
 			return lens.get_center().distance_to(Vector3(n[0], n[1], n[2])) < 0.025
-		), "Each Waymark plume is centered on its drive lens")
+		), "Each " + id + " plume is centered on its drive lens")
 
 
 func run() -> void:
@@ -108,7 +127,9 @@ func run() -> void:
 		var mesh := (hull.find_children("*", "MeshInstance3D")[0] as MeshInstance3D).mesh
 		var bounds := mesh.get_aabb()
 		if id == "liberator":
-			check_waymark_lenses(mesh, nozzles)
+			check_twin_lenses(mesh, nozzles, "Ion blue", id)
+		elif id == "aegis":
+			check_twin_lenses(mesh, nozzles, "Green reactor lens", id)
 		hull.free()
 		for nozzle: Array in nozzles:
 			var point := Vector3(nozzle[0], nozzle[1], nozzle[2])
