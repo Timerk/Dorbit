@@ -263,16 +263,29 @@ func rebuild_slots(model_id: String) -> void:
 		child.queue_free()
 	slots.clear()
 	slot_headers.clear()
-	for kind: String in ["laser", "launcher", "generator", "extra"]:
+	# Give the starter's launcher and two extras one row. Expanded racks
+	# keep the full four-column grid and can scroll to additional rows.
+	var shared_row: HBoxContainer
+	for kind: String in ["laser", "generator", "launcher", "extra"]:
+		var section := slot_rows
+		if kind == "launcher" and available.values().count("extra") <= 2:
+			shared_row = HBoxContainer.new()
+			shared_row.add_theme_constant_override("separation", 6)
+			slot_rows.add_child(shared_row)
+		if shared_row != null:
+			section = VBoxContainer.new()
+			section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			section.add_theme_constant_override("separation", 4)
+			shared_row.add_child(section)
 		var count: int = available.values().count(kind)
-		var header := StationUi.heading(slot_rows, "", 14, Color("f4c778") if kind == "laser" else FlightHud.CYAN)
+		var header := StationUi.heading(section, "", 14, Color("f4c778") if kind == "laser" else FlightHud.CYAN)
 		slot_headers[kind] = header
 		header.draw.connect(draw_capacity.bind(header, count))
 		var group := GridContainer.new()
 		group.columns = 4
 		group.add_theme_constant_override("h_separation", 6)
 		group.add_theme_constant_override("v_separation", 4)
-		slot_rows.add_child(group)
+		section.add_child(group)
 		for slot: String in available:
 			if available[slot] != kind:
 				continue
