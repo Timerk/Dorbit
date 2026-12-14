@@ -60,6 +60,7 @@ var marker_labels: Array[Rect2] = []
 ## A later contact can project under an earlier caption. Place text only once
 ## every fixed symbol is known. The lock leads the priority queue.
 var marker_symbols: Array[Rect2] = []
+var player_hull := Rect2()
 var reticle_bounds := Rect2()
 var tower_bounds := Rect2()
 var priority_captions: Array[Callable] = []
@@ -1420,12 +1421,14 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 				marker_caption(point, "%s / %d m" % [label, distance], color, true)
 			return
 		var stroke := (1.1 if not priority and is_instance_valid(sector.target) else 1.5) * contact_scale
+		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
+		var line := Color(color, 0.85 * opacity)
 		for corner: Vector2 in CORNERS:
 			var start := symbol.get_center() + corner * symbol.size * 0.5
-			draw_line(start, start - Vector2(corner.x * radius * 0.5, 0), Color(color, 0.85), stroke)
-			draw_line(start, start - Vector2(0, corner.y * radius * 0.5), Color(color, 0.85), stroke)
+			draw_line(start, start - Vector2(corner.x * radius * 0.5, 0), line, stroke)
+			draw_line(start, start - Vector2(0, corner.y * radius * 0.5), line, stroke)
 		if hull.size.x < radius * 2:
-			draw_circle(point, stroke, Color(color, 0.7))
+			draw_circle(point, stroke, Color(color, 0.7 * opacity))
 	marker_symbols.append(symbol)
 	var anchor := Vector2(symbol.get_center().x, symbol.end.y + 20)
 	if location == Sector.STATION_POSITION and tower_bounds.has_area():
@@ -1612,10 +1615,24 @@ func projected_box(box: AABB, transform_3d: Transform3D) -> Rect2:
 
 func reserve_player_hull() -> void:
 	var player := sector.player
-	if player.alive:
-		var hull := projected_hull(player)
-		if hull.has_area():
-			marker_symbols.append(hull)
+	player_hull = projected_hull(player) if player.alive else Rect2()
+	if player_hull.has_area():
+		marker_symbols.append(player_hull)
+
+
+## Test the nearest bracket edge against an ellipse so the empty corners
+## around the wings stay usable. Keep the caption at its original bearing.
+func contact_opacity(symbol: Rect2, hull: Rect2) -> float:
+	if not player_hull.has_area():
+		return 1.0
+	var center := player_hull.get_center()
+	var nearest := center.clamp(symbol.position, symbol.end)
+	var offset := (nearest - center) / (player_hull.size * 0.5)
+	var clearance := smoothstep(1.0, 1.18, offset.length())
+	# Restore brackets as a nearby ship outgrows the minimum marker.
+	var diameter := CONTACT_RADIUS * contact_scale * 2.0
+	var nearby := smoothstep(diameter, diameter * 2.0, maxf(hull.size.x, hull.size.y))
+	return maxf(clearance, nearby)
 
 
 func marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height := 0.0, contact_id := 0) -> void:
