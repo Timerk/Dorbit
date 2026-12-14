@@ -35,7 +35,15 @@ func run() -> void:
 			var shape := collider.shape
 			colliders.append([str(collider.global_transform), shape.get_class(),
 				shape.radius if shape is SphereShape3D else str(shape.size)])
-	check(colliders.size() == 251, "All 168 asteroids across four maps and three gate arenas, and 83 station colliders, survive export")
+	# Count the added terrain separately so it cannot hide a missing base collider.
+	var expedition_shapes := 0
+	var expected_by_map := [59, 72, 37, 29] # Field debris, hub and four survey sites.
+	for map in expected_by_map.size():
+		var terrain := sector.get_node_or_null("ExpeditionTerrain%d" % map)
+		var count := terrain.find_children("*", "CollisionShape3D", true, false).size() if terrain != null else 0
+		check(count == expected_by_map[map], "M%d expedition exported %d of %d colliders" % [map + 1, count, expected_by_map[map]])
+		expedition_shapes += count
+	check(colliders.size() - expedition_shapes == 251, "All 168 asteroids across four maps and three gate arenas, and 83 station colliders, survive export")
 	var arena_slots := 0
 	for gate_id: String in GalaxyGates.ORDER:
 		arena_slots += GalaxyGates.pool_kinds(gate_id).size()
