@@ -152,13 +152,14 @@ static func process_material(kind: String) -> ParticleProcessMaterial:
 	match kind:
 		"sparks":
 			process.emission_sphere_radius = 0.15
-			process.spread = 70.0
+			process.spread = 34.0
+			process.lifetime_randomness = 0.45
 			process.initial_velocity_min = 6.0
 			process.initial_velocity_max = 19.0
 			process.damping_min = 10.0
 			process.damping_max = 22.0
-			process.scale_min = 0.6
-			process.scale_max = 1.3
+			process.scale_min = 0.45
+			process.scale_max = 1.2
 			process.particle_flag_align_y = true
 			ramp.set_color(0, Color(1.0, 0.95, 0.8, 1.0))
 			ramp.add_point(0.35, Color(1.0, 0.62, 0.22, 1.0))
@@ -271,11 +272,12 @@ static func draw_mesh(kind: String) -> Mesh:
 	else:
 		surface.shader = SPARK_SHADER
 		surface.render_priority = 1
-		var shape: Vector2 = {"sparks": Vector2(0.16, 1.4), "shards": Vector2(0.14, 0.9), "embers": Vector2(1.0, 1.5)}[kind]
+		var shape: Vector2 = {"sparks": Vector2(0.11, 1.0), "shards": Vector2(0.14, 0.9), "embers": Vector2(1.0, 1.5)}[kind]
 		surface.set_shader_parameter("streak_width", shape.x)
 		surface.set_shader_parameter("streak_length", shape.y)
 		surface.set_shader_parameter("round_shape", kind == "embers")
-		surface.set_shader_parameter("energy", {"sparks": 4.0, "shards": 3.0, "embers": 3.0}[kind])
+		surface.set_shader_parameter("spark", kind == "sparks")
+		surface.set_shader_parameter("energy", 2.5 if kind == "sparks" else 3.0)
 		CombatVfx.tune_material("spark_look", surface)
 	quad.material = surface
 	_draw_meshes[kind] = quad

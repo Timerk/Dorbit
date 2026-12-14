@@ -95,6 +95,7 @@ func run() -> void:
 	check(get_nodes_in_group("transient_feedback").size() == SectorVisuals.DESTRUCTION_LIMIT, "Destruction has a bounded reserve when ordinary effects are saturated")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Saturated effects and destruction expire without leaked nodes")
+	await breakup_checks(world, ship)
 	ship.render_enabled = false
 	ship.present_impact(true, true)
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Non-rendering ships do not allocate hit presentation")
@@ -125,6 +126,58 @@ func shared_resource_checks() -> void:
 	check(Performance.get_monitor(Performance.OBJECT_COUNT) == objects, "Capped effect requests allocate no nodes or resources")
 
 
+func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
+	ship.reset_health()
+	ship.shield = 0.0
+	ship.velocity = Vector3.RIGHT * 6.0
+	var point := ship.global_position
+	var size := SectorVisuals.destruction_size(ship)
+	SectorVisuals.laser(world, point + Vector3.BACK * 50.0, point, false)
+	ship.take_damage(ship.hull + 1.0, null)
+	var wreck := CombatVfx.breakup_at(world, point, size)
+	check(ship.velocity.is_zero_approx() and wreck.drift.x > 0.0 and wreck.drift.z < 0.0,
+		"Destruction retains pre-death motion and the laser impulse after the hidden body stops")
+	check(CombatVfx.breakup_at(world, point + Vector3.UP * 30, size).drift.is_zero_approx(),
+		"An unmatched destruction cue cannot inherit a nearby fight's momentum")
+	SectorVisuals.explosion(world, point, size)
+	var blast := get_nodes_in_group("destruction_feedback")[0] as CombatEffect
+	var pieces: Array[MeshInstance3D] = []
+	var gas: Array[MeshInstance3D] = []
+	for child in blast.get_children():
+		if child is MeshInstance3D:
+			if child.material_override == SectorVisuals.effect_resource("debris_material"):
+				pieces.append(child)
+			elif child.material_override == SectorVisuals.effect_resource("fireball_material"):
+				gas.append(child)
+	check(gas.size() >= 3 and gas[0].visible and not gas[1].visible and not gas[2].visible,
+		"Only the core ignites immediately")
+	check(pieces.size() >= 5 and pieces.size() <= 8, "Breakup stays inside the fragment budget")
+	if pieces.size() >= 3 and gas.size() >= 3:
+		var wing := pieces[0]
+		var spar := pieces[1]
+		var casing := pieces[2]
+		var start := wing.basis
+		check(wing.position.dot(spar.position) < 0.0 and wing.scale.x > size * 0.3 and casing.scale.x > size * 0.3,
+			"Large, separate sections start on opposing sides of the hull")
+		check(spar.mesh.get_aabb().size.x > wing.mesh.get_aabb().size.x and casing.mesh.get_aabb().size.y > wing.mesh.get_aabb().size.y,
+			"The long spar and deep casing have distinct silhouettes")
+		await create_timer(0.35).timeout
+		check(gas[1].visible and gas[2].visible and wing.position.distance_to(spar.position) > size * 1.5,
+			"Secondary fires ignite as the two sides separate beyond the original hull")
+		check(not wing.basis.is_equal_approx(start) and blast.global_position.is_equal_approx(point),
+			"Sections tumble while the destruction root stays anchored to the loot")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	ship.reset_health()
+	CombatVfx.rocket_blast(world, point, true)
+	check(CombatVfx.breakup_at(world, point, size).rocket and get_nodes_in_group("destruction_feedback").is_empty(),
+		"A rocket selects a faster breakup without creating a second destruction root")
+	SectorVisuals.laser(world, point + Vector3.BACK * 50.0, point, false)
+	check(not CombatVfx.breakup_at(world, point, size).rocket, "A later laser replaces the rocket cue")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+
+
 func destruction_checks() -> void:
 	var pilot := Pilot.new()
 	pilot.render_enabled = false
@@ -151,6 +204,12 @@ func destruction_checks() -> void:
 		check(absf(diameter - bounds.size.length()) < 0.001, kind + " explosion size matches its actual scaled visual bounds")
 		alien.free()
 	check(sizes[0] < sizes[1] and sizes[1] < sizes[2], "Scout, Sentinel and Heavy destruction sizes increase with the modeled ship")
+	var remote := Alien.new()
+	remote.snapshot_buffer.push(6, Vector3.ZERO, Vector3.ZERO)
+	remote.snapshot_buffer.push(9, Vector3.RIGHT, Vector3.ZERO)
+	check(CombatVfx.ship_velocity(remote).is_equal_approx(Vector3.RIGHT * 20.0) and remote.snapshot_buffer.samples.size() == 2,
+		"Remote alien debris inherits snapshot velocity without advancing interpolation")
+	remote.free()
 	var overlord := Alien.new()
 	overlord.kind = "Overlord"
 	root.add_child(overlord)
@@ -239,6 +298,10 @@ func sector_effect_checks() -> void:
 	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -15), 10.0)
 	var pool := sector.get_node_or_null(EffectParticles.POOL_NAME) as EffectParticles
 	check(pool != null, "Rendered sectors create one particle pool on first use")
+	var spray := pool.emitters["sparks"][pool.next_index["sparks"] - 1] as GPUParticles3D
+	var alignment := spray.global_basis.y.normalized().dot(enemy.position.direction_to(player.position))
+	check(alignment > 0.25 and alignment < 0.7 and spray.amount_ratio < 0.8,
+		"Hull sparks form an oblique fan instead of a full burst aligned with the beam")
 	var emitters := pool.get_child_count()
 	var expected := 0
 	for kind: String in EffectParticles.KINDS:
@@ -383,6 +446,14 @@ func sector_effect_checks() -> void:
 	for fragment: MeshInstance3D in fragments:
 		shapes[fragment.mesh] = true
 	check(fragments.size() >= 5 and fragments.all(func(fragment: MeshInstance3D) -> bool: return fragment.mesh is ArrayMesh) and shapes.size() == 3, "Kill debris uses varied, irregular hull fragments rather than boxes")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	shake.settle()
+	sector.settings.reduce_motion = true
+	SectorVisuals.explosion(sector, enemy.position, 10.0)
+	check(effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0 and not effect_meshes.call("debris_material").is_empty(),
+		"Reduce motion retains the breakup without distortion or camera shake")
+	sector.settings.reduce_motion = false
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	# Pooled debris tumbles as real hull chunks, never as glowing streaks that read as lasers.

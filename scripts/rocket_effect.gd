@@ -63,10 +63,14 @@ static func spawn(parent: Sector, event: Dictionary) -> void:
 
 
 static func resolve(parent: Sector, id: String, location: Vector3, hit: bool) -> void:
+	var rocket: RocketEffect
 	for node: Node in parent.get_tree().get_nodes_in_group("rocket_feedback"):
 		if node is RocketEffect and node.sector == parent and node.event_id == id:
-			node.retire()
-	CombatVfx.rocket_blast(parent, location, hit)
+			rocket = node
+			break
+	CombatVfx.rocket_blast(parent, location, hit, rocket)
+	if rocket != null:
+		rocket.retire()
 
 
 ## A continuous smoke emitter sharing the pooled smoke look. It stays in world space
