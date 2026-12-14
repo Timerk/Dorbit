@@ -72,7 +72,7 @@ func click_item(client: Sector, tile: Control, shift: bool = true, clicks: int =
 	await settle()
 
 
-func check_inventory_layout(client: Sector) -> void:
+func check_inventory_layout(client: Sector, fitted_lasers: int) -> void:
 	# Presentation-only fixture; real ownership transactions are exercised in run().
 	var combat := client.session.combat
 	var committed := combat.inventory.duplicate(true)
@@ -84,6 +84,10 @@ func check_inventory_layout(client: Sector) -> void:
 	combat.inventory = fixture
 	await settle()
 	var fitting := client.equipment_menu
+	var fittings := fitting.slot_rows.get_parent() as ScrollContainer
+	for slot: EquipmentTile in fitting.slots.values():
+		check(fittings.get_global_rect().grow(1).encloses(slot.get_global_rect()),
+			"Starter fitting %s fits above the action row without scrolling" % slot.slot)
 	var counts := {"weapon": 0, "shield": 0, "engine": 0, "extra": 0}
 	for item: Dictionary in fixture["items"].values():
 		if item["ship"].is_empty():
@@ -122,31 +126,64 @@ func check_inventory_layout(client: Sector) -> void:
 	fitting.set_filter("all")
 	fitting.select_item("layout-0")
 	var destination := fitting.slots["laser3"]
+	await settle()
+	var controls := fitting.trade_button.get_global_rect()
+	var shield_cell := fitting.stat_values["shield"].get_global_rect()
 	check(destination.is_target and not fitting.slots["laser1"].is_target and not fitting.slots["generator3"].is_target, "Only compatible vacant destinations are marked")
 	destination.grab_focus()
 	await settle()
 	check(fitting.preview.text.contains("After install") and fitting.selected_item == "layout-0", "Keyboard focus previews the destination without moving the selection")
+	var damage := fitting.comparisons["damage"]
+	var volley := "%d to %d" % [65 * fitted_lasers, 65 * (fitted_lasers + 1)]
+	check(damage.is_visible_in_tree() and damage.text == volley and not fitting.stat_values["damage"].visible, "Damage compares the current and proposed volley in place")
+	check(fitting.stat_values["shield"].get_global_rect() == shield_cell and fitting.trade_button.get_global_rect() == controls, "A proposal leaves other columns and actions in place")
+	check(fitting.slot_headers["laser"].text.ends_with("%d / 4" % fitted_lasers) and fixture["items"]["layout-0"]["ship"] == "", "Only committed items count toward capacity")
 	destination.mouse_exited.emit()
 	check(fitting.preview.text.contains("After install"), "Pointer exit preserves a keyboard-focused proposal")
 	destination.release_focus()
-	check(fitting.preview.text.is_empty(), "Leaving the destination clears the proposal")
+	check(fitting.preview.text.is_empty() and not damage.visible and fitting.stat_values["damage"].visible, "Leaving the destination restores current damage")
+	destination.mouse_entered.emit()
+	destination.mouse_exited.emit()
+	check(not damage.visible, "A pointer-only proposal ends on exit")
+	destination.mouse_entered.emit()
+	fitting.slots["generator3"].mouse_entered.emit()
+	await settle()
+	check(fitting.preview.visible and fitting.preview.text.contains("Incompatible slot") and not fitting.status.visible and not damage.visible, "An invalid target replaces the comparison and prior transaction message")
+	destination.mouse_entered.emit()
 	combat.station_pending = true
 	await settle()
-	check(not destination.is_target, "Pending station transactions suspend destination markers")
+	check(not destination.is_target and not damage.visible and fitting.status.text.contains("Waiting"), "Pending station transactions suspend destination markers and proposals")
 	combat.station_pending = false
 	await settle()
-	check(destination.is_target, "Destination markers return when the station is available")
+	check(destination.is_target and not damage.visible, "Destination markers return without reviving an old proposal")
+	destination.mouse_entered.emit()
+	fixture["revision"] += 1
+	await settle()
+	check(not damage.visible and fitting.preview.text.is_empty(), "A new inventory revision cancels the comparison")
+	destination.mouse_entered.emit()
+	fitting.select_item("")
+	check(not damage.visible and fitting.preview.text.is_empty(), "Deselecting restores current stats immediately")
+	fitting.select_item("layout-4")
+	fitting.inspect_tile(fitting.slots["generator3"])
+	check(fitting.comparisons["shield"].text == "1,000 to 4,200" and fitting.stat_notes["shield"].text == "40 to 63% absorbed" and fitting.preview.text.contains("6.25%"), "A mixed shield preview uses capacity-weighted absorption and regeneration")
+	fitting.select_item("layout-5")
+	fitting.inspect_tile(fitting.slots["generator3"])
+	check(fitting.comparisons["speed"].text == "41 to 51 m/s" and fitting.stat_notes["speed"].text == "83 to 93 m/s boost", "Engine proposals show both speeds")
+	fitting.select_item("layout-0")
+	fitting.inspect_tile(destination)
 	fitting.set_filter("shield")
-	check(fitting.selected_item.is_empty() and not destination.is_target, "Filtering out a stored selection clears its destinations")
+	check(fitting.selected_item.is_empty() and not destination.is_target and not damage.visible, "Filtering out a stored selection clears its destinations and comparison")
 	await screenshot(client, "equipment-inventory-filter")
 	fitting.set_filter("all")
 	var payload := {"equipment_item": "starter-engine", "screen": fitting}
+	check(fitting.can_drop(payload, "") and fitting.comparisons["speed"].text == "41 to 33 m/s", "Dragging to inventory previews the fitted engine's removal")
+	fitting.notification(Node.NOTIFICATION_DRAG_END)
+	check(fitting.preview.text.is_empty() and not fitting.comparisons["speed"].visible, "Cancelling a drag restores cruise speed")
 	combat.station_pending = true
 	check(not fitting.can_drop(payload, "") and fitting.preview.text.contains("Waiting"), "Pending request blocks further fitting and explains why")
 	combat.station_pending = false
 	check(not fitting.can_drop({"equipment_item": "missing", "screen": fitting}, "") and not fitting.can_drop("foreign drag", ""), "Unknown items and unrelated drags are rejected")
-	fitting.drop_hint = ""
-	fitting.preview.text = ""
+	fitting.clear_proposal()
 	client.get_viewport().size = Vector2i(1440, 900)
 	await settle()
 	check(fitting.get_global_rect().position.x >= 0 and fitting.get_global_rect().end.x <= 1440 and fitting.get_global_rect().end.y <= 900, "Equipment resizes within the larger viewport")
@@ -162,7 +199,24 @@ func check_inventory_layout(client: Sector) -> void:
 	check(scroll.get_global_rect().encloses(lower_tile.get_global_rect()), "The full focus border fits after scrolling to a lower row at 1440p")
 	lower_tile.release_focus()
 	scroll.scroll_vertical = 0
-	client.get_viewport().size = Vector2i(960, 600)
+	fixture["ships"]["starter"] = "goliath"
+	for index in range(3, 15):
+		fixture["items"]["ward-%d" % index] = {"model": "sg3n-b02", "ship": "starter", "slot": "generator%d" % index}
+	fixture["items"]["expander"] = {"model": "cargo-expander", "ship": "", "slot": ""}
+	fixture["revision"] += 1
+	await settle()
+	fitting.select_item("layout-1")
+	fitting.inspect_tile(fitting.slots["generator15"])
+	for viewport_size: Vector2i in [Vector2i(2560, 1440), Vector2i(960, 600)]:
+		client.get_viewport().size = viewport_size
+		await settle()
+		var line := fitting.comparisons["shield"]
+		var width := StationUi.BOLD.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.get_theme_font_size("font_size")).x
+		check(line.is_visible_in_tree() and line.text == "121,000 to 122,000" and width <= line.size.x, "Six-digit shield changes fit the stat cell at %s" % viewport_size)
+	fitting.select_item("expander")
+	fitting.inspect_tile(fitting.slots["extra1"])
+	check(fitting.comparisons["cargo"].text == "1500 to 3000" and fitting.stat_notes["cargo"].text == "%d used" % CargoResources.units(client.cargo), "A cargo proposal retains the current load")
+	fitting.select_item("")
 	combat.inventory = committed
 	await settle()
 
@@ -187,7 +241,7 @@ func check_quick_equip() -> void:
 	var fitting := client.equipment_menu
 	check(client.preflight and client.paused and fitting.visible and not client.main_menu.home.visible, "Main menu Hangar opens inventory while the pilot stays docked")
 	check(Rect2(Vector2.ZERO, Vector2(960, 600)).encloses(fitting.get_global_rect()) and fitting.get_global_rect().position.y >= client.main_menu.content_rect().position.y, "Docked inventory fits below the header at the minimum window size")
-	await check_inventory_layout(client)
+	await check_inventory_layout(client, 1)
 	await click_item(client, fitting.stored["purchase-1"], false)
 	check(fitting.selected_item == "purchase-1" and combat.inventory["revision"] == 9, "Plain mouse click still selects without equipping")
 	combat.station_pending = true
@@ -203,9 +257,9 @@ func check_quick_equip() -> void:
 	check(combat.inventory["revision"] == 10 and fitting.slots["laser2"].item_id == "purchase-1", "Rapid Shift-clicks commit once into the first empty laser slot")
 	check(is_instance_valid(original_slot) and original_slot == fitting.slots["laser2"], "The server reply preserves controls when the slot layout is unchanged")
 	fitting.remove_button.mouse_entered.emit()
-	check(fitting.preview.text.contains("After removal"), "Inspecting Remove previews the new stats")
+	check(fitting.preview.text.contains("After removal") and fitting.comparisons["damage"].text == "130 to 65", "Inspecting Remove previews the decrease in place")
 	fitting.remove_button.mouse_exited.emit()
-	check(fitting.preview.text.is_empty(), "Leaving Remove restores the item detail")
+	check(fitting.preview.text.is_empty() and fitting.stat_values["damage"].visible and not fitting.comparisons["damage"].visible, "Leaving Remove restores the item detail and damage")
 	check(fitting.slot_headers["laser"].text.ends_with("2 / 4") and not fitting.slots["laser2"].is_target, "Fitted capacity and destination markers follow the server reply")
 	for index in [2, 3]:
 		await click_item(client, fitting.stored["purchase-%d" % index])
@@ -300,13 +354,10 @@ func run() -> void:
 	check(client.equipment_menu.slots.size() == 13 and client.equipment_menu.stored.is_empty(), "Active ship shows its thirteen slots including the launcher; storage excludes installed items")
 	check(client.equipment_menu.get_global_rect().position.y >= 0 and client.equipment_menu.get_global_rect().end.y <= 600, "Equipment panel fits the minimum window height")
 	await screenshot(client, "equipment-layout-starter")
-	var slot_scroll := client.equipment_menu.slots["extra2"].get_parent().get_parent().get_parent() as ScrollContainer
-	slot_scroll.scroll_vertical = 1000
-	await settle()
-	check(slot_scroll.get_global_rect().encloses(client.equipment_menu.slots["extra2"].get_global_rect()), "Scrolling exposes the reserved extras within the minimum window")
+	var slot_scroll := client.equipment_menu.slot_rows.get_parent() as ScrollContainer
+	check(slot_scroll.get_global_rect().encloses(client.equipment_menu.slots["extra2"].get_global_rect()), "The reserved extras fit within the minimum window")
 	check(slot_scroll.get_global_rect().encloses(client.equipment_menu.slots["generator6"].get_global_rect()), "The sixth generator slot is reachable at minimum window size")
 	await screenshot(client, "equipment-extra-slots")
-	slot_scroll.scroll_vertical = 0
 	await press(client, KEY_C)
 	check(client.hud.contract_panel.visible and not client.equipment_menu.visible, "Contracts hide the equipment screen")
 	await press(client, KEY_I)
@@ -366,7 +417,7 @@ func run() -> void:
 	check(not fitting.stored.has("purchase-1") and fitting.slots["laser2"].item_id == "purchase-1", "Successful drag moves one instance from inventory into its slot")
 	check(ship.shield == 23 and ship.hull == 87 and ship.energy == 42 and ship.shot_cooldown == 0.3, "Installing grants no repairs, shield charge, boost energy or cooldown reset")
 	await screenshot(client, "equipment-fitted")
-	await check_inventory_layout(client)
+	await check_inventory_layout(client, 2)
 	await request(client, 3, "fit", "purchase-1", "starter", "laser2")
 	check(combat.inventory["revision"] == 3, "Duplicate fitting does not change revision")
 	await drag(client, fitting.slots["generator1"], fitting.storage_panel)
