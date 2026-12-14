@@ -85,6 +85,7 @@ var requested: bool = false
 ## A frame has been drawn since start-up; the first draw shows only the menu.
 var first_draw: bool = false
 var passes: int = 0
+var prepared := false
 ## Material groups already drawn by an earlier pass.
 var seen: Dictionary = {}
 ## This pass: alien models it placed in view, every geometry instance it hid,
@@ -141,7 +142,7 @@ func docked() -> bool:
 
 
 func wants_docked_pass() -> bool:
-	return passes == 0 and not CombatVfx.cinematic() and docked()
+	return not prepared and not CombatVfx.cinematic() and docked()
 
 
 func wants_bay() -> bool:
@@ -166,12 +167,7 @@ func prelink_settled() -> bool:
 func _process(_delta: float) -> void:
 	report_state()
 	if not sector.main_menu.is_visible_in_tree():
-		# START (or anything else that leaves the menu) shows the whole flight
-		# view now, and a pass only helps before the first launch.
-		requested = false
-		if state != State.IDLE:
-			restore()
-			finish()
+		cancel()
 	match state:
 		State.IDLE:
 			if requested and first_draw and prelink_settled():
@@ -186,7 +182,9 @@ func _process(_delta: float) -> void:
 			elif not requested and passes > 0 and not reported_ready and settled():
 				report_ready()
 		State.BAY:
-			if drawn:
+			if sector.settings.reduce_motion:
+				finish()
+			elif drawn:
 				if bay_frame == BAY_VIEWS.size():
 					finish()
 				else:
@@ -245,7 +243,7 @@ func begin_bay() -> void:
 	bay_preview.sector = sector
 	bay_preview.process_mode = Node.PROCESS_MODE_DISABLED
 	sector.add_child(bay_preview)
-	sector.main_menu.hidden.connect(finish)
+	sector.main_menu.hidden.connect(cancel)
 	bay_frame = 1 # _ready positioned the camera on the pad.
 	drawn = false
 
@@ -257,7 +255,6 @@ func begin_approach() -> void:
 	approach_camera.fov = 90.0
 	sector.add_child(approach_camera)
 	approach_camera.make_current()
-	sector.main_menu.hidden.connect(finish)
 	state = State.APPROACH
 	approach_frame = 0
 	draw_approach()
@@ -271,7 +268,6 @@ func draw_approach() -> void:
 
 
 func end_approach() -> void:
-	sector.main_menu.hidden.disconnect(finish)
 	if approach_camera.current:
 		sector.player.camera.make_current()
 	approach_camera.free()
@@ -279,6 +275,11 @@ func end_approach() -> void:
 
 
 func end_pass() -> void:
+	# Only a completed draw makes these groups safe to batch on later passes.
+	prepared = true
+	for group: Array in groups:
+		if not group.is_empty() and is_instance_valid(group[0]):
+			seen[material_key(group[0])] = true
 	state = State.FINAL
 	if wants_sweep():
 		begin_sweep()
@@ -288,6 +289,7 @@ func end_pass() -> void:
 
 func begin() -> void:
 	requested = false
+	sector.main_menu.hidden.connect(cancel)
 	passes += 1
 	# The wingman moves into view in its own _process once warming starts; it
 	# shows up in whichever frame that happens.
@@ -535,11 +537,20 @@ func restore() -> void:
 	hidden.clear()
 
 
+## A disconnect can hide and reopen the menu within one frame. Release the
+## camera and geometry as soon as the menu hides, before flight can draw.
+func cancel() -> void:
+	requested = false
+	if state != State.IDLE:
+		restore()
+		finish()
+
+
 func finish() -> void:
+	sector.main_menu.hidden.disconnect(cancel)
 	if state == State.APPROACH:
 		end_approach()
 	if state == State.BAY:
-		sector.main_menu.hidden.disconnect(finish)
 		if bay_preview.current:
 			sector.player.camera.make_current()
 		bay_preview.free()
@@ -551,9 +562,6 @@ func finish() -> void:
 			sweep_label.get_parent().queue_free()
 		sweep_label = null
 		RenderPipeline.apply_view(sector, sector.settings)
-	for group: Array in groups:
-		if not group.is_empty() and is_instance_valid(group[0]):
-			seen[material_key(group[0])] = true
 	groups.clear()
 	free_probes()
 	state = State.IDLE
