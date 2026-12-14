@@ -21,6 +21,7 @@ const CARD_WIDTH := 290.0
 const CARD_HEIGHT := 174.0
 const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
+const DIAMOND_TIPS := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 const CROSS := [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
 const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["repair", "Repair"], ["sector_map", "Map"], ["pause_game", "Menu"]]
 const NO_FIT := []
@@ -1423,10 +1424,22 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		var stroke := (1.1 if not priority and is_instance_valid(sector.target) else 1.5) * contact_scale
 		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
 		var line := Color(color, 0.85 * opacity)
-		for corner: Vector2 in CORNERS:
-			var start := symbol.get_center() + corner * symbol.size * 0.5
-			draw_line(start, start - Vector2(corner.x * radius * 0.5, 0), line, stroke)
-			draw_line(start, start - Vector2(0, corner.y * radius * 0.5), line, stroke)
+		if ship is Alien:
+			# Flatten each diamond tip as the hull approaches that edge.
+			for outward: Vector2 in DIAMOND_TIPS:
+				var tip := symbol.get_center() + outward * symbol.size * 0.5 - outward * stroke * 0.75
+				var depth := radius * 0.4
+				var wing := outward.orthogonal() * depth
+				if hull.has_area():
+					var edge := hull.get_center() + outward * hull.size * 0.5
+					depth = minf(depth, outward.dot(tip - edge) - stroke * 0.5)
+				var base := tip - outward * depth
+				draw_polyline(PackedVector2Array([base - wing, tip, base + wing]), line, stroke, true)
+		else:
+			for corner: Vector2 in CORNERS:
+				var start := symbol.get_center() + corner * symbol.size * 0.5
+				draw_line(start, start - Vector2(corner.x * radius * 0.5, 0), line, stroke)
+				draw_line(start, start - Vector2(0, corner.y * radius * 0.5), line, stroke)
 		if hull.size.x < radius * 2:
 			draw_circle(point, stroke, Color(color, 0.7 * opacity))
 	marker_symbols.append(symbol)
