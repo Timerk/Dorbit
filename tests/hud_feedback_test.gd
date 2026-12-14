@@ -342,6 +342,14 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	check(hud.combat_focus() and nav.fold_guidance(selected), "Firing folds guidance for a visible lock")
 	check(hud.in_threat_range(alien, alien.laser_range) and not hud.in_threat_range(alien, alien.laser_range + 1),
 		"Threat emphasis uses the alien's own range")
+	var hull := Rect2(300, 240, 100, 60)
+	var symbol := hud.contact_symbol(hull.get_center(), hull, true)
+	var outline := 4.4 * hud.contact_scale
+	for outward: Vector2 in FlightHud.DIAMOND_TIPS:
+		var tip := hud.contact_tip(symbol, hull, outward, outline)
+		var edge := hull.get_center() + outward * hull.size * 0.5
+		check(outward.dot(tip[1] - tip[0]) > hud.contact_scale, "A nearby threat keeps a visible chevron")
+		check(outward.dot(tip[0] - edge) >= outline * 0.5 - 0.001, "The threat outline clears the hull")
 	var charge := alien.shield
 	alien.shield = 0.0
 	check(hud.hull_exposed(alien), "A depleted target gets filled lock corners")

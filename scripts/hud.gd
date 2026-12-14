@@ -1751,6 +1751,26 @@ func hull_exposed(enemy: Alien) -> bool:
 	return is_instance_valid(enemy) and not enemy.returning and enemy.max_shield > 0.0 and enemy.shield <= 0.0
 
 
+func contact_symbol(point: Vector2, hull: Rect2, threat: bool) -> Rect2:
+	var symbol := Rect2(point, Vector2.ZERO).grow(CONTACT_RADIUS * contact_scale)
+	if hull.has_area():
+		# Allow for the engaged tip's 4.8-unit depth and its 4.4-unit outlined stroke.
+		var padding := (11.0 if threat else 3.0) * contact_scale
+		symbol = symbol.merge(hull.grow(padding))
+	return symbol
+
+
+func contact_tip(symbol: Rect2, hull: Rect2, outward: Vector2, width: float) -> PackedVector2Array:
+	var tip := symbol.get_center() + outward * symbol.size * 0.5 - outward * width * 0.75
+	var depth := CONTACT_RADIUS * contact_scale * 0.4
+	var wing := outward.orthogonal() * depth
+	if hull.has_area():
+		var edge := hull.get_center() + outward * hull.size * 0.5
+		depth = minf(depth, outward.dot(tip - edge) - width * 0.5)
+	var base := tip - outward * depth
+	return PackedVector2Array([base - wing, tip, base + wing])
+
+
 func marker(location: Vector3, label: String, color: Color, selected: bool, ship: SpaceShip = null, priority: bool = true) -> void:
 	var camera := sector.player.camera
 	var point := project(location)
@@ -1791,9 +1811,9 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		return
 	var radius := CONTACT_RADIUS * contact_scale
 	var hull := projected_hull(ship) if ship != null else Rect2()
-	var symbol := Rect2(point, Vector2.ZERO).grow(radius)
-	if hull.has_area():
-		symbol = symbol.merge(hull.grow(3 * contact_scale))
+	var enemy := ship as Alien
+	var threat := not selected and enemy != null and in_threat_range(enemy, distance)
+	var symbol := contact_symbol(point, hull, threat)
 	var side_symbol := Rect2()
 	if selected:
 		radius = draw_lock(point, color)
@@ -1813,8 +1833,6 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 			return
 		var stroke := (1.1 if not priority and is_instance_valid(sector.target) else 1.5) * contact_scale
 		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
-		var enemy := ship as Alien
-		var threat := enemy != null and in_threat_range(enemy, distance)
 		if threat:
 			stroke = (2.4 if enemy.engaged else 1.8) * contact_scale
 		elif not detail and combat_focus() and ship != null:
@@ -1826,19 +1844,12 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 			# Only attach a compact caption to a visible combat diamond.
 			if opacity >= 0.5 and not ship.returning and (ship.engaged or distance <= sector.player.laser_range):
 				side_symbol = symbol
-			# Flatten each diamond tip as the hull approaches that edge.
+			var width := stroke + 2 * contact_scale if threat else stroke
 			for outward: Vector2 in DIAMOND_TIPS:
-				var tip := symbol.get_center() + outward * symbol.size * 0.5 - outward * stroke * 0.75
-				var depth := radius * 0.4
-				var wing := outward.orthogonal() * depth
-				if hull.has_area():
-					var edge := hull.get_center() + outward * hull.size * 0.5
-					depth = minf(depth, outward.dot(tip - edge) - stroke * 0.5)
-				var base := tip - outward * depth
-				var chevron := PackedVector2Array([base - wing, tip, base + wing])
+				var chevron := contact_tip(symbol, hull, outward, width)
 				if threat:
-					draw_polyline(chevron, Color(DAMAGE_OUTLINE, opacity), stroke + 2 * contact_scale, true)
-					if enemy.engaged and outward.y == 0 and depth > contact_scale:
+					draw_polyline(chevron, Color(DAMAGE_OUTLINE, opacity), width, true)
+					if enemy.engaged and outward.y == 0:
 						draw_colored_polygon(chevron, line)
 				draw_polyline(chevron, line, stroke, true)
 		else:
