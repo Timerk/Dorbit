@@ -42,6 +42,18 @@ func change(id: int, data: Dictionary) -> void:
 	if sector.session.active and multiplayer.is_server():
 		sector.session.map_event("loot_changed", [id, data], map)
 
+## Warm-up uses the same geometry and emissive material without spawning loot.
+static func box_mesh() -> MeshInstance3D:
+	var mesh := MeshInstance3D.new()
+	var shape := PrismMesh.new()
+	shape.size = Vector3(3, 3, 3)
+	mesh.mesh = shape
+	var material := StandardMaterial3D.new()
+	material.emission_enabled = true
+	material.emission_energy_multiplier = 1.8
+	mesh.material_override = material
+	return mesh
+
 func apply_drop(id: int, data: Dictionary) -> void:
 	if data.is_empty():
 		drops.erase(id)
@@ -55,10 +67,7 @@ func apply_drop(id: int, data: Dictionary) -> void:
 	if sector.dedicated_server or int(data.get("map", 0)) != sector.map_id:
 		return
 	if not meshes.has(id):
-		var mesh := MeshInstance3D.new()
-		var shape := PrismMesh.new()
-		shape.size = Vector3(3, 3, 3)
-		mesh.mesh = shape
+		var mesh := box_mesh()
 		add_child(mesh)
 		meshes[id] = mesh
 		# A soft pulsing halo makes drops easy to spot; it hides with the box.
@@ -68,15 +77,12 @@ func apply_drop(id: int, data: Dictionary) -> void:
 	for resource: String in CargoResources.TYPES:
 		if data["resources"].has(resource):
 			richest = resource
-	var material := StandardMaterial3D.new()
+	var material := meshes[id].material_override as StandardMaterial3D
 	# Boxes carrying gate parts glow in the first gate's faction color.
 	var parts: Dictionary = data.get("parts", {})
 	material.albedo_color = GalaxyGates.info(parts.keys()[0])["glow"] if not parts.is_empty() else CargoResources.TYPES[richest]["color"]
 	meshes[id].scale = Vector3.ONE * (1.5 if not parts.is_empty() else 1.0)
-	material.emission_enabled = true
 	material.emission = material.albedo_color
-	material.emission_energy_multiplier = 1.8
-	meshes[id].material_override = material
 	(meshes[id].get_node("Halo") as MeshInstance3D).set_instance_shader_parameter("tint", material.albedo_color)
 	meshes[id].position = data["position"]
 	meshes[id].visible = not SectorVisuals.explosion_active(sector, meshes[id].global_position)

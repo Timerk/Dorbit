@@ -204,12 +204,32 @@ func check_departure(client: Sector) -> void:
 func check_bay_warmup(client: Sector) -> void:
 	var warmup := client.browser_warmup
 	if warmup == null:
+		check(await wait_until(docked.bind(client)), "A new offline pilot docks at the outpost")
+		if failures:
+			return
 		# Headless CI can still exercise an early START before the pad draws.
 		warmup = BrowserWarmup.new()
 		warmup.sector = client
 		client.add_child(warmup)
 		var model_visible := client.player.model.visible
 		var hud_visible := client.hud.visible
+		warmup.begin()
+		client.main_menu.hide()
+		client.main_menu.show()
+		check(warmup.state == BrowserWarmup.State.IDLE and warmup.hidden.is_empty() and warmup.seen.is_empty()
+			and warmup.probes.is_empty() and not client.warming_flight_view,
+			"A same-frame disconnect and reopen cancels the draw without recording unseen groups")
+		await process_frame
+		warmup.begin()
+		warmup.restore()
+		warmup.begin_approach()
+		var approach := warmup.approach_camera
+		warmup._process(0.0)
+		check(approach.current and warmup.approach_frame == 1, "The hidden approach waits for a completed draw")
+		client.main_menu.hide()
+		check(not is_instance_valid(approach) and client.player.camera.current,
+			"Leaving the menu during station preparation immediately restores the chase view")
+		client.main_menu.show()
 		warmup.begin_bay()
 		var preview := warmup.bay_preview
 		warmup._process(0.0)
@@ -224,16 +244,33 @@ func check_bay_warmup(client: Sector) -> void:
 		client.main_menu.show()
 		return
 	var poses := {}
+	var approach_poses := {}
+	var cargo_light_states := {}
 	var viewport := client.get_viewport()
 	var observe := func():
+		if warmup.shown_groups == warmup.total_groups and client.player.camera.current and not viewport.disable_3d:
+			var cargo := client.get_node_or_null("WarmupExtraCargo") as MeshInstance3D
+			var light := client.find_child("EffectLightWarmup", true, false) as OmniLight3D
+			if cargo != null and light != null and client.player.camera.is_position_in_frustum(cargo.global_position):
+				cargo_light_states[light.visible] = true
 		var camera := viewport.get_camera_3d()
+		if camera != null and camera == warmup.approach_camera and not viewport.disable_3d:
+			approach_poses[camera.global_position] = true
 		if camera is BayDeparture and not viewport.disable_3d:
 			poses[camera.global_position] = true
 			check(client.departure == null and client.preflight and client.main_menu.visible,
 				"Only the hidden warm-up camera runs before launch")
 	RenderingServer.frame_post_draw.connect(observe)
-	check(await wait_until(func(): return not warmup.busy(), 60.0, "flight warm-up", true), "Warm-up finishes")
+	check(await wait_until(docked.bind(client)), "A new offline pilot docks at the outpost")
+	if not failures:
+		check(await wait_until(func(): return not warmup.busy(), 60.0, "flight warm-up", true), "Warm-up finishes")
 	RenderingServer.frame_post_draw.disconnect(observe)
+	if not client.browser and not CombatVfx.cinematic():
+		check(approach_poses.size() == 2, "Compatibility draws the tower and upper deck at the edge of the view")
+		check(cargo_light_states.size() == 2, "Compatibility draws cargo with and without the combat light before launch")
+		check(not client.has_node("WarmupExtraCargo") and client.loot.meshes.is_empty(), "Warming cargo leaves no collectible or preview mesh")
+	else:
+		check(approach_poses.is_empty() and cargo_light_states.is_empty(), "Only desktop Compatibility needs extra station and cargo views")
 	var expected := not client.browser and not client.settings.reduce_motion
 	check(poses.size() >= 3 if expected else poses.is_empty(), "Desktop draws the pad, exterior cut and turn behind the menu")
 	check(client.player.camera.current and viewport.disable_3d and client.departure == null,
@@ -295,11 +332,10 @@ func run() -> void:
 	OfflineOwnership.remove_lock()
 	var label := OS.get_environment("DORBIT_CAPTURE_LABEL")
 	var client := make_offline("FirstFlight")
-	check(await wait_until(docked.bind(client)), "A new offline pilot docks at the outpost")
+	await check_bay_warmup(client)
 	if failures:
 		finish()
 		return
-	await check_bay_warmup(client)
 	var layout := client.hud.layout
 	layout.save_path = "user://first-flight-test.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(layout.save_path))
