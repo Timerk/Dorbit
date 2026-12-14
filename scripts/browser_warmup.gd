@@ -50,7 +50,15 @@ const SNAPSHOT_WAIT_MSEC := 15000
 
 const SWEEP_PATH := ShaderPump.RECORD_PATH
 
-enum State { IDLE, DRAWING, FINAL, SWEEP, BAY }
+enum State { IDLE, DRAWING, FINAL, SWEEP, BAY, APPROACH }
+
+## At a 90 degree vertical FOV, the bottom edge cuts the station at
+## camera height minus distance. These heights reveal the tower alone,
+## then the freight deck spotlight before the lower bay lights enter.
+const APPROACH_DISTANCE := 320.0
+const APPROACH_HEIGHTS := [180.0, 55.0]
+var approach_camera: Camera3D
+var approach_frame := 0
 
 ## Compatibility links different light variants inside and outside the bay.
 ## Forward+ also stalls on first use of the lit hull and departure views.
@@ -122,14 +130,22 @@ func request() -> void:
 
 
 func busy() -> bool:
-	return requested or state != State.IDLE or wants_bay()
+	return requested or state != State.IDLE or wants_docked_pass() or wants_bay()
+
+
+func docked() -> bool:
+	return is_instance_valid(sector) and sector.preflight and not sector.browser \
+		and sector.main_menu.is_visible_in_tree() \
+		and sector.session.received_snapshot and not sector.session.combat.inventory.is_empty() \
+		and sector.player.get_meta("docked", false) and DisplayServer.get_name() != "headless"
+
+
+func wants_docked_pass() -> bool:
+	return passes == 0 and not CombatVfx.cinematic() and docked()
 
 
 func wants_bay() -> bool:
-	return bay_frame == 0 and is_instance_valid(sector) and sector.preflight and not sector.browser \
-		and not sector.settings.reduce_motion and sector.main_menu.is_visible_in_tree() \
-		and sector.session.received_snapshot and not sector.session.combat.inventory.is_empty() \
-		and sector.player.get_meta("docked", false) and DisplayServer.get_name() != "headless"
+	return bay_frame == 0 and docked() and not sector.settings.reduce_motion
 
 
 func on_frame_drawn() -> void:
@@ -160,6 +176,11 @@ func _process(_delta: float) -> void:
 		State.IDLE:
 			if requested and first_draw and prelink_settled():
 				begin()
+			elif first_draw and wants_docked_pass():
+				# The connection panel hid the console during setup. Prepare just
+				# the active Compatibility preset after login, even with motion off.
+				swept = true
+				begin()
 			elif not requested and dock_drawn and wants_bay():
 				begin_bay()
 			elif not requested and passes > 0 and not reported_ready and settled():
@@ -180,15 +201,23 @@ func _process(_delta: float) -> void:
 					reveal_next()
 				else:
 					# One full frame of everything, including anything added meanwhile.
+					set_combat_light(false)
 					restore()
 					drawn = false
 					state = State.FINAL
 		State.FINAL:
 			if drawn:
-				if wants_sweep():
-					begin_sweep()
+				if not sector.browser and not CombatVfx.cinematic() and sector.map_id == 0:
+					begin_approach()
 				else:
-					finish()
+					end_pass()
+		State.APPROACH:
+			if drawn:
+				if approach_frame < APPROACH_HEIGHTS.size():
+					draw_approach()
+				else:
+					end_approach()
+					end_pass()
 		State.SWEEP:
 			if drawn:
 				if sweep_group < 0:
@@ -219,6 +248,42 @@ func begin_bay() -> void:
 	sector.main_menu.hidden.connect(finish)
 	bay_frame = 1 # _ready positioned the camera on the pad.
 	drawn = false
+
+
+## Compatibility links different station shaders as the bay's lights
+## enter the frustum. Looking straight at the outpost misses both cases.
+func begin_approach() -> void:
+	approach_camera = Camera3D.new()
+	approach_camera.fov = 90.0
+	sector.add_child(approach_camera)
+	approach_camera.make_current()
+	sector.main_menu.hidden.connect(finish)
+	state = State.APPROACH
+	approach_frame = 0
+	draw_approach()
+
+
+func draw_approach() -> void:
+	approach_camera.global_position = Sector.STATION_POSITION + Vector3(
+		0.0, APPROACH_DISTANCE + APPROACH_HEIGHTS[approach_frame], APPROACH_DISTANCE)
+	approach_frame += 1
+	drawn = false
+
+
+func end_approach() -> void:
+	sector.main_menu.hidden.disconnect(finish)
+	if approach_camera.current:
+		sector.player.camera.make_current()
+	approach_camera.free()
+	approach_camera = null
+
+
+func end_pass() -> void:
+	state = State.FINAL
+	if wants_sweep():
+		begin_sweep()
+	else:
+		finish()
 
 
 func begin() -> void:
@@ -256,6 +321,26 @@ func add_probes() -> void:
 		sector.add_child(extra)
 		extra.global_position = view * (PROBE_VIEW + Vector3((i - (probe_factories.size() - 1) * 0.5) * PROBE_SPACING * 0.5, PROBE_SPACING * 0.5, 0.0))
 		probes.append(extra)
+	if not sector.browser and not CombatVfx.cinematic():
+		var cargo := ResourceLoot.box_mesh()
+		cargo.name = "WarmupExtraCargo"
+		sector.add_child(cargo)
+		cargo.global_position = view * (PROBE_VIEW + Vector3(0, -PROBE_SPACING, 0))
+		probes.append(cargo)
+
+
+## Compatibility links different shaders for the first hit and for the
+## instant the last impact light fades. Use the existing final draw for both
+## the debris and the cargo box without that light.
+func set_combat_light(enabled: bool) -> void:
+	if sector.browser or CombatVfx.cinematic():
+		return
+	for probe in probes:
+		if not is_instance_valid(probe):
+			continue
+		var light := probe.get_node_or_null("EffectLightWarmup") as OmniLight3D
+		if light != null:
+			light.visible = enabled
 
 
 func free_probes() -> void:
@@ -385,6 +470,7 @@ static func sweep_key() -> String:
 
 
 func begin_sweep() -> void:
+	set_combat_light(true)
 	swept = true
 	sweep = pending_variants()
 	state = State.SWEEP
@@ -450,6 +536,8 @@ func restore() -> void:
 
 
 func finish() -> void:
+	if state == State.APPROACH:
+		end_approach()
 	if state == State.BAY:
 		sector.main_menu.hidden.disconnect(finish)
 		if bay_preview.current:

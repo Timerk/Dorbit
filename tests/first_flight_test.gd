@@ -210,6 +210,14 @@ func check_bay_warmup(client: Sector) -> void:
 		client.add_child(warmup)
 		var model_visible := client.player.model.visible
 		var hud_visible := client.hud.visible
+		warmup.begin_approach()
+		var approach := warmup.approach_camera
+		warmup._process(0.0)
+		check(approach.current and warmup.approach_frame == 1, "The hidden approach waits for a completed draw")
+		client.main_menu.hide()
+		check(not is_instance_valid(approach) and client.player.camera.current,
+			"Leaving the menu during station preparation immediately restores the chase view")
+		client.main_menu.show()
 		warmup.begin_bay()
 		var preview := warmup.bay_preview
 		warmup._process(0.0)
@@ -224,9 +232,18 @@ func check_bay_warmup(client: Sector) -> void:
 		client.main_menu.show()
 		return
 	var poses := {}
+	var approach_poses := {}
+	var cargo_light_states := {}
 	var viewport := client.get_viewport()
 	var observe := func():
+		if warmup.shown_groups == warmup.total_groups and not viewport.disable_3d:
+			var cargo := client.get_node_or_null("WarmupExtraCargo") as MeshInstance3D
+			var light := client.find_child("EffectLightWarmup", true, false) as OmniLight3D
+			if cargo != null and light != null and client.player.camera.is_position_in_frustum(cargo.global_position):
+				cargo_light_states[light.visible] = true
 		var camera := viewport.get_camera_3d()
+		if camera != null and camera == warmup.approach_camera and not viewport.disable_3d:
+			approach_poses[camera.global_position] = true
 		if camera is BayDeparture and not viewport.disable_3d:
 			poses[camera.global_position] = true
 			check(client.departure == null and client.preflight and client.main_menu.visible,
@@ -234,6 +251,12 @@ func check_bay_warmup(client: Sector) -> void:
 	RenderingServer.frame_post_draw.connect(observe)
 	check(await wait_until(func(): return not warmup.busy(), 60.0, "flight warm-up", true), "Warm-up finishes")
 	RenderingServer.frame_post_draw.disconnect(observe)
+	if not client.browser and not CombatVfx.cinematic():
+		check(approach_poses.size() == 2, "Compatibility draws the tower and upper deck at the edge of the view")
+		check(cargo_light_states.size() == 2, "Compatibility draws cargo with and without the combat light before launch")
+		check(not client.has_node("WarmupExtraCargo") and client.loot.meshes.is_empty(), "Warming cargo leaves no collectible or preview mesh")
+	else:
+		check(approach_poses.is_empty() and cargo_light_states.is_empty(), "Only desktop Compatibility needs extra station and cargo views")
 	var expected := not client.browser and not client.settings.reduce_motion
 	check(poses.size() >= 3 if expected else poses.is_empty(), "Desktop draws the pad, exterior cut and turn behind the menu")
 	check(client.player.camera.current and viewport.disable_3d and client.departure == null,
