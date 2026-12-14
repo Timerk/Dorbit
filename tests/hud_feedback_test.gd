@@ -26,6 +26,7 @@ func run() -> void:
 	check(next_arrow.y == 24 and absf(next_arrow.x - arrow.x) >= 52, "Two chevrons reserve separate space")
 	hud.marker_labels.clear()
 	check_contact_captions(hud)
+	check_tower_captions(hud)
 	check_hull_projection(hud)
 	check_damage_clearance(hud)
 	hud.damage_labels.clear()
@@ -310,6 +311,50 @@ func check_contact_captions(hud: FlightHud) -> void:
 	var tucked := hud.caption_rect(below, true, scout.size.y, 73)
 	check(tucked.position.y == below.position.y and tucked.position.x > own_ship.end.x and tucked.position.x < scout.get_center().x, "The lock caption slides beside the player instead of jumping below the player's hull")
 	hud.marker_symbols.clear()
+
+
+func check_tower_captions(hud: FlightHud) -> void:
+	var player := sector.player
+	var camera := player.camera
+	var start := player.global_position
+	var view := camera.global_transform
+	check(not hud.projected_tower().has_area(), "Launch leaves the first-flight HUD clear of the tower reserve")
+	var near_width := 0.0
+	for distance in [900, 1500]:
+		player.global_position = Sector.STATION_POSITION + Vector3(0, 0, distance)
+		camera.global_transform = Transform3D(Basis.IDENTITY, player.global_position)
+		var tower := hud.projected_tower()
+		check(tower.has_point(hud.project(Sector.STATION_POSITION + Vector3.UP * 140)), "The projected habitat drum is reserved at %d m" % distance)
+		check(near_width == 0.0 or tower.size.x < near_width, "The reserve shrinks as the tower recedes")
+		near_width = tower.size.x
+	camera.look_at(camera.global_position + Vector3.BACK)
+	check(not hud.projected_tower().has_area(), "A tower behind the camera reserves no space")
+	player.global_position = start
+	camera.global_transform = view
+
+	# Wingman just right of the service point, station caption below, objective to the right.
+	hud.tower_bounds = Rect2(560, 180, 64, 144)
+	var below := Rect2(522, 328, 180, 24)
+	hud.marker_symbols.assign([Rect2(600, 300, 24, 24)])
+	hud.marker_labels.assign([Rect2(510, 340, 160, 24), Rect2(680, 250, 160, 70)])
+	var wingman := hud.caption_rect(below, true, 24, 91)
+	check(wingman.has_area() and wingman.end.x < 560 and wingman.end.x >= 540 and wingman.end.y < 300, "The wingman stays beside the tower when guidance occupies the nearer side")
+	hud.marker_labels.clear()
+	var previous := sector.target
+	sector.target = sector.aliens[1]
+	hud.tower_bounds = Rect2(560, 180, 64, 200)
+	check(hud.caption_rect(below, true, 24, sector.target.get_instance_id()) == below, "The lock stays aligned with its bracket even when a side position is free")
+	sector.target = previous
+	hud.tower_bounds = Rect2(510, 180, 204, 200)
+	check(hud.caption_rect(below, true, 24, 92) == below, "The wingman keeps its nearby row when both sides are too far away")
+	check(hud.caption_rect(below, true) == below, "Priority guidance survives a crowded tower")
+	check(not hud.caption_rect(below, false).has_area(), "A routine caption yields instead of crossing the spine or drifting away")
+	hud.tower_bounds = Rect2(12, 180, 90, 200)
+	var edge := hud.caption_rect(Rect2(12, 328, 150, 24), true, 24, 93)
+	check(edge.position.x > hud.tower_bounds.end.x and edge.end.x < hud.size.x, "A caption beside the screen edge takes the inner side")
+	hud.tower_bounds = Rect2()
+	hud.marker_symbols.clear()
+	hud.draw_pending_captions()
 
 
 func check_damage_clearance(hud: FlightHud) -> void:
