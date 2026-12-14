@@ -39,6 +39,8 @@ const NOTICE_GAP := 0.25
 const ALERTS := ["disconnected", "cargo_full", "exit_sealed"]
 const SEGMENTS := 20
 const HULL_WARNING := 0.3
+const SHIELD_RECOVERY_TIME := 2.0
+const SHIELD_RECOVERY_TAG := "SHIELD REGEN"
 ## Damage number colours: amber for hull, cyan for shield.
 const DAMAGE_HULL := Color("ffb340")
 const DAMAGE_SHIELD := Color("5fe6f5")
@@ -125,6 +127,8 @@ var control_hints_state := Vector3i(-1, -1, -1)
 var plates: HudPlates
 var feedback := HudFeedback.new()
 var ship_shield := HudMeter.new()
+var shield_depleted := false
+var shield_recovery := 0.0
 var ship_hull := HudMeter.new()
 ## Boost energy is spent, not damaged: no trail or flash.
 var ship_boost := HudMeter.new(false)
@@ -251,7 +255,7 @@ func _process(delta: float) -> void:
 	objective_age = minf(1.0, objective_age + delta)
 	lock_time = minf(lock_time + delta, LOCK_TIME)
 	hit_flash = maxf(0.0, hit_flash - delta)
-	var shield_lost := ship_shield.update(player.shield, player.max_shield, delta)
+	var shield_lost := update_ship_shield(player.shield, player.max_shield, delta, flying)
 	var hull_lost := ship_hull.update(player.hull, player.max_hull, delta)
 	ship_boost.update(player.energy, 100.0, delta)
 	if player.alive and (shield_lost or hull_lost):
@@ -1324,6 +1328,35 @@ func draw_rescue(center: Vector2) -> void:
 	segments(Rect2(rect.position + Vector2(28, 100), Vector2(rect.size.x - 56, 6)), 1.0 - clampf(sector.player_respawn / Sector.RESPAWN_SECONDS, 0.0, 1.0), 0.0, RED)
 
 
+## Remember a witnessed break past the short warning pulse. A launch or rescue
+## primes the meter again, so starting empty cannot announce a recovery.
+func update_ship_shield(value: float, maximum: float, delta: float, flying: bool) -> bool:
+	var previous := ship_shield.target
+	var tracking := flying and ship_shield.primed and maximum > 0.0
+	var hit := ship_shield.update(value, maximum, delta)
+	var charge := ship_shield.target
+	if not tracking or charge >= 1.0:
+		shield_depleted = false
+		shield_recovery = 0.0
+	elif charge < previous:
+		shield_depleted = charge == 0.0
+		shield_recovery = 0.0
+	elif shield_depleted and charge > 0.0:
+		shield_depleted = false
+		shield_recovery = SHIELD_RECOVERY_TIME
+	else:
+		shield_recovery = maxf(0.0, shield_recovery - delta)
+	return hit
+
+
+func ship_tag(critical: bool) -> String:
+	if ship_shield.broken > 0.0:
+		return "SHIELDS DOWN"
+	if critical:
+		return "HULL CRITICAL"
+	return SHIELD_RECOVERY_TAG if shield_recovery > 0.0 else ""
+
+
 func draw_ship_panel() -> void:
 	var player := sector.player
 	var rect := ship_rect()
@@ -1338,17 +1371,12 @@ func draw_ship_panel() -> void:
 		accent = RED
 		glow = 0.6 + 0.9 * pulse
 	panel(rect, accent, glow)
-	var tag := ""
-	var tag_color := CYAN
-	if ship_shield.broken > 0.0:
-		tag = "SHIELDS DOWN"
-	elif critical:
-		tag = "HULL CRITICAL"
-		tag_color = RED
+	var tag := ship_tag(critical)
 	var tag_width := 0.0
 	if not tag.is_empty():
 		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12
-		var blink := 0.55 + 0.45 * pulse
+		var tag_color := RED if tag == "HULL CRITICAL" else CYAN
+		var blink := 1.0 if tag == SHIELD_RECOVERY_TAG or sector.settings.reduce_motion else 0.55 + 0.45 * pulse
 		text_at(Vector2(rect.end.x - 18 - tag_width + 12, rect.position.y + 27), tag, 13, Color(tag_color, blink))
 	text_at(rect.position + Vector2(18, 28), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
 	divider(rect, 40.0, accent)
@@ -1356,6 +1384,17 @@ func draw_ship_panel() -> void:
 	var hull_color := RED.lerp(Color.WHITE, pulse * 0.2) if critical else GREEN
 	meter(rect.position + Vector2(18, 107), "HULL", player.hull, player.max_hull, hull_color, ship_hull)
 	meter(rect.position + Vector2(18, 150), "BOOST", player.energy, 100.0, AMBER, ship_boost)
+
+
+static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
+	# Match the rounded speed at rest. Use momentum even while counter-thrusting.
+	if velocity.length_squared() < 0.25:
+		return Vector3.ZERO
+	var local := facing.inverse() * velocity
+	var planar := Vector3(local.x, 0, local.z)
+	if local.y * local.y > planar.length_squared():
+		return Vector3.UP if local.y > 0 else Vector3.DOWN
+	return planar.normalized()
 
 
 func draw_speed() -> void:
@@ -1368,6 +1407,16 @@ func draw_speed() -> void:
 	text_at(origin + Vector2(68, 27), "m/s", 14, MUTED)
 	draw_rect(Rect2(origin + Vector2(0, 33), Vector2(3, 12)), tone(AMBER if player.boosting else LINE))
 	text_at(origin + Vector2(9, 44), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, AMBER if player.boosting else MUTED)
+	var direction := speed_direction(player.velocity, player.global_basis)
+	var center := rect.position + Vector2(115, 18)
+	if direction.y != 0:
+		text_at(center + Vector2(-8, 5), "UP" if direction.y > 0 else "DN", 12, INK)
+	elif direction != Vector3.ZERO:
+		# Nose-up plan view: local -Z points up, reverse points down.
+		var axis := Vector2(direction.x, direction.z)
+		var base := center - axis * 4
+		var wing := axis.orthogonal() * 6
+		draw_polyline(PackedVector2Array([base - wing, center + axis * 4, base + wing]), tone(INK), 2.5, true)
 
 
 func draw_target_panel() -> void:
@@ -1536,31 +1585,48 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	marker_caption(anchor, "%s%s / %d m" % ["LOCK / " if selected else "", label, distance], color, priority, symbol.size.y, ship.get_instance_id() if ship != null else 0)
 
 
+func lock_radius(point: Vector2, progress: float) -> float:
+	var radius := lerpf(64.0, 25.0, progress) * contact_scale
+	# A rotating square reaches furthest halfway through the turn. Keep the
+	# lock centred on the target while it slides alongside an instrument.
+	var spin := (1.0 - progress) * PI * 0.5
+	var reach := sin(spin) + cos(spin)
+	for index in mini(cards_reserved, marker_labels.size()):
+		var card := marker_labels[index]
+		var gap := (point - card.get_center()).abs() - card.size * 0.5
+		radius = minf(radius, (maxf(gap.x, gap.y) - 4.0 * contact_scale) / reach)
+	return maxf(radius, 12.0 * contact_scale)
+
+
 ## Lock-on brackets close in and square up after a new lock, then hold with a
 ## slow orbiting ring and compact shield/hull bars. Returns the bracket radius.
 func draw_lock(point: Vector2, color: Color) -> float:
 	var progress := ease(lock_time / LOCK_TIME, 0.35)
-	var radius := lerpf(64.0, 25.0, progress) * contact_scale
+	var radius := lock_radius(point, progress)
 	var spin := (1.0 - progress) * PI * 0.5
-	var arm := lerpf(18.0, 9.0, progress) * contact_scale
+	var arm := minf(lerpf(18.0, 9.0, progress) * contact_scale, radius * 0.65)
 	var line := Color(color, lerpf(0.4, 1.0, progress))
 	for corner: Vector2 in CORNERS:
 		var start: Vector2 = point + (corner * radius).rotated(spin)
 		var bracket := PackedVector2Array([start - Vector2(corner.x * arm, 0).rotated(spin),
 			start, start - Vector2(0, corner.y * arm).rotated(spin)])
+		if over_card(Rect2(start, Vector2.ZERO).expand(bracket[0]).expand(bracket[2]).grow(3.0 * contact_scale)):
+			continue
 		draw_polyline(bracket, Color(DAMAGE_OUTLINE, line.a * 0.9), 5.0 * contact_scale, true)
 		draw_polyline(bracket, line, 2.5 * contact_scale, true)
-	if progress >= 1.0:
+	var center := Rect2(point, Vector2.ZERO)
+	if progress >= 1.0 and not over_card(center.grow(radius + 8.0 * contact_scale)):
 		var orbit := clock * 0.8
 		for index in 3:
 			var angle := orbit + index * TAU / 3.0
 			draw_arc(point, radius + 7.0 * contact_scale, angle, angle + 0.6, 8, Color(color, 0.45), 1.2 * contact_scale, true)
-		draw_circle(point, 2.0 * contact_scale, color)
-	else:
+	elif progress < 1.0 and not over_card(center.grow(radius + 10.0 * (1.0 - progress) + 2.0)):
 		# The lock confirms with a ring that snaps inward.
 		draw_arc(point, radius + 10.0 * (1.0 - progress), 0, TAU, 40, Color(color, 0.5 * (1.0 - progress)), 1.5, true)
+	if progress >= 1.0 and not over_card(center.grow(3.0 * contact_scale)):
+		draw_circle(point, 2.0 * contact_scale, color)
 	var bars := Rect2(point + Vector2(-radius, radius + 6 * contact_scale), Vector2(radius * 2.0, 3 * contact_scale))
-	if is_instance_valid(metered_target) and metered_target.alive:
+	if is_instance_valid(metered_target) and metered_target.alive and not over_card(bars.grow_individual(0, 0, 0, 6 * contact_scale)):
 		draw_rect(bars, Color(LINE, 0.8))
 		draw_rect(Rect2(bars.position, Vector2(bars.size.x * target_shield.shown, bars.size.y)), CYAN)
 		bars.position.y += 5 * contact_scale

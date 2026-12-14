@@ -17,6 +17,8 @@ func run() -> void:
 	sector.settings.configure_input()
 	await sync_physics()
 	var hud := sector.hud
+	check_speed_direction()
+	check_lock_clearance(hud)
 	var bounds := Rect2(38, 24, 1364, 630)
 	var operations := Rect2(32, 24, 280, 160)
 	hud.marker_labels.assign([operations])
@@ -195,11 +197,77 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(plates.used == 0 and plates.shown == 0, "Docked pilots see no flight plates")
+	check_shield_recovery(hud)
 	sector.preflight = false
 	sector.queue_free()
 	await process_frame
 	print("HUD feedback: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_shield_recovery(hud: FlightHud) -> void:
+	hud.ship_shield.primed = false
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.update_ship_shield(20, 1000, 0.016, true)
+	check(hud.ship_tag(false).is_empty(), "Starting empty and charging is quiet")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	check(hud.ship_tag(false) == "SHIELDS DOWN", "Depletion still shows the break warning")
+	hud.update_ship_shield(0, 1000, 6.0, true)
+	check(hud.ship_tag(false).is_empty(), "The break warning expires before regeneration")
+	hud.update_ship_shield(1, 1000, 0.016, true)
+	hud.update_ship_shield(83, 1000, 1.0, true)
+	check(hud.ship_tag(false) == "SHIELD REGEN", "Recovery remains readable one second into recharge")
+	check(hud.ship_tag(true) == "HULL CRITICAL", "Critical hull takes priority over recovery")
+	hud.update_ship_shield(170, 1000, 1.1, true)
+	check(hud.ship_tag(false).is_empty(), "Continued regeneration does not renew the cue")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.update_ship_shield(10, 1000, 0.016, true)
+	check(hud.ship_tag(false) == "SHIELD REGEN", "A fast recovery immediately replaces the break warning")
+	hud.update_ship_shield(5, 1000, 0.016, true)
+	check(hud.ship_tag(false).is_empty(), "Fresh damage cancels recovery")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.ship_shield.primed = false
+	hud.update_ship_shield(50, 1000, 0.016, true)
+	check(hud.ship_tag(false).is_empty(), "A new life forgets the previous break")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.update_ship_shield(1000, 1000, 0.016, true)
+	check(hud.ship_tag(false).is_empty(), "An instant refill skips the recovery cue")
+	hud.update_ship_shield(0, 1000, 0.016, true)
+	hud.update_ship_shield(10, 1000, 0.016, false)
+	check(hud.ship_tag(false).is_empty(), "Leaving flight suppresses recovery")
+
+
+func check_lock_clearance(hud: FlightHud) -> void:
+	var original := hud.contact_scale
+	hud.contact_scale = 1.0
+	var panel := Rect2(638, 355, 290, 175)
+	hud.marker_labels.assign([panel])
+	hud.cards_reserved = 1
+	# The second lock in a 960 x 600 fight sits just above its target panel.
+	var point := Vector2(725, 331)
+	var clear := true
+	for step in 41:
+		var progress := step / 40.0
+		var spin := (1.0 - progress) * PI * 0.5
+		var radius := hud.lock_radius(point, progress)
+		clear = clear and radius >= 12 and point.y + radius * (sin(spin) + cos(spin)) + 3 < panel.position.y
+	check(clear, "The rotating lock clears the target name for the entire acquisition")
+	check(hud.lock_radius(Vector2(400, 310), 0.0) == 64 and hud.lock_radius(Vector2(400, 310), 1.0) == 25,
+		"Locks with open space keep the full acquisition and orbit")
+	hud.cards_reserved = 0
+	hud.marker_labels.clear()
+	hud.contact_scale = original
+
+
+func check_speed_direction() -> void:
+	var facing := Basis.from_euler(Vector3(0.6, PI / 2, 0))
+	for course: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.BACK + Vector3.RIGHT]:
+		var velocity := facing * course * 67.0
+		check(FlightHud.speed_direction(velocity, facing).is_equal_approx(course.normalized()), "Speed cue follows ship-relative travel %s" % course)
+	for vertical: Vector3 in [Vector3.UP, Vector3.DOWN]:
+		check(FlightHud.speed_direction(facing * (vertical * 5 + Vector3.LEFT), facing) == vertical, "Vertical flight stays distinct from forward and reverse")
+	check(FlightHud.speed_direction(Vector3.BACK * 0.49, Basis.IDENTITY) == Vector3.ZERO, "No cue when speed rounds to zero")
+	check(FlightHud.speed_direction(Vector3.BACK * 0.5, Basis.IDENTITY) == Vector3.BACK, "Reverse appears at the first displayed metre per second")
 
 
 func check_scale() -> void:
