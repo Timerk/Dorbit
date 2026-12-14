@@ -1,6 +1,6 @@
 class_name StationOperations
 extends MultiMeshInstance3D
-## Habitat and bay hardware in station space, matching tools/build_station.py.
+## Moving hardware in Outpost 01's local space.
 
 const RANGE := 360.0
 const ENAMEL := Color("ff921f")
@@ -9,10 +9,19 @@ const STEEL := Color("73849a")
 const GRAPHITE := Color("192337")
 const WORK := Color("ffcb79")
 const CLEAR := Color("38eaff")
+const FREIGHT := -1.0 # Shader finish for the corrugated container.
+const LIFT_LOW := 51.0
+const LIFT_HIGH := 107.0
+const SLED_IN := 53.0
+const SLED_OUT := 68.5
 
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
 var facade_end: int
+var lower_lamp: int
+var upper_lamp: int
+var lift: int
+var sled: int
 var port: int
 var starboard: int
 var shoes: int
@@ -31,10 +40,15 @@ func _ready() -> void:
 	for face in 4:
 		habitat_face(face)
 	facade_end = parts.size()
-	# Keep the guide strips under the bogies even at coarser station LODs.
-	for side in [-1.0, 1.0]:
-		for x in [21.06, 22.18]:
-			block(Vector3(side * x, 14, 9.71), Vector3(0.18, 14.8, 0.18), STEEL)
+	# The larger starboard pod runs on a second rail out over the tank.
+	for x in [-21.06, -22.18, 21.06]:
+		block(Vector3(x, 14, 9.71), Vector3(0.18, 14.8, 0.18), STEEL)
+	block(Vector3(23.88, 14, 9.47), Vector3(0.22, 14.8, 1.24), STEEL)
+	# Bridge the outboard row of recessed sockets on the +X cooling arm.
+	for z in [2.26, 4.24]:
+		block(Vector3(60.75, -24.24, z), Vector3(19.2, 1.56, 0.26), STEEL)
+	freight_hoist()
+	radiator_sled()
 	port = parts.size()
 	crawler(-1.0)
 	starboard = parts.size()
@@ -56,8 +70,9 @@ func _ready() -> void:
 	batch.use_custom_data = true
 	batch.mesh = BoxMesh.new()
 	batch.instance_count = parts.size()
-	var bounds := AABB(Vector3(-23, -9, -1), Vector3(46, 31, 16)) # Full bay travel
-	for i in facade_end:
+	# The fixed rails and facade enclose both strokes. Include the bay too.
+	var bounds := AABB(Vector3(-23, -9, -1), Vector3(48, 31, 16))
+	for i in lift:
 		bounds = bounds.merge(parts[i] * batch.mesh.get_aabb())
 	batch.custom_aabb = bounds.grow(0.01)
 	for i in parts.size():
@@ -67,7 +82,7 @@ func _ready() -> void:
 	var paint := ShaderMaterial.new()
 	paint.shader = preload("res://shaders/station_operations.gdshader")
 	material_override = paint
-	move_crawlers()
+	move_hardware()
 	departure(-1.0)
 
 
@@ -90,43 +105,82 @@ func habitat_face(face: int) -> void:
 	var inlet := Vector3(-span * 0.34, 147.1, 0)
 	var width := span * 0.12
 	block(inlet + Vector3.BACK * 0.09, Vector3(width, 3.42, 0.24), GRAPHITE)
-	for y in [-1.14, -0.38, 0.38, 1.14]:
-		block(inlet + Vector3(0, y, 0.36), Vector3(width - 0.48, 0.29, 0.38), STEEL)
+	for y in [-1.06, 0.0, 1.06]:
+		block(inlet + Vector3(0, y, 0.36), Vector3(width - 0.48, 0.42, 0.38), STEEL)
 
 	# A smaller fin bank with a protective cap opposite the inlet.
 	var outlet := Vector3(span * 0.29, 147.6, 0)
 	block(outlet + Vector3.BACK * 0.1, Vector3(4.2, 2.86, 0.28), GRAPHITE)
-	for x in [-1.38, -0.46, 0.46, 1.38]:
-		block(outlet + Vector3(x, 0, 0.39), Vector3(0.35, 2.56, 0.42), STEEL)
+	for x in [-1.24, 0.0, 1.24]:
+		block(outlet + Vector3(x, 0, 0.39), Vector3(0.48, 2.56, 0.42), STEEL)
 	block(outlet + Vector3(0, 1.36, 0.32), Vector3(4.42, 0.24, 0.72), PEARL)
 
 	# Seat the bezels over the original amber quads, above the glazing.
 	for side in [-1.0, 1.0]:
 		var marker := Vector3(side * span * 0.42, 144.3, 0)
 		block(marker + Vector3.BACK * 0.13, Vector3(2.12, 1.34, 0.34), GRAPHITE)
-		for x in [-0.44, 0.44]:
-			block(marker + Vector3(x, 0, 0.34), Vector3(0.69, 0.74, 0.16), ENAMEL, 2.4)
+		block(marker + Vector3.BACK * 0.34, Vector3(1.54, 0.68, 0.16), ENAMEL, 2.4)
 
 	for i in range(first, parts.size()):
 		parts[i] = wall * parts[i]
 
 
-func crawler(side: float) -> void:
-	# Bogies straddle the two ladder stringers. Keep the inboard edge behind
-	# the tank flange and the outboard edge clear of the round access hatch.
-	var center := Vector3(side * 21.34, 0, 9.88)
-	for x in [21.06, 22.18]:
-		block(Vector3(side * x, 0, 9.82), Vector3(0.29, 2.96, 0.24), GRAPHITE)
-	block(center, Vector3(2.06, 2.48, 0.23), GRAPHITE)
-	block(center + Vector3(0, 0, 0.16), Vector3(1.73, 2.22, 0.19), ENAMEL)
+func freight_hoist() -> void:
+	# Recess the rails beside the three vertical pipes. The highest flange
+	# reaches z=19.315, leaving the face of the carriage inside the armor trim.
+	var center := Vector3(-0.88, 79, 18.1)
+	for side in [-1.0, 1.0]:
+		block(center + Vector3.RIGHT * side * 2.55, Vector3(0.52, 70, 2.62), STEEL)
+	for y in [44.8, 113.2]:
+		block(Vector3(center.x, y, 18.1), Vector3(5.62, 1.6, 2.76), GRAPHITE)
+	lower_lamp = parts.size()
+	block(Vector3(center.x, 44.8, 19.51), Vector3(3.72, 0.62, 0.16), ENAMEL, 2.4)
+	upper_lamp = parts.size()
+	block(Vector3(center.x, 113.2, 19.51), Vector3(3.72, 0.62, 0.16), ENAMEL, 2.4)
+
+	lift = parts.size()
+	block(Vector3(center.x, 0, 19.385), Vector3(5.58, 10.36, 0.11), GRAPHITE)
+	block(Vector3(center.x, 0, 19.49), Vector3(4.62, 8.44, 0.18), ENAMEL, FREIGHT)
+	for side in [-1.0, 1.0]:
+		block(Vector3(center.x + side * 2.44, 0, 19.51), Vector3(0.29, 8.8, 0.18), STEEL)
+		block(Vector3(center.x, side * 4.56, 19.48), Vector3(5.46, 0.68, 0.16), PEARL)
+		block(Vector3(center.x, side * 4.56, 19.57), Vector3(3.28, 0.46, 0.1), WORK, 3.2)
+
+
+func radiator_sled() -> void:
+	sled = parts.size()
+	var center := Vector3(0, -23.44, 3.25)
+	block(center, Vector3(3.52, 0.19, 2.64), GRAPHITE)
+	block(center + Vector3.UP * 0.11, Vector3(2.64, 0.15, 2.32), PEARL)
 	for end in [-1.0, 1.0]:
-		block(center + Vector3(end * 0.9, 0, 0.16), Vector3(0.23, 1.66, 0.26), PEARL)
-		block(center + Vector3(0, end * 1.26, 0.1), Vector3(1.83, 0.33, 0.27), STEEL)
-		block(center + Vector3(0, end * 1.26, 0.27), Vector3(1.26, 0.19, 0.1), WORK, 3.6)
-	block(center + Vector3(0, 0.35, 0.29), Vector3(1.31, 0.69, 0.12), GRAPHITE)
-	block(center + Vector3(0, 0.4, 0.36), Vector3(1.01, 0.31, 0.06), CLEAR, 2.4)
-	for x in [-0.46, 0.0, 0.46]:
-		block(center + Vector3(x, -0.57, 0.27), Vector3(0.22, 0.71, 0.06), GRAPHITE, 0.0, -0.48)
+		block(center + Vector3(end * 1.51, 0.12, 0), Vector3(0.32, 0.11, 2.35), ENAMEL, 2.6)
+	block(center + Vector3.UP * 0.18, Vector3(1.58, 0.04, 2.14), GRAPHITE)
+	block(center + Vector3.UP * 0.2, Vector3(0.56, 0.03, 1.69), CLEAR, 2.5)
+
+
+func crawler(side: float) -> void:
+	# Leave the port inspection hatch exposed. On starboard the hatch is
+	# below the track, so the carrier can span the whole ladder and jacket.
+	var wide := side > 0
+	var center := Vector3(22.32 if wide else -21.34, 0, 9.88)
+	var width := 3.96 if wide else 2.06
+	block(center - Vector3.BACK * 0.04, Vector3(width, 2.96, 0.32), GRAPHITE)
+	block(center + Vector3.BACK * 0.16, Vector3(width - 0.33, 2.22, 0.24), ENAMEL)
+	for end in [-1.0, 1.0]:
+		block(center + Vector3(end * (width * 0.5 - 0.13), 0, 0.16), Vector3(0.23, 1.66, 0.28), PEARL)
+		block(center + Vector3(0, end * 1.26, 0.16), Vector3(width - 0.23, 0.33, 0.27), STEEL)
+		block(center + Vector3(0, end * 1.26, 0.32), Vector3(width - 0.8, 0.19, 0.1), WORK, 3.6)
+	if wide:
+		# Offset cab and vertical grilles on the larger tank tender.
+		block(center + Vector3(-0.67, 0, 0.29), Vector3(1.58, 1.75, 0.12), GRAPHITE)
+		block(center + Vector3(-0.67, 0.37, 0.36), Vector3(1.26, 0.45, 0.06), CLEAR, 2.4)
+		for x in [0.46, 0.88, 1.30]:
+			block(center + Vector3(x, 0, 0.3), Vector3(0.21, 1.29, 0.08), GRAPHITE, 0.0, -0.18)
+	else:
+		block(center + Vector3(0, 0.35, 0.29), Vector3(1.31, 0.69, 0.12), GRAPHITE)
+		block(center + Vector3(0, 0.4, 0.36), Vector3(1.01, 0.31, 0.06), CLEAR, 2.4)
+		for x in [-0.46, 0.0, 0.46]:
+			block(center + Vector3(x, -0.57, 0.3), Vector3(0.22, 0.71, 0.08), GRAPHITE, 0.0, -0.48)
 
 
 func launch_shoe(x: float) -> void:
@@ -146,15 +200,23 @@ func _process(delta: float) -> void:
 			or camera.global_position.distance_squared_to(global_position) > RANGE * RANGE:
 		return
 	if not MenuMotion.reduced:
-		clock = fmod(clock + delta, 10.0)
-		move_crawlers()
+		clock = fmod(clock + delta, 20.0)
+		move_hardware()
 	if camera is BayDeparture and not MenuMotion.reduced:
 		departure(camera.elapsed)
 	elif launching:
 		departure(-1.0)
 
 
-func move_crawlers() -> void:
+func move_hardware() -> void:
+	var height := lift_height(clock)
+	place(lift, sled, Vector3.UP * height)
+	# A landing turns cyan only as the locks line up with the load.
+	var lower := smoothstep(0.0, 0.8, height - LIFT_LOW)
+	var upper := smoothstep(0.0, 0.8, LIFT_HIGH - height)
+	multimesh.set_instance_custom_data(lower_lamp, Color(CLEAR.lerp(ENAMEL, lower), 2.4))
+	multimesh.set_instance_custom_data(upper_lamp, Color(CLEAR.lerp(ENAMEL, upper), 2.4))
+	place(sled, port, Vector3.RIGHT * sled_position(clock + 1.25))
 	# Coast to a stop for inspection before reversing. Stagger the cycles so
 	# one unit is always moving while the other works at a landing.
 	place(port, starboard, Vector3.UP * inspection_height(clock + 2.5))
@@ -170,6 +232,24 @@ static func inspection_height(seconds: float) -> float:
 	var phase := fmod(seconds, 10.0)
 	var travel := smoothstep(0.45, 4.55, minf(phase, 10.0 - phase))
 	return lerpf(8.4, 19.6, travel)
+
+
+static func lift_height(seconds: float) -> float:
+	# One second for the clamps at either end of each leg, then accelerate,
+	# haul at constant speed and brake over the last 1.5 seconds.
+	var phase := fmod(seconds + 4.0, 20.0)
+	var t := clampf(minf(phase, 20.0 - phase) - 1.0, 0.0, 8.0)
+	var distance := t - 0.75
+	if t < 1.5:
+		distance = t * t / 3.0
+	elif t > 6.5:
+		distance = 6.5 - (8.0 - t) * (8.0 - t) / 3.0
+	return lerpf(LIFT_LOW, LIFT_HIGH, distance / 6.5)
+
+
+static func sled_position(seconds: float) -> float:
+	var phase := fmod(seconds, 10.0)
+	return lerpf(SLED_IN, SLED_OUT, smoothstep(0.25, 4.75, minf(phase, 10.0 - phase)))
 
 
 static func shoe_position(seconds: float) -> float:
