@@ -223,6 +223,13 @@ func run() -> void:
 				var clip := (bar.tabs.get_current_tab_control() as Control).get_global_rect()
 				check(clip.encloses(tile.get_global_rect()), "Picker shows the complete ammo tile and count at %s: %s / %s" % [pixels, clip, tile.get_global_rect()])
 		await capture("quickslots-editor-%d" % pixels.x)
+		if pixels == Vector2i(960, 600):
+			check(not bar.get_global_rect().grow(24).has_point(layout.size * 0.5), "Expanded shortcuts leave the reticle clear")
+			bar.tabs.current_tab = 3
+			await process_frame
+			await process_frame
+			check(not bar.get_global_rect().intersects(bar.picker.get_global_rect()), "Extras leaves both rows available for drops")
+			bar.tabs.current_tab = 0
 	bar.close_picker()
 	await process_frame
 	check(not bar.picker.visible and not bar.slot_editing and not sector.paused, "Closing the picker finishes customization without pausing")

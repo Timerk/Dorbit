@@ -331,10 +331,18 @@ func useful(action: String) -> bool:
 	return state_for(action).get("available", false)
 
 
+func needs_dock(rect: Rect2) -> bool:
+	var layout := sector.hud.layout
+	var area: Vector2 = get_parent().size
+	return area.x >= HudScale.MIN_UI.x and not config.vertical and not layout.editing \
+		and not layout.placed("ammo") and rect.position.y < area.y * 0.5 + 32
+
+
 func update_geometry() -> void:
 	if not is_instance_valid(sector.hud) or not is_instance_valid(sector.hud.layout):
 		return
-	var rect := sector.hud.layout.rect_for("ammo")
+	var layout := sector.hud.layout
+	var rect := layout.rect_for("ammo")
 	size = default_rect().size
 	position = rect.position
 	scale = Vector2.ONE * (rect.size.x / size.x)
@@ -343,25 +351,47 @@ func update_geometry() -> void:
 	for index in tiles.size():
 		var tile := tiles[index]
 		tile.visible = not compact or useful(config.slots[index])
-		var place := count if compact else index
-		tile.position = Vector2(0, place * 51) if config.vertical else Vector2(place * 71, 0)
-		tile.size = Vector2(90, 48) if config.vertical else Vector2(66, 80)
 		if tile.visible:
 			count += 1
-	toolbar.position = Vector2(0, 510) if config.vertical else Vector2(710, 0)
 	var area: Vector2 = get_parent().size
-	if compact:
+	var columns := maxi(1, count)
+	var pitch := 71.0
+	var tile_height := 80.0
+	if needs_dock(rect):
+		# The normal raised row would intercept clicks on the reticle. Use the
+		# gap between status cards, wrapping the full set in shortcut order.
+		var room := area.x - 2 * (FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH + 8)
+		if columns > 5 and columns * 53 + 35 > room:
+			columns = ceili(count / 2.0)
+			tile_height = 52.0
+		pitch = minf(pitch, floorf((room - 35) / columns))
+		size = Vector2(columns * pitch + 35, tile_height if count <= columns else tile_height * 2 + 5)
+		position = Vector2(floorf((area.x - size.x) * 0.5), area.y - FlightHud.BOTTOM_MARGIN - size.y)
+		if layout.placed("speed") and layout.shown("speed"):
+			var speed := layout.rect_for("speed").grow(6)
+			if get_rect().intersects(speed):
+				var above_speed := speed.position.y - size.y
+				var vacant := Rect2(Vector2(area.x - FlightHud.SIDE_MARGIN - size.x, position.y), size)
+				if not layout.shown("target") and not vacant.intersects(speed):
+					position = vacant.position
+				elif above_speed >= area.y * 0.5 + 24:
+					position.y = above_speed
+				elif speed.end.y + size.y <= area.y - 46:
+					position.y = speed.end.y
+		rect = get_rect()
+	elif compact:
 		# Shrink to the kept slots and the + button, centred on the full bar.
 		var width := count * 71 + 35.0
 		position.x += (size.x - width) * 0.5 * scale.x
 		size.x = width
-		toolbar.position.x = count * 71
-		# On short windows the raised full bar crosses the reticle. Dock the
-		# packed bar below speed when it fits between the two status cards.
-		if not sector.hud.layout.entries.has("ammo") and position.y < area.y * 0.5 + BOTTOM_GAP \
-				and position.x >= FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH + BOTTOM_GAP:
-			position.y = area.y - FlightHud.BOTTOM_MARGIN - size.y
-	toolbar.size = Vector2(90, 38) if config.vertical else Vector2(35, 80)
+	var place := 0
+	for tile in tiles:
+		if tile.visible:
+			tile.position = Vector2(0, place * 51) if config.vertical else Vector2((place % columns) * pitch, (tile_height + 5) if place >= columns else 0)
+			tile.size = Vector2(90, 48) if config.vertical else Vector2(pitch - 5, tile_height)
+			place += 1
+	toolbar.position = Vector2(0, 510) if config.vertical else Vector2(size.x - 35, 0)
+	toolbar.size = Vector2(90, 38) if config.vertical else Vector2(35, size.y)
 	var above := rect.position.y - 24
 	var below := area.y - rect.end.y - 24
 	var minimum_height := 300.0 if tabs.current_tab == 3 else 210.0
@@ -371,6 +401,8 @@ func update_geometry() -> void:
 	for tile: QuickslotTile in picker_tiles:
 		tile.custom_minimum_size.y = 64 if height < 280 else 80
 	var origin := Vector2(rect.position.x, rect.position.y - picker.size.y - 8 if above >= below else rect.end.y + 8)
+	if not config.vertical and rect.size.y > 80 and not layout.placed("ammo"):
+		origin.x = (area.x - picker.size.x) * 0.5
 	if config.vertical:
 		origin = Vector2(rect.position.x - picker.size.x - 8 if rect.position.x >= picker.size.x + 24 else rect.end.x + 8, rect.position.y)
 	picker.position = origin.clamp(Vector2(16, 16), (area - picker.size - Vector2(16, 16)).max(Vector2(16, 16)))
@@ -401,7 +433,8 @@ func state_for(action: String, detailed := false) -> Dictionary:
 			var status := "%.1fs" % rockets.launcher_cooldown if rockets.launcher_cooldown > 0 else ("%.1fs LOAD" % rockets.load_clock if rockets.loading else ("FIRE %d" % rockets.loaded if rockets.loaded > 0 else "LOAD"))
 			var launcher_model := "hst-2" if rockets.capacity == 5 else "hst-1"
 			var launcher_name: String = Equipment.MODELS[launcher_model]["name"] if rockets.capacity > 0 else "Launcher"
-			return {"name": launcher_name, "icon": icon(launcher_model) if rockets.capacity > 0 else null, "count": dots + "\n" + status, "compact": "%d/%d %s" % [rockets.loaded, rockets.capacity, status], "available": rockets.capacity > 0, "tooltip": "Load without a target; activate again to fire loaded %s rockets.\n%s / %s" % [Ammunition.ROCKETS[rockets.launcher_type]["name"], dots if rockets.capacity > 0 else "No launcher equipped", status] if detailed else ""}
+			var short_count := "%.1fs" % rockets.launcher_cooldown if rockets.launcher_cooldown > 0 else ("%.1fs" % rockets.load_clock if rockets.loading else "%d/%d" % [rockets.loaded, rockets.capacity])
+			return {"name": launcher_name, "short_name": launcher_name if rockets.capacity > 0 else "Rack", "short_count": short_count if rockets.capacity > 0 else "", "icon": icon(launcher_model) if rockets.capacity > 0 else null, "count": dots + "\n" + status, "compact": "%d/%d %s" % [rockets.loaded, rockets.capacity, status], "available": rockets.capacity > 0, "tooltip": "Load without a target; activate again to fire loaded %s rockets.\n%s / %s" % [Ammunition.ROCKETS[rockets.launcher_type]["name"], dots if rockets.capacity > 0 else "No launcher equipped", status] if detailed else ""}
 		if action == "rocket:unload":
 			return {"name": "Unload", "count": str(rockets.loaded), "available": rockets.loaded > 0 or rockets.loading, "tooltip": "Unload the launcher and release unfired ammunition."}
 	if extras.has(action) and extras[action]["state"].is_valid() and extras[action]["command"].is_valid():

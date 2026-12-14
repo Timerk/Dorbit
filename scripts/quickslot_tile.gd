@@ -7,6 +7,8 @@ var slot := -1
 var action_id := ""
 var key_label: Label
 var title: Label
+var header: HBoxContainer
+var rows: VBoxContainer
 var art: TextureRect
 var amount: Label
 var selected_style: StyleBoxFlat
@@ -35,7 +37,7 @@ func _ready() -> void:
 		add_theme_stylebox_override(style_name, normal_style)
 	if picker:
 		add_theme_stylebox_override("hover", EquipmentTile.tile_style("hover"))
-	var rows := VBoxContainer.new()
+	rows = VBoxContainer.new()
 	add_child(rows)
 	rows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	rows.offset_left = 4
@@ -44,7 +46,7 @@ func _ready() -> void:
 	rows.offset_bottom = -2
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_theme_constant_override("separation", 0)
-	var header := HBoxContainer.new()
+	header = HBoxContainer.new()
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_child(header)
 	header.add_theme_constant_override("separation", 4)
@@ -84,12 +86,16 @@ func _ready() -> void:
 
 
 func refresh(state: Dictionary, shortcut: String) -> void:
-	var compact: bool = bar.config.vertical and slot >= 0
+	var narrow := slot >= 0 and size.x < 60
+	var compact := slot >= 0 and (size.y < 80 or narrow)
 	var active: bool = state.get("active", false)
 	var selected: bool = active or (bar.slot_editing and slot >= 0 and slot == bar.selected_slot)
 	var locked: bool = not bar.slot_editing and (bar.sector.hud.layout.editing or not state.get("available", true))
 	var count: String = state.get("compact", state.get("count", "")).replace("\n", " ") if compact else state.get("count", "")
-	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected]
+	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, narrow]
+	if narrow:
+		next[1] = state.get("short_name", next[1])
+		next[3] = state.get("short_count", count)
 	if slot >= 0 and not bar.slot_editing:
 		if action_id.is_empty():
 			next[1] = "—"
@@ -99,6 +105,11 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	# Clicks toggle the button itself, so its pressed state is checked separately.
 	if next == shown and button_pressed == active:
 		return
+	if shown.is_empty() or shown.back() != narrow:
+		rows.offset_left = 2 if narrow else 4
+		rows.offset_right = -rows.offset_left
+		header.add_theme_constant_override("separation", 1 if narrow else 4)
+		title.add_theme_font_size_override("font_size", 10 if narrow else 12)
 	shown = next
 	key_label.text = shortcut
 	title.text = next[1]

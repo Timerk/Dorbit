@@ -864,9 +864,17 @@ func opening_briefing() -> bool:
 	return is_instance_valid(sites) and sites.seen_step == 0 and sites.comm_time > 0.0
 
 
+## On small displays a full transcript below Operations reaches the ship
+## meters. Share the left column and keep the current objective in its header.
+func compact_transmission() -> bool:
+	return (size.x < 1260 or size.y < 800) and not layout.editing and not layout.placed("context") \
+		and not layout.placed("objectives") and layout.shown("context") and not opening_briefing() \
+		and is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0
+
+
 func context_width() -> float:
 	# Keep saved panel placements and longer, multi-speaker briefings at their original width.
-	if layout.entries.has("context") or layout.editing or (is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0 and not opening_briefing()):
+	if layout.placed("context") or layout.editing or (is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0 and not opening_briefing() and not compact_transmission()):
 		return minf(440, size.x - 2 * SIDE_MARGIN - 322)
 	return objectives_rect().size.x
 
@@ -874,7 +882,7 @@ func context_width() -> float:
 func context_toast(protected_jump: bool) -> String:
 	# Only the exact arrival notice duplicates the live gate prompt. A released
 	# flight hint can be appended to it and must survive the jump.
-	if protected_jump and not layout.editing and not layout.entries.has("context") \
+	if protected_jump and not layout.editing and not layout.placed("context") \
 			and sector.toast == FlightSession.arrival_notice(sector.map_id):
 		return FlightSession.arrival_notice(sector.map_id, false)
 	return sector.toast
@@ -883,11 +891,51 @@ func context_toast(protected_jump: bool) -> String:
 func notice_origin(point: Vector2, extent: Vector2) -> Vector2:
 	# Keep the transmission with Operations. Move ordinary notices together
 	# into the opposite column if the stack would reach the ship instruments.
-	if layout.editing or layout.entries.has("context") or not layout.shown("ship") \
+	if layout.editing or layout.placed("context") or not layout.shown("ship") \
 			or not Rect2(point, extent).grow(8).intersects(layout.rect_for("ship")):
 		return point
 	var top := layout.rect_for("radar").end.y + 12 if layout.shown("radar") else TOP_MARGIN
-	return Vector2(size.x - SIDE_MARGIN - extent.x, top)
+	if navigation.autopilot_status.visible:
+		top = maxf(top, navigation.autopilot_status.get_rect().end.y + 8)
+	return Vector2(size.x - SIDE_MARGIN - extent.x, minf(top, size.y - extent.y - 8))
+
+
+func draw_compact_transmission(width: float) -> Rect2:
+	var lines: Array = sector.story_sites.comm_lines
+	var story := sector.story_state()
+	var mission := layout.shown("objectives") and not story.is_empty() and not Story.complete(story)
+	var header := 58.0 if mission else 28.0
+	var text_width := width - 24
+	var heights: Array[float] = []
+	var pixels := 15
+	var total := 0.0
+	while pixels >= 12:
+		heights.clear()
+		total = header
+		for line: Array in lines:
+			var height := 42 + font.get_multiline_string_size(line[1], HORIZONTAL_ALIGNMENT_LEFT, text_width, pixels).y
+			heights.append(height)
+			total += height
+		if TOP_MARGIN + total <= ship_rect().position.y - 8 or pixels == 12:
+			break
+		pixels -= 1
+	var rect := Rect2(SIDE_MARGIN, TOP_MARGIN, width, total)
+	panel(rect, CYAN)
+	var origin := rect.position + Vector2(12, 0)
+	if mission:
+		text_at(origin + Vector2(0, 20), str(Story.current(story)["title"]).to_upper(), 17, AMBER, text_width)
+		text_at(origin + Vector2(0, 40), Story.objective(story, sector.story_sites.scan_seconds), 15, INK, text_width)
+		draw_line(origin + Vector2(0, 49), origin + Vector2(text_width, 49), tone(LINE))
+	else:
+		text_at(origin + Vector2(0, 19), "INCOMING TRANSMISSION", 13, CYAN)
+	origin.y += header
+	for index in lines.size():
+		var contact: String = lines[index][0]
+		draw_texture_rect(StorySites.portrait(contact), Rect2(origin, Vector2(28, 28)), false)
+		text_at(origin + Vector2(36, 18), Story.CONTACTS[contact]["name"].to_upper(), 13, CYAN, text_width - 36)
+		paragraph(origin + Vector2(0, 42), lines[index][1], text_width, pixels, INK)
+		origin.y += heights[index]
+	return rect
 
 
 func draw_context() -> void:
@@ -895,7 +943,11 @@ func draw_context() -> void:
 		return
 	var point := Vector2(SIDE_MARGIN, objectives_rect().end.y + 12)
 	var width := context_width()
-	if is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0:
+	if compact_transmission():
+		var card := draw_compact_transmission(width)
+		marker_labels.append(layout.to_screen(card))
+		point.y = card.end.y + 8
+	elif is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0:
 		# Contact transmissions stay on screen independently of ordinary notices.
 		# Each speaker's line sits beside their portrait.
 		var lines: Array = sector.story_sites.comm_lines
@@ -919,7 +971,7 @@ func draw_context() -> void:
 			text_at(Vector2(point.x + text_x, row + 12), Story.CONTACTS[contact]["name"].to_upper(), 12, CYAN, text_width)
 			paragraph(Vector2(point.x + text_x, row + 32), lines[index][1], text_width, 15, INK)
 			row += heights[index] + 10.0
-		marker_labels.append(layout.transform_rect("context", comm_rect))
+		marker_labels.append(layout.to_screen(comm_rect))
 		point.y = comm_rect.end.y + 8
 	var messages: Array[String] = []
 	# A stable id per notice keeps its animation while its text changes, such as
@@ -975,18 +1027,19 @@ func draw_context() -> void:
 		var message := messages[index]
 		var id := ids[index]
 		var rect := Rect2(point, Vector2(width, notice_heights[index]))
-		# New notices slide in from the left and settle; alerts keep a soft pulse.
+		# Enter from the nearer edge. Alerts keep a soft pulse.
 		var age := notice_age(id)
 		var settle := ease(age, 0.3)
 		var alert: bool = ALERTS.has(id)
 		var accent := RED if alert else AMBER
 		fade = context_fade * settle
-		var shown_rect := Rect2(rect.position - Vector2(40.0 * (1.0 - settle), 0), rect.size)
+		var slide := 40.0 if point.x > size.x * 0.5 else -40.0
+		var shown_rect := Rect2(rect.position + Vector2(slide * (1.0 - settle), 0), rect.size)
 		var glow := 0.5 + (1.0 - age) * 1.2 + (0.25 + 0.25 * sin(clock * TAU) if alert else 0.0)
 		panel(shown_rect, accent, glow)
 		draw_rect(Rect2(shown_rect.position + Vector2(0, 6), Vector2(3, shown_rect.size.y - 12)), tone(accent))
 		paragraph(shown_rect.position + Vector2(16, 20), message, width - 28, 16, INK if not alert else RED.lerp(INK, 0.35))
-		marker_labels.append(layout.transform_rect("context", rect))
+		marker_labels.append(layout.to_screen(shown_rect))
 		point.y = rect.end.y + 8
 	fade = context_fade
 	layout.end_draw(self)
@@ -1059,10 +1112,11 @@ func draw_tutorial() -> void:
 
 func draw_performance() -> void:
 	if (sector.show_performance or layout.editing) and layout.begin_draw(self, "performance"):
-		var point := layout.default_rect("performance").position
+		var rect := layout.default_rect("performance")
+		draw_rect(rect, tone(Color(0.025, 0.045, 0.06, 0.8)))
 		var fps := Engine.get_frames_per_second()
 		var draws := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
-		text_at(point + Vector2(0, 18), "%d FPS / %.1f ms / %d draws / %s" % [fps, 1000.0 / maxf(fps, 1), draws, ["AA OFF", "2x MSAA", "4x MSAA", "8x MSAA"][sector.settings.msaa_3d]], 14, MUTED)
+		text_at(rect.position + Vector2(6, 18), "%d FPS / %.1f ms / %d draws / %s" % [fps, 1000.0 / maxf(fps, 1), draws, ["AA OFF", "2x MSAA", "4x MSAA", "8x MSAA"][sector.settings.msaa_3d]], 14, MUTED, rect.size.x - 12)
 		layout.end_draw(self)
 		marker_labels.append(layout.rect_for("performance"))
 
@@ -1119,7 +1173,7 @@ func draw_flight() -> void:
 	if navigation.autopilot_status.visible:
 		marker_labels.append(navigation.autopilot_status.get_rect().grow(3))
 	draw_damage_vignette()
-	if layout.begin_draw(self, "objectives"):
+	if not compact_transmission() and layout.begin_draw(self, "objectives"):
 		draw_objectives()
 		layout.end_draw(self)
 	draw_context()

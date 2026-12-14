@@ -265,8 +265,25 @@ func check_small_arrival(client: Sector) -> void:
 	check(bar.end.y == hud.ship_rect().end.y and not bar.intersects(hud.layout.speed_rect())
 		and not bar.intersects(hud.ship_rect()) and not bar.intersects(hud.target_rect()), "The packed starter bar docks below speed between the status cards")
 	hud.layout.entries["context"] = {"visible": true}
+	check(hud.notice_origin(start, stack) == notices.position, "Reopening notifications preserves automatic placement")
+	hud.layout.store_rect("context", Rect2(24, 200, 440, 80))
 	check(hud.notice_origin(start, stack) == start, "Custom notifications retain their placement")
 	hud.layout.entries.erase("context")
+	hud.layout.entries["ammo"] = {"visible": true}
+	var ammo := client.player.ammo.duplicate()
+	client.player.ammo["x2"] = 100
+	hud.ammo_bar.update_geometry()
+	var expanded := hud.ammo_bar.get_rect()
+	check(expanded.size.x > bar.size.x and expanded.end.y == bar.end.y and not expanded.intersects(hud.ship_rect())
+		and not expanded.intersects(hud.target_rect()), "Buying Pulse II keeps the fourth slot in the dock after reopening")
+	hud.layout.store_rect("speed", Rect2(400, 465, 130, 50))
+	hud.ammo_bar.update_geometry()
+	check(not hud.ammo_bar.get_rect().intersects(hud.layout.rect_for("speed"))
+		and hud.ammo_bar.get_rect().end.y == bar.end.y and hud.ammo_bar.position.x > hud.size.x * 0.5,
+		"Moving speed into the dock lets shortcuts use the vacant target corner, clear of the hull and aim")
+	client.player.ammo = ammo
+	hud.layout.entries.erase("speed")
+	hud.layout.entries.erase("ammo")
 	hud.size = Vector2(1440, 900)
 	check(hud.notice_origin(start, stack) == start, "Roomy windows keep notices below the transmission")
 	hud.size = original_size
