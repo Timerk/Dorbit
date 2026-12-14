@@ -138,11 +138,15 @@ func feedback_checks() -> void:
 		root.warp_mouse(click.position)
 		await process_frame
 		click.pressed = true
+		# A slow draw can expire a scene timer before the press is delivered.
+		# Dispatch both edges through the input queue before checking selection.
 		Input.parse_input_event(click)
-		await create_timer(0.1).timeout
+		Input.flush_buffered_events()
+		await process_frame
 		click = click.duplicate()
 		click.pressed = false
 		Input.parse_input_event(click)
+		Input.flush_buffered_events()
 		check(sector.target == sector.alien, "Click selects the visible alien")
 		sector.select_target(null)
 	await target_with_tab(sector.alien)
