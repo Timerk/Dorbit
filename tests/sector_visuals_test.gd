@@ -186,6 +186,16 @@ func check_campaign_backdrops() -> void:
 		var panorama := sky.get_shader_parameter("nebula_panorama") as Texture2D
 		check(panorama != null and panorama.get_width() == panorama.get_height()*2, "Sky has its panoramic texture after map activation")
 		check(sky.get_shader_parameter("nebula_warm") == SectorBackdrop.THEMES[map]["warm"], "Map transfer updates its nebula palette")
+		if RenderPipeline.cinematic():
+			var haze_color := (flight.get_node("WorldEnvironment") as WorldEnvironment).environment.volumetric_fog_albedo
+			var sunlight := (flight.get_node("Sun") as DirectionalLight3D).light_volumetric_fog_energy
+			var fill := (flight.get_node("Fill") as DirectionalLight3D).light_volumetric_fog_energy
+			if map in [1, 2]:
+				check(haze_color.r > haze_color.b and sunlight < 1.0 and fill < 0.2,
+					"Warm sectors retain dark relief on the backlit salvage and belt")
+			else:
+				check(haze_color.b > haze_color.r and sunlight > 1.0 and is_equal_approx(fill, 1.0),
+					"Leaving the warm sectors restores the cool light shafts")
 		for key: int in flight.map_scenery:
 			for node: Node3D in flight.map_scenery[key]:
 				check(node.visible == (key == map), "Map transfer hides all other maps' scenery")

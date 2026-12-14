@@ -218,6 +218,13 @@ static func activate(parent: Node3D, map: int) -> void:
 	sun.light_color = Color("ffdfbd") if map == 0 else (theme["light"] as Color).lerp(Color.WHITE,0.45)
 	surface.set_shader_parameter("sun_color", sun.light_color)
 	fill.light_color = Color("6e9edb") if map == 0 else (theme["cool"] as Color).lerp(Color.WHITE,0.35)
+	if RenderPipeline.cinematic():
+		# Cool scattered fill washes the unlit faces of the belt blue against
+		# gold and red dust. Keep direct hull lighting intact on both routes.
+		var warm_dust := map in [1, 2]
+		world.environment.volumetric_fog_albedo = Color("a99f99") if warm_dust else RenderPipeline.COOL_HAZE
+		sun.light_volumetric_fog_energy = 0.62 if warm_dust else RenderPipeline.SUN_SCATTER
+		fill.light_volumetric_fog_energy = 0.14 if warm_dust else 1.0
 
 
 static func planet(parent: Node3D, label: String, location: Vector3, radius: float, theme: Dictionary,
