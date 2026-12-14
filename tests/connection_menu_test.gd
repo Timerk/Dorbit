@@ -91,10 +91,11 @@ func check_solo() -> void:
 	var menu := client.main_menu
 	session.open_offline_main_menu()
 	session.start_local()
-	var docked := func(): return session.local and session.received_snapshot and not session.combat.inventory.is_empty()
+	var docked := func(): return client.preflight and session.local and session.received_snapshot and not session.combat.inventory.is_empty()
 	check(await wait_until(docked), "Offline pilot docks")
 	menu.select_page("connection")
 	await settle()
+	check(menu.navigation["connection"].has_focus(), "Selecting Connection on the rail keeps focus there")
 	check(session.session_heading.text.contains("OFFLINE") and session.status_label.text.contains("saved on this device"), "Solo identifies the local save")
 	check(not session.status_label.text.contains("Players") and not session.status_label.text.contains("UDP"), "Solo omits network diagnostics")
 	check(session.online_options.is_visible_in_tree() and not session.address.is_visible_in_tree() and not session.leave_button.is_visible_in_tree(), "Solo offers online options without network fields or Disconnect")
@@ -106,18 +107,67 @@ func check_solo() -> void:
 	session.join_button.pressed.emit()
 	await settle()
 	check(docked.call() and session.status_label.text.contains("Enter a server address"), "Blank address keeps the offline pilot docked with a correction")
+	session.launch()
+	check(await wait_until(func(): return not client.preflight), "Solo pilot launches before switching sessions")
+	press_key(client, KEY_F7)
+	check(session.online_options.has_focus(), "F7 focuses Online options in flight")
+	press_key(client, KEY_ENTER)
+	check(session.address.has_focus() and session.status_label.text.contains("ends this solo flight"), "Enter opens the server fields with a warning before leaving flight")
+	check(session.status_label.text.contains("Enter a server address"), "Opening Online options keeps the last error")
+	await check_failed_switch(client)
 	session.address.text = "127.0.0.1"
-	session.port_field.value = test_port(24689)
+	session.port_field.get_line_edit().text = str(test_port(24689))
+	session.use_net_simulator = true
 	session.join_button.pressed.emit()
 	check(session.connecting and not session.local and session.leave_button.has_focus(), "An online attempt from solo focuses Cancel")
+	check(session.credential_id.is_empty() and session.credential_token.is_empty() and session.multiplayer.auth_timeout == FlightSession.AUTH_TIMEOUT, "Online login never uses guest credentials or the offline timeout")
+	check(session.net_simulator.is_running(), "Leaving loopback preserves the new connection's debug relay")
+	menu.show_home()
+	press_key(client, KEY_F7)
+	check(session.leave_button.has_focus(), "Reopening with F7 during a connection focuses Cancel")
 	session.leave_button.pressed.emit()
 	check(await wait_until(docked), "Cancellation restores the offline pilot")
+	check(not session.net_simulator.is_running(), "Cancel closes the online relay")
 	menu.select_page("connection")
 	await settle()
 	check(session.status_label.text.contains("cancelled") and not session.status_label.text.contains("UDP") and not session.address.is_visible_in_tree(), "Solo keeps the attempt result without a stale endpoint")
 	session.online_options.pressed.emit()
+	check(session.status_label.text.contains("cancelled"), "The last attempt result remains visible in Online options")
 	var port := reserve_port(24743)
 	session.port_field.get_line_edit().text = str(port)
 	session.host_button.pressed.emit()
 	session.open_menu()
 	check(session.active and not session.local and session.host_port == port and session.status_label.text.contains("UDP %d" % port), "Hosting uses the edited port and shows its listener")
+
+
+func press_key(client: Sector, key: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = pressed
+		client.get_viewport().push_input(event)
+
+
+func check_failed_switch(client: Sector) -> void:
+	var session := client.session
+	var peer := session.multiplayer.multiplayer_peer
+	var busy := PacketPeerUDP.new()
+	check(busy.bind(0) == OK, "Reserve a busy UDP port")
+	session.port_field.get_line_edit().text = str(busy.get_local_port())
+	# ENet also logs expected setup failures as engine errors.
+	var print_errors := Engine.print_error_messages
+	Engine.print_error_messages = false
+	session.host_button.pressed.emit()
+	Engine.print_error_messages = print_errors
+	busy.close()
+	await wait_until(func(): return session.status_label.text.contains("Cannot host"))
+	check(session.local and session.active and not client.preflight and session.multiplayer.multiplayer_peer == peer, "A busy host port keeps the same solo flight")
+	check(session.address.is_visible_in_tree() and session.status_label.text.contains("Cannot host") and not session.status_label.text.contains("Enter a server address"), "A failed bind replaces the last error and leaves the fields open")
+	session.address.text = "invalid host/"
+	Engine.print_error_messages = false
+	session.join_button.pressed.emit()
+	Engine.print_error_messages = print_errors
+	await wait_until(func(): return session.status_label.text.contains("Could not start the connection"))
+	check(session.local and session.active and not client.preflight and session.multiplayer.multiplayer_peer == peer, "A synchronous client error keeps the same solo flight")
+	check(session.status_label.text.contains("Could not start the connection") and session.address.has_focus(), "An immediate connection error allows correction")
+	check(session.ownership.saving() and session.credential_id == OfflineAuthority.PILOT and session.multiplayer.auth_timeout == 0.0, "Failed transitions preserve save ownership and local authentication")

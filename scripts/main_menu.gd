@@ -523,11 +523,12 @@ func route_page(page: String) -> bool:
 	# Page open methods also serve shortcuts; selection calls them once inside the shell.
 	if opening_page or not (sector.preflight or visible or StationUi.offline_preview(sector) or (sector.session.active and not sector.session.combat.inventory.is_empty())):
 		return false
-	select_page(page)
+	# F7 opens directly on the connection action. A rail click keeps rail focus.
+	select_page(page, page != "connection")
 	return true
 
 
-func select_page(page: String) -> void:
+func select_page(page: String, focus_rail: bool = true) -> void:
 	if page == "overview":
 		show_home()
 		return
@@ -561,7 +562,7 @@ func select_page(page: String) -> void:
 		"connection": sector.session.open_menu()
 		"gates": sector.gate_menu.open()
 	opening_page = false
-	if not home.visible and navigation.has(page):
+	if focus_rail and not home.visible and navigation.has(page):
 		navigation[page].grab_focus()
 
 

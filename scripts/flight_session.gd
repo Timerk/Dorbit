@@ -270,7 +270,6 @@ func _process(_delta: float) -> void:
 
 
 func show_online_options() -> void:
-	online_notice = ""
 	online_options.hide()
 	refresh_connection_menu()
 	address.grab_focus()
@@ -290,6 +289,8 @@ func refresh_connection_menu() -> void:
 		if received_snapshot:
 			description = "Progress is saved on this device." if local_authority.saving() else "Progress lasts only for this session."
 		description += "\nOnline play uses a separate pilot."
+		if not sector.preflight and server_fields.visible:
+			description += "\nConnecting or hosting ends this solo flight, even if you cancel or the connection times out."
 		if not online_notice.is_empty():
 			description += "\n" + online_notice
 	else:
@@ -316,28 +317,22 @@ func refresh_connection_menu() -> void:
 
 func connect_from_menu() -> void:
 	port_field.apply()
-	var endpoint := address.text.strip_edges()
-	if local and endpoint.is_empty():
-		online_notice = "Enter a server address first."
-		address.grab_focus()
-		return
 	var from_local := local
 	online_notice = ""
-	var result := join(endpoint, int(port_field.value))
+	var result := join(address.text, int(port_field.value))
 	if from_local:
 		if result == OK:
 			open_menu()
-			leave_button.grab_focus()
 		else:
-			return_to_solo(status)
+			online_notice = status
+			address.grab_focus()
 
 
 func host_from_menu() -> void:
 	port_field.apply()
-	var from_local := local
 	online_notice = ""
-	if host(int(port_field.value)) != OK and from_local:
-		return_to_solo(status)
+	if host(int(port_field.value)) != OK and local:
+		online_notice = status
 
 
 func return_to_solo(message: String) -> void:
@@ -352,10 +347,7 @@ func host(port: int = PORT) -> Error:
 	if Sector.browser and peer == null:
 		status = "The browser build plays offline only. Download the Windows client to play online."
 		return ERR_UNAVAILABLE
-	if local:
-		# Development hosting from --offline leaves the offline pilot until it returns.
-		disconnect_session("Offline pilot saved.", false)
-	if active or connecting:
+	if not local and (active or connecting):
 		return ERR_ALREADY_IN_USE
 	attempted_address = ""
 	if sector.dedicated_server:
@@ -378,6 +370,9 @@ func host(port: int = PORT) -> Error:
 			status = "Cannot host: UDP port %d may already be in use." % port
 			return error
 		peer = enet
+	# A failed bind must leave the pilot in the same flight.
+	if local:
+		disconnect_session("Offline pilot saved.", false)
 	multiplayer.server_relay = false
 	multiplayer.multiplayer_peer = peer
 	host_port = port
@@ -399,10 +394,7 @@ func join(host_address: String, port: int = PORT) -> Error:
 	if Sector.browser:
 		status = "The browser build plays offline only. Download the Windows client to play online."
 		return ERR_UNAVAILABLE
-	if local:
-		# Joining a server from --offline leaves the offline pilot until it returns.
-		disconnect_session("Offline pilot saved.", false)
-	if active or connecting:
+	if not local and (active or connecting):
 		return ERR_ALREADY_IN_USE
 	host_address = host_address.strip_edges()
 	attempted_address = host_address
@@ -415,15 +407,18 @@ func join(host_address: String, port: int = PORT) -> Error:
 	if host_address.is_empty():
 		status = "Enter a server address first."
 		return ERR_INVALID_PARAMETER
-	if credential_token.is_empty():
+	# Keep the offline guest signed in until ENet can start the online attempt.
+	var online_id := "" if local else credential_id
+	var online_token := "" if local else credential_token
+	if online_token.is_empty():
 		var credential_path := OS.get_environment("DORBIT_PILOT_FILE")
 		if not credential_path.is_empty() and FileAccess.file_exists(credential_path):
 			var json := JSON.new()
 			var credential: Variant = json.data if json.parse(FileAccess.get_file_as_string(credential_path)) == OK else null
 			if credential is Dictionary and credential.get("id") is String and credential.get("token") is String:
-				credential_id = credential["id"]
-				credential_token = credential["token"]
-	if sector.client_only and (not PilotStore.valid_id(credential_id) or not PilotStore.valid_hex(credential_token)):
+				online_id = credential["id"]
+				online_token = credential["token"]
+	if sector.client_only and (not PilotStore.valid_id(online_id) or not PilotStore.valid_hex(online_token)):
 		status = "Set DORBIT_PILOT_FILE to the pilot credential file supplied by the server operator."
 		return ERR_UNAUTHORIZED
 	# The debug relay is opt-in; the menu and status keep the real address.
@@ -442,6 +437,10 @@ func join(host_address: String, port: int = PORT) -> Error:
 		net_simulator.stop()
 		status = "Could not start the connection: %s. Check the address and UDP port." % error_string(error)
 		return error
+	if local:
+		disconnect_session("Offline pilot saved.", false)
+	credential_id = online_id
+	credential_token = online_token
 	net_stats.reset()
 	multiplayer.multiplayer_peer = peer
 	connecting = true
@@ -1637,7 +1636,8 @@ func _exit_tree() -> void:
 
 
 func close_transport() -> void:
-	if net_simulator.is_running():
+	# When leaving loopback, a running relay belongs to the new online peer.
+	if not local and net_simulator.is_running():
 		net_simulator.stop(multiplayer.multiplayer_peer.close)
 	else:
 		multiplayer.multiplayer_peer.close()
