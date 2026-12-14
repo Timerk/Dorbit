@@ -3,6 +3,7 @@ extends "res://tests/encounter_test.gd"
 
 
 func run() -> void:
+	check_backdrop_faces()
 	var client := Node3D.new()
 	var server := Node3D.new()
 	root.add_child(client)
@@ -62,6 +63,19 @@ func run() -> void:
 	await check_campaign_backdrops()
 	print("Sector visual checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_backdrop_faces() -> void:
+	# Collectors share one material between the processing ring, spokes and
+	# armor. Inspect the faces drawn, since the AABB includes unused vertices.
+	var parts := SectorBackdrop.Geometry.new()
+	parts.box(Vector3.LEFT * 3, Vector3.ONE, 0)
+	parts.tube(Vector3.DOWN, Vector3.UP, 0.25, 0)
+	parts.box(Vector3.RIGHT * 3, Vector3.ONE, 0)
+	var mesh := parts.surfaces[0].commit()
+	var expected := 2 * parts.panel.get_faces().size() + parts.cylinder.get_faces().size()
+	check(mesh.get_faces().size() == expected and expected > 0,
+		"Merging a pipe with panels preserves all faces on either side of the pipe")
 
 
 func check_campaign_backdrops() -> void:

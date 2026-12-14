@@ -73,6 +73,9 @@ class Geometry:
 				builder.set_uv(Vector2(vertex.x+0.5,vertex.y+0.5))
 				builder.add_vertex(vertex)
 		builder.generate_normals()
+		# Pipes and spheres are indexed. Without indices, panels sharing
+		# their surface contribute vertices but no triangles to the draw.
+		builder.index()
 		return builder.commit()
 
 	func ball(location: Vector3, radius: float, material_index: int) -> void:
