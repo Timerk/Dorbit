@@ -57,6 +57,7 @@ enum State { IDLE, DRAWING, FINAL, SWEEP, BAY }
 const BAY_VIEWS := [0.0, BayDeparture.CUT, BayDeparture.CUT + 0.7, BayDeparture.DURATION - 0.35]
 var bay_preview: BayDeparture
 var bay_frame := 0
+var dock_drawn := false
 
 ## Variants done and total while a preset sweep runs; emitted at its start, after
 ## each variant and at its end (done == total). A boot screen can follow this.
@@ -134,6 +135,9 @@ func wants_bay() -> bool:
 func on_frame_drawn() -> void:
 	first_draw = true
 	drawn = true
+	# Let the console draw the first snapshot before compiling the pad view.
+	if not dock_drawn and wants_bay():
+		dock_drawn = true
 
 
 ## The page's background compile has finished, failed, was stopped or never started.
@@ -156,7 +160,7 @@ func _process(_delta: float) -> void:
 		State.IDLE:
 			if requested and first_draw and prelink_settled():
 				begin()
-			elif not requested and first_draw and wants_bay():
+			elif not requested and dock_drawn and wants_bay():
 				begin_bay()
 			elif not requested and passes > 0 and not reported_ready and settled():
 				report_ready()
