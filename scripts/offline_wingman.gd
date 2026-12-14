@@ -110,10 +110,6 @@ func _ready() -> void:
 	ship.position = DOCKED
 	ship.collision_mask = 1 # Like pilots: it cannot push other ships.
 	sector.add_child(ship)
-	if is_instance_valid(ship.camera):
-		# Pilot cameras start current; the player's view stays in charge.
-		ship.camera.current = false
-		sector.player.camera.make_current()
 	if server():
 		ship.destroyed.connect(sector.on_destroyed)
 		ship.fired.connect(sector.on_laser.bind(ship))

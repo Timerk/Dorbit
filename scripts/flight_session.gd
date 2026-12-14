@@ -753,8 +753,6 @@ func spawn(id: int, location: Vector3, docked: bool = false, map: int = 0) -> vo
 		ship = Pilot.new()
 		ship.render_enabled = not sector.dedicated_server
 		sector.add_child(ship)
-		if not sector.dedicated_server:
-			ship.camera.current = false
 		ship.collision_mask = 1
 		ship.destroyed.connect(sector.on_destroyed)
 		ship.fired.connect(sector.on_laser.bind(ship))
@@ -770,7 +768,6 @@ func spawn(id: int, location: Vector3, docked: bool = false, map: int = 0) -> vo
 	if not sector.dedicated_server:
 		ship.visible = ship.alive and not docked and map == sector.map_id
 		ship.collision_layer = 2 if not docked and (ship.simulation_authority or ship.visible) else 0
-		sector.player.camera.make_current()
 
 
 func launch() -> void:

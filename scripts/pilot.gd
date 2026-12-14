@@ -128,7 +128,10 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.fov = 75.0
 	camera.far = 8500.0 # Distant campaign landmarks remain visible across the sector.
-	camera.current = true
+	# Only the local hull owns the chase view. A remote pilot or wingman
+	# entering the tree must leave the active camera (including launch) alone.
+	var sector := get_parent() as Sector
+	camera.current = sector == null or sector.player == self
 	arm.add_child(camera)
 
 
