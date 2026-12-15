@@ -171,11 +171,24 @@ func check_finish(part: MeshInstance3D, id: String) -> void:
 	check(coated, id + " separates painted panels from the machinery")
 
 
-func check_drive(hull: Node3D, id: String) -> void:
+## A correctly aligned outlet can still sit behind an opaque end cap.
+func check_apertures(mesh: Mesh, exhaust: ShipExhaust, id: String) -> void:
+	var eye := Pilot.ARM_POSITION + Vector3.BACK.rotated(Vector3.RIGHT, -0.12) * 14.0
+	var faces := mesh.get_faces()
+	for flare in exhaust.flares:
+		var lens := flare.position
+		for i in range(0, faces.size(), 3):
+			if Geometry3D.segment_intersects_triangle(eye, lens, faces[i], faces[i + 1], faces[i + 2]) != null:
+				check(false, "%s obscures its drive core at %s in chase view" % [id, lens])
+				break
+
+
+func check_drive(hull: Node3D, mesh: Mesh, id: String) -> void:
 	var pilot := Pilot.new()
 	pilot.ship_model = id
 	var exhaust := ShipExhaust.attach(hull, pilot)
 	root.add_child(hull)
+	check_apertures(mesh, exhaust, id)
 	var aperture := exhaust.flares[0].transform
 	exhaust.tracking = true
 	exhaust.throttle = 1.0
@@ -264,7 +277,7 @@ func run() -> void:
 			check_twin_lenses(mesh, nozzles, "Ion blue", id)
 		elif id == "aegis":
 			check_twin_lenses(mesh, nozzles, "Green reactor lens", id)
-		check_drive(hull, id)
+		check_drive(hull, mesh, id)
 		hull.free()
 		for nozzle: Array in nozzles:
 			var point := Vector3(nozzle[0], nozzle[1], nozzle[2])
