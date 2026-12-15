@@ -39,6 +39,9 @@ static func decorate(parent: Node3D, map: int, stage: int) -> void:
 	surface.shader = preload("res://shaders/field_activity.gdshader")
 	surface.set_shader_parameter("sector", map)
 	surface.set_shader_parameter("stage", stage)
+	if map == 1 or map == 2:
+		surface.set_shader_parameter("weather", load("res://assets/sector/freighter-panel-albedo.png"))
+		surface.set_shader_parameter("plating", load("res://assets/sector/outpost-01_pearl.png"))
 	var node := MultiMeshInstance3D.new()
 	node.name = "FieldActivity"
 	node.multimesh = batch
@@ -67,9 +70,9 @@ func _transmit(stage: int) -> void:
 			var radial := r*Y
 			var path := radial*58 + Z*258
 			var phase := i*0.25
-			_part(feed+radial*9, Vector3(12, 2, 4), lamp, path, phase, r)
+			_part(feed+radial*9, Vector3(8, 1, 2), lamp, path, phase, r)
 			if j%3 == 0:
-				_part(feed+radial*9, Vector3(2, 2, 34), lamp, path, phase-0.085,
+				_part(feed+radial*9, Vector3(1, 1, 23), lamp, path, phase-0.085,
 					Basis(Quaternion(Z, path.normalized())))
 
 
@@ -99,17 +102,24 @@ func _weld(stage: int) -> void:
 			var base := Vector3([-315, -130, 120, 305][i], -279, s*149)
 			var path := Y*154
 			var phase := i*0.37 + s*0.18
-			_part(base, Vector3(49, 17, 15), Kit.IVORY, path, phase)
-			_part(base+Z*s*8, Vector3(35, 7, 4), Kit.FRAME, path, phase)
-			_part(base+Z*s*11, Vector3(23, 3, 2), lamp, path, phase)
+			_part(base, Vector3(49, 17, 15), Kit.STEEL, path, phase)
+			_part(base+Z*s*8, Vector3(35, 12, 4), Kit.VOID, path, phase)
+			_part(base+Z*s*11, Vector3(23, 2, 2), lamp, path, phase)
 			for edge: int in [-1, 1]:
-				_part(base+X*edge*22-Z*s*11, Vector3(8, 24, 21), Kit.BRASS, path, phase)
+				var guide := base+X*edge*22-Z*s*11
+				_part(guide, Vector3(8, 24, 21), Kit.BRASS, path, phase)
+				_part(guide+X*edge*4, Vector3(2, 17, 15), Kit.FRAME, path, phase)
+				_part(guide+Z*s*11, Vector3(9, 17, 2), Kit.VOID, path, phase)
+				_part(guide+Z*s*12, Vector3(5, 11, 2), Kit.STEEL, path, phase)
 			if stage == 3:
 				continue
 			var tip := base + Y*15 + X*(19 if i >= 2 else -19) + Z*s*5
-			_part(tip, Vector3.ONE*10, Kit.ICE, path, phase)
+			_part(tip-Y*4, Vector3(10, 13, 9), Kit.FRAME, path, phase)
+			_part(tip+Y*3, Vector3(8, 3, 8), Kit.ICE, path, phase)
+			for edge: int in [-1, 1]:
+				_part(base+Y*edge*7+Z*s*9, Vector3(34, 3, 5), Kit.IVORY, path, phase)
 			# Whole units in the phase identify sparks sharing the carriage's stroke.
-			for k in 12:
+			for k in 10:
 				_part(tip, Vector3(2.5, 6, 2.5), Kit.LAMP if k%3 else Kit.FIRE,
 					path, phase+2+k)
 
@@ -125,6 +135,7 @@ func _resonate(stage: int) -> void:
 					continue
 				for j in 12:
 					var r := Basis(Y, j*TAU/12)
-					var start := center + Y*end*h*0.49 + r*Z*50
-					var path := Y*end*h*0.51 - r*Z*45
-					_part(start, Vector3(19, 6, 4), lamp, path, -i*0.17, r)
+					var radius := 50*(1.0-i*0.14)
+					var start := center + Y*end*h*0.49 + r*Z*radius
+					var path := Y*end*h*0.51 - r*Z*(radius-5)
+					_part(start, Vector3(12-i*2, 3, 3), lamp, path, -i*0.17, r)

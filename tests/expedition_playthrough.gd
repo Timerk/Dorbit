@@ -121,8 +121,15 @@ func run() -> void:
 		for map in SectorMaps.network_maps():
 			client.player.map_id = map
 			client.activate_map(map)
-			client.player.position = ExpeditionSites.hub(map) + Vector3(250, 140, 950)
-			client.player.look_at(ExpeditionSites.hub(map))
+			# Frame the structure from a flight approach. Ashfall's slipway
+			# hangs below the navigation point to leave the centre open.
+			var focus := ExpeditionSites.hub(map)
+			if map == 2:
+				focus.y -= 181
+			var approach: Vector3 = [Vector3(190, 185, 825), Vector3(280, 214, 660),
+				Vector3(-399, 209, 548), Vector3(220, 124, 690)][map]
+			client.player.position = focus + approach
+			client.player.look_at(focus)
 			client.player.sim_rotation = client.player.rotation
 			client.hud.navigation.choose_contact("field4")
 			await capture("approach-%d" % map)

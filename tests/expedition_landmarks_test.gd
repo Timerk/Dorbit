@@ -17,6 +17,29 @@ func _check(bounds: AABB, map: int) -> void:
 		push_error("Sector %d outside limits: %s" % [map, bounds])
 
 
+func _check_lighting(yard: Node3D, map: int) -> void:
+	var lamps := yard.find_children("*", "OmniLight3D", false, false)
+	if lamps.is_empty() or lamps.size() > 4:
+		push_error("Missing or excessive work lights in sector %d" % map)
+		failures += 1
+	for light: OmniLight3D in lamps:
+		if light.shadow_enabled or not light.distance_fade_enabled or light.omni_range > 160:
+			push_error("Unbounded work light in sector %d" % map)
+			failures += 1
+	if map == 1:
+		var rocks := 0
+		for child in yard.get_children():
+			for mesh: MeshInstance3D in child.find_children("*", "MeshInstance3D", true, false):
+				rocks += 1
+				var ore := mesh.material_override as StandardMaterial3D
+				if not ore or not ore.uv1_triplanar or not ore.normal_enabled:
+					push_error("Extraction rock lost its projected relief")
+					failures += 1
+		if rocks < 2:
+			push_error("Missing captured asteroid")
+			failures += 1
+
+
 func _run() -> void:
 	var render := DisplayServer.get_name() != "headless"
 	var output := ""
@@ -60,6 +83,7 @@ func _run() -> void:
 					if not collider.position.is_equal_approx(boxes[i].get_center()) or not collider.shape.size.is_equal_approx(boxes[i].size):
 						failures += 1
 				if visuals:
+					_check_lighting(yard, map)
 					var fingerprint := 0
 					for node in yard.get_children():
 						if node is MultiMeshInstance3D:

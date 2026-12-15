@@ -120,6 +120,10 @@ class Fragments extends ExpeditionLandmarks:
 				_part(center + Y*s*4, Vector3(16, 2, 24), FRAME)
 			_part(Vector3(29*s, 0, 0), Vector3(8, 46, 47), BRASS)
 			_part(Vector3(29*s, 0, 0), Vector3(4, 48, 49), FRAME)
+			for k in 3:
+				var duct := Vector3(62*s, k*7-7, 9*sin(k*2.0+index))
+				_part(duct, Vector3(8, 4, 8), STEEL, BARREL, Basis(Z, PI/2))
+				_beam(duct, duct + Vector3(s*(4+k), k*3, s*6), 2, RUST, BARREL)
 
 	func engine(p: Vector3, index: int, side: int) -> void:
 		mount = Transform3D(Basis(X, side*PI/2), p)
@@ -128,19 +132,35 @@ class Fragments extends ExpeditionLandmarks:
 			var turn := Basis(Y, j*TAU/8)
 			if (index+j)%7:
 				_part(turn*Vector3(0, 46, 45), Vector3(35, 177, 12), STEEL if j%3 else RUST, BLOCK, turn)
+			# Ribs, shorn return pipes and a recessed turbine throat.
+			_part(turn*Vector3(0, 12, 51), Vector3(18, 83, 4), VOID, BLOCK, turn)
+			for k in 6:
+				_part(turn*Vector3(0, k*12-18, 54), Vector3(16, 5, 6), STEEL, BLOCK, turn*Basis(X,0.33))
+			var line := turn*Z*53
+			_beam(line+Y*90, line+Y*(114+(index+j)%4*8), 5, BRASS if j%3 else STEEL, BARREL)
 			_part(turn*Vector3(0, -108, 38), Vector3(30, 66, 12), FRAME, BLOCK, turn*Basis(X, -0.22))
 			_part(turn*Vector3(0, 118, 45), Vector3(29, 30, 10), VOID, BLOCK, turn)
 		for y in [-71, -52, 73, 92]:
 			_part(Y*y, Vector3(106, 9, 106), BRASS if y == -52 else VOID, BARREL)
 		_part(-Y*85, Vector3(64, 18, 64), VOID, BARREL)
-		_part(-Y*95, Vector3(43, 3, 43), RUST if index else FIRE, BARREL)
+		_part(-Y*95, Vector3(47, 3, 47), RUST if index else FIRE, BARREL)
+		_part(-Y*97, Vector3(37, 3, 37), VOID, BARREL)
+		_part(-Y*103, Vector3(16, 14, 16), STEEL, BARREL)
+		for j in 16:
+			var blade := Basis(Y, j*TAU/16)
+			_part(blade*Vector3(0,-102,15), Vector3(2, 6, 14), FRAME, BLOCK, blade*Basis(Y,0.38))
+		_part(Y*144, Vector3(77, 5, 77), VOID, BARREL)
+		_part(Y*147, Vector3(45, 5, 45), STEEL, BARREL)
+		_part(Y*150, Vector3(33, 3, 33), FRAME, BARREL)
 
 	func reed(p: Vector3, height: float, side: int) -> void:
 		mount = Transform3D(Basis(X, PI if side < 0 else 0.0), p)
 		_part(Vector3.ZERO, Vector3(26, height, 26), GLASS, BARREL)
 		for j in 6:
 			var turn := Basis(Y, j*TAU/6)
-			_part(turn*Z*14, Vector3(3, height*0.93, 3), LILAC, BLOCK, turn)
+			_part(turn*Z*14, Vector3(2, height*0.86, 2), LILAC if j%2 else JADE, BLOCK, turn)
+			_beam(turn*Z*14-Y*height*0.1, turn*Z*26, 6, JADE, SPIRE)
+			_beam(turn*Z*14+Y*height*0.1, turn*Z*26, 4, GLASS, SPIRE)
 			for s: int in [-1, 1]:
 				var length := height*(0.24 + 0.06*((j + s + 3)%3))
 				var center := turn*Z*18 + Y*s*(height*0.095 + length*0.5)
@@ -148,3 +168,6 @@ class Fragments extends ExpeditionLandmarks:
 		for s: int in [-1, 1]:
 			_part(Y*s*height*0.1, Vector3(49, 8, 49), VOID, BARREL)
 			_part(Y*s*height*0.46, Vector3(30, 3, 30), ICE, BARREL)
+			for k in 3:
+				var d := 45-k*5
+				_part(Y*s*(height*0.1+6+k*4), Vector3(d, 2, d), JADE, BARREL)

@@ -56,6 +56,11 @@ func _run() -> void:
 						or batch.instance_count > 200 or node.material_override.get_shader_parameter("stage") != stage:
 					failures += 1
 				yard.show()
+				if map in [1, 2]:
+					var finish := node.material_override as ShaderMaterial
+					if not finish.get_shader_parameter("weather") or not finish.get_shader_parameter("plating"):
+						push_error("Missing surface maps for moving machinery on map %d" % map)
+						failures += 1
 				if stage == 1:
 					partial = batch.instance_count
 				if stage == 2 and batch.instance_count <= partial:
