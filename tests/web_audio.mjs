@@ -2,6 +2,9 @@
 // with silent Web Audio sinks and hardware WebGL. See --software for a diagnostic.
 // node tests/web_audio.mjs build/web <fresh-output-directory> --stress
 // Repeat with --keyboard, --fullscreen, --mute, --half and/or --autoplay.
+// --pressure adds one 45 ms launch stall. --recovery tests denied Play and
+// a subsequent suspension. --missing-ready waits for the real 120 s fallback.
+// --late-ready delays the normal ready notification by 1.2 s.
 // --baseline records a comparison even when continuity and onset checks fail.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -11,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { devtools } from '../tools/web_shaders.mjs';
+import { measureOutput } from './web_audio_metrics.mjs';
 
 const [root, output, ...options] = process.argv.slice(2);
 const has = flag => options.includes('--' + flag);
@@ -82,15 +86,17 @@ async function run() {
 		return reply.result.value;
 	}
 	async function until(test) {
-		for (let n = 0; n < 650; n++) {
+		for (let n = 0; n < 800; n++) {
 			await wait(200);
 			if (await get(test)) return;
 		}
 		throw Error('Timed out waiting for ' + test);
 	}
-	async function enter() {
+	async function key(shift = false) {
 		for (const type of ['keyDown', 'keyUp']) {
-			await call('Input.dispatchKeyEvent', {
+			await call('Input.dispatchKeyEvent', shift ? {
+				type, key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16,
+			} : {
 				type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined,
 			});
 		}
@@ -102,6 +108,17 @@ async function run() {
 	await until('document.title === "Preflight"');
 	assert(await get('isSecureContext && "sinkId" in AudioContext.prototype && !!window.audioProbe && AudioContext.name === "Silent"'), 'Silent sink unavailable');
 	if (has('mute') || has('half')) await get('(' + seed + ')(' + has('mute') + ')');
+	if (has('missing-ready') || has('late-ready')) {
+		await call('Page.addScriptToEvaluateOnNewDocument', { source: `
+			Object.defineProperty(window, 'dorbitGraphics', { configurable: true, set(page) {
+				Object.defineProperty(window, 'dorbitGraphics', { value: page, configurable: true });
+				const ready = page.ready;
+				page.ready = () => {
+					audioMark('warm');
+					if (${has('late-ready')}) setTimeout(() => { audioMark('delivery'); ready(); }, 1200);
+				};
+			}});` });
+	}
 	await call('Page.navigate', { url: origin + '/index.html' });
 	await until('document.querySelector("#ready")?.hidden === false');
 	await wait(550);
@@ -113,14 +130,22 @@ async function run() {
 	const button = has('fullscreen') ? 'play-fullscreen' : 'play-window';
 	const point = await get('(() => {const b=document.getElementById("' + button + '"); b.focus();' +
 		'const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
-	if (has('keyboard')) await enter();
+	if (has('recovery')) await get('window.rejectResume=true');
+	if (has('keyboard')) await key();
 	else for (const type of ['mousePressed', 'mouseReleased']) {
 		await call('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+	}
+	if (has('recovery')) {
+		await wait(450);
+		assert.equal(await get('mixContext.state'), 'suspended');
+		await get('window.rejectResume=false;audioMark("retry")');
+		await key(true);
 	}
 	await wait(4200);
 	const played = await get('[mixContext.state, !!document.fullscreenElement, dorbitGraphics.game]');
 	console.log('After Play without further input', played);
-	await enter();
+	if (has('pressure')) await get('window.launchLoad=45');
+	await key();
 	await until('dorbitGraphics.game === "flying"');
 	await get('audioMark("flight")');
 	await wait(4500);
@@ -130,6 +155,18 @@ async function run() {
 		await get('slowFrames=' + (phase === 'relaxed') + ';busyMillis=' + busy + ';audioMark("' + phase + '")');
 		await wait(has('stress') ? 9000 : 5500);
 	}
+	if (has('recovery')) {
+		// Record the deliberate clock stop separately, with uninterrupted
+		// graph samples on either side included in the total dropout scan.
+		await get('mixContext.suspend()');
+		await get('audioMark("held")');
+		await wait(450);
+		await get('audioMark("restored")');
+		await key(true);
+		await wait(3500);
+		assert.equal(await get('mixContext.state'), 'running');
+		phases.push('held', 'restored');
+	}
 	await get('slowFrames=false;busyMillis=0;audioMark("end")');
 	await wait(400);
 	const data = await get('(({pcm,...rest})=>({...rest,count:pcm.length,canvas:[canvas.width,canvas.height],sink:mixContext.sinkId.type}))(audioProbe)');
@@ -138,54 +175,39 @@ async function run() {
 	data.before = before;
 	data.played = played;
 	data.renderer = (await send('SystemInfo.getInfo')).gpu.auxAttributes.glRenderer;
+	// Retain every delivered sample even when Chrome repeats a render
+	// timestamp. Never repair, overwrite or pad a gap between deliveries.
+	data.deliveries = [];
 	const pcm = Buffer.alloc(Math.ceil(data.marks.end[1] * data.rate) * 4);
 	let next = 0;
 	for (let n = 0; n < data.count; n += 32) {
-		const batch = await get('audioProbe.pcm.slice(' + n + ',' + (n + 32) + ')');
+		const batch = await get('readAudio(' + n + ',' + (n + 32) + ')');
 		for (const [frame, encoded] of batch) {
-			if (!next) data.firstFrame = frame;
-			else assert.equal(frame, next, 'Meter missed a block');
+			if (!next) next = data.firstFrame = frame;
+			data.deliveries.push(frame);
 			const chunk = Buffer.from(encoded, 'base64');
-			if (frame * 4 < pcm.length) chunk.copy(pcm, frame * 4);
-			next = frame + chunk.length / 4;
+			if (next * 4 < pcm.length) chunk.copy(pcm, next * 4);
+			next += chunk.length / 4;
 		}
 	}
 	assert(next >= pcm.length / 4 && pcm.length > 0, 'Capture ended early');
+	assert(data.firstFrame <= Math.round(data.marks.play[1] * data.rate), 'Meter missed Play');
 	fs.writeFileSync(path.join(output, 'mix.s16le'), pcm);
 	measure(data, pcm, phases);
 }
 
 function measure(data, pcm, phases) {
-	const { marks, rate } = data;
-	const samples = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2);
-	const active = new Uint8Array(Math.floor(samples.length / 256));
-	let first = -1;
-	for (let i = 0; i < samples.length; i++) {
-		if (!samples[i]) continue;
-		if (first < 0) first = i;
-		active[Math.floor(i / 256)] = 1;
+	const { marks } = data;
+	measureOutput(data, pcm, phases);
+	console.log(data.renderer, data.canvas, 'ring', data.capacity, data.chunks, 'onset ms', data.onsetMs);
+	for (const [phase, w] of Object.entries({ ...data.windows, total: data.total })) {
+		console.log(phase, w.silent, '/', w.quanta, 'longest ms', w.longestMs, 'lag ms', w.lagMs);
 	}
-	data.onset = first < 0 ? null : first / (rate * 2);
-	data.onsetMs = first < 0 ? null : (data.onset - marks.play[1]) * 1000;
-	if (data.onset !== null && marks.running && data.before[0] === 'suspended') {
-		data.wallOnsetMs = marks.running[0] - marks.play[0] + (data.onset - marks.running[1]) * 1000;
-	}
-	data.windows = {};
-	for (const [index, phase] of phases.entries()) {
-		const [start, a] = marks[phase];
-		const [end, b] = marks[phases[index + 1] || 'end'];
-		const slice = active.slice(Math.ceil((a + 1.5) * rate / 128), Math.floor((b - 0.1) * rate / 128));
-		const frames = data.frames.filter(([t]) => t >= start + 1500 && t < end - 100).map(row => row[1]).sort((x, y) => x - y);
-		const silent = slice.filter(x => !x).length;
-		data.windows[phase] = {
-			quanta: slice.length, silent, percent: 100 * silent / slice.length,
-			frameMs: [0.5, 0.95, 1].map(q => frames[Math.floor((frames.length - 1) * q)]),
-		};
-	}
-	console.log(data.renderer, data.canvas, 'ring', data.capacity, data.chunks, 'onset ms', data.onsetMs, data.windows);
 	fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(data));
+	assert.deepEqual(data.clockJumps, [], 'Nonconsecutive worklet frames');
+	assert(data.deliveries.every((frame, i) => frame === data.firstFrame + i * 8192), 'Meter missed a block');
 	assert.deepEqual(data.errors, []);
-	assert(data.capacity > 0 && Object.keys(data.chunks).length, 'Missing game worklet');
+	assert(data.capacity > 0 && (Object.keys(data.chunks).length || data.queue.length), 'Missing game mixer');
 	assert(marks.launch && marks.play);
 	if (has('baseline')) return;
 	assert.equal(data.played[0], 'running', 'Play did not unlock the game graph');
@@ -194,13 +216,25 @@ function measure(data, pcm, phases) {
 		assert(data.played[1] || data.fullscreen.refused, 'Missing fullscreen response');
 	} else assert(!data.fullscreen && !data.played[1]);
 	assert.equal(data.played[2], 'start');
-	if (has('autoplay')) assert(data.firstFrame / rate < marks.play[1] - 0.5, 'Loading was not metered');
-	if (has('mute')) return assert.equal(first, -1, 'Saved mute leaked audio');
+	if (has('autoplay')) assert(data.firstFrame / data.rate < marks.play[1] - 0.5, 'Loading was not metered');
+	if (has('missing-ready')) assert(marks.warm && marks.play[0] - marks.warm[0] > 90000 && !marks.delivery);
+	if (has('late-ready')) assert(marks.delivery[0] - marks.warm[0] >= 1199 && marks.play[0] >= marks.delivery[0]);
+	if (has('pressure')) assert(marks.pressure);
+	if (has('recovery')) assert(marks.denied && marks.retry && marks.running[0] >= marks.retry[0]);
+	if (has('mute')) return assert.equal(data.onset, null, 'Saved mute leaked audio');
 	assert(data.onsetMs !== null && data.onsetMs >= 0 && data.onsetMs < 350, 'Audio during loading or late onset');
+	if (data.wallOnsetMs !== undefined) assert(data.wallOnsetMs < 350, 'Late wall-clock onset');
 	for (const [name, result] of Object.entries(data.windows)) {
+		if (name === 'held') {
+			assert(result.graphMs === 0 && result.wallMs >= 440);
+			continue;
+		}
 		assert(result.quanta > 800 && Number.isFinite(result.frameMs[0]));
 		assert(result.percent < (name.startsWith('busy') ? 2 : 0.5), name + ' starving');
+		assert(result.longestMs <= 10, name + ' audible gap');
+		assert(Math.abs(result.lagMs) < Math.max(50, result.wallMs * 0.01), name + ' graph clock stalled');
 	}
+	assert(data.total.longestMs <= 10, 'Dropout across phase boundary');
 }
 
 try {

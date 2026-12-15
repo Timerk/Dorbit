@@ -224,6 +224,8 @@ directory, ledger lock and combat journal.
 
 The browser build requires WebGL 2 and is designed for a desktop browser with a keyboard and mouse. Progress stays in the browser between visits. Private windows or a browser set to clear site data keep it only until the page closes.
 
+Play starts the sound. If it stays silent after switching tabs, click inside the game or press a key, then check Volume and the browser's site audio permission. For choppy sound, use hardware-accelerated graphics and close busy tabs. The browser mixes audio on the same thread that draws the game. Software rendering or long frame stalls can exhaust its short audio buffer. If that continues, try the Windows client.
+
 Once the game has loaded, the page waits for a click on **Play fullscreen** or
 **Play in window**, because browsers enter fullscreen only from a click or key
 press. While playing in a window, a small button at the middle of the right

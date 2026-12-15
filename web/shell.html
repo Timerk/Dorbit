@@ -1000,6 +1000,27 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	document.addEventListener('fullscreenchange', onFullscreenChange);
 	document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
+	function resumeAudio() {
+		if (!playing || !audioContext || !['suspended', 'interrupted'].includes(audioContext.state)) return;
+		audioContext.resume().catch(function (error) {
+			console.warn('Audio will retry on game input.', error);
+		});
+	}
+
+	// A tab can lose audio focus after launch. Retry only on a real gesture.
+	function retryAudio(event) {
+		if (!event.isTrusted || event.repeat) return;
+		resumeAudio();
+		// The first expensive draw can precede the reported change to
+		// flight. Cover that draw on a potential Start gesture as well.
+		if (refill && window.dorbitGraphics.game === 'start' &&
+				(event.key === 'Enter' || event.key === ' ' || event.button === 0)) {
+			queueMicrotask(function () { refill(0.107); });
+		}
+	}
+	window.addEventListener('keydown', retryAudio, true);
+	window.addEventListener('pointerdown', retryAudio, true);
+
 	function play(fullscreen) {
 		if (playing) {
 			return;
@@ -1007,11 +1028,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		playing = true;
 		// Both buttons (including keyboard activation) own the user gesture.
 		// Resume before fullscreen can consume it. Do not await either request.
-		if (audioContext && audioContext.state !== 'running') {
-			audioContext.resume().catch(function (error) {
-				console.warn('Audio will retry on game input.', error);
-			});
-		}
+		resumeAudio();
 		if (fullscreen) {
 			requestFullscreen();
 		}
@@ -1096,13 +1113,91 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	}
 
 	let audioContext = null;
-	let warmed = false;
+	let audioDriver = null;
+	let refill = null;
+	// Godot 4.7.2's single-thread worklet posts one read per 128 frames.
+	// Render the same stereo PCM in batches against the context clock instead
+	// of waiting for individual acknowledgements behind a long WebGL draw.
+	function scheduleAudio(context, driver) {
+		const node = driver && driver.worklet;
+		const ring = driver && driver.ring_buffer;
+		if (!node || node.context !== context || !ring || typeof ring.consumed !== 'function' ||
+				!node.port.onmessage || context.destination.channelCount !== 2 ||
+				!context.createBufferSource || typeof queueMicrotask !== 'function') return null;
+		const rate = context.sampleRate;
+		const output = context.createGain();
+		output.connect(context.destination);
+		const frames = 512;
+		let next = 0;
+		let previous = Math.round(context.currentTime * rate);
+		let busyUntil = 0;
+		const queue = {
+			postMessage: function (chunk) {
+				const source = context.createBufferSource();
+				const buffer = context.createBuffer(2, frames, rate);
+				const left = buffer.getChannelData(0);
+				const right = buffer.getChannelData(1);
+				for (let i = 0; i < frames; i++) {
+					left[i] = chunk.data[i * 2];
+					right[i] = chunk.data[i * 2 + 1];
+				}
+				source.buffer = buffer;
+				source.connect(output);
+				source.start(next / rate);
+				next += frames;
+			},
+		};
+		function fill(reserve) {
+			if (driver.worklet !== node || context.state === 'closed') {
+				clearInterval(timer);
+				cancelAnimationFrame(frame);
+				output.disconnect();
+				return;
+			}
+			if (context.state !== 'running') return;
+			const now = Math.round(context.currentTime * rate);
+			// Stay below the stock 4096-frame lead in ordinary play. When the
+			// main thread is late, cover two more busy frames. A one-off
+			// reserve drains naturally after the first flight draw.
+			// A timer immediately following a late frame must not erase the
+			// busy signal before the next draw.
+			if (now - previous > rate * 0.020) busyUntil = now + rate * 0.25;
+			const lead = reserve || (now < busyUntil ? 0.094 : 0.063);
+			previous = now;
+			if (next <= now) next = now + 256;
+			// Limit catch-up to one horizon, even if a future bridge stops
+			// returning a chunk synchronously.
+			const count = Math.ceil((now + rate * lead - next) / frames);
+			for (let i = 0; i < count; i++) ring.consumed(frames * 2, queue);
+		}
+		// Transfer pull ownership before any voices start. Retain the stock
+		// driver and its normal close path. Other port messages stay intact.
+		const receive = node.port.onmessage;
+		node.port.onmessage = function (event) {
+			if (event.data.cmd !== 'read') receive.call(this, event);
+		};
+		node.disconnect(context.destination);
+		// During consecutive long draws Chrome can skip timer delivery.
+		// Keep the timer for slow or paused drawing, and give every frame
+		// a chance to service the same sample cursor between draws.
+		function onFrame() {
+			frame = requestAnimationFrame(onFrame);
+			fill();
+		}
+		let frame = requestAnimationFrame(onFrame);
+		const timer = setInterval(fill, 8);
+		queueMicrotask(fill);
+		return fill;
+	}
 	window.dorbitGraphics = {
-		bindAudio: function (context) {
+		bindAudio: function (context, driver) {
 			audioContext = context;
+			audioDriver = driver;
 		},
 		get audible() {
-			return playing && warmed && (!audioContext || audioContext.state === 'running');
+			if (!playing || !graphicsReady || (audioContext && audioContext.state !== 'running')) return false;
+			if (audioContext && !refill) refill = scheduleAudio(audioContext, audioDriver);
+			return true;
 		},
 		progress: function (done, total) {
 			if (engineStarted && !readyShown && total > 0) {
@@ -1110,7 +1205,6 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 			}
 		},
 		ready: function () {
-			warmed = true;
 			graphicsReady = true;
 			showReady();
 		},
@@ -1118,6 +1212,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		game: '',
 		state: function (name) {
 			window.dorbitGraphics.game = String(name);
+			if (name === 'flying' && refill) queueMicrotask(function () { refill(0.145); });
 		},
 	};
 

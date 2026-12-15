@@ -90,7 +90,8 @@ func _ready() -> void:
 			(() => {
 				const page = window.dorbitGraphics;
 				if (!page || !page.bindAudio) return false;
-				page.bindAudio(typeof GodotAudio !== "undefined" ? GodotAudio.ctx : null);
+				page.bindAudio(typeof GodotAudio !== "undefined" ? GodotAudio.ctx : null,
+					typeof GodotAudioWorklet !== "undefined" ? GodotAudioWorklet : null);
 				return true;
 			})()
 		"""))
