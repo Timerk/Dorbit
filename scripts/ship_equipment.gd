@@ -358,10 +358,12 @@ func update_ship_preview() -> void:
 	var maximum: float = stats["hull"]
 	var hp := minf(preview_hp, maximum)
 	var critical := hp <= maximum * FlightHud.HULL_WARNING
-	var line := "%s  %s / %s  %d%%%s" % [
+	# Match the conservative whole percent used by the flight warning.
+	var percent := "<1%" if hp > 0 and hp < maximum * 0.01 else "%d%%" % floori(100.0 * (hp / maximum))
+	var line := "%s  %s / %s  %s%s" % [
 		"Hull" if id == data["active_ship"] else "Hull on switch",
 		StationShop.credits_text(roundi(hp)), StationShop.credits_text(roundi(maximum)),
-		roundi(100.0 * hp / maximum), "  CRITICAL" if critical else ""]
+		percent, "  CRITICAL" if critical else ""]
 	hull_readout.text = line
 	hull_readout.add_theme_color_override("font_color", FlightHud.RED if critical else FlightHud.INK)
 

@@ -135,11 +135,11 @@ func run() -> void:
 	hangar.ship_choice.select(hangar.owned_ships.find(haven))
 	await settle()
 	check(hangar.ship_art.model_id == "aegis" and hangar.ship_title.text == "HAVENFRAME" and hangar.ship_choice.has_focus(), "Browsing previews Havenframe without stealing selector focus")
-	check(hangar.hull_readout.text.contains("104,000 / 375,000") and hangar.hull_readout.text.contains("28%") and hangar.hull_readout.text.contains("CRITICAL"), "Havenframe warns of critical retained HP before activation")
+	check(hangar.hull_readout.text.contains("104,000 / 375,000") and hangar.hull_readout.text.contains("27%") and hangar.hull_readout.text.contains("CRITICAL"), "Havenframe matches the critical flight readout before activation")
 	check(hangar.current_slot_model == "liberator" and client.session.combat.inventory["active_ship"] == "starter" and remote.hull == 104000, "Browsing keeps the Waymark fitting and health")
 	check(Rect2(Vector2.ZERO, Vector2(960, 600)).encloses(hangar.get_global_rect()), "Critical preview fits the minimum window")
 	await screenshot(client, "ships-havenframe-critical")
-	remote.hull = 116000
+	remote.hull = 117000
 	await replicate(server)
 	await settle()
 	check(hangar.hull_readout.text.contains("31%") and not hangar.hull_readout.text.contains("CRITICAL"), "Live repairs clear the preview warning above the HUD threshold")
