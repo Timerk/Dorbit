@@ -80,7 +80,7 @@ func _process(delta: float) -> void:
 
 
 func frame(delta: float) -> void:
-	if is_instance_valid(escort_model):
+	if is_instance_valid(escort):
 		present_escort(delta)
 	var origin := Sector.STATION_POSITION
 	var spool := smoothstep(0.12, 0.85, elapsed)
@@ -134,25 +134,33 @@ func frame(delta: float) -> void:
 ## Only stage a newly launched neighbor in the outside lane. Established
 ## traffic and pilots already flying must stay at their replicated poses.
 func join_launch(peer: Pilot) -> void:
-	if elapsed >= 1.0 or is_instance_valid(escort_model) or peer == sector.player \
+	if elapsed >= 1.0 or is_instance_valid(escort) or peer == sector.player \
 			or not is_instance_valid(peer.model) or not peer.model.is_visible_in_tree() \
 			or not peer.global_position.is_equal_approx(destination + Vector3.RIGHT * 6.0):
 		return
 	escort = peer
 	escort_spawn = peer.global_transform
-	escort_model = peer.model
+	stage_escort_model()
+
+
+func stage_escort_model() -> void:
+	escort_model = escort.model
 	escort_rest = escort_model.transform
-	escort_drive = peer.exhaust
+	escort_drive = escort.exhaust
 	escort_drive.set_process(false)
 	escort_drive.tracking = true
 	escort_model.hide()
 
 
 func present_escort(delta: float) -> void:
-	if not is_instance_valid(escort) or escort.model != escort_model or not escort.alive \
+	if not escort.alive or not is_instance_valid(escort.model) \
 			or not escort.is_visible_in_tree() or not escort.global_transform.is_equal_approx(escort_spawn):
 		release_escort()
 		return
+	# Spawn precedes the public fitting snapshot. The pilot replaces and
+	# frees the placeholder model when its equipped hull arrives.
+	if escort.model != escort_model:
+		stage_escort_model()
 	if elapsed < CUT:
 		return
 	# The second hull emerges behind and above the first, climbing over
@@ -176,15 +184,17 @@ func present_escort(delta: float) -> void:
 
 
 func release_escort() -> void:
+	if is_instance_valid(escort_model):
+		escort_model.transform = escort_rest
+		escort_model.show()
 	if is_instance_valid(escort_drive):
 		escort_drive.tracking = false
 		escort_drive.throttle = ShipExhaust.IDLE_THROTTLE
 		escort_drive.clear_trail()
+		if escort_drive.is_inside_tree():
+			escort_drive.present()
 		escort_drive.set_process(true)
 	escort_drive = null
-	if is_instance_valid(escort_model):
-		escort_model.transform = escort_rest
-		escort_model.show()
 	escort_model = null
 	escort = null
 
