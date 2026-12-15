@@ -11,7 +11,7 @@ const ION := Color("65ddff")
 const WORK := Color("ffda9d")
 enum Finish { PAINT, BOX, WINDOW, LAMP }
 
-var spill := OmniLight3D.new()
+var spill: OmniLight3D
 
 
 func _ready() -> void:
@@ -30,6 +30,7 @@ func _ready() -> void:
 	paint.shader = preload("res://shaders/freight_lighter.gdshader")
 	paint.set_shader_parameter("plating", load("res://assets/sector/gantry-panel-albedo.png"))
 	material_override = paint
+	spill = OmniLight3D.new()
 	spill.light_color = WORK
 	spill.light_specular = 0.3
 	spill.light_volumetric_fog_energy = 0.0

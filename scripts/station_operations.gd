@@ -52,7 +52,9 @@ const UNLOAD := 5.4
 const SHUTTLE_IN := 23.5
 const SHUTTLE_OUT := 39.15
 
-var lighter := preload("res://scripts/freight_lighter.gd").new()
+const FreightLighter := preload("res://scripts/freight_lighter.gd")
+
+var lighter: FreightLighter
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
 var facade_end: int
@@ -145,6 +147,7 @@ func _ready() -> void:
 	var paint := ShaderMaterial.new()
 	paint.shader = preload("res://shaders/station_operations.gdshader")
 	material_override = paint
+	lighter = FreightLighter.new()
 	add_child(lighter)
 	lighter.travel(0.0)
 	move_hardware()

@@ -7,6 +7,13 @@ func _initialize() -> void:
 
 
 func run() -> void:
+	# Material inspection can discard the entire station before _ready.
+	var preview := StationOperations.new()
+	var traffic := preview.lighter
+	preview.free()
+	if is_instance_valid(traffic):
+		fail("An unmounted station left a freight craft behind.")
+		return
 	var room := Node3D.new()
 	root.add_child(room)
 	var station := SectorVisuals.station(room, Vector3.ZERO)
