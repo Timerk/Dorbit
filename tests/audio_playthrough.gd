@@ -348,9 +348,10 @@ func combat() -> void:
 	for count: int in [1, 5]:
 		mark("rocket x%d" % count)
 		var muzzle := origin - pilot.basis.z * 3.0 - pilot.basis.x * (count - 1) * 0.6
-		RocketEffect.spawn(sector, {"index": 0, "count": count, "origin": muzzle})
+		var id := "test-%d" % count
+		RocketEffect.spawn(sector, {"id": id, "index": 0, "count": count, "origin": muzzle})
 		await create_timer(0.48).timeout
-		RocketEffect.resolve(sector, "", enemy.position, true)
+		RocketEffect.resolve(sector, id, enemy.position, true)
 		await create_timer(1.2).timeout
 	for cue in ["shield", "break", "hull"]:
 		mark(cue)

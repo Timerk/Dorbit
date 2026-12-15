@@ -113,6 +113,7 @@ func run() -> void:
 	check(audio.voices.size() == 14 and audio.combat.last_played.size() <= 3, "Duplicate destruction is coalesced inside a bounded pool")
 	check(await level() < 0.82, "Client limiter leaves headroom at maximum settings")
 	check_crossfire(audio)
+	check_rocket_impacts(audio)
 	check_impacts(audio)
 	check_contacts(audio)
 	check_score(audio)
@@ -129,12 +130,49 @@ func run() -> void:
 	sector.session.request_jump()
 	await create_timer(0.1).timeout
 	check(sector.map_id == 1 and audio.scene == "transit" and audio.transition.playing and audio.space.current_map == 1, "Confirmed jump changes beds and triggers arrival")
+	await check_saturation(audio)
 	AudioServer.remove_bus_effect(0, 0)
+	var listener: WeakRef = weakref(audio)
+	var player: WeakRef = weakref(audio.voices[0])
 	sector.queue_free()
-	await create_timer(0.2).timeout
+	await process_frame
+	await TestProfile.drain_audio(self)
+	check(listener.get_ref() == null and player.get_ref() == null, "Busy client releases its listener and pooled players")
 	check(AudioServer.bus_count == initial_buses, "Client teardown restores the bus layout")
 	print("Audio checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_saturation(audio: FeedbackAudio) -> void:
+	Engine.max_fps = 60
+	var load_tap := AudioEffectCapture.new()
+	load_tap.buffer_length = 1.0
+	var index := AudioServer.get_bus_effect_count(0)
+	AudioServer.add_bus_effect(0, load_tap)
+	var peak := 0.0
+	var times: Array[int] = []
+	var max_active := 0
+	var origin := sector.player.position
+	for frame in 100:
+		var start := Time.get_ticks_usec()
+		if frame % 5 == 0:
+			for side in [-1, 1]:
+				var point := origin + Vector3(68 * side, 0, -85)
+				audio.play("laser", point, {"incoming": true, "hostile": true})
+				audio.play("rocket_hit", point, {"salvo": frame % 10 == 0})
+				audio.play("destruction", point, {"diameter": 18.0})
+			audio.play("shield", origin, {"pilot": true})
+			audio.play("laser", origin, {"pilot": true, "ammo": "x4"})
+			times.append(Time.get_ticks_usec() - start)
+		await process_frame
+		max_active = maxi(max_active, audio.voices.filter(func(v): return v.playing).size())
+		for sample in load_tap.get_buffer(load_tap.get_frames_available()):
+			peak = maxf(peak, maxf(absf(sample.x), absf(sample.y)))
+	times.sort()
+	print("Combat batches (us) p50=", times[9], " p95=", times[18], " max=", times[-1], " voices=", max_active, " peak=", peak)
+	check(max_active >= 6 and max_active <= 14, "Sustained overlapping combat remains bounded")
+	check(peak > 0.01 and peak < 0.82 and load_tap.get_discarded_frames() == 0, "Busy mix reaches Master with headroom and no capture loss")
+	AudioServer.remove_bus_effect(0, index)
 
 
 func check_audio_keyboard() -> void:
@@ -200,6 +238,34 @@ func check_crossfire(audio: FeedbackAudio) -> void:
 		audio.combat.emit_voice("detonate", target.position, 3.0, 1.0, 1.0, 0.0, Time.get_ticks_msec())
 	for family: String in ["prism_core", "forge_core", "choir_core"]:
 		check(audio.voices.any(func(v): return v.playing and family in v.stream.resource_path), "Capital signature survives saturation: " + family)
+
+
+func check_rocket_impacts(audio: FeedbackAudio) -> void:
+	var combat := audio.combat
+	combat.stop()
+	var pilot := sector.player
+	var point := pilot.position + Vector3(30, 0, -89)
+	# Effects are off. Resolve in a different order than the launches.
+	for i in 5:
+		RocketEffect.spawn(sector, {"id": str(i), "index": i, "count": 5, "origin": pilot.position})
+	RocketEffect.resolve(sector, "other", point, true)
+	RocketEffect.resolve(sector, "3", point, true)
+	RocketEffect.resolve(sector, "2", point, false)
+	RocketEffect.resolve(sector, "1", point, true)
+	check(combat.last_played.has("worldRdetonate") and combat.last_played.has("worldRcascade"), "Concurrent single and salvo resolutions keep their timbres")
+	check(combat.salvo_expiry.size() == 2 and not combat.take_salvo("2"), "A miss also consumes its launch record")
+	check(audio.voices.filter(func(v): return v.playing and "cascade" in v.stream.resource_path).size() == 1, "Overlapping rounds use one salvo voice")
+	combat.salvo_expiry["4"] = 0
+	check(not combat.take_salvo("4"), "Expired launch cannot color a later impact")
+	for i in 160:
+		combat.track_salvo(str(i))
+	check(combat.salvo_expiry.size() == 128, "Unresolved launches stay bounded")
+	combat.stop()
+	check(combat.salvo_expiry.is_empty(), "Changing scene clears launches")
+	combat.play("destruction", point, {"kind": "Siegebreaker", "diameter": 80.0})
+	combat.play("laser", point, {"hostile": true, "incoming": true})
+	combat.play("rocket_hit", point, {"salvo": true})
+	check(audio.voices[1].volume_db > -3.0 and audio.voices[2].volume_db > -6.0, "A nearby capital does not suppress incoming fire and close detonations")
 
 
 func check_impacts(audio: FeedbackAudio) -> void:

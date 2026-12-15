@@ -424,7 +424,6 @@ static func explosion(parent: Node3D, location: Vector3, diameter: float, victim
 
 ## Detonation for a rocket. It never joins destruction_feedback, so loot timing is unaffected.
 static func rocket_blast(parent: Node3D, location: Vector3, hit: bool, rocket: RocketEffect = null) -> void:
-	SectorVisuals.sound(parent, "rocket_hit" if hit else "rocket_miss", location)
 	var effect := SectorVisuals.feedback_root(parent, location, 0.9)
 	if effect == null:
 		return

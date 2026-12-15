@@ -11,7 +11,7 @@ const VARIANTS := {
 	"shield": 3, "shatter": 3, "hull": 3,
 	"shield_inner": 3, "hull_inner": 3,
 	"shield_tap": 3, "hull_tap": 3, "shield_inner_tap": 3, "hull_inner_tap": 3,
-	"rocket": 2, "salvo": 2, "detonate": 2, "miss": 2,
+	"rocket": 2, "salvo": 2, "detonate": 2, "cascade": 2, "miss": 2,
 	"skiff": 3, "break": 3, "keel": 3, "capital": 3,
 	"prism": 2, "forge": 2, "choir": 2, "canopy": 1,
 	"prism_core": 3, "forge_core": 3, "choir_core": 3,
@@ -26,6 +26,7 @@ var started := PackedInt64Array()
 var yielding := PackedByteArray()
 var impact_source: Dictionary[String, int] = {}
 var rocket_until := 0
+var salvo_expiry: Dictionary[String, int] = {}
 var rng := RandomNumberGenerator.new()
 var volley_count := 0
 var capital_started := -5000
@@ -56,9 +57,24 @@ func stop() -> void:
 		voice.stop()
 	last_played.clear()
 	impact_source.clear()
+	salvo_expiry.clear()
 	rocket_until = 0
 	volley_count = 0
 	capital_gain = 0.0
+
+
+## Resolution carries only the id. Keep the payload timbre even with visual
+## effects off, and never infer it from another pilot's recent ignition.
+func track_salvo(id: String) -> void:
+	if salvo_expiry.size() >= 128:
+		salvo_expiry.erase(salvo_expiry.keys()[0])
+	salvo_expiry[id] = Time.get_ticks_msec() + int(RocketWeapons.MAX_FLIGHT_TIME * 1000) + 1000
+
+
+func take_salvo(id: String) -> bool:
+	var expires: int = salvo_expiry.get(id, -1)
+	salvo_expiry.erase(id)
+	return expires >= Time.get_ticks_msec()
 
 
 func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
@@ -79,6 +95,7 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 	var pan := 1.0
 	var detail := ""
 	var boss := false
+	var close_blast := cue == "rocket_hit" and distance < 190.0
 	var impact := cue in ["shield", "hull"]
 	var protected_hit: bool = impact and (context.get("broke", false) or context.get("critical", false))
 	match cue:
@@ -87,7 +104,7 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 			family = "barb" if hostile else PULSES.get(context.get("ammo", "x1"), "pulse")
 			# Only center a launch attributed to the pilot by the presenter.
 			# A wingman can fly right across the chase camera.
-			priority = 5.0 if threat else 1.0
+			priority = 6.0 if threat else 1.0
 		"shield", "hull":
 			if context.get("broke", false):
 				family = "shatter"
@@ -101,8 +118,8 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 			family = "salvo" if context.get("salvo", false) else "rocket"
 			priority = 2.0
 		"rocket_hit":
-			family = "detonate"
-			priority = 4.0
+			family = "cascade" if context.get("salvo", false) else "detonate"
+			priority = 6.0 if close_blast else 4.0
 		"rocket_miss":
 			family = "miss"
 		"destruction":
@@ -165,7 +182,7 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 	# Preserve enough of the selected hit to read it against our own shot
 	# at the far end of laser range. Outlying fights get a darker, faster rolloff.
 	var depth := clampf((distance - 20.0) / (reach - 20.0), 0.0, 1.0)
-	var loss := 0.0 if local else (7.5 if destruction or threat or focused else 20.0)
+	var loss := 0.0 if local else (7.5 if destruction or threat or focused or close_blast else 20.0)
 	var gain := -loss * depth - 34.0 * smoothstep(0.78, 1.0, depth)
 	var repeated := impact and not protected_hit and gap < 1200
 	if local and cue == "laser":
@@ -174,6 +191,10 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 		# The first report establishes the bearing. Don't mask our own
 		# damage with a second full-strength attack from the same side.
 		gain -= 4.5 * (1.0 - smoothstep(850, 1200, gap))
+	elif close_blast and gap < 600:
+		# Multiple pilots can resolve volleys on the same flank. Only the
+		# first gets the full crack, leaving the incoming lane intelligible.
+		gain -= 6.0 * (1.0 - smoothstep(290, 600, gap))
 	elif impact and family != "shatter":
 		if local:
 			family += "_inner"
@@ -192,7 +213,7 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 			if yielding[i] and voices[i].playing:
 				voices[i].volume_db -= 5.0
 				yielding[i] = 0
-	if not (local or threat or focused or destruction):
+	if not (local or threat or focused or destruction or close_blast):
 		gain -= 3.0
 	# Leave the delayed keel strike and core collapse audible through nearby
 	# fights. The player's own damage always keeps its full level.
@@ -201,7 +222,7 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 		capital_gain = 1.0 - smoothstep(0.42, 0.78, depth)
 	elif capital_gain > 0.0 and now - capital_started < 3900:
 		var focus := capital_gain * (1.0 - smoothstep(2600, 3900, now - capital_started))
-		if not (local or focused or threat):
+		if not (local or focused or threat or close_blast):
 			gain -= 13.0 * focus
 		elif priority < 6.0:
 			gain -= 5.0 * focus
@@ -259,7 +280,7 @@ func emit_voice(family: String, location: Vector3, priority: float, pitch: float
 	# Reserve the foreground for damage and capital signatures. Incoming
 	# launches stay behind them, then our own repeated fire and distant fights.
 	var trim_limit := 3.0 if priority >= 6.0 else 6.0 if priority >= 5.0 else 14.0
-	if family in ["rocket", "salvo", "detonate"] and gain >= -8.0:
+	if family in ["rocket", "salvo"] and gain >= -8.0:
 		trim_limit = 5.0
 	gain -= clampf((pressure - 1.5) * 1.9, 0.0, trim_limit)
 	var count: int = VARIANTS[family]

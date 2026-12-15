@@ -252,6 +252,7 @@ func finish() -> void:
 		await create_timer(1.0).timeout
 	sector.queue_free()
 	await process_frame
+	await TestProfile.drain_audio(self)
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		await process_frame
