@@ -975,6 +975,10 @@ func message(id: int, text: String, sound_cue: String = "") -> void:
 func receive_message(text: String, sound_cue: String = "") -> void:
 	if session.active:
 		session.sector.notify(text)
+		if is_instance_valid(session.sector.story_sites):
+			var step := Story.current(session.sector.story_state())
+			if step.has("warning") and text == step["warning"]:
+				session.sector.story_sites.radio.warn(step)
 		if not sound_cue.is_empty() and not session.sector.dedicated_server:
 			SectorVisuals.sound(session.sector, sound_cue, session.sector.player.position)
 
