@@ -368,8 +368,12 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		"Local fragments reuse the sector rock grain")
 	check(grit_surface.get_shader_parameter("close_chips") == (map in [1, 2]),
 		"Only Outer Patrol and Debris Fields use the close chip layer")
+	check(backdrop.has_node("SplitCrags") == (map in [1, 2]) and backdrop.has_node("StrippedDebris") == (map in [1, 2]),
+		"Only the occupied mineral fields have loose debris along gate lanes")
 	if map in [1, 2]:
 		check_mineral_passes(map, grit_surface.get_shader_parameter("wrap_basis"))
+		check_lane_passes(flight, map, backdrop.get_node("SplitCrags"), true)
+		check_lane_passes(flight, map, backdrop.get_node("StrippedDebris"), false)
 	check(grit.global_position == SectorMaps.origin(map)
 		and grit.custom_aabb.has_point(Vector3.RIGHT * Sector.MAP_RADIUS)
 		and grit_surface.get_shader_parameter("span") == SectorBackdrop.GRIT_SPAN,
@@ -430,6 +434,49 @@ func check_mineral_passes(map: int, wrap_basis: Basis) -> void:
 				occupied += 1
 				break
 	check(occupied >= 32, "M%d keeps passing fragments on the flanks well beyond arrival" % (map + 1))
+
+
+func check_lane_passes(flight: Sector, map: int, layer: SectorBackdrop.GateDebris, close: bool) -> void:
+	var surface := layer.material_override as ShaderMaterial
+	var band: Vector4 = surface.get_shader_parameter("pass_band")
+	var parts := SectorBackdrop.lane_fragments(map, close)
+	check(layer.multimesh.mesh.get_surface_count() == 1 and layer.multimesh.instance_count == parts.size()
+		and parts.size() <= 150 and layer.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"Each gate debris layer shares a single bounded batch")
+	var reduced := flight.settings.reduce_motion
+	flight.settings.reduce_motion = false
+	layer._process(0.5)
+	flight.settings.reduce_motion = true
+	layer._process(1.0)
+	check(surface.get_shader_parameter("turn") == 0.5, "Reduce motion stops tumbling without resetting the debris")
+	flight.settings.reduce_motion = reduced
+
+	# Reproduce the chase camera and the shader's two fades with the CPU
+	# placements. Sample every 5 m without fetching any instance buffers.
+	var start := SectorMaps.arrival(map, map - 1, 1) - SectorMaps.origin(map)
+	var ship := Transform3D(Basis.looking_at(-start), start)
+	var arm := Transform3D(flight.player.arm.basis, Pilot.ARM_POSITION)
+	var camera := (ship * arm).translated_local(Vector3.BACK * Pilot.ARM_LENGTH)
+	var lens := Projection.create_perspective(flight.player.camera.fov, 1.6, 0.1, 8500.0)
+	for third in 3:
+		var occupied := 0
+		var seen := {}
+		for step in range(third * 50, (third + 1) * 50):
+			var eye := camera.translated(-ship.basis.z * step * 5.0).affine_inverse()
+			var visible := false
+			for part in parts:
+				var p := eye * part.origin
+				var clip := lens * Vector4(p.x, p.y, p.z, 1.0)
+				if clip.w <= 0.0 or absf(clip.x) > clip.w * 0.96 or absf(clip.y) > clip.w * 0.93:
+					continue
+				var sight := Vector2(clip.x, clip.y * 0.6) / clip.w
+				var opacity := smoothstep(band.x, band.y, p.length()) * (1.0 - smoothstep(band.z, band.w, p.length()))
+				if opacity * smoothstep(0.2, 0.48, sight.length()) > 0.48:
+					visible = true
+					seen[part.origin] = true
+			occupied += int(visible)
+		check(occupied >= 40 and seen.size() >= (8 if close else 3),
+			"M%d %s keeps passing on the flanks across metres %d–%d" % [map + 1, layer.name, third * 250, (third + 1) * 250])
 
 
 func check_pier_turn(world: Node3D) -> void:
