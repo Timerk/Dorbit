@@ -125,6 +125,32 @@ func run() -> void:
 			await transaction(client, "switch_ship", "starter")
 			await replicate(server)
 			client.equipment_menu.close()
+	# Browse a higher-capacity hull without changing the active fitting or HP.
+	remote.hull = 104000
+	await replicate(server)
+	var hangar := client.equipment_menu
+	hangar.open()
+	var haven := ShipCatalog.owned_id(client.session.combat.inventory, "aegis")
+	hangar.ship_choice.grab_focus()
+	hangar.ship_choice.select(hangar.owned_ships.find(haven))
+	await settle()
+	check(hangar.ship_art.model_id == "aegis" and hangar.ship_title.text == "HAVENFRAME" and hangar.ship_choice.has_focus(), "Browsing previews Havenframe without stealing selector focus")
+	check(hangar.hull_readout.text.contains("104,000 / 375,000") and hangar.hull_readout.text.contains("28%") and hangar.hull_readout.text.contains("CRITICAL"), "Havenframe warns of critical retained HP before activation")
+	check(hangar.current_slot_model == "liberator" and client.session.combat.inventory["active_ship"] == "starter" and remote.hull == 104000, "Browsing keeps the Waymark fitting and health")
+	check(Rect2(Vector2.ZERO, Vector2(960, 600)).encloses(hangar.get_global_rect()), "Critical preview fits the minimum window")
+	await screenshot(client, "ships-havenframe-critical")
+	remote.hull = 116000
+	await replicate(server)
+	await settle()
+	check(hangar.hull_readout.text.contains("31%") and not hangar.hull_readout.text.contains("CRITICAL"), "Live repairs clear the preview warning above the HUD threshold")
+	var pinhole := ShipCatalog.owned_id(client.session.combat.inventory, "phoenix")
+	hangar.ship_choice.select(hangar.owned_ships.find(pinhole))
+	await settle()
+	check(hangar.hull_readout.text.contains("104,000 / 104,000") and hangar.hull_readout.text.contains("100%"), "A smaller hull caps retained HP at its maximum")
+	hangar.ship_choice.select(hangar.owned_ships.find("starter"))
+	await settle()
+	check(hangar.ship_art.model_id == "liberator" and hangar.activate_button.disabled, "Reselecting the active hull restores the preview")
+	hangar.close()
 	# Validate transaction replay and station restrictions on ship actions.
 	var saved: Dictionary = store.pilots["pilot0"].duplicate(true)
 	await request(client, int(saved["equipment"]["revision"]), "buy_ship", "goliath", "", "", int(remote.get_meta("life")))
