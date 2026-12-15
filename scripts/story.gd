@@ -199,6 +199,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "first_light", "title": "First Light", "contact": "brell", "type": "scan",
+		"intercept": 1, "warning": "Brell / They saw the dish move. Interceptor inbound! Clear it or hold your aim.",
 		"map": 0, "position": ExpeditionSites.HUBS[0] + Vector3(0, 0, -650), "radius": 48.0, "site": "Far dish", "required": 4, "build": 1, "align": true,
 		"credits": 2800, "research": 1,
 		"objective": "M1 / Align the dish",
@@ -208,6 +209,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "tether", "title": "Short Tether", "contact": "vance", "type": "scan",
+		"intercept": 1, "warning": "Vance / Contact closing on the tug. Cover those riggers!",
 		"map": 0, "position": ExpeditionSites.HUBS[0] + Vector3(-470, 230, -730), "radius": 38.0, "site": "Tumbling tug", "required": 5, "drift": true,
 		"credits": 2600, "research": 0,
 		"objective": "M1 / Match the tug",
@@ -226,6 +228,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "long_distance", "title": "Long Distance", "contact": "brell", "type": "scan",
+		"intercept": 2, "warning": "Brell / They've traced the carrier. Keep them off the array until we're live.",
 		"map": 0, "position": ExpeditionSites.HUBS[0], "radius": 48.0, "site": "Aegis Array", "required": 7, "build": 2,
 		"credits": 3400, "research": 1,
 		"objective": "M1 / Power Aegis",
@@ -254,6 +257,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "cutting_line", "title": "Cutting Line", "contact": "brell", "type": "route",
+		"intercept": 1, "warning": "Brell / The loaders tripped an alarm. Watch the conveyor on your way through.",
 		"map": 1, "position": ExpeditionSites.HUBS[1] + Vector3(0, 0, 570), "radius": 48.0, "site": "Conveyor", "required": 4, "build": 1,
 		"route": [ExpeditionSites.HUBS[1] + Vector3(0, 0, 190), ExpeditionSites.HUBS[1] + Vector3(0, 0, -170), ExpeditionSites.HUBS[1] + Vector3(0, 0, -550)],
 		"credits": 3200, "research": 0,
@@ -282,6 +286,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "bill_of_lading", "title": "Bill of Lading", "contact": "brell", "type": "scan",
+		"intercept": 2, "warning": "Brell / They're coming for the freight records. Keep the link open!",
 		"map": 1, "position": ExpeditionSites.HUBS[1], "radius": 48.0, "site": "Kepler Excavation", "required": 6, "build": 2,
 		"credits": 4200, "research": 2,
 		"objective": "M2 / Read the freight log",
@@ -301,6 +306,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "ghost_tow", "title": "Ghost Tow", "contact": "brell", "type": "scan",
+		"intercept": 1, "warning": "Brell / The launch just identified us as intruders. Contact on the approach lane!",
 		"map": 2, "position": ExpeditionSites.HUBS[2] + Vector3(-280, -250, -750), "radius": 38.0, "site": "Pilot launch", "required": 6, "drift": true,
 		"credits": 3400, "research": 0,
 		"objective": "M3 / Escort the launch",
@@ -338,6 +344,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "nineteen", "title": "Hull Nineteen", "contact": "brell", "type": "scan",
+		"intercept": 2, "warning": "Brell / They picked up the dock motors. Hold the yard while I pull the plans.",
 		"map": 2, "position": ExpeditionSites.HUBS[2], "radius": 48.0, "site": "Ashfall Shipyards", "required": 6, "build": 2,
 		"credits": 4800, "research": 2,
 		"objective": "M3 / Restore the yards",
@@ -366,6 +373,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "crossfade", "title": "Crossfade", "contact": "brell", "type": "route",
+		"intercept": 1, "warning": "Brell / The bypass is drawing fire. Push through the taps or turn and fight.",
 		"map": 3, "position": ExpeditionSites.HUBS[3] + Vector3(0, 0, -630), "radius": 48.0, "site": "Relay tap", "required": 3, "build": 1,
 		"route": [ExpeditionSites.HUBS[3] + Vector3(0, 0, -70), ExpeditionSites.HUBS[3] + Vector3(0, 0, 520)],
 		"credits": 4300, "research": 0,
@@ -376,6 +384,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "round", "title": "In the Round", "contact": "sato", "type": "scan",
+		"intercept": 1, "warning": "Sato / Something followed Vale's voice back to the probe. Watch your flank.",
 		"map": 3, "position": ExpeditionSites.HUBS[3] + Vector3(340, -220, 670), "radius": 38.0, "site": "Echo probe", "required": 6, "drift": true,
 		"credits": 4600, "research": 1,
 		"objective": "M4 / Follow the echo",
@@ -394,6 +403,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "solo", "title": "Solo", "contact": "sato", "type": "scan",
+		"intercept": 2, "warning": "Sato / The choir went quiet. Incoming contacts at the relay!",
 		"map": 3, "position": ExpeditionSites.HUBS[3], "radius": 48.0, "site": "Meridian Relay", "required": 7, "build": 2,
 		"credits": 6000, "research": 2,
 		"objective": "M4 / Take the relay",
@@ -423,6 +433,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "last_passenger", "title": "Last Passenger", "contact": "vance", "type": "scan",
+		"intercept": 2, "warning": "Vance / They picked the lifeboat out of the decoys. Cover the transfer!",
 		"map": 2, "position": ExpeditionSites.HUBS[2] + Vector3(-570, 230, 610), "radius": 38.0, "site": "Lifeboat", "required": 7, "drift": true,
 		"credits": 5000, "research": 1,
 		"objective": "M3 / Rescue the crew",
@@ -432,6 +443,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "cut_a_record", "title": "Cut a Record", "contact": "sato", "type": "scan",
+		"intercept": 1, "warning": "Sato / The cutter has company. Clear the approach before you line up.",
 		"map": 1, "position": ExpeditionSites.HUBS[1] + Vector3(0, 0, 580), "radius": 48.0, "site": "Master cutter", "required": 6, "align": true,
 		"credits": 5200, "research": 1,
 		"objective": "M2 / Cut the message",
@@ -450,6 +462,7 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "clear_to_depart", "title": "Clear to Depart", "contact": "vance", "type": "route",
+		"intercept": 2, "warning": "Vance / They're closing on Aegis. Run the rings. I'll keep the channel open.",
 		"map": 0, "position": ExpeditionSites.HUBS[0] + Vector3(0, 0, 330), "radius": 48.0, "site": "Firing sequence", "required": 3,
 		"route": [ExpeditionSites.HUBS[0], ExpeditionSites.HUBS[0] + Vector3(0, 0, -540)],
 		"credits": 10000, "research": 3,
@@ -669,7 +682,7 @@ static func progress_notice(previous: Dictionary, story: Dictionary) -> String:
 
 ## A route saves completed hoops in progress. Drift follows the authoritative
 ## simulation clock so reconnecting pilots see the same orbit as the server.
-static func site(story: Dictionary, map: int, tick: int = 0) -> Dictionary:
+static func site(story: Dictionary, map: int, tick: float = 0.0) -> Dictionary:
 	var step := current(story)
 	if step.is_empty() or not step["type"] in POSITIONAL or step["map"] != map:
 		return {}

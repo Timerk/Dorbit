@@ -72,9 +72,9 @@ func run() -> void:
 	var prior_station := server.session.protocol_fingerprint(26)
 	check(prior_station != server.session.protocol_fingerprint(),
 		"The changed station collision layout requires matching client and server builds")
-	var prior_campaign := server.session.protocol_fingerprint(27)
-	check(FlightSession.NETWORK_SCHEMA == 28 and prior_campaign != server.session.protocol_fingerprint(),
-		"Cruise input and reclamation state change the protocol fingerprint")
+	var prior_campaign := server.session.protocol_fingerprint(28)
+	check(FlightSession.NETWORK_SCHEMA == 29 and prior_campaign != server.session.protocol_fingerprint(),
+		"Clients must recognize campaign interceptors in world snapshots")
 	var prior_server := func(id: int): server.multiplayer.send_auth(id, JSON.stringify({"nonce": "00".repeat(32), "protocol": prior_campaign}).to_utf8_buffer())
 	server.multiplayer.peer_authenticating.connect(prior_server)
 	client.session.join("127.0.0.1", test_port(24683))

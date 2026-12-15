@@ -514,6 +514,14 @@ Existing pilots resume at their saved step. The new chapters require playing eac
 mission. All four sectors are open from the start, including for pilots just
 joining an advanced server.
 
+Watch for a radio warning on approach. At some sites, activating equipment or
+closing on a rescue draws one or two interceptors. You can fight, have a friend
+cover you or push through under fire. Hits alone won't break a scan. Stay in
+range and keep your nose on AIM when required. For a rescue, keep moving with
+the capsule. If you break off to fight, return to restart the transfer.
+Interceptors share normal bounties and loot rules. They withdraw when they
+lose contact. Silent listening missions don't call in reinforcements.
+
 | Chapter | Destination | What to look for |
 | --- | --- | --- |
 | 2 · Silent Frequencies | M1 · Aegis Array | A severed defense ring still receiving a colony broadcast |

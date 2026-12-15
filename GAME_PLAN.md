@@ -1,6 +1,6 @@
 # Dorbit game requirements and development plan
 
-Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 28. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
+Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 29. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
 
 This document records the planning discussion. Proposed values and open questions are marked separately so they can be adjusted through playtesting.
 
@@ -2274,9 +2274,19 @@ survey circuits. Every second completed circuit at a facility triggers a
 recoverable outage. The server derives construction levels from the furthest
 saved chapter milestone and outages from completed circuits and repairs.
 These fields are optional in schema 8. Older pilots start with factory equipment
-and an empty field log. Use matching schema 28 clients and servers and back up
+and an empty field log. Use matching schema 29 clients and servers and back up
 the complete ledger before upgrading. Restoring an older ledger also restores
 the corresponding shared world state.
+
+Following the December 15 playthrough, 13 existing missions in chapters 2–6
+draw an alien response on approach. A radio warning gives the pilot time to
+choose between clearing the approach and pressing on under fire. The server
+can dispatch up to two additional ships per connected sector. Pilots on the
+same objective share the fight. Each pilot can trigger a given encounter once
+per server session. Interceptors withdraw on losing contact, use normal damage
+and reward rules, and leave the original objective and save progression intact.
+Silent reconnaissance remains quiet. Moving objectives follow the server orbit
+continuously between snapshots on the client.
 
 All quantities, timings and balance values are provisional until playtested.
 
