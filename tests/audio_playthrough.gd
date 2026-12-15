@@ -21,7 +21,7 @@ func run() -> void:
 			take = argument.trim_prefix("--take=")
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
-	sector.offline = take == "console"
+	sector.offline = take in ["console", "interrupt"]
 	root.add_child(sector)
 	Engine.max_fps = 60 # Settings at startup can clear --max-fps.
 	audio = sector.audio
@@ -30,16 +30,20 @@ func run() -> void:
 	rate = int(AudioServer.get_mix_rate())
 	tap.buffer_length = 56.0
 	AudioServer.add_bus_effect(0, tap)
-	sector.set_physics_process(take in ["hunt", "console"])
+	sector.set_physics_process(take in ["hunt", "console", "interrupt"])
 	await create_timer(0.35).timeout
 	tap.clear_buffer()
 	mark("start " + take)
 	match take:
 		"hunt": await hunt()
 		"console": await console()
+		"interrupt": await interrupt()
 		"combat": await combat()
 		"space": await space()
 		"score": await score()
+		"crossfire": await crossfire()
+		"sweep": await sweep()
+		"cruise": await cruise()
 		_:
 			failures += 1
 			push_error("Unknown take")
@@ -104,13 +108,138 @@ func hunt() -> void:
 	flight_replay_running = false
 
 
-func console() -> void:
+func crossfire() -> void:
+	# Repeat a deterministic overlap three times. Keep flying and firing
+	# through each capital's tail, including the terminal breakup.
+	sector.settings.effects_quality = 0
+	var pilot := sector.player
+	pilot.velocity = Vector3.FORWARD * 36.0
+	var enemy := sector.alien
+	enemy.position = pilot.position + Vector3(30, 4, -96)
+	sector.select_target(enemy)
+	for kind in ["Mothership", "Siegebreaker", "Ascendant"]:
+		mark(kind + " approach")
+		enemy.kind = kind
+		for beat in 32:
+			if beat % 2 == 0:
+				sector.on_laser(pilot.position - pilot.basis.z * 3.0, enemy.position, false, pilot)
+			if beat % 4 == 1:
+				var x := 85 if beat % 8 == 1 else -85
+				SectorVisuals.laser(sector, pilot.position + Vector3(x, 0, -55), pilot.position, true)
+			if beat in [4, 8, 12, 16, 20, 24]:
+				enemy.present_impact(beat < 12, true, beat == 8)
+			if beat in [6, 12, 18]:
+				mark("shield" if beat == 6 else "shield break + rockets" if beat == 12 else "hull")
+				pilot.present_impact(beat < 18, true, beat == 12)
+			if beat in [12, 16, 20]:
+				for side in [-1, 1]:
+					audio.play("rocket_hit", pilot.position + Vector3(46 * side, 0, -70))
+			if beat == 14:
+				mark(kind + " breakup")
+				SectorVisuals.explosion(sector, enemy.position, SectorVisuals.alien_diameter(kind), enemy)
+			await create_timer(0.18).timeout
+		await create_timer(1.0).timeout
+
+
+func sweep() -> void:
+	audio.music = 0.0
+	audio.ambience = 0.0
+	audio.apply_preferences()
+	sector.preflight = true
+	var heard := 0
+	for i in 12:
+		var before: int = audio.last_played.get("ui_hover", -1)
+		audio.play_ui("ui_hover")
+		heard += int(audio.last_played.get("ui_hover", -1) != before)
+		await create_timer(0.13).timeout
+	mark("%d hover sounds" % heard)
+	mark("purchase")
+	audio.play_ui("purchase")
+	await create_timer(0.09).timeout
+	mark("refusal")
+	audio.play_ui("ui_error")
+	await create_timer(0.17).timeout
+	mark("confirmation")
+	audio.play_ui("ui_confirm")
+	check(audio.ui_voices[2].playing and audio.ui_voices[2].stream == audio.clips["receipt"], "Receipt finishes through overlapping responses")
+	await create_timer(1.5).timeout
+
+
+func cruise() -> void:
+	var pilot := sector.player
+	pilot.ship_model = "defcom"
+	pilot.map_id = 3
+	sector.activate_map(3)
+	pilot.position = SectorMaps.origin(3)
+	pilot.velocity = Vector3.FORWARD * 36.0
+	var source := sector.alien
+	source.show()
+	source.alive = true
+	audio.space.call_delay = 1.0
+	for tick in 450:
+		var phase := tick * 0.050
+		source.position = pilot.position + Vector3(105.0 * sin(phase - 1.25), 0.0, -56.0)
+		if tick == 105 or tick == 300:
+			mark("boost")
+			pilot.boosting = true
+			pilot.velocity = Vector3.FORWARD * 79.0
+		elif tick == 138 or tick == 339:
+			mark("release")
+			pilot.boosting = false
+			pilot.velocity = Vector3.FORWARD * 36.0
+		await create_timer(0.095).timeout
+
+
+func wait_for_station() -> void:
 	var session := sector.session
 	for tick in 360:
 		if session.active and session.received_snapshot and not session.combat.inventory.is_empty():
 			break
 		await process_frame
 	check(session.local and sector.preflight and session.active, "Offline pilot docked")
+
+
+func interrupt() -> void:
+	await wait_for_station()
+	if failures:
+		return
+	var session := sector.session
+	for mode in ["before cut", "after cut", "death", "disconnect"]:
+		session.launch()
+		for i in 180:
+			if not sector.preflight:
+				break
+			await process_frame
+		if not rendered:
+			BayDeparture.play(sector)
+		mark("departure")
+		var threshold := BayDeparture.CUT + 0.05 if mode == "after cut" else BayDeparture.CUT - 0.065
+		while sector.departure != null and sector.departure.elapsed < threshold:
+			await process_frame
+		if sector.departure == null:
+			check(false, "Sequence ended before requested interruption")
+			return
+		mark("%s at camera %.3f" % [mode, sector.departure.elapsed])
+		match mode:
+			"death":
+				# Hold one lethal presentation frame without changing the saved pilot.
+				sector.player.alive = false
+				await process_frame
+				sector.player.alive = true
+			"disconnect":
+				session.disconnect_session("Test disconnect", false)
+			_:
+				sector.departure.finish()
+		await create_timer(0.36).timeout
+		check(sector.departure == null and not audio.transition.playing, "Flyby ends on " + mode)
+		if session.active:
+			session.quit_to_menu()
+			await create_timer(2.6).timeout
+
+
+func console() -> void:
+	var session := sector.session
+	await wait_for_station()
 	if failures:
 		return
 	mark("station")
@@ -161,6 +290,7 @@ func console() -> void:
 func combat() -> void:
 	audio.music = 0.0
 	audio.ambience = 0.0
+	audio.engines = 0.0
 	audio.master = 1.0
 	audio.effects = 1.0
 	audio.apply_preferences()
@@ -172,11 +302,12 @@ func combat() -> void:
 	sector.select_target(enemy)
 	for ammo: String in ["x1", "x2", "x3", "x4"]:
 		mark(ammo)
-		SectorVisuals.laser(sector, origin, enemy.position, false, ammo)
+		SectorVisuals.laser(sector, origin, enemy.position, false, ammo, true)
 		await create_timer(0.68).timeout
-	for count in [1, 5]:
+	for count: int in [1, 5]:
 		mark("rocket x%d" % count)
-		RocketEffect.spawn(sector, {"index": 0, "count": count, "origin": origin})
+		var muzzle := origin - pilot.basis.z * 3.0 - pilot.basis.x * (count - 1) * 0.6
+		RocketEffect.spawn(sector, {"index": 0, "count": count, "origin": muzzle})
 		await create_timer(0.48).timeout
 		RocketEffect.resolve(sector, "", enemy.position, true)
 		await create_timer(1.2).timeout
@@ -192,6 +323,7 @@ func combat() -> void:
 	mark("full mix stress")
 	audio.music = 1.0
 	audio.ambience = 1.0
+	audio.engines = 1.0
 	audio.apply_preferences()
 	for i in 28:
 		for side in [-1, 1]:
@@ -200,7 +332,7 @@ func combat() -> void:
 			audio.play("rocket_hit", point)
 			audio.play("destruction", point, {"diameter": 18.0})
 		pilot.present_impact(i % 3 != 0, true)
-		SectorVisuals.laser(sector, origin, enemy.position, false)
+		SectorVisuals.laser(sector, origin, enemy.position, false, "x1", true)
 		await create_timer(0.145).timeout
 	await create_timer(3.0).timeout
 

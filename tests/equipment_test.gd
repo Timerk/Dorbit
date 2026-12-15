@@ -393,8 +393,14 @@ func run() -> void:
 	check(not client.audio.last_played.has("purchase"), "Duplicate purchase does not replay the success sound")
 	await request(client, 2, "buy", "laser")
 	check(combat.inventory["items"].size() == 5, "Separate intentional purchase of the same model succeeds")
+	client.audio.last_played.clear()
+	combat.station_action = "buy"
+	await request(client, 3, "buy", "unknown-model")
+	check(combat.inventory["revision"] == 2 and not client.audio.last_played.has("purchase"), "Rejected purchase has no receipt")
+	combat.station_action = "fit"
 	await request(client, 3, "fit", "purchase-1", "starter", "generator1")
 	check(combat.station_message.contains("Incompatible"), "Server rejects incompatible slots")
+	check(not client.audio.last_played.has("ui_confirm"), "Rejected fitting has no confirmation")
 	await request(client, 3, "fit", "purchase-1", "starter", "laser1")
 	check(combat.station_message.contains("occupied"), "Server rejects occupied slots")
 	await request(client, 3, "fit", "foreign-item", "starter", "laser2")

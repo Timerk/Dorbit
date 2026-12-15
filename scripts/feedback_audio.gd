@@ -12,16 +12,17 @@ const SETTINGS := "user://audio.cfg"
 const BANK := "res://assets/audio/space/"
 # Clip, reserved player, gain, minimum interval in milliseconds.
 const UI := {
-	"ui_hover": ["hover", 0, 0.60, 110],
+	"ui_hover": ["hover", 0, 0.48, 240],
 	"ui_click": ["click", 1, 0.74, 56],
-	"ui_confirm": ["confirm", 2, 0.68, 160],
-	"ui_error": ["error", 2, 0.75, 220],
+	"ui_confirm": ["confirm", 3, 0.68, 160],
+	"ui_error": ["error", 3, 0.75, 220],
 	"purchase": ["receipt", 2, 0.73, 110],
 }
 
 var master := 0.7
 var effects := 0.7
 var music := 0.56
+var engines := 0.9
 var ambience := 0.9
 var muted := false
 var night_mode := false
@@ -38,6 +39,7 @@ var voices: Array[AudioStreamPlayer3D]:
 		return []
 var ui_voices: Array[AudioStreamPlayer] = []
 var last_played: Dictionary[String, int] = {}
+var last_hover := -1000
 var clips: Dictionary[String, AudioStream] = {}
 var transition: AudioStreamPlayer
 var scene := ""
@@ -53,7 +55,10 @@ func _ready() -> void:
 	mix = Mix.new()
 	var config := ConfigFile.new()
 	if config.load(SETTINGS) == OK:
-		for key: String in ["master", "effects", "music", "ambience"]:
+		for key: String in ["master", "effects", "music", "ambience", "engines"]:
+			if key == "engines" and not config.has_section_key("audio", key):
+				engines = ambience # Preserve the old combined fader on upgrade.
+				continue
 			var value := float(config.get_value("audio", key, get(key)))
 			if is_finite(value):
 				set(key, clampf(value, 0.0, 1.0))
@@ -72,7 +77,7 @@ func _ready() -> void:
 	score = Score.new()
 	for layer: Node in [drive, space, combat, score]:
 		add_child(layer)
-	drive.setup(mix.background)
+	drive.setup(mix.engines)
 	space.setup(mix.background)
 	combat.setup(mix.effects)
 	score.setup(mix.music)
@@ -80,7 +85,7 @@ func _ready() -> void:
 		clips[item[0]] = load(BANK + item[0] + ".wav")
 	for id: String in ["departure", "release", "dock", "transit"]:
 		clips[id] = load(BANK + id + ".wav")
-	for index in 3:
+	for index in 4:
 		ui_voices.append(AudioStreamPlayer.new())
 	for voice: AudioStreamPlayer in ui_voices + [transition]:
 		voice.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
@@ -94,7 +99,7 @@ func _exit_tree() -> void:
 
 
 func apply_preferences() -> void:
-	mix.apply(master, effects, music, ambience, muted, night_mode)
+	mix.apply(master, effects, music, engines, ambience, muted, night_mode)
 	if combat != null and (muted or master * effects <= 0.0):
 		for voice in ui_voices:
 			voice.stop()
@@ -105,11 +110,41 @@ func apply_preferences() -> void:
 func save_preferences() -> void:
 	apply_preferences()
 	var config := ConfigFile.new()
-	for key: String in ["master", "effects", "music", "ambience", "muted", "night_mode"]:
+	for key: String in ["master", "effects", "music", "engines", "ambience", "muted", "night_mode"]:
 		config.set_value("audio", key, get(key))
 	save_failed = config.save(SETTINGS) != OK
 	if save_failed:
 		push_warning("Could not save audio preferences.")
+
+
+## A network launch has a server-space origin but no shooter ID. Match it
+## before interpolation, and leave ambiguous shots spatial in tight groups.
+func matches_launch(origin: Vector3, count: int = 1) -> bool:
+	var session := sector.session
+	var pilot := sector.player
+	if not pilot.alive or sector.preflight:
+		return false
+	var position := pilot.position
+	var basis := pilot.basis
+	var tolerance := 0.05
+	if session.active and not session.multiplayer.is_server():
+		if not session.net_stats.has_server_state:
+			return false
+		position = session.net_stats.server_position
+		basis = Basis.from_euler(session.net_stats.server_rotation)
+		# Allow one snapshot interval of travel, up to half the visual anchor radius.
+		tolerance += minf(4.0, pilot.velocity.length() * 0.05)
+	var muzzle := position - basis.z * 3.0 - basis.x * (count - 1) * 0.6
+	if origin.distance_to(muzzle) > tolerance:
+		return false
+	for id: int in session.remote_buffers:
+		var buffer := session.remote_buffers[id]
+		if not buffer.is_empty() and origin.distance_to(buffer.newest_position()) < FlightSession.ANCHOR_RADIUS:
+			return false
+	var wing := sector.wingman
+	if wing != null and wing.shown() and not wing.buffer.is_empty() and origin.distance_to(wing.buffer.newest_position()) < FlightSession.ANCHOR_RADIUS:
+		return false
+	return true
 
 
 func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
@@ -117,8 +152,7 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 		play_ui(cue)
 		return
 	# Muting effects should not disable the adaptive score.
-	if context.get("incoming", false) or context.get("pilot", false) or context.get("focused", false) \
-			or (cue in ["laser", "rocket"] and location.distance_to(sector.player.position) < 14.0):
+	if context.get("incoming", false) or context.get("pilot", false) or context.get("focused", false):
 		engagement = 5.5
 	if combat != null and not muted and master * effects > 0.0:
 		combat.play(cue, location, context)
@@ -129,10 +163,13 @@ func play_ui(cue: String) -> void:
 		return
 	var item: Array = UI[cue]
 	var now := Time.get_ticks_msec()
+	if cue == "ui_hover":
+		# One sound per continuous sweep, even across a dense grid of controls.
+		var gap := now - last_hover
+		last_hover = now
+		if gap < int(item[3]) or now - last_played.get("ui_click", -1000) < 130:
+			return
 	if now - last_played.get(cue, -1000) < int(item[3]):
-		return
-	# A cursor sweep cannot steal a click or an acknowledged transaction.
-	if cue == "ui_hover" and now - last_played.get("ui_click", -1000) < 130:
 		return
 	last_played[cue] = now
 	if ui_voices.is_empty():
@@ -140,6 +177,8 @@ func play_ui(cue: String) -> void:
 	var voice := ui_voices[item[1]]
 	voice.stream = clips[item[0]]
 	voice.volume_linear = item[2]
+	if voice == ui_voices[3] and ui_voices[2].playing:
+		voice.volume_linear *= 0.52
 	voice.play()
 
 
@@ -182,6 +221,7 @@ func _process(delta: float) -> void:
 			engagement = maxf(engagement, 4.5)
 	var intensity := _update_score(delta, pilot, flying, docked, disconnected)
 	space.update(delta, sector, docked, intensity > 0.3 or transition.playing)
+	score.listening = ambience * effects > 0.0 and (space.contact.playing or space.event.playing)
 
 
 func _update_score(delta: float, pilot: Pilot, flying: bool, docked: bool, disconnected: bool) -> float:

@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://4mtt02bh2l2i"
-path="res://.godot/imported/jets.wav-4d6b03a54fa2996adbde49a8651f9466.sample"
+uid="uid://ssyh3uv53ym7"
+path="res://.godot/imported/jet_slot.wav-d7167192cc7c9990b0011b66ff2fc14c.sample"
 
 [deps]
 
-source_file="res://assets/audio/drive/jets.wav"
-dest_files=["res://.godot/imported/jets.wav-4d6b03a54fa2996adbde49a8651f9466.sample"]
+source_file="res://assets/audio/drive/jet_slot.wav"
+dest_files=["res://.godot/imported/jet_slot.wav-d7167192cc7c9990b0011b66ff2fc14c.sample"]
 
 [params]
 

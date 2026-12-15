@@ -157,14 +157,14 @@ static func recent_contact(ship: Node) -> bool:
 	return Time.get_ticks_msec() - int(ship.get_meta("visual_hit_time", -1000)) < HIT_MEMORY_MSEC
 
 
-static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String) -> void:
+static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String, local_shot: bool = false) -> void:
 	if start.distance_squared_to(finish) < 0.01:
 		return
 	# Use the existing shot endpoints for presentation; no additional combat RPCs.
 	var target := SectorVisuals.shot_target(parent, finish)
 	var pilot := target as Pilot
 	SectorVisuals.sound(parent, "laser", start, {
-		"hostile": hostile, "ammo": ammo_type,
+		"hostile": hostile, "ammo": ammo_type, "pilot": local_shot,
 		"incoming": hostile and pilot != null and parent is Sector and parent.player == pilot,
 	})
 	var drawn := pilot != null and is_instance_valid(pilot.model)

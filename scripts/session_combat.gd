@@ -964,7 +964,8 @@ func receive_message(text: String, sound_cue: String = "") -> void:
 @rpc("authority", "call_local", "unreliable", 3)
 func show_laser(start: Vector3, finish: Vector3, hostile: bool, ammo_type: String = "x1", visit: int = -1) -> void:
 	if session.active and not session.sector.dedicated_server and session.receives_map(visit):
-		SectorVisuals.laser(session.sector, session.drawn_point(start), session.drawn_point(finish), hostile, ammo_type)
+		var local_shot := not hostile and session.sector.audio.matches_launch(start)
+		SectorVisuals.laser(session.sector, session.drawn_point(start), session.drawn_point(finish), hostile, ammo_type, local_shot)
 
 
 @rpc("authority", "call_local", "reliable")

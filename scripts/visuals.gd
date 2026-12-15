@@ -465,8 +465,8 @@ static func effect_mesh(parent: Node3D, shape: String, surface: String, location
 	return instance
 
 
-static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String = "x1") -> void:
-	CombatVfx.laser(parent, start, finish, hostile, ammo_type)
+static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String = "x1", local_shot: bool = false) -> void:
+	CombatVfx.laser(parent, start, finish, hostile, ammo_type, local_shot)
 
 
 static func explosion(parent: Node3D, location: Vector3, diameter: float = 9.7, victim: SpaceShip = null) -> void:

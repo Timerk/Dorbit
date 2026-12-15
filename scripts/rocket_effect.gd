@@ -19,7 +19,8 @@ static var _smoke_process: ParticleProcessMaterial
 static func spawn(parent: Sector, event: Dictionary) -> void:
 	# One ignition per volley, even when visual effects are off or at capacity.
 	if event["index"] == 0:
-		SectorVisuals.sound(parent, "rocket", event["origin"], {"salvo": event["count"] > 1})
+		var local_shot := parent.audio != null and parent.audio.matches_launch(event["origin"], event["count"])
+		SectorVisuals.sound(parent, "rocket", event["origin"], {"salvo": event["count"] > 1, "pilot": local_shot})
 	if SectorVisuals.effects_quality(parent) == 0:
 		return
 	var limit := 32 if SectorVisuals.effects_quality(parent) == 1 else SectorVisuals.EFFECT_LIMIT

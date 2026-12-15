@@ -6,6 +6,7 @@ var names: Array[StringName] = []
 var output: StringName
 var music: StringName
 var effects: StringName
+var engines: StringName
 var background: StringName
 var prefix: String
 
@@ -15,7 +16,8 @@ func _init() -> void:
 	output = _add("Mix", &"Master")
 	music = _add("Music", output)
 	effects = _add("Effects", output)
-	background = _add("Engines and environment", effects)
+	engines = _add("Engines", effects)
+	background = _add("Environment", effects)
 	var index := AudioServer.get_bus_index(output)
 	var compressor := AudioEffectCompressor.new()
 	compressor.threshold = -23.0
@@ -39,10 +41,11 @@ func _add(label: String, send: StringName) -> StringName:
 	return bus
 
 
-func apply(master_gain: float, effects_gain: float, music_gain: float, ambience_gain: float, muted: bool, compressed: bool) -> void:
+func apply(master_gain: float, effects_gain: float, music_gain: float, engine_gain: float, ambience_gain: float, muted: bool, compressed: bool) -> void:
 	AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index(output), 0, compressed)
 	_fader(output, 0.0 if muted else master_gain)
 	_fader(effects, effects_gain)
+	_fader(engines, engine_gain)
 	_fader(music, music_gain)
 	_fader(background, ambience_gain)
 

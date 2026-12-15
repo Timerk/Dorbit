@@ -12,6 +12,7 @@ var master: HSlider
 var effects: HSlider
 var music: HSlider
 var ambience: HSlider
+var engines: HSlider
 var night_mode: CheckButton
 var mute: CheckButton
 var fullscreen: CheckButton
@@ -331,8 +332,10 @@ func build_audio(rows: VBoxContainer) -> void:
 	master = audio_fader(rows, "Master volume", "master")
 	music = audio_fader(rows, "Music", "music")
 	effects = audio_fader(rows, "Effects volume", "effects")
-	ambience = audio_fader(rows, "Engines & ambience", "ambience")
-	ambience.tooltip_text = "Adjust continuous engine and environment sounds within the effects mix."
+	engines = audio_fader(rows, "Engines", "engines")
+	engines.tooltip_text = "Adjust your drive, steering jets and boost within the effects mix."
+	ambience = audio_fader(rows, "Environment", "ambience")
+	ambience.tooltip_text = "Adjust station, sector, gate and alien ambience within the effects mix."
 	rows.add_child(HSeparator.new())
 	night_mode = checkbox(rows, "Night mode", func(value: bool):
 		sector.audio.night_mode = value
@@ -687,6 +690,7 @@ func sync_controls() -> void:
 	effects.set_value_no_signal(sector.audio.effects * 100.0)
 	music.set_value_no_signal(sector.audio.music * 100.0)
 	ambience.set_value_no_signal(sector.audio.ambience * 100.0)
+	engines.set_value_no_signal(sector.audio.engines * 100.0)
 	night_mode.set_pressed_no_signal(sector.audio.night_mode)
 	mute.set_pressed_no_signal(sector.audio.muted)
 	sync_fullscreen()

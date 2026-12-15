@@ -241,22 +241,25 @@ The rendered replay covers click/Tab selection, fire-state reasons using real co
 
 #### Client sound and music
 
-Each of the twelve player hulls has its own synthesized engine sound. Acceleration, braking,
-steering, strafe and boost drive the layers for the local pilot. The departure
+Each of the twelve player hulls has its own synthesized engine and boost sounds.
+Acceleration, braking, steering and strafe shape the local drive, with separate
+jet sounds for the four propulsion families. The departure
 tracks the pad release, exterior cut and chase camera. Skipping fades the flyby.
 Short launches, confirmed docking and successful jumps have separate cues.
 Station traffic, each sector's background, nearby gates and visible aliens change
-with the listener's location.
+with the listener's location. Each region has two contact calls and intermittent
+activity. Calls follow their source while it remains alive and visible.
 
 *Night Meridian* is an original five-movement, 224-bar score at 96 BPM. Its
-exploration and combat arrangements share a cycle lasting 9 minutes and 20 seconds. A separate
-32-bar pulse responds to critical hull during combat and to radiation. Confirmed
-kills can add a short musical reply, and gate victory has its own cadence.
+exploration, combat and danger arrangements share a cycle lasting 9 minutes and
+20 seconds. Combat alternates percussion with quieter passages. Critical hull
+during combat and radiation bring in the danger part. Confirmed kills can add
+one of three short replies tuned to the current bar. Gate victory has its own cadence.
 Changes follow existing client state and require no extra network messages.
 
 Settings > Audio saves master, effects, music, engines and ambience, night mode
 and mute in `user://audio.cfg`. Effects also controls engines and ambience. Their
-own slider lets pilots reduce continuous sounds while retaining impacts and
+separate sliders let pilots reduce continuous sounds while retaining impacts and
 alerts. Night mode narrows the dynamic range. Existing volume and mute choices
 survive the update. A limiter protects the combined mix. Balance and long-session
 comfort remain subject to listening tests on player hardware.
