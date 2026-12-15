@@ -30,8 +30,10 @@ var arm: SpringArm3D
 var station_walls: Array[AABB] = []
 var chase_correction := Vector3.ZERO
 var launch_eye := Transform3D.IDENTITY
+var launch_attitude := Basis.IDENTITY
+var launch_fov := 75.0
 var launch_blend := 0.0
-const LAUNCH_BLEND_TIME := 0.34
+const LAUNCH_BLEND_TIME := 0.44
 var pending_look: Vector2 = Vector2.ZERO
 var ship_model: String = "liberator"
 var radiation_exposure: float = 0.0
@@ -176,10 +178,14 @@ func _process(delta: float) -> void:
 ## of the short arc and the last frame uses the ordinary chase solver.
 func leave_launch_shot(shot: Camera3D, hull: Node3D, inside: bool) -> void:
 	var view := global_basis.inverse() * shot.global_basis
+	launch_attitude = global_basis.inverse() * hull.global_basis
 	if inside:
+		# The model in the bay points away from the station. Preserve its
+		# camera-relative pose without spinning the live hull through 180°.
 		view = hull.global_basis.inverse() * shot.global_basis
+		launch_attitude = Basis.IDENTITY
 	var offset := shot.global_basis.inverse() * (shot.global_position - hull.global_position)
-	offset.z *= tan(deg_to_rad(shot.fov * 0.5)) / tan(deg_to_rad(camera.fov * 0.5))
+	launch_fov = shot.fov
 	launch_eye = Transform3D(view, offset)
 	launch_blend = LAUNCH_BLEND_TIME
 	settle_launch_eye(0.0)
@@ -189,9 +195,11 @@ func settle_launch_eye(delta: float) -> void:
 	launch_blend = maxf(0.0, launch_blend - delta)
 	if MenuMotion.reduced or map_id != 0 or not alive:
 		launch_blend = 0.0
+	var weight := smoothstep(0.0, LAUNCH_BLEND_TIME, launch_blend)
+	model.basis = Basis.IDENTITY.slerp(launch_attitude, weight)
+	camera.fov = lerpf(75.0, launch_fov, weight)
 	if launch_blend == 0.0:
 		return
-	var weight := smoothstep(0.0, LAUNCH_BLEND_TIME, launch_blend)
 	var origin := model.global_position
 	var chase := camera.global_basis
 	var offset := chase.inverse() * (camera.global_position - origin)
@@ -432,7 +440,9 @@ func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis) -> void
 
 ## Cosmetic banking and boost field of view; never part of the simulation.
 func present_motion(delta: float, movement: Vector3) -> void:
-	if not render_enabled:
+	# The skip arc owns the cosmetic attitude and lens only. The pilot's
+	# transform, steering and thrust remain live for the entire handoff.
+	if not render_enabled or launch_blend > 0.0:
 		return
 	camera.fov = lerpf(camera.fov, 83.0 if boosting else 75.0, delta * 3.0)
 	movement = movement.limit_length()

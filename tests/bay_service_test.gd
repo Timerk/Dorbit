@@ -4,7 +4,19 @@ extends "res://tests/encounter_test.gd"
 
 func run() -> void:
 	var service := BayService.new()
+	var hull := ShipCatalog.model_scene("phoenix")
+	root.add_child(hull)
+	service.fit(hull, "phoenix")
+	hull.free()
 	root.add_child(service)
+	check(service.shoes.size() == 2 and service.rams.multimesh.instance_count == 4 * BayService.RAM_PARTS,
+		"Both pairs of telescoping supports are present on the Pinhole lift")
+	for pad in service.shoes:
+		var contact := BayService.support_height(.41, pad)
+		check(is_equal_approx(contact, BayDeparture.lift_height(.41) + pad.y)
+			and contact - BayService.support_height(0, pad) > .5, "Supports carry the keel through unlock")
+		check(BayService.support_height(.65, pad) < BayDeparture.lift_height(.65) + pad.y - 1.0
+			and BayService.support_height(.85, pad) < BayService.DECK, "Shoes drop away and clear the deck")
 	check(service.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		and not service.wash.shadow_enabled, "Pad equipment and reflected light cast no shadows")
 	var tip := Vector3.UP * BayService.BOOM_LENGTH

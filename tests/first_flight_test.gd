@@ -232,12 +232,17 @@ func check_departure(client: Sector) -> void:
 	client.departure.elapsed = BayDeparture.CUT + 0.42
 	client.departure.frame(0.0)
 	var screen_pos := client.departure.unproject_position(client.departure.hull.global_position)
+	var nose := client.departure.unproject_position(client.departure.hull.to_global(Vector3.FORWARD))
+	var lens := client.departure.fov
 	skip.pressed = true
 	skip.keycode = KEY_W
 	client.get_viewport().push_input(skip)
 	check(client.departure == null and pilot.camera.current and client.hud.visible, "The first flight input immediately restores the chase view")
 	check(pilot.launch_blend > 0.0 and pilot.camera.unproject_position(pilot.model.global_position).distance_to(screen_pos) < 2.0,
 		"Skipping during the turn preserves the ship's screen position on the live camera")
+	check(is_equal_approx(pilot.camera.fov, lens)
+		and pilot.camera.unproject_position(pilot.model.to_global(Vector3.FORWARD)).distance_to(nose) < 2.0,
+		"The live hull preserves the last broadside heading and field of view")
 	check(peer.model.visible and peer.model.transform.is_equal_approx(rest), "Skipping the departure also restores the joining ship")
 	check(peer.exhaust.is_processing() and peer.exhaust.throttle == ShipExhaust.IDLE_THROTTLE, "Skipping restores live exhaust tracking")
 	peer.free()

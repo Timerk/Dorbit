@@ -7,6 +7,8 @@ const TAB_COUNT := 7
 const BOOM_LENGTH := 2.85
 const PIVOT := Vector3(5.72, -8.35, 0.25)
 const DECK := -8.97
+const SHOE_PARTS := 4
+const RAM_PARTS := 5
 const Berth := preload("res://scripts/ship_service_berth.gd")
 
 var hull_size := 7.0
@@ -21,6 +23,7 @@ var lamp: int
 var tabs: int
 var pistons: int
 var shoes: Array[Vector3] = []
+var rams: MultiMeshInstance3D
 
 
 func fit(hull: Node3D, model: String) -> void:
@@ -62,11 +65,10 @@ func _ready() -> void:
 		block(Vector3(4.68, -8.82, 1.52 + i * 2.03), Vector3(0.55, 0.025, 0.12), StationOperations.CLEAR, 2.0)
 	pistons = parts.size()
 	for pad in shoes:
-		block(Vector3.ZERO, Vector3(.56, .26, .80), StationOperations.GRAPHITE)
-		block(Vector3.ZERO, Vector3(.36, 1.0, .54), StationOperations.COBALT)
-		block(Vector3.ZERO, Vector3(.22, 1.0, .32), StationOperations.STEEL)
-		block(Vector3.ZERO, Vector3(.52, .12, .70), StationOperations.ENAMEL)
-		block(Vector3.ZERO, Vector3(.44, .08, .63), StationOperations.GRAPHITE)
+		block(Vector3(0, .04, 0), Vector3(.46, .10, .78), StationOperations.STEEL, StationOperations.GUIDE)
+		block(Vector3(0, -.13, 0), Vector3(.40, .12, .62), StationOperations.STEEL)
+		block(Vector3(0, -.04, 0), Vector3(.38, .08, .56), StationOperations.GRAPHITE)
+		block(Vector3(0, -.13, -.315), Vector3(.31, .07, .018), StationOperations.WORK, StationOperations.BEZEL)
 
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -76,6 +78,8 @@ func _ready() -> void:
 	multimesh.custom_aabb = AABB(Vector3(-10, -12, -2), Vector3(20, 8, 17))
 	for i in multimesh.instance_count:
 		multimesh.set_instance_custom_data(i, finishes[i % parts.size()])
+	if not shoes.is_empty():
+		build_rams(paint)
 	wash.omni_range = 7.5
 	wash.omni_attenuation = 1.25
 	wash.light_specular = 0.36
@@ -98,6 +102,34 @@ func block(center: Vector3, size: Vector3, color: Color, finish := 0.0) -> void:
 	finishes.append(Color(color, finish))
 
 
+func build_rams(paint: ShaderMaterial) -> void:
+	# Foot, barrel, locking ring, polished rod and upper seal, in one draw.
+	var sleeve := CylinderMesh.new()
+	sleeve.height = 1.0
+	sleeve.radial_segments = 12
+	sleeve.rings = 0
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_custom_data = true
+	batch.mesh = sleeve
+	batch.instance_count = 2 * shoes.size() * RAM_PARTS
+	batch.custom_aabb = multimesh.custom_aabb
+	var metals := [StationOperations.GRAPHITE, Color("49505a"), Color("d78232"),
+		StationOperations.PEARL, StationOperations.GRAPHITE]
+	for i in batch.instance_count:
+		batch.set_instance_custom_data(i, Color(metals[i % RAM_PARTS], 0.0))
+	rams = MultiMeshInstance3D.new()
+	rams.multimesh = batch
+	rams.material_override = paint
+	rams.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rams)
+
+
+func sleeve_at(index: int, center: Vector3, diameter: float, height: float) -> void:
+	var scale_axes := Basis.from_scale(Vector3(diameter, height, diameter))
+	rams.multimesh.set_instance_transform(index, Transform3D(scale_axes, center))
+
+
 static func arm_pose(side: float, seconds: float) -> Transform3D:
 	var fold := smoothstep(0.08, 0.78, seconds)
 	var lower := smoothstep(0.76, 1.12, seconds)
@@ -116,16 +148,20 @@ func place_shoes(side: float, offset: int, seconds: float) -> void:
 		var pad := shoes[index]
 		var top := support_height(seconds, pad)
 		var base := minf(DECK, top - 0.36)
-		var stroke := top - base - 0.16
-		var first := pistons + index * 5
-		for i in 5:
+		var stroke := top - base - 0.18
+		var first := pistons + index * SHOE_PARTS
+		var foot := Vector3(pad.x * side, base, pad.z)
+		var ram := (index + (shoes.size() if side > 0 else 0)) * RAM_PARTS
+		sleeve_at(ram, foot + Vector3.UP * .12, .42, .15)
+		sleeve_at(ram + 1, foot + Vector3.UP * stroke * .28, .31, stroke * .56)
+		sleeve_at(ram + 2, foot + Vector3.UP * stroke * .56, .36, .10)
+		sleeve_at(ram + 3, foot + Vector3.UP * stroke * .50, .18, stroke)
+		sleeve_at(ram + 4, foot + Vector3.UP * (stroke - .04), .28, .10)
+		for i in SHOE_PARTS:
 			var piece := parts[first + i]
-			piece.origin = Vector3(pad.x * side, base + 0.06, pad.z)
-			if i == 1 or i == 2:
-				piece.basis.y *= stroke * (0.62 if i == 1 else 1.0)
-				piece.origin.y = base + piece.basis.y.y * 0.5
-			elif i >= 3:
-				piece.origin.y = top - (0.14 if i == 3 else 0.04)
+			piece.origin += foot
+			if i > 0:
+				piece.origin.y += top - base
 			multimesh.set_instance_transform(offset + first + i, piece)
 
 
