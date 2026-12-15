@@ -7,6 +7,8 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 uniform vec4 core_color : source_color = vec4(0.78, 0.97, 1.0, 1.0);
 uniform vec4 plume_color : source_color = vec4(0.18, 0.5, 1.0, 1.0);
 uniform vec4 boost_color : source_color = vec4(0.45, 0.78, 1.0, 1.0); // Boost runs hotter blue, not a new hue.
+// A needle pinches just after the lip. Broad drives hold their section further aft.
+uniform float neck_power = 0.75;
 uniform float throttle : hint_range(0.0, 1.0) = 0.0;
 uniform float boost : hint_range(0.0, 1.0) = 0.0;
 // Where the tail has drifted, sideways from the nozzle axis, in plume radii (local x, z).
@@ -29,7 +31,7 @@ void vertex() {
 	along = 0.5 - VERTEX.y;
 	// A tight collimated neck that narrows to a fine tail, with a slow throb.
 	float throb = 1.0 + 0.1 * sin(along * 9.0 - TIME * 14.0 + seed * 6.0) * along;
-	VERTEX.xz *= mix(1.0, 0.1, pow(along, 0.75)) * throb;
+	VERTEX.xz *= mix(1.0, 0.1, pow(along, neck_power)) * throb;
 	// Turbulence sways the far plume; motion bends it into a curve that trails the ship.
 	float speed = mix(5.0, 8.0, boost);
 	vec2 sway = vec2(noise1(along * 2.6 - TIME * speed + seed * 11.0), noise1(along * 2.6 - TIME * speed * 0.87 + seed * 7.0 + 31.0)) - 0.5;
