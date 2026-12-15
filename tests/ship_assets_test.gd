@@ -66,6 +66,13 @@ func check_coatings(id: String, part: MeshInstance3D) -> bool:
 		if id == "liberator" and label == "Blue grey armor":
 			if active.albedo_color.b <= active.albedo_color.r or active.clearcoat <= source.clearcoat:
 				return fail("Waymark must keep its blue armor and distinct top coat.")
+		if id == "bigboy" and label == "Blue grey armor" and active.clearcoat <= source.clearcoat:
+			return fail("Ballast needs a polished pressure shell.")
+		if label == "Satin silver armor":
+			if id == "goliath" and active.metallic >= source.metallic * 0.5:
+				return fail("Longspan's ceramic shell must stay diffuse.")
+			if id == "leonov" and (active.albedo_color.r >= active.albedo_color.b or active.metallic < source.metallic * 0.75):
+				return fail("Farreach must retain blue steel in both renderers.")
 		var wing_skin := (id == "nostromo" and label == "Graphite nose armor") or (
 			id == "spearhead" and label == "Gunmetal")
 		if wing_skin:
