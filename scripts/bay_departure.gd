@@ -23,6 +23,43 @@ var escort_rest: Transform3D
 var escort_ahead := false
 
 
+## Carry the last visible pose across a skip. The replicated body still
+## drives this pivot, so a moving neighbor responds to input throughout.
+class EscortReturn extends Node3D:
+	const DURATION := 0.62
+	var peer: Pilot
+	var initial: Transform3D
+	var wing: float
+	var elapsed := 0.0
+
+	func begin(pilot: Pilot, pose: Transform3D, side: float) -> void:
+		peer = pilot
+		wing = side
+		initial = peer.global_transform.affine_inverse() * pose
+		transform = initial
+		peer.add_child(self)
+		peer.model.reparent(self, false)
+
+	func _process(delta: float) -> void:
+		if not is_instance_valid(peer.model) or peer.model.get_parent() != self:
+			queue_free()
+			return
+		elapsed += delta
+		if elapsed >= DURATION or not peer.alive or peer.map_id != 0 or MenuMotion.reduced:
+			peer.model.reparent(peer, false)
+			queue_free()
+			return
+		# Ease out over the outside wing, clear of the steering pilot, then
+		# fall into formation with zero relative velocity at the join.
+		var t := elapsed / DURATION
+		var u := smoothstep(0.0, 1.0, t)
+		var lift := minf(1.0, initial.origin.length() / 4.0)
+		var bend := Vector3(wing * 2.4, 1.5, 0) * lift
+		var point := initial.origin.bezier_interpolate(
+			initial.origin + bend, bend * 0.55, Vector3.ZERO, u)
+		transform = Transform3D(initial.basis.slerp(Basis.IDENTITY, u), point)
+
+
 static func play(client: Sector) -> void:
 	if client.settings.reduce_motion or client.browser or client.departure != null:
 		return
@@ -237,15 +274,22 @@ func _exit_tree() -> void:
 func finish(skipped := false) -> void:
 	if is_queued_for_deletion():
 		return
-	release_escort()
 	var pilot := sector.player
 	if pilot.alive and pilot.map_id == 0 and not sector.paused and not sector.preflight \
 			and not MenuMotion.reduced and current and sector.session.active:
 		if skipped:
 			pilot.leave_launch_shot(self, hull, elapsed < CUT)
+			if elapsed >= CUT and is_instance_valid(escort) and is_instance_valid(escort_model) \
+					and escort.model == escort_model and escort_model.is_visible_in_tree() and escort.alive:
+				# The live camera is anchored to the real ship, metres from
+				# the shot. Preserve the neighbor's camera-space transform too.
+				var relative := global_transform.affine_inverse() * escort_model.global_transform
+				var pose := pilot.camera.global_transform * relative * escort_rest.affine_inverse()
+				EscortReturn.new().begin(escort, pose, -1.0 if escort_ahead else 1.0)
 		# Let the drive cool in the live view instead of cutting to parked jets.
 		pilot.exhaust.throttle = drive.throttle
 		pilot.exhaust.present()
+	release_escort()
 	sector.player.model.show()
 	sector.player.camera.make_current()
 	sector.departure = null

@@ -93,7 +93,8 @@ func set_ship_model(value: String) -> void:
 		return
 	ship_model = value
 	if render_enabled and is_instance_valid(model):
-		remove_child(model)
+		# A remote hull can still be on its short visual return from launch.
+		model.get_parent().remove_child(model)
 		model.queue_free()
 		attach_model()
 		if is_instance_valid(arm):
@@ -462,17 +463,23 @@ func present_motion(delta: float, movement: Vector3) -> void:
 	var rate := 15.0
 	var bank := 0.43
 	var pitch := 0.09
+	var yaw := 0.0
 	match exhaust.drive:
 		ShipFinish.Drive.NEEDLE:
-			rate = 32.0
-			bank = 0.68
-			pitch = 0.15
+			rate = 36.0
+			bank = 0.98
+			pitch = 0.26
+			# The short nose bites into the turn ahead of the thrusters.
+			yaw = 0.13 * clampf(turn, -1.0, 1.0)
 		ShipFinish.Drive.REACTOR, ShipFinish.Drive.TURBINE:
-			rate = 7.5
+			rate = 7.5 + 6.0 * (1.0 - smoothstep(0.0, 20.0, travel.length()))
 			bank = 0.32
-			pitch = 0.12
+			pitch = 0.14
+			# The broad hull keeps pointing down its previous line of
+			# travel. The stern swings through as lateral drift bleeds off.
+			yaw = -0.36 * clampf(turn + drift / 21.0, -1.0, 1.0)
 	var roll := clampf(turn * bank - movement.x * 0.23, -bank, bank)
-	var target := Vector3(load_factor * pitch, 0, roll)
+	var target := Vector3(load_factor * pitch, yaw, roll)
 	# Exact critically damped spring step. The hull carries angular momentum
 	# across a change of command, without oscillating around the aim line.
 	var offset := model.rotation - target

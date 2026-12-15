@@ -162,6 +162,34 @@ func run() -> void:
 		shot.finish()
 		check(preceding.model.position.is_zero_approx() and preceding.exhaust.is_processing(),
 			"Skipping in the second seat immediately releases the lead")
+		BayDeparture.play(second)
+		var interrupted := second.departure
+		interrupted.join_launch(preceding, true)
+		interrupted.elapsed = 2.07
+		interrupted.frame(0.0)
+		var seen := interrupted.global_transform.affine_inverse() * preceding.model.global_transform
+		interrupted.finish(true)
+		var live := second.player.camera
+		var resumed := live.global_transform.affine_inverse() * preceding.model.global_transform
+		check(second.departure == null and live.current and second.hud.visible
+			and preceding.exhaust.is_processing() and preceding.global_transform.is_equal_approx(berth),
+			"Skipping releases steering and the neighbor's drive without moving its body")
+		check(resumed.origin.distance_to(seen.origin) < 0.001 and resumed.basis.is_equal_approx(seen.basis),
+			"The neighbor keeps its full view-space pose on the first playable frame")
+		var glide := preceding.model.get_parent() as BayDeparture.EscortReturn
+		check(glide != null, "The lead has its own visual path back to formation")
+		if glide != null:
+			var last := preceding.model.global_position
+			var largest := 0.0
+			for step in 40:
+				if glide.is_queued_for_deletion():
+					break
+				glide._process(1.0 / 60.0)
+				largest = maxf(largest, last.distance_to(preceding.model.global_position))
+				last = preceding.model.global_position
+			check(largest < 1.0 and preceding.model.get_parent() == preceding
+				and preceding.model.position.is_zero_approx() and preceding.global_transform.is_equal_approx(berth),
+				"The wing settles continuously onto the replicated pose")
 	else:
 		check(false, "The second pilot has a departure")
 	joining.set_ship_model("liberator")

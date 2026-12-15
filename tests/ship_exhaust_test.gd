@@ -297,6 +297,10 @@ func check_attitude(world: Node3D) -> void:
 	var heavy := sample_attitude(world, "aegis")
 	check(light[127].x > medium[127].x and medium[127].x > heavy[127].x, "Pinhole pitches into boost first")
 	check(light[175].z > 0.5 and medium[175].z > 0.2 and heavy[175].z < 0.1, "Mouse steering banks each hull at its own rate")
+	check(light[175].y > 0.1 and light[175].z > 0.85 and heavy[175].y < 0.0,
+		"Pinhole leads with the nose while Havenframe turns across its old heading")
+	check(absf(light[205].y) < 0.01 and heavy[205].y < -0.25 and heavy[249].y < -0.1,
+		"The heavy stern swings through braking after the needle levels off")
 	check(light[202].x < -0.1 and heavy[202].x > 0.0, "Havenframe takes longer to pitch into braking")
 	check(light[205].z < 0.01 and heavy[205].z > 0.1, "Havenframe carries the bank through release")
 	check(heavy[225].x < -0.08, "Havenframe loads up under sustained braking")
