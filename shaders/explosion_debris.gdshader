@@ -8,6 +8,7 @@ instance uniform float heat = 1.0;
 instance uniform float seed = 0.0;
 instance uniform vec4 plating : source_color = vec4(0.52, 0.65, 0.8, 1.0);
 instance uniform vec4 rim_paint : source_color = vec4(0.0);
+instance uniform bool engine_bank = false;
 varying vec3 local_position;
 varying float edge;
 
@@ -60,18 +61,30 @@ void fragment() {
 		// average together at patrol range, so paint the full outside rail.
 		float x = local_position.x + 0.055 * (grain - 0.5);
 		float z = local_position.z;
-		float fracture = 1.0 - smoothstep(-1.45, -1.23, x);
-		// Follow the bent leading edge back under the spar. The dark
-		// mechanical side faces into the notch, away from the light.
-		float crown = 1.0 - smoothstep(-0.25, 0.0, z);
-		float rail = max(crown, max(smoothstep(0.07, 0.33, x), smoothstep(0.81, 1.08, z)));
-		float enamel = max(COLOR.g * 0.38, rail);
-		vec3 paint = mix(rim_paint.rgb, plating.rgb, crown * 0.45);
-		vec3 steel = vec3(0.055, 0.079, 0.118);
-		ALBEDO = mix(steel, paint * 0.46, enamel);
-		EMISSION = mix(steel, paint * (0.86 + 0.28 * soot + rail * 0.62), enamel);
-		EMISSION += COLOR.b * vec3(0.18, 0.27, 0.36) * (1.0 - rail);
-		EMISSION += hot * (fracture * 2.4 + seam * 0.15) * h;
+		float rail;
+		float vent;
+		float cut;
+		if (engine_bank) {
+			// Twin red fins above a dark engine block. The two hot
+			// exhaust slots die away with the fracture between the banks.
+			rail = max(1.0 - smoothstep(-0.50, -0.37, z), smoothstep(0.18, 0.30, x));
+			float slots = 1.0 - smoothstep(0.06, 0.12, abs(abs(x + 0.6) - 0.29));
+			vent = slots * (1.0 - smoothstep(0.12, 0.21, abs(z + 0.10)));
+			cut = (1.0 - smoothstep(-1.34, -1.12, x)) * smoothstep(-0.42, -0.26, z);
+		} else {
+			// The cold underside stays visible inside the Scout's curve.
+			float bend = length(vec2(x + 0.47, z - 0.35));
+			rail = smoothstep(0.68, 0.83, bend);
+			rail *= smoothstep(-1.06, -0.85, x);
+			vent = 1.0 - smoothstep(0.06, 0.14, length(vec2(x + 0.85, z + 0.08)));
+			cut = 1.0 - smoothstep(-1.46, -1.18, x);
+		}
+		vec3 steel = vec3(0.045, 0.068, 0.097);
+		vec3 paint = mix(rim_paint.rgb, plating.rgb, COLOR.g * 0.22);
+		ALBEDO = mix(steel, paint * 0.46, rail);
+		EMISSION = mix(steel, paint * (1.24 + 0.4 * soot), rail);
+		EMISSION += COLOR.b * vec3(0.17, 0.26, 0.38) * (1.0 - rail);
+		EMISSION += (hot * (cut * 2.9 + seam * 0.15) + vec3(2.6, 1.7, 0.94) * vent) * h;
 	} else if (COLOR.a < 0.5) {
 		// The large wings carry one continuous cut. Keep the far edge
 		// cool and the enamel saturated as the burn recedes inboard.

@@ -390,7 +390,8 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 	var lead := effect.get_child(0) as MeshInstance3D
 	var lead_mesh := lead.mesh
 	silhouettes[lead_mesh.get_aabb().size] = true
-	check(lead.scale.x > width * 0.28 and sections == mains + (2 if connected else 0),
+	var extra_sections: int = {"Scout": 2, "Sentinel": 3, "Heavy": 0}[alien.kind]
+	check(lead.scale.x > width * 0.28 and sections == mains + extra_sections,
 		alien.kind + " keeps its main sections and full-width pieces of the connected wing")
 	check(effect.get_child_count() >= 5 and effect.get_child_count() <= 8, alien.kind + " stays inside the draw budget")
 	effect.free()
@@ -403,10 +404,16 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 
 
 func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
+	# A 120 m target plus the chase camera's setback.
+	var camera := Camera3D.new()
+	camera.position = Vector3.BACK * 135.0
+	root.add_child(camera)
+	camera.make_current()
 	var before := get_processed_tweens()
 	var effect := CombatEffect.new()
 	alien.add_child(effect)
 	var wreck := CombatVfx.breakup_at(alien, alien.global_position, size, alien)
+	camera.free()
 	CombatVfx.hull_fire(effect, size, wreck, true)
 	wreck.paint_plating(alien)
 	var pieces: Array[MeshInstance3D] = []
@@ -446,6 +453,7 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 		tween.pause()
 		tween.custom_step(0.3)
 	var spread := pieces[0].position.distance_to(pieces[1].position)
+	var first_position := wreck.frame.inverse() * pieces[0].position / width
 	check(spread > width * 0.9 and spread < width * 1.65 and pieces[0].transform.is_equal_approx(pieces[mains].transform)
 		and pieces[1].transform.is_equal_approx(pieces[mains + 1].transform),
 		alien.kind + " wings stay assembled as they clear the first flash")
@@ -474,9 +482,21 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 		if alien.kind == "Scout":
 			check(tip.position.x < -0.3 and spar.mesh.get_aabb().position.z > -0.4,
 				"Scout has a low spar and inward hook")
+			var high := wreck.frame.inverse() * shoulder.position / width
+			check(first_position.y > 0.62 and high.y > 1.65 and high.x > first_position.x * 2.2,
+				"Scout lifts above the burst and rolls out across it")
 		else:
 			check(tip.position.x > -0.2 and spar.mesh.get_aabb().position.z < -0.7,
 				"Sentinel has a tall inner fin and outward claw")
+			var separation := wreck.frame.inverse() * (shoulder.position - pieces[1].position) / width
+			check(separation.x > 3.0 and absf(separation.y) < 0.5
+				and shoulder.basis.x.normalized().dot(pieces[1].basis.x.normalized()) > -0.4,
+				"Sentinel engines split laterally and tumble at independent rates")
+			check(pieces.size() == 7 and pieces[6].transform.is_equal_approx(pieces[1].transform)
+				and pieces[6].get_instance_shader_parameter("engine_bank") == true,
+				"The secondary Sentinel bank retains its own fork after its claw breaks off")
+		check(projected_pixels([shoulder, blade, spar]) > 155,
+			alien.kind + " retains a broad silhouette clear of the flash at patrol range")
 		for tween: Tween in local_tweens:
 			if tween.is_valid():
 				tween.custom_step(0.23)
@@ -485,19 +505,47 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 			and shoulder.global_basis.y.normalized().dot(wreck.frame.z) > 0.9
 			and shoulder.global_basis.x.normalized().dot(wreck.frame.x) > 0.86,
 			alien.kind + " exposes a broad, slowly rolling face through the first second")
+		check(projected_pixels([shoulder, blade, spar]) > 155,
+			alien.kind + " keeps its projected area through the first second")
+		if alien.kind == "Sentinel":
+			check(pieces[1].transform.is_equal_approx(pieces[6].transform)
+				and projected_pixels([pieces[1], pieces[6]]) > 100,
+				"Sentinel still shows two substantial independent banks at one second")
 		for tween: Tween in local_tweens:
 			if tween.is_valid():
 				tween.custom_step(0.28)
-		check(shoulder.get_parent() == alien and blade.get_parent() == alien
-			and shoulder.global_position.distance_to(blade.global_position) > width * 0.16
-			and not pieces[1].is_in_group("coasting_plates"),
-			alien.kind + " shoulder and freed blade coast in the original two slots after loot appears")
+		var second := blade if alien.kind == "Scout" else pieces[1]
+		check(shoulder.get_parent() == alien and second.get_parent() == alien
+			and shoulder.global_position.distance_to(second.global_position) > width * 0.16
+			and get_nodes_in_group("coasting_plates").size() == 2,
+			alien.kind + " retains its two major sections in the original two slots after loot appears")
 		shoulder.free()
-		blade.free()
+		second.free()
 	else:
 		check(pieces[0].position.distance_to(pieces[mains].position) > 0.1 * width,
 			"Heavy first blade still tears loose during the second burn")
 	effect.free()
+
+
+## Count actual triangle coverage at 960 x 600 and 75 degrees, excluding
+## gaps in the outline, overlapping panels, smoke, and the HUD.
+func projected_pixels(shells: Array[MeshInstance3D]) -> int:
+	var covered := {}
+	var focal := 300.0 / tan(deg_to_rad(37.5))
+	for shell in shells:
+		var vertices: PackedVector3Array = shell.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for i in range(0, vertices.size(), 3):
+			var face: Array[Vector2] = []
+			for j in 3:
+				var point := shell.to_global(vertices[i + j])
+				face.append(Vector2(point.x, point.y) * focal / (135.0 - point.z))
+			var bounds := Rect2(face[0], Vector2.ZERO).expand(face[1]).expand(face[2])
+			for x in range(floori(bounds.position.x), ceili(bounds.end.x)):
+				for y in range(floori(bounds.position.y), ceili(bounds.end.y)):
+					var pixel := Vector2(x, y) + Vector2.ONE * 0.5
+					if Geometry2D.point_is_inside_triangle(pixel, face[0], face[1], face[2]):
+						covered[pixel] = true
+	return covered.size()
 
 
 func anonymous_sections(parent: Node3D, size: float) -> Array:
