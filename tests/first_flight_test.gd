@@ -296,8 +296,8 @@ func check_bay_warmup(client: Sector) -> void:
 		if warmup.shown_groups == warmup.total_groups and client.player.camera.current and not viewport.disable_3d:
 			var cargo := client.get_node_or_null("WarmupExtraCargo") as MeshInstance3D
 			var light := client.find_child("EffectLightWarmup", true, false) as OmniLight3D
-			if cargo != null and light != null and client.player.camera.is_position_in_frustum(cargo.global_position):
-				cargo_light_states[light.visible] = true
+			if cargo != null and client.player.camera.is_position_in_frustum(cargo.global_position):
+				cargo_light_states[light != null and light.visible] = true
 		var camera := viewport.get_camera_3d()
 		if camera != null and camera == warmup.approach_camera and not viewport.disable_3d:
 			var fill := camera.get_node_or_null("FlightLightWarmup") as OmniLight3D
@@ -315,9 +315,11 @@ func check_bay_warmup(client: Sector) -> void:
 		check(approach_poses.size() == 3 and approach_poses.values().count(true) == 1,
 			"Compatibility draws the tower, upper deck and a single open-space view with the flight light")
 		check(cargo_light_states.size() == 2, "Compatibility draws cargo with and without the combat light before launch")
-		check(not client.has_node("WarmupExtraCargo") and client.loot.meshes.is_empty(), "Warming cargo leaves no collectible or preview mesh")
 	else:
-		check(approach_poses.is_empty() and cargo_light_states.is_empty(), "Only desktop Compatibility needs extra station and cargo views")
+		check(approach_poses.is_empty(), "Only desktop Compatibility needs extra station views")
+		check(cargo_light_states.is_empty() if client.browser else cargo_light_states.has(false),
+			"Forward+ prepares the first cargo drop before launch and the browser skips the desktop probe")
+	check(not client.has_node("WarmupExtraCargo") and client.loot.meshes.is_empty(), "Warming cargo leaves no collectible or preview mesh")
 	var expected := not client.browser and not client.settings.reduce_motion
 	check(poses.size() >= 3 if expected else poses.is_empty(), "Desktop draws the pad, exterior cut and turn behind the menu")
 	check(client.player.camera.current and viewport.disable_3d and client.departure == null,

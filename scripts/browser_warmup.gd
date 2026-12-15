@@ -337,7 +337,9 @@ func add_probes() -> void:
 		sector.add_child(extra)
 		extra.global_position = view * (PROBE_VIEW + Vector3((i - (probe_factories.size() - 1) * 0.5) * PROBE_SPACING * 0.5, PROBE_SPACING * 0.5, 0.0))
 		probes.append(extra)
-	if not sector.browser and not CombatVfx.cinematic():
+	# Forward+ can compile the emissive prism as soon as the first drop
+	# enters the tree, even while the explosion hides it.
+	if not sector.browser:
 		var cargo := ResourceLoot.box_mesh()
 		cargo.name = "WarmupExtraCargo"
 		sector.add_child(cargo)
