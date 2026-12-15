@@ -41,11 +41,12 @@ func _ready() -> void:
 	hull = ShipCatalog.model_scene(pilot.ship_model)
 	hull.top_level = true
 	add_child(hull)
+	service = BayService.new()
+	service.fit(hull, pilot.ship_model)
 	SectorVisuals.configure_texture_filtering(hull, SectorVisuals.texture_filtering_enabled(sector))
 	drive = ShipExhaust.attach(hull, pilot)
 	drive.set_process(false)
 	drive.tracking = true
-	service = BayService.new()
 	service.hull_size = SectorVisuals.destruction_size(pilot)
 	service.top_level = true
 	add_child(service)
@@ -69,19 +70,31 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	# Don't consume the event. The normal flight bindings get this same press.
 	if event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
-		finish()
+		finish(true)
 
 
 func _process(delta: float) -> void:
 	elapsed += delta
 	var pilot := sector.player
+	var steering := not pilot.read_movement().is_zero_approx() or pilot.steering or pilot.boosting
 	if elapsed >= DURATION or sector.paused or sector.preflight or not pilot.alive or pilot.map_id != 0 \
 			or MenuMotion.reduced or not sector.session.active or not current \
-			or not pilot.read_movement().is_zero_approx() or pilot.steering or pilot.boosting \
+			or steering \
 			or pilot.global_position.distance_to(destination) > 0.5:
-		finish()
+		finish(steering and elapsed < DURATION)
 		return
 	frame(delta)
+
+
+static func turn_progress(t: float) -> float:
+	# Keep some approach speed through the last few metres of the bank.
+	return t * (2.0 - t) - 0.14 * t * t * t * (1.0 - t)
+
+
+static func lift_height(seconds: float) -> float:
+	# A short hydraulic stroke takes the weight before thrust takes over.
+	var stroke := smoothstep(0.06, 0.46, seconds)
+	return PAD.y + 0.56 * stroke + (EXIT.y - PAD.y - 0.56) * smoothstep(0.41, CUT, seconds)
 
 
 func frame(delta: float) -> void:
@@ -89,14 +102,13 @@ func frame(delta: float) -> void:
 		present_escort(delta)
 	var origin := Sector.STATION_POSITION
 	var spool := smoothstep(0.12, 0.85, elapsed)
-	var rise := smoothstep(0.1, CUT, elapsed)
 	var run := clampf((elapsed - 0.58) / (CUT - 0.58), 0.0, 1.0)
 	if elapsed < CUT:
 		# Lift off the lit pad, accelerating straight through the clear aperture.
-		var point := origin + Vector3(0, lerpf(PAD.y, EXIT.y, rise), lerpf(PAD.z, EXIT.z, run * run))
+		var point := origin + Vector3(0, lift_height(elapsed), lerpf(PAD.z, EXIT.z, run * run))
 		# The nose lifts as the drives take the load, then levels out
 		# before the exterior pass. The pad and exit poses stay fixed.
-		var trim := smoothstep(0.18, 0.79, elapsed) * (1.0 - smoothstep(0.79, CUT, elapsed))
+		var trim := smoothstep(0.41, 0.79, elapsed) * (1.0 - smoothstep(0.79, CUT, elapsed))
 		hull.global_transform = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, 0.095 * trim), point)
 		# Track toward the side wall as the ship accelerates. Establish its
 		# rightward screen direction before cutting to the exterior broadside.
@@ -109,7 +121,7 @@ func frame(delta: float) -> void:
 		# Cut on motion to the exterior. Leave along +Z and return along -Z,
 		# matching the real ship and chase camera at the end of the turn.
 		var t := (elapsed - CUT) / (DURATION - CUT)
-		var u := t * (2.0 - t)
+		var u := turn_progress(t)
 		var start := origin + EXIT
 		var a := start + Vector3.BACK * 15.0
 		var b := destination + Vector3.BACK * 15.0
@@ -136,7 +148,7 @@ func frame(delta: float) -> void:
 	service.visible = elapsed < CUT
 	if service.visible:
 		service.present(elapsed, spool, hull.global_position - origin, drive.ion_color)
-	drive.throttle = lerpf(ShipExhaust.IDLE_THROTTLE, 0.92, spool * (1.0 - smoothstep(CUT, DURATION, elapsed)))
+	drive.throttle = lerpf(ShipExhaust.IDLE_THROTTLE, 0.92, spool * (1.0 - smoothstep(CUT + 0.72, DURATION + 0.61, elapsed)))
 	drive.record_trail(delta)
 	drive.present()
 
@@ -178,7 +190,7 @@ func present_escort(delta: float) -> void:
 	# The second hull emerges behind and above the first, climbing over
 	# its turn. The final tangent meets the resting pilot's forward axis.
 	var t := clampf((elapsed - CUT) / (DURATION - CUT), 0.0, 1.0)
-	var u := t * (2.0 - t)
+	var u := turn_progress(t)
 	var start := Sector.STATION_POSITION + Vector3(5, 0.5, 9)
 	# From the second seat the prior departure is already clear of the
 	# sill. Keep its wing above the chase ship as the camera passes aft.
@@ -222,10 +234,18 @@ func _exit_tree() -> void:
 	release_escort()
 
 
-func finish() -> void:
+func finish(skipped := false) -> void:
 	if is_queued_for_deletion():
 		return
 	release_escort()
+	var pilot := sector.player
+	if pilot.alive and pilot.map_id == 0 and not sector.paused and not sector.preflight \
+			and not MenuMotion.reduced and current and sector.session.active:
+		if skipped:
+			pilot.leave_launch_shot(self, hull, elapsed < CUT)
+		# Let the drive cool in the live view instead of cutting to parked jets.
+		pilot.exhaust.throttle = drive.throttle
+		pilot.exhaust.present()
 	sector.player.model.show()
 	sector.player.camera.make_current()
 	sector.departure = null

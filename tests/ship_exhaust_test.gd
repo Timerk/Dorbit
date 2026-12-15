@@ -264,6 +264,44 @@ func check_families(world: Node3D) -> void:
 	check(reactor.z < turbine.z, "The compact reactor wash stays inside the turbine arc")
 
 
+## Match the same forward boost, 0.55 rad mouse turn and assisted stop.
+func sample_attitude(world: Node3D, id: String) -> Array[Vector3]:
+	var pilot := Pilot.new()
+	pilot.ship_model = id
+	world.add_child(pilot)
+	var samples: Array[Vector3] = []
+	var arm := pilot.arm.transform
+	var camera := pilot.camera.transform
+	for tick in 294:
+		if tick == 168:
+			pilot.pending_look.x = 0.55
+		var thrust := tick >= 36 and tick < 195
+		pilot.fly_command(STEP, Vector3.FORWARD if thrust else Vector3.ZERO, tick >= 120 and thrust)
+		pilot.exhaust._process(STEP)
+		if tick == 211:
+			if id == "phoenix":
+				check(pilot.exhaust.boost < 0.3, "Pinhole cuts its jets promptly on release")
+			if id == "aegis":
+				check(pilot.exhaust.boost > 0.8, "Havenframe retains a hot wake into braking")
+		samples.append(pilot.model.rotation)
+	check(pilot.arm.transform == arm and pilot.camera.transform == camera, id + " keeps the chase view level")
+	check(is_equal_approx(pilot.rotation.y, 0.55) and is_zero_approx(pilot.rotation.z), id + " banks independently of steering")
+	check(samples[-1].length() < 0.01, id + " settles level after stopping")
+	pilot.free()
+	return samples
+
+
+func check_attitude(world: Node3D) -> void:
+	var light := sample_attitude(world, "phoenix")
+	var medium := sample_attitude(world, "liberator")
+	var heavy := sample_attitude(world, "aegis")
+	check(light[127].x > medium[127].x and medium[127].x > heavy[127].x, "Pinhole pitches into boost first")
+	check(light[175].z > 0.5 and medium[175].z > 0.2 and heavy[175].z < 0.1, "Mouse steering banks each hull at its own rate")
+	check(light[202].x < -0.1 and heavy[202].x > 0.0, "Havenframe takes longer to pitch into braking")
+	check(light[205].z < 0.01 and heavy[205].z > 0.1, "Havenframe carries the bank through release")
+	check(heavy[225].x < -0.08, "Havenframe loads up under sustained braking")
+
+
 func run() -> void:
 	for id: String in ShipCatalog.MODELS:
 		var nozzles: Array = ShipCatalog.info(id).get("exhausts", [])
@@ -284,6 +322,7 @@ func run() -> void:
 			check(point.z > 0.0 and bounds.grow(0.01).has_point(point) and float(nozzle[3]) > 0.0, id + " nozzles sit aft, on the hull, with a radius")
 	var world := Node3D.new()
 	root.add_child(world)
+	check_attitude(world)
 	check_families(world)
 	var pilot := Pilot.new()
 	world.add_child(pilot)

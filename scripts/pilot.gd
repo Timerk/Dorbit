@@ -29,6 +29,9 @@ var camera: Camera3D
 var arm: SpringArm3D
 var station_walls: Array[AABB] = []
 var chase_correction := Vector3.ZERO
+var launch_eye := Transform3D.IDENTITY
+var launch_blend := 0.0
+const LAUNCH_BLEND_TIME := 0.34
 var pending_look: Vector2 = Vector2.ZERO
 var ship_model: String = "liberator"
 var radiation_exposure: float = 0.0
@@ -48,6 +51,7 @@ var time_since_attack: float = 100.0
 var extras_clock: float = 0.0
 var repair_visual: RepairBotVisual
 var exhaust: ShipExhaust
+var hull_angular_velocity := Vector3.ZERO
 var turn_budget: float = 0.0
 ## Facing used by simulate_input(). The server copies it to `rotation`; the
 ## owning client keeps its view in `rotation` instead.
@@ -96,6 +100,7 @@ func set_ship_model(value: String) -> void:
 
 
 func attach_model() -> void:
+	hull_angular_velocity = Vector3.ZERO
 	model = ShipCatalog.model_scene(ship_model)
 	add_child(model)
 	SectorVisuals.configure_texture_filtering(model, SectorVisuals.texture_filtering_enabled(self))
@@ -153,11 +158,49 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if render_enabled and camera.current:
 		arm.position = chase_position() + model.position
+		if launch_blend > 0.0:
+			# Restore the normal spring arm before solving this frame's collision.
+			camera.transform = Transform3D(Basis.IDENTITY, Vector3.BACK * arm.get_hit_length())
+			chase_correction = Vector3.ZERO
 		if not station_walls.is_empty() and camera.get_parent() == arm:
 			clear_station_camera(delta, get_real_velocity())
+		if launch_blend > 0.0:
+			settle_launch_eye(delta)
 	if render_enabled and robot_repairing and not is_instance_valid(repair_visual):
 		repair_visual = RepairBotVisual.new()
 		add_child(repair_visual)
+
+
+## Match the last shot's projected hull position and scale. The live pilot
+## owns the camera immediately, so the first steering input turns both ends
+## of the short arc and the last frame uses the ordinary chase solver.
+func leave_launch_shot(shot: Camera3D, hull: Node3D, inside: bool) -> void:
+	var view := global_basis.inverse() * shot.global_basis
+	if inside:
+		view = hull.global_basis.inverse() * shot.global_basis
+	var offset := shot.global_basis.inverse() * (shot.global_position - hull.global_position)
+	offset.z *= tan(deg_to_rad(shot.fov * 0.5)) / tan(deg_to_rad(camera.fov * 0.5))
+	launch_eye = Transform3D(view, offset)
+	launch_blend = LAUNCH_BLEND_TIME
+	settle_launch_eye(0.0)
+
+
+func settle_launch_eye(delta: float) -> void:
+	launch_blend = maxf(0.0, launch_blend - delta)
+	if MenuMotion.reduced or map_id != 0 or not alive:
+		launch_blend = 0.0
+	if launch_blend == 0.0:
+		return
+	var weight := smoothstep(0.0, LAUNCH_BLEND_TIME, launch_blend)
+	var origin := model.global_position
+	var chase := camera.global_basis
+	var offset := chase.inverse() * (camera.global_position - origin)
+	var view := chase.slerp(global_basis * launch_eye.basis, weight)
+	var wanted := view * offset.lerp(launch_eye.origin, weight)
+	var actual := slide_eye(origin, wanted)
+	if not actual.is_equal_approx(wanted):
+		view = Basis(Quaternion(wanted.normalized(), actual.normalized())) * view
+	camera.global_transform = Transform3D(view, origin + actual)
 
 
 ## The shoulder pivot can start inside a bay wall, so a spring cast from
@@ -271,6 +314,9 @@ func chase_position() -> Vector3:
 
 func reset_health() -> void:
 	super.reset_health()
+	hull_angular_velocity = Vector3.ZERO
+	if is_instance_valid(model):
+		model.rotation = Vector3.ZERO
 	repair_requested = false
 	robot_repairing = false
 	time_since_attack = 100.0
@@ -386,9 +432,44 @@ func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis) -> void
 
 ## Cosmetic banking and boost field of view; never part of the simulation.
 func present_motion(delta: float, movement: Vector3) -> void:
-	if render_enabled:
-		model.rotation.z = lerp_angle(model.rotation.z, -movement.limit_length().x * 0.23, delta * 5.0)
-		camera.fov = lerpf(camera.fov, 83.0 if boosting else 75.0, delta * 3.0)
+	if not render_enabled:
+		return
+	camera.fov = lerpf(camera.fov, 83.0 if boosting else 75.0, delta * 3.0)
+	movement = movement.limit_length()
+	var sector := get_parent() as Sector
+	if sector != null and sector.settings.reduce_motion:
+		hull_angular_velocity = Vector3.ZERO
+		model.rotation = Vector3(0, 0, lerp_angle(model.rotation.z, -movement.x * 0.23, delta * 5.0))
+		return
+
+	# Lead with the mouse, then hold the bank while thrust redirects momentum.
+	# Speed error gives opposite trim under acceleration and assisted braking.
+	var travel := global_basis.transposed() * velocity
+	var drift := travel.x - movement.x * travel.length()
+	var turn := pending_look.x / 0.07 - movement.z * drift / 40.0
+	var speed := boost_speed if boosting else cruise_speed
+	var load_factor := clampf((travel.z - movement.z * speed) / 24.0, -1.0, 1.0)
+	var rate := 15.0
+	var bank := 0.43
+	var pitch := 0.09
+	match exhaust.drive:
+		ShipFinish.Drive.NEEDLE:
+			rate = 32.0
+			bank = 0.68
+			pitch = 0.15
+		ShipFinish.Drive.REACTOR, ShipFinish.Drive.TURBINE:
+			rate = 7.5
+			bank = 0.32
+			pitch = 0.12
+	var roll := clampf(turn * bank - movement.x * 0.23, -bank, bank)
+	var target := Vector3(load_factor * pitch, 0, roll)
+	# Exact critically damped spring step. The hull carries angular momentum
+	# across a change of command, without oscillating around the aim line.
+	var offset := model.rotation - target
+	var slope := hull_angular_velocity + offset * rate
+	var decay := exp(-rate * delta)
+	model.rotation = target + (offset + slope * delta) * decay
+	hull_angular_velocity = (hull_angular_velocity - slope * rate * delta) * decay
 
 
 ## Draws the model and camera `offset` (world space) away from the simulated

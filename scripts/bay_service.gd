@@ -6,6 +6,8 @@ extends MultiMeshInstance3D
 const TAB_COUNT := 7
 const BOOM_LENGTH := 2.85
 const PIVOT := Vector3(5.72, -8.35, 0.25)
+const DECK := -8.97
+const Berth := preload("res://scripts/ship_service_berth.gd")
 
 var hull_size := 7.0
 var footprint := MeshInstance3D.new()
@@ -17,6 +19,20 @@ var boom: int
 var wrist: int
 var lamp: int
 var tabs: int
+var pistons: int
+var shoes: Array[Vector3] = []
+
+
+func fit(hull: Node3D, model: String) -> void:
+	# The same four contact points as in the fitting bay. The launch model
+	# faces +Z, reversing the fore and aft positions in station space.
+	var keel := INF
+	for mesh: MeshInstance3D in hull.find_children("*", "MeshInstance3D", true, false):
+		var local := hull.global_transform.affine_inverse() * mesh.global_transform
+		var bounds := local * mesh.get_aabb()
+		keel = minf(keel, bounds.position.y)
+	for pad: Vector3 in Berth.SADDLES[ShipCatalog.canonical(model)]:
+		shoes.append(Vector3(pad.x, keel + pad.y, BayDeparture.PAD.z - pad.z))
 
 
 func _ready() -> void:
@@ -44,13 +60,20 @@ func _ready() -> void:
 	# Match flight_line's alignment tabs in the two lift rails.
 	for i in TAB_COUNT:
 		block(Vector3(4.68, -8.82, 1.52 + i * 2.03), Vector3(0.55, 0.025, 0.12), StationOperations.CLEAR, 2.0)
+	pistons = parts.size()
+	for pad in shoes:
+		block(Vector3.ZERO, Vector3(.56, .26, .80), StationOperations.GRAPHITE)
+		block(Vector3.ZERO, Vector3(.36, 1.0, .54), StationOperations.COBALT)
+		block(Vector3.ZERO, Vector3(.22, 1.0, .32), StationOperations.STEEL)
+		block(Vector3.ZERO, Vector3(.52, .12, .70), StationOperations.ENAMEL)
+		block(Vector3.ZERO, Vector3(.44, .08, .63), StationOperations.GRAPHITE)
 
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_custom_data = true
 	multimesh.mesh = BoxMesh.new()
 	multimesh.instance_count = 2 * parts.size()
-	multimesh.custom_aabb = AABB(Vector3(-10, -10.5, -1), Vector3(20, 6, 16))
+	multimesh.custom_aabb = AABB(Vector3(-10, -12, -2), Vector3(20, 8, 17))
 	for i in multimesh.instance_count:
 		multimesh.set_instance_custom_data(i, finishes[i % parts.size()])
 	wash.omni_range = 7.5
@@ -82,6 +105,30 @@ static func arm_pose(side: float, seconds: float) -> Transform3D:
 	return Transform3D(Basis(Vector3.BACK, side * lerpf(0.73, -PI / 2, fold)), pivot)
 
 
+## Carry the keel up through the unlock, then collapse below the launch track.
+static func support_height(seconds: float, pad: Vector3) -> float:
+	var height := BayDeparture.lift_height(minf(seconds, 0.41)) + pad.y
+	return lerpf(height, DECK - 0.36, smoothstep(0.41, 0.84, seconds))
+
+
+func place_shoes(side: float, offset: int, seconds: float) -> void:
+	for index in shoes.size():
+		var pad := shoes[index]
+		var top := support_height(seconds, pad)
+		var base := minf(DECK, top - 0.36)
+		var stroke := top - base - 0.16
+		var first := pistons + index * 5
+		for i in 5:
+			var piece := parts[first + i]
+			piece.origin = Vector3(pad.x * side, base + 0.06, pad.z)
+			if i == 1 or i == 2:
+				piece.basis.y *= stroke * (0.62 if i == 1 else 1.0)
+				piece.origin.y = base + piece.basis.y.y * 0.5
+			elif i >= 3:
+				piece.origin.y = top - (0.14 if i == 3 else 0.04)
+			multimesh.set_instance_transform(offset + first + i, piece)
+
+
 func present(seconds: float, spool: float, ship: Vector3, ion: Color) -> void:
 	var signal_color := StationOperations.ENAMEL.lerp(StationOperations.CLEAR, smoothstep(0.24, 0.45, seconds))
 	var front := StationOperations.shoe_position(seconds) + 2.1
@@ -95,7 +142,8 @@ func present(seconds: float, spool: float, ship: Vector3, ion: Color) -> void:
 			var joint := base if i < boom else (arm if i < wrist else head)
 			multimesh.set_instance_transform(offset + i, joint * parts[i])
 		multimesh.set_instance_custom_data(offset + lamp, Color(signal_color, StationOperations.BEZEL))
-		for i in range(tabs, parts.size()):
+		place_shoes(side, offset, seconds)
+		for i in range(tabs, pistons):
 			var tab := parts[i]
 			tab.origin.x *= side
 			# Raise only the leading pair above the existing rail inserts.

@@ -163,6 +163,14 @@ func check_departure(client: Sector) -> void:
 	var briefing := client.story_sites.comm_time
 	check(not client.hud.visible and not pilot.model.visible, "The launch shows a single hull without flight panels")
 	check(camera.hull.global_position.distance_to(Sector.STATION_POSITION + BayDeparture.PAD) < 1.0, "The active hull lifts from inside the service bay")
+	check(camera.service.shoes.size() == 2, "Two pairs of pressure shoes support the hull")
+	for pad in camera.service.shoes:
+		check(is_equal_approx(BayService.support_height(0.34, pad), BayDeparture.lift_height(0.34) + pad.y)
+			and BayService.support_height(0.34, pad) > BayDeparture.PAD.y + pad.y + 0.3,
+			"Pressure shoes lift the keel before the nose rotates")
+		check(BayService.support_height(0.58, pad) < BayDeparture.lift_height(0.58) + pad.y
+			and BayService.support_height(0.85, pad) < BayService.DECK,
+			"Launch shoes let go before forward acceleration and collapse into the deck")
 	await settle(0.18)
 	check(client.story_sites.comm_time == briefing and briefing > 0.0, "The briefing waits for the pilot to see it")
 	camera.elapsed = 0.79
@@ -221,17 +229,23 @@ func check_departure(client: Sector) -> void:
 	client.hud.intro_time = FlightHud.INTRO_TIME
 	client.hud.ammo_bar.modulate.a = 1.0
 	var skip := InputEventKey.new()
+	client.departure.elapsed = BayDeparture.CUT + 0.42
+	client.departure.frame(0.0)
+	var screen_pos := client.departure.unproject_position(client.departure.hull.global_position)
 	skip.pressed = true
 	skip.keycode = KEY_W
 	client.get_viewport().push_input(skip)
 	check(client.departure == null and pilot.camera.current and client.hud.visible, "The first flight input immediately restores the chase view")
+	check(pilot.launch_blend > 0.0 and pilot.camera.unproject_position(pilot.model.global_position).distance_to(screen_pos) < 2.0,
+		"Skipping during the turn preserves the ship's screen position on the live camera")
 	check(peer.model.visible and peer.model.transform.is_equal_approx(rest), "Skipping the departure also restores the joining ship")
 	check(peer.exhaust.is_processing() and peer.exhaust.throttle == ShipExhaust.IDLE_THROTTLE, "Skipping restores live exhaust tracking")
 	peer.free()
 	check(client.hud.reveal("ship") == 0.0 and client.hud.ammo_bar.modulate.a == 0.0, "Instruments start transparent before the first chase draw")
 	skip.pressed = false
 	client.get_viewport().push_input(skip)
-	await process_frame
+	await settle(Pilot.LAUNCH_BLEND_TIME + 0.1)
+	check(pilot.launch_blend == 0.0 and pilot.camera.current, "The skip arc yields to ordinary chase without another input")
 	BayDeparture.play(client)
 	client.set_paused(true)
 	check(await wait_until(func(): return client.departure == null) and pilot.model.visible, "Pausing ends the launch even without a key press")

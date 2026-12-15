@@ -43,6 +43,9 @@ var core_spacing: float # Offset from ribbon centre to either bright streamline.
 # Rates in inverse seconds. Heat at the lens responds to boost independently.
 var rise_rate: float
 var fall_rate: float
+var boost_rise := BOOST_RISE_RATE
+var boost_fall := BOOST_FALL_RATE
+var boost_hold := BOOST_HOLD
 var bend_rate: float
 var gas_speed: float # Metres per second through the hot neck.
 var trail_life: float # Seconds of attitude history visible in a turn.
@@ -152,6 +155,9 @@ func configure_drive() -> void:
 				# Narrow independent jets leave space between stacked nacelles.
 				rise_rate = 24.0
 				fall_rate = 7.0
+				boost_rise = rise_rate
+				boost_fall = fall_rate
+				boost_hold = 0.08
 				bend_rate = 16.0
 				gas_speed = 68.0
 				trail_life = 0.26
@@ -175,6 +181,8 @@ func configure_drive() -> void:
 			# Fast ignition followed by a broad, slowly cooling wash.
 			rise_rate = 19.0
 			fall_rate = 2.7
+			boost_rise = 7.0
+			boost_fall = fall_rate
 			bend_rate = 7.0
 			gas_speed = 33.0
 			trail_life = 0.43
@@ -287,7 +295,10 @@ func track(delta: float) -> void:
 	last_basis = current
 	last_position = location
 	var was_boosting := boost_clock > 0.0
-	boost_clock = BOOST_HOLD if ship.boosting or ship.energy < last_energy - 0.001 else maxf(0.0, boost_clock - delta)
+	# The pilot's own needle jets can cut promptly. Preserve the full hold
+	# for remote drives, where snapshot gaps must not look like a release.
+	var hold := boost_hold if is_instance_valid(ship.camera) and ship.camera.current else BOOST_HOLD
+	boost_clock = hold if ship.boosting or ship.energy < last_energy - 0.001 else maxf(0.0, boost_clock - delta)
 	last_energy = ship.energy
 	var cruise := IDLE_THROTTLE + (CRUISE_THROTTLE - IDLE_THROTTLE) * clampf(forward_speed / maxf(ship.cruise_speed, 1.0), 0.0, 1.0)
 	var target := maxf(cruise, clampf(forward_acceleration / FULL_THRUST_ACCELERATION, 0.0, 1.0))
@@ -302,7 +313,7 @@ func track(delta: float) -> void:
 	# Keep reverse boost smooth even on fast-cutting drives at low frame rates.
 	var release := minf(fall_rate, BOOST_FALL_RATE) if boost_target > 0.0 else fall_rate
 	throttle = lerpf(throttle, target, 1.0 - exp(-delta * (rise_rate if target > throttle else release)))
-	boost = lerpf(boost, boost_target, 1.0 - exp(-delta * (BOOST_RISE_RATE if boost_target > boost else BOOST_FALL_RATE)))
+	boost = lerpf(boost, boost_target, 1.0 - exp(-delta * (boost_rise if boost_target > boost else boost_fall)))
 	record_trail(delta)
 
 
