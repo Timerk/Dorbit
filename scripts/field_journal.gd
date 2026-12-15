@@ -7,8 +7,11 @@ var navigation: FlightNavigation
 var region: OptionButton
 var rows: Array[Button] = []
 var sector_info: Label
-var art: TextureRect
-var category: Label
+const Banner := preload("res://scripts/sector_banner.gd")
+var banner: Banner
+var marks: Array[Mark] = []
+var report: Label
+var progress: Array[ColorRect] = []
 var headline: Label
 var summary: Label
 var action: Button
@@ -18,6 +21,32 @@ var displayed: Dictionary
 var last_stage := -1
 var last_aegis := -1
 var last_map := -1
+var last_bindings := -1
+
+
+class Mark extends Control:
+	enum { MISSING, SIGNAL, LOG, FACILITY, MEMORY }
+	var state := MISSING
+	func _draw() -> void:
+		var c := size * 0.5
+		match state:
+			MISSING:
+				draw_arc(c, 6, 0, TAU, 24, UI.MUTED, 1.2, true)
+				draw_circle(c, 1.5, UI.MUTED)
+			SIGNAL:
+				for i in 5:
+					var v := Vector2(0, [3, 6, 9, 5, 2][i])
+					var p := c + Vector2(4 * (i - 2), 0)
+					draw_line(p - v, p + v, Color("d9a8ff"), 2, true)
+			LOG:
+				draw_circle(c, 9, Color(FlightHud.CYAN, 0.13))
+				draw_polyline(PackedVector2Array([c + Vector2(-5, 0), c + Vector2(-1, 4), c + Vector2(6, -4)]), FlightHud.CYAN, 2, true)
+			FACILITY:
+				draw_arc(c, 8, 0, TAU, 7, FlightHud.CYAN, 1.5, true)
+				draw_circle(c, 3, FlightHud.CYAN)
+			MEMORY:
+				for radius in [4, 9]:
+					draw_arc(c, radius, 0, TAU, 5, UI.AMBER, 1.6, true)
 
 
 func build(nav: FlightNavigation) -> void:
@@ -25,35 +54,56 @@ func build(nav: FlightNavigation) -> void:
 	name = "Discovery journal"
 	add_theme_constant_override("separation", 10)
 	var left := UI.card(self)
-	left.custom_minimum_size.x = 278
-	var column := UI.rows(left, 7)
+	left.custom_minimum_size.x = 295
+	var column := UI.rows(left, 12)
+	column.add_theme_constant_override("separation", 5)
 	region = OptionButton.new()
 	region.add_theme_font_size_override("font_size", 17)
 	for map in S.HUBS.size():
 		region.add_item(SectorMaps.MAPS[map]["name"])
 	column.add_child(region)
 	region.item_selected.connect(open_sector)
-	sector_info = UI.text(column, "", 15, FlightHud.CYAN)
+	sector_info = UI.heading(column, "", 14, FlightHud.CYAN)
+	var bar := HBoxContainer.new()
+	column.add_child(bar)
+	for i in S.SLOTS:
+		var segment := ColorRect.new()
+		segment.custom_minimum_size.y = 4
+		segment.size_flags_horizontal = SIZE_EXPAND_FILL
+		bar.add_child(segment)
+		progress.append(segment)
 	for slot in [0, 1, 2, 3, Expedition.HUB, Expedition.SEARCH]:
 		var button := UI.button(column, "", select.bind(slot))
-		UI.list_entry(button, false, 17)
+		UI.record_entry(button)
+		button.custom_minimum_size.y = 32
+		button.size_flags_vertical = SIZE_EXPAND_FILL
+		for state in ["normal", "pressed", "disabled", "hover", "hover_pressed", "focus"]:
+			var style := button.get_theme_stylebox(state).duplicate() as StyleBox
+			style.content_margin_left = 42
+			button.add_theme_stylebox_override(state, style)
+		var mark := Mark.new()
+		button.add_child(mark)
+		mark.mouse_filter = MOUSE_FILTER_IGNORE
+		mark.set_anchors_and_offsets_preset(PRESET_CENTER_LEFT)
+		mark.offset_left = 9
+		mark.offset_right = 35
+		marks.append(mark)
 		button.clip_text = true
-		button.toggle_mode = true
 		rows.append(button)
 	var right := UI.card(self)
 	right.size_flags_horizontal = SIZE_EXPAND_FILL
 	var details := UI.rows(right, 12)
-	art = TextureRect.new()
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.custom_minimum_size.y = 68
-	details.add_child(art)
-	category = UI.text(details, "", 15, FlightHud.CYAN)
-	headline = UI.heading(details, "", 23)
-	summary = UI.text(details, "", 17)
-	summary.size_flags_vertical = SIZE_EXPAND_FILL
+	banner = Banner.new()
+	details.add_child(banner)
+	banner.size_flags_vertical = SIZE_EXPAND_FILL
+	headline = banner.headline
+	report = UI.heading(details, "", 15, FlightHud.CYAN)
+	summary = UI.text(details, "", 19)
+	summary.custom_minimum_size.y = 90
+	summary.add_theme_constant_override("line_spacing", 2)
 	action = UI.button(details, "", navigate)
 	UI.primary(action)
+	action.add_theme_font_size_override("font_size", 19)
 
 
 func open_sector(map: int) -> void:
@@ -67,7 +117,7 @@ func refresh() -> void:
 		open_sector(navigation.sector.map_id)
 		return
 	var sector := navigation.sector
-	if last_map != sector.map_id or last_stage != sector.construction[page] or last_aegis != sector.construction[0] \
+	if last_bindings != GameSettings.binding_revision or last_map != sector.map_id or last_stage != sector.construction[page] or last_aegis != sector.construction[0] \
 			or displayed != Expedition.state(sector.session.combat.inventory):
 		select(current)
 
@@ -79,12 +129,18 @@ func select(slot: int) -> void:
 	last_stage = sector.construction[page]
 	last_aegis = sector.construction[0]
 	last_map = sector.map_id
+	last_bindings = GameSettings.binding_revision
 	var count := S.surveyed(displayed, page)
 	sector_info.text = "%d / 4  SURVEYED     ·     %s" % [count, S.STATUS[last_stage].to_upper()]
-	art.texture = FlightNavigation.NetworkPlot.PICTURES[page]
+	sector_info.add_theme_color_override("font_color", FlightHud.RED if last_stage == 3 else FlightHud.CYAN)
+	for i in progress.size():
+		progress[i].color = FlightHud.CYAN if S.known(displayed, page, i) else UI.LINE
 	for i in rows.size():
 		var button := rows[i]
+		var mark := marks[i]
+		mark.queue_redraw()
 		if i == rows.size() - 1:
+			mark.state = Mark.MEMORY
 			button.visible = count >= 2 or S.recovered(displayed, page)
 			button.set_pressed_no_signal(slot == Expedition.SEARCH)
 			button.text = S.MEMORIES[page][2] if S.recovered(displayed, page) else "Trace a lost memory"
@@ -92,47 +148,64 @@ func select(slot: int) -> void:
 		button.set_pressed_no_signal(i == slot)
 		button.disabled = i < S.SLOTS and not S.located(displayed, page, i)
 		if i == Expedition.HUB:
+			mark.state = Mark.FACILITY
 			button.text = S.NAMES[page]
 		elif S.known(displayed, page, i):
+			mark.state = Mark.LOG
 			button.text = "%02d   %s" % [i + 1, S.CATALOG[page][i][0]]
 		else:
+			mark.state = Mark.MISSING if button.disabled else Mark.SIGNAL
 			button.text = "%02d   %s" % [i + 1, "Unlocated" if button.disabled else "Unidentified signal"]
 	var target := waypoint()
 	var here := sector.map_id == page
 	action.disabled = GalaxyGates.is_arena(sector.map_id)
 	action.text = "Return from the gate arena first" if action.disabled else ("Plot course to M%d" % (page + 1) if not here else "Set waypoint  /  " + contact_name(displayed, page, target))
+	var title: String
+	var tag: String
+	report.add_theme_color_override("font_color", FlightHud.CYAN)
 	if slot == Expedition.SEARCH:
-		category.text = "RETURN ADDRESS   /   FRAGMENT %d" % (page + 1)
+		tag = "RETURN ADDRESS   /   FRAGMENT %02d" % (page + 1)
+		report.add_theme_color_override("font_color", UI.AMBER)
 		if S.recovered(displayed, page):
-			headline.text = S.MEMORIES[page][2]
+			title = S.MEMORIES[page][2]
+			report.text = "MEMORY RECOVERED"
 			summary.text = S.MEMORIES[page][4]
 			action.disabled = true
-			action.text = "Recovered  /  %d%% savings on Engineering fees" % S.discount(displayed)
+			action.text = "Engineering fees reduced by %d%%" % S.discount(displayed)
 		else:
-			headline.text = "A voice between signals"
-			summary.text = "%s The waypoint is approximate. Watch the range readout and fly through the spinning gold fragments. Each memory cuts Engineering fees by 5%%." % S.MEMORIES[page][3]
+			title = "A voice between signals"
+			report.text = "2 RP    /    5% OFF ENGINEERING FEES"
+			summary.text = "%s The waypoint is approximate. Watch the range readout and fly within 20 m of the gold fragments." % S.MEMORIES[page][3]
 	elif slot == Expedition.HUB:
-		category.text = "RECLAMATION   /   " + S.STATUS[last_stage].to_upper()
-		headline.text = S.NAMES[page]
+		tag = "RECLAMATION   /   " + S.STATUS[last_stage].to_upper()
+		title = S.NAMES[page]
 		if last_stage == 3:
-			summary.text = "Alien interference has cut the local link. Slow to 15 m/s within 42 m of the beacon for three seconds to recalibrate it for everyone. Recovery pays %d CR and 1 RP." % (5000 * (page + 1))
+			report.text = "REPAIR BEACON    /    %s CR   +   1 RP" % StationShop.credits_text(5000 * (page + 1))
+			report.add_theme_color_override("font_color", FlightHud.RED)
+			summary.text = "Alien interference has cut the link. Slow to 15 m/s within 42 m of the beacon for three seconds to recalibrate it for everyone."
 		elif last_stage != 2:
-			summary.text = "Complete chapter %d to bring the local relay online. Construction is shared. Survey the four signals here to open a repeatable field assignment once the relay is working." % (page + 2)
+			report.text = "CHAPTER %d    /    %s" % [page + 2, str(Story.CHAPTERS[page + 2]["title"]).to_upper()]
+			summary.text = "Complete the chapter to bring this relay online for all pilots. Survey the four signals here to open a repeatable field assignment once the relay is working."
 		elif count < S.SLOTS:
-			summary.text = "Use %s within 65 m of either endpoint to jump between the beacon and this facility. Survey %d more sites to open %s." % [GameSettings.binding_text("relay_jump"), S.SLOTS - count, S.TASKS[page]]
+			report.text = "LOCAL RELAY    /    65 M"
+			summary.text = "Press %s near either endpoint to jump between the beacon and this facility. Survey all four sites to open %s." % [GameSettings.binding_text("relay_jump"), S.TASKS[page]]
 		else:
-			headline.text = S.TASKS[page]
+			title = S.TASKS[page]
+			report.text = "LEG %d OF 3    /    %s CR   +   1 RP" % [int(displayed["routes"][page]) % 3 + 1, StationShop.credits_text(12000 * (page + 1))]
 			var supply := "Aegis extends signal range to 1,050 m." if page == 0 else "Foundry receives up to %s." % CargoResources.describe(Expedition.SUPPLIES[page])
-			summary.text = "Leg %d of 3   /   Sample two sites and return here for %d CR and 1 RP. %s Every second run draws interference until a pilot resets the beacon." % [int(displayed["routes"][page]) % 3 + 1, 12000 * (page + 1), supply]
+			summary.text = "Sample two sites and return here. %s Every second run draws interference until a pilot resets the beacon." % supply
 	elif S.known(displayed, page, slot):
 		var entry: Array = S.CATALOG[page][slot]
-		category.text = "FIELD LOG   /   " + str(entry[2]).to_upper()
-		headline.text = entry[0]
+		tag = "FIELD LOG   /   " + str(entry[2]).to_upper()
+		title = entry[0]
+		report.text = "ARCHIVED    /    M%d   ·   RECORD %02d" % [page + 1, slot + 1]
 		summary.text = entry[3]
 	else:
-		category.text = "UNRESOLVED   /   SIGNATURE %02d" % (slot + 1)
-		headline.text = "Investigate the transmission"
-		summary.text = "Hold inside the violet field (42 m) for three seconds. %s Each record grants research points and can uncover a new lead. Your receiver also detects uncharted signals within %s m." % [Expedition.scan_hint(slot), "1,050" if sector.construction[0] == 2 else "680"]
+		tag = "UNRESOLVED   /   SIGNATURE %02d" % (slot + 1)
+		title = "Unidentified signal"
+		report.text = "SURVEY    /    %s CR   +   %d RP" % [StationShop.credits_text(1000 * (page + 1)), 2 if count == S.SLOTS - 1 else 1]
+		summary.text = "Stay within 42 m of the signal for three seconds. %s Your receiver detects new signals within %s m." % [Expedition.scan_hint(slot), "1,050" if sector.construction[0] == 2 else "680"]
+	banner.show_record(page, tag, title)
 
 
 func waypoint() -> int:

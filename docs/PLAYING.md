@@ -508,6 +508,8 @@ The granted stock covers a first research level, which also costs one of the pro
 ## Reclamation and surveys
 
 **C > Story** continues from Groundwork with 30 missions across five chapters.
+The [briefing board](sector-art/mission-briefing.jpg) opens at your current
+mission. Select a completed row to reread the transmission and its closing line.
 Existing pilots resume at their saved step. The new chapters require playing each
 mission. All four sectors are open from the start, including for pilots just
 joining an advanced server.
@@ -613,7 +615,9 @@ and current screenshots.
 ## Engineering
 
 At Outpost 01, open **Hangar > Engineering** and select an installed or stored
-laser, shield or engine. Compare the preview and costs before upgrading. The
+laser, shield or engine. The [upgrade preview](sector-art/engineering.jpg)
+compares the current stat with the next level. **Held** shows your credit
+balance and Foundry stock. **Cost** shows what this upgrade consumes. The
 first upgrade permanently specializes that copy. Other copies of the same model
 can follow a different path.
 

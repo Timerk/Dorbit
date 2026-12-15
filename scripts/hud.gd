@@ -147,12 +147,16 @@ var contract_back: Button
 var story_tab: Button
 var story_view := false
 var story_choices: Array[Button] = []
+var story_states: Array[Label] = []
 # One heading per chapter in the Story list, before that chapter's first step.
 var story_headers: Array[Label] = []
 var story_scroll: ScrollContainer
 var story_selected := 0
 # The step the Story tab last showed as current; progress moves the selection with it.
 var story_seen := -1
+const SectorBanner := preload("res://scripts/sector_banner.gd")
+var story_banner: SectorBanner
+var story_contact: Label
 var story_briefing: Label
 var story_speaker: HBoxContainer
 var story_portrait: TextureRect
@@ -457,6 +461,7 @@ func build_contract_panel() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(scroll)
 	story_scroll = scroll
+	scroll.follow_focus = true
 	var offers := VBoxContainer.new()
 	offers.add_theme_constant_override("separation", 12)
 	offers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -476,14 +481,23 @@ func build_contract_panel() -> void:
 			heading.add_theme_font_override("font", StationUi.BOLD)
 			story_headers.append(heading)
 		var button := StationUi.button(offers, "", func(): select_story(index))
-		button.custom_minimum_size.y = 64
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.toggle_mode = true
+		StationUi.record_entry(button)
+		button.custom_minimum_size.y = 49
+		var badge := StationUi.heading(button, "", 14)
+		badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		badge.offset_right = -14
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		story_states.append(badge)
 		story_choices.append(button)
 	var detail := StationUi.card(body)
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var right := StationUi.rows(detail, 18)
 	contract_title = StationUi.heading(right, "", 32)
+	story_banner = SectorBanner.new()
+	right.add_child(story_banner)
+	story_banner.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	contract_preview = ContractPreview.new()
 	right.add_child(contract_preview)
 	contract_objective = StationUi.text(right, "", 22)
@@ -500,9 +514,13 @@ func build_contract_panel() -> void:
 	story_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	story_portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	story_speaker.add_child(story_portrait)
-	story_briefing = StationUi.text(story_speaker, "", 17)
-	story_briefing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	story_tip = StationUi.text(right, "", 15, StationUi.MUTED)
+	var transmission := VBoxContainer.new()
+	transmission.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	transmission.alignment = BoxContainer.ALIGNMENT_CENTER
+	story_speaker.add_child(transmission)
+	story_contact = StationUi.heading(transmission, "", 16, CYAN)
+	story_briefing = StationUi.text(transmission, "", 19)
+	story_tip = StationUi.text(right, "", 17, Color("b0c1ce"))
 	right.add_child(HSeparator.new())
 	contract_reward = StationUi.text(right, "", 26, StationUi.AMBER)
 	contract_reward.add_theme_font_override("font", StationUi.BOLD)
@@ -543,8 +561,13 @@ func show_story() -> void:
 # Scroll the Story list to the selected step's chapter heading and the step itself,
 # once newly shown rows have their layout.
 func reveal_story() -> void:
+	# Both the chapter rows and the scroll range change when a chapter opens.
+	# A newly visible row can still have its initial position on the first frame.
 	await get_tree().process_frame
-	story_scroll.ensure_control_visible(story_headers[Story.chapter(story_selected)])
+	await get_tree().process_frame
+	if not story_view or not contract_panel.visible:
+		return
+	story_scroll.scroll_vertical = int(story_headers[Story.chapter(story_selected)].position.y)
 	story_scroll.ensure_control_visible(story_choices[story_selected])
 
 
@@ -619,15 +642,20 @@ func update_contract_panel() -> void:
 	story_tab.set_pressed_no_signal(story_view)
 	contract_tabs[0].set_pressed_no_signal(not story_view and not contract_active_only)
 	contract_tabs[1].set_pressed_no_signal(not story_view and contract_active_only)
-	for button: Button in story_choices:
-		button.visible = story_view
-	for heading: Label in story_headers:
-		heading.visible = story_view
-	for control: Control in [story_speaker, story_tip, story_deliver, story_skip]:
-		control.visible = story_view
+	contract_title.visible = not story_view
+	story_banner.visible = story_view
+	contract_preview.custom_minimum_size.y = 132 if story_view else 200
+	story_speaker.visible = story_view
+	story_tip.visible = story_view
 	if story_view:
 		update_story_panel(blocker)
 		return
+	story_deliver.hide()
+	story_skip.hide()
+	for button: Button in story_choices:
+		button.hide()
+	for heading: Label in story_headers:
+		heading.hide()
 	var visible_offers: Array[String] = []
 	for offer: String in HuntingContracts.OFFERS:
 		var current: Dictionary = sector.active_contracts.get(offer, {})
@@ -694,14 +722,23 @@ func update_story_panel(blocker: String) -> void:
 	for number in story_headers.size():
 		story_headers[number].visible = number <= chapter
 	for index in story_choices.size():
-		var state := "Complete" if index < reached else ("Current" if index == reached else "Locked")
 		story_choices[index].visible = index < finish
-		story_choices[index].text = "%d. %s\n%s" % [index - Story.chapter_start(Story.chapter(index)) + 1, Story.STEPS[index]["title"], state]
+		if index >= finish:
+			continue
+		var state := "COMPLETE" if index < reached else ("CURRENT" if index == reached else "LOCKED")
+		if story_states[index].text != state:
+			story_states[index].text = state
+			story_states[index].add_theme_color_override("font_color", CYAN if index < reached else (AMBER if index == reached else StationUi.MUTED))
+		story_choices[index].text = "%d. %s" % [index - Story.chapter_start(Story.chapter(index)) + 1, Story.STEPS[index]["title"]]
 		story_choices[index].disabled = index > reached
 		story_choices[index].set_pressed_no_signal(index == story_selected)
 	var step: Dictionary = Story.STEPS[story_selected]
 	var current := story_selected == reached
 	contract_title.text = step["title"]
+	var section := Story.chapter(story_selected)
+	var location: int = step.get("map", 0)
+	story_banner.show_record(location, "M%d   /   %s   /   %02d" % [location + 1,
+		str(Story.CHAPTERS[section]["label"]).to_upper(), story_selected - Story.chapter_start(section) + 1], step["title"])
 	contract_preview.visible = step["type"] == "kill"
 	if contract_preview.visible:
 		contract_preview.show_kind(step["kind"])
@@ -714,7 +751,8 @@ func update_story_panel(blocker: String) -> void:
 	else:
 		contract_objective.text = step["objective"] + "  /  COMPLETE"
 		contract_progress.value = step["required"]
-	story_briefing.text = "%s\n%s" % [Story.CONTACTS[step["contact"]]["name"].to_upper(), step["briefing"]]
+	story_contact.text = Story.CONTACTS[step["contact"]]["name"].to_upper()
+	story_briefing.text = step["briefing"]
 	story_portrait.texture = StorySites.portrait(step["contact"])
 	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else step["done"]
 	contract_reward.text = "Reward    " + Story.reward_text(step["credits"], step["research"])
