@@ -55,7 +55,8 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(fit_window)
 	var rows := StationUi.rows(self, 16)
 	rows.add_theme_constant_override("separation", 10)
-	StationUi.header(rows, "HANGAR", "SHIP")
+	var starter_model := ShipCatalog.canonical("pathfinder")
+	ship_title = StationUi.header(rows, ShipCatalog.info(starter_model)["name"].to_upper(), "HANGAR")
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 14)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -65,17 +66,13 @@ func _ready() -> void:
 	ship_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_card.size_flags_stretch_ratio = 1.3
 	var ship_rows := StationUi.rows(ship_card, 14)
-	var starter_model := ShipCatalog.canonical("pathfinder")
-	ship_title = StationUi.heading(ship_rows, ShipCatalog.info(starter_model)["name"].to_upper(), 30)
 	ship_choice = OptionButton.new()
 	ship_rows.add_child(ship_choice)
-	# The live, lit hull on its deck, like the Overview, rather than a flat render.
 	ship_art = ShipHangarPreview.new()
 	ship_art.name = "HangarShip"
 	ship_art.hull_only = true
 	ship_art.idle_orbit = true
-	ship_art.distance = 7.8
-	ship_art.spotlight = true
+	ship_art.fitting_bay = true
 	ship_art.custom_minimum_size = Vector2(0, 152)
 	ship_art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_art.size_flags_vertical = Control.SIZE_EXPAND_FILL

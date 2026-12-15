@@ -39,7 +39,10 @@ func run() -> void:
 	menu.select_page("hangar")
 	await settle(0.6)
 	var hangar := client.equipment_menu
-	check(hangar.ship_art.is_visible_in_tree() and hangar.ship_art.model_id == menu.ship_art.model_id and hangar.ship_art.spotlight and is_instance_valid(hangar.ship_art.light_pool), "Hangar shows the live hull standing in a light pool")
+	var art := hangar.ship_art
+	check(art.is_visible_in_tree() and art.model_id == menu.ship_art.model_id and art.fitting_bay and is_instance_valid(art.berth.multimesh), "Hangar seats the selected live hull in its service berth")
+	check(not art.stage.transparent_bg and art.plating.position.is_equal_approx(art.catcher.position) and art.berth.position.is_equal_approx(art.plating.position), "Lift, shadow and supports share a floor in the enclosed Hangar")
+	check(menu.ship_art.stage.transparent_bg and menu.ship_art.berth == null, "Overview keeps the painted hangar behind its hull")
 	check_hero(hangar.ship_art, "Hangar")
 	check(hangar.browse_shop.is_visible_in_tree(), "The empty hangar links directly to the shop")
 	var launcher: Label = hangar.slot_headers["launcher"]
