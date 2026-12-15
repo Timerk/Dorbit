@@ -341,6 +341,22 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		and surface.metallic_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_BLUE,
 		"Foreground rocks have a detail normal and share packed mineral, roughness and occlusion data")
 	check(rock.mesh.get_faces().size() <= 5000 * 3, "Foreground rock geometry fits its authoring budget")
+	var grit := backdrop.get_node("MineralGrit") as MultiMeshInstance3D
+	var grit_surface := grit.material_override as ShaderMaterial
+	check(grit.multimesh.mesh is QuadMesh and grit.multimesh.use_custom_data
+		and grit.multimesh.instance_count == SectorBackdrop.GRIT_GROUPS * 3
+		and grit.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"Local mineral fragments share one shadowless quad batch")
+	check(grit.global_position == SectorMaps.origin(map)
+		and grit.custom_aabb.has_point(Vector3.RIGHT * Sector.MAP_RADIUS)
+		and grit_surface.get_shader_parameter("span") == SectorBackdrop.GRIT_SPAN,
+		"Fragment field follows its sector and stays in view at the flight boundary")
+	check(grit_surface.get_shader_parameter("mineral") == SectorBackdrop.ROCK_TINTS[map]
+		and (flight.get_node("Sun") as DirectionalLight3D).basis.z.is_equal_approx(grit_surface.get_shader_parameter("sun_direction")),
+		"Local fragments inherit the sector minerals and sun direction")
+	check(grit_surface.get_shader_parameter("station_radius") == (Sector.PROTECTION_RADIUS if map == 0 else 0.0)
+		and grit_surface.get_shader_parameter("station_position") == Sector.STATION_POSITION,
+		"Only Outpost 01 clears the fragment field around station services")
 	var previous_drift := INF
 	for variant in range(3):
 		var belt := backdrop.get_node("AsteroidBelt%d" % variant) as SectorBackdrop.BeltLayer
