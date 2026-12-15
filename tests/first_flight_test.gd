@@ -176,9 +176,15 @@ func check_departure(client: Sector) -> void:
 	camera.elapsed = 0.79
 	camera.frame(0.0)
 	check(-camera.hull.global_basis.z.y > 0.08, "The hull pitches up as the drives lift it off the pad")
+	var service := camera.service
+	check(service.reflection.visible and service.spill.get_shader_parameter("heat") > 0.4
+		and service.wash.light_energy > 4.0 and service.reflection.position.z < camera.hull.global_position.z - Sector.STATION_POSITION.z,
+		"At release the jets light the lift behind the rising hull")
 	camera.elapsed = BayDeparture.CUT - 0.01
 	camera.frame(0.0)
 	check(absf(camera.hull.global_basis.z.y) < 0.001, "The hull levels out before the broadside")
+	check(is_zero_approx(service.spill.get_shader_parameter("heat")) and is_zero_approx(service.wash.light_energy),
+		"The deck reflection and reflected light fade before the exterior cut")
 	var mouth := camera.hull.global_position - Sector.STATION_POSITION
 	var last_inside := camera.global_basis
 	var inside_fov := camera.fov
@@ -189,10 +195,15 @@ func check_departure(client: Sector) -> void:
 	var closest := INF
 	var stays_framed := true
 	var separation := INF
+	var previous := last_inside
+	var fastest := 0.0
 	for step in 61:
 		camera.elapsed = lerpf(BayDeparture.CUT, BayDeparture.DURATION, step / 60.0)
 		camera.frame(0.0)
 		var offset := camera.global_position - camera.hull.global_position
+		if step > 0:
+			fastest = maxf(fastest, previous.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()))
+		previous = camera.global_basis
 		separation = minf(separation, peer.model.global_position.distance_to(camera.hull.global_position))
 		if step == 0:
 			check(peer.model.visible and peer.model.global_position.distance_to(berth.origin) > 10, "The second pilot emerges from the bay on the exterior cut")
@@ -208,6 +219,7 @@ func check_departure(client: Sector) -> void:
 	check(minimum_elevation > 0.15, "The exterior tracking shot keeps the top of the banking hull visible")
 	check(closest > 10.0, "The camera stays clear of the turning ship")
 	check(stays_framed, "The hull stays inside the frame through the exterior pan")
+	check(fastest < deg_to_rad(2.6), "The exterior camera rotates under 78 degrees per second throughout the bank")
 	check(separation >= 5.9 and peer.global_transform.is_equal_approx(berth), "Formation preserves separation and the remote pilot's network pose")
 	check(peer.model.transform.is_equal_approx(rest), "The second hull meets its live berth at handoff")
 	check(camera.hull.global_transform.is_equal_approx(spawn) and camera.global_transform.is_equal_approx(pilot.camera.global_transform), "The exterior arc meets the pilot and chase camera")

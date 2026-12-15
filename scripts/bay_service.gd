@@ -15,6 +15,9 @@ var hull_size := 7.0
 var footprint := MeshInstance3D.new()
 var shade := ShaderMaterial.new()
 var wash := OmniLight3D.new()
+var reflection := MeshInstance3D.new()
+var spill := ShaderMaterial.new()
+var nozzle := Vector3.ZERO
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
 var boom: int
@@ -36,6 +39,9 @@ func fit(hull: Node3D, model: String) -> void:
 		keel = minf(keel, bounds.position.y)
 	for pad: Vector3 in Berth.SADDLES[ShipCatalog.canonical(model)]:
 		shoes.append(Vector3(pad.x, keel + pad.y, BayDeparture.PAD.z - pad.z))
+	for port: Array in ShipCatalog.info(model)["exhausts"]:
+		if absf(port[0]) >= nozzle.x:
+			nozzle = Vector3(absf(port[0]), port[1], port[2])
 
 
 func _ready() -> void:
@@ -80,9 +86,9 @@ func _ready() -> void:
 		multimesh.set_instance_custom_data(i, finishes[i % parts.size()])
 	if not shoes.is_empty():
 		build_rams(paint)
-	wash.omni_range = 7.5
-	wash.omni_attenuation = 1.25
-	wash.light_specular = 0.36
+	wash.omni_range = 8.5
+	wash.omni_attenuation = 0.94
+	wash.light_specular = 0.65
 	wash.light_volumetric_fog_energy = 0.0
 	add_child(wash)
 
@@ -95,6 +101,17 @@ func _ready() -> void:
 	shade.shader = preload("res://shaders/hangar_contact.gdshader")
 	footprint.material_override = shade
 	add_child(footprint)
+
+	# Stretched reflections on the worn metal under the two outboard jets.
+	var deck := PlaneMesh.new()
+	deck.size = Vector2(8, 10)
+	reflection.mesh = deck
+	reflection.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	spill.shader = preload("res://shaders/launch_reflection.gdshader")
+	spill.render_priority = 1
+	spill.set_shader_parameter("port_spacing", nozzle.x)
+	reflection.material_override = spill
+	add_child(reflection)
 
 
 func block(center: Vector3, size: Vector3, color: Color, finish := 0.0) -> void:
@@ -192,9 +209,16 @@ func present(seconds: float, spool: float, ship: Vector3, ion: Color) -> void:
 	shade.set_shader_parameter("strength", 0.86 * (1.0 - lift))
 	footprint.visible = lift < 1.0
 
-	# One shadowless bounce follows the exhaust across the deck, then grazes
-	# the camera-facing flank as the hull passes the last work lamps.
-	var pass_by := smoothstep(5.0, 12.0, ship.z)
-	wash.position = Vector3(-3.4 * pass_by, lerpf(-7.66, -1.0, pass_by), minf(ship.z - 2.5, 13.0))
+	# A brief surge as the rams let go. Follow the actual motor height so a
+	# short pod and a long wing cast light at different points on the plate.
+	var release := smoothstep(0.26, 0.47, seconds) * (1.0 - smoothstep(0.47, 0.79, seconds))
+	var heat := 0.08 + 0.92 * spool + 0.48 * release
+	var source := ship + Vector3(0, nozzle.y, -nozzle.z)
+	var pass_by := smoothstep(4.0, 12.0, ship.z)
+	wash.position = source + Vector3(-nozzle.x - 0.65, -0.75, -0.45)
+	wash.position = wash.position.lerp(Vector3(-3.4, -1.0, 13.0), pass_by)
 	wash.light_color = ion.lerp(StationOperations.WORK, pass_by)
-	wash.light_energy = (0.32 + 3.6 * spool) * (1.0 - smoothstep(13.0, 19.0, ship.z))
+	wash.light_energy = heat * lerpf(6.7, 3.9, pass_by) * (1.0 - smoothstep(13.0, 19.0, ship.z))
+	reflection.position = Vector3(source.x, DECK + 0.04, source.z - 0.9)
+	spill.set_shader_parameter("ion", ion)
+	spill.set_shader_parameter("heat", heat * (1.0 - smoothstep(2.0, 6.4, source.y - DECK)))

@@ -167,21 +167,22 @@ func frame(delta: float) -> void:
 		var bank := sin(PI * u)
 		hull.global_transform = Transform3D(Basis.looking_at(tangent).rotated(tangent, -0.32 * bank), point)
 		var chase := sector.player.camera
-		# Open broadside to keep the bay sill and arm clear of the hull.
-		# Crane over the outside wing, then settle into this pilot's chase offset.
-		# Ease the pan separately so it settles into chase without an abrupt swing.
+		# Orbit independently of the accelerating ship's tangent. The camera
+		# pans through the entire turn instead of catching up at the pier.
+		var broadside := Vector3(-17, 8, 0)
+		var lead := Vector3(0, 0.65, 1.8 if escort_ahead else -1.85)
+		var opening := Basis.looking_at(lead - broadside)
 		var pan := t * (1.5 - 0.5 * t * t)
-		var offset := Vector3(-17, 8, 0).bezier_interpolate(
-			Vector3(-16, 8, -4), Vector3(-12, 6, 3), chase.global_position - destination, pan)
-		global_position = point + offset
-		var settle := smoothstep(0.4, 1.0, t)
-		# Leave room at the sill for the second hull before tracking the turn.
-		var lead := lerpf(1.8 if escort_ahead else -1.85, 0.95, smoothstep(0.0, 0.32, t))
-		# Follow the lead ship into the turn, settling back before handoff.
-		var follow := sin(PI * minf(t / 0.8, 1.0)) if escort_ahead else 0.0
-		look_at(point + tangent * lead + Vector3.UP * 0.65 + Vector3.FORWARD * (1.5 * follow * follow))
-		global_basis = global_basis.slerp(chase.global_basis, settle)
-		fov = lerpf(45.0, chase.fov, smoothstep(0.12, 1.0, t))
+		var angle := opening.slerp(chase.global_basis, pan)
+		# Frame the formation in camera space. The lead climbs above the
+		# second berth, so leave more headroom until the two drives level.
+		var start_eye := opening.inverse() * broadside
+		var end_eye := chase.global_basis.inverse() * (chase.global_position - destination)
+		var eye := start_eye.lerp(end_eye, smoothstep(0.0, 1.0, t))
+		if escort_ahead:
+			eye.y += 0.9 * sin(PI * t) * (1.0 - t)
+		global_transform = Transform3D(angle, point + angle * eye)
+		fov = lerpf(46.0, chase.fov, smoothstep(0.0, 1.0, t))
 	service.visible = elapsed < CUT
 	if service.visible:
 		service.present(elapsed, spool, hull.global_position - origin, drive.ion_color)
