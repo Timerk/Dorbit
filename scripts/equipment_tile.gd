@@ -66,7 +66,7 @@ func refresh() -> void:
 		var model: String = item["model"]
 		artwork.show()
 		caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		caption.add_theme_font_size_override("font_size", 14)
+		caption.add_theme_font_size_override("font_size", 16)
 		artwork.modulate = Color.WHITE
 		StationUi.show_art(artwork, model, false)
 		var info: Dictionary = Equipment.MODELS[model]

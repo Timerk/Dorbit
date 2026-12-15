@@ -214,13 +214,13 @@ func _ready() -> void:
 	hidden.connect(clear_proposal)
 	update_detail()
 	specifications = StationUi.card(rows)
-	var stats_rows := StationUi.rows(specifications, 8)
+	var stats_rows := StationUi.rows(specifications, 6)
 	stats_rows.add_theme_constant_override("separation", 4)
 	var heading := HBoxContainer.new()
 	stats_rows.add_child(heading)
-	stats_title = StationUi.heading(heading, "ACTIVE SHIP SPECIFICATIONS", 16, StationUi.MUTED)
+	stats_title = StationUi.heading(heading, "ACTIVE SHIP SPECIFICATIONS", 18, StationUi.MUTED)
 	stats_title.add_theme_font_override("font", StationUi.tracked(true, 3))
-	ship_stats = StationUi.text(heading, "", 16, StationUi.MUTED)
+	ship_stats = StationUi.text(heading, "", 18, StationUi.MUTED)
 	ship_stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ship_stats.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -510,7 +510,7 @@ func refresh_storage() -> void:
 	for category: String in STORAGE_CATEGORIES:
 		if not groups.has(category):
 			continue
-		var heading := StationUi.text(storage_groups, "%s / %d" % [STORAGE_CATEGORIES[category].to_upper(), groups[category].size()], 12, FlightHud.CYAN)
+		var heading := StationUi.text(storage_groups, "%s / %d" % [STORAGE_CATEGORIES[category].to_upper(), groups[category].size()], 16, FlightHud.CYAN)
 		heading.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
 		var grid := GridContainer.new()
 		grid.columns = 3

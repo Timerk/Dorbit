@@ -143,11 +143,35 @@ func check_caption(menu: MainMenu) -> void:
 		check(contrast(menu.start_caption.get_theme_color("font_color"), style.bg_color) >= 4.5, "Launch status is legible when %s" % state)
 
 
+func press_key(view: Viewport, code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		view.push_input(event)
+		await process_frame
+
+
 func check_shop(client: Sector) -> void:
 	var menu := client.main_menu
 	var shop := client.shop
 	menu.select_page("shop")
 	await settle(0.8)
+	var view := client.get_viewport()
+	check(menu.navigation["shop"].has_focus() and shop.selected_model == "laser",
+		"Shop opens on its sidebar entry with Tern I selected")
+	await press_key(view, KEY_RIGHT)
+	check(shop.cards["mp-1"].has_focus() and shop.selected_model == "laser",
+		"Right from the sidebar browses Tern II without changing the comparison")
+	await press_key(view, KEY_ENTER)
+	check(shop.cards["mp-1"].has_focus() and shop.selected_model == "mp-1",
+		"Enter compares Tern II without moving the cursor")
+	await press_key(view, KEY_LEFT)
+	check(shop.cards["laser"].has_focus() and shop.selected_model == "mp-1",
+		"Left browses back to Tern I without switching the inspector")
+	await press_key(view, KEY_LEFT)
+	check(menu.navigation["shop"].has_focus(), "Left at the catalog edge returns to Shop")
 	# Tabs: two even rows with real padding, no label squeezed.
 	var tabs := shop.categories["all"].get_parent() as GridContainer
 	check(tabs != null and tabs.columns == 4, "Shop categories sit in two rows of four")
