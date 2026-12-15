@@ -173,7 +173,7 @@ func check_finish(part: MeshInstance3D, id: String) -> void:
 
 ## A correctly aligned outlet can still sit behind an opaque end cap.
 func check_apertures(mesh: Mesh, exhaust: ShipExhaust, id: String) -> void:
-	var eye := Pilot.ARM_POSITION + Vector3.BACK.rotated(Vector3.RIGHT, -0.12) * 14.0
+	var eye := (Pilot.ARM_POSITION + Vector3.BACK.rotated(Vector3.RIGHT, -0.12) * Pilot.ARM_LENGTH) * exhaust.ship.chase_scale()
 	var faces := mesh.get_faces()
 	for flare in exhaust.flares:
 		var lens := flare.position
@@ -343,7 +343,12 @@ func run() -> void:
 	check_trails(pilot)
 	check_reverse_boost(pilot, 20)
 	check_reverse_boost(pilot, 360)
+	var eye := pilot.chase_position() + pilot.arm.basis.z * pilot.arm.spring_length
+	pilot.set_ship_model("phoenix")
+	var pinhole_eye := pilot.arm.position + pilot.arm.basis.z * pilot.arm.spring_length
+	check(pinhole_eye.length() < eye.length() * 0.8 and pinhole_eye.normalized().is_equal_approx(eye.normalized()), "Pinhole moves closer along the same chase sight line")
 	pilot.set_ship_model("yamato")
+	check(is_equal_approx(pilot.arm.spring_length, Pilot.ARM_LENGTH) and pilot.arm.position.is_equal_approx(pilot.chase_position()), "Changing hulls restores the standard shoulder and boom")
 	check(is_instance_valid(pilot.exhaust) and pilot.exhaust.get_parent() == pilot.model and pilot.exhaust.nozzles.size() == 4, "Changing hulls rebuilds the exhaust on the new nozzles")
 	var server_pilot := Pilot.new()
 	server_pilot.render_enabled = false

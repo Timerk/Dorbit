@@ -20,6 +20,7 @@ var escort_model: Node3D
 var escort_drive: ShipExhaust
 var escort_spawn: Transform3D
 var escort_rest: Transform3D
+var escort_ahead := false
 
 
 static func play(client: Sector) -> void:
@@ -45,6 +46,7 @@ func _ready() -> void:
 	drive.set_process(false)
 	drive.tracking = true
 	service = BayService.new()
+	service.hull_size = SectorVisuals.destruction_size(pilot)
 	service.top_level = true
 	add_child(service)
 	service.global_position = Sector.STATION_POSITION
@@ -57,6 +59,9 @@ func _ready() -> void:
 	fill.light_specular = 0.3
 	fill.light_volumetric_fog_energy = 0.0
 	hull.add_child(fill)
+	for peer: Pilot in sector.session.ships.values():
+		if Time.get_ticks_msec() - int(peer.get_meta("bay_launch_msec", -1000)) < 1000:
+			join_launch(peer, true)
 	make_current()
 	frame(0.0)
 
@@ -95,10 +100,11 @@ func frame(delta: float) -> void:
 		hull.global_transform = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, 0.095 * trim), point)
 		# Track toward the side wall as the ship accelerates. Establish its
 		# rightward screen direction before cutting to the exterior broadside.
-		var crane := smoothstep(0.0, 1.0, run)
-		global_position = point + Vector3(1.6 - 12.0 * crane, 1.9 + 3.0 * crane, -8.8 - 0.6 * crane)
-		look_at(point + Vector3(0, 0.55, 1.0 + 0.65 * crane))
-		fov = lerpf(63.0, 54.0, crane)
+		var crane := smoothstep(0.0, 1.0, elapsed / CUT)
+		var offset := Vector3(-4.4, 3.35, -7.6).lerp(Vector3(-10.4, 4.9, -9.4), crane)
+		global_position = point + offset
+		look_at(point + Vector3(0, 0.24 + 0.31 * crane, 0.38 + 1.27 * crane))
+		fov = lerpf(53.0, 54.0, crane)
 	else:
 		# Cut on motion to the exterior. Leave along +Z and return along -Z,
 		# matching the real ship and chase camera at the end of the turn.
@@ -120,7 +126,9 @@ func frame(delta: float) -> void:
 			Vector3(-16, 8, -4), Vector3(-12, 6, 3), chase.global_position - destination, pan)
 		global_position = point + offset
 		var settle := smoothstep(0.4, 1.0, t)
-		look_at(point + tangent * 0.95 + Vector3.UP * 0.65)
+		# Leave room at the sill for the second hull before tracking the turn.
+		var lead := lerpf(1.8 if escort_ahead else -1.85, 0.95, smoothstep(0.0, 0.32, t))
+		look_at(point + tangent * lead + Vector3.UP * 0.65)
 		global_basis = global_basis.slerp(chase.global_basis, settle)
 		fov = lerpf(45.0, chase.fov, smoothstep(0.12, 1.0, t))
 	service.visible = elapsed < CUT
@@ -131,14 +139,16 @@ func frame(delta: float) -> void:
 	drive.present()
 
 
-## Only stage a newly launched neighbor in the outside lane. Established
+## Only stage a newly launched neighbor in the adjacent lane. Established
 ## traffic and pilots already flying must stay at their replicated poses.
-func join_launch(peer: Pilot) -> void:
+func join_launch(peer: Pilot, ahead := false) -> void:
+	var berth := destination + Vector3.RIGHT * (-6.0 if ahead else 6.0)
 	if elapsed >= 1.0 or is_instance_valid(escort) or peer == sector.player \
 			or not is_instance_valid(peer.model) or not peer.model.is_visible_in_tree() \
-			or not peer.global_position.is_equal_approx(destination + Vector3.RIGHT * 6.0):
+			or not peer.global_position.is_equal_approx(berth):
 		return
 	escort = peer
+	escort_ahead = ahead
 	escort_spawn = peer.global_transform
 	stage_escort_model()
 
@@ -168,9 +178,14 @@ func present_escort(delta: float) -> void:
 	var t := clampf((elapsed - CUT) / (DURATION - CUT), 0.0, 1.0)
 	var u := t * (2.0 - t)
 	var start := Sector.STATION_POSITION + Vector3(5, 0.5, 9)
+	# From the second seat the prior departure is already clear of the
+	# sill. Keep its wing above the chase ship as the camera passes aft.
+	if escort_ahead:
+		start = Sector.STATION_POSITION + Vector3(-5, 3.8, 29)
 	var end := escort_spawn.origin
-	var a := start + Vector3.BACK * 21
-	var b := end + Vector3.BACK * 21
+	var reach := 17.0 if escort_ahead else 21.0
+	var a := start + Vector3.BACK * reach
+	var b := end + Vector3.BACK * reach
 	var arch := u * (1.0 - u)
 	var point := start.bezier_interpolate(a, b, end, u) + Vector3.UP * 45.0 * arch * arch
 	var tangent := start.bezier_derivative(a, b, end, u) + Vector3.UP * 90.0 * arch * (1.0 - 2.0 * u)

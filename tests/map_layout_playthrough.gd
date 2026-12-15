@@ -168,6 +168,10 @@ func run() -> void:
 		check(navigation.overview.visible and sector.paused and not sector.auto_fire and not sector.player.steering, "M opens overview and releases flight/fire controls")
 		await capture("map-overview-%d" % pixels.x)
 		check_plot_clearance(navigation)
+		check(navigation.info.text.contains("+90 m HEIGHT"), "Waypoint height is relative to the pilot")
+		var forward := sector.player.position - sector.player.global_basis.z * 50
+		var expected := navigation.plot_point(sector.player.position).direction_to(navigation.plot_point(forward))
+		check(navigation.plot_heading().dot(expected) > 0.999, "Map arrow follows projected flight direction")
 		var panel := navigation.overview.get_global_rect()
 		check(panel.get_center().distance_to(Vector2(pixels) * 0.5) <= 1, "Map stays centered at %d" % pixels.x)
 		if pixels.x >= 1920:

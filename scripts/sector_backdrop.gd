@@ -19,6 +19,8 @@ const THEMES := [
 const CLOUD_COUNT: int = 40
 const GRIT_SPAN := 384.0
 const GRIT_GROUPS := 192
+# Tilt the repeat cell away from the gate routes and cardinal flight axes.
+const GRIT_TILT := Vector3(0.31, 0.47, -0.23)
 # Compatibility sky tuning; see space.gdshader.
 const COMPATIBILITY_SKY_SOFTNESS: float = 0.45
 const COMPATIBILITY_NEBULA_GAIN: float = 0.84
@@ -658,28 +660,72 @@ static func asteroid_belt(parent: Node3D, map: int, settings: GameSettings = nul
 		source.free()
 
 
-## Sparse pockets between the speed streaks and the distant belt. No simulation
-## or idle animation: only translation through the sector reveals their depth.
+## A split ridge with two unequal fracture faces. The small dust card shares
+## the surface and draws behind the rock. Only the largest pieces use it.
+static func mineral_slab() -> ArrayMesh:
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.set_smooth_group(-1)
+	for corner: Vector2 in [Vector2.ZERO, Vector2.DOWN, Vector2.RIGHT,
+			Vector2.RIGHT, Vector2.DOWN, Vector2.ONE]:
+		mesh.set_uv(corner)
+		mesh.add_vertex(Vector3(corner.x - 0.5, corner.y - 0.5, 0))
+	# Clockwise from the broad end, with a broken tip at the right.
+	var rim := PackedVector3Array([
+		Vector3(-0.49, 0.16, 0.02), Vector3(-0.26, 0.48, 0.05),
+		Vector3(0.32, 0.32, 0.14), Vector3(0.51, 0.04, -0.02),
+		Vector3(0.24, -0.39, 0.03), Vector3(-0.35, -0.43, -0.06),
+	])
+	mesh.set_uv(Vector2(-1, -1))
+	for i in rim.size():
+		var a := rim[i]
+		var b := rim[(i + 1) % rim.size()]
+		var c := a * 0.74 + Vector3(-0.05, 0.05, -0.31)
+		var d := b * 0.74 + Vector3(-0.05, 0.05, -0.31)
+		for point: Vector3 in [a, b, Vector3(-0.14, 0.09, 0.36),
+				a, c, b, b, c, d, d, c, Vector3(0.03, -0.08, -0.46)]:
+			mesh.add_vertex(point)
+	mesh.generate_normals()
+	return mesh.commit()
+
+
+static func mineral_center(map: int, group: int) -> Vector3:
+	# R3 low-discrepancy sequence keeps long traversals clear of large voids.
+	const STEP := Vector3(0.8191725, 0.6710436, 0.5497005)
+	return (STEP * (group + map * GRIT_GROUPS + 0.5) + Vector3.ONE * 0.5).posmod(1.0)
+
+
+## Static map-local debris. Only translation through the sector reveals depth.
 static func mineral_grit(parent: Node3D, map: int, sun_direction: Vector3) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7381 + map * 113
 	var instances := MultiMesh.new()
 	instances.transform_format = MultiMesh.TRANSFORM_3D
 	instances.use_custom_data = true
-	instances.mesh = QuadMesh.new()
+	instances.mesh = mineral_slab()
 	instances.instance_count = GRIT_GROUPS * 3
+	var wrap_basis := Basis.from_euler(GRIT_TILT)
 	for group in GRIT_GROUPS:
-		var center := Vector3(rng.randf(), rng.randf(), rng.randf())
+		var center := mineral_center(map, group)
+		var tilt := Vector3(rng.randf_range(-0.9, 0.9), rng.randf() * TAU, rng.randf_range(-0.8, 0.8))
+		var direction := Basis.from_euler(tilt)
+		var trail := wrap_basis.transposed() * direction
+		var width := rng.randf_range(4.6, 7.8) * (1.0 if map in [1, 2] else 0.74)
 		for member in 3:
-			var offset := Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * (5.0 * member)
+			var spread := Vector3(rng.randf_range(1.3, 2.0), rng.randfn() * 0.44, rng.randfn() * 0.7)
+			var offset := trail * spread * width * member
 			var anchor := (center + offset / GRIT_SPAN).posmod(1.0)
-			var size := rng.randf_range(1.2, 1.8) * pow(0.68, member)
+			var size := width * pow(0.48, member)
+			var axes := direction.rotated(Vector3.UP, rng.randfn() * 0.45 * member)
+			var shape := Vector3(1, rng.randf_range(0.39, 0.78), rng.randf_range(0.32, 0.64))
 			var index := group * 3 + member
-			instances.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * size), Vector3.ZERO))
+			instances.set_instance_transform(index, Transform3D(axes.scaled_local(shape * size), Vector3.ZERO))
 			instances.set_instance_custom_data(index, Color(anchor.x, anchor.y, anchor.z, rng.randf()))
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("res://shaders/mineral_grit.gdshader")
 	surface.set_shader_parameter("span", GRIT_SPAN)
+	surface.set_shader_parameter("wrap_basis", wrap_basis)
+	surface.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
 	surface.set_shader_parameter("sun_direction", sun_direction)
 	surface.set_shader_parameter("mineral", ROCK_TINTS[map])
 	surface.set_shader_parameter("station_radius", Sector.PROTECTION_RADIUS if map == 0 else 0.0)
@@ -785,6 +831,22 @@ static func severed_drive(parent: Node3D) -> void:
 		for offset: int in [45, 70, 95]:
 			var band := bell + Vector3.RIGHT * offset
 			hull.tube(band, band + Vector3.RIGHT * 9, 79, 0)
+		# The upper collar still carries a row of hot segments. The lower
+		# turbine has shed its shroud and hangs from a pair of torn spars.
+		if side > 0:
+			for index in range(3, 10):
+				var a := PI * index / 12
+				var b := a + 0.19
+				var axis := bell + Vector3.RIGHT * 28
+				hull.tube(axis + Vector3(0, cos(a), sin(a)) * 77, axis + Vector3(0, cos(b), sin(b)) * 77, 5, 3)
+		else:
+			var core := bell + Vector3(120, -154, 38)
+			var end := core + Vector3(-181, -77, 18)
+			hull.tube(core, end, 43, 2)
+			for t: float in [0.1, 0.23, 0.36, 0.9]:
+				hull.tube(core.lerp(end, t), core.lerp(end, t + 0.065), 54, 1)
+			for z: float in [-28, 28]:
+				hull.tube(core + Vector3(0, 0, z), mount + Vector3(65, -38, z), 12, 1)
 		hull.box(mount, Vector3(239, 157, 250), 0)
 		hull.box(mount + Vector3(8, 0, 127), Vector3(168, 102, 14), 1)
 		for vent in range(5):
@@ -828,7 +890,9 @@ static func severed_drive(parent: Node3D) -> void:
 		hull.box(base + basis * Vector3(0, 35, 0), Vector3(122, 8, 23), 1, tilt)
 	var materials := palette()
 	materials[3] = SectorVisuals.material(Color("ffb454"), true)
-	hull.finish(parent, "SeveredDrive", Vector3(-1690, 440, 690), Vector3(0.22, 1.48, -0.36), materials)
+	# Below the arrival transcript. Keep the drive bells in view as the
+	# pilot travels into M3 and the trusses sweep past the gate.
+	hull.finish(parent, "SeveredDrive", Vector3(-2190, -135, 350), Vector3(0.22, 1.48, -0.36), materials)
 
 
 static func carrier(parent: Node3D, location: Vector3, rotation: Vector3) -> void:

@@ -12,6 +12,7 @@ const TURN_LATENCY_ALLOWANCE: float = 0.05 # One command interval absorbs jitter
 # Look past the port shoulder. The starter hull clears the launch pier and
 # sits below the aiming line without rotating the pilot or the firing axis.
 const ARM_POSITION := Vector3(-2.2, 3.2, 0.0)
+const ARM_LENGTH := 14.0
 
 @export var cruise_speed: float = 41.0
 @export var boost_speed: float = 83.0
@@ -89,6 +90,9 @@ func set_ship_model(value: String) -> void:
 		remove_child(model)
 		model.queue_free()
 		attach_model()
+		if is_instance_valid(arm):
+			arm.spring_length = ARM_LENGTH * chase_scale()
+			arm.position = chase_position()
 
 
 func attach_model() -> void:
@@ -122,7 +126,7 @@ func _ready() -> void:
 	arm = SpringArm3D.new()
 	arm.position = chase_position()
 	arm.rotation.x = -0.12
-	arm.spring_length = 14.0
+	arm.spring_length = ARM_LENGTH * chase_scale()
 	arm.margin = 0.5
 	arm.collision_mask = 1
 	arm.add_excluded_object(get_rid())
@@ -250,13 +254,19 @@ func clear_station_camera(delta: float, travel: Vector3) -> void:
 	camera.rotation = Vector3(angles.x, angles.y, camera.rotation.z)
 
 
+## Pinhole's narrow fuselage and paired drives need a closer eye. Move
+## along the same sight line so the hull stays below and right of aim.
+func chase_scale() -> float:
+	return 0.73 if ship_model == "phoenix" else 1.0
+
+
 func chase_position() -> Vector3:
 	# Clear the pier in the launch shot, then ease back towards centre
 	# with distance travelled. Standing still never moves the camera.
 	if map_id != 0:
-		return ARM_POSITION
+		return ARM_POSITION * chase_scale()
 	var departure := smoothstep(5.0, 110.0, position.distance_to(Sector.SPAWN_POSITION))
-	return ARM_POSITION + Vector3.LEFT * 3.6 * (1.0 - departure)
+	return (ARM_POSITION + Vector3.LEFT * 3.6 * (1.0 - departure)) * chase_scale()
 
 
 func reset_health() -> void:

@@ -21,15 +21,18 @@ func run() -> void:
 	var ion := Color("30baff")
 	service.present(0.0, 0.0, BayDeparture.PAD, ion)
 	var idle := service.wash.light_energy
+	check(service.footprint.visible and service.footprint.position.z == BayDeparture.PAD.z
+		and service.footprint.position.y < BayDeparture.PAD.y, "Hull shadow starts on the launch plate")
 	service.present(0.85, 1.0, Vector3(0, -4, 2.4), ion)
 	check(service.wash.light_energy > idle and service.wash.position.y < -7.0
 		and service.wash.light_color.is_equal_approx(ion), "Spool lights the deck in drive color")
 	service.present(1.35, 1.0, Vector3(0, -2, 12), ion)
+	check(not service.footprint.visible, "The shadow clears the sill as the pilot climbs")
 	check(service.wash.position.x < 0 and service.wash.light_color.is_equal_approx(StationOperations.WORK),
 		"Runout picks up warm work light on the visible flank")
 	service.present(BayDeparture.CUT, 1.0, BayDeparture.EXIT, ion)
 	check(is_zero_approx(service.wash.light_energy), "Bounce fades before the exterior shot")
 	service.present(0.0, 0.0, BayDeparture.PAD, ion)
-	check(is_equal_approx(service.wash.light_energy, idle), "Warmup can seek directly back to idle")
+	check(service.footprint.visible and is_equal_approx(service.wash.light_energy, idle), "Warmup can seek directly back to idle")
 	service.free()
 	quit(0 if failures == 0 else 1)

@@ -178,14 +178,15 @@ func _ready() -> void:
 
 static func prepare_flight_finish(root: Node3D, alien_kind: String) -> Array[BaseMaterial3D]:
 	var surfaces: Array[BaseMaterial3D] = []
-	if alien_kind not in ["Scout", "Sentinel"]:
+	var rims := {"Scout": Color("ff921b"), "Sentinel": Color("ff3024"), "Heavy": Color("c07aff")}
+	if not rims.has(alien_kind):
 		return surfaces
 	# Front-on, graphite joins the painted tips to the nose and gunmetal
 	# wraps their outer edges. Keep the underslung hooks a step darker.
 	var accents := {
-		"Graphite armor": Color("637b91"),
+		"Graphite armor": Color("64768d").lerp(rims[alien_kind], 0.48),
 		"Dark mechanical structure": Color("374456"),
-		"Gunmetal": Color("ef962d") if alien_kind == "Scout" else Color("ef4234"),
+		"Gunmetal": rims[alien_kind],
 	}
 	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for index in part.mesh.get_surface_count():

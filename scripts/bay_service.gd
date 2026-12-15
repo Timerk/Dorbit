@@ -7,6 +7,9 @@ const TAB_COUNT := 7
 const BOOM_LENGTH := 2.85
 const PIVOT := Vector3(5.72, -8.35, 0.25)
 
+var hull_size := 7.0
+var footprint := MeshInstance3D.new()
+var shade := ShaderMaterial.new()
 var wash := OmniLight3D.new()
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
@@ -56,6 +59,16 @@ func _ready() -> void:
 	wash.light_volumetric_fog_energy = 0.0
 	add_child(wash)
 
+	# Only the first few metres of the launch need the soft under-hull shadow.
+	# Anchor it on the plate, below the raised rails, on both renderers.
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1.28, 1.58) * hull_size
+	footprint.mesh = plane
+	footprint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shade.shader = preload("res://shaders/hangar_contact.gdshader")
+	footprint.material_override = shade
+	add_child(footprint)
+
 
 func block(center: Vector3, size: Vector3, color: Color, finish := 0.0) -> void:
 	parts.append(Transform3D(Basis.from_scale(size), center))
@@ -88,6 +101,12 @@ func present(seconds: float, spool: float, ship: Vector3, ion: Color) -> void:
 			# Raise only the leading pair above the existing rail inserts.
 			tab.origin.y -= 0.25 * smoothstep(0.7, 1.85, absf(tab.origin.z - front))
 			multimesh.set_instance_transform(offset + i, tab)
+
+	var lift := smoothstep(BayDeparture.PAD.y, -3.2, ship.y)
+	footprint.position = Vector3(ship.x, -8.94, ship.z)
+	footprint.scale = Vector3.ONE * (1.0 + 0.24 * lift)
+	shade.set_shader_parameter("strength", 0.86 * (1.0 - lift))
+	footprint.visible = lift < 1.0
 
 	# One shadowless bounce follows the exhaust across the deck, then grazes
 	# the camera-facing flank as the hull passes the last work lamps.

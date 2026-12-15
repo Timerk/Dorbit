@@ -394,6 +394,65 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 	var first := anonymous_sections(alien, size)
 	check(first == anonymous_sections(alien, size) and first[0] == lead_mesh,
 		alien.kind + " has repeatable geometry and launch directions before the lethal snapshot")
+	check_wing_breakup(alien, size, width)
+
+
+func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
+	var before := get_processed_tweens()
+	var effect := CombatEffect.new()
+	alien.add_child(effect)
+	var wreck := CombatVfx.breakup_at(alien, alien.global_position, size, alien)
+	CombatVfx.hull_fire(effect, size, wreck, true)
+	wreck.paint_plating(alien)
+	var pieces: Array[MeshInstance3D] = []
+	var gas: Array[MeshInstance3D] = []
+	for child: MeshInstance3D in effect.get_children():
+		if child.material_override == SectorVisuals.effect_resource("debris_material"):
+			pieces.append(child)
+		elif child.material_override == SectorVisuals.effect_resource("fireball_material"):
+			gas.append(child)
+	var mains: int = {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind]
+	check(pieces.size() >= mains + 3 and pieces.size() <= 8 and gas.size() == mains + 4,
+		alien.kind + " reuses two offcuts for the blades inside the fragment and fire budgets")
+	if pieces.size() < mains + 2 or gas.size() < 5:
+		effect.free()
+		return
+	var cut: Vector3 = gas[0].get_instance_shader_parameter("vent_axis")
+	check(cut.is_equal_approx(wreck.frame.y) and float(gas[0].get_instance_shader_parameter("compression")) > 0.7,
+		alien.kind + " starts with a narrow cut across the span")
+	check(pieces[0].mesh == pieces[1].mesh and pieces[mains].mesh == pieces[mains + 1].mesh
+		and pieces[0].basis.x.normalized().dot(pieces[1].basis.x.normalized()) < -0.99
+		and pieces[0].basis.z.normalized().dot(pieces[1].basis.z.normalized()) > 0.9,
+		alien.kind + " has two mirrored wings with both lower blades pointing down")
+	var tint: Color = alien.tuning()["color"]
+	for side in 2:
+		var wing := pieces[side]
+		var tip := pieces[mains + side]
+		var shoulder := wing.mesh.get_aabb()
+		var blade := tip.mesh.get_aabb()
+		check(wing.transform == tip.transform and is_equal_approx(shoulder.end.z, blade.position.z)
+			and (blade.end.z - shoulder.position.z) * wing.scale.z > width * 0.31,
+			alien.kind + " shoulder and blade share a joint and restore the vertical profile at impact")
+		check(wing.get_instance_shader_parameter("plating") == tint and tip.get_instance_shader_parameter("plating") == tint,
+			alien.kind + " paints each whole assembly on confirmation")
+	var local_tweens := get_processed_tweens().filter(func(tween: Tween): return not before.has(tween))
+	for tween: Tween in local_tweens:
+		tween.pause()
+		tween.custom_step(0.3)
+	var spread := pieces[0].position.distance_to(pieces[1].position)
+	check(spread > width * 0.9 and spread < width * 1.65 and pieces[0].transform.is_equal_approx(pieces[mains].transform)
+		and pieces[1].transform.is_equal_approx(pieces[mains + 1].transform),
+		alien.kind + " wings stay assembled as they clear the first flash")
+	check(gas[3].visible and (pieces[0].position - gas[3].position).dot(wreck.frame.z) > 0.0,
+		alien.kind + " vents behind the painted shoulder")
+	for tween: Tween in local_tweens:
+		if tween.is_valid():
+			tween.custom_step(0.48)
+	check(pieces[0].position.distance_to(pieces[1].position) > spread
+		and pieces[0].position.distance_to(pieces[mains].position) > 0.1 * width
+		and pieces[1].position.distance_to(pieces[mains + 1].position) > 0.05 * width,
+		alien.kind + " lower blades tear loose during the second burn")
+	effect.free()
 
 
 func anonymous_sections(parent: Node3D, size: float) -> Array:

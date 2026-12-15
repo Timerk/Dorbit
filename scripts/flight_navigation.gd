@@ -483,7 +483,7 @@ func build_overview() -> void:
 func layout_overview() -> void:
 	# Keep native text and pointer coordinates. Limit chart width on ultrawide displays.
 	var screen := get_viewport_rect().size
-	var preferred := Vector2(minf(screen.x * 0.8, screen.y * 1.5), screen.y * 0.84).round()
+	var preferred := Vector2(minf(screen.x * 0.91, screen.y * 1.62), screen.y * 0.91).round()
 	var minimum := Vector2(1100, 700) if tabs.current_tab == 1 else Vector2(880, 550)
 	var step := clampi(roundi((minf(screen.x / 1.6, screen.y) - 600) / 200.0), 0, 6) * 2
 	if step != map_type_step:
@@ -565,7 +565,9 @@ func update_contacts() -> void:
 		contact_buttons[key].text = caption.trim_prefix("Objective: ")
 		contact_buttons[key].set_pressed_no_signal(key == waypoint_key)
 	var selected := destination()
-	info.text = "Waypoint: %s / %.0f m%s" % [selected["name"], sector.player.position.distance_to(selected["position"]), " / RADIATION: return to safety first" if selected["key"] == "safe" else ""]
+	var delta: Vector3 = selected["position"] - sector.player.position
+	var detail := "RADIATION: return to safety first" if selected["key"] == "safe" else "%+.0f m HEIGHT" % delta.y
+	info.text = "Waypoint: %s / %.0f m / %s" % [selected["name"], delta.length(), detail]
 	var alert: bool = selected["key"] == "safe"
 	if alert != info_alert or not info.has_theme_color_override("font_color"):
 		info_alert = alert
@@ -908,30 +910,30 @@ func draw_radar() -> void:
 
 ## Radar icons: diamonds for aliens and objectives, squares for the outpost,
 ## rings for gates, dots for pilots and a framed square for the AI wingman.
-func contact_icon(point: Vector2, contact: Dictionary, color: Color) -> void:
+func contact_icon(point: Vector2, contact: Dictionary, color: Color, canvas: Control = self) -> void:
 	var key: String = contact["key"]
 	if key.begins_with("alien"):
-		diamond(point, 3.0, color)
+		diamond(point, 3.0, color, canvas)
 	elif key == "station":
-		draw_rect(Rect2(point - Vector2(3, 3), Vector2(6, 6)), color)
+		canvas.draw_rect(Rect2(point - Vector2(3, 3), Vector2(6, 6)), color)
 	elif key.begins_with("gate"):
-		draw_arc(point, 3.5, 0, TAU, 16, color, 1.5, true)
+		canvas.draw_arc(point, 3.5, 0, TAU, 16, color, 1.5, true)
 	elif key.begins_with("story_"):
-		diamond(point, 5.0, color)
-		diamond(point, 2.0, Color(0.02, 0.035, 0.045, color.a))
+		diamond(point, 5.0, color, canvas)
+		diamond(point, 2.0, Color(0.02, 0.035, 0.045, color.a), canvas)
 	else:
-		draw_circle(point, 2.5, color)
+		canvas.draw_circle(point, 2.5, color)
 	if contact.get("bot", false):
 		# A square frame sets the AI wingman apart from human pilots.
-		draw_rect(Rect2(point - Vector2(5, 5), Vector2(10, 10)), color, false, 1.5)
+		canvas.draw_rect(Rect2(point - Vector2(5, 5), Vector2(10, 10)), color, false, 1.5)
 
 
-func diamond(point: Vector2, radius: float, color: Color) -> void:
+func diamond(point: Vector2, radius: float, color: Color, canvas: Control = self) -> void:
 	icon_points[0] = point + Vector2(0, -radius)
 	icon_points[1] = point + Vector2(radius, 0)
 	icon_points[2] = point + Vector2(0, radius)
 	icon_points[3] = point + Vector2(-radius, 0)
-	draw_colored_polygon(icon_points, color)
+	canvas.draw_colored_polygon(icon_points, color)
 
 
 ## A visible lock already carries its identity and range. Retain the compass,
@@ -1101,48 +1103,91 @@ func plot_leader(canvas: Control, point: Vector2, rect: Rect2, color: Color) -> 
 		canvas.draw_line(point, end, Color(color, 0.74), 1.0, true)
 
 
+# Project the sector equator once. The ticks and inner range circles share
+# its axes even when the pilot rotates through an edge-on view.
+func draw_plane(canvas: Control) -> void:
+	var center := plot_point(SectorMaps.origin(sector.map_id))
+	var radius := plot_radius() * view_zoom
+	var depth := sin(view_pitch) * 0.89
+	var rim := PackedVector2Array()
+	for i in 96:
+		var angle := i * TAU / 96 - view_yaw
+		var radial := Vector2(cos(angle), sin(angle) * depth)
+		rim.append(center + radial * radius)
+		var major := i % 8 == 0
+		var tick := radial * (9 if major else 4)
+		canvas.draw_line(rim[i], rim[i] + tick, Color(FlightHud.AMBER, 0.85 if major else 0.4), 1.5 if major else 1.0, true)
+	if absf(depth) > 0.01:
+		canvas.draw_colored_polygon(rim, Color(0.13, 0.42, 0.56, 0.16))
+	rim.append(rim[0])
+	canvas.draw_polyline(rim, Color(FlightHud.AMBER, 0.65), 1.5, true)
+	for fraction in [0.333333, 0.666667]:
+		var inner := PackedVector2Array()
+		for p in rim:
+			inner.append(center.lerp(p, fraction))
+		canvas.draw_polyline(inner, Color(FlightHud.CYAN, 0.2), 1.0, true)
+	for i in range(0, 48, 8):
+		canvas.draw_line(rim[i], rim[i + 48], Color(FlightHud.CYAN, 0.16), 1.0, true)
+	for axis: Vector3 in [Vector3.RIGHT, Vector3.FORWARD]:
+		var meridian := PackedVector2Array()
+		for i in 97:
+			var angle := i * TAU / 96
+			var offset := (axis * cos(angle) + Vector3.UP * sin(angle)) * Sector.MAP_RADIUS
+			meridian.append(plot_point(SectorMaps.origin(sector.map_id) + offset))
+		canvas.draw_polyline(meridian, Color(FlightHud.MUTED, 0.28), 1, true)
+
+
+func plot_heading() -> Vector2:
+	var here := sector.player.position
+	return plot_point(here).direction_to(plot_point(here - sector.player.global_basis.z * 100.0))
+
+
 func draw_sector(canvas: Control) -> void:
 	canvas.draw_style_box(sector_style, Rect2(Vector2.ZERO, canvas.size))
 	var header := 40 + map_type_step * 2
 	var radius := 6 + map_type_step * 0.5
+	draw_plane(canvas)
+	canvas.draw_rect(Rect2(1, 1, canvas.size.x - 2, header - 1), StationUi.SURFACE)
 	canvas.draw_line(Vector2(2, 2), Vector2(2, header - 2), FlightHud.AMBER, 3)
 	canvas.draw_line(Vector2(14, header), Vector2(canvas.size.x - 14, header), FlightHud.LINE)
-	var ring := PackedVector2Array()
-	for step in range(65):
-		var angle := step * TAU / 64
-		ring.append(plot_point(SectorMaps.origin(sector.map_id) + Vector3(cos(angle), 0, sin(angle)) * Sector.MAP_RADIUS))
-	canvas.draw_polyline(ring, Color(FlightHud.AMBER, 0.48), 1.5, true)
-	for axis in [Vector3.RIGHT, Vector3.FORWARD]:
-		var meridian := PackedVector2Array()
-		for step in range(65):
-			var angle := step * TAU / 64
-			meridian.append(plot_point(SectorMaps.origin(sector.map_id) + (axis * cos(angle) + Vector3.UP * sin(angle)) * Sector.MAP_RADIUS))
-		canvas.draw_polyline(meridian, Color(FlightHud.MUTED, 0.24), 1, true)
-	for fraction in [-0.5, 0.0, 0.5]:
-		var extent := sqrt(1 - fraction * fraction) * Sector.MAP_RADIUS
-		var center := SectorMaps.origin(sector.map_id)
-		canvas.draw_line(plot_point(center + Vector3(-extent, 0, fraction * Sector.MAP_RADIUS)), plot_point(center + Vector3(extent, 0, fraction * Sector.MAP_RADIUS)), Color(FlightHud.MUTED, 0.15))
-		canvas.draw_line(plot_point(center + Vector3(fraction * Sector.MAP_RADIUS, 0, -extent)), plot_point(center + Vector3(fraction * Sector.MAP_RADIUS, 0, extent)), Color(FlightHud.MUTED, 0.15))
 	var player := plot_point(sector.player.position)
 	var labels := plot_labels(true)
 	var entries := contacts()
+	# Bearing only. A dashed sight line does not promise a clear autopilot path.
+	var waypoint := plot_point(destination()["position"])
+	if player.distance_to(waypoint) > 36.0:
+		var bearing := player.direction_to(waypoint)
+		canvas.draw_dashed_line(player + bearing * 10, waypoint - bearing * 14, FlightHud.AMBER, 1.5, 6.0)
+	var floor_point_player := plot_floor(sector.player.position)
+	canvas.draw_line(floor_point_player, player, Color(FlightHud.INK, 0.52), 1.5, true)
 	if labels.has("you"):
 		plot_leader(canvas, player, labels["you"], FlightHud.INK)
 	for contact in entries:
 		var floor_point := plot_floor(contact["position"])
 		var point := plot_point(contact["position"])
 		var color: Color = contact["color"]
-		canvas.draw_line(floor_point, point, Color(color, 0.6), 1.5)
-		canvas.draw_circle(floor_point, 2, Color(color, 0.4))
+		canvas.draw_line(floor_point, point, Color(color, 0.72), 1.5, true)
+		if floor_point.distance_to(point) > radius + 4:
+			canvas.draw_arc(floor_point, 3, 0, TAU, 16, Color(color, 0.7), 1.5, true)
 		if labels.has(contact["key"]):
 			plot_leader(canvas, point, labels[contact["key"]], color)
 	for contact in entries:
 		var point := plot_point(contact["position"])
+		canvas.draw_circle(point, radius + 4, Color(contact["color"], 0.14), true, -1, true)
 		canvas.draw_circle(point, radius + 1, StationUi.SURFACE, true, -1, true)
-		canvas.draw_circle(point, radius, contact["color"], true, -1, true)
+		canvas.draw_set_transform(point, 0, Vector2.ONE * (radius / 3.25))
+		contact_icon(Vector2.ZERO, contact, contact["color"], canvas)
+	canvas.draw_set_transform(Vector2.ZERO)
 	# The wingman and Outpost can be closer than one marker width on launch.
-	canvas.draw_circle(player, radius - 1, StationUi.SURFACE, true, -1, true)
-	canvas.draw_circle(player, radius - 3, Color.WHITE, true, -1, true)
+	var heading := plot_heading()
+	canvas.draw_circle(player, radius, StationUi.SURFACE, true, -1, true)
+	if heading.is_zero_approx():
+		canvas.draw_circle(player, radius - 3, Color.WHITE, true, -1, true)
+	else:
+		var side := heading.orthogonal()
+		canvas.draw_colored_polygon(PackedVector2Array([player + heading * radius,
+			player + (side - heading) * radius * 0.78, player - heading * radius * 0.34,
+			player - (side + heading) * radius * 0.78]), Color.WHITE)
 	# A nearby marker must not paint over the selection or hover ring.
 	if labels.has("you"):
 		draw_plot_label(canvas, labels["you"], "YOU", FlightHud.INK)

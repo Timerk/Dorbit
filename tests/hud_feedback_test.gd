@@ -421,6 +421,19 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	var prompt := hud.target_rect()
 	check(prompt.end == card.end and prompt.size.y < card.size.y, "Between locks only the next lock prompt remains at the foot of the target card")
 	check(hud.layout.rect_for("station") == station, "Clearing a lock keeps repair controls still")
+	var grace := hud.combat_remaining
+	hud.combat_remaining = 0.0
+	check(hud.target_rect() == prompt and hud.layout.rect_for("station") == station,
+		"The timer expiring between locks does not expand the idle target card or shift repair controls")
+	hud.layout.editing = true
+	check(hud.target_rect() == hud.target_slot() and hud.target_rect().size.y == FlightHud.CARD_HEIGHT,
+		"The editor still exposes the full lock instrument")
+	var placed := Rect2(Vector2(24, 132), hud.target_slot().size)
+	hud.layout.store_rect("target", placed)
+	hud.layout.editing = false
+	hud.combat_remaining = grace
+	check(hud.layout.rect_for("target").is_equal_approx(placed), "A target card moved in the editor keeps its full dimensions during recovery")
+	hud.layout.entries.erase("target")
 	alien.global_position = camera.project_position(hud.size * hud.ui_scale * 0.5, 65)
 	other.global_position = camera.project_position(hud.size * hud.ui_scale * 0.5, 95)
 	hud.combat_contact = hud.primary_threat()

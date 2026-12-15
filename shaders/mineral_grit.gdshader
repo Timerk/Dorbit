@@ -1,56 +1,81 @@
 shader_type spatial;
-render_mode unshaded, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, depth_draw_never, cull_back, shadows_disabled;
 
 uniform float span;
+uniform mat3 wrap_basis;
 uniform vec3 sun_direction;
 uniform vec4 mineral : source_color;
+uniform sampler2D stone : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec3 station_position;
 uniform float station_radius;
 
 varying float opacity;
-varying vec3 local_sun;
+varying vec3 lighting;
+varying vec2 stone_uv;
 
 void vertex() {
-	// All instances share the sector origin. Wrap in local metres before
-	// projection so even the outer maps retain sub-pixel camera motion.
+	// Subtract the sector origin before wrapping, even on the outer maps.
 	vec3 camera = CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz;
-	vec3 delta = mod(INSTANCE_CUSTOM.xyz * span - camera + 0.5 * span, vec3(span)) - 0.5 * span;
+	vec3 cell = INSTANCE_CUSTOM.xyz * span - transpose(wrap_basis) * camera;
+	vec3 delta = wrap_basis * (mod(cell + span * 0.5, vec3(span)) - span * 0.5);
 	vec3 center = mat3(VIEW_MATRIX) * delta;
 	float range_m = length(delta);
-	float size = length(MODEL_MATRIX[0].xyz);
-	float angle = INSTANCE_CUSTOM.w * 6.2831853;
-	vec2 axis = vec2(cos(angle), sin(angle));
-	mat2 spin = mat2(axis, vec2(-axis.y, axis.x));
-	vec2 aspect = vec2(1.0, mix(0.54, 0.94, INSTANCE_CUSTOM.y));
-	center.xy += spin * (VERTEX.xy * aspect * size);
-	POSITION = PROJECTION_MATRIX * vec4(center, 1.0);
-	vec3 sun = mat3(VIEW_MATRIX) * sun_direction;
-	local_sun = vec3(sun.xy * spin, sun.z);
+	mat3 axes = mat3(MODEL_MATRIX);
+	vec3 size = vec3(length(axes[0]), length(axes[1]), length(axes[2]));
+	float depth = max(1.0, -center.z);
 
-	// Dissolve well before a close pass or a wrap. Thin the smallest chips
-	// before they turn into sparkling single pixels during a turn.
-	opacity = smoothstep(25.0, 62.0, range_m) * (1.0 - smoothstep(112.0, 0.49 * span, range_m));
-	float pixels = size * aspect.y * abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y / max(1.0, -2.0 * center.z);
-	opacity *= smoothstep(1.5, 4.5, pixels);
+	// Clear the reticle and chase hull. Fade out before either a close pass
+	// or a cell boundary and retire the smallest chips before they shimmer.
+	vec2 sight = center.xy * vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]) / depth;
+	opacity = smoothstep(0.20, 0.48, length(sight * vec2(1.0, 0.60)));
+	opacity *= smoothstep(32.0, 66.0, range_m) * (1.0 - smoothstep(121.0, 0.49 * span, range_m));
+	float pixels = size.y * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y / (2.0 * depth);
+	opacity *= smoothstep(1.3, 4.0, abs(pixels));
 	if (station_radius > 0.0) {
 		float clearance = distance(camera, station_position) - station_radius;
 		opacity *= smoothstep(20.0, 85.0, clearance);
 	}
+
+	vec3 point = center;
+	lighting = vec3(0.0);
+	if (UV.x >= 0.0) {
+		// Feather a cool wake along the projected fracture axis. A head-on
+		// wake collapses instead of flipping as the camera passes its end.
+		vec2 trail = (mat3(VIEW_MATRIX) * axes[0]).xy;
+		point.xy += trail * (UV.x * 6.0 - 1.5) + vec2(-trail.y, trail.x) * (UV.y - 0.5) * 2.4;
+		opacity *= smoothstep(3.0, 4.4, size.x);
+		stone_uv = UV;
+	} else {
+		point += mat3(VIEW_MATRIX) * axes * VERTEX;
+		// Inverse transpose for an orthogonal, nonuniformly scaled instance.
+		vec3 n = normalize(axes * (NORMAL / (size * size)));
+		float sun = max(dot(n, sun_direction), 0.0);
+		float edge = 1.0 - abs(dot(n, delta / max(0.001, range_m)));
+		float chip = 1.0 - smoothstep(1.0, 3.5, size.x);
+		vec3 tint = mix(mineral.rgb, vec3(0.57, 0.72, 0.89), chip);
+		lighting = vec3(0.018, 0.036, 0.074) * (0.55 + edge * edge * 2.5);
+		lighting += tint * vec3(1.0, 0.88, 0.75) * sun * (0.83 + edge * edge * 1.95);
+		// Planar coordinates per facet keep the grain fixed as we fly past.
+		vec3 axis = abs(NORMAL);
+		stone_uv = axis.z > max(axis.x, axis.y) ? VERTEX.xy : (axis.x > axis.y ? VERTEX.yz : VERTEX.xz);
+	}
+	stone_uv += INSTANCE_CUSTOM.ww;
+	POSITION = PROJECTION_MATRIX * vec4(point, 1.0);
 	if (opacity <= 0.0) {
 		POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 	}
 }
 
 void fragment() {
-	vec2 p = (UV - 0.5) * vec2(2.0, -2.0);
-	// Chipped silhouette, a dark broken face and a broad sunlit bevel.
-	float edge = max(abs(p.x + 0.19 * p.y), abs(p.y - 0.13 * p.x));
-	edge = max(edge, (abs(p.x) + abs(p.y) + 0.16 * p.x) * 0.77);
-	float width = max(0.08, fwidth(edge) * 0.65);
-	float coverage = 1.0 - smoothstep(0.76 - width, 0.76 + width, edge);
-	float bevel = smoothstep(0.24, 0.72, edge);
-	vec3 face = normalize(vec3(p * (0.65 + bevel), 0.66 - bevel * 0.5));
-	float light = smoothstep(-0.2, 0.85, dot(face, local_sun));
-	ALBEDO = mineral.rgb * (0.12 + light * (0.68 + 0.56 * bevel));
-	ALPHA = 0.72 * opacity * coverage;
+	vec3 grain = texture(stone, stone_uv).rgb;
+	if (UV.x >= 0.0) {
+		vec2 p = UV * 2.0 - 1.0;
+		p.y += (grain.g - 0.3) * 0.45;
+		float haze = max(0.0, 1.0 - dot(p, p));
+		ALBEDO = vec3(0.29, 0.48, 0.72);
+		ALPHA = opacity * haze * haze * (0.055 + 0.23 * grain.g);
+	} else {
+		ALBEDO = lighting * (0.36 + grain * 2.1);
+		ALPHA = opacity * 0.95;
+	}
 }

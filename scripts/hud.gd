@@ -22,6 +22,8 @@ const OUTPOST_TOWER := AABB(Vector3(-46, -12, -35), Vector3(92, 220, 62))
 const CARD_WIDTH := 290.0
 const CARD_HEIGHT := 174.0
 const TARGET_PROMPT_HEIGHT := 56.0
+const MISSION_HEADER := 66.0
+const HUNT_ROW := 26.0
 const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 const DIAMOND_TIPS := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
@@ -121,6 +123,9 @@ var story_card_key := Vector3i(-2, -1, -1)
 var story_route := ""
 var story_gate := -1
 var story_hint_height := 0.0
+var mission_hint := ""
+var mission_hint_height := 0.0
+var mission_hint_width := 0.0
 # Key-cap labels and widths for the controls pop-up, rebuilt after rebinding.
 var tip_keys: Array[Array] = []
 var tip_keys_key := Vector2i(-1, -1)
@@ -753,7 +758,7 @@ func target_rect() -> Rect2:
 	var rect := target_slot()
 	# Keep the next lock prompt beside the quickslots. The station actions
 	# stay above the full slot so they never jump when the lock changes.
-	if combat_focus() and not is_instance_valid(sector.target) and not layout.placed("target"):
+	if not layout.editing and not is_instance_valid(sector.target) and not layout.placed("target"):
 		rect.position.y = rect.end.y - TARGET_PROMPT_HEIGHT
 		rect.size.y = TARGET_PROMPT_HEIGHT
 	return rect
@@ -763,15 +768,57 @@ func combat_focus() -> bool:
 	return combat_remaining > 0.0 and not layout.editing
 
 
-func fold_objectives() -> bool:
-	return combat_focus() and not layout.entries.has("objectives") and not layout.placed("context")
+## After the opening lesson, keep the current order above the radio on the
+## same baseline in cruise, combat and recovery. Preserve the editor's size
+## for either instrument if the pilot has positioned it.
+func mission_strip(story: Dictionary) -> bool:
+	return not layout.editing and not layout.placed("objectives") and not layout.placed("context") \
+		and not story.is_empty() and int(story["step"]) > 0 and not Story.complete(story)
+
+
+## During the opening lesson or after the campaign, keep the old single
+## combat row. A full briefing or contract list can cover the battle.
+func fold_objectives(story: Dictionary) -> bool:
+	return combat_focus() and not layout.entries.has("objectives") and not layout.placed("context") \
+		and not mission_strip(story)
+
+
+func mission_width() -> float:
+	# Keep an open gutter next to the destination even at 960 UI units.
+	return clampf(navigation.guidance_rect().position.x - SIDE_MARGIN - 16, 280, 440)
+
+
+func mission_hint_text(story: Dictionary) -> String:
+	var sites := sector.story_sites
+	if not story_route.is_empty() or not layout.shown("tutorial"):
+		return story_hint
+	if is_instance_valid(sites) and sites.comm_time > 0.0 and layout.shown("context"):
+		return ""
+	# The lesson already lists the bindings. Keep the tactical advice here
+	# and restore the full hint if the lesson is hidden or completed.
+	if is_instance_valid(sites) and not sites.tips.is_empty():
+		match Story.current(story)["id"]:
+			"survey_run": return ""
+			"first_contact": return "Keep the target ahead and in range."
+			"heavier_resistance": return "Strong shields. Use rockets and lasers."
+	return story_hint
 
 
 func objectives_rect() -> Rect2:
-	if fold_objectives():
-		return Rect2(SIDE_MARGIN, TOP_MARGIN, 280, 38)
 	var shared := sector.session.active
 	var rows := sector.active_contracts.size() if shared else 0
+	var state := sector.story_state()
+	if fold_objectives(state):
+		return Rect2(SIDE_MARGIN, TOP_MARGIN, 280, 38)
+	if mission_strip(state):
+		update_story_card(state, sector.map_id)
+		var width := mission_width()
+		var hint := mission_hint_text(state)
+		if hint != mission_hint or width != mission_hint_width:
+			mission_hint = hint
+			mission_hint_width = width
+			mission_hint_height = 0.0 if hint.is_empty() else font.get_multiline_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, width - 32, 15).y + 6
+		return Rect2(SIDE_MARGIN, TOP_MARGIN, width, MISSION_HEADER + mission_hint_height + rows * HUNT_ROW)
 	var story := story_height()
 	if story > 0.0:
 		return Rect2(SIDE_MARGIN, TOP_MARGIN, 280, 48 + story + (rows * 34 if rows > 0 else 14))
@@ -811,7 +858,7 @@ func update_story_card(story: Dictionary, map: int) -> void:
 
 
 func story_card_objective(story: Dictionary, map: int, scan_seconds: float) -> String:
-	# Compact transmissions can draw without measuring the full card first.
+	# Navigation may read a route without measuring the full card first.
 	update_story_card(story, map)
 	return Story.objective(story, scan_seconds) if story_route.is_empty() else story_route
 
@@ -823,8 +870,23 @@ func draw_story(rect: Rect2) -> void:
 	var start := Story.chapter_start(chapter)
 	var current := int(story["step"]) - start + 1
 	var count := Story.chapter_end(chapter) - start
-	value_at(rect.position + Vector2(262, 28), "%02d / %02d" % [current, count], 15, GOLD)
 	var reveal_step := objective_reveal()
+	if mission_strip(story):
+		var width := rect.size.x - 32
+		var origin := rect.position + Vector2(16, 0)
+		var objective := story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds)
+		panel(rect, GOLD, 0.24)
+		text_at(origin + Vector2(0, 23), str(step["title"]).to_upper(), 15, GOLD, width - 76)
+		value_at(origin + Vector2(width, 23), "%02d / %02d" % [current, count], 15, GOLD)
+		text_at(origin + Vector2(0, 48), objective, 21, INK, width)
+		var track := Rect2(origin + Vector2(0, 56), Vector2(width, 2))
+		draw_rect(track, tone(LINE))
+		track.size.x *= (current - 1 + reveal_step) / count
+		draw_rect(track, tone(GOLD))
+		if not mission_hint.is_empty():
+			paragraph(origin + Vector2(0, 78), mission_hint, width, 15, MUTED)
+		return
+	value_at(rect.position + Vector2(262, 28), "%02d / %02d" % [current, count], 15, GOLD)
 	draw_rect(Rect2(rect.position + Vector2(18, 39), Vector2(244.0 * (current - 1 + reveal_step) / count, 2)), tone(GOLD))
 	text_at(rect.position + Vector2(18, 66), str(step["title"]).to_upper(), 20, INK, 244)
 	text_at(rect.position + Vector2(18, 90), story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds), 15, INK, 244)
@@ -885,14 +947,13 @@ func segments(bar: Rect2, filled: float, ghost: float, color: Color, flash: floa
 
 func draw_objectives() -> void:
 	var rect := objectives_rect()
-	if fold_objectives():
-		var state := sector.story_state()
+	var state := sector.story_state()
+	if fold_objectives(state):
 		if not state.is_empty() and not Story.complete(state):
 			var objective := story_card_objective(state, sector.map_id, sector.story_sites.scan_seconds)
 			panel(rect, GOLD, 0.2)
-			text_at(rect.position + Vector2(16, 25), objective, fit_pixels(objective, 17, 248), INK, 248)
+			text_at(rect.position + Vector2(16, 25), objective, 17, INK, 248)
 		elif sector.target is Alien:
-			# Only show the hunt affected by this engagement.
 			var kind := (sector.target as Alien).kind.to_lower()
 			if sector.active_contracts.has(kind):
 				var contract: Dictionary = sector.active_contracts[kind]
@@ -900,15 +961,19 @@ func draw_objectives() -> void:
 				text_at(rect.position + Vector2(16, 25), kind.to_upper() + " HUNT", 16, AMBER)
 				value_at(rect.position + Vector2(264, 25), "%d / %d" % [contract.progress, contract.required], 16, INK)
 		return
+	var strip := mission_strip(state)
 	var story := story_height()
-	card_title(rect, "OPERATIONS" if story > 0.0 else ("HUNTING CONTRACTS" if sector.session.active else "OBJECTIVE"))
+	if not strip:
+		card_title(rect, "OPERATIONS" if story > 0.0 else ("HUNTING CONTRACTS" if sector.session.active else "OBJECTIVE"))
 	if story > 0.0:
 		draw_story(rect)
 		if sector.active_contracts.is_empty():
 			return
 	if sector.session.active and not sector.active_contracts.is_empty():
 		var row := rect.position + Vector2(18, 66 + story)
-		if story > 0.0:
+		if strip:
+			row.y = rect.position.y + MISSION_HEADER + mission_hint_height + 13
+		elif story > 0.0:
 			draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), tone(LINE))
 		for kind: String in HuntingContracts.OFFERS:
 			if not sector.active_contracts.has(kind):
@@ -928,8 +993,8 @@ func draw_objectives() -> void:
 				var share := HudMeter.fraction(contract["progress"], contract["required"])
 				draw_rect(Rect2(row + Vector2(84, -5), Vector2(rect.size.x - 200, 3)), tone(Color(LINE, 0.8)))
 				draw_rect(Rect2(row + Vector2(84, -5), Vector2((rect.size.x - 200) * share, 3)), tone(AMBER))
-			row.y += 34
-			if row.y < rect.end.y:
+			row.y += HUNT_ROW if strip else 34.0
+			if not strip and row.y < rect.end.y:
 				draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), tone(LINE))
 	else:
 		var objective := "No active hunts. Choose contracts at Outpost 01 [C]."
@@ -954,7 +1019,22 @@ func refresh_control_hints(pixels: int) -> void:
 		if entry[0] == "repair" and sector.map_id != 0:
 			entry = ["jump_gate", "Jump"]
 		var key := GameSettings.binding_text(entry[0])
-		control_hints.append([key, font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 14, entry[1], font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x])
+		control_hints.append([key, font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 14, entry[1], font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x, entry[0]])
+
+
+func duplicate_hint(action: String) -> bool:
+	if layout.editing or layout.entries.has("controls"):
+		return false
+	if action == "sector_map" and navigation.map_button.visible:
+		return true
+	if action == "cycle_target" and layout.shown("target") and not is_instance_valid(sector.target):
+		return true
+	var sites := sector.story_sites
+	if is_instance_valid(sites) and layout.shown("tutorial") and not defer_controls():
+		for row: Array in sites.tips:
+			if action in row[0]:
+				return true
+	return false
 
 
 func draw_controls() -> void:
@@ -977,6 +1057,8 @@ func draw_controls() -> void:
 		spacing = clampf(floorf((rect.size.x - content) / intervals), 6, 20)
 	var gap := 8 - trim
 	for hint: Array in control_hints:
+		if duplicate_hint(hint[4]):
+			continue
 		var key_width: float = hint[1] - 2 * trim
 		if point.x + key_width + gap + hint[3] > rect.end.x:
 			break
@@ -1003,8 +1085,7 @@ func opening_briefing() -> bool:
 	return is_instance_valid(sites) and sites.seen_step == 0 and sites.comm_time > 0.0
 
 
-## On small displays a full transcript below Operations reaches the ship
-## meters. Share the left column and keep the current objective in its header.
+## On small displays, let the transcript wrap below each portrait.
 func compact_transmission() -> bool:
 	return (size.x < 1260 or size.y < 800) and not layout.editing and not layout.placed("context") \
 		and not layout.placed("objectives") and layout.shown("context") and not opening_briefing() \
@@ -1012,6 +1093,8 @@ func compact_transmission() -> bool:
 
 
 func context_width() -> float:
+	if mission_strip(sector.story_state()):
+		return mission_width()
 	# Keep saved panel placements and longer, multi-speaker briefings at their original width.
 	if layout.placed("context") or layout.editing or (is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0 and not opening_briefing() and not compact_transmission()):
 		return minf(440, size.x - 2 * SIDE_MARGIN - 322)
@@ -1039,35 +1122,25 @@ func notice_origin(point: Vector2, extent: Vector2) -> Vector2:
 	return Vector2(size.x - SIDE_MARGIN - extent.x, minf(top, size.y - extent.y - 8))
 
 
-func draw_compact_transmission(width: float) -> Rect2:
+func draw_compact_transmission(point: Vector2, width: float) -> Rect2:
 	var lines: Array = sector.story_sites.comm_lines
-	var story := sector.story_state()
-	var mission := layout.shown("objectives") and not story.is_empty() and not Story.complete(story)
-	var header := 58.0 if mission else 28.0
 	var text_width := width - 24
 	var heights: Array[float] = []
 	var pixels := 15
 	var total := 0.0
 	while pixels >= 12:
 		heights.clear()
-		total = header
+		total = 10
 		for line: Array in lines:
 			var height := 42 + font.get_multiline_string_size(line[1], HORIZONTAL_ALIGNMENT_LEFT, text_width, pixels).y
 			heights.append(height)
 			total += height
-		if TOP_MARGIN + total <= ship_rect().position.y - 8 or pixels == 12:
+		if point.y + total <= ship_rect().position.y - 8 or pixels == 12:
 			break
 		pixels -= 1
-	var rect := Rect2(SIDE_MARGIN, TOP_MARGIN, width, total)
+	var rect := Rect2(point, Vector2(width, total))
 	panel(rect, CYAN)
-	var origin := rect.position + Vector2(12, 0)
-	if mission:
-		text_at(origin + Vector2(0, 20), str(Story.current(story)["title"]).to_upper(), 17, AMBER, text_width)
-		text_at(origin + Vector2(0, 40), story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds), 15, INK, text_width)
-		draw_line(origin + Vector2(0, 49), origin + Vector2(text_width, 49), tone(LINE))
-	else:
-		text_at(origin + Vector2(0, 19), "INCOMING TRANSMISSION", 13, CYAN)
-	origin.y += header
+	var origin := rect.position + Vector2(12, 10)
 	for index in lines.size():
 		var contact: String = lines[index][0]
 		draw_texture_rect(StorySites.portrait(contact), Rect2(origin, Vector2(28, 28)), false)
@@ -1081,9 +1154,11 @@ func draw_context() -> void:
 	if not layout.begin_draw(self, "context"):
 		return
 	var point := Vector2(SIDE_MARGIN, objectives_rect().end.y + 12)
+	if not layout.shown("objectives") and not layout.placed("context") and not layout.editing:
+		point.y = TOP_MARGIN
 	var width := context_width()
 	if compact_transmission():
-		var card := draw_compact_transmission(width)
+		var card := draw_compact_transmission(point, width)
 		marker_labels.append(layout.to_screen(card))
 		point.y = card.end.y + 8
 	elif is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0:
@@ -1093,15 +1168,17 @@ func draw_context() -> void:
 		var text_x := 12.0 + PORTRAIT + 12.0
 		var text_width := width - text_x - 12.0
 		var heights: Array[float] = []
-		var total := 32.0
+		var strip := mission_strip(sector.story_state())
+		var total := 10.0 if strip else 32.0
 		for line: Array in lines:
 			var height := maxf(PORTRAIT, 22.0 + font.get_multiline_string_size(line[1], HORIZONTAL_ALIGNMENT_LEFT, text_width, 15).y)
 			heights.append(height)
 			total += height + 10.0
 		var comm_rect := Rect2(point, Vector2(width, total))
 		panel(comm_rect, CYAN)
-		text_at(point + Vector2(12, 18), "INCOMING TRANSMISSION", 12, CYAN)
-		var row := point.y + 30.0
+		if not strip:
+			text_at(point + Vector2(12, 18), "INCOMING TRANSMISSION", 12, CYAN)
+		var row := point.y + (10.0 if strip else 30.0)
 		for index in lines.size():
 			var contact: String = lines[index][0]
 			var frame := Rect2(point.x + 12, row, PORTRAIT, PORTRAIT)
@@ -1197,21 +1274,22 @@ func notice_age(id: String) -> float:
 	return clampf((clock - times.x) / NOTICE_SLIDE, 0.0, 1.0)
 
 
-# Keep later lessons available under fire without covering the defense
-# warning. Decide once after notices and instruments have claimed their space.
-func combat_tutorial_rect() -> Rect2:
-	if not combat_focus() or layout.placed("tutorial") or layout.placed("radar") \
-			or not layout.shown("radar") or not layout.shown("guidance") or fold_flight_tips():
+# Leave the warning and the view through to the destination clear. The
+# lesson belongs with the radar even when the last shot is several seconds old.
+func radar_tutorial_rect() -> Rect2:
+	if layout.editing or layout.placed("tutorial") or layout.placed("radar") \
+			or not layout.shown("radar") or fold_flight_tips():
 		return Rect2()
 	var radar := navigation.radar_rect()
-	var rect := Rect2(radar.end.x - 300, radar.end.y + 12, 300, 92)
+	var height := 14.0 + tip_keys.size() * 26.0
+	var rect := Rect2(radar.end.x - 300, radar.end.y + 12, 300, height)
 	if navigation.autopilot_status.visible:
 		rect.position.y = maxf(rect.position.y, navigation.autopilot_status.get_rect().end.y + 8)
 	return Rect2() if rect.end.y > size.y or occupied(rect.grow(4)) else rect
 
 
 func tutorial_rect() -> Rect2:
-	if side_tutorial.has_area() and combat_focus() and not layout.placed("tutorial"):
+	if side_tutorial.has_area() and not layout.editing and not layout.placed("tutorial"):
 		return side_tutorial
 	var top := navigation.guidance_rect().end.y + 12 if layout.shown("guidance") else TOP_MARGIN
 	if fold_flight_tips():
@@ -1232,7 +1310,7 @@ func defer_controls() -> bool:
 	if fold_flight_tips() and sector.player.velocity.length_squared() > 0.25:
 		return true
 	# Operations already teaches steering and thrust while Vance speaks.
-	return opening_briefing() and not fold_objectives() and layout.shown("objectives") and layout.shown("context") \
+	return opening_briefing() and not fold_objectives(sector.story_state()) and layout.shown("objectives") and layout.shown("context") \
 		and not layout.editing and not layout.entries.has("tutorial")
 
 
@@ -1263,7 +1341,7 @@ func draw_tutorial() -> void:
 				tip_keys[index].append(width)
 				flight_hint_width += tip_keys[index][1] + 6 + width
 			flight_hint_width += 20
-	side_tutorial = combat_tutorial_rect()
+	side_tutorial = radar_tutorial_rect()
 	if not layout.begin_draw(self, "tutorial"):
 		return
 	var rect := tutorial_rect()
@@ -1367,7 +1445,7 @@ func draw_flight() -> void:
 	if navigation.autopilot_status.visible:
 		marker_labels.append(navigation.autopilot_status.get_rect().grow(3))
 	draw_damage_vignette()
-	if not compact_transmission() and layout.begin_draw(self, "objectives"):
+	if layout.begin_draw(self, "objectives"):
 		draw_objectives()
 		layout.end_draw(self)
 	draw_context()
@@ -1709,8 +1787,10 @@ func draw_speed() -> void:
 func draw_target_panel() -> void:
 	var rect := target_rect()
 	if rect.size.y == TARGET_PROMPT_HEIGHT:
-		panel(rect, MUTED)
+		panel(rect, MUTED, 0.2)
 		text_at(rect.position + Vector2(18, 22), "NO TARGET", 16, MUTED)
+		if sector.kills > 0:
+			value_at(rect.position + Vector2(272, 22), "%d DESTROYED" % sector.kills, 14, MUTED)
 		text_at(rect.position + Vector2(18, 43), bound("%s or %s to lock", "cycle_target", "select_target"), 16, INK, 250)
 		return
 	var enemy := sector.target as Alien

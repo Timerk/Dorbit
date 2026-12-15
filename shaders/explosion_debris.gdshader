@@ -53,4 +53,16 @@ void fragment() {
 	vec3 hot = mix(vec3(0.55, 0.05, 0.01), vec3(1.0, 0.32, 0.05), smoothstep(0.3, 0.85, h));
 	// Separate the cooler outline from the hot fracture even on the unlit side.
 	EMISSION = hot * glow * h * 2.8 + vec3(0.21, 0.31, 0.44) * COLOR.b + plating.rgb * COLOR.g * (0.34 + 0.19 * soot);
+	if (COLOR.a < 0.5) {
+		// The large wings carry one continuous cut. Keep the far edge
+		// cool and the enamel saturated as the burn recedes inboard.
+		float x = local_position.x + 0.09 * (grain - 0.5);
+		float cut = 1.0 - smoothstep(-0.43, -0.32 + h * 0.14, x);
+		float metal = 1.0 - smoothstep(0.03, 0.52, COLOR.g);
+		vec3 enamel = plating.rgb * plating.rgb;
+		ALBEDO = mix(enamel * 0.46, vec3(0.032, 0.043, 0.057), metal);
+		EMISSION = mix(enamel * (0.48 + 0.34 * soot), vec3(0.022, 0.035, 0.052), metal);
+		EMISSION += COLOR.b * vec3(0.39, 0.58, 0.84);
+		EMISSION += (hot + vec3(0.0, 0.19, 0.08) * h * edge) * (cut + crack * 0.2) * h * 4.3;
+	}
 }

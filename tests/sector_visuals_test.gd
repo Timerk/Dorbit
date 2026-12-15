@@ -343,10 +343,17 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 	check(rock.mesh.get_faces().size() <= 5000 * 3, "Foreground rock geometry fits its authoring budget")
 	var grit := backdrop.get_node("MineralGrit") as MultiMeshInstance3D
 	var grit_surface := grit.material_override as ShaderMaterial
-	check(grit.multimesh.mesh is QuadMesh and grit.multimesh.use_custom_data
+	var slab := grit.multimesh.mesh
+	check(slab.get_surface_count() == 1 and slab.get_aabb().size.z > 0.5
+		and slab.get_faces().size() <= 28 * 3 and grit.multimesh.use_custom_data
 		and grit.multimesh.instance_count == SectorBackdrop.GRIT_GROUPS * 3
+		and grit.multimesh.instance_count <= 576
 		and grit.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-		"Local mineral fragments share one shadowless quad batch")
+		"Faceted mineral fragments and dust share one bounded shadowless batch")
+	check(grit_surface.get_shader_parameter("stone") == surface.albedo_texture,
+		"Local fragments reuse the sector rock grain")
+	if map in [1, 2]:
+		check_mineral_passes(map, grit_surface.get_shader_parameter("wrap_basis"))
 	check(grit.global_position == SectorMaps.origin(map)
 		and grit.custom_aabb.has_point(Vector3.RIGHT * Sector.MAP_RADIUS)
 		and grit_surface.get_shader_parameter("span") == SectorBackdrop.GRIT_SPAN,
@@ -385,6 +392,28 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 			and belt_finish.roughness_texture == surface.roughness_texture
 			and belt_finish.metallic_texture == surface.metallic_texture,
 			"Belt rocks retain the shared detail normal and packed mineral finish")
+
+
+func check_mineral_passes(map: int, wrap_basis: Basis) -> void:
+	# Sample the first kilometre inward. Count only lateral slabs in the middle
+	# distance, excluding the reticle, the screen edges and both fade limits.
+	var start := SectorMaps.arrival(map, map - 1, 2) - SectorMaps.origin(map)
+	var forward := -start.normalized()
+	var right := forward.cross(Vector3.UP).normalized()
+	var up := right.cross(forward)
+	var occupied := 0
+	for step in 40:
+		var camera := wrap_basis.transposed() * (start + forward * step * 25.0)
+		for group in SectorBackdrop.GRIT_GROUPS:
+			var cell := SectorBackdrop.mineral_center(map, group) - camera / SectorBackdrop.GRIT_SPAN
+			var delta := wrap_basis * ((cell + Vector3.ONE * 0.5).posmod(1.0) - Vector3.ONE * 0.5) * SectorBackdrop.GRIT_SPAN
+			var depth := forward.dot(delta)
+			var side := absf(right.dot(delta))
+			if delta.length() > 60 and delta.length() < 151 and side > depth * 0.35 \
+					and side < depth and absf(up.dot(delta)) < depth * 0.44:
+				occupied += 1
+				break
+	check(occupied >= 32, "M%d keeps passing fragments on the flanks well beyond arrival" % (map + 1))
 
 
 func check_pier_turn(world: Node3D) -> void:

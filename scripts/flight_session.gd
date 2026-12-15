@@ -1017,6 +1017,10 @@ func flight_launched(id: int) -> void:
 			BayDeparture.play(sector)
 	elif sector.departure != null:
 		sector.departure.join_launch(ships[id])
+	elif sector.preflight:
+		# Only an observed launch can lead our own shot. Pilots already
+		# in space at login, even at their spawn, have no such cue.
+		ships[id].set_meta("bay_launch_msec", Time.get_ticks_msec())
 
 
 ## The steering reminder, unless an open Controls pop-up already teaches it.

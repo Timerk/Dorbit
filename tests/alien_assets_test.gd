@@ -131,8 +131,8 @@ func run() -> void:
 
 func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstance3D, camera: Camera3D) -> void:
 	var kind := alien.kind
-	var light_hull := kind in ["Scout", "Sentinel"]
-	check(alien.is_processing() == light_hull, kind + " only tracks camera distance for light hulls")
+	var patrol := kind in ["Scout", "Sentinel", "Heavy"]
+	check(alien.is_processing() == patrol, kind + " only tracks camera distance on the first patrol classes")
 	check(alien.model.find_children("*", "Light3D", true, false).is_empty(),
 		kind + " needs no additional lights")
 	var finishes := {}
@@ -140,7 +140,7 @@ func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstan
 		var source := part.mesh.surface_get_material(index) as BaseMaterial3D
 		var finish := part.get_surface_override_material(index) as BaseMaterial3D
 		check(preview.get_active_material(index) == source, kind + " preview keeps the imported finish")
-		if not light_hull or source.resource_name not in ["Graphite armor", "Dark mechanical structure", "Gunmetal"]:
+		if not patrol or source.resource_name not in ["Graphite armor", "Dark mechanical structure", "Gunmetal"]:
 			check(part.get_active_material(index) == source, kind + " keeps unaffected surfaces")
 			continue
 		if finish != null:
@@ -148,14 +148,17 @@ func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstan
 			check(finish != source and not source.emission_enabled and finish.emission_enabled
 				and finish.albedo_texture == source.albedo_texture and finish.next_pass == null,
 				kind + " lifts existing surfaces in one pass without changing shared maps")
-	if not light_hull:
+	if not patrol:
 		return
 	check(finishes.size() == 3, kind + " defines the span, hooks and rim")
 	if finishes.size() != 3:
 		return
 	var rim: Color = finishes["Gunmetal"].emission
-	check(rim.r > rim.g and (rim.g > 0.5 if kind == "Scout" else rim.g < 0.35),
-		kind + " carries its amber or red paint to the wing edges")
+	if kind == "Heavy":
+		check(rim.b > rim.r and rim.r > rim.g, "Heavy keeps violet shoulders in shadow")
+	else:
+		check(rim.r > rim.g and (rim.g > 0.5 if kind == "Scout" else rim.g < 0.35),
+			kind + " carries its amber or red paint to the wing edges")
 	check(finishes["Graphite armor"].emission.get_luminance() > finishes["Dark mechanical structure"].emission.get_luminance(),
 		kind + " keeps the hooks darker than the wing")
 	for distance in [110.0, 125.0, 145.0, 85.0, 30.0]:

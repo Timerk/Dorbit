@@ -136,6 +136,24 @@ func run() -> void:
 		check(outside.model.position.is_zero_approx() and outside.exhaust.is_processing()
 			and is_equal_approx(outside.exhaust.plume_surface.get_shader_parameter("throttle"), ShipExhaust.IDLE_THROTTLE),
 			"Skipping during the bank restores the remote model and its rendered idle throttle immediately")
+	# Inspect the same launch from the other berth. The earlier pilot
+	# should be moving above the second without displacing either body.
+	if DisplayServer.get_name() == "headless":
+		BayDeparture.play(second)
+	var preceding := second.session.ships[first.multiplayer.get_unique_id()]
+	var berth := preceding.global_transform
+	if is_instance_valid(second.departure):
+		var shot := second.departure
+		shot.elapsed = BayDeparture.CUT + 0.15
+		shot.frame(0.0)
+		check(shot.escort == preceding and preceding.model.visible and preceding.model.global_position.y > shot.hull.global_position.y,
+			"The second pilot sees the prior launch climb above the sill")
+		check(preceding.global_transform.is_equal_approx(berth), "The lead pilot stays at the replicated berth")
+		shot.finish()
+		check(preceding.model.position.is_zero_approx() and preceding.exhaust.is_processing(),
+			"Skipping in the second seat immediately releases the lead")
+	else:
+		check(false, "The second pilot has a departure")
 	joining.set_ship_model("liberator")
 	check(first.player.camera.current and first.hud.visible, "The local chase view resumes after departure")
 	await replicate(server)

@@ -630,6 +630,14 @@ func run() -> void:
 	check(not layout.shown("target") and await bar_slots(client) == starter_bar, "The target card and unused quickslots stay hidden before First Contact")
 	await at_step(client, Story.index("first_contact"))
 	check(layout.shown("target") and await panel_drawn(client, "target"), "First Contact brings back the target card")
+	check(hud.duplicate_hint("fire") and hud.duplicate_hint("cycle_target") and not hud.duplicate_hint("boost"),
+		"The footer leaves lock and fire to the live lesson and keeps unrelated actions")
+	layout.entries["tutorial"] = {"visible": false}
+	check(not hud.duplicate_hint("fire"), "Hiding the lesson restores its footer bindings")
+	layout.entries.erase("tutorial")
+	layout.entries["controls"] = {"visible": true}
+	check(not hud.duplicate_hint("fire") and not hud.duplicate_hint("cycle_target"), "A requested footer keeps its entire binding list")
+	layout.entries.erase("controls")
 	hud.combat_remaining = 3.0
 	check(not hud.fold_flight_tips(), "Combat keeps the full targeting and fire instructions")
 	hud.combat_remaining = 0.0
@@ -648,9 +656,28 @@ func run() -> void:
 	var warning := Rect2((hud.size * Vector2(0.5, 0.22) - Vector2(74, 14) * hud.contact_scale).round(), Vector2(148, 28) * hud.contact_scale)
 	check(not lesson.intersects(warning) and navigation.guidance_rect().end.y < warning.position.y,
 		"The combat lesson leaves the defense warning clear with Destination visible")
-	check(not hud.combat_tutorial_rect().has_area(), "A reserved card in the same space prevents side placement")
+	check(not hud.radar_tutorial_rect().has_area(), "A reserved card in the same space prevents side placement")
+	var mission := hud.objectives_rect()
+	var radio := layout.rect_for("context")
+	var prompt := hud.target_rect()
+	check(mission.size.y == FlightHud.MISSION_HEADER and mission.end.y < radio.position.y and mission.size.x == radio.size.x,
+		"One mission header precedes the transmission in the same column")
+	check(mission.end.x < navigation.guidance_rect().position.x and not warning.intersects(radio),
+		"The entire mission column clears guidance and the defense warning")
 	hud.combat_remaining = 0.0
-	check(hud.tutorial_rect().get_center().x == hud.size.x * 0.5, "Controls return to the center after combat")
+	check(await panel_drawn(client, "tutorial") and hud.tutorial_rect() == lesson,
+		"Recovery keeps all three controls under the radar and the warning in view")
+	check(hud.objectives_rect() == mission and layout.rect_for("context") == radio and hud.target_rect() == prompt,
+		"Disengagement leaves the order, transmission and idle lock prompt in place")
+	var remaining := client.story_sites.comm_time
+	client.story_sites.comm_time = 0.0
+	check(hud.objectives_rect().position == mission.position and hud.mission_hint.contains("shields") and hud.mission_hint != hud.story_hint,
+		"The order stays anchored after the transmission, with tactical advice beside the rocket lesson")
+	layout.entries["tutorial"] = {"visible": false}
+	check(hud.objectives_rect().size.y > mission.size.y and hud.mission_hint == hud.story_hint,
+		"Hiding the lesson restores the full bound instructions")
+	layout.entries.erase("tutorial")
+	client.story_sites.comm_time = remaining
 	client.settings.hud_scale = original_scale
 	await at_step(client, Story.index("beacon_parts") - 1)
 	check(not layout.shown("station"), "Station shortcuts stay hidden before Beacon Parts")

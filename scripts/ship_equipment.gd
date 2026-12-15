@@ -30,6 +30,10 @@ var last_revision: int = -1
 var fitting_stats := Equipment.StatsCache.new()
 var ship_title: Label
 var ship_art: ShipHangarPreview
+var fitting_title: Label
+var stats_title: Label
+var next_hull_path := ""
+var next_hull: PackedScene
 var ship_choice: OptionButton
 var hull_readout: Label
 var preview_ship := ""
@@ -87,7 +91,7 @@ func _ready() -> void:
 	fitting.custom_minimum_size.x = 360
 	fitting.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var fitting_rows := StationUi.rows(fitting, 12)
-	StationUi.heading(fitting_rows, "ACTIVE EQUIPMENT", 20)
+	fitting_title = StationUi.heading(fitting_rows, "ACTIVE EQUIPMENT", 20)
 	var fitting_scroll := ScrollContainer.new()
 	fitting_scroll.follow_focus = true
 	fitting_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -186,7 +190,8 @@ func _ready() -> void:
 	var stats_rows := StationUi.rows(specifications, 12)
 	var heading := HBoxContainer.new()
 	stats_rows.add_child(heading)
-	StationUi.heading(heading, "ACTIVE SHIP SPECIFICATIONS", 14, StationUi.MUTED).add_theme_font_override("font", StationUi.tracked(true, 3))
+	stats_title = StationUi.heading(heading, "ACTIVE SHIP SPECIFICATIONS", 14, StationUi.MUTED)
+	stats_title.add_theme_font_override("font", StationUi.tracked(true, 3))
 	ship_stats = StationUi.text(heading, "", 14, StationUi.MUTED)
 	ship_stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -398,6 +403,7 @@ func refresh_inventory() -> void:
 	last_revision = int(data["revision"])
 	var model_id: String = ShipCatalog.canonical(data["ships"][data["active_ship"]])
 	rebuild_slots(model_id)
+	fitting_title.text = "%s  /  ACTIVE" % ShipCatalog.info(model_id)["name"].to_upper()
 	ship_choice.clear()
 	owned_ships.clear()
 	for id: String in data["ships"]:
@@ -534,7 +540,7 @@ func fit_stat(line: Label) -> void:
 		line.add_theme_font_size_override("font_size", font_size)
 
 
-func display_stat(key: String, current: String, comparison: String = "") -> void:
+func display_stat(key: String, current: String, comparison: String = "", comparing_hulls := false) -> void:
 	var value := stat_values[key]
 	var change := comparisons[key]
 	if value.text != current:
@@ -542,30 +548,47 @@ func display_stat(key: String, current: String, comparison: String = "") -> void
 		fit_stat(value)
 	if change.text != comparison:
 		change.text = comparison
-		change.modulate = preview.modulate
 		fit_stat(change)
+	change.modulate = FlightHud.CYAN if comparing_hulls else preview.modulate
 	value.visible = comparison.is_empty()
 	change.visible = not comparison.is_empty()
 
 
 func update_stats() -> void:
+	var data := inventory()
+	var compare: bool = not preview_ship.is_empty() and preview_ship != data["active_ship"] and proposed_stats.is_empty()
+	# The client knows temporary boosts only for the active ship. Compare
+	# both permanent fittings, and let an equipment proposal take precedence.
 	var boosts := sector.player.resource_boosts
-	var values := ResourceBoosts.stats(fitting_stats.get_stats(inventory()), boosts)
-	var after := values if proposed_stats.is_empty() else ResourceBoosts.stats(proposed_stats, boosts)
-	var capacity := CargoResources.capacity(inventory())
+	var values := fitting_stats.get_stats(data)
+	var capacity := CargoResources.capacity(data)
+	var after: Dictionary
+	if compare:
+		after = fitting_stats.get_stats(data, preview_ship)
+		after["cargo"] = CargoResources.capacity(data, preview_ship)
+		var active: String = ShipCatalog.info(values["model"])["name"]
+		StationUi.set_text(stats_title, "%s  TO  %s" % [active.to_upper(), ship_title.text])
+	else:
+		StationUi.set_text(stats_title, "ACTIVE SHIP SPECIFICATIONS")
+		values = ResourceBoosts.stats(values, boosts)
+		after = values if proposed_stats.is_empty() else ResourceBoosts.stats(proposed_stats, boosts)
 	var new_capacity := int(after.get("cargo", capacity))
 	var used := CargoResources.units(sector.cargo)
 	var shield := StationShop.credits_text(int(values["shield"]))
 	var absorption := roundi(values["absorption"] * 100)
 	var new_absorption := roundi(after["absorption"] * 100)
-	display_stat("hull", StationShop.credits_text(int(values["hull"])))
-	display_stat("shield", shield, "%s to %s" % [shield, StationShop.credits_text(int(after["shield"]))] if values["shield"] != after["shield"] else "")
-	display_stat("damage", str(int(values["damage"])), "%d to %d" % [values["damage"], after["damage"]] if values["damage"] != after["damage"] else "")
-	display_stat("speed", "%d m/s" % values["speed"], "%d to %d m/s" % [values["speed"], after["speed"]] if values["speed"] != after["speed"] else "")
-	display_stat("cargo", "%d / %d" % [used, capacity], "%d to %d" % [capacity, new_capacity] if capacity != new_capacity else "")
-	StationUi.set_text(stat_notes["cargo"], "%d used" % used if capacity != new_capacity else "")
+	var maximum := StationShop.credits_text(int(values["hull"]))
+	display_stat("hull", maximum, "%s to %s" % [maximum, StationShop.credits_text(int(after["hull"]))] if values["hull"] != after["hull"] else "", compare)
+	display_stat("shield", shield, "%s to %s" % [shield, StationShop.credits_text(int(after["shield"]))] if values["shield"] != after["shield"] else "", compare)
+	display_stat("damage", str(int(values["damage"])), "%d to %d" % [values["damage"], after["damage"]] if values["damage"] != after["damage"] else "", compare)
+	display_stat("speed", "%d m/s" % values["speed"], "%d to %d m/s" % [values["speed"], after["speed"]] if values["speed"] != after["speed"] else "", compare)
+	display_stat("cargo", str(capacity) if compare else "%d / %d" % [used, capacity], "%d to %d" % [capacity, new_capacity] if capacity != new_capacity else "", compare)
+	StationUi.set_text(stat_notes["cargo"], "Capacity" if compare else ("%d used" % used if capacity != new_capacity else ""))
 	StationUi.set_text(stat_notes["shield"], "%d to %d%% absorbed" % [absorption, new_absorption] if absorption != new_absorption else "%d%% absorption" % absorption)
 	StationUi.set_text(stat_notes["speed"], "%d to %d m/s boost" % [values["boost"], after["boost"]] if values["boost"] != after["boost"] else "%d m/s boost" % values["boost"])
+	if compare:
+		StationUi.set_text(ship_stats, "Fitted values without temporary boosts")
+		return
 	var bonuses := ""
 	if values["npc_damage"] > 0.0:
 		bonuses = "+%.2f damage against aliens" % values["npc_damage"]
@@ -736,8 +759,32 @@ func _notification(what: int) -> void:
 		clear_proposal()
 
 
+## Stage at most one neighbour in the ship selector. Claim each completed
+## request even if the pilot has already closed the screen or changed ships.
+func stage_neighbour() -> void:
+	if OS.has_feature("web") or DisplayServer.get_name() == "headless":
+		return
+	if not next_hull_path.is_empty():
+		if ResourceLoader.load_threaded_get_status(next_hull_path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return
+		next_hull = ResourceLoader.load_threaded_get(next_hull_path) as PackedScene
+		next_hull_path = ""
+	if not is_visible_in_tree() or owned_ships.size() < 2 or ship_choice.selected < 0:
+		next_hull = null
+		return
+	var id := owned_ships[(ship_choice.selected + 1) % owned_ships.size()]
+	var path := ShipCatalog.model_path(inventory()["ships"][id])
+	if next_hull != null and next_hull.resource_path == path:
+		return
+	next_hull = null
+	if ResourceLoader.load_threaded_request(path, "PackedScene") == OK:
+		next_hull_path = path
+
+
 func _process(_delta: float) -> void:
 	if not visible:
+		if not next_hull_path.is_empty() or next_hull != null:
+			stage_neighbour()
 		return
 	var combat := sector.session.combat
 	if (not sector.session.active and not StationUi.offline_preview(sector)) or sector.session.menu.visible or inventory().is_empty():
@@ -746,6 +793,7 @@ func _process(_delta: float) -> void:
 	fit_window()
 	refresh_inventory()
 	update_ship_preview()
+	stage_neighbour()
 	var blocked := StationUi.blocker(sector)
 	if not blocked.is_empty() and not preview.text.is_empty():
 		clear_proposal()
