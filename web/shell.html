@@ -1013,9 +1013,10 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		resumeAudio();
 		// The first expensive draw can precede the reported change to
 		// flight. Cover that draw on a potential Start gesture as well.
-		if (refill && window.dorbitGraphics.game === 'start' &&
+		if (pump && window.dorbitGraphics.game === 'start' &&
 				(event.key === 'Enter' || event.key === ' ' || event.button === 0)) {
-			queueMicrotask(function () { refill(0.107); });
+			const launch = pump;
+			queueMicrotask(function () { launch.fill(0.082); });
 		}
 	}
 	window.addEventListener('keydown', retryAudio, true);
@@ -1114,7 +1115,8 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 
 	let audioContext = null;
 	let audioDriver = null;
-	let refill = null;
+	let pump = null;
+	let audioStarted = false;
 	// Godot 4.7.2's single-thread worklet posts one read per 128 frames.
 	// Render the same stereo PCM in batches against the context clock instead
 	// of waiting for individual acknowledgements behind a long WebGL draw.
@@ -1122,15 +1124,27 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		const node = driver && driver.worklet;
 		const ring = driver && driver.ring_buffer;
 		if (!node || node.context !== context || !ring || typeof ring.consumed !== 'function' ||
-				!node.port.onmessage || context.destination.channelCount !== 2 ||
+				!node.port || typeof node.port.onmessage !== 'function' || context.destination.channelCount !== 2 ||
 				!context.createBufferSource || typeof queueMicrotask !== 'function') return null;
 		const rate = context.sampleRate;
-		const output = context.createGain();
-		output.connect(context.destination);
+		let output;
+		try {
+			output = context.createGain();
+			output.connect(context.destination);
+			// Leave stock credits alone unless we own the output exclusively.
+			node.disconnect(context.destination);
+		} catch (error) {
+			if (output) output.disconnect();
+			console.warn('Keeping the default audio driver.', error);
+			return null;
+		}
 		const frames = 512;
 		let next = 0;
 		let previous = Math.round(context.currentTime * rate);
 		let busyUntil = 0;
+		let closed = false;
+		let firstMiss = 0;
+		let misses = 0;
 		const queue = {
 			postMessage: function (chunk) {
 				const source = context.createBufferSource();
@@ -1147,13 +1161,17 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 				next += frames;
 			},
 		};
+		function close() {
+			if (closed) return;
+			closed = true;
+			clearInterval(timer);
+			cancelAnimationFrame(frame);
+			output.disconnect();
+			if (node.port.onmessage === read) node.port.onmessage = receive;
+		}
 		function fill(reserve) {
-			if (driver.worklet !== node || context.state === 'closed') {
-				clearInterval(timer);
-				cancelAnimationFrame(frame);
-				output.disconnect();
-				return;
-			}
+			if (closed) return;
+			if (driver.worklet !== node || context.state === 'closed') return close();
 			if (context.state !== 'running') return;
 			const now = Math.round(context.currentTime * rate);
 			// Stay below the stock 4096-frame lead in ordinary play. When the
@@ -1164,7 +1182,18 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 			if (now - previous > rate * 0.020) busyUntil = now + rate * 0.25;
 			const lead = reserve || (now < busyUntil ? 0.094 : 0.063);
 			previous = now;
-			if (next <= now) next = now + 256;
+			if (next <= now) {
+				// Don't mix through lost time or change the pilot's settings.
+				// Repeated visible misses, not a single launch hitch, merit help.
+				if (next && !document.hidden) {
+					if (!misses || now - firstMiss > rate * 3) {
+						firstMiss = now;
+						misses = 0;
+					}
+					if (++misses >= 5) window.dorbitGraphics.audioOverload = true;
+				}
+				next = now + 256;
+			}
 			// Limit catch-up to one horizon, even if a future bridge stops
 			// returning a chunk synchronously.
 			const count = Math.ceil((now + rate * lead - next) / frames);
@@ -1173,10 +1202,10 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		// Transfer pull ownership before any voices start. Retain the stock
 		// driver and its normal close path. Other port messages stay intact.
 		const receive = node.port.onmessage;
-		node.port.onmessage = function (event) {
+		function read(event) {
 			if (event.data.cmd !== 'read') receive.call(this, event);
-		};
-		node.disconnect(context.destination);
+		}
+		node.port.onmessage = read;
 		// During consecutive long draws Chrome can skip timer delivery.
 		// Keep the timer for slow or paused drawing, and give every frame
 		// a chance to service the same sample cursor between draws.
@@ -1187,16 +1216,24 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		let frame = requestAnimationFrame(onFrame);
 		const timer = setInterval(fill, 8);
 		queueMicrotask(fill);
-		return fill;
+		return { fill, close };
 	}
 	window.dorbitGraphics = {
+		audioOverload: false,
 		bindAudio: function (context, driver) {
+			if (context === audioContext && driver === audioDriver) return;
+			if (pump) pump.close();
+			pump = null;
+			audioStarted = false;
 			audioContext = context;
 			audioDriver = driver;
 		},
 		get audible() {
 			if (!playing || !graphicsReady || (audioContext && audioContext.state !== 'running')) return false;
-			if (audioContext && !refill) refill = scheduleAudio(audioContext, audioDriver);
+			// If setup is late, stay on the original driver for this context.
+			// Switching after voices have started would discard queued music.
+			if (!audioStarted && audioContext) pump = scheduleAudio(audioContext, audioDriver);
+			audioStarted = true;
 			return true;
 		},
 		progress: function (done, total) {
@@ -1212,7 +1249,10 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		game: '',
 		state: function (name) {
 			window.dorbitGraphics.game = String(name);
-			if (name === 'flying' && refill) queueMicrotask(function () { refill(0.145); });
+			if (name === 'flying' && pump) {
+				const launch = pump;
+				queueMicrotask(function () { launch.fill(0.145); });
+			}
 		},
 	};
 

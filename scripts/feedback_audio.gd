@@ -49,6 +49,7 @@ var previous_kills := -1
 var cleared := false
 var danger := 0.0
 var waiting_for_play := false
+var web_health_check := 0.0
 
 
 func _ready() -> void:
@@ -214,6 +215,33 @@ func travel(id: String) -> void:
 		transition.play()
 
 
+## One nonblocking hint for sustained Web mixer starvation. The canvas
+## remains visible in fullscreen, where a page overlay would be hidden.
+func check_web_audio(delta: float) -> void:
+	if muted or master <= 0.0 or web_health_check < 0.0:
+		return
+	web_health_check += delta
+	if web_health_check < 1.0:
+		return
+	web_health_check = 0.0
+	if not JavaScriptBridge.eval("window.dorbitGraphics && window.dorbitGraphics.audioOverload", true):
+		return
+	web_health_check = -1.0
+	var overlay := CanvasLayer.new()
+	overlay.layer = 100
+	add_child(overlay)
+	var hint := Label.new()
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint.text = "Audio skipping? Try Settings > Graphics > Quality preset > Low."
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_constant_override("outline_size", 6)
+	hint.add_theme_color_override("font_outline_color", Color.BLACK)
+	overlay.add_child(hint)
+	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	hint.position.y = 12.0
+	get_tree().create_timer(12.0).timeout.connect(overlay.queue_free)
+
+
 func _process(delta: float) -> void:
 	if not sector.setup_done:
 		return
@@ -222,6 +250,8 @@ func _process(delta: float) -> void:
 			return
 		waiting_for_play = false
 		score.start()
+	if OS.has_feature("web"):
+		check_web_audio(delta)
 	var pilot := sector.player
 	var disconnected := sector.client_only and not sector.session.active
 	var docked := sector.preflight or disconnected

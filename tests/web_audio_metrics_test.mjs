@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { measureOutput } from './web_audio_metrics.mjs';
+import { measureOutput, auditDelivery } from './web_audio_metrics.mjs';
 
 function capture(silence, early = false) {
 	const rate = 48000;
@@ -35,4 +35,48 @@ test('count launch, final block, clock drift and a dropout across a pressure bou
 	assert.equal(data.total.gaps[1].quanta, 6);
 	assert(Math.abs(data.windows.busy33.lagMs - 137) < 0.001);
 	assert.equal(Object.values(data.windows).reduce((n, win) => n + win.quanta, 0), data.total.quanta);
+});
+
+test('only an exact stereo and callback match establishes a stale timestamp', () => {
+	const scheduled = Buffer.alloc(8192 * 4 * 3);
+	for (let i = 0; i < scheduled.length; i += 4) scheduled.writeUInt32LE(i + 1, i);
+	const data = { firstFrame: 0, deliveries: [0, 8064, 16384], calls: [64, 128, 192],
+		clockJumps: [[8192, 8064], [8192, 8320]] };
+	const audit = (bytes, meta = data) => auditDelivery(meta, bytes, scheduled);
+	assert.equal(audit(scheduled).clock, 'stale timestamp, PCM verified');
+	assert.equal(auditDelivery(data, scheduled, null).clock, 'unverified');
+	assert.equal(audit(scheduled, { ...data, calls: [64, 64, 192] }).sequence, false);
+	assert.equal(audit(scheduled, { ...data, calls: [64, 192] }).verified, false);
+	const silence = Buffer.alloc(scheduled.length);
+	assert.equal(auditDelivery(data, silence, silence).clock, 'unverified');
+	for (const source of [8192 - 128, 8192 + 128]) {
+		const edited = Buffer.from(scheduled);
+		scheduled.copy(edited, 8192 * 4, source * 4, (source + 128) * 4);
+		const result = audit(edited);
+		assert.equal(result.verified, false);
+		assert.equal(result.different, 128);
+		assert.equal(result.firstDifference, 8192);
+	}
+	const oneChannel = Buffer.from(scheduled);
+	oneChannel[2] ^= 1;
+	assert.equal(audit(oneChannel).different, 1);
+});
+
+test('Enter can unlock audio and launch without a negative station phase', () => {
+	const data = capture([]);
+	data.marks.retry = data.marks.launch = [450, 0];
+	data.marks.play = [0, 0];
+	data.marks.control = [1450, 1];
+	data.marks.end = [2450, 2];
+	data.before = ['suspended'];
+	data.marks.running = [456, 0];
+	const pcm = Buffer.alloc(96000 * 4, 1);
+	pcm.fill(0, 0, 40 * 512);
+	measureOutput(data, pcm, ['control']);
+	assert.equal(data.windows.station.quanta, 0);
+	assert.equal(data.rawLaunch.silent, 40);
+	assert.equal(data.windows.launch.quanta, 335);
+	assert.equal(data.total.silent, 0);
+	assert.equal(data.activation.waitMs, 450);
+	assert(Math.abs(data.activation.wallMs - 112.667) < 0.001);
 });

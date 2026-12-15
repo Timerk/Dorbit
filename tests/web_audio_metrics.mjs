@@ -10,7 +10,7 @@ export function measureOutput(data, pcm, phases) {
 		if (first < 0) first = i;
 		active[Math.floor(i / 256)] = 1;
 	}
-	data.onset = first < 0 ? null : first / (rate * 2);
+	data.onset = first < 0 ? null : Math.floor(first / 2) / rate;
 	data.onsetMs = first < 0 ? null : (data.onset - marks.play[1]) * 1000;
 	const attempt = marks.retry || marks.play;
 	if (data.onset !== null && marks.running && data.before[0] === 'suspended') {
@@ -43,12 +43,49 @@ export function measureOutput(data, pcm, phases) {
 	// Report the complete Play window separately so the startup latency and
 	// any pre-Play leakage are visible without calling initial silence a dropout.
 	data.startup = span(marks.play, marks.launch);
-	const audible = Math.max(marks.play[1], Math.floor(Math.max(first, 0) / 256) * quantum);
-	const begin = [attempt[0] + (audible - attempt[1]) * 1000, audible];
+	const audible = Math.max(attempt[1], Math.floor(Math.max(first, 0) / 256) * quantum);
+	const begin = audible >= marks.launch[1] ? marks.launch :
+		[Math.min(marks.launch[0], attempt[0] + (audible - attempt[1]) * 1000), audible];
+	data.activation = { waitMs: attempt[0] - marks.play[0], graphMs: data.onset === null ? null :
+		(data.onset - attempt[1]) * 1000, wallMs: data.wallOnsetMs };
 	data.total = span(begin, marks.end);
 	data.windows = { station: span(begin, marks.launch) };
 	const sequence = ['launch', ...phases];
 	for (const [index, phase] of sequence.entries()) {
-		data.windows[phase] = span(marks[phase], marks[sequence[index + 1] || 'end']);
+		const end = marks[sequence[index + 1] || 'end'];
+		data.windows[phase] = span(marks[phase], end);
+		// If Enter is also the first successful activation, retain the raw
+		// launch and account for its initial silence as activation latency.
+		if (phase === 'launch' && marks.retry && audible > marks.launch[1]) {
+			data.rawLaunch = data.windows.launch;
+			const start = [attempt[0] + (audible - attempt[1]) * 1000, audible];
+			data.windows.launch = span(start, end);
+			data.total = span(start, marks.end);
+		}
 	}
+	data.runningLagMs = data.total.lagMs - (data.windows.held?.lagMs || 0);
+}
+
+// Compare the entire recorded interval to the exact stereo PCM submitted to
+// Web Audio. Never align by searching, discarding a prefix or shifting a block.
+export function auditDelivery(data, pcm, expected) {
+	const frames = pcm.length / 4;
+	const n = data.deliveries.length;
+	const sequence = n > 0 && data.calls.length === n && data.calls.every((v, i) => v === (i + 1) * 64)
+		&& data.firstFrame + data.calls.at(-1) * 128 >= frames;
+	const stale = data.deliveries.filter((v, i) => v !== data.firstFrame + i * 8192).length;
+	const exactClock = !stale && !data.clockJumps.length;
+	const proof = { sequence, stale, exactClock, frames: frames - data.firstFrame, different: 0, firstDifference: null };
+	if (expected && expected.length === pcm.length) {
+		for (let i = data.firstFrame * 4; i < pcm.length; i += 4) {
+			if (pcm.readUInt32LE(i) === expected.readUInt32LE(i)) continue;
+			if (!proof.different) proof.firstDifference = i / 4;
+			proof.different++;
+		}
+	}
+	// Silence alone is insufficient proof of correct sample delivery.
+	proof.verified = !!expected && expected.length === pcm.length && proof.frames > 0 &&
+		sequence && !proof.different && expected.some(v => v !== 0);
+	proof.clock = exactClock ? 'consecutive' : proof.verified ? 'stale timestamp, PCM verified' : 'unverified';
+	return proof;
 }
