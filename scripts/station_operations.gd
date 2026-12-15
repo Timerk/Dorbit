@@ -26,6 +26,7 @@ const CONTROL_ROOM := -12.0
 const CREW_DECK := -13.0
 const TRAM := -14.0
 const SORTING_LINE := -15.0
+const CANISTER := -16.0
 const COBALT := Color("24417b")
 const DOCK_X := -11.0
 const LIFT_X := -0.88
@@ -41,10 +42,15 @@ const CROSS_LEFT := -9.65
 const CROSS_RIGHT := -3.65
 const SLED_IN := 53.0
 const SLED_OUT := 68.5
-const TENDER_X := -22.68
-const ARM_STOP := -14.0
-const PIER_STOP := 28.3
+const TENDER_X := -23.5
+const TENDER_GAUGE := 2.98
+const ARM_STOP := -11.2
+const PIER_STOP := 29.4
+const PIER_TIME := 3.5
+const ARM_TIME := PIER_TIME + HOIST_PERIOD * 0.5
 const UNLOAD := 5.4
+const SHUTTLE_IN := 23.5
+const SHUTTLE_OUT := 39.15
 
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
@@ -61,6 +67,8 @@ var freight: int
 var feeder: int
 var cross_slide: int
 var sled: int
+var shuttle: int
+var shuttle_load: int
 var tender_track: int
 var tender: int
 var consignment: int
@@ -90,6 +98,9 @@ func _ready() -> void:
 	# Bridge the outboard row of recessed sockets on the +X cooling arm.
 	for z in [2.26, 4.24]:
 		block(Vector3(60.75, -24.24, z), Vector3(19.2, 1.56, 0.26), STEEL)
+	# The cooling arm has a second set of ways below the outer sled.
+	for y in [-33.7, -24.7]:
+		block(Vector3(33.5, y, 6.46), Vector3(32.8, 1.88, 1.13), STEEL, GUIDE)
 	# Flush rails meet at the port corner, below the gallery and the three
 	# side lamps. Keep the sorting line clear of the traversing shoe.
 	for y in [20.68, 28.96]:
@@ -99,6 +110,7 @@ func _ready() -> void:
 	freight_hoist()
 	transfer_carriers()
 	radiator_sled()
+	coolant_shuttle()
 	freight_tender()
 	starboard = parts.size()
 	crawler()
@@ -297,6 +309,21 @@ func radiator_sled() -> void:
 	block(center + Vector3.UP * 0.2, Vector3(0.56, 0.03, 1.69), CLEAR, 2.5)
 
 
+func coolant_shuttle() -> void:
+	# The tractor straddles the pressure drum. The two polished rams
+	# emerge behind it as the drum slides out to the cooling bank.
+	shuttle = parts.size()
+	for side in [-1.0, 1.0]:
+		var y := -29.2 + float(side) * 4.5
+		block(Vector3(0, y, 7.03), Vector3(12.32, 1.84, 0.32), PEARL)
+		block(Vector3(3.82, y, 7.22), Vector3(4.46, 1.64, 0.1), WORK, BEZEL)
+		block(Vector3(-0.28, -29.2 + float(side) * 1.68, 7.04), Vector3(5.1, 0.64, 0.24), STEEL, GUIDE)
+	block(Vector3(-4.4, -29.2, 7.03), Vector3(3.24, 7.24, 0.35), GRAPHITE, LOUVERS)
+	block(Vector3(-4.46, -28.35, 7.23), Vector3(3.26, 3.04, 0.08), Color("b1ecff"), CREW_DECK)
+	shuttle_load = parts.size()
+	block(Vector3(0, -29.2, 7.06), Vector3(8.7, 7.22, 0.4), Color("ffac2c"), CANISTER)
+
+
 func port_gallery() -> void:
 	# A long watch floor under the freight roof and two shorter decks
 	# beside the hoist. The glass sits within the existing trim allowance.
@@ -310,33 +337,30 @@ func port_gallery() -> void:
 		block(Vector3(x, 44, 1.46), Vector3(0.38, 2.14, 0.56), PEARL)
 		block(Vector3(x, 44.65, 1.75), Vector3(0.36, 0.62, 0.04), WORK, 1.8)
 	# Deep sockets bridge the gaps between the tank jackets and the plinth.
-	block(Vector3(TENDER_X, -22.96, 7.85), Vector3(4.68, 1.04, 4.7), STEEL, GUIDE)
-	block(Vector3(TENDER_X, 37.2, 7.85), Vector3(4.68, 0.9, 4.7), STEEL, GUIDE)
-	for y in [-22.96, 37.2]:
-		block(Vector3(TENDER_X, y, 10.21), Vector3(3.12, 0.84, 0.08), WORK, BEZEL)
+	for y in [-23.25, 41.45]:
+		block(Vector3(TENDER_X, y, 7.85), Vector3(6.88, 0.94, 4.7), STEEL, GUIDE)
+		block(Vector3(TENDER_X, y, 10.21), Vector3(4.7, 0.84, 0.08), WORK, BEZEL)
+	# A dark, continuous slot behind the bright load isolates its travel
+	# from the shorter segments of pipework in the pressure vessel.
+	block(Vector3(TENDER_X, 9.1, 9.82), Vector3(4.96, 63.8, 0.86), GRAPHITE)
 	tender_track = parts.size()
 	for side in [-1.0, 1.0]:
-		var x := TENDER_X + float(side) * 1.96
-		block(Vector3(x, 7, 9.72), Vector3(60.8, 0.74, 1.02), STEEL, GUIDE, PI / 2)
-		for y in [-15, 8, 31]:
-			block(Vector3(x, y, 10.235), Vector3(0.68, 1.14, 0.016), WORK, BEZEL)
+		var x := TENDER_X + float(side) * TENDER_GAUGE
+		block(Vector3(x, 9.1, 9.72), Vector3(64.8, 1.02, 1.02), STEEL, GUIDE, PI / 2)
 
 
 func freight_tender() -> void:
-	# Two bogies straddle the load. Only the faces project over the tank
-	# fittings (hatch pins reach z=10.27). Leave both ends open to unload.
+	# Full-height drive bogies flank the load. The car runs through their
+	# open ends and into the sockets, with white work lights at both ends.
 	tender = parts.size()
 	for side in [-1.0, 1.0]:
-		var x := TENDER_X + float(side) * 1.96
-		block(Vector3(x, 0, 9.76), Vector3(0.79, 9.6, 1.0), PEARL)
-		block(Vector3(x, 0, 10.263), Vector3(0.76, 3.6, 0.01), STEEL, LOUVERS)
+		var x := TENDER_X + float(side) * TENDER_GAUGE
+		block(Vector3(x, 0, 9.76), Vector3(1.02, 21.4, 1.0), PEARL)
+		block(Vector3(x, 0, 10.263), Vector3(0.94, 8.7, 0.01), STEEL, LOUVERS)
 		for end in [-1.0, 1.0]:
-			block(Vector3(x, end * 2.72, 10.264), Vector3(0.76, 1.52, 0.012), COBALT)
-			block(Vector3(x, end * 4.04, 10.27), Vector3(0.78, 1.05, 0.016), WORK, BEZEL)
+			block(Vector3(x, end * 8.4, 10.27), Vector3(1.01, 4.46, 0.016), WORK, BEZEL)
 	consignment = parts.size()
-	block(Vector3(TENDER_X, 0, 9.45), Vector3(3.12, 5.6, 1.656), ENAMEL, FREIGHT)
-	for end in [-1.0, 1.0]:
-		block(Vector3(TENDER_X, end * 2.89, 9.45), Vector3(3.12, 0.18, 1.65), STEEL)
+	block(Vector3(TENDER_X, 0, 9.45), Vector3(4.92, 12.24, 1.656), Color("ff791a"), CANISTER)
 
 
 func crawler() -> void:
@@ -400,7 +424,12 @@ func move_hardware() -> void:
 	var transfer := transfer_position(clock)
 	place_carrier(feeder, cross_slide, Vector3.BACK * transfer.y, transfer.y - FEED_BACK)
 	place_carrier(cross_slide, sled, Vector3.RIGHT * transfer.x, CROSS_RIGHT - transfer.x)
-	place(sled, tender, Vector3.RIGHT * sled_position(clock + 1.25))
+	# Deliver as the cooling sled comes inboard, between lift exchanges.
+	var cooling_time := clock + 1.25
+	place(sled, shuttle, Vector3.RIGHT * sled_position(cooling_time))
+	var coolant := shuttle_position(cooling_time)
+	place(shuttle, shuttle_load, Vector3.RIGHT * coolant.x)
+	place(shuttle_load, tender, Vector3.RIGHT * coolant.y)
 	var haul := tender_position(clock)
 	place(tender, consignment, Vector3.UP * haul.x)
 	place(consignment, starboard, Vector3.UP * haul.y)
@@ -433,13 +462,20 @@ static func tram_position(seconds: float) -> float:
 
 
 static func tender_position(seconds: float) -> Vector2:
-	# Bogie and cargo heights. Start underway so the load passes the bay
-	# during departure, then roll it into each socket with the drive parked.
-	var phase := fmod(seconds + 3.0, HOIST_PERIOD)
+	# Pass the mouth while the main hoist is parked at the loading rack.
+	# The drum continues into each socket after the bogies stop.
+	var phase := fmod(seconds + HOIST_PERIOD - ARM_TIME, HOIST_PERIOD)
 	var t := minf(phase, HOIST_PERIOD - phase)
-	var height := lerpf(ARM_STOP, PIER_STOP, smoothstep(2.0, 8.0, t))
-	var slide := smoothstep(8.2, 9.5, t) - (1.0 - smoothstep(0.5, 1.8, t))
+	var height := lerpf(ARM_STOP, PIER_STOP, smoothstep(1.6, 8.4, t))
+	var slide := smoothstep(8.5, 9.5, t) - (1.0 - smoothstep(0.5, 1.5, t))
 	return Vector2(height, height + UNLOAD * slide)
+
+
+static func shuttle_position(seconds: float) -> Vector2:
+	var phase := fmod(seconds, 10.0)
+	var t := minf(phase, 10.0 - phase)
+	var x := lerpf(SHUTTLE_OUT, SHUTTLE_IN, smoothstep(1.38, 4.65, t))
+	return Vector2(x, x + lerpf(6.36, 1.6, smoothstep(0.22, 1.32, t)))
 
 
 static func inspection_height(seconds: float) -> float:

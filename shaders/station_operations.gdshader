@@ -25,7 +25,16 @@ void vertex() {
 	flank = abs(NORMAL.x);
 	room_view = vec3(0.0);
 	room_span = vec2(0.0);
-	if (energy <= -12.0) {
+	if (energy == -16.0) {
+		// Pressure drums sit in matching steel transport frames.
+		// The longer axis follows the length of the drum.
+		if (NORMAL.z < 0.5) {
+			paint *= 0.27;
+			energy = 0.0;
+		} else if (length(MODEL_MATRIX[0].xyz) > length(MODEL_MATRIX[1].xyz)) {
+			panel = VERTEX.yx;
+		}
+	} else if (energy <= -12.0) {
 		// Use the bearing from the forward face to place the back wall
 		// separately so a banking pilot can see past the window mullions.
 		if (NORMAL.z > 0.5) {
@@ -113,7 +122,31 @@ void fragment() {
 	METALLIC = 0.35;
 	ROUGHNESS = 0.47;
 	EMISSION = finish.rgb * max(0.0, finish.a);
-	if (finish.a < -14.5) {
+	if (finish.a < -15.5) {
+		// Round jacket under a bank of work lights. Keep a single broad
+		// enamel highlight at distance as the straps and ribs resolve away.
+		vec2 q = abs(panel);
+		vec2 aa = max(fwidth(panel) * 0.55, vec2(0.001));
+		float detail = 1.0 - smoothstep(0.025, 0.095, aa.y);
+		float crown = sqrt(max(0.0, 1.0 - 4.0 * q.x * q.x));
+		float ribs = 0.09 * detail * cos(panel.y * TAU * 12.0);
+		float bands = abs(q.y - 0.205);
+		float strap = 1.0 - smoothstep(0.023 - aa.y, 0.023 + aa.y, bands);
+		float seam = 1.0 - smoothstep(0.041 - aa.y, 0.041 + aa.y, bands);
+		float end = smoothstep(0.29 - aa.y, 0.29 + aa.y, q.y);
+		float rim = smoothstep(0.28, 0.48, q.x);
+		float sheen = 1.0 - smoothstep(0.01, 0.18 + aa.x, abs(panel.x + 0.19));
+		vec3 enamel = finish.rgb * (0.33 + 0.67 * crown + ribs);
+		enamel = mix(enamel, vec3(0.08) + vec3(0.69, 0.76, 0.84) * strap, seam * detail);
+		vec3 frame = mix(vec3(0.038, 0.052, 0.08), vec3(0.67, 0.74, 0.8), rim);
+		ALBEDO = mix(enamel, frame, end);
+		METALLIC = 0.42;
+		ROUGHNESS = 0.32;
+		float lamp = inset(q - vec2(0.0, 0.371), vec2(0.36, 0.051), aa.y);
+		EMISSION = (enamel + vec3(0.36, 0.16, 0.026) * sheen) * (1.0 - end)
+			* (OUTPUT_IS_SRGB ? 0.72 : 0.87)
+			+ vec3(1.0, 0.88, 0.63) * lamp * (OUTPUT_IS_SRGB ? 1.65 : 3.2);
+	} else if (finish.a < -14.5) {
 		vec2 p = panel * vec2(12.88, 6.76);
 		vec2 pixel = fwidth(p);
 		float aa = max(0.001, max(pixel.x, pixel.y) * 0.54);

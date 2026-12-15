@@ -177,7 +177,8 @@ func check_service_traffic(station: Node3D) -> bool:
 	for collider: CollisionShape3D in station.find_children("*", "CollisionShape3D", true, false):
 		var size := (collider.shape as BoxShape3D).size
 		boxes.append(AABB(collider.global_position - size * 0.5, size).grow(0.28))
-	if not check_pumps(ops, boxes) or not check_tender(ops) or not check_crew_tram(ops):
+	if not check_pumps(ops, boxes) or not check_tender(ops) or not check_crew_tram(ops) \
+			or not check_coolant_shuttle(ops):
 		return false
 	var control_decks := 0
 	for i in ops.lift:
@@ -200,8 +201,12 @@ func check_service_traffic(station: Node3D) -> bool:
 			finish = Vector3.UP * StationOperations.inspection_height(5.0)
 		elif i >= ops.tender:
 			var axis := 1 if i >= ops.consignment else 0
-			start = Vector3.UP * StationOperations.tender_position(17.0)[axis]
-			finish = Vector3.UP * StationOperations.tender_position(7.0)[axis]
+			start = Vector3.UP * StationOperations.tender_position(StationOperations.ARM_TIME)[axis]
+			finish = Vector3.UP * StationOperations.tender_position(StationOperations.PIER_TIME)[axis]
+		elif i >= ops.shuttle:
+			var axis := 1 if i >= ops.shuttle_load else 0
+			start = Vector3.RIGHT * StationOperations.shuttle_position(5.0)[axis]
+			finish = Vector3.RIGHT * StationOperations.shuttle_position(0.0)[axis]
 		elif i >= ops.sled:
 			start = Vector3.RIGHT * inner
 			finish = Vector3.RIGHT * outer
@@ -292,17 +297,58 @@ func check_crew_tram(ops: StationOperations) -> bool:
 	return true
 
 
+func check_coolant_shuttle(ops: StationOperations) -> bool:
+	var inner := StationOperations.shuttle_position(5.0)
+	var outer := StationOperations.shuttle_position(0.0)
+	var mesh_bounds := ops.multimesh.mesh.get_aabb()
+	var drum := ops.parts[ops.shuttle_load] * mesh_bounds
+	if outer.x - inner.x < 15.0 or outer.y - inner.y < 20.0 \
+			or drum.size.x < 8.5 or drum.size.y < 7 or drum.end.x + outer.y < 49.5 \
+			or ops.finishes[ops.shuttle_load].a != StationOperations.CANISTER:
+		fail("The shuttle must carry the pressure drum to the outer cooling bank.")
+		return false
+	var closed := AABB(drum.position + Vector3.RIGHT * (inner.y - inner.x), drum.size)
+	var extended := AABB(drum.position + Vector3.RIGHT * (outer.y - outer.x), drum.size)
+	var rams := 0
+	for i in range(ops.shuttle, ops.shuttle_load):
+		var part := ops.parts[i] * mesh_bounds
+		if ops.finishes[i].a == StationOperations.GUIDE:
+			if part.intersects(closed) and part.intersects(extended) and part.end.z < drum.end.z:
+				rams += 1
+		elif ops.finishes[i].a == StationOperations.CREW_DECK and part.intersects(closed):
+			fail("The retracted drum obstructs the cab.")
+			return false
+	if rams != 2:
+		fail("Both rams must stay engaged behind the drum through the full stroke.")
+		return false
+	var last := outer
+	for tick in range(1, 601):
+		var pose := StationOperations.shuttle_position(tick / 60.0)
+		if pose.x < inner.x or pose.x > outer.x or pose.y < inner.y or pose.y > outer.y \
+				or pose.distance_to(last) > 0.18 \
+				or (pose.x != outer.x and not is_equal_approx(pose.y - pose.x, inner.y - inner.x)):
+			fail("Brake at the end of the guideway before extending the coolant drum.")
+			return false
+		last = pose
+	if not last.is_equal_approx(outer):
+		fail("The cooling cycle must wrap without a jump.")
+		return false
+	return true
+
+
 func check_tender(ops: StationOperations) -> bool:
-	var arm := StationOperations.tender_position(17.0)
-	var pier := StationOperations.tender_position(7.0)
+	var arm := StationOperations.tender_position(StationOperations.ARM_TIME)
+	var pier := StationOperations.tender_position(StationOperations.PIER_TIME)
 	if pier.x - arm.x < 40.0 or arm.x - arm.y < 5.0 or pier.y - pier.x < 5.0 \
-			or arm != StationOperations.tender_position(17.4) or pier != StationOperations.tender_position(7.4):
+			or arm != StationOperations.tender_position(StationOperations.ARM_TIME + 0.4) \
+			or pier != StationOperations.tender_position(StationOperations.PIER_TIME + 0.4):
 		fail("The tender must dwell with its cargo extended at the wing and the pier.")
 		return false
 	var mesh_bounds := ops.multimesh.mesh.get_aabb()
 	var load_box := ops.parts[ops.consignment] * mesh_bounds
-	if load_box.size.x < 3.0 or load_box.size.y < 5.0 or load_box.size.z < 1.5:
-		fail("The tender needs a full cargo module between its bogies.")
+	if load_box.size.x < 4.9 or load_box.size.y < 12.0 or load_box.size.z < 1.5 \
+			or ops.parts[ops.tender].basis.y.length() < 21.0:
+		fail("The tender needs a full pressure drum between long outboard bogies.")
 		return false
 	for i in range(ops.tender, ops.consignment):
 		var part := ops.parts[i] * mesh_bounds
