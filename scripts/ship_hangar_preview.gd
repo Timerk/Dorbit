@@ -57,6 +57,7 @@ var floor_height := -1.0
 
 func _ready() -> void:
 	rest_distance = distance
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_SCALE
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -192,11 +193,20 @@ func build_stage_lights() -> void:
 	if fitting_bay:
 		# Rake across the saddles and throw a distinct shadow away from the key.
 		window.basis = Basis.looking_at((-right * 1.25 - ahead * .55 - Vector3.UP * 3).normalized())
-		window.light_energy = 1.3
-		window.shadow_blur = 1.6
+		window.light_energy = 1.48
+		window.shadow_blur = 2.0
+		window.shadow_normal_bias = 2.0
+		window.shadow_bias = .07
 		window.shadow_opacity = .84
-		rim.light_energy = 1.22
-	stage_light(-ahead - right * 0.5 + Vector3.UP * 0.4, Color("a9c4e6"), 0.35).name = "FrontFill"
+		# A grazing backlight picks out the outer plates without washing
+		# the lift in the same amber as the hull's leading edge.
+		rim.basis = Basis.looking_at((-ahead + right * .72 - Vector3.UP * .25).normalized())
+		rim.light_energy = 1.65
+	var fill := stage_light(-ahead - right * 0.5 + Vector3.UP * 0.4, Color("a9c4e6"), 0.35)
+	fill.name = "FrontFill"
+	if fitting_bay:
+		fill.light_energy = .56
+		fill.light_specular = .32
 	var bounce := OmniLight3D.new()
 	bounce.name = "DeckBounce"
 	bounce.light_color = Color("ff9a4a")
@@ -352,7 +362,14 @@ func apply_graphics() -> void:
 func update_size() -> void:
 	var resolution := size
 	if fitting_bay:
-		resolution *= maxf(1, get_global_transform_with_canvas().get_scale().x)
+		# The station page fits in logical pixels, then the viewport
+		# stretches the entire canvas. Include both before capping the
+		# offscreen buffer, retaining supersampling on smaller windows.
+		var stretch := get_viewport().get_final_transform().get_scale().x
+		var display_scale := get_global_transform_with_canvas().get_scale().x * stretch
+		resolution *= maxf(1.0, display_scale)
+		if display_scale < 1.0 and stage.msaa_3d != Viewport.MSAA_DISABLED:
+			resolution *= 1.28
 		resolution /= maxf(1, maxf(resolution.x / 1280, resolution.y / 900))
 	stage.size = Vector2i(resolution.clamp(Vector2(240, 160), Vector2(1280, 900)))
 	if fitting_bay and is_instance_valid(hull):

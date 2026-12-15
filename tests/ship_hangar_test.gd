@@ -33,7 +33,7 @@ func check_fitting_bay() -> void:
 			var vertices: PackedVector3Array = mesh.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
 			for index in range(0, vertices.size(), 11):
 				samples.append(mesh.to_global(vertices[index]))
-		for dimensions: Vector2 in [Vector2(383, 280), Vector2(704, 430)]:
+		for dimensions: Vector2 in [Vector2(383, 280), Vector2(704, 430), Vector2(900, 410), Vector2(460, 410)]:
 			preview.size = dimensions
 			for turn: float in [-ShipHangarPreview.SWEEP, 0.0, ShipHangarPreview.SWEEP]:
 				preview.yaw = angle + turn
@@ -53,6 +53,20 @@ func check_fitting_bay() -> void:
 	preview.reset_view()
 	check(is_equal_approx(preview.distance, preview.rest_distance) and preview.pitch > .3, "Reset restores the selected hull's inspection angle and zoom")
 	preview.free()
+	var canvas := SubViewport.new()
+	canvas.size = Vector2i(2560, 1440)
+	canvas.size_2d_override = Vector2i(1600, 900)
+	canvas.size_2d_override_stretch = true
+	root.add_child(canvas)
+	preview = ShipHangarPreview.new()
+	preview.hull_only = true
+	preview.fitting_bay = true
+	preview.size = Vector2(720, 400)
+	canvas.add_child(preview)
+	check(preview.stage.size == Vector2i(1152, 640), "The lift renders at stretched canvas resolution (%s)" % preview.stage.size)
+	preview.size = Vector2(960, 450)
+	check(preview.stage.size == Vector2i(1280, 600), "The lift caps large buffers without changing aspect (%s)" % preview.stage.size)
+	canvas.free()
 
 
 func run() -> void:

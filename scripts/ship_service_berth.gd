@@ -42,7 +42,7 @@ func _init() -> void:
 		raceway(side)
 		bridge(side)
 	for face in 4:
-		bulkhead(Basis(Vector3.UP, face * PI / 2))
+		bulkhead(Basis(Vector3.UP, face * PI / 2), face % 2 == 0)
 	fixed_parts = parts.size()
 
 
@@ -101,15 +101,22 @@ func bridge(side: float) -> void:
 		block(lip + Vector3.UP * .15, Vector3(.5, .012, .055), WORK, 1.25, jaw)
 
 
-func bulkhead(wall: Basis) -> void:
+func bulkhead(wall: Basis, staffed: bool) -> void:
 	# Stepped service gallery beyond the orbit radius, seen between the piers.
 	block(wall * Vector3(0, 2, 8.9), Vector3(18, 6, .2), IRON, 0.0, wall)
+	if staffed:
+		# A single recessed operations room spans three bays. Its front
+		# (+Z) faces the lift, with lit desks behind the glass.
+		var inward := wall * Basis(Vector3.UP, PI)
+		block(wall * Vector3(1.2, 2.45, 8.6), Vector3(7.16, 2.62, .2), Color("739eba"), StationOperations.CONTROL_ROOM, inward)
+		block(wall * Vector3(1.2, 3.78, 8.32), Vector3(7.42, .16, .88), STEEL, 0.0, wall)
 	for i in range(-3, 4):
 		var x := i * 2.4
 		block(wall * Vector3(x, 1.8, 8.52), Vector3(.35, 5, .42), STEEL, 0.0, wall)
 		block(wall * Vector3(x, .47, 8.28), Vector3(.13, 1.24, .09), WORK, StationOperations.BEZEL, wall)
 		block(wall * Vector3(x + 1.2, .15, 8.6), Vector3(1.82, 1.1, .32), STEEL, StationOperations.LOUVERS, wall)
-		block(wall * Vector3(x + 1.2, 1.72, 8.68), Vector3(1.94, .5, .12), Color("517489"), StationOperations.GLAZING, wall)
+		if i in [-3, 2]:
+			block(wall * Vector3(x + 1.2, 1.72, 8.68), Vector3(1.94, .5, .12), Color("455968"), StationOperations.GLAZING, wall)
 		block(wall * Vector3(x, .1, 7.82), Vector3(.28, 1.68, .26), IRON, 0.0, wall * Basis(Vector3.RIGHT, -.68))
 	block(wall * Vector3(0, 1, 8.17), Vector3(16, .22, 1.06), IRON, StationOperations.GUIDE, wall)
 

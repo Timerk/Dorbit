@@ -45,6 +45,12 @@ func run() -> void:
 	check(menu.ship_art.stage.transparent_bg and menu.ship_art.berth == null, "Overview keeps the painted hangar behind its hull")
 	check_hero(hangar.ship_art, "Hangar")
 	check(hangar.browse_shop.is_visible_in_tree(), "The empty hangar links directly to the shop")
+	check(art.size.x > hangar.size.x * .60 and art.size.y > hangar.size.y * .54,
+		"The lift takes most of the empty-inventory page (%s in %s)" % [art.size, hangar.size])
+	check(hangar.storage_panel.get_global_rect().position.y > hangar.slots["extra2"].get_global_rect().end.y
+		and hangar.drop_strip.is_visible_in_tree(), "Empty storage accepts drops under the active fitting")
+	check(is_equal_approx(hangar.retained_fraction, 1.0) and hangar.hull_meter.is_visible_in_tree(),
+		"The condition bar shows the starter's full retained hull")
 	var launcher: Label = hangar.slot_headers["launcher"]
 	var lasers: Label = hangar.slot_headers["laser"]
 	check(launcher.is_visible_in_tree() and launcher.text.split(" ", false) == PackedStringArray(["LAUNCHERS", "0", "/", "1"]),

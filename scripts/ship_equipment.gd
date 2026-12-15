@@ -12,6 +12,8 @@ var selection_cue: Label
 var preview: Label
 var status: Label
 var storage_panel: PanelContainer
+var equipment_panels: BoxContainer
+var drop_strip: HBoxContainer
 var browse_shop: Button
 var storage_groups: VBoxContainer
 var storage_filter: OptionButton
@@ -36,6 +38,8 @@ var next_hull_path := ""
 var next_hull: PackedScene
 var ship_choice: OptionButton
 var hull_readout: Label
+var hull_meter: Control
+var retained_fraction := 0.0
 var preview_ship := ""
 var preview_hp := -1.0
 var activate_button: Button
@@ -57,21 +61,28 @@ var proposal_slot := ""
 func _ready() -> void:
 	StationUi.frame(self, Vector2(1150, 690))
 	get_viewport().size_changed.connect(fit_window)
-	var rows := StationUi.rows(self, 16)
-	rows.add_theme_constant_override("separation", 10)
+	var rows := StationUi.rows(self, 10)
+	rows.add_theme_constant_override("separation", 8)
 	var starter_model := ShipCatalog.canonical("pathfinder")
 	ship_title = StationUi.header(rows, ShipCatalog.info(starter_model)["name"].to_upper(), "HANGAR")
+	var header := StationUi.header_row(ship_title)
+	header.add_theme_constant_override("separation", 12)
+	ship_choice = OptionButton.new()
+	ship_choice.custom_minimum_size = Vector2(260, 48)
+	ship_choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(ship_choice)
+	activate_button = StationUi.button(header, "ACTIVE", activate_selected)
+	StationUi.primary(activate_button)
+	activate_button.custom_minimum_size.x = 174
+	activate_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 14)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rows.add_child(body)
 	var ship_card := StationUi.card(body)
-	ship_card.custom_minimum_size.x = 320
+	ship_card.custom_minimum_size.x = 410
 	ship_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ship_card.size_flags_stretch_ratio = 1.3
-	var ship_rows := StationUi.rows(ship_card, 14)
-	ship_choice = OptionButton.new()
-	ship_rows.add_child(ship_choice)
+	var ship_rows := StationUi.rows(ship_card, 4)
 	ship_art = ShipHangarPreview.new()
 	ship_art.name = "HangarShip"
 	ship_art.hull_only = true
@@ -81,16 +92,25 @@ func _ready() -> void:
 	ship_art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ship_rows.add_child(ship_art)
-	hull_readout = StationUi.text(ship_rows, "", 18)
+	hull_meter = Control.new()
+	hull_meter.custom_minimum_size.y = 5
+	hull_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ship_rows.add_child(hull_meter)
+	hull_meter.draw.connect(draw_condition)
+	hull_readout = StationUi.text(ship_rows, "", 21)
 	hull_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hull_readout.autowrap_mode = TextServer.AUTOWRAP_OFF
 	hull_readout.add_theme_font_override("font", StationUi.BOLD)
-	activate_button = StationUi.button(ship_rows, "ACTIVE", activate_selected)
-	StationUi.primary(activate_button)
-	var fitting := StationUi.card(body)
+	# Empty storage needs one drop target. Expand alongside the active
+	# racks only when there are actual inventory tiles to drag from.
+	equipment_panels = BoxContainer.new()
+	equipment_panels.add_theme_constant_override("separation", 8)
+	body.add_child(equipment_panels)
+	var fitting := StationUi.card(equipment_panels)
 	fitting.custom_minimum_size.x = 360
-	fitting.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var fitting_rows := StationUi.rows(fitting, 12)
+	fitting.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var fitting_rows := StationUi.rows(fitting, 9)
+	fitting_rows.add_theme_constant_override("separation", 6)
 	fitting_title = StationUi.heading(fitting_rows, "ACTIVE EQUIPMENT", 20)
 	var fitting_scroll := ScrollContainer.new()
 	fitting_scroll.follow_focus = true
@@ -122,14 +142,21 @@ func _ready() -> void:
 	trade_menu.shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	trade_layer.add_child(trade_menu.shade)
 	trade_layer.add_child(trade_menu)
-	storage_panel = StationUi.card(body)
+	storage_panel = StationUi.card(equipment_panels)
 	storage_panel.custom_minimum_size.x = 260
 	storage_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	storage_panel.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
 	storage_panel.mouse_exited.connect(func():
 		if get_viewport().gui_is_dragging():
 			clear_proposal())
-	var storage_rows := StationUi.rows(storage_panel, 12)
+	var storage_rows := StationUi.rows(storage_panel, 8)
+	drop_strip = HBoxContainer.new()
+	storage_rows.add_child(drop_strip)
+	var drop_label := StationUi.text(drop_strip, "Drop here to store", 18, StationUi.MUTED)
+	drop_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	drop_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	drop_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	browse_shop = StationUi.button(drop_strip, "BROWSE SHOP", func(): sector.main_menu.select_page("shop"))
 	storage_count = StationUi.heading(storage_rows, "INVENTORY", 20)
 	storage_filter = OptionButton.new()
 	storage_filter.add_item("All equipment")
@@ -163,9 +190,8 @@ func _ready() -> void:
 	storage_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	storage_hint = StationUi.text(empty_storage, "", 16, StationUi.MUTED)
 	storage_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	browse_shop = StationUi.button(storage_rows, "BROWSE SHOP", func(): sector.main_menu.select_page("shop"))
 	# Forward drops across the whole inventory, including its caption and empty area.
-	for control: Control in [storage_rows.get_parent(), storage_rows, scroll, storage_groups, storage_count, empty_storage, storage_title, storage_hint]:
+	for control: Control in [storage_rows.get_parent(), storage_rows, drop_strip, drop_label, browse_shop, scroll, storage_groups, storage_count, empty_storage, storage_title, storage_hint]:
 		control.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
 	# Reserve a line so inspecting an item never moves the grid under the pointer.
 	var feedback := HBoxContainer.new()
@@ -187,12 +213,13 @@ func _ready() -> void:
 	hidden.connect(clear_proposal)
 	update_detail()
 	specifications = StationUi.card(rows)
-	var stats_rows := StationUi.rows(specifications, 12)
+	var stats_rows := StationUi.rows(specifications, 8)
+	stats_rows.add_theme_constant_override("separation", 4)
 	var heading := HBoxContainer.new()
 	stats_rows.add_child(heading)
-	stats_title = StationUi.heading(heading, "ACTIVE SHIP SPECIFICATIONS", 14, StationUi.MUTED)
+	stats_title = StationUi.heading(heading, "ACTIVE SHIP SPECIFICATIONS", 16, StationUi.MUTED)
 	stats_title.add_theme_font_override("font", StationUi.tracked(true, 3))
-	ship_stats = StationUi.text(heading, "", 14, StationUi.MUTED)
+	ship_stats = StationUi.text(heading, "", 16, StationUi.MUTED)
 	ship_stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ship_stats.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -241,8 +268,8 @@ func _ready() -> void:
 			line.custom_minimum_size.y = StationUi.BOLD.get_height(24)
 			line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			line.resized.connect(fit_stat.bind(line))
-		StationUi.heading(values, entry[1].to_upper(), 13, StationUi.MUTED)
-		stat_notes[entry[0]] = StationUi.text(values, "", 14, StationUi.MUTED)
+		StationUi.heading(values, entry[1].to_upper(), 17, StationUi.MUTED)
+		stat_notes[entry[0]] = StationUi.text(values, "", 17, StationUi.MUTED)
 		stat_notes[entry[0]].autowrap_mode = TextServer.AUTOWRAP_OFF
 		stat_notes[entry[0]].clip_text = true
 	fit_window()
@@ -291,7 +318,7 @@ func rebuild_slots(model_id: String) -> void:
 			section.add_theme_constant_override("separation", 4)
 			shared_row.add_child(section)
 		var count: int = available.values().count(kind)
-		var header := StationUi.heading(section, "", 14, Color("f4c778") if kind == "laser" else FlightHud.CYAN)
+		var header := StationUi.heading(section, "", 16, Color("f4c778") if kind == "laser" else FlightHud.CYAN)
 		slot_headers[kind] = header
 		header.draw.connect(draw_capacity.bind(header, count))
 		var group := GridContainer.new()
@@ -368,6 +395,14 @@ func update_ship_preview() -> void:
 		percent, "  CRITICAL" if critical else ""]
 	hull_readout.text = line
 	hull_readout.add_theme_color_override("font_color", FlightHud.RED if critical else FlightHud.INK)
+	retained_fraction = clampf(hp / maximum, 0, 1)
+	hull_meter.queue_redraw()
+
+
+func draw_condition() -> void:
+	var color := FlightHud.RED if retained_fraction <= FlightHud.HULL_WARNING else FlightHud.CYAN
+	hull_meter.draw_rect(Rect2(Vector2.ZERO, hull_meter.size), StationUi.LINE)
+	hull_meter.draw_rect(Rect2(0, 0, hull_meter.size.x * retained_fraction, hull_meter.size.y), color)
 
 
 func activate_selected() -> void:
@@ -491,12 +526,15 @@ func refresh_storage() -> void:
 			grid.add_child(tile)
 			stored[id] = tile
 	storage_count.text = "INVENTORY / %d" % total if filter_category == "all" else "INVENTORY / %d OF %d" % [stored.size(), total]
-	empty_storage.visible = stored.is_empty()
+	equipment_panels.vertical = total == 0
+	drop_strip.visible = total == 0
+	storage_filter.visible = total > 0
+	storage_count.visible = total > 0
+	empty_storage.visible = total > 0 and stored.is_empty()
 	browse_shop.visible = total == 0 and is_instance_valid(sector.main_menu) and sector.main_menu.visible
 	(storage_groups.get_parent() as ScrollContainer).visible = not stored.is_empty()
-	storage_title.text = "No spare equipment" if total == 0 else "No %s" % STORAGE_CATEGORIES.get(filter_category, "items").to_lower()
-	storage_hint.text = "Drag fitted items here to store them." if total == 0 else "Choose another filter to see stored items."
-	empty_storage.tooltip_text = "Buy items in the shop or drag an installed item here to remove it." if total == 0 else "Choose another inventory filter."
+	storage_title.text = "No %s" % STORAGE_CATEGORIES.get(filter_category, "items").to_lower()
+	storage_hint.text = "Choose another filter to see stored items."
 
 
 ## Native follow_focus can round down by one logical pixel on a scaled page.
@@ -627,7 +665,7 @@ func update_detail() -> void:
 		selection_cue.text = "SELECTED   /   " + selected.get("short_name", selected["name"])
 	var item: Dictionary = items.get(id, {})
 	if item.is_empty():
-		detail.text = "Select to see matching slots   /   Drag to fit or store   /   Shift-click to equip"
+		detail.text = "Drag to rotate   /   Scroll to zoom   /   Double-click to reset" if stored.is_empty() else "Drag to fit or store   /   Shift-click to equip"
 		detail.modulate = StationUi.MUTED
 		return
 	var model: String = item["model"]

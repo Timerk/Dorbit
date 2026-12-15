@@ -41,10 +41,14 @@ void fragment() {
 		* band(diagonal, 0.21, 3.0 * aa);
 	float paint = max(stripe, hatch * 0.73);
 	float pool = 1.0 - smoothstep(0.8, 3.9, length(deck * vec2(1.0, 0.83)));
-	vec3 plate = vec3(0.105, 0.157, 0.225) * steel * (0.43 + 0.57 * pool);
+	vec3 plate = vec3(0.073, 0.115, 0.164) * steel * (0.36 + 0.64 * pool);
 	vec3 color = mix(plate, vec3(0.62, 0.255, 0.04), paint);
 	vec3 spill = vec3(0.034, 0.075, 0.12) * exp(-4.3 * abs(p.x - 2.84))
 		+ vec3(0.13, 0.043, 0.008) * exp(-4.0 * abs(p.y - 3.32));
+	// Recessed strips beside the travelling shoes, with a soft reflection
+	// across the neighbouring brushed panel.
+	float lamps = band(p.y - 1.94, 0.42, pixel.y);
+	spill += vec3(0.24, 0.62, 0.89) * lamps * (track + 0.16 * exp(-9.0 * abs(p.x - 1.42)));
 	ALBEDO = OUTPUT_IS_SRGB ? pow(color, vec3(1.0 / 2.2)) : color;
 	EMISSION = OUTPUT_IS_SRGB ? pow(spill, vec3(1.0 / 2.2)) : spill;
 	METALLIC = mix(0.58, 0.16, paint);
