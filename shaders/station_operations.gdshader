@@ -8,6 +8,9 @@ varying vec3 room_view;
 varying vec2 room_span;
 
 void vertex() {
+	// Use the same clip position in the depth and color passes. Otherwise
+	// Forward+ can leave dark stripes across the instanced deck and walls.
+	POSITION = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
 	vec3 paint = INSTANCE_CUSTOM.rgb;
 	float energy = INSTANCE_CUSTOM.a;
 	if (OUTPUT_IS_SRGB) {

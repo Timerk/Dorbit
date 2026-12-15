@@ -33,9 +33,6 @@ var fixed_parts: int
 
 func _init() -> void:
 	name = "ServiceBerth"
-	# The thin gallery rails otherwise stripe the walkways as the key
-	# orbits. Keep the shadow of the selected ship on the lift.
-	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# The same steel, recessed lamps and grilles as the outpost machinery.
 	var paint := ShaderMaterial.new()
 	paint.shader = preload("res://shaders/station_operations.gdshader")
