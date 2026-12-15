@@ -2,7 +2,8 @@ class_name AmmoBar
 extends Control
 ## One mixed instrument; weapon rules remain in existing combat commands.
 
-const RAIL_HEIGHT := 40.0
+const RAIL_HEIGHT := 44.0
+const BINDING_HEIGHT := 24.0
 
 var sector: Sector
 var config := Quickslots.new()
@@ -21,8 +22,10 @@ var selected_slot := -1
 var selection_label: Label
 var picker_help: Label
 var items_button: Button
-var rail := StationUi.chamfer(Color(0.026, 0.045, 0.063, 0.88), FlightHud.LINE, 5, 6)
+var rail := StationUi.chamfer(Color(0.026, 0.045, 0.063, 0.80), Color(FlightHud.LINE, 0.65), 4, 6)
+var live_slot := StationUi.chamfer(Color(0.035, 0.063, 0.087, 0.92), FlightHud.LINE, 4, 0)
 var rail_visible := false
+var combat_strip := false
 var orientation_button: Button
 var clear_button: Button
 var reset_button: Button
@@ -426,12 +429,13 @@ func state_for(action: String, detailed := false) -> Dictionary:
 			var amount := int(ship.ammo.get(kind, 0))
 			var ammo_name: String = Ammunition.TYPES[kind]["name"]
 			var stocked := amount >= maxi(1, ship.laser_count)
-			return {"name": ammo_name, "icon": icon(kind), "count": compact_count(amount), "active": ship.ammo_type == kind, "depleted": not stocked, "color": FlightHud.INK if stocked else FlightHud.RED, "tooltip": "%s / %dx laser damage / %s shots\n%d rounds per volley (%d installed lasers)" % [ammo_name, Ammunition.TYPES[kind]["multiplier"], StationShop.credits_text(amount), ship.laser_count, ship.laser_count] if detailed else ""}
+			return {"name": ammo_name, "icon": icon(kind), "count": compact_count(amount), "active": ship.ammo_type == kind, "empty": amount == 0, "depleted": not stocked, "color": FlightHud.INK if stocked else FlightHud.RED, "tooltip": "%s / %dx laser damage / %s shots\n%d rounds per volley (%d installed lasers)" % [ammo_name, Ammunition.TYPES[kind]["multiplier"], StationShop.credits_text(amount), ship.laser_count, ship.laser_count] if detailed else ""}
 		if Ammunition.ROCKETS.has(kind):
 			var rockets := ship.rockets
 			var amount := rockets.available(kind)
 			var stocked := amount > 0
-			return {"name": Ammunition.ROCKETS[kind]["name"], "icon": icon(kind), "count": compact_count(amount), "active": kind in [rockets.single_type, rockets.launcher_type], "depleted": not stocked, "color": FlightHud.INK if stocked else FlightHud.RED, "tooltip": "%s\n%s\n%s available / select ammunition" % [Ammunition.ROCKETS[kind]["name"], StationShop.ammo_description(kind), StationShop.credits_text(amount)] if detailed else ""}
+			var equipped := kind == rockets.single_type or (rockets.capacity > 0 and kind == rockets.launcher_type)
+			return {"name": Ammunition.ROCKETS[kind]["name"], "icon": icon(kind), "count": compact_count(amount), "active": equipped, "empty": not stocked, "depleted": not stocked, "color": FlightHud.INK if stocked else FlightHud.RED, "tooltip": "%s\n%s\n%s available / select ammunition" % [Ammunition.ROCKETS[kind]["name"], StationShop.ammo_description(kind), StationShop.credits_text(amount)] if detailed else ""}
 	if action.begins_with("rocket:"):
 		var rockets := ship.rockets
 		if action == "rocket:single":
@@ -507,6 +511,7 @@ func refresh_tiles() -> void:
 	single_fire = null
 	launcher_fire = null
 	unload_button = null
+	combat_strip = is_instance_valid(sector.hud.layout) and sector.hud.combat_focus() and not slot_editing and not config.vertical
 	var has_folded := false
 	for index in tiles.size():
 		var tile := tiles[index]
@@ -557,15 +562,21 @@ func _draw() -> void:
 		if rect.end.y != bottom:
 			bottom = rect.end.y
 			var width := size.x if bottom == size.y else toolbar.position.x
-			draw_style_box(rail, Rect2(0, bottom - RAIL_HEIGHT, width, RAIL_HEIGHT))
-		elif tile.folded:
-			var divider := Vector2(rect.position.x - 2.5, bottom - RAIL_HEIGHT)
-			draw_line(divider + Vector2(0, 7), divider + Vector2(0, RAIL_HEIGHT - 7), FlightHud.LINE)
-		if tile.folded and tile.last_selected:
-			var start := Vector2(rect.position.x + 3, bottom - RAIL_HEIGHT + 1)
+			draw_style_box(rail, Rect2(0, bottom - BINDING_HEIGHT, width, BINDING_HEIGHT))
+		if not tile.folded:
+			continue
+		if tile.binding_only:
+			# One small index tick per resting key, without a wall of boxes.
+			var tick := Vector2(rect.get_center().x, bottom - BINDING_HEIGHT)
+			draw_line(tick - Vector2(5, 0), tick + Vector2(5, 0), FlightHud.MUTED)
+			continue
+		var cell := Rect2(rect.position.x, bottom - RAIL_HEIGHT, rect.size.x, RAIL_HEIGHT)
+		draw_style_box(live_slot, cell)
+		if tile.last_selected:
+			var start := cell.position + Vector2(3, 1)
 			draw_line(start, start + Vector2(rect.size.x - 6, 0), FlightHud.AMBER, 2)
 	if items_button.self_modulate.a == 0:
-		var plus := Vector2(toolbar.get_rect().get_center().x, size.y - RAIL_HEIGHT * 0.5).round()
+		var plus := Vector2(toolbar.get_rect().get_center().x, size.y - BINDING_HEIGHT * 0.5).round()
 		draw_line(plus - Vector2(6, 0), plus + Vector2(6, 0), FlightHud.MUTED, 2)
 		draw_line(plus - Vector2(0, 6), plus + Vector2(0, 6), FlightHud.MUTED, 2)
 

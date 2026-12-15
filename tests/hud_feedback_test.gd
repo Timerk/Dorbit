@@ -14,6 +14,9 @@ func run() -> void:
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
 	root.add_child(sector)
+	# Don't start WAV playback on the dummy mixer during the last synchronous
+	# combat and radio checks. The HUD consumes events independently of audio.
+	sector.audio.muted = true
 	sector.set_physics_process(false)
 	sector.settings.configure_input()
 	await sync_physics()
@@ -311,6 +314,22 @@ func check_radio_focus(hud: FlightHud) -> void:
 	sector.session.combat.inventory = {"story": story}
 	var sites := sector.story_sites
 	sites.observe(story)
+	var target := sector.target
+	sector.target = null
+	hud.shield_depleted = true
+	check(hud.defer_controls(), "The rocket lesson yields while escaping without shields")
+	hud.layout.entries["tutorial"] = {"visible": true}
+	check(not hud.defer_controls(), "A saved lesson stays available during escape")
+	hud.layout.entries.erase("tutorial")
+	hud.shield_depleted = false
+	hud.shield_recovery = 1.0
+	check(hud.defer_controls(), "Recharging gets a clear beat before the rocket lesson returns")
+	sector.target = sector.aliens[2]
+	check(not hud.defer_controls(), "Locking again restores the rocket bindings immediately")
+	sector.target = null
+	hud.shield_recovery = 0.0
+	check(not hud.defer_controls(), "The complete lesson returns on recovery")
+	sector.target = target
 	var reading := sites.comm_time
 	hud.combat_remaining = 3.0
 	check(hud.hold_transmission(), "The mission order takes priority over dialogue in crossfire")
@@ -464,12 +483,33 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	var camera := sector.player.camera
 	var card := hud.target_rect()
 	var station := hud.layout.rect_for("station")
+	var home := nav.contacts()[0]
+	check(not nav.route_strip(home), "A live lock keeps the existing bracket and turn guidance rules")
 	sector.target = null
+	check(nav.route_strip(home) and nav.route_rect().size.y < nav.guidance_rect().size.y,
+		"After losing a lock the fallback destination leaves more space for threats")
+	var gate := {"key": "gate1", "position": sector.player.global_position}
+	check(not nav.route_strip(gate), "A gate in reach keeps the full jump binding")
+	gate.position += Vector3.RIGHT * 300
+	check(nav.route_strip(gate), "A distant exit folds like the station")
+	for direction: Vector3 in [Vector3.BACK, Vector3.FORWARD, Vector3(1, -1, -1)]:
+		var instruction := FlightNavigation.turn_hint(direction, true)
+		var pixels := FlightHud.fit_pixels(instruction, 14, 132)
+		check(StationUi.FONT.get_string_size(instruction, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x <= 132,
+			"Escape instruction fits beside signed height: " + instruction)
+	check(not nav.route_strip(nav.safe_contact), "Re-entry retains the full emergency destination")
+	hud.layout.entries["guidance"] = {"visible": true}
+	check(not nav.route_strip(home), "Saved guidance keeps its full presentation")
+	hud.layout.entries.erase("guidance")
+	sector.autopilot.enabled = true
+	check(not nav.route_strip(home), "The active autopilot keeps its destination card")
+	sector.autopilot.enabled = false
 	var prompt := hud.target_rect()
 	check(prompt.end == card.end and prompt.size.y < card.size.y, "Between locks only the next lock prompt remains at the foot of the target card")
 	check(hud.layout.rect_for("station") == station, "Clearing a lock keeps repair controls still")
 	var grace := hud.combat_remaining
 	hud.combat_remaining = 0.0
+	check(not nav.route_strip(home), "Cruise restores the full destination")
 	check(hud.target_rect() == prompt and hud.layout.rect_for("station") == station,
 		"The timer expiring between locks does not expand the idle target card or shift repair controls")
 	hud.layout.editing = true

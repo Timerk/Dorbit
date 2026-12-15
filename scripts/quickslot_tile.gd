@@ -20,6 +20,7 @@ var shown: Array = []
 var font_size := 0
 var font_color := Color.TRANSPARENT
 var folded := false
+var binding_only := false
 
 
 func _ready() -> void:
@@ -88,15 +89,21 @@ func _ready() -> void:
 
 func refresh(state: Dictionary, shortcut: String) -> void:
 	var narrow := slot >= 0 and size.x < 60
-	var compact := slot >= 0 and (size.y < 80 or narrow)
+	var idle := slot >= 0 and not bar.slot_editing and not bar.sector.hud.layout.editing
+	var resting := idle and not bar.config.vertical and not is_hovered()
+	var focused := resting and bar.combat_strip
+	var compact := slot >= 0 and (size.y < 80 or narrow or focused)
 	var active: bool = state.get("active", false)
 	var selected: bool = active or (bar.slot_editing and slot >= 0 and slot == bar.selected_slot)
 	var locked: bool = not bar.slot_editing and (bar.sector.hud.layout.editing or not state.get("available", true))
 	var count: String = state.get("compact", state.get("count", "")).replace("\n", " ") if compact else state.get("count", "")
 	var depleted: bool = slot >= 0 and not bar.slot_editing and state.get("depleted", false)
-	var idle := slot >= 0 and not bar.slot_editing and not bar.sector.hud.layout.editing
-	var fold := idle and (locked or depleted) and not bar.config.vertical and not is_hovered()
-	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, idle, fold, size.y, narrow]
+	var fold := focused or (resting and (locked or depleted))
+	# Keep the selected item, partial stacks, cooldowns and server replies.
+	# An unused binding still occupies its usual spot and expands on hover.
+	var inactive := locked and not action_id.begins_with("extra:")
+	var key_only: bool = fold and not selected and (inactive or (focused and state.get("empty", false)))
+	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, idle, fold, key_only, size.y, narrow]
 	if narrow:
 		next[1] = state.get("short_name", next[1])
 		next[3] = state.get("short_count", count)
@@ -117,11 +124,18 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	shown = next
 	# Collapse the contents into the shared rail. Keep the whole button
 	# available to hover, inspect or select in its original position.
-	if folded or fold:
+	var rail_height := AmmoBar.BINDING_HEIGHT if key_only else AmmoBar.RAIL_HEIGHT
+	var top := size.y - rail_height + 2 if fold else 2.0
+	# Firing and cooldown ticks change the labels, not the shared chrome.
+	if folded != fold or binding_only != key_only or (fold and (last_selected != selected or rows.offset_top != top)):
 		folded = fold
-		rows.offset_top = size.y - AmmoBar.RAIL_HEIGHT + (11 if next[3].is_empty() else 2) if folded else 2
+		binding_only = key_only
+		rows.offset_top = top
 		art.visible = not folded
-		title.self_modulate = Color("acbfce") if folded else Color.WHITE
+		title.visible = not key_only
+		amount.visible = not key_only
+		header.alignment = BoxContainer.ALIGNMENT_CENTER if key_only else BoxContainer.ALIGNMENT_BEGIN
+		title.self_modulate = Color("acbfce") if folded and not selected else Color.WHITE
 		bar.queue_redraw()
 	self_modulate.a = 0.0 if folded else 1.0
 	if idle and not folded and (locked or depleted):
@@ -131,8 +145,9 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	art.texture = next[2]
 	art.self_modulate = Color(1, 1, 1, 0.4) if depleted else Color.WHITE
 	amount.text = next[3]
-	if font_size != (11 if compact else 13):
-		font_size = 11 if compact else 13
+	var pixels := 13 if not compact or (focused and not narrow and not state.has("compact")) else 11
+	if font_size != pixels:
+		font_size = pixels
 		amount.add_theme_font_size_override("font_size", font_size)
 	if font_color != next[5]:
 		font_color = next[5]

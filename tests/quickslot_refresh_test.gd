@@ -42,13 +42,34 @@ func run() -> void:
 	check(tile.folded and not tile.art.visible and tile.header.visible and tile.amount.visible and tile.get_rect() == original,
 		"Spent ammunition folds below the active art while preserving key, quantity and hit area")
 	check(tile.self_modulate.a < 0.7 and tile.amount.modulate.a == 1, "Spent slot glass recedes without dimming the count")
+	sector.hud.combat_remaining = 2.0
+	bar.refresh_tiles()
+	var primary := bar.tiles[0]
+	check(primary.folded and not primary.binding_only and primary.amount.visible and primary.last_selected,
+		"Combat keeps the equipped stack and quantity on the rail")
+	check(tile.binding_only and not tile.title.visible and not tile.amount.visible and tile.key_label.visible and not tile.disabled and tile.get_rect() == original,
+		"An unselected empty stack retains its binding and selection area")
+	check(bar.tiles[5].binding_only and bar.tiles[9].binding_only, "Unfitted launcher ammunition and an unassigned slot keep only their keys")
+	player.ammo_type = "x2"
+	bar.refresh_tiles()
+	check(not tile.binding_only and tile.title.visible and tile.amount.visible and tile.amount.text == "0",
+		"Selecting an empty stack exposes its name and red zero")
+	player.ammo_type = "x1"
+	player.rockets.single_cooldown = 1.23
+	bar.refresh_tiles()
+	check(bar.tiles[6].folded and bar.tiles[6].amount.visible and bar.tiles[6].amount.text == "1.2s",
+		"Rocket cooldown remains readable during combat")
+	player.rockets.single_cooldown = 0.0
 	bar.begin_editing()
 	check(not bar.rail_visible and bar.items_button.self_modulate.a == 1.0, "Editing restores the full toolbar")
 	check(not tile.folded and tile.art.visible and tile.rows.offset_top == 2, "The picker restores full-height drag contents")
 	check(tile.self_modulate.a == 1, "Editing restores an opaque slot control")
 	check(tile.art.self_modulate == Color.WHITE, "Editing restores full item art even for an empty stack")
 	bar.close_picker()
+	sector.hud.combat_remaining = 0.0
 	bar.refresh_tiles()
+	check(not primary.folded and primary.art.visible and not tile.binding_only and tile.amount.visible,
+		"Disengagement restores inventory art and empty stack details")
 	check(tile.art.self_modulate.a < 0.5, "Closing the picker restores flight contrast")
 
 	player.ammo_type = "x2"

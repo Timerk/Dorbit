@@ -418,16 +418,18 @@ static func compass_point(relative: Vector3) -> Vector2:
 	return bearing.normalized() * minf(angle / (PI * 0.5), 1.0)
 
 
-static func turn_hint(relative: Vector3) -> String:
+static func turn_hint(relative: Vector3, brief := false) -> String:
 	var direction := relative.normalized()
 	if direction.z > 0:
-		return "TURN AROUND / BEHIND"
+		return "TURN AROUND" if brief else "TURN AROUND / BEHIND"
 	var parts: Array[String] = []
 	if absf(direction.x) > 0.08:
 		parts.append("RIGHT" if direction.x > 0 else "LEFT")
 	if absf(direction.y) > 0.08:
 		parts.append("UP" if direction.y > 0 else "DOWN")
-	return "TURN " + " + ".join(parts) if not parts.is_empty() else "ALIGNED / FLY FORWARD"
+	if parts.is_empty():
+		return "FLY FORWARD" if brief else "ALIGNED / FLY FORWARD"
+	return "TURN " + " + ".join(parts)
 
 
 func build_overview() -> void:
@@ -680,6 +682,24 @@ func fold_guidance(selected: Dictionary) -> bool:
 		if id != "guidance" and hud.layout.shown(id) and hud.layout.rect_for(id).has_point(point):
 			return false
 	return true
+
+
+## Between locks the fallback waypoint is still useful for steering home.
+## Give the rest of the destination panel back to contacts and the warning.
+func route_strip(selected: Dictionary) -> bool:
+	var hud := sector.hud
+	if not hud.combat_focus() or hud.layout.entries.has("guidance") or sector.autopilot.enabled or is_instance_valid(sector.target):
+		return false
+	# Keep story names, emergency guidance and the full rebound jump
+	# instruction. The automatic fallback is always a station or exit gate.
+	return selected["key"] == "station" or (selected["key"].begins_with("gate") \
+		and sector.player.global_position.distance_to(selected["position"]) > SectorMaps.JUMP_RADIUS)
+
+
+func route_rect() -> Rect2:
+	var rect := guidance_rect()
+	rect.size.y = FlightHud.MISSION_HEADER
+	return rect
 
 
 ## Expand the inner part of the scope so a dogfight doesn't collapse into
@@ -955,7 +975,11 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	var compact := compact_guidance(selected)
 	var short := hud.compact_panel("guidance")
 	var color := FlightHud.RED if selected["key"] == "safe" else FlightHud.AMBER
-	if compact:
+	var strip := route_strip(selected)
+	if strip:
+		rect = route_rect()
+		plates.add(hud.layout.to_screen(rect), FlightHud.MUTED, 0.1, hud.fade)
+	elif compact:
 		rect.size.y = 72
 		plates.add(hud.layout.to_screen(rect), FlightHud.MUTED, 0.2, hud.fade)
 	elif short:
@@ -969,7 +993,7 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 			guidance_name = selected["name"]
 			guidance_title = "DESTINATION / " + guidance_name.to_upper()
 		card(rect, guidance_title, color)
-	var center := rect.position + Vector2(43, 36 if compact or short else 70)
+	var center := rect.position + (Vector2(36, rect.size.y * 0.5) if strip else Vector2(43, 36 if compact or short else 70))
 	draw_circle(center, 27, hud.tone(Color(0.02, 0.035, 0.045, 0.9)))
 	draw_arc(center, 26, 0, TAU, 48, hud.tone(Color(FlightHud.MUTED, 0.6)), 1, true)
 	draw_arc(center, 13, 0, TAU, 32, hud.tone(Color(FlightHud.MUTED, 0.2)), 1, true)
@@ -983,11 +1007,21 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	else:
 		draw_circle(dot, 6, hud.tone(Color(color, 0.2)))
 		draw_circle(dot, 3.5, hud.tone(color))
-	var hint := turn_hint(local)
+	var hint := turn_hint(local, strip)
 	if selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
 		hint = "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
 		hint = GameSettings.binding_text("jump_gate") + " / JUMP THROUGH GATE"
+	if strip:
+		# Two steady columns. Leave amber to the compass point, even when
+		# the fallback direction flips behind the ship on a fast pass.
+		var title: String = selected["name"].to_upper()
+		var origin := rect.position + Vector2(72, 26)
+		draw_string(font, origin, title, HORIZONTAL_ALIGNMENT_LEFT, 132, FlightHud.fit_pixels(title, 14, 132), hud.tone(FlightHud.MUTED))
+		draw_string(font, origin + Vector2(0, 23), hint, HORIZONTAL_ALIGNMENT_LEFT, 132, FlightHud.fit_pixels(hint, 14, 132), hud.tone(FlightHud.INK))
+		draw_string(FlightHud.digits, origin + Vector2(134, 0), "%.0f m" % local.length(), HORIZONTAL_ALIGNMENT_RIGHT, 62, 15, hud.tone(FlightHud.INK))
+		draw_string(font, origin + Vector2(134, 23), "H %+.0f m" % local.y, HORIZONTAL_ALIGNMENT_RIGHT, 62, 13, hud.tone(FlightHud.MUTED))
+		return
 	label_at(self, center + Vector2(39, 5 if short and not compact else -4), hint, FlightHud.fit_pixels(hint, 16, 186), FlightHud.INK if compact else color)
 	var detail := center + Vector2(39, 18 if compact else 24)
 	if not compact:

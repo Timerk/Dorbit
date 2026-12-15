@@ -1370,6 +1370,12 @@ func defer_controls() -> bool:
 	# controls. Leave the lesson available at rest and after disengagement.
 	if fold_flight_tips() and sector.player.velocity.length_squared() > 0.25:
 		return true
+	# Don't re-teach the weapons between kills while the pilot is exposed.
+	# Another lock restores the bindings immediately, even before regen.
+	if not layout.editing and not layout.entries.has("tutorial") and not is_instance_valid(sector.target) \
+			and (shield_depleted or shield_recovery > 0.0) and is_instance_valid(sector.story_sites) \
+			and sector.story_sites.tips == Story.CONTROLS["heavier_resistance"]:
+		return true
 	# Operations already teaches steering and thrust while Vance speaks.
 	return opening_briefing() and not fold_objectives(sector.story_state()) and layout.shown("objectives") and layout.shown("context") \
 		and not layout.editing and not layout.entries.has("tutorial")
@@ -1507,10 +1513,15 @@ func draw_flight() -> void:
 	if combat_focus():
 		combat_waypoint = navigation.destination()
 	for id: String in CARDS:
-		if id == "guidance" and combat_focus() and navigation.fold_guidance(combat_waypoint):
+		if not layout.shown(id):
 			continue
-		if layout.shown(id):
-			marker_labels.append(layout.rect_for(id))
+		if id == "guidance" and combat_focus():
+			if navigation.fold_guidance(combat_waypoint):
+				continue
+			if navigation.route_strip(combat_waypoint):
+				marker_labels.append(navigation.route_rect())
+				continue
+		marker_labels.append(layout.rect_for(id))
 	if ammo_bar.visible:
 		marker_labels.append(ammo_bar.get_global_rect())
 	if navigation.autopilot_status.visible:
@@ -1805,15 +1816,10 @@ func draw_ship_panel(warning_visible: bool) -> void:
 		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 24
 		var baseline := Vector2(rect.end.x - tag_width, rect.position.y + header - 1)
 		var badge := Rect2(baseline - Vector2(6, 15), Vector2(tag_width - 12, 20))
-		if tag == SHIELD_RECOVERY_TAG:
-			draw_rect(badge, tone(Color(CYAN, 0.16)))
-			draw_rect(badge, tone(Color(CYAN, 0.8)), false, 1.0)
-			text_at(baseline, tag, 15, CYAN)
-		else:
-			var tag_color := RED if tag == "HULL CRITICAL" else CYAN
-			var blink := ship_tag_alpha(critical, pulse, sector.settings.reduce_motion)
-			draw_rect(badge, tone(Color(tag_color, 0.5 + 0.5 * blink)))
-			text_at(baseline, tag, 15, DAMAGE_OUTLINE)
+		var tag_color := RED if tag == "HULL CRITICAL" else CYAN
+		var blink := ship_tag_alpha(critical, pulse, sector.settings.reduce_motion)
+		draw_rect(badge, tone(Color(tag_color, 0.5 + 0.5 * blink)))
+		text_at(baseline, tag, 15, DAMAGE_OUTLINE)
 	text_at(rect.position + Vector2(18, header), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
 	divider(rect, 25 if compact else 40, accent)
 	var origin := rect.position + Vector2(18, 43 if compact else 64)
