@@ -153,6 +153,13 @@ func check_departure(client: Sector) -> void:
 		return
 	var pilot := client.player
 	var spawn := pilot.global_transform
+	var peer := Pilot.new()
+	client.add_child(peer)
+	peer.global_position = spawn.origin + Vector3.RIGHT * 6.0
+	var berth := peer.global_transform
+	var rest := peer.model.transform
+	camera.join_launch(peer)
+	check(not peer.model.visible and peer.visible, "The outside berth waits for the cut without hiding the network pilot")
 	var briefing := client.story_sites.comm_time
 	check(not client.hud.visible and not pilot.model.visible, "The launch shows a single hull without flight panels")
 	check(camera.hull.global_position.distance_to(Sector.STATION_POSITION + BayDeparture.PAD) < 1.0, "The active hull lifts from inside the service bay")
@@ -173,10 +180,14 @@ func check_departure(client: Sector) -> void:
 	var minimum_elevation := 1.0
 	var closest := INF
 	var stays_framed := true
+	var separation := INF
 	for step in 61:
 		camera.elapsed = lerpf(BayDeparture.CUT, BayDeparture.DURATION, step / 60.0)
 		camera.frame(0.0)
 		var offset := camera.global_position - camera.hull.global_position
+		separation = minf(separation, peer.model.global_position.distance_to(camera.hull.global_position))
+		if step == 0:
+			check(peer.model.visible and peer.model.global_position.distance_to(berth.origin) > 10, "The second pilot emerges from the bay on the exterior cut")
 		if step == 0:
 			check(last_inside.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()) < deg_to_rad(50.0), "The bay camera establishes the broadside direction before the cut")
 			check(absf(camera.fov - inside_fov) <= 10, "The exterior cut retains a similar field of view")
@@ -189,6 +200,8 @@ func check_departure(client: Sector) -> void:
 	check(minimum_elevation > 0.15, "The exterior tracking shot keeps the top of the banking hull visible")
 	check(closest > 10.0, "The camera stays clear of the turning ship")
 	check(stays_framed, "The hull stays inside the frame through the exterior pan")
+	check(separation >= 5.9 and peer.global_transform.is_equal_approx(berth), "Formation preserves separation and the remote pilot's network pose")
+	check(peer.model.transform.is_equal_approx(rest), "The second hull meets its live berth at handoff")
 	check(camera.hull.global_transform.is_equal_approx(spawn) and camera.global_transform.is_equal_approx(pilot.camera.global_transform), "The exterior arc meets the pilot and chase camera")
 	check(await wait_until(func(): return client.departure == null), "The bay camera retires on its own")
 	check(pilot.global_transform.is_equal_approx(spawn) and pilot.velocity.is_zero_approx(), "Departure never displaces the network pilot")
@@ -198,6 +211,12 @@ func check_departure(client: Sector) -> void:
 	check(client.departure == null, "Reduce motion skips the bay sequence")
 	client.settings.reduce_motion = false
 	BayDeparture.play(client)
+	client.departure.join_launch(peer)
+	peer.position += Vector3.FORWARD
+	client.departure.frame(0.0)
+	check(peer.model.visible and peer.model.transform.is_equal_approx(rest), "Remote movement returns its model to live flight immediately")
+	peer.global_transform = berth
+	client.departure.join_launch(peer)
 	# Simulate the last hidden frame after a full-length departure.
 	client.hud.intro_time = FlightHud.INTRO_TIME
 	client.hud.ammo_bar.modulate.a = 1.0
@@ -206,6 +225,8 @@ func check_departure(client: Sector) -> void:
 	skip.keycode = KEY_W
 	client.get_viewport().push_input(skip)
 	check(client.departure == null and pilot.camera.current and client.hud.visible, "The first flight input immediately restores the chase view")
+	check(peer.model.visible and peer.model.transform.is_equal_approx(rest), "Skipping the departure also restores the joining ship")
+	peer.free()
 	check(client.hud.reveal("ship") == 0.0 and client.hud.ammo_bar.modulate.a == 0.0, "Instruments start transparent before the first chase draw")
 	skip.pressed = false
 	client.get_viewport().push_input(skip)

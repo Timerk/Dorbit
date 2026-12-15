@@ -1015,6 +1015,8 @@ func flight_launched(id: int) -> void:
 		sector.notify(launch_notice())
 		if DisplayServer.get_name() != "headless":
 			BayDeparture.play(sector)
+	elif sector.departure != null:
+		sector.departure.join_launch(ships[id])
 
 
 ## The steering reminder, unless an open Controls pop-up already teaches it.
