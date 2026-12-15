@@ -147,6 +147,16 @@ func check_backdrop_faces() -> void:
 	# Collectors share one material between the processing ring, spokes and
 	# armor. Inspect the faces drawn, since the AABB includes unused vertices.
 	var parts := SectorBackdrop.Geometry.new()
+	var second := SectorBackdrop.Geometry.new()
+	check(parts.panel is SectorBackdrop.Stamp and parts.panel == second.panel
+		and parts.cylinder == second.cylinder and parts.sphere == second.sphere,
+		"Landmark assembly reuses CPU-side source geometry across batches")
+	var sphere_faces := parts.sphere.get_faces().size()
+	parts.ball(Vector3.UP, 2.0, 1)
+	var other := parts.surfaces[1].commit()
+	check(sphere_faces > 0 and other.get_faces().size() == sphere_faces
+		and second.surfaces[1].commit_to_arrays()[Mesh.ARRAY_VERTEX] == null,
+		"Each landmark keeps an independent set of transformed faces")
 	parts.box(Vector3.LEFT * 3, Vector3.ONE, 0)
 	parts.tube(Vector3.DOWN, Vector3.UP, 0.25, 0)
 	parts.box(Vector3.RIGHT * 3, Vector3.ONE, 0)

@@ -29,24 +29,61 @@ const ROCK_TINTS := [
 	Color("a28eac"), Color("b4876c"), Color("8caaa8"),
 ]
 
+# SurfaceTool.append_from reads a mesh's surface for every placement. Keep
+# these three source shapes on the CPU so a first visit never reads back
+# hundreds of GPU buffers. Only the merged landmark is submitted for drawing.
+class Stamp extends Mesh:
+	var arrays: Array
+	var format := 0
+
+	func _init(source: Array) -> void:
+		arrays = source
+		for slot in arrays.size():
+			if arrays[slot] != null:
+				format |= 1 << slot
+
+	func _get_surface_count() -> int:
+		return 1
+
+	func _surface_get_format(_index: int) -> int:
+		return format
+
+	func _surface_get_array_len(_index: int) -> int:
+		return arrays[Mesh.ARRAY_VERTEX].size()
+
+	func _surface_get_array_index_len(_index: int) -> int:
+		return arrays[Mesh.ARRAY_INDEX].size()
+
+	func _surface_get_arrays(_index: int) -> Array:
+		return arrays
+
+	func _surface_get_primitive_type(_index: int) -> int:
+		return Mesh.PRIMITIVE_TRIANGLES
+
+
 # Merge repeated model parts by material, keeping each landmark to four draw calls.
 class Geometry:
 	extends RefCounted
 	var surfaces: Array[SurfaceTool] = []
-	var cylinder := CylinderMesh.new()
-	var sphere := SphereMesh.new()
-	var panel: ArrayMesh
+	static var cylinder: Stamp
+	static var sphere: Stamp
+	static var panel: Stamp
 
 	func _init() -> void:
-		cylinder.top_radius = 1.0
-		cylinder.bottom_radius = 1.0
-		cylinder.height = 1.0
-		cylinder.radial_segments = 10
-		sphere.radius = 1.0
-		sphere.height = 2.0
-		sphere.radial_segments = 12
-		sphere.rings = 6
-		panel = beveled_panel()
+		if panel == null:
+			var pipe := CylinderMesh.new()
+			pipe.top_radius = 1.0
+			pipe.bottom_radius = 1.0
+			pipe.height = 1.0
+			pipe.radial_segments = 10
+			cylinder = Stamp.new(pipe.get_mesh_arrays())
+			var dome := SphereMesh.new()
+			dome.radius = 1.0
+			dome.height = 2.0
+			dome.radial_segments = 12
+			dome.rings = 6
+			sphere = Stamp.new(dome.get_mesh_arrays())
+			panel = Stamp.new(beveled_panel())
 		for index in range(4):
 			var surface := SurfaceTool.new()
 			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -58,7 +95,7 @@ class Geometry:
 	func box(location: Vector3, size: Vector3, material_index: int, rotation: Vector3 = Vector3.ZERO) -> void:
 		part(panel, Transform3D(Basis.from_euler(rotation).scaled_local(size), location), material_index)
 
-	func beveled_panel() -> ArrayMesh:
+	func beveled_panel() -> Array:
 		var builder := SurfaceTool.new()
 		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var outline: Array[Vector2] = [Vector2(-0.38,-0.5),Vector2(0.38,-0.5),Vector2(0.5,-0.38),Vector2(0.5,0.38),Vector2(0.38,0.5),Vector2(-0.38,0.5),Vector2(-0.5,0.38),Vector2(-0.5,-0.38)]
@@ -80,7 +117,7 @@ class Geometry:
 		# Pipes and spheres are indexed. Without indices, panels sharing
 		# their surface contribute vertices but no triangles to the draw.
 		builder.index()
-		return builder.commit()
+		return builder.commit_to_arrays()
 
 	func ball(location: Vector3, radius: float, material_index: int) -> void:
 		part(sphere, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*radius), location), material_index)
