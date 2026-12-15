@@ -63,6 +63,7 @@ func run() -> void:
 	await wait_until(admitted.bind(late), 8.0, "late is admitted")
 	await replicate(server)
 	check(late.loot.drops.has(100) and late.loot.drops[100]["resources"] == {"prometium": 10, "seprom": 2}, "Late join receives current uncollected loot")
+	check(not client.audio.last_played.has("cargo") and not late.audio.last_played.has("cargo"), "Seeing loot and joining with a cargo snapshot stay silent")
 	var late_id := late.multiplayer.get_unique_id()
 	var other := server.session.ships[late_id]
 	var holds := {"starter": {"endurium": 397}}
@@ -75,17 +76,24 @@ func run() -> void:
 	await server_round_trip(late)
 	check(client.cargo == {"endurium": 397, "seprom": 2, "prometium": 1}, "Nearest pilot takes exactly its free capacity, valuable resources first")
 	check(late.cargo == {"prometium": 9}, "Second nearby pilot takes the remainder without duplication")
+	check(client.audio.last_played.has("cargo") and late.audio.last_played.has("cargo"), "Both collectors hear their share of a box")
+	client.audio.last_played.erase("cargo")
+	late.audio.last_played.erase("cargo")
 	check(not server.loot.drops.has(100) and not client.loot.drops.has(100) and not late.loot.drops.has(100), "Empty boxes disappear for all peers")
 	server.loot.change(101, {"position": location, "resources": {"duranium": 3}, "ttl": 180.0})
 	other.position = Sector.SPAWN_POSITION
 	combat.collect_loot()
 	check(server.loot.drops[101]["resources"] == {"duranium": 3}, "Full cargo leaves resources in space")
+	await server_round_trip(client)
+	check(not client.audio.last_played.has("cargo"), "A full hold cannot trigger a pickup cue")
 	holds = {"starter": {"endurium": 399}}
 	store.commit({}, {}, {"pilot0": holds})
 	combat.cargo_holds[id] = holds.duplicate(true)
 	combat.collect_loot()
 	await server_round_trip(client)
 	check(client.cargo == {"endurium": 399, "duranium": 1} and server.loot.drops[101]["resources"] == {"duranium": 2}, "Partial pickup preserves every excess unit")
+	await server_round_trip(late)
+	check(client.audio.last_played.has("cargo") and not late.audio.last_played.has("cargo"), "Only the collector hears a partial pickup")
 	ship.take_damage(ship.max_hull + ship.max_shield + 1.0, server.alien)
 	combat.collect_loot()
 	check(server.loot.drops[101]["resources"] == {"duranium": 2}, "Destroyed ships cannot collect")
@@ -130,6 +138,7 @@ func run() -> void:
 	await server_round_trip(client)
 	await settle() # Let the box draw before the screenshot.
 	await screenshot(client, "resources-in-space")
+	client.audio.last_played.erase("cargo")
 	server.loot.tick(181)
 	await server_round_trip(client)
 	check(server.loot.drops.is_empty() and client.loot.drops.is_empty(), "Uncollected boxes expire on all peers")
@@ -144,6 +153,7 @@ func run() -> void:
 	await wait_until(admitted.bind(client), 8.0, "client is admitted")
 	await replicate(server)
 	check(client.cargo == {"duranium": 2} and client.credits == balance + 8140 and client.loot.drops.is_empty(), "Restart preserves cargo and sales; uncollected loot is session state")
+	check(not client.audio.last_played.has("cargo"), "Expiry and restoring saved cargo produce no pickup cue")
 	await request(client, 2, "sell", "all")
 	check(client.cargo == {"duranium": 2} and client.credits == balance + 8140, "Restart retains duplicate-sale protection")
 	store = server.session.store

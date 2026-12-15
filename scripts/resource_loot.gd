@@ -118,4 +118,5 @@ func tick(delta: float) -> void:
 			var taken := CargoResources.collect(sector.cargo, data["resources"], sector.cargo_capacity)
 			if not taken.is_empty():
 				sector.notify("Collected " + CargoResources.describe(taken))
+				SectorVisuals.sound(sector, "cargo", sector.player.position)
 				change(id, {} if data["resources"].is_empty() else data)

@@ -17,6 +17,7 @@ const UI := {
 	"ui_confirm": ["confirm", 3, 0.68, 160],
 	"ui_error": ["error", 3, 0.75, 220],
 	"purchase": ["receipt", 2, 0.73, 110],
+	"cargo": ["cargo", 4, 0.76, 160],
 }
 
 var master := 0.7
@@ -102,7 +103,7 @@ func _ready() -> void:
 		clips[item[0]] = load(BANK + item[0] + ".wav")
 	for id: String in ["departure", "release", "dock", "transit"]:
 		clips[id] = load(BANK + id + ".wav")
-	for index in 4:
+	for index in 5:
 		ui_voices.append(AudioStreamPlayer.new())
 	for voice: AudioStreamPlayer in ui_voices + [transition]:
 		voice.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
@@ -167,7 +168,7 @@ func matches_launch(origin: Vector3, count: int = 1) -> bool:
 func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 	if waiting_for_play:
 		return
-	if cue == "purchase":
+	if cue in ["purchase", "cargo"]:
 		play_ui(cue)
 		return
 	# Muting effects should not disable the adaptive score.

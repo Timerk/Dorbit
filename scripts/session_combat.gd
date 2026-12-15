@@ -1297,17 +1297,20 @@ func collect_loot() -> void:
 	for id: int in results:
 		if balances.has(session.pilot_ids[id]):
 			records[id]["credits"] = balances[session.pilot_ids[id]]
+		# Use the ore notice below when the same pilot also collected resources.
+		var cue := "" if notices.has(id) else "cargo"
 		for gate_id: String in results[id]:
 			var result: Dictionary = results[id][gate_id]
 			var definition := GalaxyGates.info(gate_id)
 			var count: int = parts[id][gate_id]
-			message(id, "Collected %d %s part%s. %d / %d toward the gate." % [count, definition["faction"] + " gate", "" if count == 1 else "s", int(result["gates"]["parts"]), definition["parts_required"]])
+			message(id, "Collected %d %s part%s. %d / %d toward the gate." % [count, definition["faction"] + " gate", "" if count == 1 else "s", int(result["gates"]["parts"]), definition["parts_required"]], cue)
+			cue = ""
 			if result["completed"]:
 				var operation: Dictionary = definition["signal"]
 				message(id, "%s: %s %s and +%d gate parts." % [Story.CONTACTS[operation["contact"]]["call"], operation["done"], Story.reward_text(result["credits"], result["research"]), int(operation["parts"])])
 		publish_inventory(id)
 	for id: int in notices:
-		message(id, "Collected " + CargoResources.describe(notices[id]))
+		message(id, "Collected " + CargoResources.describe(notices[id]), "cargo")
 		if session.sector.dedicated_server and not advance_story(id, "collect", CargoResources.units(notices[id])):
 			return
 		if session.sector.dedicated_server:

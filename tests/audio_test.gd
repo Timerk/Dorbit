@@ -64,6 +64,8 @@ func run() -> void:
 	menu.music.value = 0
 	await create_timer(0.12).timeout
 	check(await level() == 0.0, "Music zero and effects zero silence all layers")
+	audio.play("cargo", sector.player.position)
+	check(not audio.last_played.has("cargo"), "Pickup respects the effects fader")
 	menu.effects.value = 100
 	menu.ambience.value = 0.0
 	check(AudioServer.is_bus_mute(AudioServer.get_bus_index(audio.space.bed.bus)) and not AudioServer.is_bus_mute(AudioServer.get_bus_index(audio.drive.core.bus)), "Only the environment fader silences the sector")
@@ -71,6 +73,9 @@ func run() -> void:
 	menu.ambience.value = 100
 	check(not AudioServer.is_bus_mute(AudioServer.get_bus_index(audio.space.bed.bus)) and AudioServer.is_bus_mute(AudioServer.get_bus_index(audio.drive.core.bus)), "Engine sensitivity can be adjusted independently")
 	menu.ambience.value = 0.0
+	sector.loot.change(1, {"position": sector.player.position, "resources": {"prometium": 2}, "ttl": 30.0})
+	sector.loot.tick(0.21)
+	check(sector.cargo.get("prometium") == 2 and audio.ui_voices[4].stream == audio.clips["cargo"] and await level() > 0.005, "Solo cargo reaches the effects mix with all other faders down")
 	audio.play_ui("purchase")
 	audio.play_ui("ui_hover")
 	var hover: int = audio.last_played.get("ui_hover", -1)

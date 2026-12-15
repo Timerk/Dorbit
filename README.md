@@ -314,6 +314,7 @@ $env:DORBIT_TEST_PROFILE = 'isolated'
 ```
 
 `hunt` follows a live fight. `console` covers the station, launch, skip and docking.
+`cargo` collects two boxes together and a third separately through the offline server.
 `combat` stages isolated attacks and wrecks followed by a full-volume stress test.
 `space` mutes music for a gate and sector tour. `score` mutes effects and stages
 combat, danger and victory. `crossfire` overlaps returning fire, shield breaks,

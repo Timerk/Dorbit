@@ -21,7 +21,7 @@ func run() -> void:
 			take = argument.trim_prefix("--take=")
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
-	sector.offline = take in ["console", "interrupt"]
+	sector.offline = take in ["console", "interrupt", "cargo"]
 	root.add_child(sector)
 	Engine.max_fps = 60 # Settings at startup can clear --max-fps.
 	audio = sector.audio
@@ -30,12 +30,13 @@ func run() -> void:
 	rate = int(AudioServer.get_mix_rate())
 	tap.buffer_length = 56.0
 	AudioServer.add_bus_effect(0, tap)
-	sector.set_physics_process(take in ["hunt", "console", "interrupt"])
+	sector.set_physics_process(sector.offline or take == "hunt")
 	await create_timer(0.35).timeout
 	tap.clear_buffer()
 	mark("start " + take)
 	match take:
 		"hunt": await hunt()
+		"cargo": await cargo()
 		"console": await console()
 		"interrupt": await interrupt()
 		"combat": await combat()
@@ -108,6 +109,31 @@ func hunt() -> void:
 	check(sector.kills == 1 and sector.player.alive, "Hunt succeeds")
 	await create_timer(5.5).timeout
 	flight_replay_running = false
+
+
+func cargo() -> void:
+	await wait_for_station()
+	if failures:
+		return
+	var server := sector.session.local_authority.server
+	sector.session.launch()
+	for tick in 180:
+		if not sector.preflight:
+			break
+		await process_frame
+	check(not sector.preflight, "Launch acknowledged")
+	await create_timer(2.0).timeout
+	var ship: Pilot = server.session.ships.values()[0]
+	# Collect two boxes together through the offline authority, then a later pickup.
+	for count: int in [2, 1]:
+		mark("collect %d boxes" % count)
+		var before: int = audio.last_played.get("cargo", -1)
+		for i in count:
+			server.loot.next_id += 1
+			server.loot.change(server.loot.next_id, {"position": ship.position, "resources": {"prometium": 1}, "ttl": 30.0})
+		await create_timer(1.7).timeout
+		check(audio.last_played.get("cargo", -1) > before, "Confirmed offline pickup sounds")
+	check(sector.cargo.get("prometium") == 3, "All three boxes arrived")
 
 
 func crossfire() -> void:
