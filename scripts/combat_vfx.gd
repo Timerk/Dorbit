@@ -102,6 +102,19 @@ class Breakup:
 	var drift := Vector3.ZERO
 	var rocket := false
 	var reduced := false
+	# At most eight pieces. Offcuts can expire and plates can reparent before confirmation.
+	var panels: Array[WeakRef] = []
+
+	func paint_plating(ship: SpaceShip) -> void:
+		var alien := ship as Alien
+		if alien == null or panels.is_empty():
+			return
+		var tint: Color = alien.tuning()["color"]
+		for panel in panels:
+			var chunk := panel.get_ref() as MeshInstance3D
+			if chunk != null and not chunk.is_queued_for_deletion():
+				chunk.set_instance_shader_parameter("plating", tint)
+		panels.clear()
 
 	func inherit_motion(speed: Vector3, size: float, hit: Vector3 = Vector3.ZERO) -> void:
 		drift = (speed * 0.55).limit_length(size * 1.1) - hit * size * 0.38
@@ -392,7 +405,7 @@ static func explosion(parent: Node3D, location: Vector3, diameter: float, victim
 	if victim == null:
 		effect.set_meta("pending_breakup", wreck)
 	blast(effect, parent, location, size, wreck)
-	paint_plating(effect, victim)
+	wreck.paint_plating(victim)
 	if not wreck.reduced:
 		CameraShake.add(parent, clampf(size / 14.0, 0.25, 0.85), location, 90.0 + size * 10.0)
 
@@ -486,21 +499,8 @@ static func snapshot_death(ship: SpaceShip, point: Vector3, buffer: SnapshotBuff
 	if pending != null:
 		var wreck := pending.get_meta("pending_breakup") as Breakup
 		wreck.inherit_motion(speed, size)
-		paint_plating(pending, ship)
+		wreck.paint_plating(ship)
 		pending.remove_meta("pending_breakup")
-
-
-## Keep the ship's armour colour on the surviving panels. An anonymous cue
-## starts with bare metal until a unique death confirms the hull.
-static func paint_plating(effect: CombatEffect, ship: SpaceShip) -> void:
-	var alien := ship as Alien
-	if alien == null or SectorVisuals.effects_quality(effect) < 2:
-		return
-	var material := SectorVisuals.effect_resource("debris_material")
-	var tint: Color = alien.tuning()["color"]
-	for child in effect.get_children():
-		if child is MeshInstance3D and child.material_override == material:
-			child.set_instance_shader_parameter("plating", tint)
 
 
 ## The reliable cue has no identity. Only a unique dead hull at the server
@@ -729,6 +729,7 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 		var direction := (outward.x + frame.z * rng.randf_range(-0.26, 0.26)).normalized()
 		var start := direction * span * (0.31 if large else 0.11)
 		var chunk := SectorVisuals.effect_mesh(effect, "fragment_" + shape, "debris_material", start, Vector3.ONE)
+		wreck.panels.append(weakref(chunk))
 		if large:
 			sections.append(chunk)
 		var scale := width * extent

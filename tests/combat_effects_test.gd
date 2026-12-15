@@ -502,7 +502,7 @@ func destruction_checks() -> void:
 	sector.loot.apply_drop(id, {})
 	await process_frame
 	check(not sector.loot.meshes.has(id), "Removing a drop cannot resurrect its visual")
-	snapshot_breakup_checks()
+	await snapshot_breakup_checks()
 	sector.queue_free()
 	await process_frame
 
@@ -571,6 +571,32 @@ func snapshot_breakup_checks() -> void:
 		"The later lethal snapshot supplies motion to the existing breakup")
 	check(panels.all(func(panel: MeshInstance3D): return panel.get_instance_shader_parameter("plating") == tint),
 		"The confirmed hull colours the existing pieces without replacing them")
+
+	# Repeat after the plates detach but before the root expires. Step only
+	# this cue's tweens so the narrow confirmation window is frame-rate independent.
+	combat.apply_alien(live, 24)
+	var previous := get_processed_tweens()
+	sector.session.active = true
+	combat.show_explosion(point, size)
+	sector.session.active = false
+	effect = get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
+	pending = effect.get_meta("pending_breakup") as CombatVfx.Breakup
+	var plates := effect.get_children().filter(func(child: Node): return child.is_in_group("coasting_plates"))
+	for tween: Tween in get_processed_tweens():
+		if not previous.has(tween):
+			tween.pause()
+			tween.custom_step(1.15)
+	await process_frame # Let expired offcuts leave the tree.
+	check(plates.size() == 2 and plates.all(func(plate: Node): return plate.get_parent() == sector),
+		"Both plates have left the pending blast before the death snapshot")
+	combat.apply_alien(dead, 27)
+	check(not effect.has_meta("pending_breakup") and pending.panels.is_empty()
+		and plates.all(func(plate: MeshInstance3D): return plate.get_instance_shader_parameter("plating") == tint),
+		"Late confirmation paints detached plates and releases the panel references")
+	CombatVfx.reset(sector)
+	await process_frame
+	check(not is_instance_valid(effect) and get_nodes_in_group("coasting_plates").is_empty(),
+		"Reset clears the confirmed blast and its detached plates")
 
 
 func sector_effect_checks() -> void:
