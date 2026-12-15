@@ -5,6 +5,7 @@ render_mode cull_disabled, shadows_disabled;
 // armour (COLOR.g) keeps its paint beside the bare machined bevels (COLOR.b).
 
 instance uniform float heat = 1.0;
+instance uniform float joint_heat = 0.0;
 instance uniform float seed = 0.0;
 instance uniform vec4 plating : source_color = vec4(0.52, 0.65, 0.8, 1.0);
 instance uniform vec4 rim_paint : source_color = vec4(0.0);
@@ -55,46 +56,30 @@ void fragment() {
 	vec3 hot = mix(vec3(0.55, 0.05, 0.01), vec3(1.0, 0.32, 0.05), smoothstep(0.3, 0.85, h));
 	// Separate the cooler outline from the hot fracture even on the unlit side.
 	EMISSION = hot * glow * h * 2.8 + vec3(0.21, 0.31, 0.44) * COLOR.b + plating.rgb * COLOR.g * (0.34 + 0.19 * soot);
-	if (COLOR.a < 0.5 && rim_paint.a > 0.5) {
-		// The spar and shoulder share coordinates. Keep the centre dark
-		// between its hot cut and the original coloured rim. Thin panels
-		// average together at patrol range, so paint the full outside rail.
-		float x = local_position.x + 0.055 * (grain - 0.5);
-		float z = local_position.z;
-		float rail;
-		float vent;
-		float cut;
+	if (COLOR.a < 0.5) {
+		// U follows the loft around each hook, fin and shoulder. The
+		// exposed inboard lip and the outer enamel stay a few pixels
+		// apart at patrol distance, leaving dark metal between them.
+		float u = UV.x + (grain - 0.5) * 0.09;
+		float outer = smoothstep(0.52, 0.72, u);
+		float cut = step(1.5, UV.y) * (1.0 - smoothstep(0.08, 0.25, u));
+		float joint = joint_heat * (1.0 - smoothstep(0.04, 0.16, UV.y));
+		float exposed = max(joint, cut);
+		vec3 paint = mix(plating.rgb, rim_paint.rgb, rim_paint.a);
+		vec3 steel = vec3(0.046, 0.074, 0.11) * (0.66 + soot);
+		float bevel = COLOR.b * (1.0 - outer);
+		ALBEDO = mix(steel, paint * 0.34, outer);
+		SPECULAR = 0.22;
+		METALLIC = 0.32;
+		ROUGHNESS = 0.68 - 0.26 * bevel;
+		EMISSION = mix(steel, paint * (0.85 + 0.4 * soot), outer);
+		EMISSION += bevel * vec3(0.17, 0.27, 0.39);
+		EMISSION += hot * (exposed * (1.72 + 1.5 * soot) + seam * 0.34 * cut) * h;
 		if (engine_bank) {
-			// Twin red fins above a dark engine block. The two hot
-			// exhaust slots die away with the fracture between the banks.
-			rail = max(1.0 - smoothstep(-0.50, -0.37, z), smoothstep(0.18, 0.30, x));
-			float slots = 1.0 - smoothstep(0.06, 0.12, abs(abs(x + 0.6) - 0.29));
-			vent = slots * (1.0 - smoothstep(0.12, 0.21, abs(z + 0.10)));
-			cut = (1.0 - smoothstep(-1.34, -1.12, x)) * smoothstep(-0.42, -0.26, z);
-		} else {
-			// The cold underside stays visible inside the Scout's curve.
-			float bend = length(vec2(x + 0.47, z - 0.35));
-			rail = smoothstep(0.68, 0.83, bend);
-			rail *= smoothstep(-1.06, -0.85, x);
-			vent = 1.0 - smoothstep(0.06, 0.14, length(vec2(x + 0.85, z + 0.08)));
-			cut = 1.0 - smoothstep(-1.46, -1.18, x);
+			// A recessed slot survives on either side of the torn fork.
+			float slots = 1.0 - smoothstep(0.04, 0.1, abs(abs(local_position.x + 0.6) - 0.29));
+			float vent = slots * (1.0 - smoothstep(0.07, 0.14, abs(local_position.z + 0.10)));
+			EMISSION += vec3(1.5, 0.67, 0.19) * vent * h * h;
 		}
-		vec3 steel = vec3(0.045, 0.068, 0.097);
-		vec3 paint = mix(rim_paint.rgb, plating.rgb, COLOR.g * 0.22);
-		ALBEDO = mix(steel, paint * 0.46, rail);
-		EMISSION = mix(steel, paint * (1.24 + 0.4 * soot), rail);
-		EMISSION += COLOR.b * vec3(0.17, 0.26, 0.38) * (1.0 - rail);
-		EMISSION += (hot * (cut * 2.9 + seam * 0.15) + vec3(2.6, 1.7, 0.94) * vent) * h;
-	} else if (COLOR.a < 0.5) {
-		// The large wings carry one continuous cut. Keep the far edge
-		// cool and the enamel saturated as the burn recedes inboard.
-		float x = local_position.x + 0.09 * (grain - 0.5);
-		float cut = 1.0 - smoothstep(-0.43, -0.32 + h * 0.14, x);
-		float metal = 1.0 - smoothstep(0.03, 0.52, COLOR.g);
-		vec3 enamel = plating.rgb * plating.rgb;
-		ALBEDO = mix(enamel * 0.46, vec3(0.032, 0.043, 0.057), metal);
-		EMISSION = mix(enamel * (0.48 + 0.34 * soot), vec3(0.022, 0.035, 0.052), metal);
-		EMISSION += COLOR.b * vec3(0.39, 0.58, 0.84);
-		EMISSION += (hot + vec3(0.0, 0.19, 0.08) * h * edge) * (cut + crack * 0.2) * h * 4.3;
 	}
 }

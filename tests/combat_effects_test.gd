@@ -448,10 +448,30 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 			alien.kind + " shoulder and blade share a joint and restore the vertical profile at impact")
 		check(wing.get_instance_shader_parameter("plating") == tint and tip.get_instance_shader_parameter("plating") == tint,
 			alien.kind + " paints each whole assembly on confirmation")
+	var frame := wreck.frame.inverse()
+	var mount := (frame * pieces[0].position).x / width
 	var local_tweens := get_processed_tweens().filter(func(tween: Tween): return not before.has(tween))
 	for tween: Tween in local_tweens:
 		tween.pause()
-		tween.custom_step(0.3)
+		tween.custom_step(0.11)
+	var right := frame * pieces[0].position / width
+	var left := frame * pieces[1].position / width
+	var vent := frame * (gas[1].get_instance_shader_parameter("vent_axis") as Vector3)
+	check(gas[1].visible and not gas[2].visible and gas[0].scale.x < size * 1.3
+		and (frame * gas[0].position).z < -size * 0.1 and (frame * gas[1].position).z < -size * 0.1,
+		alien.kind + " confines ignition behind the separating plates before the second vent")
+	match alien.kind:
+		"Scout":
+			check(vent.x < -0.5 and vent.y < -0.7 and right.y > 0.18 and left.y < 0.0,
+				"The Scout vents opposite the rising hook while its other side falls away")
+		"Sentinel":
+			check(vent.y > 0.95 and right.x - left.x > 0.78 and absf(right.y - left.y) < 0.1,
+				"Sentinel banks expose a tall central jet before either claw tears off")
+		"Heavy":
+			check(vent.x > 0.8 and vent.y < -0.4 and right.x - mount > 0.07 and absf(left.x + mount) < 0.01,
+				"The Heavy vents below one shoulder while the opposite mount still holds")
+	for tween: Tween in local_tweens:
+		tween.custom_step(0.19)
 	var spread := pieces[0].position.distance_to(pieces[1].position)
 	var first_position := wreck.frame.inverse() * pieces[0].position / width
 	check(spread > width * 0.9 and spread < width * 1.65 and pieces[0].transform.is_equal_approx(pieces[mains].transform)
@@ -459,12 +479,16 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 		alien.kind + " wings stay assembled as they clear the first flash")
 	check(gas[3].visible and (pieces[0].position - gas[3].position).dot(wreck.frame.z) > 0.0,
 		alien.kind + " vents behind the painted shoulder")
+	check(is_zero_approx(pieces[mains + 1].get_instance_shader_parameter("joint_heat")),
+		alien.kind + " leaves the intact joint cold")
 	for tween: Tween in local_tweens:
 		if tween.is_valid():
 			tween.custom_step(0.48)
 	check(pieces[0].position.distance_to(pieces[1].position) > spread
 		and pieces[1].position.distance_to(pieces[mains + 1].position) > 0.05 * width,
 		alien.kind + " opposite blade tears loose during the second burn")
+	check(float(pieces[mains + 1].get_instance_shader_parameter("joint_heat")) > 0.75,
+		alien.kind + " exposes fresh heat along the departing blade's torn joint")
 	if connected:
 		var shoulder := pieces[0]
 		var blade := pieces[mains]
@@ -524,6 +548,9 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 	else:
 		check(pieces[0].position.distance_to(pieces[mains].position) > 0.1 * width,
 			"Heavy first blade still tears loose during the second burn")
+		check(projected_pixels([pieces[0]]) > 130 and projected_pixels([pieces[1]]) > 130
+			and (frame * (pieces[0].position - pieces[1].position)).z > width * 0.65,
+			"Both Heavy shoulders retain broad faces as they separate in depth at patrol distance")
 	effect.free()
 
 
