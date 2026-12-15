@@ -216,6 +216,9 @@ func present(seconds: float, spool: float, ship: Vector3, ion: Color) -> void:
 	var source := ship + Vector3(0, nozzle.y, -nozzle.z)
 	var pass_by := smoothstep(4.0, 12.0, ship.z)
 	wash.position = source + Vector3(-nozzle.x - 0.65, -0.75, -0.45)
+	# Keep the bounce on the launch plate until the ship passes the sill.
+	# The reflected streaks fade with nozzle height independently.
+	wash.position.y = minf(wash.position.y, DECK + 1.65)
 	wash.position = wash.position.lerp(Vector3(-3.4, -1.0, 13.0), pass_by)
 	wash.light_color = ion.lerp(StationOperations.WORK, pass_by)
 	wash.light_energy = heat * lerpf(6.7, 3.9, pass_by) * (1.0 - smoothstep(13.0, 19.0, ship.z))
