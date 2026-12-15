@@ -68,31 +68,45 @@ void fragment() {
 		vec2 opening = vec2(0.435, 0.37) - abs(vec2(fract(uv.x) - 0.5, uv.y));
 		vec2 mask = smoothstep(-aa, aa, opening);
 		float glass = mask.x * mask.y;
-		vec2 ray = clamp(room_view.xy, vec2(-3.0), vec2(3.0));
-		vec2 back = uv - ray * 0.62;
-		vec2 front = uv - ray * 0.19;
-		float detail = 1.0 - smoothstep(0.12, 0.52, max(aa.x, aa.y));
-		float ceiling = 1.0 - smoothstep(0.035, 0.09 + aa.y, abs(back.y - 0.23));
-		float light = smoothstep(0.04, 0.15, fract(back.x)) * (1.0 - smoothstep(0.79, 0.94, fract(back.x)));
-		float bay = fract(floor(back.x) * 0.618 + room_view.z * 0.37);
-		float wall = 0.38 + 0.56 * bay + 1.6 * ceiling * light;
-		// A dispatcher crosses the gallery behind the fixed desks. At
-		// either end of the loop the figure is behind the end bulkhead.
+		// Coordinates in metres relative to the glazing. The shorter
+		// letterbox windows above freight look into a full-height room.
+		vec2 span = room_view.z > 5.0 ? vec2(2.48, 1.52) : vec2(2.387, 2.64);
+		vec2 ray = clamp(room_view.xy, vec2(-3.0), vec2(3.0)) / span;
+		vec2 back = uv - ray * 1.65;
+		vec2 front = uv - ray * 0.42;
+		float detail = 1.0 - smoothstep(0.10, 0.48, max(aa.x, aa.y));
+		// Ceiling strips, structural ribs and a darker wall behind the desks.
+		float cell = fract(floor(back.x) * 0.618 + room_view.z * 0.37);
+		float edge = abs(fract(back.x) - 0.5);
+		float lamp = 1.0 - smoothstep(0.026, 0.05 + aa.y, abs(back.y - 0.23));
+		float strip = 1.0 - smoothstep(0.29, 0.36 + aa.x, edge);
+		float bulkhead = 1.0 - smoothstep(0.43, 0.48 + aa.x, edge);
+		float pool = smoothstep(-0.3, 0.14, back.y) * (1.0 - smoothstep(0.2, 0.38, back.y));
+		float wall = 0.055 + bulkhead * (0.06 + cell * 0.14 + pool * (0.09 + 0.25 * strip));
+		wall += lamp * strip * (0.72 + 0.95 * cell);
+		// The figure leaves the visible deck before the phase wraps.
 		float crossing = fract(gallery_phase + 0.37 * room_view.z + (finish.b > 0.75 ? 0.5 : 0.0));
 		float offset = (room_view.z + 4.0) * crossing - 2.0;
-		vec2 q = uv - ray * 0.32 - vec2(offset, 0.04);
-		float head = length(q) - 0.072;
-		float shoulders = length((q + vec2(0.0, 0.32)) * vec2(1.0, 0.54)) - 0.128;
-		float figure = 1.0 - smoothstep(-aa.x, aa.x, min(head, shoulders));
-		float screen = 1.0 - smoothstep(0.05, 0.08 + aa.y, abs(front.y + 0.134));
-		float monitor = 1.0 - smoothstep(0.13, 0.18 + aa.x, abs(fract(front.x + 0.2) - 0.5));
-		float sill = smoothstep(-0.25, -0.2, front.y);
-		vec3 inside = finish.rgb * wall * (1.0 - figure * 0.95) * sill;
-		inside = mix(inside, vec3(0.06, 0.37, 0.57), screen * monitor);
-		ALBEDO = vec3(0.045, 0.065, 0.09);
+		vec2 q = (uv - ray * 0.88 - vec2(offset, 0.04)) * span;
+		float head = length(q * vec2(1.12, 0.96)) - 0.124;
+		float torso = length((q + vec2(0.0, 0.57)) * vec2(1.0, 0.51)) - 0.217;
+		float collar = max(abs(q.x) - 0.064, abs(q.y + 0.17) - 0.1);
+		float penumbra = max(aa.x * span.x, aa.y * span.y);
+		float figure = 1.0 - smoothstep(-penumbra, penumbra, min(head, min(torso, collar)));
+		// Group console screens into asymmetric pairs with a dark bezel.
+		vec2 desk = vec2(fract(front.x + 0.18) - 0.5, front.y + 0.135);
+		float monitor = max(abs(desk.x) - 0.155, abs(desk.y) - 0.082);
+		float bevel = max(aa.x, aa.y);
+		float housing = 1.0 - smoothstep(-bevel, bevel, monitor);
+		float screen = 1.0 - smoothstep(0.0, 0.016 + bevel, monitor + 0.03);
+		screen *= smoothstep(0.0, 0.015 + aa.x, abs(desk.x - 0.044));
+		float sill = smoothstep(-0.24, -0.21 + aa.y, front.y);
+		vec3 inside = finish.rgb * wall * (1.0 - figure * 0.95) * sill * (1.0 - housing);
+		inside += vec3(0.03, 0.34, 0.61) * screen;
+		ALBEDO = vec3(0.035, 0.052, 0.07);
 		METALLIC = 0.58;
 		ROUGHNESS = 0.28;
-		EMISSION = mix(finish.rgb * 0.61, inside, detail) * glass * (OUTPUT_IS_SRGB ? 1.20 : 2.05);
+		EMISSION = mix(finish.rgb * 0.48, inside, detail) * glass * (OUTPUT_IS_SRGB ? 1.06 : 1.35);
 	} else if (finish.a < -10.5) {
 		float r = length(panel);
 		float aa = max(fwidth(r) * 0.5, 0.001);
