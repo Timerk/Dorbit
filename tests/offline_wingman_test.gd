@@ -106,6 +106,15 @@ func run() -> void:
 	check(not view.notice_visible() and view.notice_time == OfflineWingman.NOTICE_SECONDS, "Radio traffic holds the wingman line and its reading time")
 	client.story_sites.comm_time = 0.0
 	check(view.notice_visible(), "The escort checks in after the channel clears")
+	view._process(1.0)
+	client.hud.combat_remaining = 3.0
+	view._process(2.0)
+	check(not view.notice_visible() and view.notice_time == OfflineWingman.NOTICE_SECONDS - 1.0,
+		"Combat interrupts the wingman notice without consuming its remaining time")
+	client.hud.combat_remaining = 0.0
+	view._process(0.5)
+	check(view.notice_visible() and view.notice_time == OfflineWingman.NOTICE_SECONDS - 1.5,
+		"The same notice resumes after combat without restarting")
 	client.story_sites.comm_time = remaining
 	var contacts := client.hud.navigation.build_contacts()
 	var radar := contacts.filter(func(contact: Dictionary): return contact.get("bot", false))

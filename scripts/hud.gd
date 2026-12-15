@@ -79,6 +79,7 @@ var damage_labels: Array[Rect2] = []
 ## Leading marker_labels entries that are HUD cards rather than world captions.
 var cards_reserved := 0
 var combat_remaining := 0.0
+var rocket_cooldowns := Vector2.ZERO
 var combat_waypoint: Dictionary
 var contract_panel: PanelContainer
 var contract_status: Label
@@ -269,8 +270,13 @@ func _process(delta: float) -> void:
 	hit_flash = maxf(0.0, hit_flash - delta)
 	var shield_lost := update_ship_shield(player.shield, player.max_shield, delta, flying)
 	var hull_lost := ship_hull.update(player.hull, player.max_hull, delta)
+	# Only a confirmed launch raises a cooldown. The same snapshot may
+	# already have cleared the lock, and neither loading nor rejection fires.
+	var cooldowns := Vector2(player.rockets.single_cooldown, player.rockets.launcher_cooldown)
+	var rocket_fired := cooldowns.x > rocket_cooldowns.x or cooldowns.y > rocket_cooldowns.y
+	rocket_cooldowns = cooldowns
 	# Don't flash the full navigation display between volleys or target switches.
-	if flying and (shield_lost or hull_lost or (sector.auto_fire and is_instance_valid(sector.target))):
+	if flying and (shield_lost or hull_lost or rocket_fired or (sector.auto_fire and is_instance_valid(sector.target))):
 		combat_remaining = 3.0
 	else:
 		combat_remaining = maxf(0.0, combat_remaining - delta)
@@ -1126,7 +1132,7 @@ func draw_context() -> void:
 			notice_since.erase("toast")
 		toast_text = sector.toast
 	toast_seen = sector.toast_time
-	if sector.wingman != null and sector.wingman.notice_visible() and not combat_focus():
+	if sector.wingman != null and sector.wingman.notice_visible():
 		messages.append(OfflineWingman.NOTICE)
 		ids.append("wingman")
 	if sector.client_only and not sector.session.active:
@@ -1532,7 +1538,8 @@ func defense_label(hull_fraction: float) -> String:
 ## status card carries the warning until the path has stayed clear.
 func defense_rect(view: Vector2) -> Rect2:
 	var extent := Vector2(148, 28) * contact_scale
-	var center := Vector2(view.x * 0.5, view.y * 0.18)
+	# Leave room for the full Destination card even when a lock folds it.
+	var center := Vector2(view.x * 0.5, view.y * 0.22)
 	var rect := Rect2((center - extent * 0.5).round(), extent)
 	if not Rect2(Vector2.ZERO, view).encloses(rect) or not clear_of_symbols(rect) or occupied(rect.grow(3)):
 		defense_blocked_until = clock + 0.6
@@ -1817,13 +1824,18 @@ func primary_threat() -> Alien:
 		var distance := sector.player.global_position.distance_to(enemy.global_position)
 		if not enemy.engaged and distance > enemy.laser_range:
 			continue
-		var point := project(enemy.global_position)
-		if sector.player.camera.is_position_behind(enemy.global_position) or not marker_bounds().has_point(point):
-			continue
 		var score := distance * (0.85 if enemy == combat_contact else 1.0)
-		if score < best:
-			best = score
-			closest = enemy
+		if score >= best or sector.player.camera.is_position_behind(enemy.global_position):
+			continue
+		var point := project(enemy.global_position)
+		if not marker_bounds().has_point(point):
+			continue
+		# Match marker() so a diamond hidden by an instrument cannot win.
+		var symbol := contact_symbol(point, projected_hull(enemy), in_threat_range(enemy, distance))
+		if over_card(symbol):
+			continue
+		best = score
+		closest = enemy
 	return closest
 
 

@@ -85,6 +85,7 @@ func run() -> void:
 	feedback.remember(neighbor)
 	check(feedback.confirmation_world == alien.global_position and feedback.kill_world == neighbor.global_position,
 		"Another death keeps its own mark without stealing the selected confirmation")
+	check_rocket_focus(hud)
 
 	# Bars: the target card animates the authoritative values.
 	sector.select_target(sector.aliens[2])
@@ -183,6 +184,7 @@ func run() -> void:
 	check(HudPlates.material.shader.code.contains("MODEL_MATRIX"), "The plate shader measures its rect in UI units")
 	# Check the default desktop canvas as well as native capture canvases.
 	# The intermediate 115% step used to put the slots over the chase hull.
+	sector.select_target(null)
 	var layer := hud.get_parent() as CanvasLayer
 	for window in [Vector2i(1440, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]:
 		for stretched in [true, false]:
@@ -211,6 +213,15 @@ func run() -> void:
 					for second in range(first + 1, cards.size()):
 						apart = apart and not cards[first].intersects(cards[second])
 				check(fits and apart, "Flight cards fit without overlap at %s" % label)
+				# Isolate the default cards from passing contacts and their captions.
+				hud.marker_symbols.clear()
+				hud.marker_labels.assign(cards)
+				hud.damage_labels.clear()
+				var warning := hud.defense_rect(hud.size)
+				hud.marker_labels.clear()
+				check(warning.has_area() and warning == hud.defense_rect(hud.size)
+					and warning.position.y > hud.navigation.guidance_rect().end.y,
+					"Destination leaves the same warning anchor free with or without a lock at %s" % label)
 				var hull := hud.projected_hull(sector.player)
 				check(hull.has_area() and not hud.ammo_bar.get_rect().intersects(hull.grow(6)), "Quickslots clear the player hull at %s" % label)
 				if hud.size.y < 740 and hud.ammo_bar.size.y > 100:
@@ -414,6 +425,16 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	check(hud.primary_threat() == alien, "A near tie does not flicker between two threats")
 	other.global_position = camera.project_position(hud.size * hud.ui_scale * 0.5, 35)
 	check(hud.primary_threat() == other, "A closing threat can take priority")
+	hud.layout.entries["ship"] = {"position": Vector2(0.5, 0.5), "scale": 1.5, "visible": true}
+	hud.marker_labels.assign([hud.layout.rect_for("ship")])
+	hud.cards_reserved = 1
+	hud.combat_contact = other
+	alien.global_position = camera.project_position(hud.size * hud.ui_scale * Vector2(0.8, 0.5), 65)
+	check(hud.primary_threat() == alien, "A nearer threat behind enlarged Ship Status yields to a visible one")
+	hud.layout.entries.erase("ship")
+	hud.marker_labels.clear()
+	hud.cards_reserved = 0
+	check(hud.primary_threat() == other, "Clearing the obstructing card restores the nearer threat")
 	other.global_position = previous_position
 	alien.global_position = original
 	sector.target = alien
@@ -444,6 +465,35 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	for span in FlightNavigation.RANGES:
 		var ahead := FlightNavigation.radar_offset(Vector2.UP * span, span)
 		check(ahead.y - 9 > FlightNavigation.HEADING_TIP.y + 6, "A pulsing lock directly ahead clears the heading cue at %d m" % span)
+
+
+func check_rocket_focus(hud: FlightHud) -> void:
+	sector.select_target(null)
+	var rockets := sector.player.rockets
+	var saved := rockets.state()
+	var snapshot := saved.duplicate()
+	snapshot["capacity"] = 3
+	snapshot["loading"] = true
+	rockets.apply_state(snapshot)
+	sector.session.combat.request_rocket("single")
+	hud._process(0.01)
+	check(not hud.combat_focus(), "Loading and a rejected rocket request leave navigation open")
+	# A lethal shot can lose its lock before the owner's next snapshot.
+	snapshot["single_cooldown"] = 1.9
+	rockets.apply_state(snapshot)
+	hud._process(0.01)
+	check(not sector.auto_fire and hud.combat_focus(), "A confirmed rocket starts focus even after the lock clears")
+	hud._process(1.0)
+	check(hud.combat_remaining == 2.0, "Seeing the same cooldown again does not restart focus")
+	snapshot["single_cooldown"] = 0.9
+	snapshot["loading"] = false
+	snapshot["launcher_cooldown"] = 2.9
+	rockets.apply_state(snapshot)
+	hud._process(0.01)
+	check(hud.combat_remaining == 3.0, "An independent launcher volley renews focus")
+	rockets.apply_state(saved)
+	hud._process(3.1)
+	check(not hud.combat_focus(), "Rocket-only focus expires after disengagement")
 
 
 func check_radar_crossing() -> void:
