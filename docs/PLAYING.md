@@ -484,7 +484,12 @@ radiation tuning remain pending; Linux execution is left to PR CI.
 
 ## Story prologue: Operation Foothold
 
-Every pilot, including existing ones, starts a personal ten-step prologue that teaches the game through Outpost 01's first operations. Commander Vance, Chief Engineer Brell and Dr. Sato brief each step in an incoming-transmission box below the flight card, with each speaker's portrait beside their lines, which shows the current step, objective and a hint using your bindings. Positional steps show a holographic objective in space: waypoints and the recorder use a camera-facing gate that fades as you fly through it, scans use a gridded field that fills as the scan progresses, and a tall beam marks distant sites after the launch rendezvous. A short burst marks each completed site. Each step also opens a **Controls** pop-up below the destination card with two or three key caps for that step, such as steering and thrust, map and autopilot, targeting and lasers, rockets, the station shortcuts or, at Ring Scan, the Ctrl + Alt HUD editor. Rows tick off as you press them, and the pop-up closes shortly after you have tried each one. Move or hide it like any other panel in the HUD editor (Ctrl + Alt). Each site is also a selectable contact on the sector map, so **M** and **P** fly you there.
+Every pilot, including existing ones, starts a personal ten-step prologue that teaches the game through Outpost 01's first operations. Commander Vance, Chief Engineer Brell and Dr. Sato brief each step in an incoming-transmission box below the flight card, with each speaker's portrait beside their lines, which shows the current step, objective and a hint using your bindings. Positional steps show a holographic objective in space: waypoints and the recorder use a camera-facing gate that fades as you fly through it, scans use a gridded field that fills as the scan progresses, and a tall beam marks distant sites after the launch rendezvous. A short burst marks each completed site. Short **Controls** cards introduce new actions as they become available. Each card closes after use or 12 seconds of flight. Move or hide it like any other panel in the HUD editor (Ctrl + Alt). Each site is also a selectable contact on the sector map, so **M** and **P** fly you there.
+
+In **First Contact** and **Field Test**, Scouts approach one at a time in M1.
+Leave station protection and drop out of cruise to engage them. Watch ahead
+for the first contact and use the radar if it approaches from the side.
+Regular patrol kills count too.
 
 | Step | Objective | Reward |
 | --- | --- | --- |
@@ -494,7 +499,7 @@ Every pilot, including existing ones, starts a personal ten-step prologue that t
 | Black Box | Fly into the garrison flight recorder | 1,500 CR + 1 RP |
 | Field Salvage | Collect 10 resource units from fresh loot | 1,500 CR |
 | Beacon Parts | Deliver 5 Cinderite at the Quests board | 2,000 CR |
-| Light the Beacon | Stay at the approach beacon for 6 s | 2,000 CR |
+| Light the Beacon | Hold near the relay dish for 6 s until its lights turn green | 2,000 CR |
 | Standing Orders | Hold any hunting contract | 5,000 CR + 3 RP |
 
 Press **C** and choose **Story** to read briefings, review completed steps, deliver cargo or skip either introductory chapter. Skipping asks for a second press and pays that chapter's remaining step rewards. Kills count with the hunting-contract contribution rules; scans restart when you leave the field; the recorder and the lit beacon are personal. Delivery and skipping use station service rules. The server saves each step and its reward together in the equipment record, using save schema 8. Use matching client and server builds. Run `res://tests/story_test.gd` for the full authenticated playthrough, and run it with a renderer to capture `build/validation/story-*.png`. Review the [flight card and transmission](feedback/story-flight.png), the [waypoint gate](feedback/story-objective-gate.png), the [scan field](feedback/story-objective-field.png), the [controls pop-up](feedback/story-controls.png) and the [Story tab](feedback/story-board.png). Run `res://tests/objective_art_preview.gd` with a renderer to capture every objective visual under `build/validation/objective-review`. Sites, quantities and rewards need playtesting.
@@ -507,7 +512,7 @@ The prologue hands over to a six-step chapter that explains Foundry and research
 | --- | --- | --- |
 | Industry Online | Start a Basic module upgrade in Foundry (**Esc > Foundry**) | 1,000 CR + Emberglass x50, Jadesteel x50 in Foundry |
 | Countermeasures | Learn any research level at Outpost 01 (**Esc > Research**) | 2,000 CR + 1 RP |
-| Field Test | Destroy 3 Scouts | 2,500 CR |
+| Field Test | Destroy 3 Scouts outside station protection in M1 | 2,500 CR |
 | Raw Supply | Start an ore collector upgrade once Basic allows it | 1,500 CR |
 | Supply Line | Send a Foundry shipment to your ship from Transport | 1,500 CR |
 | Shield Samples | Destroy a Sentinel | 3,000 CR + 2 RP |

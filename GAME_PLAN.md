@@ -2288,6 +2288,19 @@ and reward rules, and leave the original objective and save progression intact.
 Silent reconnaissance remains quiet. Moving objectives follow the server orbit
 continuously between snapshots on the client.
 
+The December 15 follow-up brings Scouts to pilots during First Contact and
+Field Test. Outside protection in M1, dispatch one at a time about 195 m away
+with a clear line of sight. Favor the pilot's forward view, allow four seconds
+before the first shot and pause three seconds between ships. Use the existing
+shared Scout reinforcement slot. Ordinary patrol kills still count. A retreat
+allows a fresh approach, while a paid encounter consumes that dispatch for
+the current pilot and kill count.
+
+Light the Beacon restores a navigation relay with a segmented reflector,
+a suspended receiver and two solar wings. Its amber lights change to a
+sweeping green signal after installation. Keep the centre of the 30 m
+installation field clear and retain the original personal progress flag.
+
 All quantities, timings and balance values are provisional until playtested.
 
 ## Open decisions

@@ -62,11 +62,11 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "first_contact", "title": "First Contact", "contact": "vance", "type": "kill",
-		"kind": "Scout", "required": 2,
+		"kind": "Scout", "required": 2, "map": 0,
 		"credits": 1200, "research": 0,
 		"objective": "Destroy Scouts",
-		"hint": "Choose a Scout on the map. Keep it ahead and in range while your lasers fire.",
-		"briefing": "Sato's scan woke something up. Scout patrols are probing our perimeter. Lock on and drive them off; two kills will make the point.",
+		"hint": "Watch for a Scout closing in. Lock it and keep it ahead while your lasers fire.",
+		"briefing": "Sato's scan woke something up. Two Scouts just broke formation and turned toward you. The lead ship is closing fast. Lock on and drive them off.",
 		"done": "That is how it is done. They will be back, and bigger.",
 	},
 	{
@@ -110,8 +110,8 @@ const STEPS: Array[Dictionary] = [
 		"map": 0, "position": Vector3(-220, 30, 440), "radius": 30.0, "required": 6, "site": "Approach beacon",
 		"credits": 2000, "research": 0,
 		"objective": "Hold at the beacon while the parts install",
-		"hint": "Stay inside the ring around the beacon mast until installation completes.",
-		"briefing": "The old approach beacon is just off our stern. Hold position at the mast while I talk you through the install.",
+		"hint": "Hold inside the gold field until the relay lights turn green.",
+		"briefing": "Look for the relay dish between the two solar wings off our stern. Hold position nearby while I bring the approach beacon back online.",
 		"done": "Beacon is online. Supply convoys from home can find us now.",
 	},
 	{
@@ -143,10 +143,10 @@ const STEPS: Array[Dictionary] = [
 	},
 	{
 		"id": "field_test", "title": "Field Test", "contact": "vance", "type": "kill",
-		"kind": "Scout", "required": 3,
+		"kind": "Scout", "required": 3, "map": 0,
 		"credits": 2500, "research": 0,
 		"objective": "Destroy Scouts with your upgraded ship",
-		"hint": "Look for Scouts near Outpost 01. Each kill also counts toward an active Scout hunt.",
+		"hint": "Fly clear of Outpost 01 in M1. Scouts will intercept you beyond station protection.",
 		"briefing": "Vance. Sato says your ship has new tricks. A lab bench is not a battlefield. Take it out and prove it on three Scouts.",
 		"done": "Confirmed kills. Command will want more of that.",
 	},

@@ -404,6 +404,15 @@ func sync_waypoint() -> void:
 		last_target = sector.target
 	if not has_contact(waypoint_key) or (refresh and not is_instance_valid(sector.target)):
 		waypoint_key = suggested_waypoint(story)
+	# A Scout can arrive after the mission update. Guide the pilot toward
+	# the incoming contact without locking it or overriding a plotted route.
+	if waypoint_key == "station" and not manual_waypoint and not sector.autopilot.enabled and sector.target == null:
+		var mission := Story.current(story)
+		if mission.get("type") == "kill" and mission.get("kind") == "Scout":
+			for enemy: Alien in sector.aliens.values():
+				if enemy.interceptor and enemy.kind == "Scout" and sector.target_available(enemy) and sector.player.position.distance_to(enemy.position) <= sector.player.laser_range:
+					waypoint_key = "alien%d" % enemy.alien_id
+					break
 
 
 ## A new objective should not direct a pilot back to the dock by default.
