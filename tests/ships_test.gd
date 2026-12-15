@@ -130,6 +130,8 @@ func run() -> void:
 	await replicate(server)
 	var hangar := client.equipment_menu
 	hangar.open()
+	await settle(0.4) # Let the entrance slide finish before measuring.
+	var stored_bounds := hangar.ship_art.get_global_rect()
 	var haven := ShipCatalog.owned_id(client.session.combat.inventory, "aegis")
 	hangar.ship_choice.grab_focus()
 	hangar.ship_choice.select(hangar.owned_ships.find(haven))
@@ -137,6 +139,9 @@ func run() -> void:
 	check(hangar.ship_art.model_id == "aegis" and hangar.ship_title.text == "HAVENFRAME" and hangar.ship_choice.has_focus(), "Browsing previews Havenframe without stealing selector focus")
 	check(hangar.hull_readout.text.contains("104,000 / 375,000") and hangar.hull_readout.text.contains("27%") and hangar.hull_readout.text.contains("CRITICAL"), "Havenframe matches the critical flight readout before activation")
 	check(hangar.current_slot_model == "liberator" and client.session.combat.inventory["active_ship"] == "starter" and remote.hull == 104000, "Browsing keeps the Waymark fitting and health")
+	check(hangar.status.visible and hangar.status.text == "Waymark active", "Switch confirmation still identifies the actual fitting while browsing another ship")
+	check(hangar.ship_art.get_global_rect().is_equal_approx(stored_bounds), "Critical preview keeps the deck in place (%s to %s)" % [stored_bounds, hangar.ship_art.get_global_rect()])
+	check(hangar.hull_readout.get_minimum_size().x <= hangar.hull_readout.size.x, "The complete critical readout fits the card")
 	check(Rect2(Vector2.ZERO, Vector2(960, 600)).encloses(hangar.get_global_rect()), "Critical preview fits the minimum window")
 	await screenshot(client, "ships-havenframe-critical")
 	remote.hull = 117000

@@ -80,7 +80,7 @@ func _ready() -> void:
 	ship_art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ship_rows.add_child(ship_art)
-	hull_readout = StationUi.text(ship_rows, "", 14)
+	hull_readout = StationUi.text(ship_rows, "", 18)
 	hull_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hull_readout.autowrap_mode = TextServer.AUTOWRAP_OFF
 	hull_readout.add_theme_font_override("font", StationUi.BOLD)
