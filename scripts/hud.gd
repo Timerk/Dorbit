@@ -72,6 +72,10 @@ var marker_labels: Array[Rect2] = []
 ## A later contact can project under an earlier caption. Place text only once
 ## every fixed symbol is known. The lock leads the priority queue.
 var marker_symbols: Array[Rect2] = []
+## Unlocked diamonds share the space between them. Wait until both
+## bearings are known before drawing the tips that face one another.
+var hostile_symbols: Array[Rect2] = []
+var pending_diamonds: Array[Callable] = []
 var player_hull := Rect2()
 var reticle_bounds := Rect2()
 var tower_bounds := Rect2()
@@ -713,6 +717,18 @@ func panel(rect: Rect2, accent: Color = AMBER, glow: float = 0.5) -> void:
 	plates.add(layout.to_screen(rect), accent, glow, fade)
 
 
+## Keep text readable against a planet or flare without outlining every
+## peripheral instrument. The soft edge stays inside the reserved space.
+func readout_shade(canvas: CanvasItem, rect: Rect2, opacity := 0.84) -> void:
+	var inner := rect.grow(-minf(10.0, rect.size.y * 0.2))
+	var shade := tone(Color(DAMAGE_OUTLINE, opacity))
+	var clear := Color(shade, 0)
+	canvas.draw_rect(inner, shade)
+	for corner: Vector2 in CORNERS:
+		var next := corner.orthogonal()
+		edge_band(rect.get_support(corner), rect.get_support(next), inner.get_support(next), inner.get_support(corner), clear, shade, canvas)
+
+
 func card_title(rect: Rect2, title: String, accent: Color = AMBER, glow: float = 0.5) -> void:
 	panel(rect, accent, glow)
 	text_at(rect.position + Vector2(18, 28), title, 18, AMBER, rect.size.x - 36)
@@ -892,11 +908,16 @@ func draw_story(rect: Rect2) -> void:
 		var share := mission_share(story)
 		var heading := str(step["title"]).to_upper() if share.is_empty() else share
 		var accent := MUTED if focused else GOLD
-		panel(rect, accent, 0.12 if focused else 0.24)
-		text_at(origin + Vector2(0, 23), heading, 15, accent, width - 76)
-		value_at(origin + Vector2(width, 23), "%02d / %02d" % [current, count], 15, accent)
-		text_at(origin + Vector2(0, 48), objective, 18 if focused else 21, INK, width)
+		if focused:
+			readout_shade(self, rect)
+		else:
+			panel(rect, accent, 0.24)
+		text_at(origin + Vector2(0, 23), heading, 16, accent, width - 76)
+		value_at(origin + Vector2(width, 23), "%02d / %02d" % [current, count], 16, accent)
+		text_at(origin + Vector2(0, 48), objective, 19 if focused else 21, INK, width)
 		var track := Rect2(origin + Vector2(0, 56), Vector2(width, 2))
+		if focused:
+			track = Rect2(origin + Vector2(width - 48, 29), Vector2(48, 2))
 		draw_rect(track, tone(LINE))
 		track.size.x *= (current - 1 + reveal_step) / count
 		draw_rect(track, tone(accent))
@@ -1425,7 +1446,7 @@ func draw_tutorial() -> void:
 	var compact := side_tutorial.has_area() or compact_panel("tutorial")
 	if folded:
 		rect.size.y = 38
-		panel(rect, MUTED, 0.2)
+		readout_shade(self, rect)
 	elif compact:
 		panel(rect, CYAN)
 	else:
@@ -1600,6 +1621,10 @@ func draw_flight() -> void:
 			if rendezvous and player.position.distance_to(enemy.position) > float(enemy.tuning()["detection"]):
 				continue
 			alien_marker(enemy)
+	for diamond in pending_diamonds:
+		diamond.call()
+	pending_diamonds.clear()
+	hostile_symbols.clear()
 	if sector.session.active:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
@@ -1669,7 +1694,7 @@ func draw_damage_vignette() -> void:
 	edge_band(Vector2(size.x, 0), Vector2(size.x, size.y), Vector2(size.x - depth, size.y - depth), Vector2(size.x - depth, depth), edge, clear)
 
 
-func edge_band(a: Vector2, b: Vector2, c: Vector2, d: Vector2, outer: Color, inner: Color) -> void:
+func edge_band(a: Vector2, b: Vector2, c: Vector2, d: Vector2, outer: Color, inner: Color, canvas: CanvasItem = self) -> void:
 	quad[0] = a
 	quad[1] = b
 	quad[2] = c
@@ -1678,7 +1703,7 @@ func edge_band(a: Vector2, b: Vector2, c: Vector2, d: Vector2, outer: Color, inn
 	quad_colors[1] = outer
 	quad_colors[2] = inner
 	quad_colors[3] = inner
-	draw_polygon(quad, quad_colors)
+	canvas.draw_polygon(quad, quad_colors)
 
 
 func draw_rescue(center: Vector2) -> void:
@@ -1846,8 +1871,10 @@ static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
 func draw_speed() -> void:
 	var player := sector.player
 	var rect := layout.default_rect("speed")
-	# A low glass plate keeps the readout legible over bright station hulls.
-	panel(rect, AMBER if player.boosting else LINE, 0.3)
+	if combat_focus() and not layout.entries.has("speed"):
+		readout_shade(self, rect)
+	else:
+		panel(rect, AMBER if player.boosting else LINE, 0.3)
 	var origin := rect.position + Vector2(12, 0)
 	var compact := compact_panel("speed")
 	var baseline := 23 if compact else 27
@@ -1868,14 +1895,33 @@ func draw_speed() -> void:
 		draw_polyline(PackedVector2Array([base - wing, center + axis * 4, base + wing]), tone(INK), 2.5, true)
 
 
+## Use one baseline with the quickslot counts when the configured bindings
+## fit. Long rebound names and large totals can keep their own rows.
+func lock_prompt_height(prompt: String, tally: String) -> float:
+	var width := font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+	if not tally.is_empty():
+		width += 20 + digits.get_string_size(tally, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	return 36.0 if width <= CARD_WIDTH - 32 else TARGET_PROMPT_HEIGHT
+
+
 func draw_target_panel() -> void:
 	var rect := target_rect()
 	if rect.size.y == TARGET_PROMPT_HEIGHT:
+		var prompt := bound("%s or %s to lock", "cycle_target", "select_target")
+		if combat_focus() and not layout.entries.has("target"):
+			var tally := "%d DESTROYED" % sector.kills if sector.kills > 0 else ""
+			var height := lock_prompt_height(prompt, tally)
+			var strip := Rect2(rect.end - Vector2(rect.size.x, height), Vector2(rect.size.x, height))
+			readout_shade(self, strip)
+			text_at(strip.position + Vector2(16, 23), prompt, 17, INK, rect.size.x - 32)
+			if not tally.is_empty():
+				value_at(strip.end - Vector2(16, 13), tally, 15, MUTED)
+			return
 		panel(rect, MUTED, 0.2)
 		text_at(rect.position + Vector2(18, 22), "NO TARGET", 16, MUTED)
 		if sector.kills > 0:
 			value_at(rect.position + Vector2(272, 22), "%d DESTROYED" % sector.kills, 14, MUTED)
-		text_at(rect.position + Vector2(18, 43), bound("%s or %s to lock", "cycle_target", "select_target"), 16, INK, 250)
+		text_at(rect.position + Vector2(18, 43), prompt, 16, INK, 250)
 		return
 	var enemy := sector.target as Alien
 	var valid := is_instance_valid(enemy)
@@ -2080,6 +2126,57 @@ func contact_tip(symbol: Rect2, hull: Rect2, outward: Vector2, width: float) -> 
 	return PackedVector2Array([base - wing, tip, base + wing])
 
 
+## Keep the hull, center dot and caption anchored. Only the facing strokes
+## yield as two diamonds converge. On an exact crossing give each contact
+## an opposite outer tip in the stable order of the sector's aliens.
+func diamond_neighbor(index: int) -> Vector2:
+	var symbol := hostile_symbols[index]
+	var center := symbol.get_center()
+	var nearest := Vector2.INF
+	var bounds := symbol.grow(10 * contact_scale)
+	for other in hostile_symbols.size():
+		if index == other or not bounds.intersects(hostile_symbols[other]):
+			continue
+		var gap := hostile_symbols[other].get_center() - center
+		if gap.is_zero_approx():
+			return Vector2(0.001 if index < other else -0.001, 0)
+		if gap.length_squared() < nearest.length_squared():
+			nearest = gap
+	return nearest
+
+
+## Trim a crossing leg at the midpoint. Fading the entire tip just
+## because one leg crossed would erase both contacts on a diagonal pass.
+func trim_contact_tip(center: Vector2, chevron: PackedVector2Array, neighbor: Vector2, width: float) -> float:
+	var axis := neighbor.normalized()
+	var room := (neighbor.length() - width) * 0.5 - axis.dot(chevron[1] - center)
+	if room <= 0.0:
+		return 0.0
+	for index in [0, 2]:
+		var reach := axis.dot(chevron[index] - chevron[1])
+		if reach > room:
+			chevron[index] = chevron[1].lerp(chevron[index], room / reach)
+	return smoothstep(0.0, 2.5 * contact_scale, room)
+
+
+func draw_diamond(index: int, hull: Rect2, color: Color, stroke: float, opacity: float, threat: bool, engaged: bool) -> void:
+	var symbol := hostile_symbols[index]
+	var neighbor := diamond_neighbor(index)
+	var width := stroke + 2 * contact_scale
+	for outward: Vector2 in DIAMOND_TIPS:
+		var chevron := contact_tip(symbol, hull, outward, width if threat else stroke)
+		var alpha := opacity
+		if neighbor != Vector2.INF:
+			alpha *= trim_contact_tip(symbol.get_center(), chevron, neighbor, width)
+		if alpha <= 0.0:
+			continue
+		var line := Color(color, 0.85 * alpha)
+		draw_polyline(chevron, Color(DAMAGE_OUTLINE, alpha), width, true)
+		if threat and engaged and outward.y == 0:
+			draw_colored_polygon(chevron, line)
+		draw_polyline(chevron, line, stroke, true)
+
+
 func approaching_outpost() -> bool:
 	return sector.map_id == 0 and navigation.waypoint_key == "station" \
 		and sector.player.global_position.distance_to(Sector.STATION_POSITION) < 260.0
@@ -2160,6 +2257,10 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
 		if threat:
 			stroke = (2.4 if enemy.engaged else 1.8) * contact_scale
+		elif enemy != null and enemy.engaged and not enemy.returning:
+			# Outside laser range the open tips still need to read over
+			# a sunlit moon. Only an in-range threat gets filled wings.
+			stroke = 1.8 * contact_scale
 		elif not detail and combat_focus() and ship != null:
 			opacity *= 0.48
 		elif not detail and enemy == null:
@@ -2169,14 +2270,8 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 			# Only attach a compact caption to a visible combat diamond.
 			if opacity >= 0.5 and not ship.returning and (ship.engaged or distance <= sector.player.laser_range):
 				side_symbol = symbol
-			var width := stroke + 2 * contact_scale if threat else stroke
-			for outward: Vector2 in DIAMOND_TIPS:
-				var chevron := contact_tip(symbol, hull, outward, width)
-				if threat:
-					draw_polyline(chevron, Color(DAMAGE_OUTLINE, opacity), width, true)
-					if enemy.engaged and outward.y == 0:
-						draw_colored_polygon(chevron, line)
-				draw_polyline(chevron, line, stroke, true)
+			pending_diamonds.append(draw_diamond.bind(hostile_symbols.size(), hull, color, stroke, opacity, threat, enemy.engaged))
+			hostile_symbols.append(symbol)
 		else:
 			for corner: Vector2 in CORNERS:
 				var start := symbol.get_center() + corner * symbol.size * 0.5

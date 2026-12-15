@@ -34,6 +34,7 @@ func run() -> void:
 	hud.marker_labels.clear()
 	check_contact_captions(hud)
 	check_crowded_captions(hud)
+	check_crossing_diamonds(hud)
 	check_tower_captions(hud)
 	check_hull_projection(hud)
 	check_contact_opacity(hud)
@@ -235,6 +236,7 @@ func run() -> void:
 	root.size = native
 	root.content_scale_size = base
 	await process_frame
+	await check_withdrawal(hud)
 	await check_radiation_clearance(hud)
 	sector.preflight = true
 	await process_frame
@@ -247,6 +249,41 @@ func run() -> void:
 	await process_frame
 	print("HUD feedback: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_withdrawal(hud: FlightHud) -> void:
+	var nav := hud.navigation
+	var prompt := hud.bound("%s or %s to lock", "cycle_target", "select_target")
+	check(hud.lock_prompt_height(prompt, "2 DESTROYED") < FlightHud.TARGET_PROMPT_HEIGHT,
+		"The usual lock bindings and tally share one line")
+	check(hud.lock_prompt_height("Page Down or Mouse Button 4 to lock", "1234 DESTROYED") == FlightHud.TARGET_PROMPT_HEIGHT,
+		"Long remapped keys get a second line instead of overlapping the tally")
+	var prior_waypoint := nav.waypoint_key
+	nav.waypoint_key = "station"
+	var prior_shield := sector.player.shield
+	for recovering in [false, true]:
+		hud.combat_remaining = 0.0
+		sector.player.shield = 1.0 if recovering else 0.0
+		await process_frame
+		await process_frame
+		check(hud.shield_recovery > 0.0 if recovering else hud.shield_depleted,
+			"Withdrawal fixture witnesses the shield break and first recharge")
+		var plates := hud.plates.drawn()
+		check(plates.has(hud.ship_rect()) and not plates.has(hud.target_rect()) and not plates.has(hud.layout.rect_for("speed")),
+			"Ship status retains the strong frame through withdrawal and recharge")
+		check(nav.plates.drawn().is_empty() and hud.marker_labels.has(nav.radar_rect()) and hud.marker_labels.has(nav.route_rect()),
+			"The compass and radar stay reserved without competing frames")
+		check(nav.map_button.visible and nav.range_more.visible and nav.range_less.visible,
+			"The map and both zoom controls stay accessible with the compass folded")
+	hud.layout.entries["radar"] = {"visible": true}
+	await process_frame
+	await process_frame
+	check(nav.plates.drawn().has(nav.radar_rect()), "A saved radar keeps its panel in combat")
+	hud.layout.entries.erase("radar")
+	sector.player.shield = prior_shield
+	hud.shield_recovery = 0.0
+	hud.combat_remaining = 0.0
+	nav.waypoint_key = prior_waypoint
 
 
 func check_shield_recovery(hud: FlightHud) -> void:
@@ -835,6 +872,38 @@ func check_contact_captions(hud: FlightHud) -> void:
 	var tucked := hud.caption_rect(below, true, scout.size.y, 73)
 	check(tucked.position.y == below.position.y and tucked.position.x > own_ship.end.x and tucked.position.x < scout.get_center().x, "The lock caption slides beside the player instead of jumping below the player's hull")
 	hud.marker_symbols.clear()
+
+
+func check_crossing_diamonds(hud: FlightHud) -> void:
+	var saved_scale := hud.contact_scale
+	for scale: float in [1.0, 1.15, 1.6]:
+		hud.contact_scale = scale
+		var width := 4.4 * scale
+		var center := Vector2(456, 262)
+		var scout := hud.contact_symbol(center, Rect2(), true)
+		for offset: Vector2 in [Vector2(22, 0), Vector2(4, 4), Vector2.ZERO]:
+			var sentinel := hud.contact_symbol(center + offset * scale, Rect2(), true)
+			hud.hostile_symbols.assign([scout, sentinel])
+			check(hud.diamond_neighbor(0).is_equal_approx(-hud.diamond_neighbor(1)), "Overlapping diamonds share one dividing line")
+			for index in 2:
+				var symbol := hud.hostile_symbols[index]
+				var gap := hud.diamond_neighbor(index)
+				var visible := 0
+				var clear := true
+				for outward: Vector2 in FlightHud.DIAMOND_TIPS:
+					var tip := hud.contact_tip(symbol, Rect2(), outward, width)
+					var apex := tip[1]
+					if hud.trim_contact_tip(symbol.get_center(), tip, gap, width) <= 0.0:
+						continue
+					visible += 1
+					clear = clear and tip[1] == apex
+					for vertex in tip:
+						clear = clear and (vertex - symbol.get_center()).dot(gap.normalized()) + width * 0.5 <= gap.length() * 0.5 + 0.001
+				check(visible > 0 and clear, "Each contact keeps a tip at its own bearing without crossing the other at %s / %s" % [scale, offset])
+		hud.hostile_symbols.assign([scout, hud.contact_symbol(center + Vector2(180, 0), Rect2(), true)])
+		check(hud.diamond_neighbor(0) == Vector2.INF, "Separated ships regain all four untrimmed tips")
+	hud.hostile_symbols.clear()
+	hud.contact_scale = saved_scale
 
 
 func check_crowded_captions(hud: FlightHud) -> void:

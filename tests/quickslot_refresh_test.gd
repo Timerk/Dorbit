@@ -50,10 +50,19 @@ func run() -> void:
 	check(tile.binding_only and not tile.title.visible and not tile.amount.visible and tile.key_label.visible and not tile.disabled and tile.get_rect() == original,
 		"An unselected empty stack retains its binding and selection area")
 	check(bar.tiles[5].binding_only and bar.tiles[9].binding_only, "Unfitted launcher ammunition and an unassigned slot keep only their keys")
+	check(bar.open_bindings and tile.key_label.get_theme_constant("outline_size") >= 3 and not bar.items_button.disabled,
+		"Idle bindings keep contrast and access to the picker without a full-width rail")
+	sector.hud.layout.entries["ammo"] = {"visible": true}
+	bar.refresh_tiles()
+	check(not bar.open_bindings and tile.key_label.get_theme_constant("outline_size") == 0 and tile.get_rect() == original,
+		"A customized bar keeps its backing and slot positions")
+	sector.hud.layout.entries.erase("ammo")
 	player.ammo_type = "x2"
 	bar.refresh_tiles()
 	check(not tile.binding_only and tile.title.visible and tile.amount.visible and tile.amount.text == "0",
 		"Selecting an empty stack exposes its name and red zero")
+	check(bar.open_bindings and tile.key_label.get_theme_constant("outline_size") == 0,
+		"Selecting a binding restores the readable slot style")
 	player.ammo_type = "x1"
 	player.rockets.single_cooldown = 1.23
 	bar.refresh_tiles()
@@ -61,6 +70,8 @@ func run() -> void:
 		"Rocket cooldown remains readable during combat")
 	player.rockets.single_cooldown = 0.0
 	bar.begin_editing()
+	check(not bar.open_bindings and bar.tiles[9].key_label.get_theme_constant("outline_size") == 0,
+		"Slot editing removes the combat treatment")
 	check(not bar.rail_visible and bar.items_button.self_modulate.a == 1.0, "Editing restores the full toolbar")
 	check(not tile.folded and tile.art.visible and tile.rows.offset_top == 2, "The picker restores full-height drag contents")
 	check(tile.self_modulate.a == 1, "Editing restores an opaque slot control")

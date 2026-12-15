@@ -54,6 +54,7 @@ func _ready() -> void:
 	header.add_theme_constant_override("separation", 4)
 	# The key takes only its own width; the title fills the rest and trims with an ellipsis.
 	key_label = StationUi.text(header, "", 12, FlightHud.MUTED)
+	key_label.add_theme_color_override("font_outline_color", FlightHud.DAMAGE_OUTLINE)
 	key_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	title = StationUi.text(header, "", 12)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -103,7 +104,8 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	# An unused binding still occupies its usual spot and expands on hover.
 	var inactive := locked and not action_id.begins_with("extra:")
 	var key_only: bool = fold and not selected and (inactive or (focused and state.get("empty", false)))
-	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, idle, fold, key_only, size.y, narrow]
+	var floating_key := key_only and bar.open_bindings
+	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, idle, fold, key_only, size.y, floating_key, narrow]
 	if narrow:
 		next[1] = state.get("short_name", next[1])
 		next[3] = state.get("short_count", count)
@@ -116,11 +118,14 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	# Clicks toggle the button itself, so its pressed state is checked separately.
 	if next == shown and button_pressed == active:
 		return
+	if shown.is_empty() or shown[-2] != floating_key:
+		key_label.add_theme_constant_override("outline_size", 4 if floating_key else 0)
 	if shown.is_empty() or shown.back() != narrow:
 		rows.offset_left = 2 if narrow else 4
 		rows.offset_right = -rows.offset_left
 		header.add_theme_constant_override("separation", 1 if narrow else 4)
-		title.add_theme_font_size_override("font_size", 10 if narrow else 12)
+	if shown.is_empty() or shown.back() != narrow or folded != fold:
+		title.add_theme_font_size_override("font_size", 10 if narrow else (14 if fold else 12))
 	shown = next
 	# Collapse the contents into the shared rail. Keep the whole button
 	# available to hover, inspect or select in its original position.

@@ -826,7 +826,11 @@ func draw_radar() -> void:
 		blips.clear()
 		radar_title_state = title_state
 		radar_title = "%s / RADAR / %s m" % [SectorMaps.code(sector.map_id), FlightHud.number(RANGES[range_index])]
-	card(radar_rect(), radar_title)
+	if hud.combat_focus() and not is_instance_valid(sector.target) and not hud.layout.entries.has("radar"):
+		hud.readout_shade(self, radar_rect())
+		label_at(self, origin + Vector2(14, 28), radar_title, FlightHud.fit_pixels(radar_title, 17, 174), FlightHud.MUTED)
+	else:
+		card(radar_rect(), radar_title)
 	var center := origin + Vector2(84, 110)
 	draw_circle(center, SCOPE + 2.0, hud.tone(Color(0.02, 0.035, 0.045, 0.92)))
 	# Rotating sweep: a fan whose leading edge is brightest.
@@ -978,7 +982,7 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	var strip := route_strip(selected)
 	if strip:
 		rect = route_rect()
-		plates.add(hud.layout.to_screen(rect), FlightHud.MUTED, 0.1, hud.fade)
+		hud.readout_shade(self, rect)
 	elif compact:
 		rect.size.y = 72
 		plates.add(hud.layout.to_screen(rect), FlightHud.MUTED, 0.2, hud.fade)
@@ -1017,10 +1021,11 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		# the fallback direction flips behind the ship on a fast pass.
 		var title: String = selected["name"].to_upper()
 		var origin := rect.position + Vector2(72, 26)
-		draw_string(font, origin, title, HORIZONTAL_ALIGNMENT_LEFT, 132, FlightHud.fit_pixels(title, 14, 132), hud.tone(FlightHud.MUTED))
-		draw_string(font, origin + Vector2(0, 23), hint, HORIZONTAL_ALIGNMENT_LEFT, 132, FlightHud.fit_pixels(hint, 14, 132), hud.tone(FlightHud.INK))
-		draw_string(FlightHud.digits, origin + Vector2(134, 0), "%.0f m" % local.length(), HORIZONTAL_ALIGNMENT_RIGHT, 62, 15, hud.tone(FlightHud.INK))
-		draw_string(font, origin + Vector2(134, 23), "H %+.0f m" % local.y, HORIZONTAL_ALIGNMENT_RIGHT, 62, 13, hud.tone(FlightHud.MUTED))
+		draw_string(font, origin, title, HORIZONTAL_ALIGNMENT_LEFT, 132, FlightHud.fit_pixels(title, 16, 132), hud.tone(FlightHud.MUTED))
+		draw_string(font, origin + Vector2(0, 23), hint, HORIZONTAL_ALIGNMENT_LEFT, 132, FlightHud.fit_pixels(hint, 16, 132), hud.tone(FlightHud.INK))
+		draw_string(FlightHud.digits, origin + Vector2(134, 0), "%.0f m" % local.length(), HORIZONTAL_ALIGNMENT_RIGHT, 62, 16, hud.tone(FlightHud.INK))
+		var height := "H %+.0f m" % local.y
+		draw_string(font, origin + Vector2(134, 23), height, HORIZONTAL_ALIGNMENT_RIGHT, 62, FlightHud.fit_pixels(height, 15, 62), hud.tone(FlightHud.MUTED))
 		return
 	label_at(self, center + Vector2(39, 5 if short and not compact else -4), hint, FlightHud.fit_pixels(hint, 16, 186), FlightHud.INK if compact else color)
 	var detail := center + Vector2(39, 18 if compact else 24)

@@ -26,6 +26,7 @@ var rail := StationUi.chamfer(Color(0.026, 0.045, 0.063, 0.80), Color(FlightHud.
 var live_slot := StationUi.chamfer(Color(0.035, 0.063, 0.087, 0.92), FlightHud.LINE, 4, 0)
 var rail_visible := false
 var combat_strip := false
+var open_bindings := false
 var orientation_button: Button
 var clear_button: Button
 var reset_button: Button
@@ -512,6 +513,10 @@ func refresh_tiles() -> void:
 	launcher_fire = null
 	unload_button = null
 	combat_strip = is_instance_valid(sector.hud.layout) and sector.hud.combat_focus() and not slot_editing and not config.vertical
+	var open := combat_strip and not sector.hud.layout.entries.has("ammo")
+	if open != open_bindings:
+		open_bindings = open
+		queue_redraw()
 	var has_folded := false
 	for index in tiles.size():
 		var tile := tiles[index]
@@ -559,24 +564,31 @@ func _draw() -> void:
 		if not tile.visible:
 			continue
 		var rect := tile.get_rect()
-		if rect.end.y != bottom:
+		if not open_bindings and rect.end.y != bottom:
 			bottom = rect.end.y
 			var width := size.x if bottom == size.y else toolbar.position.x
 			draw_style_box(rail, Rect2(0, bottom - BINDING_HEIGHT, width, BINDING_HEIGHT))
-		if not tile.folded:
+		if not tile.folded or (open_bindings and tile.binding_only):
 			continue
 		if tile.binding_only:
 			# One small index tick per resting key, without a wall of boxes.
 			var tick := Vector2(rect.get_center().x, bottom - BINDING_HEIGHT)
 			draw_line(tick - Vector2(5, 0), tick + Vector2(5, 0), FlightHud.MUTED)
 			continue
-		var cell := Rect2(rect.position.x, bottom - RAIL_HEIGHT, rect.size.x, RAIL_HEIGHT)
-		draw_style_box(live_slot, cell)
+		var cell := Rect2(rect.position.x, rect.end.y - RAIL_HEIGHT, rect.size.x, RAIL_HEIGHT)
+		if open_bindings:
+			sector.hud.readout_shade(self, cell.grow_individual(3, 3, 3, 0), 0.9)
+		else:
+			draw_style_box(live_slot, cell)
 		if tile.last_selected:
-			var start := cell.position + Vector2(3, 1)
-			draw_line(start, start + Vector2(rect.size.x - 6, 0), FlightHud.AMBER, 2)
+			var inset := 12 if open_bindings else 3
+			var start := cell.position + Vector2(inset, 1)
+			draw_line(start, start + Vector2(rect.size.x - inset * 2, 0), FlightHud.AMBER, 2)
 	if items_button.self_modulate.a == 0:
 		var plus := Vector2(toolbar.get_rect().get_center().x, size.y - BINDING_HEIGHT * 0.5).round()
+		if open_bindings:
+			draw_line(plus - Vector2(7, 0), plus + Vector2(7, 0), FlightHud.DAMAGE_OUTLINE, 5)
+			draw_line(plus - Vector2(0, 7), plus + Vector2(0, 7), FlightHud.DAMAGE_OUTLINE, 5)
 		draw_line(plus - Vector2(6, 0), plus + Vector2(6, 0), FlightHud.MUTED, 2)
 		draw_line(plus - Vector2(0, 6), plus + Vector2(0, 6), FlightHud.MUTED, 2)
 
