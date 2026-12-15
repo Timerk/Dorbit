@@ -19,6 +19,14 @@ func run() -> void:
 		quit(1)
 		return
 	var initial_buses := AudioServer.bus_count
+	var settings := GameSettings.new()
+	settings.apply_preset(1)
+	check("Low" in FeedbackAudio.web_audio_hint(settings), "Offer Low on higher presets")
+	settings.apply_preset(0)
+	check("50%" in FeedbackAudio.web_audio_hint(settings), "Offer a lower scale on Low")
+	settings.render_scale = 0.5
+	check("Windows client" in FeedbackAudio.web_audio_hint(settings) and settings.render_scale == 0.5,
+		"At minimum scale offer accelerated playback without changing settings")
 	var old := ConfigFile.new()
 	old.set_value("audio", "master", 0.83)
 	old.set_value("audio", "effects", 0.44)

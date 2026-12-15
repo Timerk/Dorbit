@@ -224,7 +224,9 @@ directory, ledger lock and combat journal.
 
 The browser build requires WebGL 2 and is designed for a desktop browser with a keyboard and mouse. Progress stays in the browser between visits. Private windows or a browser set to clear site data keep it only until the page closes.
 
-Play starts the sound. If it stays silent after switching tabs, click inside the game or press a key, then check Volume and the browser's site audio permission. For choppy sound, try Settings > Graphics > Quality preset > Low. This reduces 3D render scale to 75% and turns off shadows. If needed, choose 50% under Advanced graphics. Use hardware-accelerated graphics and close busy tabs. The browser mixes audio on the same thread that draws the game. Software rendering or long frame stalls can exhaust its short audio buffer. If that continues, try the Windows client.
+Play starts the sound. If it stays silent after switching tabs, click inside the game or press a key, then check Volume and the browser's site audio permission.
+
+The browser draws the game and mixes audio on the same thread. During slow flight frames it prepares more sound ahead, so effects may respond later. For choppy or delayed sound, try Settings > Graphics > Quality preset > Low. This reduces 3D render scale to 75% and turns off shadows. If already on Low, try 50% under Advanced graphics > 3D render scale. Use hardware acceleration and close busy tabs. Software rendering can still cause long pauses even at 50%. If that continues, try the Windows client.
 
 Once the game has loaded, the page waits for a click on **Play fullscreen** or
 **Play in window**, because browsers enter fullscreen only from a click or key

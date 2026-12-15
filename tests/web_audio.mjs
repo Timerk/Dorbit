@@ -10,6 +10,9 @@
 // --enter retries a refused Play with the launch key. --reference adds a
 // second, isolated silent clock for paired observations within the same tab.
 // --low seeds the existing Low preset in the disposable browser profile.
+// --scale50 uses Low with 50% 3D render scale. --desktop uses 960 x 600.
+// --hangar takes separate interaction screenshots before launch. Keep
+// screenshot runs separate from the uninterrupted performance controls.
 // --hint deliberately starves the mixer and captures the real overload hint.
 // Expect a nonzero continuity result. --narrow uses a small desktop surface.
 // --offline repeats the submitted program at the recorded suspension points.
@@ -51,7 +54,7 @@ const browser = spawn(chrome, [
 	'--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
 	...(has('autoplay') ? ['--autoplay-policy=no-user-gesture-required'] : []),
 	...(has('software') ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-software-rasterizer']),
-	'--window-size=' + (has('narrow') ? '576,555' : has('software') ? '320,180' : '1936,1231'),
+	'--window-size=' + (has('narrow') ? '576,555' : has('desktop') || has('software') ? '976,751' : '1936,1231'),
 	'about:blank',
 ], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
 const exited = new Promise(resolve => browser.once('close', resolve));
@@ -60,7 +63,7 @@ const send = devtools(browser, 45000);
 
 // Seed requested settings on this disposable origin, using the IDBFS schema
 // of the pinned Godot build. No existing browser profile or saves are opened.
-function seed(mute, half, low) {
+function seed(mute, half, low, scale50) {
 	return new Promise((resolve, reject) => {
 		const request = indexedDB.open('/userfs', 21);
 		request.onupgradeneeded = () => {
@@ -80,11 +83,26 @@ function seed(mute, half, low) {
 					'/userfs/godot/app_userdata/Dorbit/' + file);
 			}
 			if (half || mute) save('audio.cfg', '[audio]\nmaster=0.35\nmuted=' + mute + '\n');
-			if (low) save('settings.cfg', '[graphics]\nrender_scale=0.75\nmsaa_3d=0\nanisotropic_filtering=1\n' +
+			if (low || scale50) save('settings.cfg', '[graphics]\nrender_scale=' + (scale50 ? 0.5 : 0.75) + '\nmsaa_3d=0\nanisotropic_filtering=1\n' +
 				'shadow_quality=0\neffects_quality=1\ntemporal_aa=0\nbloom=false\nssao=false\nssil=false\n' +
 				'ssr=false\nvolumetric_fog=false\ncolor_grade=true\nfilm_effects=false\n');
 			tx.oncomplete = () => { db.close(); resolve(true); };
 			tx.onabort = () => reject(tx.error);
+		};
+	});
+}
+
+function savedGraphics() {
+	return new Promise((resolve, reject) => {
+		const request = indexedDB.open('/userfs');
+		request.onerror = () => reject(request.error);
+		request.onsuccess = () => {
+			const db = request.result;
+			const read = db.transaction('FILE_DATA').objectStore('FILE_DATA')
+				.get('/userfs/godot/app_userdata/Dorbit/settings.cfg');
+			read.onsuccess = () => resolve(read.result ? new TextDecoder().decode(read.result.contents) : '');
+			read.onerror = () => reject(read.error);
+			db.close();
 		};
 	});
 }
@@ -127,7 +145,7 @@ async function run() {
 		window.rate44 = ${has('rate44')};
 		window.muteWitness = ${has('mute')};
 		window.pairedClock = ${has('reference')};` });
-	const settings = ['mute', 'half', 'low'].map(has);
+	const settings = ['mute', 'half', 'low', 'scale50'].map(has);
 	if (settings.some(Boolean)) await get('(' + seed + ')(' + settings.join(',') + ')');
 	if (has('missing-ready') || has('late-ready') || has('stock') || has('disconnect-error')) {
 		await call('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -209,6 +227,47 @@ async function run() {
 		const shot = await call('Page.captureScreenshot', { format: 'png' });
 		fs.writeFileSync(path.join(output, 'hint.png'), Buffer.from(shot.data, 'base64'));
 	} else if (!has('enter')) await wait(4200);
+	const preview = {};
+	if (has('hangar')) {
+		const [width, height] = await get('[innerWidth, innerHeight]');
+		const mouse = (type, x, y, extra = {}) => call('Input.dispatchMouseEvent',
+			{ type, x: x * width, y: y * height, ...extra });
+		const shot = async name => {
+			await wait(1200);
+			preview[name] = await get('audioProbe.stationViews');
+			const png = await call('Page.captureScreenshot', { format: 'png' });
+			fs.writeFileSync(path.join(output, name + '.png'), Buffer.from(png.data, 'base64'));
+		};
+		await shot('idle');
+		await shot('cache');
+		const left = { button: 'left', clickCount: 1 };
+		await mouse('mouseMoved', 0.57, 0.5);
+		await mouse('mousePressed', 0.57, 0.5, left);
+		for (let i = 1; i <= 5; i++) {
+			await mouse('mouseMoved', 0.57 + i * 0.024, 0.5, { button: 'left', buttons: 1 });
+			await wait(100);
+		}
+		await mouse('mouseReleased', 0.69, 0.5, left);
+		await shot('rotate');
+		for (let i = 0; i < 3; i++) await mouse('mouseWheel', 0.57, 0.5, { deltaX: 0, deltaY: 120 });
+		await shot('zoom');
+		for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await mouse(type, 0.074, 0.9, left);
+		await shot('settings');
+		for (const type of ['keyDown', 'keyUp']) {
+			await call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+		}
+		await shot('return');
+		// In the slow-preview fixture, identify the offscreen ship viewport
+		// by its draw history. Exclude the main canvas and square shadow maps.
+		const cached = Object.keys(preview.idle).find(size => {
+			const [w, h] = size.split('x').map(Number);
+			const counts = Object.values(preview).map(view => view[size]);
+			const [idle, cache, rotate, zoom, settings, back] = counts;
+			return w !== h && (w !== width || h !== height) &&
+				idle === cache && rotate > cache && zoom > rotate && settings === zoom && back > settings;
+		});
+		check(cached, 'Expected idle cache and redraw on orbit, zoom and return');
+	}
 	const played = await get('[mixContext.state, !!document.fullscreenElement, dorbitGraphics.game]');
 	console.log('After Play without further input', played);
 	if (has('pressure')) await get('window.launchLoad=45');
@@ -239,6 +298,23 @@ async function run() {
 	const data = await get('(({pcm,...rest})=>({...rest,count:pcm.length,canvas:window.canvas?[canvas.width,canvas.height]:[],overload:!!dorbitGraphics.audioOverload,sink:mixContext.sinkId.type}))(audioProbe)');
 	assert.equal(data.sink, 'none');
 	data.options = options;
+	if (!has('minimal')) {
+		data.preview = preview;
+		data.surface = await get(`(() => {
+			const gl = canvas.getContext("webgl2");
+			return {page: [innerWidth, innerHeight], game: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+				css: [canvas.clientWidth, canvas.clientHeight], pixelRatio: devicePixelRatio};
+		})()`);
+		const scale = has('scale50') ? 0.5 : has('low') ? 0.75 : 1;
+		const size = data.surface.game.map(n => Math.floor(n * scale));
+		data.surface.scene = data.viewports[size.join('x')] ? size : null;
+		check(data.surface.scene, 'Expected flight render dimensions missing');
+		if (scale !== 1) {
+			data.saved = await get('(' + savedGraphics + ')()');
+			check(data.saved.includes('render_scale=' + scale), 'Saved render scale changed');
+		}
+		console.log('Surface', data.surface, 'flight viewports', data.viewports);
+	}
 	data.before = before;
 	data.played = played;
 	data.renderer = (await send('SystemInfo.getInfo')).gpu.auxAttributes.glRenderer;

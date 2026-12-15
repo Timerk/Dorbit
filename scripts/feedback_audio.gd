@@ -215,6 +215,14 @@ func travel(id: String) -> void:
 		transition.play()
 
 
+static func web_audio_hint(settings: GameSettings) -> String:
+	if settings.render_scale <= 0.5:
+		return "Audio skipping? Enable hardware acceleration\nor try the Windows client."
+	if settings.preset_index() == 0 or settings.render_scale <= 0.75:
+		return "Audio skipping? Try Settings > Graphics\n> 3D render scale > 50%."
+	return "Audio skipping? Try Settings > Graphics\n> Quality preset > Low."
+
+
 ## One nonblocking hint for sustained Web mixer starvation. The canvas
 ## remains visible in fullscreen, where a page overlay would be hidden.
 func check_web_audio(delta: float) -> void:
@@ -226,13 +234,16 @@ func check_web_audio(delta: float) -> void:
 	web_health_check = 0.0
 	if not JavaScriptBridge.eval("window.dorbitGraphics && window.dorbitGraphics.audioOverload", true):
 		return
+	var settings := sector.settings_menu.panel
+	if settings.is_visible_in_tree():
+		return
 	web_health_check = -1.0
 	var overlay := CanvasLayer.new()
 	overlay.layer = 100
 	add_child(overlay)
 	var hint := Label.new()
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint.text = "Audio skipping? Try Settings > Graphics > Quality preset > Low."
+	hint.text = web_audio_hint(sector.settings)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = Color(0.02, 0.04, 0.07, 0.96)
@@ -244,11 +255,14 @@ func check_web_audio(delta: float) -> void:
 		var pixels := clampf(view.get_visible_rect().size.x * scale / 38.0, 10.0, 17.0)
 		hint.add_theme_font_size_override("font_size", ceili(pixels / scale))
 		hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-		# Clear the console's title and balance strip, even in a short window.
+		# The console has navigation down the left in a narrow window.
+		hint.position.x += view.get_visible_rect().size.x * 0.075
 		hint.position.y = view.get_visible_rect().size.y * 0.12
 	view.size_changed.connect(fit)
 	overlay.tree_exiting.connect(func() -> void: view.size_changed.disconnect(fit))
 	fit.call()
+	# Dismiss before it can cover a settings tab, including on narrow screens.
+	settings.visibility_changed.connect(overlay.queue_free, CONNECT_ONE_SHOT)
 	get_tree().create_timer(12.0).timeout.connect(overlay.queue_free)
 
 

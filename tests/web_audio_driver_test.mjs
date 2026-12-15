@@ -11,7 +11,8 @@ function page() {
 	const timers = new Set(), frames = new Set(), tasks = [];
 	const context = {
 		window: {}, document: { hidden: false }, console: { warn() {} },
-		playing: true, graphicsReady: true,
+		playing: true, graphicsReady: true, engineStarted: false,
+		performance: { now: () => context.time }, time: 1,
 		queueMicrotask: f => tasks.push(f),
 		setInterval: f => { timers.add(f); return f; },
 		clearInterval: f => timers.delete(f),
@@ -19,7 +20,7 @@ function page() {
 		cancelAnimationFrame: f => frames.delete(f),
 	};
 	vm.runInNewContext(adapter, context);
-	return { bridge: context.window.dorbitGraphics, timers, frames, tasks };
+	return { bridge: context.window.dorbitGraphics, timers, frames, tasks, advance: ms => context.time += ms };
 }
 
 function audio() {
@@ -107,4 +108,58 @@ test('slow first decode cannot schedule the first slab in the past', () => {
 	tasks.forEach(f => f());
 	assert.equal(Math.round(starts[0] * 48000), 1152 + 256);
 	assert.equal(Math.round((starts[1] - starts[0]) * 48000), 512);
+});
+
+test('slow draws get a bounded rolling flight reserve that drains on timer recovery', () => {
+	for (const gap of [0.15, 0.25, 0.3]) {
+		const { bridge, tasks, timers, advance } = page();
+		const { context, driver, starts } = audio();
+		for (let n = 0; n <= 8; n++) {
+			advance(gap * 1000);
+			bridge.progress(n, 8);
+		}
+		bridge.bindAudio(context, driver);
+		assert(bridge.audible);
+		tasks.shift()();
+		const horizon = () => starts.at(-1) + 512 / context.sampleRate - context.currentTime;
+		assert(horizon() < 0.075, 'station remains responsive');
+		bridge.state('flying');
+		tasks.shift()();
+		const tick = dt => {
+			context.currentTime += dt;
+			timers.forEach(f => f());
+		};
+		assert(horizon() > gap * 1.2 && horizon() < 0.411);
+		tick(gap * 1.2);
+		for (let draw = 0; draw < 12; draw++) {
+			assert(horizon() >= gap && horizon() < 0.331);
+			tick(gap);
+			tick(0.002);
+		}
+		assert(!bridge.audioOverload);
+		for (let i = 1; i < starts.length; i++) {
+			assert.equal(Math.round((starts[i] - starts[i - 1]) * context.sampleRate), 512);
+		}
+		for (let n = 0; n < 180; n++) tick(0.008);
+		assert(horizon() < 0.075, 'timer recovery drains reserve even at low frame rates');
+	}
+});
+
+test('one compilation outlier and 33 ms busy frames retain the ordinary flight budget', () => {
+	const { bridge, tasks, timers, advance } = page();
+	const { context, driver, starts } = audio();
+	for (let n = 0; n <= 8; n++) {
+		advance(n === 6 ? 500 : 17);
+		bridge.progress(n, 8);
+	}
+	bridge.bindAudio(context, driver);
+	assert(bridge.audible);
+	bridge.state('flying');
+	tasks.forEach(f => f());
+	assert(starts.at(-1) < 0.145);
+	for (let i = 1; i <= 20; i++) {
+		context.currentTime += 0.033;
+		timers.forEach(f => f());
+	}
+	assert(starts.at(-1) - context.currentTime < 0.094);
 });

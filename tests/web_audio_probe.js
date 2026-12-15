@@ -10,6 +10,19 @@
 		clockJumps: [], progress: [], clocks: [], callbacks: 0, clips: 0,
 	};
 	const queued = [];
+	// Observe actual WebGL viewport changes on the game canvas only. The
+	// loading page also uses a separate shader-compilation context.
+	data.viewports = {};
+	data.stationViews = {};
+	const viewport = WebGL2RenderingContext.prototype.viewport;
+	WebGL2RenderingContext.prototype.viewport = function (x, y, width, height) {
+		if (this.canvas === window.canvas && window.dorbitGraphics) {
+			const counts = dorbitGraphics.game === 'flying' ? data.viewports : data.stationViews;
+			const size = width + 'x' + height;
+			counts[size] = (counts[size] || 0) + 1;
+		}
+		return viewport.call(this, x, y, width, height);
+	};
 	function mark(label) {
 		if (data.marks[label]) {
 			data.repeated.push(label);
