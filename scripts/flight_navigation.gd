@@ -695,6 +695,7 @@ class RadarBlip:
 	var anchor: Vector2
 	var point: Vector2
 	var radius: float
+	var ink_radius: float
 	var height: float
 	var selected: bool
 
@@ -707,13 +708,17 @@ class RadarBlip:
 ## Resolve just the local clusters. Give the lock less travel so its ring
 ## still encloses the bearing. The pilot arrow and rim take precedence.
 static func separate_blips(items: Array[RadarBlip]) -> void:
-	for _pass in 10:
+	# Only unresolved clusters reach the last six passes. Let the icons use
+	# their padding so a tight crossing needn't push ink into the lock ring.
+	for iteration in 16:
 		var settled := true
 		for i in items.size():
 			var a := items[i]
 			for j in i:
 				var b := items[j]
 				var gap := a.radius + b.radius
+				if iteration >= 10:
+					gap = minf(gap, a.ink_radius + b.ink_radius + 1.25)
 				var diff := a.point - b.point
 				if diff.length_squared() >= gap * gap:
 					continue
@@ -772,6 +777,13 @@ func scan_radar(selected_key: String, clock: float) -> void:
 		item.contact = contact
 		item.selected = key == selected_key
 		item.radius = 9.0 if item.selected else (7.5 if contact.get("bot", false) else 4.2)
+		item.ink_radius = item.radius
+		if item.selected:
+			item.ink_radius = 8.75 # Outer edge at the peak of the pulse.
+		elif contact["ship"] is Alien:
+			item.ink_radius = 3.0
+		elif contact["ship"] != null and not contact.get("bot", false):
+			item.ink_radius = 2.5
 		item.base = radar_offset(Vector2(local.x, local.z), span)
 		item.height = local.y
 		var lift := clampf(-local.y / span * BLIP_LIMIT, -16.0, 16.0)

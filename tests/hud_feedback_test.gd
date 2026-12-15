@@ -502,6 +502,7 @@ func check_radar_crossing() -> void:
 		var item := FlightNavigation.RadarBlip.new()
 		item.selected = i == 1
 		item.radius = 9.0 if item.selected else 4.2
+		item.ink_radius = 8.75 if item.selected else (3.0 if i < 5 else 2.5)
 		items.append(item)
 	var closest := INF
 	var largest_move := 0.0
@@ -533,6 +534,27 @@ func check_radar_crossing() -> void:
 	check(lock_error < 4.01, "The selected ring encloses the true projection")
 	check(closest > 0.25, "Nine crossing symbols retain a gap between their painted edges (%f)" % closest)
 	check(largest_move < 5.0, "Crossings do not swap symbols between frames (%f)" % largest_move)
+	# In the longer replay the first ally passes through a cluster near the
+	# bow at 7.7 s. Include the elevation offsets and the full lock pulse.
+	closest = INF
+	for frame in 540:
+		var t := frame / 60.0
+		for i in items.size():
+			var j := i - 5
+			var ship := Vector2(24 * sin(0.95 * t + 1.4 * i), -33 - 10 * i)
+			var height := 10 * cos(0.92 * t + 2.3 * i)
+			if j >= 0:
+				ship = Vector2(32 * sin(1.2 * t + 2.5 * j), -22 - 9 * j)
+				height = 11 * cos(1.48 * t - j)
+			var anchor := FlightNavigation.radar_offset(ship, 500) + Vector2.UP * height * FlightNavigation.BLIP_LIMIT / 500.0
+			items[i].place(anchor, 0.0 if frame == 0 else exp(-9.0 / 60))
+		FlightNavigation.separate_blips(items)
+		for i in items.size():
+			var a := items[i]
+			for j in i:
+				var b := items[j]
+				closest = minf(closest, a.point.distance_to(b.point) - a.ink_radius - b.ink_radius)
+	check(closest > 0.25, "Elevated targets keep their ink clear of nearby allies (%f)" % closest)
 	items.resize(2)
 	for item in items:
 		item.place(Vector2(0, -58), 0.0)
