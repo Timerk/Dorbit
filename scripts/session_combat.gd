@@ -167,13 +167,11 @@ func begin() -> void:
 			sector.relocate_alien(alien)
 		alien.position = alien.home_position
 		alien.patrol_time = 0.0
-		alien.life = 0
 		alien.respawn = 0.0
 		alien.returning = false
-		alien.engaged = false
-		alien.contributors.clear()
 		alien.clear_snapshots()
-		alien.reset_health()
+		alien.reset_encounter()
+		alien.life = 0
 		alien.set_meta("feedback_health_received", false)
 		alien.visible = multiplayer.is_server() and alien.map_id == sector.map_id
 		alien.collision_layer = 2 if multiplayer.is_server() else 0
@@ -354,7 +352,8 @@ func tick(delta: float) -> void:
 	if sector.dedicated_server: trading.tick()
 	boost_save_clock += delta
 	for alien: Alien in sector.world_aliens.values():
-		alien.check_retreat(choose_target(alien))
+		if alien.available():
+			alien.check_retreat(choose_target(alien))
 		if sector.target == alien and not alien.available():
 			if not alien.alive:
 				sector.release_destroyed_target(alien)

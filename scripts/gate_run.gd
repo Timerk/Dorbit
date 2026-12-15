@@ -18,6 +18,7 @@ var wave := -1
 var clock := 0.0
 var empty_clock := 0.0
 var escort_clock := 0.0
+var announced_phase := 0
 # Pilots inside at the last tick; the countdown pauses while the arena is empty.
 var last_inside := 0
 # Remaining lives and participation, keyed by persistent pilot identity.
@@ -36,12 +37,9 @@ static func dormant(alien: Alien) -> void:
 	alien.velocity = Vector3.ZERO
 	alien.hide()
 	alien.set_collision_layer_value(2, false)
-	alien.contributors.clear()
-	alien.engaged = false
+	alien.reset_encounter(false)
 	alien.returning = false
-	alien.last_attacker = null
 	alien.respawn = 0.0
-	alien.life += 1
 
 
 func sector() -> Sector:
@@ -199,6 +197,7 @@ func start_wave(index: int, pilots: int) -> void:
 	wave = index
 	phase = "fighting"
 	escort_clock = 0.0
+	announced_phase = 0
 	wave_aliens.clear()
 	var counts := GalaxyGates.wave_counts(gate, wave, pilots)
 	var parts: PackedStringArray = []
@@ -252,7 +251,25 @@ func spawn(alien: Alien, point: Vector3) -> void:
 	wave_aliens.append(alien)
 
 
-# The boss launches escorts from its hangar while it survives.
+# Launch from opposite sides, rotating around the hangar if a rock or
+# passing ship occupies the exit. Never place an escort on top of a pilot.
+func hangar_exit(boss: Alien, side: float) -> Vector3:
+	for angle in [0.0, 0.6, -0.6, 1.2, -1.2]:
+		var point := boss.position + boss.basis * Vector3(side * 68.0, 0, 0).rotated(Vector3.FORWARD, angle)
+		if not clear_of_rocks(point, 12.0):
+			continue
+		var blocked := false
+		for id in inside():
+			if combat.session.ships[id].position.distance_to(point) < 35.0:
+				blocked = true
+		for other in wave_aliens:
+			if other.alive and other.position.distance_to(point) < 15.0:
+				blocked = true
+		if not blocked:
+			return point
+	return Vector3.INF
+
+
 func tick_escorts(delta: float) -> void:
 	var boss: Alien = null
 	for alien in wave_aliens:
@@ -260,15 +277,25 @@ func tick_escorts(delta: float) -> void:
 			boss = alien
 	if boss == null:
 		return
+	var stage := boss.tactics.phase
+	if stage > announced_phase:
+		announced_phase = stage
+		arena_message("%s · Phase %d · %s" % [boss.kind, stage, boss.tactics.warning(boss.kind)])
 	escort_clock += delta
 	if escort_clock < GalaxyGates.ESCORT_INTERVAL:
 		return
 	escort_clock = 0.0
 	var launched := 0
+	var side := -1.0
 	for alien in arena_aliens():
 		if launched < GalaxyGates.ESCORTS and alien.kind == definition()["escort"] and not alien.alive:
+			var point := hangar_exit(boss, side)
+			side = -side
+			if not point.is_finite():
+				continue
 			wave_aliens.erase(alien)
-			spawn(alien, boss.position + Vector3(rng.randf_range(-40, 40), -20, rng.randf_range(-40, 40)))
+			spawn(alien, point)
+			alien.shot_cooldown = 1.0
 			launched += 1
 	if launched > 0:
 		arena_message("The %s launches %d %ss." % [definition()["boss"], launched, definition()["escort"]])

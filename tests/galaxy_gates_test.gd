@@ -420,10 +420,21 @@ func run() -> void:
 		if wave == GalaxyGates.info(VASHAR)["waves"].size() - 1:
 			var boss := gate.wave_aliens.filter(func(alien: Alien): return alien.kind == "Mothership")
 			check(boss.size() == 1 and boss[0].alive, "The final wave brings the mothership")
+			var flagship: Alien = boss[0]
+			var previous := holder.position
+			holder.position = flagship.position + Vector3.FORWARD * 150
+			flagship.fly(1.0 / 60.0, holder, Vector3.ZERO)
+			gate.tick(1.0 / 60.0)
+			await wait_until(func(): return pilot.toast.contains("Mothership") and pilot.toast.contains("Phase 1"))
+			check(pilot.toast.contains("Strafe"), "The server signals the opening dodge to pilots in the arena")
+			holder.position = previous
 			var before := gate.wave_aliens.filter(func(alien: Alien): return alien.alive).size()
 			gate.tick(GalaxyGates.ESCORT_INTERVAL + 0.1)
 			gate.rng.seed = seed
-			check(gate.wave_aliens.filter(func(alien: Alien): return alien.alive).size() > before, "The mothership launches escorts")
+			var escorts := gate.wave_aliens.slice(before)
+			check(escorts.size() == 2 and escorts.all(func(a: Alien): return a.shot_cooldown >= 1.0 and gate.clear_of_rocks(a.position, 12.0)), "Both reinforcements leave clear hangars with a grace period")
+			if escorts.size() == 2:
+				check((escorts[0].position - flagship.position).dot(flagship.basis.x) * (escorts[1].position - flagship.position).dot(flagship.basis.x) < 0, "The escorts approach on opposite flanks")
 		clear_wave(server, pilot)
 		gate.tick(0.1)
 	check(gate.phase == "victory" and server.open_rift != VMAP, "Destroying the last wave wins and closes the entrance")

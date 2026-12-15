@@ -140,7 +140,27 @@ After the enlarged alien models made fights feel cramped, the user requested lon
 | Ravager | 260 m | 50 m | 295 m | 265 m |
 | Overlord | 270 m | 40 m | 310 m | 275 m |
 
-Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Leashes let an alien hit from maximum laser range close to its own range before being forced home. Engaged aliens close to 75% of their own weapon range (`Alien.STANDOFF`) instead of a fixed 75 m, so large hulls no longer fight at point blank. They hold position rather than retreat when a pilot flies closer, so rushing in cannot drag an alien past its leash, which would send it home and clear the encounter's contributions. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, standoff and leashes need human playtesting.
+Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Leashes let an alien hit from maximum laser range close to its own range before being forced home. Combat maneuvers reserve braking distance inside the leash while the pilot is within reach. This keeps flanking and close passes from clearing contributions. A fleeing attacker can still draw the alien past its leash. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, maneuvers and leashes need human playtesting.
+
+### Alien combat tactics
+
+The user selected more intelligent enemies, with difficulty coming from behavior alongside existing statistics. The server and offline authority use the same decisions. The nearest eligible pilot and last-attacker fallback still determine engagement. A group shares timing and positioning only against a common target on its map. Allies cannot extend detection or inherit credit. A blocked firing line prompts ordinary enemies to try a different angle.
+
+| Sector | What pilots can watch for |
+| --- | --- |
+| M1 | Scouts stagger approach and breakaway runs on opposite wings. Sentinels intercept strafing pilots. The Heavy turns to defend the threatened side of its home. |
+| M2 | Skirmishers weave above and below a wide flank. Raiders reverse their hook across the pilot's wake. |
+| M3 | Marauders close on the pilot's projected course. Wardens move ahead of crossings along their perimeter. |
+| M4 | Ravagers stagger dives and peel vertically toward support. Overlords cover the fight from high or low ground. |
+| Vashar | Shardlings make diagonal passes while Spireguards climb or dive to cover crossings. |
+| Korrath | Husks drive close before breaking off. Bulwarks steadily advance to hold a shorter firing line. |
+| Sylith | Wisps spiral into their runs while Veilcasters slowly circle the line of approach. |
+
+Heavy ships commit to a firing direction near the end of reload. Crossing that line at close range can force them to turn again. Fast attackers can cover nearby guards between runs. Existing gate reinforcements leave opposite hangars with a one-second firing delay, join the formation and use the same limited pool. A blocked exit can prevent a launch.
+
+Each gate boss winds up facing a committed direction, fires a limited volley, then pauses. An arena message calls out each new phase. The Mothership goes from straight volleys to horizontal and then vertical sweeps. The Siegebreaker braces, then leads pilots with split and closing salvos. The Ascendant anticipates motion, then displaces its pulses vertically and finally alternates axes. Change course after it aims, cross the sweep, take cover or use the existing range advantage. Shield depletion starts phase two and 40% hull starts the shorter final recovery cycle. Shield regeneration cannot reverse a phase. Bosses remain damageable throughout.
+
+Timings and thresholds are provisional. See the [seeded encounters and ten-player measurements](docs/alien-tactics.md) for evidence and playtest limits.
 
 ### Laser ammunition
 
