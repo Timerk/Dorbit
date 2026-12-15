@@ -93,6 +93,9 @@
 	window.addEventListener('click', event => {
 		if (event.isTrusted && event.target.closest('button.play')) mark('play');
 	}, true);
+	window.addEventListener('pointerdown', event => {
+		if (event.isTrusted && window.pointerStart) mark('launch');
+	}, true);
 	window.addEventListener('keydown', event => {
 		if (!event.isTrusted || event.key !== 'Enter' || !data.marks.play) return;
 		mark('launch');

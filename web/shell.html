@@ -1245,6 +1245,18 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	}
 	window.dorbitGraphics = {
 		audioOverload: false,
+		// Called after the game has started the release voice but before
+		// WebGL can block this frame. A microtask here runs after the draw.
+		releaseAudio: function () {
+			if (pump && !document.hidden) pump.fill(0.175);
+		},
+		previewAudio: function (drawMs, reopening) {
+			if (pump && !document.hidden && this.game !== 'flying') {
+				// Rebuilding a previously hidden preview can block for two draws.
+				const cost = reopening ? drawMs * 0.002 : drawMs * 0.0013;
+				pump.fill(Math.min(0.400, Math.max(0.220, cost + 0.045)));
+			}
+		},
 		bindAudio: function (context, driver) {
 			if (context === audioContext && driver === audioDriver) return;
 			if (pump) pump.close();

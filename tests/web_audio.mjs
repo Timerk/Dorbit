@@ -13,6 +13,9 @@
 // --scale50 uses Low with 50% 3D render scale. --desktop uses 960 x 600.
 // --hangar takes separate interaction screenshots before launch. Keep
 // screenshot runs separate from the uninterrupted performance controls.
+// Add --noshot to exercise identical drag, zoom and Settings input without
+// screenshots. --click-start uses the actual Start button instead of Enter.
+// --narrow --unmute starts muted and uses the Audio tab before launch.
 // --hint deliberately starves the mixer and captures the real overload hint.
 // Expect a nonzero continuity result. --narrow uses a small desktop surface.
 // --offline repeats the submitted program at the recorded suspension points.
@@ -24,7 +27,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { devtools } from '../tools/web_shaders.mjs';
-import { measureOutput, auditDelivery, checkTimeline, quantumFrame } from './web_audio_metrics.mjs';
+import { measureOutput, auditDelivery, checkTimeline, quantumFrame, readPackets } from './web_audio_metrics.mjs';
 import { renderOffline } from './web_audio_offline.mjs';
 
 const [root, output, ...options] = process.argv.slice(2);
@@ -92,14 +95,14 @@ function seed(mute, half, low, scale50) {
 	});
 }
 
-function savedGraphics() {
+function savedFile(name) {
 	return new Promise((resolve, reject) => {
 		const request = indexedDB.open('/userfs');
 		request.onerror = () => reject(request.error);
 		request.onsuccess = () => {
 			const db = request.result;
 			const read = db.transaction('FILE_DATA').objectStore('FILE_DATA')
-				.get('/userfs/godot/app_userdata/Dorbit/settings.cfg');
+				.get('/userfs/godot/app_userdata/Dorbit/' + name);
 			read.onsuccess = () => resolve(read.result ? new TextDecoder().decode(read.result.contents) : '');
 			read.onerror = () => reject(read.error);
 			db.close();
@@ -118,8 +121,8 @@ async function run() {
 		if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description);
 		return reply.result.value;
 	}
-	async function until(test) {
-		for (let n = 0; n < 800; n++) {
+	async function until(test, attempts = 800) {
+		for (let n = 0; n < attempts; n++) {
 			await wait(200);
 			if (await get(test)) return;
 		}
@@ -143,9 +146,10 @@ async function run() {
 	assert(await get('(async()=>{const c=new AudioContext(); const silent=c.sinkId.type==="none"; await c.close(); return silent})()'));
 	await call('Page.addScriptToEvaluateOnNewDocument', { source: `
 		window.rate44 = ${has('rate44')};
-		window.muteWitness = ${has('mute')};
+		window.muteWitness = ${has('mute') || has('unmute')};
 		window.pairedClock = ${has('reference')};` });
 	const settings = ['mute', 'half', 'low', 'scale50'].map(has);
+	if (has('unmute')) settings[0] = true;
 	if (settings.some(Boolean)) await get('(' + seed + ')(' + settings.join(',') + ')');
 	if (has('missing-ready') || has('late-ready') || has('stock') || has('disconnect-error')) {
 		await call('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -228,6 +232,38 @@ async function run() {
 		fs.writeFileSync(path.join(output, 'hint.png'), Buffer.from(shot.data, 'base64'));
 	} else if (!has('enter')) await wait(4200);
 	const preview = {};
+	const readFile = name => get('(' + savedFile + ')(' + JSON.stringify(name) + ')');
+	const click = async (x, y) => {
+		const [width, height] = await get('[innerWidth, innerHeight]');
+		for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+			await call('Input.dispatchMouseEvent', { type, x: x * width, y: y * height,
+				button: 'left', clickCount: 1 });
+		}
+	};
+	const press = async (key, code, windowsVirtualKeyCode) => {
+		for (const type of ['keyDown', 'keyUp']) {
+			await call('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+		}
+		await wait(135);
+	};
+	if (has('unmute') || has('settings')) {
+		await click(0.074, 0.9);
+		await wait(460);
+		check(await get('dorbitGraphics.game === "menu"'), 'Settings did not open');
+		if (has('unmute')) {
+			// Hit the actual tab and switch in the 560 x 404 layout. The initial
+			// keyboard focus depends on how the player entered the game.
+			await click(170 / 560, 88 / 404);
+			await wait(460);
+			await get('audioMark("unmute")');
+			await click(511 / 560, 228 / 404);
+			// Leave at least 800 audible quanta before launch even at 44.1 kHz.
+			await wait(1800);
+		}
+		await press('Escape', 'Escape', 27);
+		await wait(1000);
+		check(await get('dorbitGraphics.game === "start"'), 'Settings did not return to Start');
+	}
 	if (has('hangar')) {
 		const [width, height] = await get('[innerWidth, innerHeight]');
 		const mouse = (type, x, y, extra = {}) => call('Input.dispatchMouseEvent',
@@ -235,6 +271,8 @@ async function run() {
 		const shot = async name => {
 			await wait(1200);
 			preview[name] = await get('audioProbe.stationViews');
+			await get('audioMark("' + name + '")');
+			if (has('noshot')) return;
 			const png = await call('Page.captureScreenshot', { format: 'png' });
 			fs.writeFileSync(path.join(output, name + '.png'), Buffer.from(png.data, 'base64'));
 		};
@@ -266,13 +304,21 @@ async function run() {
 			return w !== h && (w !== width || h !== height) &&
 				idle === cache && rotate > cache && zoom > rotate && settings === zoom && back > settings;
 		});
-		check(cached, 'Expected idle cache and redraw on orbit, zoom and return');
+		if (has('software')) check(cached, 'Expected idle cache and redraw on orbit, zoom and return');
+		else check(Object.keys(preview.idle).some(size => {
+			const [w, h] = size.split('x').map(Number);
+			return w !== h && (w !== width || h !== height) && preview.rotate[size] > preview.cache[size]
+				&& preview.zoom[size] > preview.rotate[size] && preview.return[size] > preview.settings[size];
+		}), 'Missing active orbit, zoom or return draws');
 	}
 	const played = await get('[mixContext.state, !!document.fullscreenElement, dorbitGraphics.game]');
 	console.log('After Play without further input', played);
 	if (has('pressure')) await get('window.launchLoad=45');
-	if (!has('enter')) await key();
-	await until('dorbitGraphics.game === "flying"');
+	if (has('click-start')) {
+		await get('window.pointerStart=true');
+		await click(0.85, 0.9);
+	} else if (!has('enter')) await key();
+	await until('dorbitGraphics.game === "flying"', 60);
 	await get('audioMark("flight")');
 	await wait(4500);
 	const phases = has('stress') ? ['control', 'relaxed', 'busy25', 'busy33', 'recovery'] : ['control'];
@@ -310,8 +356,14 @@ async function run() {
 		data.surface.scene = data.viewports[size.join('x')] ? size : null;
 		check(data.surface.scene, 'Expected flight render dimensions missing');
 		if (scale !== 1) {
-			data.saved = await get('(' + savedGraphics + ')()');
+			data.saved = await readFile('settings.cfg');
 			check(data.saved.includes('render_scale=' + scale), 'Saved render scale changed');
+		}
+		if (has('unmute') || has('mute')) {
+			data.audioSettings = await readFile('audio.cfg');
+			check(data.audioSettings.includes('muted=' + !has('unmute')) &&
+				data.audioSettings.includes('master=0.35'), 'Saved mute or gain changed unexpectedly');
+			check(data.witness, 'Missing mute ordering witness');
 		}
 		console.log('Surface', data.surface, 'flight viewports', data.viewports);
 	}
@@ -325,17 +377,16 @@ async function run() {
 	checkTimeline(data, phases, check);
 	const pcm = Buffer.alloc(quantumFrame(data.marks.end[1], data.rate) * 4);
 	let next = 0;
-	for (let n = 0; n < data.count; n += 32) {
-		const batch = await get('readAudio(' + n + ',' + (n + 32) + ')');
-		for (const [frame, encoded, calls] of batch) {
-			if (!next) next = data.firstFrame = frame;
-			data.deliveries.push(frame);
-			data.calls.push(calls);
-			const chunk = Buffer.from(encoded, 'base64');
-			if (next * 4 < pcm.length) chunk.copy(pcm, next * 4);
-			next += chunk.length / 4;
-		}
+	const packets = readPackets(data.count, (start, end) => get('readAudio(' + start + ',' + end + ')'));
+	for await (const [frame, encoded, calls] of packets) {
+		if (!next) next = data.firstFrame = frame;
+		data.deliveries.push(frame);
+		data.calls.push(calls);
+		const chunk = Buffer.from(encoded, 'base64');
+		if (next * 4 < pcm.length) chunk.copy(pcm, next * 4);
+		next += chunk.length / 4;
 	}
+	check(data.deliveries.length === data.count, 'Packet count changed during transfer');
 	check(next >= pcm.length / 4 && pcm.length > 0, 'Capture ended early');
 	check(data.firstFrame <= Math.round(data.marks.play[1] * data.rate), 'Meter missed Play');
 	fs.writeFileSync(path.join(output, 'mix.s16le'), pcm);
@@ -382,7 +433,7 @@ function measure(data, pcm, phases, check) {
 		console.log(phase, w.silent, '/', w.quanta, 'longest ms', w.longestMs, 'lag ms', w.lagMs);
 	}
 	console.log('Delivery', data.delivery, 'clock jumps', data.clockJumps.length, 'running lag', data.runningLagMs);
-	const silent = has('mute') || has('minimal');
+	const silent = (has('mute') && !has('unmute')) || has('minimal');
 	const stock = has('stock') || has('disconnect-error');
 	check(!data.errors.length, 'Probe errors ' + JSON.stringify(data.errors));
 	check(data.delivery.sequence, 'Missing or repeated worklet callbacks');
@@ -398,6 +449,14 @@ function measure(data, pcm, phases, check) {
 			check(!data.delivery.different, 'Scheduled and received PCM differ');
 			check(!data.queueBreaks.length, 'Nonconsecutive scheduled chunks');
 			if (!silent) check(data.delivery.verified, 'Missing queued PCM evidence');
+			if (has('settings') || has('unmute') || has('hangar')) {
+				// Exclude the launch gesture itself, which can share a timestamp
+				// with a submission. A busy station holds 94 ms plus one slab.
+				const launch = marks.launch[1];
+				const slab = data.queue.findLast(([at]) => at < launch);
+				data.prelaunchMs = slab && (slab[1] + slab[2] / data.rate - launch) * 1000;
+				check(data.prelaunchMs >= 0 && data.prelaunchMs < 110, 'Preview reserve persisted until launch');
+			}
 		}
 	}
 	if (has('reference')) check(data.reference?.length > 20, 'Silent reference did not run');
@@ -415,7 +474,12 @@ function measure(data, pcm, phases, check) {
 	if (has('recovery') || has('enter')) check(marks.denied && marks.retry && marks.running?.[0] >= marks.retry[0], 'Missing recovery');
 	if (silent) check(data.onset === null, 'Unexpected audio');
 	else {
-		check(data.onsetMs !== null && data.onsetMs >= 0 && data.onsetMs < 350, 'Audio during loading or late onset');
+		if (has('unmute')) {
+			check(marks.unmute && data.onset !== null && data.onset >= marks.unmute[1] &&
+				data.activation.graphMs < 350, 'Sound before unmute or late unmute onset');
+		} else {
+			check(data.onsetMs !== null && data.onsetMs >= 0 && data.onsetMs < 350, 'Audio during loading or late onset');
+		}
 		if (data.wallOnsetMs !== undefined) check(data.wallOnsetMs < 350, 'Late wall-clock onset');
 		check(data.total.longestMs <= 10, 'Dropout across phase boundary');
 	}

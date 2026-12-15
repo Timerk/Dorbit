@@ -163,3 +163,43 @@ test('one compilation outlier and 33 ms busy frames retain the ordinary flight b
 	}
 	assert(starts.at(-1) - context.currentTime < 0.094);
 });
+
+test('release and cached preview cover a blocking draw before the next timer or microtask', () => {
+	for (const kind of ['release', 'preview']) {
+		const { bridge, tasks, timers } = page();
+		const { context, driver, starts } = audio();
+		bridge.state('start');
+		bridge.bindAudio(context, driver);
+		assert(bridge.audible);
+		tasks.shift()();
+		const horizon = () => starts.at(-1) + 512 / context.sampleRate - context.currentTime;
+		assert(horizon() < 0.075);
+		if (kind === 'release') {
+			bridge.releaseAudio();
+			assert(horizon() >= 0.175 && horizon() < 0.186);
+			context.currentTime += 0.150;
+			bridge.state('flying');
+			tasks.shift()();
+			const end = starts.at(-1);
+			bridge.previewAudio(300);
+			assert.equal(starts.at(-1), end);
+		} else {
+			bridge.previewAudio(240, true);
+			assert.equal(Math.round(horizon() * context.sampleRate), 19200);
+			context.currentTime += 0.35;
+			for (let n = 0; n < 6; n++) {
+				bridge.previewAudio(180);
+				assert(horizon() >= 0.26 && horizon() < 0.291);
+				context.currentTime += 0.2;
+			}
+		}
+		for (let n = 0; n < 155; n++) {
+			context.currentTime += 0.008;
+			timers.forEach(f => f());
+		}
+		assert(horizon() < 0.075);
+		for (let i = 1; i < starts.length; i++) {
+			assert.equal(Math.round((starts[i] - starts[i - 1]) * context.sampleRate), 512);
+		}
+	}
+});

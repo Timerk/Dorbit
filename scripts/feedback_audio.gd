@@ -213,6 +213,8 @@ func travel(id: String) -> void:
 		transition.stream = clips[id]
 		transition.volume_linear = 0.73
 		transition.play()
+	if OS.has_feature("web") and id in ["release", "departure"]:
+		JavaScriptBridge.eval("window.dorbitGraphics?.releaseAudio?.()", true)
 
 
 static func web_audio_hint(settings: GameSettings) -> String:

@@ -16,7 +16,9 @@ var rest_distance := 9.2
 var dragging := false
 var frames_pending := 0
 var slow_preview_frames := 0
+var fast_preview_frames := 0
 var last_preview_msec := 0
+var slow_draw_msec := 0
 ## Overview: a slow orbit and gentle float, like a hangar display. Pauses for a
 ## few seconds after the player rotates or zooms, and stops with Reduce motion.
 var idle_orbit := false
@@ -314,6 +316,7 @@ func update_size() -> void:
 func update_visibility() -> void:
 	dragging = false
 	slow_preview_frames = 0
+	fast_preview_frames = 0
 	last_preview_msec = 0
 	if is_visible_in_tree():
 		request_render()
@@ -337,12 +340,21 @@ func _process(delta: float) -> void:
 	if OS.has_feature("web") and idle_orbit and not dragging and frames_pending > 0 and slow_preview_frames < 3:
 		var now := Time.get_ticks_msec()
 		if last_preview_msec and now - last_preview_msec >= 80:
+			fast_preview_frames = 0
 			slow_preview_frames += 1
+			if slow_preview_frames == 3:
+				# Remember the measured cost when Settings temporarily hides us.
+				slow_draw_msec = now - last_preview_msec
+				frames_pending = 1
 		else:
 			slow_preview_frames = 0
+			# A single quick frame may just enqueue work. A fast orbit
+			# requests a render every frame, so it never drains frames_pending.
+			if last_preview_msec and slow_draw_msec > 0:
+				fast_preview_frames += 1
+				if fast_preview_frames == 3:
+					slow_draw_msec = 0
 		last_preview_msec = now
-		if slow_preview_frames == 3:
-			frames_pending = 1
 	if idle_orbit and slow_preview_frames < 3 and not dragging and not MenuMotion.reduced and is_visible_in_tree() and is_instance_valid(hull):
 		idle_hold -= delta
 		if idle_hold <= 0.0:
@@ -357,6 +369,10 @@ func _process(delta: float) -> void:
 		frames_pending -= 1
 		if frames_pending == 0:
 			stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		elif slow_draw_msec > 0:
+			# Only a previously slow turntable about to draw needs extra audio.
+			JavaScriptBridge.eval("window.dorbitGraphics?.previewAudio?.(%d,%s)" % [
+				slow_draw_msec, str(slow_preview_frames < 3)], true)
 
 
 func update_camera() -> void:

@@ -2,7 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { renderOffline } from './web_audio_offline.mjs';
-import { measureOutput, auditDelivery, checkTimeline, quantumFrame } from './web_audio_metrics.mjs';
+import { measureOutput, auditDelivery, checkTimeline, quantumFrame, readPackets } from './web_audio_metrics.mjs';
+
+test('a late 87th packet cannot outgrow the frozen 86-packet mute witness', async () => {
+	const packets = Array.from({ length: 86 }, (_, i) => i);
+	const received = [];
+	for await (const packet of readPackets(packets.length, async (start, end) => {
+		if (!start) packets.push(86);
+		return packets.slice(start, end);
+	})) received.push(packet);
+	assert.deepEqual(received, packets.slice(0, 86));
+	assert.equal(packets.length, 87);
+});
 
 test('all offline repetitions use the frozen submission list while the game keeps mixing', async () => {
 	const queue = [[0, 0, 128], [0, 1, 128]];
@@ -73,6 +84,21 @@ test('startup silence is reported separately, including premature playback', () 
 	assert.equal(data.total.silent, 0);
 	assert.equal(data.total.quanta, 77);
 	assert(capture([], true).onsetMs < 0);
+});
+
+test('intentional silence ends at unmute and the launch is still fully metered', () => {
+	const data = capture([]);
+	data.marks.unmute = [20 * 128000 / data.rate, 20 * 128 / data.rate];
+	const pcm = Buffer.alloc(90 * 512, 1);
+	pcm.fill(0, 0, 24 * 512);
+	pcm.fill(0, 30 * 512, 33 * 512);
+	measureOutput(data, pcm, ['control', 'busy33']);
+	assert(Math.abs(data.activation.graphMs - 4 * 128000 / data.rate) < 0.001);
+	assert.equal(data.windows.launch.silent, 3);
+	assert.equal(data.total.silent, 3);
+	pcm.writeInt16LE(1, 18 * 512);
+	measureOutput(data, pcm, ['control', 'busy33']);
+	assert(data.onset < data.marks.unmute[1]);
 });
 
 test('count launch, final block, clock drift and a dropout across a pressure boundary', () => {

@@ -2,10 +2,19 @@ export function quantumFrame(seconds, rate) {
 	return Math.round(seconds * rate / 128) * 128;
 }
 
+// Freeze the packet range with the meter's ordering witness. New packets
+// keep arriving while the DevTools pipe transfers the earlier batches.
+export async function* readPackets(count, read) {
+	for (let n = 0; n < count; n += 32) {
+		yield* await read(n, Math.min(n + 32, count));
+	}
+}
+
 export function checkTimeline(data, phases, check) {
 	const { marks, repeated = [] } = data;
 	const order = ['play'];
 	if (marks.retry || marks.denied) order.push('denied', 'retry');
+	if (marks.unmute) order.push('unmute');
 	order.push('launch', 'flight', ...phases, 'end');
 	check(!repeated.some(label => order.includes(label)), 'Overwritten timeline marker');
 	let previous = [-Infinity, -Infinity];
@@ -31,7 +40,7 @@ export function measureOutput(data, pcm, phases) {
 	}
 	data.onset = first < 0 ? null : Math.floor(first / 2) / rate;
 	data.onsetMs = first < 0 ? null : (data.onset - marks.play[1]) * 1000;
-	const attempt = marks.retry || marks.play;
+	const attempt = marks.unmute || marks.retry || marks.play;
 	if (data.onset !== null && marks.running && data.before[0] === 'suspended') {
 		data.wallOnsetMs = marks.running[0] - attempt[0] + (data.onset - marks.running[1]) * 1000;
 	}
