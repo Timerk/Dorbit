@@ -199,8 +199,16 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
 	mineral_grit(root, map, sun_direction)
+	if map == 0 and not BrowserWarmup.probe_factories.has(works_probe):
+		BrowserWarmup.probe_factories.append(works_probe)
 	if map in [1, 2]:
 		gate_debris(root, map, parent.settings if parent is Sector else null)
+		var works := BrokenWorks.new()
+		works.name = "BrokenWorks"
+		works.flight = parent as Sector
+		root.add_child(works)
+		works.populate(map)
+		works.finish(map)
 	return root
 
 
@@ -901,6 +909,178 @@ static func gate_debris(parent: Node3D, map: int, settings: GameSettings) -> voi
 		layer.material_override = surface
 		layer.extra_cull_margin = 24.0
 		parent.add_child(layer)
+
+
+## Warm the same solid MultiMesh surfaces behind the menu. The probe's
+## pivot is on the sightline so the vertex shader collapses it.
+static func works_probe() -> Node3D:
+	var probe := BrokenWorks.new()
+	probe.part(BrokenWorks.STONE, Vector3.ZERO, Vector3.ONE, BrokenWorks.ORE)
+	probe.part(BrokenWorks.PANEL, Vector3.ZERO, Vector3.ONE, BrokenWorks.ARMOR)
+	probe.pipe(Vector3.DOWN, Vector3.UP, 0.1, BrokenWorks.STEEL)
+	probe.finish(1)
+	return probe
+
+
+## Fixed sites along the cut. Local +X points away from the flight lane,
+## +Y follows the cutting face and +Z leads back towards the gate.
+class BrokenWorks extends Node3D:
+	enum { STONE, PANEL, PIPE }
+	enum { ORE, VEIN, SILICA, FRAME, STEEL, ARMOR, OCHRE, LAMP }
+	var flight: Sector
+	var material := ShaderMaterial.new()
+	var frame := Transform3D.IDENTITY
+	var poses := [[], [], []]
+	var details := [[], [], []]
+	var focus := Vector4.ZERO
+
+	func _process(_delta: float) -> void:
+		if not flight or not is_visible_in_tree():
+			return
+		var aim := Vector4.ZERO
+		if is_instance_valid(flight.target):
+			var p := flight.target.global_position
+			aim = Vector4(p.x, p.y, p.z, 1)
+		if aim != focus:
+			focus = aim
+			material.set_shader_parameter("target", aim)
+
+	func part(shape: int, point: Vector3, size: Vector3, finish_id: int, tilt := Basis.IDENTITY) -> void:
+		var delta := frame.basis * point
+		poses[shape].append(Transform3D(frame.basis * tilt.scaled_local(size), frame.origin + delta))
+		details[shape].append(Color(-delta.x, -delta.y, -delta.z, finish_id))
+
+	func pipe(start: Vector3, end: Vector3, radius: float, finish_id: int) -> void:
+		var axis := end - start
+		part(PIPE, (start + end) * 0.5, Vector3(radius, axis.length(), radius), finish_id,
+			Basis(Quaternion(Vector3.UP, axis.normalized())))
+
+	func finish(map: int) -> void:
+		material.shader = preload("res://shaders/broken_works.gdshader")
+		material.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
+		material.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
+		material.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(map) * PI / 180.0).z)
+		material.set_shader_parameter("mineral", SectorBackdrop.ROCK_TINTS[map])
+		material.set_shader_parameter("running_light", Color("50e2de") if map == 1 else Color("ffa14c"))
+		for shape in 3:
+			var batch := MultiMesh.new()
+			batch.transform_format = MultiMesh.TRANSFORM_3D
+			batch.use_custom_data = true
+			if shape == STONE:
+				batch.mesh = SectorBackdrop.belt_meshes[0]
+			else:
+				var source := Geometry.panel if shape == PANEL else Geometry.cylinder
+				var mesh := ArrayMesh.new()
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, source.arrays)
+				batch.mesh = mesh
+			batch.instance_count = poses[shape].size()
+			for i in batch.instance_count:
+				batch.set_instance_transform(i, poses[shape][i])
+				batch.set_instance_custom_data(i, details[shape][i])
+			var layer := MultiMeshInstance3D.new()
+			layer.name = ["Ore", "Plating", "Conduit"][shape]
+			layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			layer.multimesh = batch
+			layer.material_override = material
+			add_child(layer)
+		poses.clear()
+		details.clear()
+
+	func populate(map: int) -> void:
+		var gate := SectorMaps.gate_point(map, map - 1)
+		var lane := Basis.looking_at(-gate)
+		# The works change banks across the broken seam. Leave sightlines to
+		# the receiver, drive bells and planets between the cuts.
+		var sites := [
+			Vector3(49, -30, -101), Vector3(-61, 33, -197),
+			Vector3(-38, -27, -259), Vector3(61, -12, -363),
+			Vector3(-52, 23, -431), Vector3(34, -36, -510),
+			Vector3(-74, -18, -620), Vector3(44, 13, -669),
+			Vector3(-44, -30, -746), Vector3(62, -17, -851),
+		]
+		for i in sites.size():
+			var site: Vector3 = sites[i]
+			var roll := atan2(site.y, site.x)
+			var tilt := Basis.from_euler(Vector3(0.42 * sin(i * 2.2), 0.16 * cos(i * 1.7), 0.0))
+			frame = Transform3D(lane * Basis(Vector3.BACK, roll) * tilt, gate + lane * site)
+			if map == 1:
+				quarry(i)
+			else:
+				wreck(i)
+
+	# Basalt ridges split at a lighter seam. Tilt the individual strata,
+	# leaving shelves for the cutter and the teeth biting into the vein.
+	func quarry(i: int) -> void:
+		var tilt := Basis(Vector3.RIGHT, i * 0.73)
+		var cut := i in [0, 3, 5, 6, 8]
+		part(STONE, Vector3(7, 0, -4), Vector3(19, 26 + 7 * cos(i), 22), ORE, tilt)
+		part(STONE, Vector3(-2, -11, 6), Vector3(14, 14, 24), VEIN, Basis(Vector3.UP, -0.22))
+		part(STONE, Vector3(-3, -6, 5), Vector3(15, 3, 25), SILICA, Basis(Vector3.BACK, 0.24))
+		for j in 4:
+			var flake := Vector3(6 * sin(i + j), 16 + j * 6, 12 * cos(j + i))
+			part(STONE, flake, Vector3(10, 9, 15) * (1.0 - j * 0.23), j % 3, tilt)
+		if not cut:
+			return
+		var count := 4 + i % 4
+		for j in count:
+			var clamp_base := Vector3(-14, -10 + 5 * j, 9 - j * 3)
+			part(PANEL, clamp_base, Vector3(10, 4.3, 9), STEEL if j % 3 else OCHRE)
+			part(PANEL, clamp_base + Vector3.LEFT * 5, Vector3(1.7, 3.4, 6), FRAME)
+			part(PANEL, clamp_base + Vector3.LEFT * 6, Vector3(0.28, 0.7, 4.8), LAMP)
+			if j > 0:
+				pipe(clamp_base + Vector3(0, -5, 9), clamp_base + Vector3(0, 0, 6), 1.1, ARMOR)
+		if i in [3, 6]:
+			# Stripped transfer boom left above the teeth.
+			var foot := Vector3(-14, 5, 4)
+			for side: int in [-1, 1]:
+				var rail := foot + Vector3(0, 0, side * 4)
+				pipe(rail, rail + Vector3(-3, 26, 0), 0.85, OCHRE)
+			for j in 4:
+				var step := Vector3(-0.75, 6.5, 0)
+				var far := Vector3(0, 0, 4 if j % 2 else -4)
+				pipe(foot + step * j + far, foot + step * (j + 1) - far, 0.46, STEEL)
+			part(PANEL, foot + Vector3(-3, 26, 0), Vector3(6, 5, 12), ARMOR)
+
+	# Torn transverse pressure rings and longitudinal sections of the same
+	# hull. Gaps expose the inner conduits against the sky as the eye passes.
+	func wreck(i: int) -> void:
+		if i in [1, 3, 6, 9]:
+			var count := 6 + i % 5
+			for j in count:
+				var angle := (j - count * 0.5) * 0.29
+				var bend := Basis(Vector3.BACK, angle)
+				var hub := Vector3.LEFT * 23 + bend.x * 26
+				for side: int in [-1, 1]:
+					var spar := hub + Vector3(0, 0, side * 6)
+					part(PANEL, spar, Vector3(3, 8.6, 3), ARMOR if side == 1 else FRAME, bend)
+				part(PANEL, hub, Vector3(2.5, 1.8, 14), STEEL, bend)
+				if j > count / 2 or j == 0:
+					part(PANEL, hub + bend.x * 4, Vector3(5, 7.7, 19), STEEL, bend)
+					part(PANEL, hub + bend * Vector3(4, 0, 9.6), Vector3(2, 7.4, 1), OCHRE, bend)
+				if j % 3 == 2:
+					part(PANEL, hub + Vector3.BACK * 7.6, Vector3(0.7, 4, 0.3), LAMP, bend)
+			part(STONE, Vector3(16, 23, -13), Vector3(12, 9, 11), ORE, Basis(Vector3.RIGHT, i))
+			return
+		var sections := 3 + i % 4
+		for side: int in [-1, 1]:
+			var foot := Vector3(3, side * 8, 22)
+			pipe(foot, foot + Vector3(0, 0, -50), 2.3, FRAME)
+			for j in sections:
+				var joint := foot + Vector3.FORWARD * j * 8
+				pipe(joint, joint + Vector3.FORWARD * 2.7, 2.8, ARMOR)
+				pipe(joint, joint + Vector3(-10, side * 8, -3), 0.9, STEEL)
+				if j != 1 and (side < 0 or i % 3 == 2):
+					part(PANEL, joint + Vector3(-10, side * 4, -3), Vector3(3, 14, 7.4), STEEL)
+		for j in sections:
+			var keel := Vector3(3, 0, 18 - 8 * j)
+			part(PANEL, keel, Vector3(12, 15, 7.6), FRAME)
+			part(PANEL, keel + Vector3.LEFT * 6, Vector3(2, 10, 6.2), OCHRE if j == 0 else ARMOR)
+			part(PANEL, keel + Vector3.LEFT * 7, Vector3(1, 6, 4), FRAME)
+			for side: int in [-1, 1]:
+				part(PANEL, keel + Vector3(-7.6, side * 1.6, 0), Vector3(0.3, 0.7, 3), LAMP)
+		var end := Vector3(3, 0, -28)
+		pipe(end + Vector3.DOWN * 8, end + Vector3(-8, -16, -11), 1.6, OCHRE)
+		pipe(end + Vector3.UP * 8, end + Vector3(3, 12, -7), 1.4, STEEL)
 
 
 static func nebula_clouds(parent: Node3D, map: int) -> void:

@@ -368,12 +368,14 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		"Local fragments reuse the sector rock grain")
 	check(grit_surface.get_shader_parameter("close_chips") == (map in [1, 2]),
 		"Only Outer Patrol and Debris Fields use the close chip layer")
-	check(backdrop.has_node("SplitCrags") == (map in [1, 2]) and backdrop.has_node("StrippedDebris") == (map in [1, 2]),
+	check(backdrop.has_node("SplitCrags") == (map in [1, 2]) and backdrop.has_node("StrippedDebris") == (map in [1, 2])
+		and backdrop.has_node("BrokenWorks") == (map in [1, 2]),
 		"Only the occupied mineral fields have loose debris along gate lanes")
 	if map in [1, 2]:
 		check_mineral_passes(map, grit_surface.get_shader_parameter("wrap_basis"))
 		check_lane_passes(flight, map, backdrop.get_node("SplitCrags"), true)
 		check_lane_passes(flight, map, backdrop.get_node("StrippedDebris"), false)
+		check_works(flight, map, backdrop.get_node("BrokenWorks"))
 	check(grit.global_position == SectorMaps.origin(map)
 		and grit.custom_aabb.has_point(Vector3.RIGHT * Sector.MAP_RADIUS)
 		and grit_surface.get_shader_parameter("span") == SectorBackdrop.GRIT_SPAN,
@@ -477,6 +479,67 @@ func check_lane_passes(flight: Sector, map: int, layer: SectorBackdrop.GateDebri
 			occupied += int(visible)
 		check(occupied >= 40 and seen.size() >= (8 if close else 3),
 			"M%d %s keeps passing on the flanks across metres %d–%d" % [map + 1, layer.name, third * 250, (third + 1) * 250])
+
+
+func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) -> void:
+	var source := SectorBackdrop.BrokenWorks.new()
+	source.populate(map)
+	var pivots := {}
+	var triangles := 0
+	var gate := SectorMaps.gate_point(map, map - 1)
+	var clearance := INF
+	for shape in works.get_child_count():
+		var layer := works.get_child(shape) as MultiMeshInstance3D
+		var batch := layer.multimesh
+		check(batch.instance_count == source.poses[shape].size() and batch.use_custom_data
+			and layer.material_override == works.material and layer.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			"Stone and machinery reuse the same shadowless finish")
+		var vertices := batch.mesh.get_faces()
+		triangles += vertices.size() / 3 * batch.instance_count
+		for i in batch.instance_count:
+			var pose: Transform3D = source.poses[shape][i]
+			var anchor: Color = source.details[shape][i]
+			var pivot := pose.origin + Vector3(anchor.r, anchor.g, anchor.b)
+			pivots[pivot.snapped(Vector3.ONE * 0.1)] = true
+			for point in vertices:
+				clearance = minf(clearance, (pose * point).slide(gate.normalized()).length())
+	source.free()
+	check(works.get_child_count() == 3 and triangles <= 35000 and clearance > 25.0,
+		"M%d has three static batches with an open gate lane (%d triangles, %.1f m)" % [map + 1, triangles, clearance])
+	check(BrowserWarmup.probe_factories.has(SectorBackdrop.works_probe),
+		"First arrival uses a material drawn behind the menu")
+	var prior := flight.target
+	flight.target = flight.map_rosters[map].values()[0]
+	works._process(0.0)
+	var lock: Vector4 = works.material.get_shader_parameter("target")
+	var p := flight.target.global_position
+	flight.target = null
+	works._process(0.0)
+	check(lock == Vector4(p.x, p.y, p.z, 1) and works.material.get_shader_parameter("target") == Vector4.ZERO,
+		"Lock and release supply the correct world-space sightline for fading")
+	flight.target = prior
+
+	# Measure actual lateral travel in the chase view. A large but nearly
+	# stationary assembly on the horizon does not count as a close pass.
+	var arrival := SectorMaps.arrival(map, map - 1, 1) - SectorMaps.origin(map)
+	var ship := Transform3D(Basis.looking_at(-arrival), arrival)
+	var camera := (ship * Transform3D(flight.player.arm.basis, Pilot.ARM_POSITION)).translated_local(Vector3.BACK * Pilot.ARM_LENGTH)
+	var lens := Projection.create_perspective(75.0, 1.6, 0.1, 8500.0)
+	for third in 3:
+		var passes := {}
+		for step in range(50 * third, 50 * (third + 1)):
+			var eye := camera.translated(-ship.basis.z * step * 5.0).affine_inverse()
+			for pivot: Vector3 in pivots:
+				var a := eye * pivot
+				var b := eye * (pivot + ship.basis.z * 10.0)
+				if b.z >= 0.0 or a.length() > 160 or b.length() < 43:
+					continue
+				var here := frontier_screen_point(lens, a)
+				var next := frontier_screen_point(lens, b)
+				var delta := (here - next) * Vector2(960, 600)
+				if Rect2(0, 0, 1, 1).has_point(here) and delta.length() >= 26.0:
+					passes[pivot] = true
+		check(passes.size() >= 2, "M%d has successive fast passes in cruise third %d" % [map + 1, third + 1])
 
 
 func check_pier_turn(world: Node3D) -> void:
