@@ -313,29 +313,35 @@ func setup_pilot() -> void:
 		player.fired.connect(on_laser.bind(player))
 
 
-## Every map's aliens exist from the start, one map per step.
+## Permanent patrols and arena pools exist from the start, one map per step.
 func setup_aliens(map: int) -> void:
 	map_rosters[map] = {}
 	var kinds: Array = SectorMaps.MAPS[map]["aliens"]
 	for index in kinds.size():
-		var id := map * 100 + index
-		var enemy := Alien.new()
-		enemy.alien_id = id
-		enemy.map_id = map
-		enemy.name = "Alien%d" % id
-		enemy.kind = kinds[index]
-		enemy.home_position = SectorMaps.origin(map)
-		enemy.position = enemy.home_position
-		enemy.render_enabled = not dedicated_server
-		world_aliens[id] = enemy
-		map_rosters[map][id] = enemy
-		add_child(enemy)
+		var enemy := create_alien(map, map * 100 + index, kinds[index])
 		if SectorMaps.MAPS[map].get("instance", false):
 			GateRun.dormant(enemy)
 		elif dedicated_server or not client_only:
 			relocate_alien(enemy)
-		enemy.destroyed.connect(on_destroyed)
-		enemy.fired.connect(on_laser.bind(enemy))
+
+
+func create_alien(map: int, id: int, kind: String) -> Alien:
+	var enemy := Alien.new()
+	enemy.alien_id = id
+	enemy.map_id = map
+	enemy.name = "Alien%d" % id
+	enemy.kind = kind
+	enemy.home_position = SectorMaps.origin(map)
+	enemy.position = enemy.home_position
+	enemy.render_enabled = not dedicated_server
+	world_aliens[id] = enemy
+	map_rosters[map][id] = enemy
+	if map == map_id:
+		aliens[id] = enemy
+	add_child(enemy)
+	enemy.destroyed.connect(on_destroyed)
+	enemy.fired.connect(on_laser.bind(enemy))
+	return enemy
 
 
 func setup_roster() -> void:
@@ -782,7 +788,7 @@ func alien_home_clear(point: Vector3, enemy: Alien) -> bool:
 		if point.distance_to(SectorMaps.gate_position(enemy.map_id, destination)) < float(enemy.tuning()["detection"]) + SectorMaps.PROTECTION_RADIUS + 35.0:
 			return false
 	for other: Alien in world_aliens.values():
-		if other != enemy and other.map_id == enemy.map_id and point.distance_to(other.home_position) < 180.0:
+		if other != enemy and other.map_id == enemy.map_id and (other.alive or not other.interceptor) and point.distance_to(other.home_position) < 180.0:
 			return false
 	# Use built collider dimensions; this also works before the first physics tick.
 	for collider: CollisionShape3D in find_children("*", "CollisionShape3D", true, false):
@@ -1037,6 +1043,16 @@ func request_repair() -> bool:
 func story_state() -> Dictionary:
 	var inventory := session.combat.inventory
 	return Story.state(inventory) if session.active and not inventory.is_empty() else {}
+
+
+## Predictable orbits need no snapshot buffer delay. Use the smoothed server
+## timeline between packets and sample the same phase for art, HUD and steering.
+func story_site() -> Dictionary:
+	var clock := session.clock
+	var tick := float(session.net_stats.server_tick)
+	if clock.synced:
+		tick = clock.render_tick() + clock.delay * ServerClock.TICK_RATE + Engine.get_physics_interpolation_fraction()
+	return Story.site(story_state(), map_id, tick)
 
 
 func notify(message: String) -> void:

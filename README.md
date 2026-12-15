@@ -51,9 +51,9 @@ for offline or multiplayer play. See the [player guide](docs/PLAYING.md) to get 
 
 ### Current compatibility
 
-The current network schema is **28** (`FlightSession.NETWORK_SCHEMA`), including
-four-map membership, transfers, Twin Tidal Docks collision and launch positions,
-local relays, shared construction, cruise prediction, owner-only pilot progress and
+The current network schema is **29** (`FlightSession.NETWORK_SCHEMA`), including
+four-map membership, transfers, the shared collision layout, local relays,
+shared construction, cruise prediction, campaign interceptors, owner-only pilot progress and
 batched binary world snapshots. Clients and servers must use
 matching builds and protocol fingerprints; the connection handshake rejects
 incompatible builds before gameplay. **Save schema 8** governs the pilot snapshot
@@ -61,7 +61,7 @@ and combat journal. Update the provisioning tool alongside the server and back u
 the entire data directory before upgrading. See [Saves, backups and recovery](#saves-backups-and-recovery)
 for migration and rollback instructions.
 
-The server supports **ten client pilots**, with no host player. It controls movement, boost, all twenty aliens across four maps, gates, damage, repairs, rewards, destruction and respawning. It keeps running when the last player leaves.
+The server supports **ten client pilots**, with no host player. It controls movement, boost, twenty roaming aliens across four maps, up to two campaign interceptors per map, gates, damage, repairs, rewards, destruction and respawning. It keeps running when the last player leaves.
 
 See the [deployment guide](DEPLOYMENT.md) for VPS setup, releases and preview servers.
 The [player guide](docs/PLAYING.md#connections-and-multiplayer) covers joining and reconnecting.

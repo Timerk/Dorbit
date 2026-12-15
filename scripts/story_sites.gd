@@ -238,7 +238,7 @@ func _process(delta: float) -> void:
 		return
 	observe(story)
 	track_tips(delta)
-	var step := Story.site(story, sector.map_id, sector.session.net_stats.server_tick)
+	var step := sector.story_site()
 	beacon.visible = sector.map_id == 0
 	if beacon_lit != (int(story["step"]) > Story.BEACON_STEP):
 		set_lit(not beacon_lit)

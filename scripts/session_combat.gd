@@ -22,6 +22,7 @@ var lab_snapshot: Dictionary = {}
 
 # Server-side Vashar Gate run; clients keep the latest published summary.
 var gate := GateRun.new(self)
+var intercepts := preload("res://scripts/story_intercepts.gd").new()
 var gate_summary: Dictionary = {"active": false}
 var part_rng := RandomNumberGenerator.new()
 
@@ -438,6 +439,10 @@ func tick(delta: float) -> void:
 		phase_started = Time.get_ticks_usec()
 	for alien: Alien in sector.world_aliens.values():
 		alien.tick_combat(delta)
+		if alien.interceptor and (not alien.alive or alien.returning):
+			if alien.alive:
+				GateRun.dormant(alien)
+			continue
 		if alien.alive:
 			alien.fly(delta, choose_target(alien), Sector.STATION_POSITION)
 		elif not GalaxyGates.is_arena(alien.map_id): # The gate run owns arena spawns.
@@ -614,6 +619,8 @@ func tick_story(id: int, delta: float) -> bool:
 		return true
 	var ship := session.ships[id]
 	var site := Story.site(story, ship.map_id, session.server_tick)
+	if site.has("intercept"):
+		intercepts.approach(session, id, site)
 	if site.is_empty() or not Story.on_site(site, ship):
 		records[id]["scan"] = 0.0
 		return true
@@ -907,6 +914,8 @@ func update_local(data: Dictionary, sequence: int = -1) -> void:
 ## respawn or the end of a return home) snaps to it and starts a new buffer.
 func apply_alien(data: Dictionary, tick: int = 0) -> void:
 	var alien: Alien = session.sector.world_aliens.get(data["id"])
+	if alien == null and data["map"] == session.sector.map_id:
+		alien = intercepts.slot(session.sector, data["map"], data["id"], data["kind"])
 	if alien == null or alien.kind != data["kind"] or alien.map_id != session.sector.map_id:
 		return
 	var reset: bool = alien.life != data["encounter"] or alien.alive != data["alive"]
@@ -981,6 +990,7 @@ func show_explosion(location: Vector3, diameter: float, visit: int = -1) -> void
 
 
 func finish() -> void:
+	intercepts.finish(session.sector)
 	trading.trades.clear()
 	trade_state = {}
 	trade_candidates = []

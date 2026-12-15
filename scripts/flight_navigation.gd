@@ -316,7 +316,7 @@ func contacts_current() -> bool:
 	if contact_cache_map != sector.map_id:
 		return false
 	var index: int = SectorMaps.links(sector.map_id, sector.open_rift).size() + (1 if sector.map_id == 0 else 0)
-	var site := Story.site(sector.story_state(), sector.map_id, sector.session.net_stats.server_tick)
+	var site := sector.story_site()
 	if not site.is_empty():
 		if index >= contact_cache.size() or contact_cache[index]["key"] != "story_" + site["id"]:
 			return false
@@ -373,7 +373,7 @@ func build_contacts() -> Array[Dictionary]:
 		result.append({"key": "station", "name": "Outpost 01", "position": Sector.STATION_POSITION, "color": FlightHud.GREEN, "ship": null})
 	for map: int in SectorMaps.links(sector.map_id, sector.open_rift):
 		result.append({"key": "gate%d" % map, "name": SectorMaps.gate_label(map).capitalize() if GalaxyGates.is_arena(map) else "Gate to " + SectorMaps.code(map), "position": SectorMaps.gate_position(sector.map_id, map), "color": SectorMaps.MAPS[map]["color"], "ship": null})
-	var site := Story.site(sector.story_state(), sector.map_id, sector.session.net_stats.server_tick)
+	var site := sector.story_site()
 	if not site.is_empty():
 		result.append({"key": "story_" + site["id"], "name": "Objective: " + site["site"], "position": Story.site_position(site), "color": StorySites.GOLD, "ship": null})
 	for enemy: Alien in sector.aliens.values():

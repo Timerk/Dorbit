@@ -1705,7 +1705,7 @@ func draw_flight() -> void:
 		alien_marker(sector.target as Alien)
 	draw_gate_parts()
 	var story := sector.story_state()
-	var site := Story.site(story, sector.map_id, sector.session.net_stats.server_tick)
+	var site := sector.story_site()
 	if not site.is_empty():
 		if site.get("align", false) and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
 			draw_objective_marker(ExpeditionSites.hub(sector.map_id), "AIM")
