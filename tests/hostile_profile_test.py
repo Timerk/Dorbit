@@ -79,3 +79,7 @@ class HostileProfileTest(unittest.TestCase):
         self.check_profile("Sentinel", 12.0,
                            solid=[(1.6, 1.50), (2.43, .60), (.40, -.98), (2.6, -1.48)],
                            gaps=[(.72, 1.28), (2.55, 1.14), (1.45, -1.03)])
+
+
+if __name__ == "__main__":
+    unittest.main()
