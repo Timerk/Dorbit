@@ -13,7 +13,8 @@ func run() -> void:
 	sector.show_performance = false
 	check(sector.map_scenery.keys() == [0], "Rendered startup contains only home scenery")
 	var navigation := sector.hud.navigation
-	for pixels in [Vector2i(960, 600), Vector2i(1280, 720), Vector2i(1920,1080)]:
+	# Return to 1080p for the gate playthrough after checking the larger chart.
+	for pixels in [Vector2i(960, 600), Vector2i(1280, 720), Vector2i(2560, 1440), Vector2i(1920, 1080)]:
 		root.size = pixels
 		root.content_scale_size = pixels
 		DisplayServer.window_set_size(pixels)
@@ -25,6 +26,8 @@ func run() -> void:
 		await capture("connected-map-network-%d" % pixels.x)
 		check(Rect2(Vector2.ZERO, Vector2(pixels)).encloses(navigation.overview.get_global_rect()), "Connections view fits the %d window" % pixels.x)
 		var chart := navigation.network_plot
+		if pixels.x == 2560:
+			check(chart.map_rect(0).size.y >= 280, "Desktop route cards expand with the available chart height")
 		for map: int in SectorMaps.network_maps():
 			check(Rect2(Vector2.ZERO, chart.size).encloses(chart.map_rect(map)), "Image card remains inside the map canvas")
 			check(chart.PICTURES[map].get_width() >= 720, "Every card uses a detailed sector capture")
