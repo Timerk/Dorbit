@@ -357,6 +357,8 @@ func update_geometry() -> void:
 	var pitch := 71.0
 	var tile_height := 80.0
 	if needs_dock(rect):
+		if sector.hud.compact_panel("ammo"):
+			tile_height = 64.0
 		# A raised row can cover the chase hull even when it clears the reticle.
 		# Fit the space between status cards, wrapping in shortcut order.
 		var room := area.x - 2 * (FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH + 8)
