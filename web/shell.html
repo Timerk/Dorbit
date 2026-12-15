@@ -1005,6 +1005,13 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 			return;
 		}
 		playing = true;
+		// Both buttons (including keyboard activation) own the user gesture.
+		// Resume before fullscreen can consume it. Do not await either request.
+		if (audioContext && audioContext.state !== 'running') {
+			audioContext.resume().catch(function (error) {
+				console.warn('Audio will retry on game input.', error);
+			});
+		}
 		if (fullscreen) {
 			requestFullscreen();
 		}
@@ -1088,13 +1095,22 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		}
 	}
 
+	let audioContext = null;
+	let warmed = false;
 	window.dorbitGraphics = {
+		bindAudio: function (context) {
+			audioContext = context;
+		},
+		get audible() {
+			return playing && warmed && (!audioContext || audioContext.state === 'running');
+		},
 		progress: function (done, total) {
 			if (engineStarted && !readyShown && total > 0) {
 				showProgress(PREPARING, done + ' / ' + total, Math.min(1, done / total));
 			}
 		},
 		ready: function () {
+			warmed = true;
 			graphicsReady = true;
 			showReady();
 		},

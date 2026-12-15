@@ -60,6 +60,9 @@ func setup(bus: StringName) -> void:
 			endings[ending] = load("res://assets/audio/score/%s.ogg" % ending)
 	for reply in ["signal", "chime", "uplink"]:
 		replies.append(load("res://assets/audio/score/%s.ogg" % reply))
+
+
+func start() -> void:
 	# Enqueue together so even the first attack falls in the same mix block.
 	AudioServer.lock()
 	exploration.play()

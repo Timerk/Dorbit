@@ -10,6 +10,11 @@ run/flush_stdout_on_print=true
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/description="A first playable space encounter."
 
+[audio]
+; The single-threaded Web export refills its stereo worklet on the main
+; thread. Allow two busy 30 FPS frames without changing desktop latency.
+driver/output_latency.web=85
+
 [editor]
 ; Godot 4.7.2 can crash importing fonts from worker threads in clean CI builds.
 import/use_multiple_threads=false

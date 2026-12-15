@@ -48,6 +48,7 @@ var engagement := 0.0
 var previous_kills := -1
 var cleared := false
 var danger := 0.0
+var waiting_for_play := false
 
 
 func _ready() -> void:
@@ -81,6 +82,20 @@ func _ready() -> void:
 	space.setup(mix.background)
 	combat.setup(mix.effects)
 	score.setup(mix.music)
+	if OS.has_feature("web"):
+		# Local eval runs in Godot's module scope. Bind the actual 4.7 Web
+		# driver context, leaving native canvas activation as a fallback if
+		# the driver or shell changes. No substitute context or simulated key.
+		waiting_for_play = bool(JavaScriptBridge.eval("""
+			(() => {
+				const page = window.dorbitGraphics;
+				if (!page || !page.bindAudio) return false;
+				page.bindAudio(typeof GodotAudio !== "undefined" ? GodotAudio.ctx : null);
+				return true;
+			})()
+		"""))
+	if not waiting_for_play:
+		score.start()
 	for item: Array in UI.values():
 		clips[item[0]] = load(BANK + item[0] + ".wav")
 	for id: String in ["departure", "release", "dock", "transit"]:
@@ -148,6 +163,8 @@ func matches_launch(origin: Vector3, count: int = 1) -> bool:
 
 
 func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
+	if waiting_for_play:
+		return
 	if cue == "purchase":
 		play_ui(cue)
 		return
@@ -159,7 +176,7 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 
 
 func play_ui(cue: String) -> void:
-	if muted or master * effects <= 0.0 or not UI.has(cue) or not is_inside_tree():
+	if waiting_for_play or muted or master * effects <= 0.0 or not UI.has(cue) or not is_inside_tree():
 		return
 	var item: Array = UI[cue]
 	var now := Time.get_ticks_msec()
@@ -183,7 +200,7 @@ func play_ui(cue: String) -> void:
 
 
 func travel(id: String) -> void:
-	if transition == null:
+	if waiting_for_play or transition == null:
 		return
 	combat.stop()
 	engagement = 0.0
@@ -199,6 +216,11 @@ func travel(id: String) -> void:
 func _process(delta: float) -> void:
 	if not sector.setup_done:
 		return
+	if waiting_for_play:
+		if not JavaScriptBridge.eval("window.dorbitGraphics.audible", true):
+			return
+		waiting_for_play = false
+		score.start()
 	var pilot := sector.player
 	var disconnected := sector.client_only and not sector.session.active
 	var docked := sector.preflight or disconnected
