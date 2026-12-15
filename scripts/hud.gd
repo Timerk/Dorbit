@@ -21,6 +21,7 @@ const OUTPOST_TOWER := AABB(Vector3(-46, -12, -35), Vector3(92, 220, 62))
 ## Ship and target status cards in the bottom corners.
 const CARD_WIDTH := 290.0
 const CARD_HEIGHT := 174.0
+const TARGET_PROMPT_HEIGHT := 56.0
 const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 const DIAMOND_TIPS := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
@@ -744,8 +745,18 @@ func ship_rect() -> Rect2:
 	return status_rect("ship", SIDE_MARGIN)
 
 
-func target_rect() -> Rect2:
+func target_slot() -> Rect2:
 	return status_rect("target", size.x - SIDE_MARGIN - CARD_WIDTH)
+
+
+func target_rect() -> Rect2:
+	var rect := target_slot()
+	# Keep the next lock prompt beside the quickslots. The station actions
+	# stay above the full slot so they never jump when the lock changes.
+	if combat_focus() and not is_instance_valid(sector.target) and not layout.placed("target"):
+		rect.position.y = rect.end.y - TARGET_PROMPT_HEIGHT
+		rect.size.y = TARGET_PROMPT_HEIGHT
+	return rect
 
 
 func combat_focus() -> bool:
@@ -1309,7 +1320,7 @@ func draw_station_actions() -> void:
 	# introduces the station shortcuts; an idle one waits for that step.
 	if not layout.begin_draw(self, "station", away and player.robot_repairing and not layout.editing):
 		return
-	var rect := Rect2(target_rect().position - Vector2(0, 88 if sector.session.active else 66), Vector2(290, 78 if sector.session.active else 56))
+	var rect := layout.default_rect("station")
 	panel(rect, GREEN if player.robot_repairing else AMBER)
 	if away and not layout.editing:
 		text_at(rect.position + Vector2(12, 21), bound("%s  REPAIR ROBOT", "repair"), 16, AMBER)
@@ -1697,6 +1708,11 @@ func draw_speed() -> void:
 
 func draw_target_panel() -> void:
 	var rect := target_rect()
+	if rect.size.y == TARGET_PROMPT_HEIGHT:
+		panel(rect, MUTED)
+		text_at(rect.position + Vector2(18, 22), "NO TARGET", 16, MUTED)
+		text_at(rect.position + Vector2(18, 43), bound("%s or %s to lock", "cycle_target", "select_target"), 16, INK, 250)
+		return
 	var enemy := sector.target as Alien
 	var valid := is_instance_valid(enemy)
 	var glow := 0.5

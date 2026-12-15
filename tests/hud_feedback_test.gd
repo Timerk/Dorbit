@@ -415,7 +415,12 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	var other := sector.aliens[2]
 	var previous_position := other.global_position
 	var camera := sector.player.camera
+	var card := hud.target_rect()
+	var station := hud.layout.rect_for("station")
 	sector.target = null
+	var prompt := hud.target_rect()
+	check(prompt.end == card.end and prompt.size.y < card.size.y, "Between locks only the next lock prompt remains at the foot of the target card")
+	check(hud.layout.rect_for("station") == station, "Clearing a lock keeps repair controls still")
 	alien.global_position = camera.project_position(hud.size * hud.ui_scale * 0.5, 65)
 	other.global_position = camera.project_position(hud.size * hud.ui_scale * 0.5, 95)
 	hud.combat_contact = hud.primary_threat()
@@ -439,6 +444,7 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	alien.global_position = original
 	sector.target = alien
 	hud.combat_contact = null
+	check(hud.target_rect() == card, "Reacquiring a lock immediately restores the meters")
 	hud.layout.editing = true
 	check(not hud.combat_focus() and not nav.fold_guidance(selected), "Layout editing restores the instruments")
 	hud.layout.editing = false

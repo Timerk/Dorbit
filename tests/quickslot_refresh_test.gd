@@ -34,6 +34,12 @@ func run() -> void:
 	player.ammo["x2"] = 0
 	bar.refresh_tiles()
 	check(tile.amount.text == "0" and tile.amount.get_theme_color("font_color") == FlightHud.RED and notices[0] == 1, "Running out updates the count and colour once")
+	check(tile.art.self_modulate.a < 0.5 and not tile.disabled, "Spent ammo recedes without disabling selection")
+	bar.begin_editing()
+	check(tile.art.self_modulate == Color.WHITE, "Editing restores full item art even for an empty stack")
+	bar.close_picker()
+	bar.refresh_tiles()
+	check(tile.art.self_modulate.a < 0.5, "Closing the picker restores flight contrast")
 
 	player.ammo_type = "x2"
 	bar.refresh_tiles()
@@ -73,6 +79,7 @@ func run() -> void:
 	var shown_before := picker_tile.amount.text
 	player.ammo["x2"] = 777
 	bar.refresh_tiles()
+	check(tile.art.self_modulate == Color.WHITE, "Restocking restores the icon in flight")
 	check(picker_tile.amount.text == shown_before, "Hidden picker tiles are not refreshed")
 	bar.begin_editing()
 	check(bar.tiles[9].title.text == "Empty", "Editing identifies the free slot")

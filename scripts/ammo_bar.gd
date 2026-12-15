@@ -421,11 +421,13 @@ func state_for(action: String, detailed := false) -> Dictionary:
 		if Ammunition.TYPES.has(kind):
 			var amount := int(ship.ammo.get(kind, 0))
 			var ammo_name: String = Ammunition.TYPES[kind]["name"]
-			return {"name": ammo_name, "icon": icon(kind), "count": compact_count(amount), "active": ship.ammo_type == kind, "color": FlightHud.INK if amount >= maxi(1, ship.laser_count) else FlightHud.RED, "tooltip": "%s / %dx laser damage / %s shots\n%d rounds per volley (%d installed lasers)" % [ammo_name, Ammunition.TYPES[kind]["multiplier"], StationShop.credits_text(amount), ship.laser_count, ship.laser_count] if detailed else ""}
+			var stocked := amount >= maxi(1, ship.laser_count)
+			return {"name": ammo_name, "icon": icon(kind), "count": compact_count(amount), "active": ship.ammo_type == kind, "depleted": not stocked, "color": FlightHud.INK if stocked else FlightHud.RED, "tooltip": "%s / %dx laser damage / %s shots\n%d rounds per volley (%d installed lasers)" % [ammo_name, Ammunition.TYPES[kind]["multiplier"], StationShop.credits_text(amount), ship.laser_count, ship.laser_count] if detailed else ""}
 		if Ammunition.ROCKETS.has(kind):
 			var rockets := ship.rockets
 			var amount := rockets.available(kind)
-			return {"name": Ammunition.ROCKETS[kind]["name"], "icon": icon(kind), "count": compact_count(amount), "active": kind in [rockets.single_type, rockets.launcher_type], "color": FlightHud.INK if amount > 0 else FlightHud.RED, "tooltip": "%s\n%s\n%s available / select ammunition" % [Ammunition.ROCKETS[kind]["name"], StationShop.ammo_description(kind), StationShop.credits_text(amount)] if detailed else ""}
+			var stocked := amount > 0
+			return {"name": Ammunition.ROCKETS[kind]["name"], "icon": icon(kind), "count": compact_count(amount), "active": kind in [rockets.single_type, rockets.launcher_type], "depleted": not stocked, "color": FlightHud.INK if stocked else FlightHud.RED, "tooltip": "%s\n%s\n%s available / select ammunition" % [Ammunition.ROCKETS[kind]["name"], StationShop.ammo_description(kind), StationShop.credits_text(amount)] if detailed else ""}
 	if action.begins_with("rocket:"):
 		var rockets := ship.rockets
 		if action == "rocket:single":

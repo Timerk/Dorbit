@@ -92,7 +92,8 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	var selected: bool = active or (bar.slot_editing and slot >= 0 and slot == bar.selected_slot)
 	var locked: bool = not bar.slot_editing and (bar.sector.hud.layout.editing or not state.get("available", true))
 	var count: String = state.get("compact", state.get("count", "")).replace("\n", " ") if compact else state.get("count", "")
-	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, narrow]
+	var depleted: bool = slot >= 0 and not bar.slot_editing and state.get("depleted", false)
+	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, narrow]
 	if narrow:
 		next[1] = state.get("short_name", next[1])
 		next[3] = state.get("short_count", count)
@@ -114,6 +115,7 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	key_label.text = shortcut
 	title.text = next[1]
 	art.texture = next[2]
+	art.self_modulate = Color(1, 1, 1, 0.4) if depleted else Color.WHITE
 	amount.text = next[3]
 	if font_size != (11 if compact else 13):
 		font_size = 11 if compact else 13
