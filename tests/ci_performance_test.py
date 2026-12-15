@@ -59,6 +59,21 @@ class CacheTest(unittest.TestCase):
         (self.root / 'game.gd').write_text('Changed runtime script')
         self.assertEqual(self.restored(), ['a.glb', 'b.svg'])
 
+    def test_web_output_latency_keeps_pre_audio_cache(self):
+        project = self.root / 'project.godot'
+        original = project.read_text()
+        for latency in (85, 42):
+            audio = f'[audio]\n; Web worklet queue\ndriver/output_latency.web={latency}\n\n'
+            project.write_text(original.replace('[rendering]', audio + '[rendering]'))
+            self.assertEqual(self.restored(), ['a.glb', 'b.svg'])
+        project.write_text(project.read_text().replace('[audio]', '[audio]\nnew_import_setting=true'))
+        self.assertEqual(self.restored(), [])
+
+    def test_output_latency_in_another_section_still_invalidates(self):
+        project = self.root / 'project.godot'
+        project.write_text(project.read_text() + 'driver/output_latency.web=85\n')
+        self.assertEqual(self.restored(), [])
+
     def test_source_and_settings_invalidate_only_affected_asset(self):
         for filename in ('b.svg', 'b.svg.import'):
             with self.subTest(filename=filename):

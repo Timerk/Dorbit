@@ -19,10 +19,29 @@ def digest(data: bytes) -> str:
 
 
 def context(project: Path) -> str:
-    # Only discard a known runtime-only setting; unknown settings invalidate.
-    settings = '\n'.join(line.strip() for line in (project / 'project.godot').read_text().splitlines()
-                         if line.strip() and not line.lstrip().startswith(';')
-                         and not line.strip().startswith('run/flush_stdout_on_print='))
+    # Web playback latency affects the worklet queue, not imported audio.
+    # Defer the header so a latency-only section matches pre-audio manifests.
+    lines = []
+    section = ''
+    pending_audio = False
+    for raw in (project / 'project.godot').read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith(';'):
+            continue
+        if line.startswith('['):
+            section = line
+            pending_audio = section == '[audio]'
+            if pending_audio:
+                continue
+        if section == '[application]' and line.startswith('run/flush_stdout_on_print='):
+            continue
+        if section == '[audio]' and line.startswith('driver/output_latency.web='):
+            continue
+        if pending_audio:
+            lines.append('[audio]')
+            pending_audio = False
+        lines.append(line)
+    settings = '\n'.join(lines)
     return digest(f'{VERSION}\n{sys.platform}\nGodot-4.7.2\n{settings}'.encode())
 
 
