@@ -765,6 +765,7 @@ static func mineral_grit(parent: Node3D, map: int, sun_direction: Vector3) -> vo
 	surface.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
 	surface.set_shader_parameter("sun_direction", sun_direction)
 	surface.set_shader_parameter("mineral", ROCK_TINTS[map])
+	surface.set_shader_parameter("close_chips", map in [1, 2])
 	surface.set_shader_parameter("station_radius", Sector.PROTECTION_RADIUS if map == 0 else 0.0)
 	surface.set_shader_parameter("station_position", Sector.STATION_POSITION)
 	var grit := MultiMeshInstance3D.new()
@@ -926,6 +927,15 @@ static func severed_drive(parent: Node3D) -> void:
 		hull.tube(base, base + basis * Vector3(-159, 21 * side, 0), 9, 1)
 		hull.box(base + basis * Vector3(0, 35, 0), Vector3(122, 8, 23), 1, tilt)
 	var materials := palette()
+	# Blue light reflected from the cold side of the torn bulkhead separates
+	# the two engine shells and exposed spars from the red dust behind them.
+	for i in [0, 1]:
+		var alloy := materials[i] as StandardMaterial3D
+		alloy.emission_enabled = true
+		alloy.emission = Color("33445b") if i == 0 else Color("50627a")
+		alloy.emission_energy_multiplier = 0.62
+		alloy.emission_texture = alloy.albedo_texture
+		alloy.albedo_color = Color("8795a7") if i == 0 else Color("c2b9a2")
 	materials[3] = SectorVisuals.material(Color("ffb454"), true)
 	# Below the arrival transcript. Keep the drive bells in view as the
 	# pilot travels into M3 and the trusses sweep past the gate.

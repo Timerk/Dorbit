@@ -8,6 +8,7 @@ uniform vec4 mineral : source_color;
 uniform sampler2D stone : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec3 station_position;
 uniform float station_radius;
+uniform bool close_chips;
 
 varying float opacity;
 varying vec3 lighting;
@@ -16,8 +17,12 @@ varying vec2 stone_uv;
 void vertex() {
 	// Subtract the sector origin before wrapping, even on the outer maps.
 	vec3 camera = CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz;
-	vec3 cell = INSTANCE_CUSTOM.xyz * span - transpose(wrap_basis) * camera;
-	vec3 delta = wrap_basis * (mod(cell + span * 0.5, vec3(span)) - span * 0.5);
+	// The smallest chip from each cluster occupies a second, nearer volume.
+	// Its parallax comes entirely from flight, including braking and reverse.
+	bool near_field = close_chips && INSTANCE_ID % 3 == 2;
+	float extent = near_field ? 148.0 : span;
+	vec3 cell = INSTANCE_CUSTOM.xyz * extent - transpose(wrap_basis) * camera;
+	vec3 delta = wrap_basis * (mod(cell + extent * 0.5, vec3(extent)) - extent * 0.5);
 	vec3 center = mat3(VIEW_MATRIX) * delta;
 	float range_m = length(delta);
 	mat3 axes = mat3(MODEL_MATRIX);
@@ -28,7 +33,8 @@ void vertex() {
 	// or a cell boundary and retire the smallest chips before they shimmer.
 	vec2 sight = center.xy * vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]) / depth;
 	opacity = smoothstep(0.20, 0.48, length(sight * vec2(1.0, 0.60)));
-	opacity *= smoothstep(32.0, 66.0, range_m) * (1.0 - smoothstep(121.0, 0.49 * span, range_m));
+	opacity *= near_field ? smoothstep(14.0, 28.0, range_m) * (1.0 - smoothstep(46.0, 70.0, range_m))
+		: smoothstep(32.0, 66.0, range_m) * (1.0 - smoothstep(121.0, 0.49 * span, range_m));
 	float pixels = size.y * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y / (2.0 * depth);
 	opacity *= smoothstep(1.3, 4.0, abs(pixels));
 	if (station_radius > 0.0) {
@@ -55,6 +61,10 @@ void vertex() {
 		vec3 tint = mix(mineral.rgb, vec3(0.57, 0.72, 0.89), chip);
 		lighting = vec3(0.018, 0.036, 0.074) * (0.55 + edge * edge * 2.5);
 		lighting += tint * vec3(1.0, 0.88, 0.75) * sun * (0.83 + edge * edge * 1.95);
+		if (near_field) {
+			// A cold rim on the broken facet stays visible past the dark dust lanes.
+			lighting += vec3(0.06, 0.12, 0.21) * (0.4 + 1.9 * edge * edge);
+		}
 		// Planar coordinates per facet keep the grain fixed as we fly past.
 		vec3 axis = abs(NORMAL);
 		stone_uv = axis.z > max(axis.x, axis.y) ? VERTEX.xy : (axis.x > axis.y ? VERTEX.yz : VERTEX.xz);

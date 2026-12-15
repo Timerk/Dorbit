@@ -362,6 +362,8 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		"Faceted mineral fragments and dust share one bounded shadowless batch")
 	check(grit_surface.get_shader_parameter("stone") == surface.albedo_texture,
 		"Local fragments reuse the sector rock grain")
+	check(grit_surface.get_shader_parameter("close_chips") == (map in [1, 2]),
+		"Only Outer Patrol and Debris Fields use the close chip layer")
 	if map in [1, 2]:
 		check_mineral_passes(map, grit_surface.get_shader_parameter("wrap_basis"))
 	check(grit.global_position == SectorMaps.origin(map)
