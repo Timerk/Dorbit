@@ -12,7 +12,8 @@ described below. Deploy preview is outside its scope.
   recursively referenced dependencies, project context and cached output hashes.
   It copies only matching derived files into `.godot/imported`; affected resources
   are cold. Unknown project setting changes invalidate all entries. The known
-  runtime-only stdout-flush setting and comments do not invalidate imports.
+  runtime-only stdout flush and Web audio output latency settings and comments
+  do not invalidate imports.
   Successful builds capture a manifest using inputs recorded before Godot rewrites
   import metadata. No tracked source or editor index is restored.
 - Both CI jobs use two test workers after one import. Each test group has a fresh
@@ -32,7 +33,9 @@ described below. Deploy preview is outside its scope.
 - Validation uploads ZIP/TAR.GZ artifacts with outer `compression-level: 0`.
   Inner packages, provenance and release consumers keep their existing format.
 
-Preview retains its existing workflow and legacy exact-input import-cache path.
+Validation and preview allow 50 minutes per platform build. A cold import alone
+took 21–22 minutes on the hosted runners after the audio merge. Preview restores
+trusted main caches read-only. Its deployment job retains a 30-minute limit.
 Its cache migration belongs to the separate preview work.
 
 ## Implementation validation
