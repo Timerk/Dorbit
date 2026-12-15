@@ -316,7 +316,11 @@ func check_radio_focus(hud: FlightHud) -> void:
 	sites.observe(story)
 	var target := sector.target
 	sector.target = null
+	var prior_velocity := sector.player.velocity
+	sector.player.velocity = Vector3.ZERO
 	hud.shield_depleted = true
+	check(not hud.defer_controls(), "Stopping with empty shields keeps the weapon bindings available")
+	sector.player.velocity = Vector3.FORWARD * 30.0
 	check(hud.defer_controls(), "The rocket lesson yields while escaping without shields")
 	hud.layout.entries["tutorial"] = {"visible": true}
 	check(not hud.defer_controls(), "A saved lesson stays available during escape")
@@ -329,6 +333,7 @@ func check_radio_focus(hud: FlightHud) -> void:
 	sector.target = null
 	hud.shield_recovery = 0.0
 	check(not hud.defer_controls(), "The complete lesson returns on recovery")
+	sector.player.velocity = prior_velocity
 	sector.target = target
 	var reading := sites.comm_time
 	hud.combat_remaining = 3.0

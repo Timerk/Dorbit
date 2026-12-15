@@ -1370,9 +1370,10 @@ func defer_controls() -> bool:
 	# controls. Leave the lesson available at rest and after disengagement.
 	if fold_flight_tips() and sector.player.velocity.length_squared() > 0.25:
 		return true
-	# Don't re-teach the weapons between kills while the pilot is exposed.
-	# Another lock restores the bindings immediately, even before regen.
+	# Make room while withdrawing. Stopping to read the lesson or locking
+	# another target restores the bindings, even before regen.
 	if not layout.editing and not layout.entries.has("tutorial") and not is_instance_valid(sector.target) \
+			and sector.player.velocity.length_squared() > 0.25 \
 			and (shield_depleted or shield_recovery > 0.0) and is_instance_valid(sector.story_sites) \
 			and sector.story_sites.tips == Story.CONTROLS["heavier_resistance"]:
 		return true
