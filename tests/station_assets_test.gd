@@ -177,14 +177,18 @@ func check_service_traffic(station: Node3D) -> bool:
 	for collider: CollisionShape3D in station.find_children("*", "CollisionShape3D", true, false):
 		var size := (collider.shape as BoxShape3D).size
 		boxes.append(AABB(collider.global_position - size * 0.5, size).grow(0.28))
-	if not check_pumps(ops, boxes):
+	if not check_pumps(ops, boxes) or not check_tender(ops):
 		return false
 	for i in range(ops.facade_end, ops.shoes):
 		var start := Vector3.ZERO
 		var finish := Vector3.ZERO
-		if i >= ops.port:
+		if i >= ops.starboard:
 			start = Vector3.UP * StationOperations.inspection_height(0.0)
 			finish = Vector3.UP * StationOperations.inspection_height(5.0)
+		elif i >= ops.tender:
+			var axis := 1 if i >= ops.consignment else 0
+			start = Vector3.UP * StationOperations.tender_position(17.0)[axis]
+			finish = Vector3.UP * StationOperations.tender_position(7.0)[axis]
 		elif i >= ops.sled:
 			start = Vector3.RIGHT * inner
 			finish = Vector3.RIGHT * outer
@@ -221,6 +225,46 @@ func check_service_traffic(station: Node3D) -> bool:
 			if not supported:
 				fail("A transfer carrier runs off its rail.")
 				return false
+	return true
+
+
+func check_tender(ops: StationOperations) -> bool:
+	var arm := StationOperations.tender_position(17.0)
+	var pier := StationOperations.tender_position(7.0)
+	if pier.x - arm.x < 40.0 or arm.x - arm.y < 5.0 or pier.y - pier.x < 5.0 \
+			or arm != StationOperations.tender_position(17.4) or pier != StationOperations.tender_position(7.4):
+		fail("The tender must dwell with its cargo extended at the wing and the pier.")
+		return false
+	var mesh_bounds := ops.multimesh.mesh.get_aabb()
+	var load_box := ops.parts[ops.consignment] * mesh_bounds
+	if load_box.size.x < 3.0 or load_box.size.y < 5.0 or load_box.size.z < 1.5:
+		fail("The tender needs a full cargo module between its bogies.")
+		return false
+	for i in range(ops.tender, ops.consignment):
+		var part := ops.parts[i] * mesh_bounds
+		var supported := false
+		for j in range(ops.tender_track, ops.shelf):
+			var rail := ops.parts[j] * mesh_bounds
+			if rail.size.y > 55.0 and rail.position.x < part.get_center().x \
+					and rail.end.x > part.get_center().x and rail.position.y <= arm.x + part.position.y \
+					and rail.end.y >= pier.x + part.end.y:
+				supported = true
+				break
+		if not supported or part.intersects(load_box):
+			fail("The tender must straddle the load and stay on its track through both stops.")
+			return false
+	var last := StationOperations.tender_position(0.0)
+	for tick in range(1, 1201):
+		var pose := StationOperations.tender_position(tick / 60.0)
+		if pose.x < arm.x or pose.x > pier.x or pose.y < arm.y or pose.y > pier.y \
+				or (pose.x != pose.y and pose.x != arm.x and pose.x != pier.x) \
+				or pose.distance_to(last) > 0.27:
+			fail("The tender must stop before unloading and reverse without a jump.")
+			return false
+		last = pose
+	if not last.is_equal_approx(StationOperations.tender_position(0.0)):
+		fail("The service run must loop with the hoist.")
+		return false
 	return true
 
 
