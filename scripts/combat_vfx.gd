@@ -880,7 +880,20 @@ static func tear_tip(effect: CombatEffect, wreck: Breakup, wing: MeshInstance3D,
 		tip.set_instance_shader_parameter("heat", scale)
 	var motion := tip.create_tween()
 	motion.tween_method(peel, 0.0, 1.08, 1.08)
+	if not wreck.reduced and SectorVisuals.effects_quality(effect) >= 2:
+		motion.parallel().tween_callback(shear_sparks.bind(tip)).set_delay(release)
 	motion.tween_callback(tip.queue_free)
+
+
+## A short fan leaves each rotating joint as it shears. Use the existing
+## blast pool and let the chips separate from the metal in world space.
+static func shear_sparks(tip: MeshInstance3D) -> void:
+	var joint := tip.to_global(Vector3(0, 0, tip.mesh.get_aabb().position.z))
+	var axis := tip.global_basis.z + tip.global_basis.x * 0.6
+	var reach := clampf(tip.global_basis.x.length() * 0.48, 0.7, 1.15)
+	var chips := EffectParticles.burst(tip, "blast_sparks", joint, axis, reach, HULL_FLASH, 0.54)
+	if chips != null:
+		chips.set_instance_shader_parameter("size_scale", 2.4 + reach)
 
 
 ## A short ion flash at each nozzle when boost engages, in the engine's own blue.

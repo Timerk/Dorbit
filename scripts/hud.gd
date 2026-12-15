@@ -1993,6 +1993,11 @@ func contact_tip(symbol: Rect2, hull: Rect2, outward: Vector2, width: float) -> 
 	return PackedVector2Array([base - wing, tip, base + wing])
 
 
+func approaching_outpost() -> bool:
+	return sector.map_id == 0 and navigation.waypoint_key == "station" \
+		and sector.player.global_position.distance_to(Sector.STATION_POSITION) < 260.0
+
+
 func marker(location: Vector3, label: String, color: Color, selected: bool, ship: SpaceShip = null, priority: bool = true) -> void:
 	var camera := sector.player.camera
 	var point := project(location)
@@ -2001,12 +2006,16 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 	var distance := sector.player.global_position.distance_to(location)
 	var detail := contact_detail(ship)
 	var inspecting := not behind and not sector.player.steering and point.distance_to(get_local_mouse_position()) < 28 * contact_scale
+	# A gate on the far side of the bay keeps its bracket. Hover, route
+	# guidance and explicitly selecting the gate all restore its name.
+	if ship == null and not priority and not inspecting and distance > 120.0 and approaching_outpost():
+		detail = false
 	if not selected and (combat_focus() or not detail):
 		# Keep navigation within reach and allow inspecting any visible contact.
 		# The station and active story site are priority routes even while
 		# the player has an enemy selected. Only quiet unrelated gates.
 		if ship == null and not priority:
-			detail = distance < 120.0 or combat_waypoint.get("position") == location
+			detail = distance < 120.0 or (combat_focus() and combat_waypoint.get("position") == location)
 		if inspecting:
 			detail = true
 		if not detail:

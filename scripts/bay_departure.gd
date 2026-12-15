@@ -128,7 +128,9 @@ func frame(delta: float) -> void:
 		var settle := smoothstep(0.4, 1.0, t)
 		# Leave room at the sill for the second hull before tracking the turn.
 		var lead := lerpf(1.8 if escort_ahead else -1.85, 0.95, smoothstep(0.0, 0.32, t))
-		look_at(point + tangent * lead + Vector3.UP * 0.65)
+		# Follow the lead ship into the turn, settling back before handoff.
+		var follow := sin(PI * minf(t / 0.8, 1.0)) if escort_ahead else 0.0
+		look_at(point + tangent * lead + Vector3.UP * 0.65 + Vector3.FORWARD * (1.5 * follow * follow))
 		global_basis = global_basis.slerp(chase.global_basis, settle)
 		fov = lerpf(45.0, chase.fov, smoothstep(0.12, 1.0, t))
 	service.visible = elapsed < CUT

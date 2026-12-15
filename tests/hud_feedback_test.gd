@@ -467,6 +467,15 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	hud._process(4.0)
 	check(not hud.combat_focus(), "Instruments return after disengagement")
 	check(not hud.in_threat_range(alien, 10), "Cruise restores ordinary contact weights")
+	var prior_waypoint := nav.waypoint_key
+	var prior_position := sector.player.global_position
+	nav.waypoint_key = "station"
+	sector.player.global_position = Sector.STATION_POSITION + Vector3.BACK * 90
+	check(hud.approaching_outpost(), "The bay approach quiets unrelated gate names after disengagement")
+	nav.waypoint_key = "gate1"
+	check(not hud.approaching_outpost(), "Selecting a gate restores its caption inside station range")
+	nav.waypoint_key = prior_waypoint
+	sector.player.global_position = prior_position
 	var patrol := sector.aliens[2]
 	var location := patrol.global_position
 	var zoom := nav.range_index
