@@ -494,10 +494,10 @@ static func explosion_active(parent: Node3D, location: Vector3) -> bool:
 	return false
 
 
-static func sound(parent: Node, cue: String, location: Vector3) -> void:
-	var audio := parent.get_tree().get_first_node_in_group("feedback_audio") as FeedbackAudio
-	if audio != null:
-		audio.play(cue, location)
+static func sound(parent: Node, cue: String, location: Vector3, context: Dictionary = {}) -> void:
+	var sector := sector_of(parent)
+	if sector != null and sector.audio != null:
+		sector.audio.play(cue, location, context)
 
 
 static func impact(parent: Node3D, location: Vector3, shield_hit: bool, hull_hit: bool, shield_broke: bool = false) -> void:

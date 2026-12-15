@@ -1138,6 +1138,10 @@ func station_result(data: Dictionary, result: String, test_credits_allowed: bool
 		# is still processing an action. A station action always has a reply message.
 		# A solicited Skylab snapshot can still complete with an empty message.
 		if not result.is_empty() or (station_pending and station_action.is_empty()):
+			# Purchases have a separate reliable receipt. For fitting and gate
+			# actions, require a solicited reply with a committed revision.
+			if station_pending and new_revision and station_action in ["fit", "switch_ship", "configure_extra", "gate_assemble", "gate_signal"] and session.sector.audio != null:
+				session.sector.audio.play_ui("ui_confirm")
 			if station_action == "configure_extra":
 				session.sector.notify(result)
 			station_action = ""

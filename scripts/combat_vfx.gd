@@ -158,12 +158,15 @@ static func recent_contact(ship: Node) -> bool:
 
 
 static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String) -> void:
-	SectorVisuals.sound(parent, "laser", start)
 	if start.distance_squared_to(finish) < 0.01:
 		return
 	# Use the existing shot endpoints for presentation; no additional combat RPCs.
 	var target := SectorVisuals.shot_target(parent, finish)
 	var pilot := target as Pilot
+	SectorVisuals.sound(parent, "laser", start, {
+		"hostile": hostile, "ammo": ammo_type,
+		"incoming": hostile and pilot != null and parent is Sector and parent.player == pilot,
+	})
 	var drawn := pilot != null and is_instance_valid(pilot.model)
 	if drawn:
 		finish = pilot.model.global_position
@@ -241,8 +244,12 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 		ship.set_meta("visual_drift", ship.velocity)
 	elif ship.has_meta("visual_hit_time"):
 		ship.remove_meta("visual_hit_time")
-	SectorVisuals.sound(ship, "hull" if hull_hit else "shield", location)
 	var shatter := shield_hit and shield_broke
+	# Most hits also leak hull damage. Keep the lattice audible until it breaks.
+	SectorVisuals.sound(ship, "shield" if shield_hit else "hull", location, {
+		"pilot": world is Sector and ship == world.player, "direction": contact_direction,
+		"focused": world is Sector and ship == world.target, "broke": shatter,
+	})
 	var duration := SHATTER_DURATION if shatter else SHIELD_DURATION
 	var effect := SectorVisuals.feedback_root(world, location, duration)
 	if effect == null:
@@ -379,7 +386,10 @@ static func scorch(ship: Node3D, contact: Vector3) -> void:
 
 
 static func explosion(parent: Node3D, location: Vector3, diameter: float, victim: SpaceShip = null) -> void:
-	SectorVisuals.sound(parent, "destruction", location)
+	SectorVisuals.sound(parent, "destruction", location, {
+		"diameter": diameter, "kind": victim.kind if victim is Alien else "",
+		"pilot": victim != null and parent is Sector and victim == parent.player,
+	})
 	var effect := SectorVisuals.feedback_root(parent, location, SectorVisuals.EXPLOSION_DURATION, SectorVisuals.DESTRUCTION_LIMIT)
 	if effect == null:
 		return
@@ -397,6 +407,7 @@ static func explosion(parent: Node3D, location: Vector3, diameter: float, victim
 
 ## Detonation for a rocket. It never joins destruction_feedback, so loot timing is unaffected.
 static func rocket_blast(parent: Node3D, location: Vector3, hit: bool, rocket: RocketEffect = null) -> void:
+	SectorVisuals.sound(parent, "rocket_hit" if hit else "rocket_miss", location)
 	var effect := SectorVisuals.feedback_root(parent, location, 0.9)
 	if effect == null:
 		return
@@ -517,20 +528,24 @@ static func snapshot_victim(parent: Node3D, point: Vector3, size: float) -> Spac
 
 
 ## A cue can precede its victim. A unique catalog diameter determines geometry
-## only. Paint and motion still require a confirmed death, even for an exact match.
+## and timbre. Paint and motion still require a confirmed death.
 static func wreck_profile(size: float, hull: SpaceShip) -> Dictionary:
 	if hull != null:
 		return WRECK_PROFILES.get(hull.kind, GENERIC_WRECK) if hull is Alien else GENERIC_WRECK
+	return WRECK_PROFILES.get(wreck_kind(size), GENERIC_WRECK)
+
+
+static func wreck_kind(size: float) -> String:
 	for model: Dictionary in ShipCatalog.MODELS.values():
 		if is_equal_approx(size, model.get("visual_diameter", 7.0)):
-			return GENERIC_WRECK
+			return ""
 	var match_kind := ""
 	for kind: String in Alien.TYPES:
 		if is_equal_approx(size, SectorVisuals.alien_diameter(kind)):
 			if not match_kind.is_empty():
-				return GENERIC_WRECK
+				return ""
 			match_kind = kind
-	return WRECK_PROFILES.get(match_kind, GENERIC_WRECK)
+	return match_kind
 
 
 static func breakup_at(parent: Node3D, location: Vector3, size: float, hull: SpaceShip = null) -> Breakup:

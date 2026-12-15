@@ -1,184 +1,203 @@
 class_name FeedbackAudio
 extends Node
-## Original synthesized cues. This node is never created by a dedicated server.
+## A client-only listener. Responds to presented shots, replicated health,
+## confirmed kills and local transitions without writing to the simulation.
 
+const Mix := preload("res://scripts/audio/mix.gd")
+const Drive := preload("res://scripts/audio/drive.gd")
+const Combat := preload("res://scripts/audio/combat.gd")
+const Soundscape := preload("res://scripts/audio/soundscape.gd")
+const Score := preload("res://scripts/audio/score.gd")
 const SETTINGS := "user://audio.cfg"
-var master: float = 0.7
-var effects: float = 0.7
-var muted: bool = false
-var save_failed: bool = false
-var voices: Array[AudioStreamPlayer] = []
-var clips: Dictionary[String, AudioStreamWAV] = {}
+const BANK := "res://assets/audio/space/"
+# Clip, reserved player, gain, minimum interval in milliseconds.
+const UI := {
+	"ui_hover": ["hover", 0, 0.60, 110],
+	"ui_click": ["click", 1, 0.74, 56],
+	"ui_confirm": ["confirm", 2, 0.68, 160],
+	"ui_error": ["error", 2, 0.75, 220],
+	"purchase": ["receipt", 2, 0.73, 110],
+}
+
+var master := 0.7
+var effects := 0.7
+var music := 0.56
+var ambience := 0.9
+var muted := false
+var night_mode := false
+var save_failed := false
+var mix: Mix
+var drive: Drive
+var combat: Combat
+var space: Soundscape
+var score: Score
+var voices: Array[AudioStreamPlayer3D]:
+	get:
+		if combat != null:
+			return combat.voices
+		return []
+var ui_voices: Array[AudioStreamPlayer] = []
 var last_played: Dictionary[String, int] = {}
+var clips: Dictionary[String, AudioStream] = {}
+var transition: AudioStreamPlayer
+var scene := ""
+var sector: Sector
+var engagement := 0.0
+var previous_kills := -1
+var cleared := false
+var danger := 0.0
 
 
 func _ready() -> void:
-	add_to_group("feedback_audio")
+	sector = get_parent() as Sector
+	mix = Mix.new()
 	var config := ConfigFile.new()
 	if config.load(SETTINGS) == OK:
-		master = clampf(float(config.get_value("audio", "master", master)), 0.0, 1.0)
-		effects = clampf(float(config.get_value("audio", "effects", effects)), 0.0, 1.0)
+		for key: String in ["master", "effects", "music", "ambience"]:
+			var value := float(config.get_value("audio", key, get(key)))
+			if is_finite(value):
+				set(key, clampf(value, 0.0, 1.0))
 		muted = bool(config.get_value("audio", "muted", false))
-	for cue in ["laser", "shield", "hull", "destruction", "purchase"]:
-		clips[cue] = synthesize(cue)
-	for index in range(6):
-		var voice := AudioStreamPlayer.new()
+		night_mode = bool(config.get_value("audio", "night_mode", false))
+	apply_preferences()
+	# Don't decode a score for every silent bot or test viewport. A capture
+	# harness can opt into the complete hardware path on the Dummy driver.
+	if AudioServer.get_driver_name() == "Dummy" and "--mix-audio" not in OS.get_cmdline_user_args():
+		set_process(false)
+		return
+	transition = AudioStreamPlayer.new()
+	drive = Drive.new()
+	combat = Combat.new()
+	space = Soundscape.new()
+	score = Score.new()
+	for layer: Node in [drive, space, combat, score]:
+		add_child(layer)
+	drive.setup(mix.background)
+	space.setup(mix.background)
+	combat.setup(mix.effects)
+	score.setup(mix.music)
+	for item: Array in UI.values():
+		clips[item[0]] = load(BANK + item[0] + ".wav")
+	for id: String in ["departure", "release", "dock", "transit"]:
+		clips[id] = load(BANK + id + ".wav")
+	for index in 3:
+		ui_voices.append(AudioStreamPlayer.new())
+	for voice: AudioStreamPlayer in ui_voices + [transition]:
+		voice.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+		voice.bus = mix.effects
 		add_child(voice)
-		voices.append(voice)
+
+
+func _exit_tree() -> void:
+	if mix != null:
+		mix.close()
+
+
+func apply_preferences() -> void:
+	mix.apply(master, effects, music, ambience, muted, night_mode)
+	if combat != null and (muted or master * effects <= 0.0):
+		for voice in ui_voices:
+			voice.stop()
+		transition.stop()
+		combat.stop()
 
 
 func save_preferences() -> void:
+	apply_preferences()
 	var config := ConfigFile.new()
-	config.set_value("audio", "master", master)
-	config.set_value("audio", "effects", effects)
-	config.set_value("audio", "muted", muted)
+	for key: String in ["master", "effects", "music", "ambience", "muted", "night_mode"]:
+		config.set_value("audio", key, get(key))
 	save_failed = config.save(SETTINGS) != OK
 	if save_failed:
 		push_warning("Could not save audio preferences.")
-	for voice in voices:
-		voice.volume_linear = 0.0 if muted else master * effects
-	# Interface cues follow volume and mute at once, even mid-sound.
-	for voice in ui_voices:
-		if muted or master * effects <= 0.0:
-			voice.stop()
-		else:
-			voice.volume_linear = master * effects * float(voice.get_meta("gain", 0.3))
 
 
-func play(cue: String, location: Vector3) -> void:
-	if muted or master * effects <= 0.0 or not clips.has(cue):
+func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
+	if cue == "purchase":
+		play_ui(cue)
 		return
-	var camera := get_viewport().get_camera_3d()
-	if camera == null:
-		return
-	var distance := camera.global_position.distance_to(location)
-	if distance > 350.0:
-		return
-	var now := Time.get_ticks_msec()
-	var interval := 180 if cue == "laser" else 100
-	if now - last_played.get(cue, -1000) < interval:
-		return
-	for voice in voices:
-		if not voice.playing:
-			last_played[cue] = now
-			voice.stream = clips[cue]
-			voice.volume_linear = master * effects * lerpf(1.0, 0.15, clampf(distance / 350.0, 0, 1))
-			voice.play()
-			return
-
-
-static func synthesize(cue: String) -> AudioStreamWAV:
-	var duration := 0.12
-	if cue == "destruction":
-		duration = 0.5
-	elif cue == "purchase":
-		duration = 0.25
-	var samples := PackedByteArray()
-	var count := int(22050 * duration)
-	samples.resize(count * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 431
-	var phase := 0.0
-	for index in range(count):
-		var progress := float(index) / count
-		var frequency := lerpf(1100, 260, progress)
-		if cue == "shield":
-			frequency = lerpf(680, 420, progress)
-		elif cue == "hull" or cue == "destruction":
-			frequency = lerpf(150, 40, progress)
-		elif cue == "purchase":
-			frequency = 660.0 if progress < 0.5 else 880.0
-		phase += TAU * frequency / 22050.0
-		var sample := sin(phase)
-		if cue == "hull" or cue == "destruction":
-			sample = sample * 0.35 + rng.randf_range(-1, 1) * 0.65
-		var envelope := minf(progress * 40.0, 1.0) * pow(1.0 - progress, 2.0)
-		samples.encode_s16(index * 2, int(sample * envelope * 7000))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = 22050
-	stream.data = samples
-	return stream
-
-
-## Interface cues for the docked console: hover, click, confirm, error and
-## launch. They are non-positional, quieter than combat and follow the same
-## master, effects and mute settings.
-const UI_CUES := {"ui_hover": 0.12, "ui_click": 0.3, "ui_confirm": 0.42, "ui_error": 0.38, "ui_launch": 0.5}
-var ui_voices: Array[AudioStreamPlayer] = []
+	# Muting effects should not disable the adaptive score.
+	if context.get("incoming", false) or context.get("pilot", false) or context.get("focused", false) \
+			or (cue in ["laser", "rocket"] and location.distance_to(sector.player.position) < 14.0):
+		engagement = 5.5
+	if combat != null and not muted and master * effects > 0.0:
+		combat.play(cue, location, context)
 
 
 func play_ui(cue: String) -> void:
-	if muted or master * effects <= 0.0 or not UI_CUES.has(cue) or not is_inside_tree():
+	if muted or master * effects <= 0.0 or not UI.has(cue) or not is_inside_tree():
 		return
-	if not clips.has(cue):
-		clips[cue] = synthesize_ui(cue)
+	var item: Array = UI[cue]
 	var now := Time.get_ticks_msec()
-	if now - last_played.get(cue, -1000) < (45 if cue == "ui_hover" else 70):
+	if now - last_played.get(cue, -1000) < int(item[3]):
 		return
-	if ui_voices.is_empty():
-		for index in range(3):
-			var voice := AudioStreamPlayer.new()
-			add_child(voice)
-			ui_voices.append(voice)
+	# A cursor sweep cannot steal a click or an acknowledged transaction.
+	if cue == "ui_hover" and now - last_played.get("ui_click", -1000) < 130:
+		return
 	last_played[cue] = now
-	# Reuse the quietest idle voice; a new hover may cut an older hover short.
-	var chosen := ui_voices[0]
-	for voice in ui_voices:
-		if not voice.playing:
-			chosen = voice
-			break
-	chosen.stream = clips[cue]
-	chosen.set_meta("gain", UI_CUES[cue])
-	chosen.volume_linear = master * effects * float(UI_CUES[cue])
-	chosen.play()
+	if ui_voices.is_empty():
+		return
+	var voice := ui_voices[item[1]]
+	voice.stream = clips[item[0]]
+	voice.volume_linear = item[2]
+	voice.play()
 
 
-static func synthesize_ui(cue: String) -> AudioStreamWAV:
-	var duration: float = {"ui_hover": 0.035, "ui_click": 0.06, "ui_confirm": 0.34, "ui_error": 0.22, "ui_launch": 1.1}[cue]
-	var rate := 22050
-	var count := int(rate * duration)
-	var samples := PackedByteArray()
-	samples.resize(count * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 907
-	var phase := 0.0
-	var second := 0.0
-	var noise := 0.0
-	for index in range(count):
-		var t := float(index) / rate
-		var progress := float(index) / count
-		var sample := 0.0
-		var envelope := minf(progress * 60.0, 1.0) * pow(1.0 - progress, 2.0)
-		match cue:
-			"ui_hover":
-				# A soft, high glass tick.
-				phase += TAU * 2600.0 / rate
-				sample = sin(phase) * 0.5
-			"ui_click":
-				phase += TAU * lerpf(1500, 820, progress) / rate
-				sample = sin(phase) * 0.8 + rng.randf_range(-1, 1) * 0.12 * (1.0 - progress)
-			"ui_confirm":
-				# Two rising notes with a fifth above, like a terminal acknowledging.
-				var frequency := 740.0 if t < 0.09 else 1108.7
-				phase += TAU * frequency / rate
-				second += TAU * frequency * 1.5 / rate
-				sample = sin(phase) * 0.7 + sin(second) * 0.18
-				envelope = minf(progress * 50.0, 1.0) * pow(1.0 - progress, 1.6)
-			"ui_error":
-				# A low double buzz.
-				phase += TAU * (196.0 if t < 0.1 else 165.0) / rate
-				sample = clampf(sin(phase) * 2.2, -1, 1) * 0.55
-				envelope *= 0.3 if absf(t - 0.1) < 0.012 else 1.0
-			"ui_launch":
-				# Filtered noise sweeping up over a low engine tone.
-				noise = lerpf(noise, rng.randf_range(-1, 1), lerpf(0.04, 0.5, progress))
-				phase += TAU * lerpf(55, 110, progress) / rate
-				sample = noise * 0.9 + sin(phase) * 0.35
-				envelope = smoothstep(0.0, 0.35, progress) * pow(1.0 - progress, 1.4)
-		samples.encode_s16(index * 2, int(clampf(sample * envelope, -1, 1) * 9000))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = rate
-	stream.data = samples
-	return stream
+func travel(id: String) -> void:
+	if transition == null:
+		return
+	combat.stop()
+	engagement = 0.0
+	previous_kills = -1
+	scene = id
+	transition.stop()
+	if not muted and master * effects > 0.0:
+		transition.stream = clips[id]
+		transition.volume_linear = 0.73
+		transition.play()
+
+
+func _process(delta: float) -> void:
+	if not sector.setup_done:
+		return
+	var pilot := sector.player
+	var disconnected := sector.client_only and not sector.session.active
+	var docked := sector.preflight or disconnected
+	var flying := not docked and pilot.alive
+	if transition.playing:
+		var cancelled := sector.departure == null and scene == "departure"
+		if disconnected or cancelled or (scene != "dock" and not flying):
+			transition.volume_linear *= exp(-delta * 53.0)
+			if transition.volume_linear < 0.003:
+				transition.stop()
+	drive.update(delta, pilot, flying and sector.departure == null)
+	if docked:
+		if previous_kills >= 0:
+			combat.stop()
+		engagement = 0.0
+		previous_kills = -1
+	else:
+		engagement = maxf(0.0, engagement - delta)
+		if pilot.time_since_hit < 1.0 and pilot.alive:
+			engagement = maxf(engagement, 4.5)
+	var intensity := _update_score(delta, pilot, flying, docked, disconnected)
+	space.update(delta, sector, docked, intensity > 0.3 or transition.playing)
+
+
+func _update_score(delta: float, pilot: Pilot, flying: bool, docked: bool, disconnected: bool) -> float:
+	var run := sector.session.combat.gate_summary
+	var inside: bool = flying and run.get("active", false) and run.get("map", -1) == sector.map_id
+	var victory: bool = inside and run.get("phase") == "victory"
+	var fighting: bool = inside and run.get("phase") == "fighting"
+	var intensity := 1.0 if fighting else smoothstep(0.0, 2.5, engagement)
+	var integrity := pilot.hull / maxf(1.0, pilot.max_hull)
+	danger = (1.0 - smoothstep(0.12, 0.43, integrity)) * intensity if flying else 0.0
+	if flying and pilot.radiation_exposure > 0.0:
+		danger = maxf(danger, smoothstep(0.0, 3.0, pilot.radiation_exposure))
+	if not docked:
+		if flying and not inside and previous_kills >= 0 and sector.kills > previous_kills:
+			score.reward()
+		previous_kills = sector.kills
+	score.update(delta, intensity, danger, victory and not cleared, -1 if disconnected else sector.map_id, docked)
+	cleared = victory
+	return intensity

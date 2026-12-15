@@ -1,5 +1,6 @@
 {
   "windows": [
+    {"name": "audio_test", "checks": [["audio_test.gd", "--", "--mix-audio"]]},
     {"name": "pilots", "checks": [["tests/pilots_test.py"]]},
     {"name": "checkpoint_trace", "checks": [["checkpoint_trace_test.gd"], ["tests/checkpoint_report_test.py"]]},
     {"name": "asset_budgets_test", "checks": [["asset_budgets_test.gd"]]},

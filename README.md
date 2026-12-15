@@ -300,7 +300,24 @@ For a repeatable ten-client Linux server workload, CPU/memory measurements and t
 
 Settings checks also cover rebinding, conflicts, cancellation, default restoration, sensitivity, volume, graphics and persistence across processes. Run `res://tests/display_test.gd` with a renderer and an isolated `APPDATA` directory to capture all three settings tabs at 960 x 600, 1440 x 900 and 1920 x 1080, and check fullscreen/resolution changes. Run it again with `-- --restart` to check saved values and restore the test profile's defaults. The test changes local preferences, so do not run it against your normal player profile.
 
-Settings review captures at the minimum window size: [Controls](docs/feedback/settings-controls.png), [Audio](docs/feedback/settings-audio.png), [Graphics](docs/feedback/settings-graphics.png).
+Earlier settings captures at the minimum window size include [Controls](docs/feedback/settings-controls.png), [Audio](docs/feedback/settings-audio.png) and [Graphics](docs/feedback/settings-graphics.png). Audio now also has separate Music and Engines & ambience sliders and a Night mode switch. Effects controls everything except music.
+
+To record a silent audio test after importing the project, run this in a fresh PowerShell process. The script prints the stereo WAV path and timestamps. Use a fresh profile for each take. The console replay includes a purchase on its temporary offline pilot.
+
+```powershell
+$godot = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe"
+$env:APPDATA = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
+$env:XDG_DATA_HOME = $env:APPDATA
+$env:DORBIT_TEST_PROFILE = 'isolated'
+& $godot --headless --audio-driver Dummy --path $PWD --script res://tests/audio_playthrough.gd -- --mix-audio --take=hunt
+```
+
+`hunt` follows a live fight. `console` covers the station, launch, skip and docking.
+`combat` stages isolated attacks and wrecks followed by a full-volume stress test.
+`space` mutes music for a gate and sector tour. `score` mutes effects and stages
+combat, danger and victory. The Dummy driver skips playback by default. Pass
+`--mix-audio` after the separator to enable the same mixer as a hardware client.
 
 For a rendered hunt-and-return replay on a private Windows desktop:
 

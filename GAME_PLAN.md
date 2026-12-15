@@ -69,7 +69,7 @@ guidance takes priority until safe re-entry, then restores the chosen destinatio
 If no clear route exists, it cancels with feedback. Arrival distances, turn speed
 and clearance remain playtesting settings.
 
-Settings are available from the connection menu and the Esc flight menu. Players can adjust mouse sensitivity, master/effects volume and mute, and rebind flight and combat actions to a single key or mouse button. Assigning an occupied binding swaps the actions; default controls can be restored. Fullscreen, window resolution, VSync, a typed frame rate limit, antialiasing and the performance overlay live on the Graphics tab. The frame rate limit accepts whole numbers from 1 to 1000 FPS, with 0 for unlimited by default. Enter, leaving the field or closing settings applies and saves the limit on the device. Invalid input retains the previous limit. Dedicated servers do not apply device frame rate limits. VSync is disabled by default and can be enabled to synchronize rendering with the screen's refresh rate; it may limit FPS further. Changes apply immediately and persist on the device, except anisotropic strength changes that require restarting the Compatibility renderer. Menu shortcuts remain fixed so settings and navigation stay accessible. In multiplayer, menus stop the local pilot's input and fire while the server continues running.
+Settings are available from the connection menu and the Esc flight menu. Players can adjust mouse sensitivity, music, effects, engine and ambience levels, master volume and mute, and rebind flight and combat actions to a single key or mouse button. Assigning an occupied binding swaps the actions; default controls can be restored. Fullscreen, window resolution, VSync, a typed frame rate limit, antialiasing and the performance overlay live on the Graphics tab. The frame rate limit accepts whole numbers from 1 to 1000 FPS, with 0 for unlimited by default. Enter, leaving the field or closing settings applies and saves the limit on the device. Invalid input retains the previous limit. Dedicated servers do not apply device frame rate limits. VSync is disabled by default and can be enabled to synchronize rendering with the screen's refresh rate; it may limit FPS further. Changes apply immediately and persist on the device, except anisotropic strength changes that require restarting the Compatibility renderer. Menu shortcuts remain fixed so settings and navigation stay accessible. In multiplayer, menus stop the local pilot's input and fire while the server continues running.
 
 Original flight tuning before the ship roster: 36 m/s cruise, 78 m/s boost, 40 m/s² acceleration, 60 m/s² braking, 80 m/s² counter-thrust, and a 65 ms mouse-steering response time constant. From cruise, release stops the ship in about 0.6 seconds; mouse steering completes about 95% of a turn command within 0.2 seconds. These values remain tuning decisions.
 
@@ -229,7 +229,7 @@ Implemented for Scout, Sentinel and Heavy encounters during Milestone 3:
 - Automatic fire distinguishes no target, disabled fire, active fire, out of range, outside the firing arc and blocked line of sight. Feedback consumes the existing `SpaceShip.firing_blocker` result used by shot validation. A client's interpolated geometry can briefly differ from the server under latency; the server still decides whether a shot fires.
 - Lasers are layered bolts in the cartridge colour (orange-red for aliens): a white-hot core, coloured falloff, scrolling energy noise and a bright bolt head, with a star-shaped muzzle flash and an impact splash with sparks. Shield hits light a hexagonal energy lattice around the hit point and ride an expanding ripple; the hit that empties a shield breaks only the cells around it, and a shield at zero shows no dome. Hull hits add a hot flash, a spark burst, small glowing debris and a molten spot that sticks to the hull and cools. Destruction is a multi-stage blast (see Realistic in-flight lighting and effects). Shield effects follow moving ships and remain at the final position on death. Clients observe authoritative health decreases without replaying damage. The existing reward message reports the local pilot's actual awarded share.
 - Outpost 01 retains its distance marker, with a labeled edge arrow when outside the view. Station and target captions take priority over friendly captions.
-- Original procedural laser, shield, hull, destruction and confirmed station-service sounds use a six-voice pool, distance attenuation and repetition limits. Settings > Audio contains master/effects sliders and mute, saved locally in `user://audio.cfg`. Dedicated servers create no audio node and no impact meshes. Presentation never changes damage, prices or rewards.
+- The client plays original spatial combat audio even with visual effects off. A 14-voice pool prioritizes the pilot, incoming attacks, the selected target and large wrecks. Distance, direction and overlapping volleys affect the mix. Each laser cartridge, rocket ignition, shield break and hull strike has a distinct sound. Wrecks layer pressure, debris and a tail shaped by size and alien faction. Dedicated servers create no audio node or impact meshes. Presentation never changes damage, prices or rewards.
 
 Alien feedback integration retains the per-alien reward-share calculation and has passed a rendered ten-client run with all five aliens fighting and dying. Equipment purchase sounds use the server-confirmed transaction revision: failed and duplicate requests do not trigger a cue, and wallet snapshots never infer purchases. Ship models are not a dependency.
 
@@ -238,6 +238,28 @@ The October combat visual rework uses procedural additive shaders in the existin
 Following playtesting, the user requested larger destruction effects that scale to the destroyed ship and reveal loot afterward. Blasts now last 1.2 seconds and scale flash, expansion, flare and debris to the modeled bounding diameter. Scouts are smaller than Sentinels and Heavies; player hulls use their catalog visual diameter (3.5 m for Pinhole, 7 m by default). The server sends the visual diameter in the reliable destruction cue, without creating meshes. Matching updated client/server builds are required by the compatibility handshake. The glowing loot box remains hidden until all local explosion effects at that wreck have expired. Resource boxes have no HUD marker or caption. Loot state, expiry, collection and rewards remain authoritative and are not delayed.
 
 The rendered replay covers click/Tab selection, fire-state reasons using real collision geometry, shield/hull hits, rewards and return/repair. Two processes verify 38/37-credit cooperative shares. A ten-pilot presentation fixture checks bounded effects and crowded labels; it is not a multi-alien or network capacity benchmark. See [README.md](README.md#feedback-validation) for evidence and limits.
+
+#### Client sound and music
+
+Each of the twelve player hulls has its own synthesized engine sound. Acceleration, braking,
+steering, strafe and boost drive the layers for the local pilot. The departure
+tracks the pad release, exterior cut and chase camera. Skipping fades the flyby.
+Short launches, confirmed docking and successful jumps have separate cues.
+Station traffic, each sector's background, nearby gates and visible aliens change
+with the listener's location.
+
+*Night Meridian* is an original five-movement, 224-bar score at 96 BPM. Its
+exploration and combat arrangements share a cycle lasting 9 minutes and 20 seconds. A separate
+32-bar pulse responds to critical hull during combat and to radiation. Confirmed
+kills can add a short musical reply, and gate victory has its own cadence.
+Changes follow existing client state and require no extra network messages.
+
+Settings > Audio saves master, effects, music, engines and ambience, night mode
+and mute in `user://audio.cfg`. Effects also controls engines and ambience. Their
+own slider lets pilots reduce continuous sounds while retaining impacts and
+alerts. Night mode narrows the dynamic range. Existing volume and mute choices
+survive the update. A limiter protects the combined mix. Balance and long-session
+comfort remain subject to listening tests on player hardware.
 
 ### Huntable sector and initial enemy variety
 
