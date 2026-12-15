@@ -22,6 +22,7 @@ const BEARING := -8.0
 const VANE := -9.0
 const GLAZING := -10.0
 const SPINDLE := -11.0
+const CONTROL_ROOM := -12.0
 const COBALT := Color("24417b")
 const DOCK_X := -11.0
 const LIFT_X := -0.88
@@ -260,6 +261,12 @@ func radiator_sled() -> void:
 
 
 func port_gallery() -> void:
+	# A long watch floor under the freight roof and two shorter decks
+	# beside the hoist. The glass sits within the existing trim allowance.
+	block(Vector3(0, 37, 14.56), Vector3(24.8, 1.52, 0.26), WORK, CONTROL_ROOM)
+	block(Vector3(7.82, 50.1, 19.44), Vector3(7.16, 2.64, 0.30), Color("abd7ef"), CONTROL_ROOM)
+	block(Vector3(7.82, 53.55, 19.44), Vector3(7.16, 2.64, 0.30), WORK, CONTROL_ROOM)
+	block(Vector3(7.82, 51.81, 19.46), Vector3(7.5, 0.45, 0.30), STEEL, GUIDE)
 	# The pier's original handrail runs above the glazed service gallery.
 	block(Vector3(-35, 43.76, 1.42), Vector3(15.6, 1.46, 0.42), WORK, GLAZING)
 	for x in [-42.55, -37.5, -32.5, -27.45]:
@@ -274,7 +281,7 @@ func port_gallery() -> void:
 	for side in [-1.0, 1.0]:
 		var x := TENDER_X + float(side) * 1.96
 		block(Vector3(x, 7, 9.72), Vector3(60.8, 0.74, 1.02), STEEL, GUIDE, PI / 2)
-		for y in [-21, -6, 8, 23, 35]:
+		for y in [-15, 8, 31]:
 			block(Vector3(x, y, 10.235), Vector3(0.68, 1.14, 0.016), WORK, BEZEL)
 
 
@@ -333,6 +340,7 @@ func _process(delta: float) -> void:
 
 
 func move_hardware() -> void:
+	(material_override as ShaderMaterial).set_shader_parameter("gallery_phase", clock / HOIST_PERIOD)
 	for index in wheels.size():
 		var first := wheels[index]
 		var axis := parts[first].basis.z.normalized()

@@ -179,6 +179,18 @@ func check_service_traffic(station: Node3D) -> bool:
 		boxes.append(AABB(collider.global_position - size * 0.5, size).grow(0.28))
 	if not check_pumps(ops, boxes) or not check_tender(ops):
 		return false
+	var control_decks := 0
+	for i in ops.lift:
+		if ops.finishes[i].a != StationOperations.CONTROL_ROOM:
+			continue
+		var glass := ops.parts[i] * ops.multimesh.mesh.get_aabb()
+		if glass.position.y < 36.0 or glass.size.y < 1.5 or glass.size.x < 7.0:
+			fail("A control deck must stay within the freight roof or hoist housing.")
+			return false
+		control_decks += 1
+	if control_decks != 3:
+		fail("The freight roof and the two hoist decks need their watch windows.")
+		return false
 	for i in range(ops.facade_end, ops.shoes):
 		var start := Vector3.ZERO
 		var finish := Vector3.ZERO

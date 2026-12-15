@@ -3,6 +3,8 @@ shader_type spatial;
 varying vec4 finish;
 varying vec2 panel;
 varying float flank;
+uniform float gallery_phase = 0.0;
+varying vec3 room_view;
 
 void vertex() {
 	vec3 paint = INSTANCE_CUSTOM.rgb;
@@ -17,6 +19,19 @@ void vertex() {
 	}
 	panel = VERTEX.xy;
 	flank = abs(NORMAL.x);
+	room_view = vec3(0.0);
+	if (energy == -12.0) {
+		// Use the bearing from the forward face to place the back wall
+		// separately so a banking pilot can see past the window mullions.
+		if (NORMAL.z > 0.5) {
+			float width = length(MODEL_MATRIX[0].xyz);
+			vec3 eye = CAMERA_POSITION_WORLD - (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+			room_view = vec3(eye.xy / max(0.5, eye.z), width > 10.0 ? 10.0 : 3.0);
+		} else {
+			paint = vec3(0.09);
+			energy = 0.0;
+		}
+	}
 	if ((energy == -1.0 || energy == -10.0) && flank > 0.5) {
 		panel.x = VERTEX.z;
 	} else if (energy == -6.0) {
@@ -45,7 +60,40 @@ void fragment() {
 	METALLIC = 0.35;
 	ROUGHNESS = 0.47;
 	EMISSION = finish.rgb * max(0.0, finish.a);
-	if (finish.a < -10.5) {
+	if (finish.a < -11.5) {
+		// A recessed control gallery. The two planes behind the windows
+		// give the overhead lamps and consoles different parallax.
+		vec2 uv = vec2((panel.x + 0.5) * room_view.z, panel.y);
+		vec2 aa = max(fwidth(uv) * 0.55, vec2(0.002));
+		vec2 opening = vec2(0.435, 0.37) - abs(vec2(fract(uv.x) - 0.5, uv.y));
+		vec2 mask = smoothstep(-aa, aa, opening);
+		float glass = mask.x * mask.y;
+		vec2 ray = clamp(room_view.xy, vec2(-3.0), vec2(3.0));
+		vec2 back = uv - ray * 0.62;
+		vec2 front = uv - ray * 0.19;
+		float detail = 1.0 - smoothstep(0.12, 0.52, max(aa.x, aa.y));
+		float ceiling = 1.0 - smoothstep(0.035, 0.09 + aa.y, abs(back.y - 0.23));
+		float light = smoothstep(0.04, 0.15, fract(back.x)) * (1.0 - smoothstep(0.79, 0.94, fract(back.x)));
+		float bay = fract(floor(back.x) * 0.618 + room_view.z * 0.37);
+		float wall = 0.38 + 0.56 * bay + 1.6 * ceiling * light;
+		// A dispatcher crosses the gallery behind the fixed desks. At
+		// either end of the loop the figure is behind the end bulkhead.
+		float crossing = fract(gallery_phase + 0.37 * room_view.z + (finish.b > 0.75 ? 0.5 : 0.0));
+		float offset = (room_view.z + 4.0) * crossing - 2.0;
+		vec2 q = uv - ray * 0.32 - vec2(offset, 0.04);
+		float head = length(q) - 0.072;
+		float shoulders = length((q + vec2(0.0, 0.32)) * vec2(1.0, 0.54)) - 0.128;
+		float figure = 1.0 - smoothstep(-aa.x, aa.x, min(head, shoulders));
+		float screen = 1.0 - smoothstep(0.05, 0.08 + aa.y, abs(front.y + 0.134));
+		float monitor = 1.0 - smoothstep(0.13, 0.18 + aa.x, abs(fract(front.x + 0.2) - 0.5));
+		float sill = smoothstep(-0.25, -0.2, front.y);
+		vec3 inside = finish.rgb * wall * (1.0 - figure * 0.95) * sill;
+		inside = mix(inside, vec3(0.06, 0.37, 0.57), screen * monitor);
+		ALBEDO = vec3(0.045, 0.065, 0.09);
+		METALLIC = 0.58;
+		ROUGHNESS = 0.28;
+		EMISSION = mix(finish.rgb * 0.61, inside, detail) * glass * (OUTPUT_IS_SRGB ? 1.20 : 2.05);
+	} else if (finish.a < -10.5) {
 		float r = length(panel);
 		float aa = max(fwidth(r) * 0.5, 0.001);
 		float axle = 1.0 - smoothstep(0.27 - aa, 0.27 + aa, r);
