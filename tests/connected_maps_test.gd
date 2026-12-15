@@ -133,8 +133,12 @@ func run() -> void:
 		check(outside.model.global_position.distance_to(outside.global_position) > 5.0 and outside.global_position.is_equal_approx(joining.position),
 			"Only the joining model travels through the cinematic")
 		first.departure.finish()
+		var idle := not outside.exhaust.plumes.is_empty()
+		for plume in outside.exhaust.plumes:
+			var power: Variant = plume.get_instance_shader_parameter("throttle")
+			idle = idle and power is float and is_equal_approx(power, ShipExhaust.IDLE_THROTTLE)
 		check(outside.model.position.is_zero_approx() and outside.exhaust.is_processing()
-			and is_equal_approx(outside.exhaust.plume_surface.get_shader_parameter("throttle"), ShipExhaust.IDLE_THROTTLE),
+			and idle,
 			"Skipping during the bank restores the remote model and its rendered idle throttle immediately")
 	# Inspect the same launch from the other berth. The earlier pilot
 	# should be moving above the second without displacing either body.
@@ -183,12 +187,19 @@ func run() -> void:
 		if glide != null:
 			var last := preceding.model.global_position
 			var largest := 0.0
+			var start_gap := last.distance_to(second.player.model.global_position)
+			var spacing_held := true
 			for step in 40:
 				if glide.is_queued_for_deletion():
 					break
+				second.player.settle_launch_eye(1.0 / 60.0)
 				glide._process(1.0 / 60.0)
 				largest = maxf(largest, last.distance_to(preceding.model.global_position))
 				last = preceding.model.global_position
+				var gap := last.distance_to(second.player.model.global_position)
+				if gap < minf(start_gap, 6.0) - 0.01 or gap > maxf(start_gap, 6.0) + 0.01:
+					spacing_held = false
+			check(spacing_held, "The formation turns together without stretching then reversing across the pier")
 			check(largest < 1.0 and preceding.model.get_parent() == preceding
 				and preceding.model.position.is_zero_approx() and preceding.global_transform.is_equal_approx(berth),
 				"The wing settles continuously onto the replicated pose")

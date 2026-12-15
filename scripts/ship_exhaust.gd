@@ -71,11 +71,12 @@ var core_length: float = 0.38 # Fraction of the wake occupied by the hot stream.
 var throttle: float = IDLE_THROTTLE
 var boost: float = 0.0
 var drive_load: float = NAN # Signed speed error from the local pilot only.
+var yaw_load := 0.0 # Signed torque requested by the cosmetic attitude controller.
+var differential := 0.0 # Share of thrust redirected into the opposite collar.
 var brake: float = 0.0
 var brake_mount: Vector3
 var brake_throw: Vector3
 var brake_jets: Array[MeshInstance3D] = []
-var brake_surface: ShaderMaterial
 var nozzles: Array[Vector4] = [] # Model-space position and nozzle radius.
 var plumes: Array[MeshInstance3D] = []
 var flares: Array[MeshInstance3D] = []
@@ -260,9 +261,10 @@ func _ready() -> void:
 		engine_light = OmniLight3D.new()
 		engine_light.name = "EngineLight"
 		engine_light.position = center / nozzles.size() + Vector3(0, 0, radius * 2.0)
-		engine_light.omni_range = maxf(radius * 14.0, 6.0)
+		engine_light.omni_range = maxf(radius * 14.0, 3.2)
 		engine_light.omni_attenuation = 1.6
-		engine_light.light_specular = 0.45 if CombatVfx.cinematic() else 0.18
+		engine_light.light_specular = 0.12
+		engine_light.light_volumetric_fog_energy = 0.0
 		add_child(engine_light)
 		# The trail lives in world space: it is drawn where the gas was left, not
 		# where the ship is now.
@@ -288,14 +290,14 @@ func fit_brake_jets(cone: CylinderMesh) -> void:
 	brake_mount = port[0]
 	brake_throw = port[1]
 	var radius: float = port[2]
-	brake_surface = plume_surface.duplicate()
 	for side: float in [-1.0, 1.0]:
 		var mirror := Vector3(side, 1.0, 1.0)
-		var jet := SectorVisuals.mesh(self, cone, brake_mount * mirror, brake_surface)
+		var jet := SectorVisuals.mesh(self, cone, brake_mount * mirror, plume_surface)
 		jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		jet.quaternion = Quaternion(Vector3.DOWN, brake_throw.normalized() * mirror)
 		jet.scale = Vector3(radius, 1.0, radius)
 		jet.set_instance_shader_parameter("seed", side * 0.73)
+		jet.set_instance_shader_parameter("retro", true)
 		brake_jets.append(jet)
 
 
@@ -314,6 +316,8 @@ func track(delta: float) -> void:
 	if not tracking or location.distance_to(last_position) > TELEPORT_SPEED * motion_window:
 		tracking = true
 		drive_load = NAN
+		yaw_load = 0.0
+		differential = 0.0
 		brake = 0.0
 		last_position = location
 		last_energy = ship.energy
@@ -357,6 +361,7 @@ func track(delta: float) -> void:
 	# Keep reverse boost smooth even on fast-cutting drives at low frame rates.
 	var release := minf(fall_rate, BOOST_FALL_RATE) if boost_target > 0.0 else fall_rate
 	if not is_nan(drive_load):
+		differential = lerpf(differential, yaw_load, 1.0 - exp(-delta * bend_rate * 2.0))
 		# Transfer thrust to the collars as soon as the pilot brakes. The
 		# lens and the gas already in the wake retain their own boost heat.
 		var braking := smoothstep(0.05, 0.8, -drive_load)
@@ -369,38 +374,44 @@ func track(delta: float) -> void:
 	record_trail(delta)
 
 
+## Positive yaw fires the port collar and the starboard main. Parallax
+## steers on its collars alone since both main jets sit on its centreline.
+func nozzle_power(nozzle: Vector4) -> float:
+	var divert := maxf(0.0, -signf(nozzle.x) * differential)
+	return lerpf(throttle, IDLE_THROTTLE, divert * 0.85)
+
+
 func present() -> void:
-	plume_surface.set_shader_parameter("throttle", throttle)
-	plume_surface.set_shader_parameter("boost", boost)
-	if brake_surface != null:
-		brake_surface.set_shader_parameter("throttle", brake)
-		for jet in brake_jets:
-			jet.visible = brake > 0.025
-			if jet.visible:
-				var side := signf(jet.position.x)
-				var reach := brake_throw * (0.25 + 0.75 * brake)
-				jet.position = (brake_mount + reach * 0.5) * Vector3(side, 1.0, 1.0)
-				jet.scale.y = reach.length()
+	for jet in brake_jets:
+		var side := signf(jet.position.x)
+		var pressure := clampf(brake - side * differential, 0.0, 1.0)
+		jet.visible = pressure > 0.025
+		if jet.visible:
+			var reach := brake_throw * (0.25 + 0.75 * pressure)
+			jet.position = (brake_mount + reach * 0.5) * Vector3(side, 1.0, 1.0)
+			jet.scale.y = reach.length()
+			jet.set_instance_shader_parameter("throttle", pressure)
 	var heat := 0.18 + 0.28 * boost
 	var lens_tint := lens_color.lerp(BOOST_GLOW_TINT, heat)
-	var opacity := lerpf(0.07, 0.52, throttle) + 0.16 * boost
-	var flare_energy := lerpf(0.55, 1.05, throttle) + 0.25 * boost
 	if engine_light != null:
 		engine_light.visible = SectorVisuals.effects_quality(self) > 1
 		engine_light.light_color = ion_color.lerp(BOOST_GLOW_TINT, heat)
-		engine_light.light_energy = (0.4 + 2.2 * maxf(throttle, brake * 0.6)) * (1.0 + 0.5 * boost)
+		engine_light.light_energy = (0.23 + 1.6 * maxf(throttle, brake * 0.4)) * (1.0 + 0.45 * boost)
 	for index in nozzles.size():
 		var nozzle := nozzles[index]
+		var power := nozzle_power(nozzle)
 		# The cone is only the hot, collimated neck; the trail ribbon carries the length.
-		var length := nozzle.w * (2.5 + 9.5 * throttle) * (1.0 + 0.3 * boost) * jet_scale.y
-		var width := nozzle.w * (0.54 + 0.19 * throttle) * (1.0 + 0.12 * boost)
+		var length := nozzle.w * (2.5 + 9.5 * power) * (1.0 + 0.3 * boost) * jet_scale.y
+		var width := nozzle.w * (0.54 + 0.19 * power) * (1.0 + 0.12 * boost)
 		plumes[index].position = Vector3(nozzle.x, nozzle.y, nozzle.z + length * 0.5)
 		var radii := Vector2(jet_scale.x, jet_scale.z) * width
 		plumes[index].scale = Vector3(radii.x, length, radii.y)
 		plumes[index].set_instance_shader_parameter("bend", tail_offset(length) / radii)
+		plumes[index].set_instance_shader_parameter("throttle", power)
+		plumes[index].set_instance_shader_parameter("boost", boost)
 		flares[index].set_instance_shader_parameter("tint", lens_tint)
-		flares[index].set_instance_shader_parameter("opacity", opacity)
-		flares[index].set_instance_shader_parameter("energy", flare_energy)
+		flares[index].set_instance_shader_parameter("opacity", lerpf(0.07, 0.47, power) + 0.16 * boost)
+		flares[index].set_instance_shader_parameter("energy", lerpf(0.55, 0.93, power) + 0.15 * boost)
 	build_trail()
 
 
@@ -413,15 +424,14 @@ func tail_offset(length: float) -> Vector2:
 
 
 ## Trail length in metres for a nozzle at the current throttle and boost.
-func trail_length(radius: float) -> float:
-	var power := inverse_lerp(IDLE_THROTTLE, 1.0, throttle)
-	var reach := lerpf(1.0, trail_reach, power)
-	return radius * reach * lerpf(TRAIL_IDLE_LENGTH, TRAIL_THRUST_LENGTH, throttle) * (1.0 + TRAIL_BOOST_SCALE * boost)
+func trail_length(radius: float, power: float = throttle) -> float:
+	var reach := lerpf(1.0, trail_reach, inverse_lerp(IDLE_THROTTLE, 1.0, power))
+	return radius * reach * lerpf(TRAIL_IDLE_LENGTH, TRAIL_THRUST_LENGTH, power) * (1.0 + TRAIL_BOOST_SCALE * boost)
 
 
 ## Velocity of trail gas leaving a nozzle of `radius`, relative to the ship.
-func gas_drift(radius: float) -> Vector3:
-	return global_basis.z.normalized() * trail_length(radius) / trail_life
+func gas_drift(radius: float, power: float) -> Vector3:
+	return global_basis.z.normalized() * trail_length(radius, power) / trail_life
 
 
 func clear_trail() -> void:
@@ -444,9 +454,10 @@ func record_trail(delta: float) -> void:
 		var births: PackedFloat32Array = history["births"]
 		var states: PackedVector2Array = history["states"]
 		if births.is_empty() or trail_clock - births[births.size() - 1] >= TRAIL_STEP:
-			drifts.append(gas_drift(nozzles[index].w))
+			var power := nozzle_power(nozzles[index])
+			drifts.append(gas_drift(nozzles[index].w, power))
 			births.append(trail_clock)
-			states.append(Vector2(throttle, boost))
+			states.append(Vector2(power, boost))
 		# Drop gas older than the current lifetime, keeping one point past it to clip against.
 		var expired := 0
 		while expired + 1 < births.size() and (trail_clock - births[expired + 1] >= trail_life or births.size() - expired > TRAIL_POINTS):
@@ -496,8 +507,9 @@ func build_trail() -> void:
 		# The head sits on the nozzle now; history runs newest to oldest behind it.
 		var points := PackedVector3Array([to_global(Vector3(nozzle.x, nozzle.y, nozzle.z + nozzle.w * 0.3))])
 		var ages := PackedFloat32Array([0.0])
-		var heats := PackedVector2Array([Vector2(throttle, boost)])
-		var later_drift := gas_drift(nozzle.w)
+		var power := nozzle_power(nozzle)
+		var heats := PackedVector2Array([Vector2(power, boost)])
+		var later_drift := gas_drift(nozzle.w, power)
 		var later_age := 0.0
 		for back in range(count - 1, -1, -1):
 			var age := trail_clock - births[back]

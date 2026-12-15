@@ -35,9 +35,16 @@ void fragment() {
 	ALBEDO = paint * (OUTPUT_IS_SRGB ? 0.24 + grain * 0.72 : 0.49 + grain * 1.36);
 	METALLIC = 0.39;
 	ROUGHNESS = 0.57;
+	// The lamp above the visor lights the pier at the top stop. Give the
+	// upward-facing roof and spine a matte finish under that same light.
+	float roof = smoothstep(4.0, 6.7, point.y);
+	ALBEDO *= 1.0 - roof * (OUTPUT_IS_SRGB ? 0.48 : 0.63);
+	ROUGHNESS += 0.26 * roof;
+	SPECULAR = 0.5 - 0.39 * roof;
 	EMISSION = ALBEDO * (OUTPUT_IS_SRGB ? 0.17 : 0.16);
 	if (UV.x > 2.5) {
-		EMISSION = paint * (OUTPUT_IS_SRGB ? 1.65 : 3.2);
+		ALBEDO = vec3(0.0);
+		EMISSION = paint * (OUTPUT_IS_SRGB ? 1.65 : 3.2) * (1.0 - roof * 0.44);
 	} else if (UV.x > 1.5) {
 		// Dark sill below the cold reflection of the sky on the bridge.
 		float sky = smoothstep(4.0, 5.94, point.y);

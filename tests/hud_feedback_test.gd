@@ -245,6 +245,7 @@ func run() -> void:
 	check_shield_recovery(hud)
 	sector.preflight = false
 	check_radio_focus(hud)
+	check_station_recovery(hud)
 	sector.queue_free()
 	await process_frame
 	print("HUD feedback: %d passed, %d failed" % [checks - failures, failures])
@@ -396,6 +397,46 @@ func check_radio_focus(hud: FlightHud) -> void:
 	sector.session.combat.inventory.story = {"step": Story.index("black_box"), "progress": 0}
 	sites._process(StorySites.MAX_COMM_HOLD)
 	check(not hud.hold_transmission(), "Continuous fire cannot silence the radio indefinitely")
+	sector.session.active = false
+	sector.session.combat.inventory = {}
+
+
+func check_station_recovery(hud: FlightHud) -> void:
+	var player := sector.player
+	player.global_position = Sector.STATION_POSITION + Vector3.BACK * 89.57
+	check(hud.display_metres(Sector.STATION_POSITION) == 90, "Approach and world marker use the nearest metre at 89.57 m")
+	player.velocity = Vector3.ZERO
+	player.time_since_hit = 8.0
+	player.hull = player.max_hull * 0.29
+	player.shield = player.max_shield * 0.2
+	sector.target = null
+	hud._process(0.016)
+	sector.paused = true
+	player.shield = player.max_shield * 0.4
+	hud._process(2.0)
+	sector.paused = false
+	hud._process(3.1)
+	var story := {"step": Story.index("heavier_resistance"), "progress": 0}
+	sector.session.active = true
+	sector.session.combat.inventory = {"story": story}
+	sector.story_sites.observe(story)
+	var reading := sector.story_sites.comm_time
+	sector.story_sites._process(1.0)
+	check(hud.combat_remaining == 0.0 and hud.shield_recovery == 0.0 and hud.combat_focus() and hud.shield_charging,
+		"Station recovery outlasts the first recharge sweep when returning from a menu")
+	check(not hud.layout.shown("station") and hud.layout.shown("controls") and hud.repair_prompt().begins_with(GameSettings.binding_text("repair"))
+		and hud.repair_prompt().ends_with("%d CR" % sector.repair_cost()), "The early control strip can offer a bound repair with its actual price")
+	check(reading > 0.0 and sector.story_sites.comm_time == reading, "An interrupted station briefing keeps its reading time")
+	player.velocity = Vector3.BACK * 9.0
+	check(hud.repair_prompt() == "SLOW DOWN TO REPAIR", "Repair prompts explain excess speed")
+	player.velocity = Vector3.ZERO
+	player.time_since_hit = 3.5
+	check(hud.repair_prompt() == "REPAIR IN 2 s", "Repair prompts count down the remaining delay")
+	player.reset_health()
+	hud._process(0.016)
+	sector.story_sites._process(1.0)
+	check(not hud.combat_focus() and not hud.shield_charging and sector.story_sites.comm_time == reading - 1.0,
+		"Repair releases the briefing and normal instruments without a stale recharge label")
 	sector.session.active = false
 	sector.session.combat.inventory = {}
 

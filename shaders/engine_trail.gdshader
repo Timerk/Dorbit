@@ -79,7 +79,7 @@ void fragment() {
 	float breakup = mix(1.0, smoothstep(0.25, 0.9, clumps * 0.6 + wisps * 0.6) * 1.2, smoothstep(0.05, 0.45, along));
 	float flicker = 0.88 + 0.12 * noise1(TIME * 31.0 + seed * 23.0);
 	// Fades in just behind the nozzle flare and dies away well before the tail point.
-	float fade = smoothstep(0.0, 0.04, along) * pow(1.0 - along, 2.0);
+	float fade = smoothstep(0.01, 0.095, along) * pow(1.0 - along, 2.0);
 	vec3 body = mix(ion_color.rgb, boost_color.rgb, boost * 0.38);
 	vec3 hot = mix(core_color.rgb, body, 0.32 + 0.68 * smoothstep(0.0, 0.35, along));
 	vec3 cool = mix(body, tail_color.rgb, smoothstep(0.15, 0.8, along));

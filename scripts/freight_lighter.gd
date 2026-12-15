@@ -91,8 +91,11 @@ func wheelhouse(builder: SurfaceTool) -> void:
 	panel(builder, Vector3(10.28, 5.1, 0), Vector3(8.7, 3.84, 8.4), IRON, 0.72, -0.44)
 	panel(builder, Vector3(11.44, 5.08, 0), Vector3(6.6, 2.1, 8.54), ION, 0.46, -0.44, Finish.WINDOW)
 	panel(builder, Vector3(10.35, 5.1, 0), Vector3(0.52, 2.56, 8.65), IRON, 0.0, -0.44)
-	panel(builder, Vector3(9.35, 7.1, 0), Vector3(9.44, 1.54, 9.02), PEARL, 0.56, -0.24)
-	panel(builder, Vector3(10, 7.96, 0), Vector3(4.5, 0.48, 7.38), WORK, 0.2, 0.0, Finish.LAMP)
+	panel(builder, Vector3(9.35, 7.1, 0), Vector3(9.44, 1.54, 9.02), STEEL, 0.56, -0.24)
+	# A dark ventilation trunk separates the two upward-facing work lamps.
+	panel(builder, Vector3(9.6, 7.98, 0), Vector3(6.6, 0.68, 7.44), IRON, 0.3)
+	for x in [7.6, 11.6]:
+		panel(builder, Vector3(x, 8.36, 0), Vector3(1.82, 0.21, 6.62), WORK, 0.09, 0.0, Finish.LAMP)
 	panel(builder, Vector3(14.55, 1.64, 0), Vector3(2.35, 0.66, 8.72), WORK, 0.24, 0.0, Finish.LAMP)
 	for side in [-1, 1]:
 		var z := float(side) * 4.36

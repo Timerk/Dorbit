@@ -560,8 +560,7 @@ func update_contacts() -> void:
 			button.toggle_mode = true
 			button.add_theme_color_override("font_color", contact["color"])
 			contact_buttons[key] = button
-		var distance := sector.player.position.distance_to(contact["position"])
-		var caption := "%s / %.0f m" % [contact["name"], distance]
+		var caption := "%s / %d m" % [contact["name"], sector.hud.display_metres(contact["position"])]
 		contact_buttons[key].tooltip_text = caption
 		# Gold already identifies the objective in the map legend.
 		contact_buttons[key].text = caption.trim_prefix("Objective: ")
@@ -569,7 +568,7 @@ func update_contacts() -> void:
 	var selected := destination()
 	var delta: Vector3 = selected["position"] - sector.player.position
 	var detail := "RADIATION: return to safety first" if selected["key"] == "safe" else "%+.0f m HEIGHT" % delta.y
-	info.text = "Waypoint: %s / %.0f m / %s" % [selected["name"], delta.length(), detail]
+	info.text = "Waypoint: %s / %d m / %s" % [selected["name"], sector.hud.display_metres(selected["position"]), detail]
 	var alert: bool = selected["key"] == "safe"
 	if alert != info_alert or not info.has_theme_color_override("font_color"):
 		info_alert = alert
@@ -1013,7 +1012,7 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		draw_circle(dot, 3.5, hud.tone(color))
 	var hint := turn_hint(local, strip)
 	if selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
-		hint = "AT OUTPOST 01"
+		hint = "IN SERVICE RANGE" if strip else "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
 		hint = GameSettings.binding_text("jump_gate") + " / JUMP THROUGH GATE"
 	if strip:
@@ -1023,14 +1022,14 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		var origin := rect.position + Vector2(72, 26)
 		draw_string(font, origin, title, HORIZONTAL_ALIGNMENT_LEFT, 132, FlightHud.fit_pixels(title, 16, 132), hud.tone(FlightHud.MUTED))
 		draw_string(font, origin + Vector2(0, 23), hint, HORIZONTAL_ALIGNMENT_LEFT, 132, FlightHud.fit_pixels(hint, 16, 132), hud.tone(FlightHud.INK))
-		draw_string(FlightHud.digits, origin + Vector2(134, 0), "%.0f m" % local.length(), HORIZONTAL_ALIGNMENT_RIGHT, 62, 16, hud.tone(FlightHud.INK))
+		draw_string(FlightHud.digits, origin + Vector2(134, 0), "%d m" % hud.display_metres(selected["position"]), HORIZONTAL_ALIGNMENT_RIGHT, 62, 17, hud.tone(FlightHud.INK))
 		var height := "H %+.0f m" % local.y
 		draw_string(font, origin + Vector2(134, 23), height, HORIZONTAL_ALIGNMENT_RIGHT, 62, FlightHud.fit_pixels(height, 15, 62), hud.tone(FlightHud.MUTED))
 		return
 	label_at(self, center + Vector2(39, 5 if short and not compact else -4), hint, FlightHud.fit_pixels(hint, 16, 186), FlightHud.INK if compact else color)
 	var detail := center + Vector2(39, 18 if compact else 24)
 	if not compact:
-		var distance := "%.0f m" % local.length()
+		var distance := "%d m" % hud.display_metres(selected["position"])
 		canvas_value(detail, distance, 18, FlightHud.INK)
 		detail.x += 6 + FlightHud.digits.get_string_size(distance, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	label_at(self, detail, "%+.0f m HEIGHT" % local.y, 13, FlightHud.MUTED)

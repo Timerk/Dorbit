@@ -66,6 +66,7 @@ var sector: Sector
 var ui_scale := 1.0
 var contact_scale := 1.0
 var caption_pixels := 16
+var small_canvas := false
 var font: Font = StationUi.FONT
 var background: StyleBoxFlat
 var marker_labels: Array[Rect2] = []
@@ -135,7 +136,7 @@ var mission_hint_height := 0.0
 var mission_hint_width := 0.0
 # Key-cap labels and widths for the controls pop-up, rebuilt after rebinding.
 var tip_keys: Array[Array] = []
-var tip_keys_key := Vector2i(-1, -1)
+var tip_keys_key := Vector3i(-1, -1, -1)
 var flight_hint_width := 0.0
 var weapon_hint_width := 0.0
 var side_tutorial := Rect2()
@@ -156,6 +157,8 @@ var shield_depleted := false
 var defense_blocked_until := 0.0
 var combat_contact: Alien
 var shield_recovery := 0.0
+var shield_charging := false
+var station_recovery := false
 var ship_hull := HudMeter.new()
 ## Boost energy is spent, not damaged: no trail or flash.
 var ship_boost := HudMeter.new(false)
@@ -229,6 +232,9 @@ func apply_scale() -> void:
 	var viewport := get_viewport()
 	var room := viewport.get_visible_rect().size
 	var stretch := viewport.get_final_transform().get_scale().y
+	# Preserve the pilot's HUD step. Give secondary labels extra height
+	# when the base canvas itself shrinks to a small physical window.
+	small_canvas = stretch < 0.9
 	var step: float = sector.settings.hud_scale if is_instance_valid(sector) and sector.settings != null else HudScale.AUTO
 	var base := float(get_tree().root.content_scale_size.y) if get_tree().root.content_scale_size.y > 0 else room.y * stretch
 	# Native canvases can have more than 900 logical rows. Stretch and the
@@ -285,6 +291,10 @@ func _process(delta: float) -> void:
 	hit_flash = maxf(0.0, hit_flash - delta)
 	var shield_lost := update_ship_shield(player.shield, player.max_shield, delta, flying)
 	var hull_lost := ship_hull.update(player.hull, player.max_hull, delta)
+	# Keep the approach layout through station menus. Re-evaluate the live
+	# snapshot on return, including a repair completed behind the menu.
+	station_recovery = flying and player.hull < player.max_hull and (shield_charging or player.hull <= player.max_hull * HULL_WARNING) \
+		and player.map_id == 0 and player.global_position.distance_to(Sector.STATION_POSITION) <= Sector.REPAIR_RADIUS
 	# Only a confirmed launch raises a cooldown. The same snapshot may
 	# already have cleared the lock, and neither loading nor rejection fires.
 	var cooldowns := Vector2(player.rockets.single_cooldown, player.rockets.launcher_cooldown)
@@ -750,6 +760,12 @@ static func number(value: float) -> String:
 	return digits
 
 
+## All flight ranges use the same world positions and rounding. Leave
+## service, detection and weapon thresholds at their exact distances.
+func display_metres(location: Vector3) -> int:
+	return roundi(sector.player.global_position.distance_to(location))
+
+
 ## Keep the editor and saved placements on their original coordinate system.
 func compact_panel(id: String) -> bool:
 	return size.y < 740 and is_instance_valid(layout) and not layout.editing and not layout.placed(id)
@@ -787,7 +803,7 @@ func target_rect() -> Rect2:
 func combat_focus() -> bool:
 	# Don't repopulate the escape corridor with distant names and controls
 	# between the last incoming shot and the first visible recharge.
-	return not layout.editing and (combat_remaining > 0.0 or shield_depleted or shield_recovery > 0.0)
+	return not layout.editing and (combat_remaining > 0.0 or shield_depleted or shield_recovery > 0.0 or station_recovery)
 
 
 func hold_transmission() -> bool:
@@ -948,7 +964,7 @@ static func panel_style() -> StyleBoxFlat:
 ## `state` animates the fill; without one the bar shows the raw value.
 func meter(point: Vector2, title: String, value: float, maximum: float, color: Color, state: HudMeter = null, compact := false) -> void:
 	var flash := state.flash / HudMeter.FLASH_TIME if state != null else 0.0
-	text_at(point, title, 14, MUTED)
+	text_at(point, title, 16 if small_canvas and not compact else 14, MUTED)
 	value_at(point + Vector2(250, 0), number(value), 16 if compact else 18, color.lerp(Color.WHITE, flash * 0.6))
 	var filled := state.shown if state != null else HudMeter.fraction(value, maximum)
 	var ghost := state.ghost if state != null else filled
@@ -1097,6 +1113,14 @@ func duplicate_hint(action: String) -> bool:
 
 func draw_controls() -> void:
 	var rect := layout.default_rect("controls")
+	# Repair is already taught on the control strip before the station
+	# shortcuts unlock. Keep the action beside the damaged hull.
+	if combat_focus() and not layout.entries.has("controls"):
+		var prompt := Rect2(rect.position, Vector2(minf(rect.size.x, CARD_WIDTH), rect.size.y))
+		readout_shade(self, prompt, 0.94)
+		draw_rect(Rect2(prompt.position + Vector2(4, 5), Vector2(3, 22)), tone(GREEN))
+		text_at(prompt.position + Vector2(16, 22), repair_prompt(), 19, GREEN, prompt.size.x - 26)
+		return
 	var point := rect.position + Vector2(0, 18)
 	var pixels := 14 if size.x < 1200 else 16
 	refresh_control_hints(pixels)
@@ -1196,6 +1220,15 @@ func notice_origin(point: Vector2, extent: Vector2) -> Vector2:
 	return Vector2(size.x - SIDE_MARGIN - extent.x, minf(top, size.y - extent.y - 8))
 
 
+func transmission_backdrop(rect: Rect2) -> void:
+	# Queued briefings and the radio's maximum hold can restore dialogue
+	# before repairs. Keep all the text, without a second glowing frame.
+	if station_recovery and not layout.editing and not layout.entries.has("context"):
+		readout_shade(self, rect, 0.9)
+	else:
+		panel(rect, CYAN)
+
+
 func draw_compact_transmission(point: Vector2, width: float) -> Rect2:
 	var lines: Array = sector.story_sites.comm_lines
 	var text_width := width - 24
@@ -1213,7 +1246,7 @@ func draw_compact_transmission(point: Vector2, width: float) -> Rect2:
 			break
 		pixels -= 1
 	var rect := Rect2(point, Vector2(width, total))
-	panel(rect, CYAN)
+	transmission_backdrop(rect)
 	var origin := rect.position + Vector2(12, 10)
 	for index in lines.size():
 		var contact: String = lines[index][0]
@@ -1250,7 +1283,7 @@ func draw_context() -> void:
 			heights.append(height)
 			total += height + 10.0
 		var comm_rect := Rect2(point, Vector2(width, total))
-		panel(comm_rect, CYAN)
+		transmission_backdrop(comm_rect)
 		if not strip:
 			text_at(point + Vector2(12, 18), "INCOMING TRANSMISSION", 12, CYAN)
 		var row := point.y + (10.0 if strip else 30.0)
@@ -1413,7 +1446,8 @@ func draw_tutorial() -> void:
 		return
 	# The editor previews the first step's rows when no pop-up is open.
 	var tips: Array = sites.tips if live else Story.CONTROLS["comms_check"]
-	var key := Vector2i(sites.seen_step if live else -1, GameSettings.binding_revision)
+	var pixels := 16 if small_canvas else 14
+	var key := Vector3i(sites.seen_step if live else -1, GameSettings.binding_revision, pixels)
 	if key != tip_keys_key:
 		tip_keys_key = key
 		tip_keys.clear()
@@ -1422,7 +1456,7 @@ func draw_tutorial() -> void:
 			for action: String in row[0]:
 				labels.append(GameSettings.binding_text(action))
 			var caption := " / ".join(labels)
-			tip_keys.append([caption, font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 14])
+			tip_keys.append([caption, font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 14])
 		flight_hint_width = 0.0
 		weapon_hint_width = 0.0
 		var flight := tips == Story.CONTROLS["comms_check"]
@@ -1430,7 +1464,7 @@ func draw_tutorial() -> void:
 			var verbs := FLIGHT_VERBS if flight else WEAPON_VERBS
 			var total := 20.0
 			for index in tips.size():
-				var width := font.get_string_size(verbs[index], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+				var width := font.get_string_size(verbs[index], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
 				tip_keys[index].append(width)
 				total += tip_keys[index][1] + 6 + width
 			if flight:
@@ -1459,16 +1493,16 @@ func draw_tutorial() -> void:
 		var done: bool = live and sites.tips_used[index]
 		var key_width: float = tip_keys[index][1]
 		draw_style_box(background, Rect2(point - Vector2(0, 17), Vector2(key_width, 24)))
-		text_at(point + Vector2(7, 0), tip_keys[index][0], 14, GREEN if done else INK)
+		text_at(point + Vector2(7, 0), tip_keys[index][0], pixels, GREEN if done else INK)
 		if folded:
 			if done:
 				draw_line(point + Vector2(4, 5), point + Vector2(key_width - 4, 5), GREEN, 2.0)
 			point.x += key_width + 6
-			text_at(point, WEAPON_VERBS[index] if weapons else FLIGHT_VERBS[index], 14, MUTED)
+			text_at(point, WEAPON_VERBS[index] if weapons else FLIGHT_VERBS[index], pixels, INK if small_canvas else MUTED)
 			point.x += tip_keys[index][2] + 10
 			continue
 		var label_x := key_width + 10
-		text_at(point + Vector2(label_x, 0), tips[index][1], 14, GREEN if done else MUTED, rect.size.x - 36 - label_x - 20)
+		text_at(point + Vector2(label_x, 0), tips[index][1], pixels, GREEN if done else MUTED, rect.size.x - 36 - label_x - 20)
 		if done:
 			var mark := Vector2(rect.end.x - 30, point.y - 6)
 			draw_polyline(PackedVector2Array([mark, mark + Vector2(4, 4), mark + Vector2(11, -5)]), GREEN, 2.0)
@@ -1488,6 +1522,15 @@ func draw_performance() -> void:
 		marker_labels.append(layout.rect_for("performance"))
 
 
+func repair_prompt() -> String:
+	var player := sector.player
+	if player.velocity.length() > 8.0:
+		return "SLOW DOWN TO REPAIR"
+	if player.time_since_hit < 5.0:
+		return "REPAIR IN %d s" % ceili(5.0 - player.time_since_hit)
+	return "%s / %s CR" % [bound("%s  REPAIR", "repair"), number(sector.repair_cost())]
+
+
 func draw_station_actions() -> void:
 	var player := sector.player
 	var away := player.map_id != 0 or player.global_position.distance_to(Sector.STATION_POSITION) > Sector.REPAIR_RADIUS
@@ -1498,22 +1541,22 @@ func draw_station_actions() -> void:
 	if not layout.begin_draw(self, "station", away and player.robot_repairing and not layout.editing):
 		return
 	var rect := layout.default_rect("station")
-	panel(rect, GREEN if player.robot_repairing else AMBER)
+	var recovery := station_recovery and not layout.editing and not layout.entries.has("station")
+	if recovery:
+		readout_shade(self, rect)
+	else:
+		panel(rect, GREEN if player.robot_repairing else AMBER)
 	if away and not layout.editing:
 		text_at(rect.position + Vector2(12, 21), bound("%s  REPAIR ROBOT", "repair"), 16, AMBER)
 		text_at(rect.position + Vector2(12, 43), "REPAIRING HULL" if player.robot_repairing else "Stay outside combat", 16, GREEN, 266)
 		layout.end_draw(self)
 		marker_labels.append(layout.rect_for("station"))
 		return
-	text_at(rect.position + Vector2(12, 21), "B  SHOP / CARGO     I  EQUIPMENT", 16, AMBER)
-	var label := "%s / %s CR" % [bound("%s  REPAIR", "repair"), number(sector.repair_cost())]
-	if player.velocity.length() > 8.0:
-		label = "SLOW DOWN TO REPAIR"
-	elif player.time_since_hit < 5.0:
-		label = "REPAIR IN %d s" % ceili(5.0 - player.time_since_hit)
-	text_at(rect.position + Vector2(12, 43), label, 16, GREEN, 266)
+	var hint := MUTED if recovery else AMBER
+	text_at(rect.position + Vector2(12, 45 if recovery else 21), "B  SHOP / CARGO     I  EQUIPMENT", 16, hint)
+	text_at(rect.position + Vector2(12, 23 if recovery else 43), repair_prompt(), 19 if recovery else 16, GREEN, 266)
 	if sector.session.active:
-		text_at(rect.position + Vector2(12, 65), "C  HUNTING CONTRACTS", 16, AMBER)
+		text_at(rect.position + Vector2(12, 65), "C  HUNTING CONTRACTS", 16, hint)
 	layout.end_draw(self)
 	marker_labels.append(layout.rect_for("station"))
 
@@ -1569,7 +1612,8 @@ func draw_flight() -> void:
 		if not layout.shown("target"):
 			marker_labels.append(layout.rect_for("target"))
 	draw_station_actions()
-	if (not combat_focus() or layout.entries.has("controls")) and layout.begin_draw(self, "controls"):
+	var need_repair := station_recovery and not layout.shown("station")
+	if (need_repair or not combat_focus() or layout.entries.has("controls")) and layout.begin_draw(self, "controls"):
 		draw_controls()
 		layout.end_draw(self)
 	var center := size * 0.5
@@ -1728,6 +1772,12 @@ func update_ship_shield(value: float, maximum: float, delta: float, flying: bool
 	var tracking := flying and ship_shield.primed and maximum > 0.0
 	var hit := ship_shield.update_shield(value, maximum, delta)
 	var charge := ship_shield.target
+	# Repeated network snapshots leave the last observed direction intact.
+	# The one-off sweep still ends after two seconds, even at the outpost.
+	if not tracking or charge >= 1.0 or charge < previous:
+		shield_charging = false
+	elif charge > previous:
+		shield_charging = true
 	if not tracking or charge >= 1.0:
 		shield_depleted = false
 		shield_recovery = 0.0
@@ -1836,6 +1886,8 @@ func draw_ship_panel(warning_visible: bool) -> void:
 		glow = 0.5 + 0.7 * shield_recovery / SHIELD_RECOVERY_TIME
 	panel(rect, accent, glow)
 	var tag := "" if warning_visible else ship_tag(critical)
+	if tag.is_empty() and station_recovery and shield_charging:
+		tag = SHIELD_RECOVERY_TAG
 	var compact := rect.size.y == COMPACT_HEIGHT
 	var header := 19 if compact else 28
 	var tag_width := 0.0
@@ -1844,7 +1896,7 @@ func draw_ship_panel(warning_visible: bool) -> void:
 		var baseline := Vector2(rect.end.x - tag_width, rect.position.y + header - 1)
 		var badge := Rect2(baseline - Vector2(6, 15), Vector2(tag_width - 12, 20))
 		var tag_color := RED if tag == "HULL CRITICAL" else CYAN
-		var blink := ship_tag_alpha(critical, pulse, sector.settings.reduce_motion)
+		var blink := ship_tag_alpha(tag == "HULL CRITICAL", pulse, sector.settings.reduce_motion)
 		draw_rect(badge, tone(Color(tag_color, 0.5 + 0.5 * blink)))
 		text_at(baseline, tag, 15, DAMAGE_OUTLINE)
 	text_at(rect.position + Vector2(18, header), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
@@ -1882,7 +1934,7 @@ func draw_speed() -> void:
 	text_at(origin + Vector2(68, baseline), "m/s", 14, MUTED)
 	var mode := origin + (Vector2(120, 11) if compact else Vector2(0, 33))
 	draw_rect(Rect2(mode, Vector2(3, 12)), tone(AMBER if player.boosting else LINE))
-	text_at(mode + Vector2(9, 11), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, AMBER if player.boosting else MUTED)
+	text_at(mode + Vector2(9, 11), "BOOST" if player.boosting else "FLIGHT ASSIST", 15 if small_canvas else 12, AMBER if player.boosting else MUTED, 93)
 	var direction := speed_direction(player.velocity, player.global_basis)
 	var center := rect.position + Vector2(115, 18)
 	if direction.y != 0:
@@ -1928,7 +1980,7 @@ func draw_target_panel() -> void:
 	var glow := 0.5
 	if valid:
 		glow += maxf(target_hull.flash, target_shield.flash) / HudMeter.FLASH_TIME * 1.1 + (1.0 - lock_time / LOCK_TIME) * 1.2
-	var title := "%s %d / %d m" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, sector.player.global_position.distance_to(enemy.global_position)] if valid else "NO TARGET"
+	var title := "%s %d / %d m" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, display_metres(enemy.global_position)] if valid else "NO TARGET"
 	var compact := rect.size.y == COMPACT_HEIGHT
 	var accent := RED if valid else MUTED
 	if compact:
@@ -2028,7 +2080,7 @@ func draw_objective_marker(location: Vector3, title: String) -> void:
 		draw_polyline(diamond, GOLD, 2.0, true)
 		if combat_focus() and point.distance_to(size * 0.5) < 210 * contact_scale:
 			return
-	var caption := "%s  /  %d m" % [title, sector.player.global_position.distance_to(location)]
+	var caption := "%s  /  %d m" % [title, display_metres(location)]
 	var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_pixels).x
 	var side := 1.0 if point.x + width + 60.0 < size.x else -1.0
 	marker_caption(point + Vector2(side * (radius + 12.0 + width * 0.5), 4), caption, GOLD, true)
@@ -2229,7 +2281,7 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		if combat_focus() and ship == null and color != RED and distance > Sector.REPAIR_RADIUS \
 				and not inspecting and (location == Sector.STATION_POSITION or combat_waypoint.get("position") != location):
 			return
-		marker_caption(point + Vector2(0, 26), "%s / %d m" % [label, distance], color, true)
+		marker_caption(point + Vector2(0, 26), "%s / %d m" % [label, display_metres(ship.global_position if ship != null else location)], color, true)
 		return
 	var radius := CONTACT_RADIUS * contact_scale
 	var hull := projected_hull(ship) if ship != null else Rect2()
@@ -2248,10 +2300,10 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 			if hull.has_area():
 				marker_symbols.append(hull)
 			if priority:
-				marker_caption(point, "%s / %d m" % [label, distance], color, true)
+				marker_caption(point, "%s / %d m" % [label, display_metres(ship.global_position if ship != null else location)], color, true)
 			elif detail and ship is Alien:
 				var below := Vector2(symbol.get_center().x, symbol.end.y + 20)
-				marker_caption(below, "%s / %d m" % [label, distance], color, false, symbol.size.y, ship.get_instance_id())
+				marker_caption(below, "%s / %d m" % [label, display_metres(ship.global_position)], color, false, symbol.size.y, ship.get_instance_id())
 			return
 		var stroke := (1.1 if not priority and is_instance_valid(sector.target) else 1.5) * contact_scale
 		var opacity := contact_opacity(symbol, hull) if ship != null else 1.0
@@ -2297,7 +2349,7 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		prefix = "HULL / "
 	if selected and combat_focus():
 		label = label.trim_prefix("HOSTILE ")
-	marker_caption(anchor, "%s%s / %d m" % [prefix, label, distance], color, priority, symbol.size.y, contact_id, side_symbol)
+	marker_caption(anchor, "%s%s / %d m" % [prefix, label, display_metres(ship.global_position if ship != null else location)], color, priority, symbol.size.y, contact_id, side_symbol)
 
 
 func lock_bounds(point: Vector2, radius: float) -> Rect2:
@@ -2586,7 +2638,7 @@ func draw_pending_captions(include_feedback := false) -> void:
 
 func draw_marker_caption(point: Vector2, caption: String, color: Color, priority: bool, height: float, contact_id: int, side_symbol: Rect2) -> void:
 	var secondary := not priority and is_instance_valid(sector.target)
-	var pixels := roundi(14 * contact_scale) if secondary else caption_pixels
+	var pixels := roundi(14 * contact_scale) if secondary and not small_canvas else caption_pixels
 	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
 	var origin := Vector2(clampf(point.x - text_size.x * 0.5 - 5, 12, size.x - text_size.x - 22), point.y - 16)
 	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority, height, contact_id, side_symbol)

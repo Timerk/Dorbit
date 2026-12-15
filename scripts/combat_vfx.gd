@@ -78,7 +78,7 @@ const WRECK_PROFILES := {
 		"spar": "bridge", "blade": "sickle", "open_extent": 0.92, "jet": Vector3(-0.74, -1.0, 0.0)},
 	"Sentinel": {"width": 0.657, "parts": ["tower", "stabilizer", "wedge"], "tip": "claw", "extent": 0.34,
 		"spar": "fork", "second_spar": "intake", "blade": "greave", "open_extent": 0.64, "jet": Vector3(0.18, 1.0, 0.0)},
-	"Heavy": {"width": 0.688, "parts": ["mantle", "mantle", "keel", "cowl"], "tip": "spur", "extent": 0.35,
+	"Heavy": {"width": 0.688, "parts": ["mantle", "mantle", "reactor", "cradle"], "tip": "spur", "extent": 0.35,
 		"open_extent": 0.57, "jet": Vector3(1.0, -0.52, 0.0)},
 	"Skirmisher": {"width": 0.542, "parts": ["fin", "talon"]},
 	"Raider": {"width": 0.616, "parts": ["talon", "crescent", "fin"]},
@@ -106,6 +106,8 @@ class Breakup:
 	var rng := RandomNumberGenerator.new()
 	var frame := Basis.IDENTITY
 	var drift := Vector3.ZERO
+	var hook_pose := Transform3D.IDENTITY
+	var age := 0.0
 	var rocket := false
 	var reduced := false
 	# At most eight pieces. Offcuts can expire and plates can reparent before confirmation.
@@ -129,6 +131,14 @@ class Breakup:
 		drift = (speed * 0.55).limit_length(size * 1.1) - hit * size * 0.38
 		if reduced:
 			drift *= 0.35
+
+
+## The loft's +Y is the painted face and +Z points down the blade.
+## Mount on the port side, facing out of the Scout's -Z nose.
+static func scout_mount(reach: float) -> Transform3D:
+	var width := float(Alien.VISUAL_DIAMETERS["Scout"]) * float(WRECK_PROFILES["Scout"]["width"])
+	var face := Basis(Vector3.LEFT, Vector3.FORWARD, Vector3.DOWN)
+	return Transform3D(face.scaled(Vector3.ONE * width * lerpf(0.33, 0.46, reach)), Vector3(-0.32, 0.09, -0.23) * width)
 
 
 ## True on Forward+ (the Cinematic renderer) and Mobile, false on Compatibility.
@@ -467,7 +477,7 @@ static func reset(context: Node) -> void:
 
 ## Hides a ship's molten marks and, for the local pilot, settles the camera.
 static func clear_ship(ship: Node) -> void:
-	for key in ["visual_hit_direction", "visual_hit_time", "visual_rocket_hit", "visual_drift"]:
+	for key in ["visual_hit_direction", "visual_hit_time", "visual_rocket_hit", "visual_drift", "visual_hook_pose"]:
 		if ship.has_meta(key):
 			ship.remove_meta(key)
 	var surface: Node = ship.model if ship is Pilot and is_instance_valid(ship.model) else ship
@@ -496,6 +506,8 @@ static func snapshot_death(ship: SpaceShip, point: Vector3, buffer: SnapshotBuff
 	if buffer != null and buffer.samples.size() >= 2:
 		speed = buffer.slope(buffer.samples.size() - 1) * ServerClock.TICK_RATE
 	ship.set_meta("visual_drift", speed)
+	if ship is Alien and ship.kind == "Scout" and ship.render_enabled:
+		ship.set_meta("visual_hook_pose", ship.scout_hook_pose())
 	var size := SectorVisuals.destruction_size(ship)
 	var pending: CombatEffect
 	for effect: Node3D in ship.get_tree().get_nodes_in_group("destruction_feedback"):
@@ -508,6 +520,10 @@ static func snapshot_death(ship: SpaceShip, point: Vector3, buffer: SnapshotBuff
 	if pending != null:
 		var wreck := pending.get_meta("pending_breakup") as Breakup
 		wreck.inherit_motion(speed, size)
+		# A late snapshot may still catch the release. Never swivel an
+		# already detached shoulder back into its starting attitude.
+		if wreck.age < 0.09 and ship.has_meta("visual_hook_pose"):
+			wreck.hook_pose = ship.get_meta("visual_hook_pose")
 		wreck.paint_plating(ship)
 		pending.remove_meta("pending_breakup")
 
@@ -566,7 +582,8 @@ static func breakup_at(parent: Node3D, location: Vector3, size: float, hull: Spa
 		if hull.simulation_authority and not hull.alive and recent_contact(hull):
 			wreck.rocket = hull.get_meta("visual_rocket_hit", false)
 			hit = hull.get_meta("visual_hit_direction", Vector3.ZERO)
-			wing -= hit * 0.65
+			if not wreck.paired_wings:
+				wing -= hit * 0.65
 		wreck.inherit_motion(hull.get_meta("visual_drift", hull.velocity), size, hit)
 	# Keep separation legible even when the ship is seen edge on.
 	wing = wing.slide(view)
@@ -578,9 +595,15 @@ static func breakup_at(parent: Node3D, location: Vector3, size: float, hull: Spa
 		var up := camera.global_basis.y if camera != null else Vector3.UP
 		if wing.cross(up).dot(view) < 0.0:
 			wing = -wing
-		var roll := wreck.rng.randf_range(-0.2, 0.2)
-		var right := wing.normalized().rotated(view, roll)
+		var right := wing.normalized()
 		wreck.frame = Basis(right, view.cross(right), view)
+		if wreck.profile["tip"] == "hook":
+			# Before confirmation only the catalog silhouette is known.
+			var front := wreck.frame * Basis(Vector3.UP, PI)
+			var bank := 0.18 if wreck.reduced else 0.55
+			wreck.hook_pose = Transform3D(front * Basis(Vector3.FORWARD, bank), Vector3.ZERO) * scout_mount(wreck.patrol_range)
+			if hull is Alien and hull.render_enabled:
+				wreck.hook_pose = hull.get_meta("visual_hook_pose") if hull.has_meta("visual_hook_pose") else hull.scout_hook_pose()
 		return wreck
 	var axis := wing.normalized().rotated(view, wreck.rng.randf_range(-0.65, 0.65))
 	if wreck.rng.randf() < 0.5:
@@ -589,41 +612,26 @@ static func breakup_at(parent: Node3D, location: Vector3, size: float, hull: Spa
 	return wreck
 
 
-## Multi-stage blast: white-hot flash, rolling fireballs, shockwave, debris, then
-## embers and lingering smoke. A rocket detonation alone has no wreck.
-static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size: float, wreck: Breakup = null, normal: Vector3 = Vector3.ZERO) -> void:
-	var high := SectorVisuals.effects_quality(parent) > 1
-	var destruction := wreck != null
-	var reduced := destruction and wreck.reduced
-	var split := destruction and wreck.paired_wings
+## Free detonations and generic hulls have no breach to direct the pressure.
+static func radial_flash(effect: CombatEffect, size: float, high: bool, destruction: bool, reduced: bool) -> void:
 	var flash_tint: Color = FLASH_TINTS[randi() % FLASH_TINTS.size()]
-	# Keep the ignition inside the separating plates, even on the first frame.
-	var ignition := -wreck.frame.z * size * 0.16 if split else Vector3.ZERO
 	var core_size := 0.84 if destruction else 1.3
-	var core := SectorVisuals.glow(effect, ignition, Vector2.ONE * size * (0.5 if split else core_size), Color(1.0, 0.93, 0.8), 0.09 if destruction else 0.12)
+	var core := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * core_size, Color(1.0, 0.93, 0.8), 0.09 if destruction else 0.12)
 	core.set_instance_shader_parameter("energy", 2.0 if reduced else 5.0)
 	# ACES and HDR glow on Forward+ spread the soft bloom much wider, so it is kept tighter there.
 	var flash_size := CINEMATIC_FLASH_SCALE if cinematic() else 3.2
-	var flash := SectorVisuals.glow(effect, ignition, Vector2.ONE * size * (1.24 if split else flash_size), flash_tint, 0.17 if destruction else 0.26)
+	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * flash_size, flash_tint, 0.17 if destruction else 0.26)
 	var energy := CINEMATIC_FLASH_ENERGY if cinematic() else 2.5
 	flash.set_instance_shader_parameter("energy", energy * (0.65 if destruction else 1.0))
 	effect.create_tween().tween_property(flash, "scale", flash.scale * 1.8, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	if high and not cinematic():
 		# Compatibility has no HDR bloom to spread the flash into a warm halo, so draw one.
-		var halo := SectorVisuals.glow(effect, ignition, Vector2.ONE * size * (3.2 if split else 5.5), Color(1.0, 0.62, 0.3, 0.28), 0.5)
+		var halo := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 5.5, Color(1.0, 0.62, 0.3, 0.28), 0.5)
 		halo.set_instance_shader_parameter("energy", 0.5)
-		if size >= SHOCKWAVE_MIN_SIZE and not reduced and not split:
+		if size >= SHOCKWAVE_MIN_SIZE and not reduced:
 			var rim := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 1.5, Color(1.0, 0.72, 0.45, 0.25), 0.4)
 			rim.set_instance_shader_parameter("ring", true)
 			effect.create_tween().tween_property(rim, "scale", Vector3(size * 4.2, size * 4.2, 1.0), 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	# Stage 2: the two halves vent in sequence, leaving gaps for flying plates.
-	if destruction:
-		hull_fire(effect, size, wreck, high)
-	else:
-		for index in range(4 if high else 2):
-			var delay := 0.0 if index == 0 else randf_range(0.0, 0.12)
-			var spread := 0.0 if index == 0 else randf_range(0.2, 0.4)
-			fire_puff(effect, random_direction() * size * spread, size * randf_range(0.85, 1.25), 1.0 if index == 0 else randf_range(0.6, 0.95), delay)
 	# Stage 3: a pressure front beyond the fireball. Small
 	# kills and rocket blasts skip it. High bends the scene; Low shows a soft ring.
 	if size >= SHOCKWAVE_MIN_SIZE and (not high or reduced):
@@ -632,16 +640,34 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 		effect.create_tween().tween_property(ring, "scale", Vector3(size * 2.8, size * 2.8, 1.0), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	elif size >= SHOCKWAVE_MIN_SIZE:
 		var wave := SectorVisuals.effect_mesh(effect, "glow", "shockwave_material", Vector3.ZERO, Vector3.ONE * size * lerpf(4.6, 3.0, smoothstep(12.0, 30.0, size)))
-		wave.set_instance_shader_parameter("strength", 0.26 if split else clampf(size / 10.0, 0.6, 1.0))
+		wave.set_instance_shader_parameter("strength", clampf(size / 10.0, 0.6, 1.0))
 		wave.set_instance_shader_parameter("seed", randf())
 		var waves := wave.create_tween()
-		waves.tween_method(func(value: float): wave.set_instance_shader_parameter("progress", value), 0.0, 1.0, 0.32 if split else SHOCKWAVE_DURATION)
+		waves.tween_method(func(value: float): wave.set_instance_shader_parameter("progress", value), 0.0, 1.0, SHOCKWAVE_DURATION)
 		waves.tween_callback(wave.queue_free)
 	if high:
 		# Anamorphic streak across the flash.
-		var streak := Vector2(2.4, 0.09) if split else Vector2(4.0, 0.16)
-		SectorVisuals.glow(effect, ignition, streak * size, Color("ffd598"), 0.2).set_instance_shader_parameter("energy", 1.5)
-		var light := SectorVisuals.effect_light(effect, Vector3.ZERO, Color("ffa04a"), maxf(size * 6.0, 20.0), 6.0, 0.98 if destruction else 0.7)
+		var streak := Vector2(4.0, 0.16)
+		SectorVisuals.glow(effect, Vector3.ZERO, streak * size, Color("ffd598"), 0.2).set_instance_shader_parameter("energy", 1.5)
+
+
+static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size: float, wreck: Breakup = null, normal: Vector3 = Vector3.ZERO) -> void:
+	var high := SectorVisuals.effects_quality(parent) > 1
+	var destruction := wreck != null
+	var reduced := destruction and wreck.reduced
+	var split := destruction and wreck.paired_wings
+	if not split:
+		radial_flash(effect, size, high, destruction, reduced)
+	# Stage 2: the two halves vent in sequence, leaving gaps for flying plates.
+	if destruction:
+		hull_fire(effect, size, wreck, high)
+	else:
+		for index in range(4 if high else 2):
+			var delay := 0.0 if index == 0 else randf_range(0.0, 0.12)
+			var spread := 0.0 if index == 0 else randf_range(0.2, 0.4)
+			fire_puff(effect, random_direction() * size * spread, size * randf_range(0.85, 1.25), 1.0 if index == 0 else randf_range(0.6, 0.95), delay)
+	if high:
+		var light := SectorVisuals.effect_light(effect, Vector3.ZERO, Color("ffa04a"), maxf(size * 6.0, 20.0), 2.6 if split else 6.0, 0.98 if destruction else 0.7)
 		if light != null and destruction:
 			# Carry the one shared light through the gas towards the far breach.
 			var sweep := func(age: float):
@@ -725,12 +751,20 @@ static func wing_fire(effect: CombatEffect, size: float, wreck: Breakup) -> void
 			breach = 0.33
 	if wreck.rocket:
 		breach = 0.07
-	fire_puff(effect, Vector3.ZERO, length * 0.68, 1.0, 0.0, wreck)
+	# Only the Sentinel cuts straight up its fork. Tear diagonally out
+	# of the Scout's low drive and along the Heavy's horizontal seam.
+	var cut := Vector3.ZERO
+	if wreck.profile["tip"] == "hook":
+		cut = jet * length * 0.18
+	elif wreck.profile["tip"] == "spur":
+		cut = wreck.frame.x * length * 0.11
+	fire_puff(effect, cut, length * 0.62, 1.0, 0.0, wreck)
 	# At patrol distance the pressure escapes past the silhouette. Enlarge
 	# the two off-axis vents, keeping the initial flash inside the hull.
-	var reach := 1.0 + 0.8 * wreck.patrol_range
-	fire_puff(effect, jet * length * 0.34 * reach, length * 0.56 * reach, 0.88, 0.07, wreck)
-	fire_puff(effect, second * length * 0.28 * reach, length * 0.45 * reach, 0.8, breach, wreck)
+	var reach := 1.0 + 0.52 * wreck.patrol_range
+	var first := 0.12 if wreck.profile["tip"] == "spur" else 0.045
+	fire_puff(effect, jet * length * 0.34 * reach, length * 0.48 * reach, 0.88, first, wreck)
+	fire_puff(effect, second * length * 0.28 * reach, length * 0.43 * reach, 0.8, breach, wreck)
 	for index in 2:
 		var wing := sections[index]
 		# The intact spar vents from its inboard end. Keep the opposite streak.
@@ -739,7 +773,7 @@ static func wing_fire(effect: CombatEffect, size: float, wreck: Breakup) -> void
 			wake = 0.58
 		elif index == 0 and wreck.profile.has("spar"):
 			wake = 0.42
-		fire_puff(effect, wing.position, length * wake, 0.85, 0.08 if index == 0 else breach + 0.08, wreck, wing)
+		fire_puff(effect, wing.position, length * wake, 0.85, first + 0.04 if index == 0 else breach + 0.08, wreck, wing)
 	# Short, staggered cookoffs along the split spine.
 	for index in range(1, sections.size()):
 		var direction := wreck.frame.x if index % 2 == 1 else -wreck.frame.x
@@ -758,7 +792,7 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 		if section != null:
 			axis = section.basis.x.normalized()
 		puff.set_instance_shader_parameter("vent_axis", axis)
-		puff.set_instance_shader_parameter("compression", 0.79 if delay == 0.0 else 0.50)
+		puff.set_instance_shader_parameter("compression", 0.84 if delay == 0.0 else 0.68)
 		lifetime = 0.3 if delay == 0.0 else 0.52
 		if section != null:
 			puff.set_instance_shader_parameter("wake", true)
@@ -791,7 +825,7 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 				var root := 0.42
 				if wreck.profile.has("second_spar"):
 					root = 1.32
-				elif wreck.profile.has("spar") and offset.dot(wreck.frame.x) > 0.0:
+				elif wreck.profile.has("spar") and section.mesh == SectorVisuals.effect_resource("fragment_sweep"):
 					root = 1.48
 				puff.position = section.position - section.basis.x * root - wreck.frame.z * scale * 0.15
 				return
@@ -814,6 +848,7 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 	var connected := wreck.paired_wings and wreck.profile.has("spar")
 	var banks := connected and wreck.profile.has("second_spar")
 	var count := parts.size() + rng.randi_range(3, 4)
+	var heavy: bool = wreck.paired_wings and wreck.profile["tip"] == "spur"
 	if banks:
 		count = parts.size() + 4
 	# Sublinear growth keeps boss fragments from sweeping across the entire view.
@@ -862,6 +897,9 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 		if paired:
 			launch_assembly(effect, wreck, chunk, width, index)
 			continue
+		if heavy and large:
+			launch_reactor(effect, wreck, chunk, width, index == 2)
+			continue
 		# Keep the torn root (-X) inboard. Roll around a slightly canted
 		# sight line so the metal still has a broad face as the flash clears.
 		var tilt := 0.28 if large else 0.52
@@ -906,6 +944,32 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 	return sections
 
 
+## The reactor lid and cradle share their broad lower/upper rail. Run
+## the crack across both before the mounts release in opposite directions.
+static func launch_reactor(effect: CombatEffect, wreck: Breakup, chunk: MeshInstance3D, width: float, lid: bool) -> void:
+	var mount := wreck.frame * Basis(Vector3.RIGHT, PI * 0.5)
+	var origin := effect.global_position + wreck.frame.z * width * 0.22
+	var size := width * 0.39
+	var direction := Vector3(0.39, 1.36, -0.5) if lid else Vector3(-0.2, -1.02, 0.35)
+	var release := 0.34 if lid else 0.49
+	var strength := 0.32 if wreck.reduced else 1.0
+	chunk.set_instance_shader_parameter("reactor", true)
+	chunk.set_instance_shader_parameter("seed", wreck.rng.randf())
+	var buckle := func(age: float):
+		var t := maxf(0.0, age - release) * strength
+		var shift := direction * width * (t * t / (t + 0.055))
+		var scale := size * maxf(0.001, 1.0 - smoothstep(0.93, 1.18, age))
+		var rotate := Basis(Vector3.UP, t * (2.65 if lid else -3.2)) * Basis(Vector3.RIGHT, t * 1.6)
+		var basis := (mount * rotate).scaled(Vector3.ONE * scale)
+		chunk.global_transform = Transform3D(basis, origin + wreck.drift * age + wreck.frame * shift)
+		chunk.set_instance_shader_parameter("fracture", smoothstep(0.0, 0.29, age))
+		chunk.set_instance_shader_parameter("heat", 1.0 - smoothstep(0.54, 1.12, age))
+	buckle.call(0.0)
+	var motion := chunk.create_tween()
+	motion.tween_method(buckle, 0.0, 1.18, 1.18)
+	motion.tween_callback(chunk.queue_free)
+
+
 ## Use the two long-lived slots for the Scout shoulder and blade, opposing
 ## Sentinel engines or Heavy armour. Start inside the span of the living ship.
 ## At range exaggerate the exposed face as it opens under the flash, then
@@ -913,13 +977,22 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 static func launch_assembly(effect: CombatEffect, wreck: Breakup, chunk: MeshInstance3D, width: float, side: int) -> void:
 	var tip: String = wreck.profile["tip"]
 	var offcut := tip == "hook" and side == 1
+	var hook := tip == "hook" and side == 0
 	var life := COASTING_LIFE if not wreck.reduced and not offcut and reserve_plate(effect, chunk) else 1.18
-	var origin := effect.global_position + chunk.position
+	var center := effect.global_position
 	var hand := 1.0 if side == 0 else -1.0
 	var initial := wreck.frame * Basis(Vector3.BACK, PI * side) * Basis(Vector3.RIGHT, hand * PI * 0.5)
+	if offcut:
+		initial = wreck.hook_pose.basis.orthonormalized() * Basis(Vector3.BACK, PI)
+		chunk.position = wreck.hook_pose.origin + initial.x * width * 0.64
+	var origin := center + chunk.position
 	var closed := float(wreck.profile["extent"])
 	var exposed := lerpf(closed, 0.54 if offcut else wreck.profile["open_extent"], wreck.patrol_range)
 	chunk.basis = initial.scaled(Vector3.ONE * width * closed)
+	if hook:
+		chunk.transform = wreck.hook_pose
+	if tip == "spur":
+		chunk.set_instance_shader_parameter("fracture", 0.0)
 	chunk.set_instance_shader_parameter("seed", wreck.rng.randf())
 	var coast := func(age: float):
 		var travel := age * age / ((age + 0.08) * (1.0 + 0.36 * age))
@@ -937,28 +1010,42 @@ static func launch_assembly(effect: CombatEffect, wreck: Breakup, chunk: MeshIns
 		elif tip == "spur":
 			# The keel buckles before the port mount gives. One slab rises
 			# towards the pilot as the opposite side slowly rolls away.
-			var released := maxf(age - (0.025 if side == 0 else 0.105), 0.0)
+			var released := maxf(age - (0.12 if side == 0 else 0.26), 0.0)
 			var glide := released * released / ((released + 0.055) * (1.0 + 0.22 * released))
-			offset = Vector3(1.63, 0.38, 0.82) if side == 0 else Vector3(-1.26, -0.18, -0.42)
+			offset = Vector3(1.97, 0.61, 0.98) if side == 0 else Vector3(-1.50, -0.32, -0.64)
 			offset *= glide
 			roll = hand * glide * (0.14 if wreck.reduced else 0.76)
-			pitch = hand * 0.62 * sin(turn * 2.25)
+			pitch = hand * 0.62 * sin(glide * 2.25) * (0.18 if wreck.reduced else 1.0)
+			chunk.set_instance_shader_parameter("fracture", smoothstep(0.0, 0.09, released))
 		elif offcut:
-			offset = Vector3(-1.62, -0.8, -0.32) * travel
+			offset = Vector3(-2.2, -0.46, -0.32) * travel
 			roll = -1.52 * turn
 			pitch = -0.72 * sin(turn * 3.2)
 		else:
 			# The Scout's remaining drive lifts the crescent clear, then
 			# swings it across the top of the burst as the tip rips away.
+			wreck.age = age
 			var arc := travel * 1.14
-			offset = Vector3(1.55 * travel + 2.55 * (1.0 - cos(arc)), 3.0 * sin(arc), 0.9 * travel)
-			roll = 0.48 * turn + 1.7 * maxf(turn - JOINT_RELEASE, 0.0)
+			var kick := (1.0 - exp(-age * 8.0)) * wreck.patrol_range
+			offset = Vector3(2.2 * travel + 2.55 * (1.0 - cos(arc)), 3.0 * sin(arc), 0.9 * travel)
+			offset += Vector3(1.04, 1.42, 0.24) * kick
+			roll = 0.22 * turn + 1.7 * maxf(turn - JOINT_RELEASE, 0.0)
 			pitch = 0.41 * sin(turn * 4.1)
 		var reach := width * (0.52 if wreck.reduced else 1.0) * (1.24 if wreck.rocket else 1.0)
-		var point := origin + wreck.drift * age + wreck.frame * offset * reach
-		var scale := width * lerpf(closed, exposed, smoothstep(0.0, 0.27 if tip == "spur" else 0.18, age))
+		var point := wreck.drift * age + wreck.frame * offset * reach
+		var opening := smoothstep(0.0, 0.18, age)
+		if tip == "spur":
+			opening = smoothstep(0.12 if side == 0 else 0.26, 0.48, age)
+		var scale := width * lerpf(closed, exposed, opening)
 		var shrink := maxf(0.001, 1.0 - smoothstep(life * 0.9, life, age))
 		var basis := Basis(wreck.frame.z, roll) * initial * Basis(Vector3.RIGHT, pitch)
+		if hook:
+			var seat := wreck.hook_pose
+			point += center + seat.origin
+			scale = lerpf(seat.basis.x.length(), width * float(exposed), opening)
+			basis = Basis(wreck.frame.z, roll) * seat.basis.orthonormalized() * Basis(Vector3.RIGHT, pitch)
+		else:
+			point += origin
 		chunk.global_transform = Transform3D(basis.scaled(Vector3.ONE * scale * shrink), point)
 		chunk.set_instance_shader_parameter("heat", 1.0 - smoothstep(0.34, 0.95, age / life))
 	var motion := chunk.create_tween()
@@ -1275,6 +1362,14 @@ const WING_SECTIONS := {
 	"spur": {"depth": 0.13, "rows": [
 		Vector3(0.24, 0.02, 0.42), Vector3(0.44, 0.11, 0.43),
 		Vector3(0.62, 0.28, 0.36)]},
+	"reactor": {"depth": 0.18, "rows": [
+		Vector3(-0.42, -0.18, 0.18), Vector3(-0.35, -0.26, 0.26),
+		Vector3(-0.22, -0.28, 0.28), Vector3(-0.16, -0.45, 0.45),
+		Vector3(-0.08, -0.50, 0.50), Vector3(0.00, -0.48, 0.48)]},
+	"cradle": {"depth": 0.18, "rows": [
+		Vector3(0.00, -0.48, 0.48), Vector3(0.13, -0.43, 0.43),
+		Vector3(0.19, -0.28, 0.28), Vector3(0.36, -0.24, 0.24),
+		Vector3(0.42, -0.08, 0.08)]},
 }
 
 
@@ -1282,7 +1377,10 @@ static func hull_fragment(shape: String) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	tool.set_smooth_group(-1)
-	if WING_SECTIONS.has(shape):
+	if shape == "scout_hook":
+		append_wing(tool, WING_SECTIONS["sweep"])
+		append_wing(tool, WING_SECTIONS["sickle"])
+	elif WING_SECTIONS.has(shape):
 		append_wing(tool, WING_SECTIONS[shape])
 	else:
 		append_fragment(tool, shape)

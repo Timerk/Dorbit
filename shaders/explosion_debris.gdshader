@@ -10,6 +10,8 @@ instance uniform float seed = 0.0;
 instance uniform vec4 plating : source_color = vec4(0.52, 0.65, 0.8, 1.0);
 instance uniform vec4 rim_paint : source_color = vec4(0.0);
 instance uniform bool engine_bank = false;
+instance uniform bool reactor = false;
+instance uniform float fracture = 1.0;
 varying vec3 local_position;
 varying float edge;
 
@@ -64,7 +66,7 @@ void fragment() {
 		float outer = smoothstep(0.52, 0.72, u);
 		float cut = step(1.5, UV.y) * (1.0 - smoothstep(0.08, 0.25, u));
 		float joint = joint_heat * (1.0 - smoothstep(0.04, 0.16, UV.y));
-		float exposed = max(joint, cut);
+		float exposed = max(joint, cut * fracture);
 		vec3 paint = mix(plating.rgb, rim_paint.rgb, rim_paint.a);
 		vec3 steel = vec3(0.046, 0.074, 0.11) * (0.66 + soot);
 		float bevel = COLOR.b * (1.0 - outer);
@@ -72,9 +74,25 @@ void fragment() {
 		SPECULAR = 0.22;
 		METALLIC = 0.32;
 		ROUGHNESS = 0.68 - 0.26 * bevel;
-		EMISSION = mix(steel, paint * (0.85 + 0.4 * soot), outer);
+		// Tangent light falls across the outer enamel and leaves the
+		// recessed, inboard side of the hook cold even during ignition.
+		float glint = smoothstep(0.78, 0.98, u);
+		EMISSION = mix(steel, paint * (0.75 + 0.38 * soot + glint * 0.84), outer);
 		EMISSION += bevel * vec3(0.17, 0.27, 0.39);
-		EMISSION += hot * (exposed * (1.72 + 1.5 * soot) + seam * 0.34 * cut) * h;
+		EMISSION += hot * exposed * (1.72 + 1.5 * soot + seam * 0.34) * h;
+		if (reactor) {
+			// Both halves share the same local datum and meet at z = 0.
+			// The breach travels from the first released mount to the last.
+			float x = abs(local_position.x);
+			float rail = smoothstep(0.19, 0.34, x);
+			float seam_z = abs(local_position.z + 0.028 * sin(local_position.x * 36.0));
+			float opening = smoothstep(0.42, 0.60, local_position.x + 1.12 * fracture);
+			float split = 1.0 - smoothstep(0.035, 0.13, seam_z);
+			float rib = 1.0 - smoothstep(0.02, 0.06, abs(x - 0.16));
+			ALBEDO = mix(steel, paint * 0.36, rail);
+			EMISSION = mix(steel, paint * 0.82, rail) + plating.rgb * rib * 0.68;
+			EMISSION += vec3(3.9, 1.48, 0.32) * split * opening * h * (0.72 + soot);
+		}
 		if (engine_bank) {
 			// A recessed slot survives on either side of the torn fork.
 			float slots = 1.0 - smoothstep(0.04, 0.1, abs(abs(local_position.x + 0.6) - 0.29));

@@ -525,6 +525,8 @@ func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) ->
 	var ship := Transform3D(Basis.looking_at(-arrival), arrival)
 	var camera := (ship * Transform3D(flight.player.arm.basis, Pilot.ARM_POSITION)).translated_local(Vector3.BACK * Pilot.ARM_LENGTH)
 	var lens := Projection.create_perspective(75.0, 1.6, 0.1, 8500.0)
+	var inner_passes := {}
+	var outer_passes := {}
 	for third in 3:
 		var passes := {}
 		for step in range(50 * third, 50 * (third + 1)):
@@ -539,7 +541,14 @@ func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) ->
 				var delta := (here - next) * Vector2(960, 600)
 				if Rect2(0, 0, 1, 1).has_point(here) and delta.length() >= 26.0:
 					passes[pivot] = true
+					var radius := pivot.slide(gate.normalized()).length()
+					if radius < 50.0:
+						inner_passes[pivot] = true
+					elif radius > 72.0:
+						outer_passes[pivot] = true
 		check(passes.size() >= 2, "M%d has successive fast passes in cruise third %d" % [map + 1, third + 1])
+	check(inner_passes.size() >= 2 and outer_passes.size() >= 2,
+		"M%d alternates close and wide passes at visibly different distances from the lane" % (map + 1))
 
 
 func check_pier_turn(world: Node3D) -> void:

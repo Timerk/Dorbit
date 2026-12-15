@@ -161,6 +161,10 @@ func check_shop(client: Sector) -> void:
 	var view := client.get_viewport()
 	check(menu.navigation["shop"].has_focus() and shop.selected_model == "laser",
 		"Shop opens on its sidebar entry with Tern I selected")
+	var cursor: StyleBox = menu.navigation["shop"].get_theme_stylebox("focus")
+	check(cursor is StationUi.InspectionCursor and cursor == shop.cards["mp-1"].get_theme_stylebox("focus")
+		and cursor != menu.navigation["shop"].get_theme_stylebox("pressed"),
+		"The keyboard cursor is distinct from the active page and follows focus into the catalog")
 	await press_key(view, KEY_RIGHT)
 	check(shop.cards["mp-1"].has_focus() and shop.selected_model == "laser",
 		"Right from the sidebar browses Tern II without changing the comparison")

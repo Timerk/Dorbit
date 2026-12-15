@@ -26,17 +26,20 @@ var escort_ahead := false
 ## Carry the last visible pose across a skip. The replicated body still
 ## drives this pivot, so a moving neighbor responds to input throughout.
 class EscortReturn extends Node3D:
-	const DURATION := 0.62
 	var peer: Pilot
-	var initial: Transform3D
-	var wing: float
+	var attitude: Basis
+	var translation: Vector3
+	var formation: Vector3
+	var berth: Vector3
 	var elapsed := 0.0
 
-	func begin(pilot: Pilot, pose: Transform3D, side: float) -> void:
+	func begin(pilot: Pilot, pose: Transform3D, leader: Pilot) -> void:
 		peer = pilot
-		wing = side
-		initial = peer.global_transform.affine_inverse() * pose
-		transform = initial
+		transform = peer.global_transform.affine_inverse() * pose
+		attitude = basis
+		translation = leader.launch_translation
+		berth = peer.global_position - leader.global_position
+		formation = pose.origin - leader.global_position - translation
 		peer.add_child(self)
 		peer.model.reparent(self, false)
 
@@ -45,19 +48,16 @@ class EscortReturn extends Node3D:
 			queue_free()
 			return
 		elapsed += delta
-		if elapsed >= DURATION or not peer.alive or peer.map_id != 0 or MenuMotion.reduced:
+		if elapsed >= Pilot.LAUNCH_BLEND_TIME or not peer.alive or peer.map_id != 0 or MenuMotion.reduced:
 			peer.model.reparent(peer, false)
 			queue_free()
 			return
-		# Ease out over the outside wing, clear of the steering pilot, then
-		# fall into formation with zero relative velocity at the join.
-		var t := elapsed / DURATION
-		var u := smoothstep(0.0, 1.0, t)
-		var lift := minf(1.0, initial.origin.length() / 4.0)
-		var bend := Vector3(wing * 2.4, 1.5, 0) * lift
-		var point := initial.origin.bezier_interpolate(
-			initial.origin + bend, bend * 0.55, Vector3.ZERO, u)
-		transform = Transform3D(initial.basis.slerp(Basis.IDENTITY, u), point)
+		# Travel with the chase ship's launch offset. Rotate the formation
+		# about that moving origin so the wing never has to catch up over
+		# the bay. Only the visual offset follows this arc, in world space.
+		var weight := smoothstep(0.0, Pilot.LAUNCH_BLEND_TIME, Pilot.LAUNCH_BLEND_TIME - elapsed)
+		var shift := translation * weight + berth.slerp(formation, weight) - berth
+		transform = Transform3D(Basis.IDENTITY.slerp(attitude, weight), peer.global_basis.inverse() * shift)
 
 
 static func play(client: Sector) -> void:
@@ -286,7 +286,7 @@ func finish(skipped := false) -> void:
 				# the shot. Preserve the neighbor's camera-space transform too.
 				var relative := global_transform.affine_inverse() * escort_model.global_transform
 				var pose := pilot.camera.global_transform * relative * escort_rest.affine_inverse()
-				EscortReturn.new().begin(escort, pose, -1.0 if escort_ahead else 1.0)
+				EscortReturn.new().begin(escort, pose, pilot)
 		# Let the drive cool in the live view instead of cutting to parked jets.
 		pilot.exhaust.throttle = drive.throttle
 		pilot.exhaust.present()

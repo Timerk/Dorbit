@@ -200,7 +200,7 @@ func check_service_traffic(station: Node3D) -> bool:
 	if control_decks != 3:
 		fail("The freight roof and the two hoist decks need their watch windows.")
 		return false
-	var sorting_line := AABB()
+	var panes: Array[AABB] = []
 	for i in range(ops.facade_end, ops.shoes):
 		var start := Vector3.ZERO
 		var finish := Vector3.ZERO
@@ -240,7 +240,7 @@ func check_service_traffic(station: Node3D) -> bool:
 			fail("Station hardware %d travels outside its collision or rendering envelope." % i)
 			return false
 		if ops.finishes[i].a == StationOperations.SORTING_LINE:
-			sorting_line = swept
+			panes.append(swept)
 		if i >= ops.feeder and i < ops.sled:
 			if swept.end.x > -12.7 and swept.end.z > -10.7:
 				fail("A transfer carrier enters the flyable upper bay.")
@@ -255,14 +255,49 @@ func check_service_traffic(station: Node3D) -> bool:
 			if not supported:
 				fail("A transfer carrier runs off its rail.")
 				return false
-	if sorting_line.end.z > -10.7 or sorting_line.size.x < 12.0:
-		fail("The sorting line must show a full tug and trailer behind the upper bay wall.")
+	return check_gantry(ops, panes)
+
+
+func check_gantry(ops: StationOperations, panes: Array[AABB]) -> bool:
+	if panes.size() != 2 or panes[0].end.z > -10.7 or panes[1].end.z > -10.7 \
+			or not panes[0].end.is_equal_approx(Vector3(panes[1].position.x, panes[1].end.y, panes[1].end.z)) \
+			or panes[0].size.x + panes[1].size.x < 25.0 or panes[1].size.y < 15.0:
+		fail("The gantry needs a continuous span over the door and a full-height unloading area.")
 		return false
 	for i in range(ops.cross_slide, ops.sled):
-		var carrier := ops.parts[i].translated(Vector3.RIGHT * locked.x) * ops.multimesh.mesh.get_aabb()
-		if sorting_line.intersects(carrier):
-			fail("The traverse must clear the sorting line at full extension.")
+		var carrier := ops.parts[i] * ops.multimesh.mesh.get_aabb()
+		var travel := Vector3.RIGHT * (StationOperations.CROSS_RIGHT - StationOperations.CROSS_LEFT)
+		carrier.position.x += StationOperations.CROSS_LEFT
+		carrier.size += travel
+		if panes[0].intersects(carrier) or panes[1].intersects(carrier):
+			fail("The traverse must clear both panes of the sorting line.")
 			return false
+	var last := StationOperations.gantry_position(0.0)
+	var drop := StationOperations.gantry_position(4.8)
+	if last.x > -18.0 or drop.x < 3.9 or last.y - drop.y < 6.0 \
+			or not is_equal_approx(drop.y - 2.1, StationOperations.PALLET_CENTER) \
+			or drop.w > 0.001 or StationOperations.gantry_position(5.15).w < 0.999:
+		fail("Carry the pallet across the gallery and release it at the trailer bed.")
+		return false
+	for tick in range(1, 601):
+		var pose := StationOperations.gantry_position(tick / 60.0)
+		if pose.y < StationOperations.GANTRY_HIGH and pose.x != drop.x:
+			fail("Raise the spreader before travelling across the door.")
+			return false
+		if pose.w > 0.0 and pose.w < 1.0 and pose.y != drop.y:
+			fail("The locks may open only when the load is supported.")
+			return false
+		if pose.y < 1.0 and pose.z != drop.x:
+			fail("The tug must wait for the crane to clear the pallet.")
+			return false
+		if Vector2(pose.x, pose.y).distance_to(Vector2(last.x, last.y)) > 0.21 \
+				or (absf(pose.z - last.z) > 0.25 and absf(pose.z) < 18.0):
+			fail("The gantry and trailer must stay continuous in view.")
+			return false
+		last = pose
+	if not last.is_equal_approx(StationOperations.gantry_position(0.0)):
+		fail("The gantry must pick up the next load offscreen.")
+		return false
 	return true
 
 
@@ -284,10 +319,19 @@ func check_lighter(ops: StationOperations, boxes: Array[AABB]) -> bool:
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var finishes: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var cargo := Rect2()
+	var roof_lamps := {}
 	for i in vertices.size():
+		if finishes[i].x == craft.Finish.LAMP and vertices[i].y > 8.0:
+			roof_lamps[signf(vertices[i].x - 9.6)] = true
+			if absf(vertices[i].x - 9.6) < 1.0:
+				fail("Keep the ventilation trunk between the lighter's roof lamps clear.")
+				return false
 		if finishes[i].x == craft.Finish.BOX and normals[i].z > 0.99 and vertices[i].z > 0.0:
 			var point := Vector2(vertices[i].x, vertices[i].y)
 			cargo = cargo.expand(point) if cargo != Rect2() else Rect2(point, Vector2.ZERO)
+	if roof_lamps.size() != 2:
+		fail("Both sides of the lighter's roof need work lamps.")
+		return false
 	if cargo.size.x < 16 or cargo.size.y < 7 or cargo.end.y > 0:
 		fail("The slung cargo must present a broad face to inbound pilots.")
 		return false

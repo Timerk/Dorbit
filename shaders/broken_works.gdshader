@@ -14,6 +14,7 @@ varying vec3 local;
 varying vec3 facet;
 varying vec3 offset;
 varying vec3 unit;
+varying vec3 world_normal;
 
 void vertex() {
 	// All the ribs, lamps and ore in one assembly share a pivot. Let the
@@ -35,7 +36,11 @@ void vertex() {
 	finish = INSTANCE_CUSTOM.w;
 	unit = VERTEX;
 	mat3 axes = mat3(MODEL_MATRIX);
-	local = VERTEX * vec3(length(axes[0]), length(axes[1]), length(axes[2]));
+	vec3 scale = vec3(length(axes[0]), length(axes[1]), length(axes[2]));
+	local = VERTEX * scale;
+	// Instance axes are orthogonal but very differently scaled, especially
+	// on stretched strata. Transform normals by the inverse transpose.
+	world_normal = normalize(axes * (NORMAL / (scale * scale)));
 	facet = abs(NORMAL);
 	offset = axes * VERTEX - INSTANCE_CUSTOM.xyz;
 }
@@ -44,8 +49,8 @@ void fragment() {
 	// Fade the distant silhouettes without a stipple pattern moving against
 	// the sky. The depth prepass keeps the foreground steel and rock solid.
 	ALPHA = coverage;
-	vec3 n = normalize(NORMAL);
-	vec3 sun = mat3(VIEW_MATRIX) * sun_direction;
+	vec3 n = normalize(world_normal);
+	vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
 	vec2 uv = facet.z > max(facet.x, facet.y) ? local.xy : (facet.x > facet.y ? local.yz : local.xz);
 	bool rock = finish < 2.5;
 	vec3 grain = rock ? texture(stone, uv * 0.06).rgb : texture(plate, uv * 0.18).rgb;
@@ -61,12 +66,15 @@ void fragment() {
 	}
 	// The underside of the cut is dark, with cold sky bounce along
 	// exposed edges. White cladding and pipes catch sharper reflections.
-	float exposed = smoothstep(-16.0, 8.0, dot(offset, sun_direction));
-	float direct = max(0.0, dot(n, sun));
-	float edge = 1.0 - clamp(dot(VIEW, n), 0.0, 1.0);
-	float spec = pow(max(dot(reflect(-sun, n), VIEW), 0.0), 19.0);
-	vec3 key = vec3(1.0, 0.81, 0.61) * (0.25 + 1.05 * exposed);
-	vec3 fill = vec3(0.083, 0.12, 0.186) * (0.48 + exposed + 1.3 * edge * edge);
+	float exposed = smoothstep(-5.0, 6.0, dot(offset, sun_direction));
+	float direct = max(0.0, dot(n, sun_direction));
+	float edge = 1.0 - clamp(dot(eye, n), 0.0, 1.0);
+	float spec = pow(max(dot(reflect(-sun_direction, n), eye), 0.0), 24.0);
+	vec3 key = vec3(1.0, 0.78, 0.52) * (0.075 + 1.58 * exposed);
+	// Cold light from below grazes the shadow side of the cut. Only
+	// silhouettes turned into that light pick up the blue edge.
+	float bounce = max(0.0, dot(n, vec3(0.74, -0.62, 0.26)));
+	vec3 fill = vec3(0.025, 0.042, 0.079) + vec3(0.09, 0.19, 0.37) * bounce;
 	vec3 finish_color = paint * (rock ? 0.11 + grain * 1.28 : 0.19 + grain * 1.8);
 	if (!rock) {
 		// Inset access covers and a retaining strip on the exposed flanks.
@@ -83,6 +91,7 @@ void fragment() {
 		}
 	}
 	vec3 lit = finish_color * (key * direct + fill) + key * spec * (rock ? 0.03 : 0.25);
+	lit += edge * edge * edge * (vec3(0.14, 0.38, 0.68) * bounce + key * direct * 0.55);
 	ALBEDO = OUTPUT_IS_SRGB ? sqrt(lit) : lit;
 	if (finish > 6.5) {
 		ALBEDO = running_light.rgb * 2.7;

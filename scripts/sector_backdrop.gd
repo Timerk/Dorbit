@@ -992,16 +992,26 @@ class BrokenWorks extends Node3D:
 		# The works change banks across the broken seam. Leave sightlines to
 		# the receiver, drive bells and planets between the cuts.
 		var sites := [
-			Vector3(49, -30, -101), Vector3(-61, 33, -197),
-			Vector3(-38, -27, -259), Vector3(61, -12, -363),
-			Vector3(-52, 23, -431), Vector3(34, -36, -510),
-			Vector3(-74, -18, -620), Vector3(44, 13, -669),
-			Vector3(-44, -30, -746), Vector3(62, -17, -851),
+			Vector3(49, -30, -101), Vector3(-78, 35, -209),
+			Vector3(-37, -23, -248), Vector3(61, -12, -363),
+			Vector3(-49, 17, -446), Vector3(40, -26, -502),
+			Vector3(-80, -23, -636), Vector3(43, 13, -664),
+			Vector3(-49, -26, -750), Vector3(69, -11, -860),
 		]
+		if map == 2:
+			# The carrier's drive has travelled further downrange than its
+			# broken cooling vanes. Pass beneath the first, above the second.
+			sites[2] = Vector3(43, 19, -265)
+			sites[4] = Vector3(-56, -13, -464)
+			sites[5] = Vector3(53, 26, -532)
+			sites[6] = Vector3(-73, 21, -613)
+			sites[8] = Vector3(-54, -22, -771)
 		for i in sites.size():
 			var site: Vector3 = sites[i]
 			var roll := atan2(site.y, site.x)
 			var tilt := Basis.from_euler(Vector3(0.42 * sin(i * 2.2), 0.16 * cos(i * 1.7), 0.0))
+			if map == 2 and i in [2, 6, 8]:
+				tilt = Basis.from_euler(Vector3(0.3, 0.5 if i != 6 else -0.64, 0.0))
 			frame = Transform3D(lane * Basis(Vector3.BACK, roll) * tilt, gate + lane * site)
 			if map == 1:
 				quarry(i)
@@ -1012,14 +1022,58 @@ class BrokenWorks extends Node3D:
 	# leaving shelves for the cutter and the teeth biting into the vein.
 	func quarry(i: int) -> void:
 		var tilt := Basis(Vector3.RIGHT, i * 0.73)
-		var cut := i in [0, 3, 5, 6, 8]
+		if i in [1, 4, 7]:
+			# Two split needles, leaning away from an exposed quartz face.
+			var lean := -0.22 if i == 4 else 0.21
+			var ridge := Basis(Vector3.BACK, lean)
+			var height := 20.0 if i == 7 else 34.0
+			part(STONE, Vector3(6, 0, -6), Vector3(10, height, 12), ORE, ridge)
+			part(STONE, Vector3(0, 4, -2), Vector3(3, height * 0.85, 9), SILICA, ridge)
+			part(STONE, Vector3(1, -9, 12), Vector3(7, height * 0.65, 9), VEIN, Basis(Vector3.BACK, -lean))
+			for j in 3:
+				part(STONE, Vector3(3, -18 - 6 * j, 16 + 4 * j), Vector3(6, 3, 4) * (1.0 - j * 0.3), ORE, tilt)
+			return
+		if i in [2, 5, 9]:
+			# Spalled shelves peel back along the seam, edge-on to the lane.
+			for j in 5:
+				var size := Vector3(10 + 3 * sin(j), 3 + j, 26 - j * 3)
+				var shelf := Basis(Vector3.RIGHT, (j - 2) * 0.16 + (0.6 if i == 9 else -0.24))
+				part(STONE, Vector3(j * 2, 12 - j * 7, j * 5), size, SILICA if j == 1 else ORE, shelf)
+			return
 		part(STONE, Vector3(7, 0, -4), Vector3(19, 26 + 7 * cos(i), 22), ORE, tilt)
 		part(STONE, Vector3(-2, -11, 6), Vector3(14, 14, 24), VEIN, Basis(Vector3.UP, -0.22))
 		part(STONE, Vector3(-3, -6, 5), Vector3(15, 3, 25), SILICA, Basis(Vector3.BACK, 0.24))
 		for j in 4:
 			var flake := Vector3(6 * sin(i + j), 16 + j * 6, 12 * cos(j + i))
 			part(STONE, flake, Vector3(10, 9, 15) * (1.0 - j * 0.23), j % 3, tilt)
-		if not cut:
+		if i == 6:
+			# A stranded bucket wheel. Empty sockets leave the lower arc open.
+			var axle := Vector3(-22, 6, 11)
+			pipe(axle + Vector3.FORWARD * 23, axle + Vector3.BACK * 4, 3.5, FRAME)
+			pipe(axle, Vector3(4, -9, 2), 2.4, OCHRE)
+			for j in 12:
+				var spoke := Basis(Vector3.BACK, j * TAU / 12)
+				var tip := axle + spoke.x * 17
+				pipe(axle, tip, 0.84, STEEL)
+				part(PANEL, tip, Vector3(2, 10, 4), FRAME, spoke)
+				if j < 8:
+					part(PANEL, tip + spoke.x * 3, Vector3(5, 6, 9), ARMOR if j % 3 else OCHRE, spoke)
+			return
+		if i == 8:
+			# Suspended hoppers on the last span of the conveyor.
+			var start := Vector3(-9, -26, 13)
+			var step := Vector3(1, 11, -6)
+			for side: int in [-1, 1]:
+				var rail := start + Vector3(side * 4, 0, 0)
+				pipe(rail, rail + step * 6, 1.1, STEEL)
+			for j in 5:
+				var hook := start + step * j
+				part(PANEL, hook, Vector3(11, 3, 3), OCHRE)
+				if j != 2:
+					pipe(hook, hook + Vector3.LEFT * 7, 0.64, ARMOR)
+					part(PANEL, hook + Vector3.LEFT * 8, Vector3(6, 8, 8), FRAME)
+					part(PANEL, hook + Vector3.LEFT * 11, Vector3(1, 5, 6), STEEL)
+					part(PANEL, hook + Vector3.LEFT * 11.6, Vector3(0.4, 1, 4), LAMP)
 			return
 		var count := 4 + i % 4
 		for j in count:
@@ -1029,7 +1083,7 @@ class BrokenWorks extends Node3D:
 			part(PANEL, clamp_base + Vector3.LEFT * 6, Vector3(0.28, 0.7, 4.8), LAMP)
 			if j > 0:
 				pipe(clamp_base + Vector3(0, -5, 9), clamp_base + Vector3(0, 0, 6), 1.1, ARMOR)
-		if i in [3, 6]:
+		if i == 3:
 			# Stripped transfer boom left above the teeth.
 			var foot := Vector3(-14, 5, 4)
 			for side: int in [-1, 1]:
@@ -1044,7 +1098,38 @@ class BrokenWorks extends Node3D:
 	# Torn transverse pressure rings and longitudinal sections of the same
 	# hull. Gaps expose the inner conduits against the sky as the eye passes.
 	func wreck(i: int) -> void:
-		if i in [1, 3, 6, 9]:
+		if i in [2, 6, 8]:
+			# Folded radiator banks still attached to a twisted coolant line.
+			var reach := 22.0 if i == 2 else 32.0
+			pipe(Vector3.DOWN * reach, Vector3.UP * reach, 1.9, ARMOR)
+			for j in 8:
+				var root := Vector3.UP * reach * (j - 3.5) * 0.25
+				var fold := Basis(Vector3.UP, 0.65 * sin(i + j * 0.51))
+				var span := 10.0 if j == 3 else 23.0 + 5.0 * cos(i + j)
+				var tip := root + fold.z * span
+				part(PANEL, root + fold.z * span * 0.5, Vector3(1.5, reach * 0.21, span), FRAME, fold)
+				pipe(root + Vector3.LEFT, tip + Vector3.LEFT, 0.49, STEEL)
+				part(PANEL, tip, Vector3(2, reach * 0.21, 2), OCHRE if j < 3 else ARMOR, fold)
+				if j == 0 or j == 7:
+					part(PANEL, tip + fold.z, Vector3(1, 3, 0.5), LAMP, fold)
+			return
+		if i in [4, 9]:
+			# The drive throat faces the gate. Flared petals have torn away
+			# on one side, exposing the feed lines and the dark inner liner.
+			var throat := Vector3(2, 0, 5)
+			pipe(throat, throat + Vector3.FORWARD * 27, 8.5, FRAME)
+			pipe(throat, throat + Vector3.BACK * 3, 9.5, OCHRE)
+			pipe(throat, throat + Vector3.BACK * 4, 7.5, FRAME)
+			for j in 12:
+				var radial := Basis(Vector3.BACK, j * TAU / 12 + i)
+				var joint := throat + radial.x * 10
+				pipe(joint, joint + Vector3.FORWARD * (15 + j), 1.25, STEEL)
+				if j < 9:
+					part(PANEL, joint + radial * Vector3(4, 0, 9), Vector3(2, 7, 21),
+						ARMOR if j % 3 else STEEL, radial * Basis(Vector3.UP, 0.38))
+					part(PANEL, joint + radial * Vector3(8, 0, 18), Vector3(3, 8, 2), FRAME, radial)
+			return
+		if i in [1, 3]:
 			var count := 6 + i % 5
 			for j in count:
 				var angle := (j - count * 0.5) * 0.29

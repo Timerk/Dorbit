@@ -202,6 +202,8 @@ func check_drive(hull: Node3D, mesh: Mesh, id: String) -> void:
 	exhaust.record_trail(0.1)
 	exhaust.present()
 	check(exhaust.flares[0].transform == aperture, id + " keeps its luminous aperture fixed during boost")
+	check(exhaust.engine_light.omni_range <= 3.3 and exhaust.engine_light.light_specular < 0.2,
+		id + " limits the aft wash to a short diffuse fill")
 	for i in exhaust.nozzles.size():
 		var nozzle := exhaust.nozzles[i]
 		var anchor := Vector3(nozzle.x, nozzle.y, nozzle.z)
@@ -283,6 +285,20 @@ func sample_attitude(world: Node3D, id: String) -> Array[Vector3]:
 		var thrust := tick >= 36 and tick < 195
 		pilot.fly_command(STEP, Vector3.FORWARD if thrust else Vector3.ZERO, tick >= 120 and thrust)
 		pilot.exhaust._process(STEP)
+		if id == "phoenix" and tick in [169, 174]:
+			var port := pilot.exhaust.brake_jets[0]
+			var starboard := pilot.exhaust.brake_jets[1]
+			var first := tick == 169
+			check(port.visible == first and starboard.visible != first,
+				"Pinhole swaps steering jets to check the pivot")
+			var main := pilot.exhaust.plumes
+			check((main[0].scale.y - main[1].scale.y) * (1 if first else -1) > 0.2,
+				"The main opposite the firing collar carries the turn")
+		if id == "aegis" and tick == 205:
+			var stern := pilot.model.transform * (Vector3.BACK * 2.54)
+			var bridge := pilot.model.transform * (Vector3.FORWARD * 1.32)
+			check(absf(stern.x) > 1.7 and absf(bridge.x) < 0.01,
+				"Havenframe carries the engine housings around the bridge during braking")
 		if tick == 211:
 			if id == "phoenix":
 				check(pilot.exhaust.boost < 0.3, "Pinhole cuts its jets promptly on release")
@@ -309,6 +325,36 @@ func check_attitude(world: Node3D) -> void:
 	check(light[202].x < -0.1 and heavy[202].x > 0.0, "Havenframe takes longer to pitch into braking")
 	check(light[205].z < 0.01 and heavy[205].z > 0.1, "Havenframe carries the bank through release")
 	check(heavy[225].x < -0.08, "Havenframe loads up under sustained braking")
+	check(light[202].z < -0.07 and absf(light[215].z) < 0.01,
+		"Pinhole catches the release with one short opposite bank")
+	check(heavy[249].y < -0.35 and absf(heavy[249].z) < 0.06 and absf(heavy[280].y) < 0.06,
+		"Havenframe levels its bank before the stern comes back in line")
+
+
+func check_pivot(scene: FlightScene) -> void:
+	var pilot := scene.player
+	var id := pilot.ship_model
+	scene.settings.reduce_motion = false
+	pilot.velocity = pilot.global_basis * Vector3(30, 0, -50)
+	var correction := Vector3(0.4, 0.2, -0.6)
+	var body := pilot.transform
+	pilot.set_visual_offset(correction)
+	var eye := pilot.arm.position
+	for tick in 18:
+		pilot.present_motion(STEP, Vector3.FORWARD)
+	var swing := pilot.model.position - pilot.global_basis.inverse() * correction
+	pilot.set_visual_offset(Vector3.ZERO)
+	pilot.set_visual_offset(correction)
+	pilot._process(STEP)
+	check(swing.length() > 0.05 and pilot.model.position.is_equal_approx(eye - pilot.chase_position() + swing),
+		id + " preserves the pivot when prediction reapplies the render offset")
+	check(pilot.transform == body and pilot.arm.position.is_equal_approx(eye),
+		id + " pivots without moving the body or chase eye")
+	scene.settings.reduce_motion = true
+	pilot.present_motion(STEP, Vector3.FORWARD)
+	pilot.set_visual_offset(Vector3.ZERO)
+	check(pilot.model.position.is_zero_approx() and pilot.exhaust.yaw_load == 0.0,
+		id + " removes the pivot and steering load with reduced motion")
 
 
 func check_brake_mounts(pilot: Pilot) -> void:
@@ -395,6 +441,7 @@ func check_load(world: Node3D) -> void:
 	for id: String in ShipCatalog.MODELS:
 		scene.player.set_ship_model(id)
 		loads[id] = sample_load(scene)
+		check_pivot(scene)
 	scene.free()
 	var needle := loads["phoenix"]
 	var turbine := loads["goliath"]

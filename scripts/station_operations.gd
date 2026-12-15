@@ -27,6 +27,11 @@ const CREW_DECK := -13.0
 const TRAM := -14.0
 const SORTING_LINE := -15.0
 const CANISTER := -16.0
+const GANTRY_PICKUP := -19.5
+const GANTRY_DROP := 4.0
+const GANTRY_HIGH := 5.5
+const GANTRY_LOW := -0.68
+const PALLET_CENTER := GANTRY_LOW - 2.1
 const COBALT := Color("24417b")
 const DOCK_X := -11.0
 const LIFT_X := -0.88
@@ -146,6 +151,7 @@ func _ready() -> void:
 	multimesh = batch
 	var paint := ShaderMaterial.new()
 	paint.shader = preload("res://shaders/station_operations.gdshader")
+	paint.set_shader_parameter("pallet_height", PALLET_CENTER)
 	material_override = paint
 	lighter = FreightLighter.new()
 	add_child(lighter)
@@ -226,9 +232,16 @@ func crew_transit() -> void:
 		var height := 1.84 if side > 0 else 3.18
 		block(Vector3(side * 12.765, height, 8.64), Vector3(9.24, 1.32, 0.08), WORK, CREW_DECK)
 		parts[-1].basis = parts[-1].basis.rotated(Vector3.UP, -side * PI / 2.0)
-	# Recess the cargo train behind pressure glass on the rear bulkhead.
-	# The plate behind it reaches z=-10.76 and the slot begins at -10.70.
-	block(Vector3(5.38, 28.1, -10.83), Vector3(12.88, 6.76, 0.22), ENAMEL, SORTING_LINE)
+	# One continuous pressure window wraps over the moving door. Its two
+	# panes meet at x=-1.05, beyond the rightmost edge of the locking shoe.
+	block(Vector3(-6.9, 32.55, -10.83), Vector3(11.7, 6.5, 0.22), ENAMEL, SORTING_LINE)
+	block(Vector3(5.85, 28, -10.83), Vector3(13.8, 15.6, 0.22), ENAMEL, SORTING_LINE)
+	# The occupied mezzanine turns the corner under the starboard rail.
+	block(Vector3(12.79, 27.8, 1.8), Vector3(21, 2.8, 0.12), WORK, CREW_DECK)
+	parts[-1].basis = parts[-1].basis.rotated(Vector3.UP, -PI * 0.5)
+	for side in [-1, 1]:
+		block(Vector3(side * 10.4, 35.8, 6.3), Vector3(11, 0.85, 0.14), WORK, BEZEL)
+		parts[-1].basis = parts[-1].basis.rotated(Vector3.RIGHT, PI / 2).rotated(Vector3.UP, PI / 2)
 
 	# Two short coupled cars along the face of the port power arm.
 	# Sink the guideway into the spar, above the octagonal access hatch.
@@ -341,8 +354,7 @@ func port_gallery() -> void:
 	# The pier's original handrail runs above the glazed service gallery.
 	block(Vector3(-35, 43.76, 1.42), Vector3(15.6, 1.46, 0.42), WORK, GLAZING)
 	for x in [-42.55, -37.5, -32.5, -27.45]:
-		block(Vector3(x, 44, 1.46), Vector3(0.38, 2.14, 0.56), PEARL)
-		block(Vector3(x, 44.65, 1.75), Vector3(0.36, 0.62, 0.04), WORK, 1.8)
+		block(Vector3(x, 44, 1.46), Vector3(0.38, 2.14, 0.56), WORK, BEZEL)
 	# Deep sockets bridge the gaps between the tank jackets and the plinth.
 	for y in [-23.25, 41.45]:
 		block(Vector3(TENDER_X, y, 7.85), Vector3(6.88, 0.94, 4.7), STEEL, GUIDE)
@@ -412,7 +424,10 @@ func _process(delta: float) -> void:
 
 
 func move_hardware() -> void:
-	(material_override as ShaderMaterial).set_shader_parameter("gallery_phase", clock / HOIST_PERIOD)
+	var paint := material_override as ShaderMaterial
+	paint.set_shader_parameter("gallery_phase", clock / HOIST_PERIOD)
+	# Stage a suspended load above the stopped trailer in reduced motion.
+	paint.set_shader_parameter("gantry", gantry_position(clock + 3.25))
 	place(tram, tram_end, Vector3.RIGHT * (tram_position(clock) - TRAM_IN))
 	for index in wheels.size():
 		var first := wheels[index]
@@ -472,6 +487,18 @@ static func pump_angle(index: int, seconds: float) -> float:
 static func tram_position(seconds: float) -> float:
 	var phase := fmod(seconds + 1.0, 10.0)
 	return lerpf(TRAM_IN, TRAM_OUT, smoothstep(0.4, 4.6, minf(phase, 10.0 - phase)))
+
+
+static func gantry_position(seconds: float) -> Vector4:
+	# Spreader XY, trailer X, lock release. Metres relative to the centre
+	# of the rear bulkhead. Swap loads only when clear of the glass.
+	var t := fmod(seconds, HOIST_PERIOD * 0.5)
+	var crossing := smoothstep(0.0, 3.1, t) - smoothstep(6.7, 9.9, t)
+	var lower := smoothstep(3.1, 4.8, t) - smoothstep(5.15, 6.7, t)
+	var truck := lerpf(GANTRY_PICKUP, GANTRY_DROP, smoothstep(0.45, 3.0, t))
+	truck = lerpf(truck, -GANTRY_PICKUP, smoothstep(5.7, 8.1, t))
+	return Vector4(lerpf(GANTRY_PICKUP, GANTRY_DROP, crossing),
+		lerpf(GANTRY_HIGH, GANTRY_LOW, lower), truck, smoothstep(4.8, 5.15, t))
 
 
 static func tender_position(seconds: float) -> Vector2:

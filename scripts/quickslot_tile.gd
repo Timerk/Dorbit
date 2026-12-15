@@ -124,8 +124,9 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 		rows.offset_left = 2 if narrow else 4
 		rows.offset_right = -rows.offset_left
 		header.add_theme_constant_override("separation", 1 if narrow else 4)
-	if shown.is_empty() or shown.back() != narrow or folded != fold:
-		title.add_theme_font_size_override("font_size", 10 if narrow else (14 if fold else 12))
+	if shown.is_empty() or shown.back() != narrow or folded != fold or binding_only != key_only:
+		title.add_theme_font_size_override("font_size", 10 if narrow else (15 if fold else 12))
+		key_label.add_theme_font_size_override("font_size", 16 if key_only else (14 if fold and not narrow else 12))
 	shown = next
 	# Collapse the contents into the shared rail. Keep the whole button
 	# available to hover, inspect or select in its original position.
@@ -135,7 +136,6 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	if folded != fold or binding_only != key_only or (fold and (last_selected != selected or rows.offset_top != top)):
 		folded = fold
 		binding_only = key_only
-		key_label.add_theme_font_size_override("font_size", 15 if key_only else 12)
 		rows.offset_top = top
 		art.visible = not folded
 		title.visible = not key_only

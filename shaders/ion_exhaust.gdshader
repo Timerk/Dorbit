@@ -9,8 +9,9 @@ uniform vec4 plume_color : source_color = vec4(0.18, 0.5, 1.0, 1.0);
 uniform vec4 boost_color : source_color = vec4(0.45, 0.78, 1.0, 1.0); // Boost runs hotter blue, not a new hue.
 // A needle pinches just after the lip. Broad drives hold their section further aft.
 uniform float neck_power = 0.75;
-uniform float throttle : hint_range(0.0, 1.0) = 0.0;
-uniform float boost : hint_range(0.0, 1.0) = 0.0;
+instance uniform float throttle = 0.0;
+instance uniform float boost = 0.0;
+instance uniform bool retro = false;
 // Where the tail has drifted, sideways from the nozzle axis, in plume radii (local x, z).
 instance uniform vec2 bend = vec2(0.0);
 instance uniform float seed = 0.0;
@@ -47,7 +48,10 @@ void fragment() {
 	float end_on = smoothstep(0.70, 0.98, abs(dot(axis, VIEW)));
 	float body = max(pow(facing, 1.6), 0.26);
 	// Fades in at the nozzle and dissolves softly toward the tail.
-	float fade = pow(1.0 - along, 2.2) * smoothstep(0.0, 0.04, along);
+	// A turning puff leaves the short forward-canted ports intact. Delay
+	// the hot main stream until it clears the dark baffles around the lens.
+	float fade = retro ? pow(1.0 - along, 1.2) * smoothstep(0.0, 0.05, along)
+		: pow(1.0 - along, 2.2) * smoothstep(0.03, 0.17, along);
 	// Pulses travel down the plume and spread as it stretches; boost packs them tighter and faster.
 	float pulse = pow(0.5 + 0.5 * sin((along * mix(3.0, 5.0, boost) - TIME * mix(2.5, 4.5, boost)) * TAU), 6.0);
 	// Helical filaments read as a magnetically confined stream instead of flame.
@@ -56,8 +60,8 @@ void fragment() {
 	float wisps = mix(1.0, noise1(UV.x * 7.0 + along * 5.0 - TIME * 9.0 + seed * 13.0) * 1.4, smoothstep(0.25, 0.9, along));
 	float flicker = 0.86 + 0.14 * noise1(TIME * 28.0 + seed * 17.0);
 	vec3 tail = mix(plume_color.rgb, boost_color.rgb, boost);
-	ALBEDO = mix(core_color.rgb, tail, smoothstep(0.0, 0.45, along));
+	ALBEDO = mix(core_color.rgb, tail, smoothstep(0.0, 0.35, along));
 	float glow = body * filaments * 0.8 + pulse * (0.3 + 0.5 * body);
-	float opacity = throttle * (1.0 + 0.5 * boost) * mix(1.0, OUTPUT_IS_SRGB ? 0.11 : 0.18, end_on);
+	float opacity = throttle * (1.0 + 0.4 * boost) * mix(1.0, OUTPUT_IS_SRGB ? 0.09 : 0.15, end_on);
 	ALPHA = clamp(glow * fade * wisps * flicker * opacity, 0.0, 1.0);
 }

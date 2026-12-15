@@ -4,6 +4,8 @@ varying vec4 finish;
 varying vec2 panel;
 varying float flank;
 uniform float gallery_phase = 0.0;
+uniform vec4 gantry;
+uniform float pallet_height;
 varying vec3 room_view;
 varying vec2 room_span;
 
@@ -42,7 +44,11 @@ void vertex() {
 			vec3 eye = CAMERA_POSITION_WORLD - (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 			float windows = width > 10.0 ? 10.0 : 3.0;
 			room_span = width > 10.0 ? vec2(2.48, 1.52) : vec2(2.387, 2.64);
-			if (energy == -13.0) {
+			if (energy == -15.0) {
+				// Both pressure panes share the same coordinates in metres.
+				panel *= vec2(width, length(MODEL_MATRIX[1].xyz));
+				panel += width > 12.0 ? vec2(5.85, 0.0) : vec2(-6.9, 4.55);
+			} else if (energy == -13.0) {
 				windows = width > 8.0 ? 7.0 : (width > 5.0 ? 3.0 : 2.0);
 				// Dispatch looks across the deck from opposite jambs.
 				eye = vec3(dot(eye, normalize(MODEL_MATRIX[0].xyz)), eye.y,
@@ -77,44 +83,92 @@ float inset(vec2 point, vec2 extent, float aa) {
 	return 1.0 - smoothstep(-aa, aa, max(d.x, d.y));
 }
 
-// The rear bulkhead is three metres deep. View the tug, its trailer and
-// the cabinets beyond through the pressure window at different depths.
+// The aft inspection gallery sits behind the transfer machinery. The
+// staircase joins the dispatch landing to the starboard maintenance floor.
+vec3 mezzanine(vec2 p, float aa) {
+	vec3 steel = vec3(0.13, 0.21, 0.32);
+	vec3 amber = vec3(0.93, 0.47, 0.11);
+	float pier = abs(fract((p.x + 1.0) / 5.7) - 0.5);
+	float recess = 1.0 - smoothstep(0.39, 0.47, pier);
+	float pool = 1.0 - smoothstep(0.0, 7.0, abs(p.y - 4.7));
+	vec3 light = steel * (0.12 + recess * (0.23 + 0.95 * pool * pool));
+	light += vec3(0.65, 0.83, 1.0) * inset(vec2(pier * 5.7, p.y - 5.1), vec2(1.42, 0.15), aa);
+
+	// A backlit pressure door and one crew member on the top landing.
+	vec2 door = p - vec2(-9.92, 3.48);
+	light = mix(light, vec3(0.045), inset(door, vec2(1.65, 1.59), aa));
+	light += vec3(1.0, 0.69, 0.36) * inset(door, vec2(1.38, 1.21), aa);
+	vec2 crew = door + vec2(0.27, 0.39);
+	float person = min(length(crew - vec2(0.0, 0.88)) - 0.16,
+		length(crew * vec2(1.0, 0.31)) - 0.25);
+	light *= 0.06 + 0.94 * smoothstep(-aa, aa, person);
+
+	float stair = clamp((p.x - 3.0) / 5.6, 0.0, 1.0);
+	float rise = p.y - mix(2.26, -1.42, stair);
+	float step_y = rise + (0.5 - fract(stair * 18.0 + 0.5)) * 0.204;
+	float tread = inset(vec2(0.0, step_y + 0.27), vec2(1.0, 0.38), aa);
+	light = mix(light, steel * (0.27 + 1.3 * smoothstep(-0.2, 0.12, step_y)), tread);
+	float post = abs(fract((p.x - 3.0) / 1.4 + 0.5) - 0.5) * 1.4;
+	float fence = inset(vec2(post, rise - 0.52), vec2(0.055, 0.54), aa);
+	float rail = inset(vec2(0.0, rise - 1.10), vec2(1.0, 0.09), aa);
+	return mix(light, amber, max(rail, fence));
+}
+
 vec3 sorting_line(vec2 p, vec2 ray, float aa) {
-	vec2 wall = p - 2.58 * ray;
-	float post = abs(fract(wall.x * 0.25) - 0.5);
-	float arch = 1.0 - smoothstep(0.34, 0.44, post);
-	float pool = arch * (1.0 - smoothstep(0.0, 3.3, abs(wall.y - 1.84)));
-	vec3 light = vec3(0.045, 0.085, 0.16) * (0.32 + arch + 2.2 * pool);
-	light += vec3(0.86, 0.93, 1.0) * inset(vec2(post * 4.0, wall.y - 2.26), vec2(1.0, 0.12), aa);
+	vec3 light = mezzanine(p - 2.64 * ray, aa);
+	vec3 dark = vec3(0.013, 0.025, 0.045);
+	vec3 warm = vec3(1.0, 0.78, 0.43);
+	vec3 pearl = vec3(0.63, 0.72, 0.8);
+	vec2 q = p - 0.72 * ray;
+	vec2 spreader = q - gantry.xy;
+	vec2 deck = q - vec2(gantry.z, pallet_height - 1.78);
+	// The trailer brakes under the load, then takes it away after release.
+	vec2 cargo = mix(spreader + vec2(0.0, 2.1), deck - vec2(0.0, 1.78), gantry.w);
+	float contact = smoothstep(-1.34, -0.04, cargo.y - deck.y + 1.78);
 
-	// A fixed-pitch line advances three loads per cycle. The trailer
-	// follows its cab with an exposed drawbar across the coupling.
-	vec2 car = p - 0.7 * ray;
-	car.x = mod(car.x - gallery_phase * 54.0 + 11.0, 18.0) - 11.0;
-	vec2 trailer = car + vec2(6.0, -0.22);
-	float ribs = cos(trailer.x * TAU * 1.65) * (1.0 - smoothstep(0.08, 0.24, aa));
-	vec3 crate = finish.rgb * (0.58 + 0.17 * ribs + 0.12 * trailer.y);
-	crate = mix(crate, vec3(0.41, 0.5, 0.65), inset(abs(trailer) - vec2(2.94, 0.0), vec2(0.14, 1.8), aa));
-	light = mix(light, vec3(0.018), inset(trailer, vec2(3.63, 2.05), aa));
-	light = mix(light, crate, inset(trailer, vec2(3.44, 1.86), aa));
-	light = mix(light, vec3(0.045, 0.07, 0.11), inset(car + vec2(3.84, 1.86), vec2(5.96, 0.31), aa));
+	// Sill, fixed guideway and articulated twin lift lines.
+	float beam = inset(q - vec2(0.0, 6.8), vec2(15.0, 0.54), aa);
+	light = mix(light, vec3(0.44, 0.23, 0.055), beam);
+	light *= 1.0 - 0.8 * inset(q - vec2(0.0, 6.78), vec2(15.0, 0.17), aa);
+	float pulley = inset(vec2(spreader.x, q.y - 6.82), vec2(2.7, 0.73), aa);
+	light = mix(light, vec3(0.24, 0.33, 0.41), pulley);
+	float line = abs(spreader.x) - 2.21;
+	float span = (6.45 - gantry.y) * 0.5;
+	vec2 cable = vec2(line, spreader.y - span);
+	light = mix(light, dark, inset(cable, vec2(0.22, span), aa));
+	light += pearl * inset(cable, vec2(0.10, span), aa);
+	float lock = inset(vec2(line, q.y - 6.82), vec2(0.32, 0.26), aa);
+	light += mix(warm, vec3(0.21, 1.0, 0.9), gantry.w) * lock * 2.0;
 
-	// Raked windshield, white rocker, running lights and reflected pool.
-	vec2 cab = car + vec2(0.0, 0.15);
-	cab.x += 0.4 * max(0.0, cab.y);
-	light = mix(light, vec3(0.36, 0.44, 0.54), inset(cab, vec2(1.94, 1.58), aa));
-	light = mix(light, vec3(0.018, 0.034, 0.05), inset(cab - vec2(0.0, 0.6), vec2(1.82, 0.91), aa));
-	float panes = inset(vec2(abs(cab.x) - 0.86, cab.y - 0.63), vec2(0.77, 0.62), aa);
-	light += vec3(0.23, 0.76, 1.0) * panes;
-	float lamp = inset(car - vec2(1.75, -1.0), vec2(0.29, 0.15), aa);
-	float reflection = inset(car - vec2(1.5, -2.49), vec2(1.36, 0.04), aa);
-	light += vec3(1.0, 0.81, 0.56) * (2.1 * lamp + reflection);
+	// Sloped truck windscreen, side stripe and running lights. Cast the
+	// pallet's shadow across the trailer when it reaches the locating shoes.
+	light = mix(light, dark, inset(deck + vec2(0.0, 0.59), vec2(4.0, 0.59), aa));
+	float shadow = inset(vec2(cargo.x, 0.0), vec2(3.44, 1.0), aa) * contact;
+	light += pearl * (1.0 - shadow * 0.88) * inset(deck + vec2(0.0, 0.19), vec2(3.98, 0.19), aa);
+	light += warm * inset(abs(deck + vec2(0.0, 0.74)) - vec2(3.45, 0.0), vec2(0.28, 0.15), aa);
+	light = mix(light, pearl * 0.25, inset(deck - vec2(4.4, -0.72), vec2(0.54, 0.16), aa));
+	vec2 cab = deck - vec2(6.6, 0.84);
+	cab.x += 0.34 * max(0.0, cab.y);
+	light = mix(light, pearl * (0.72 + 0.18 * cab.y), inset(cab, vec2(1.85, 1.86), aa));
+	light = mix(light, dark, inset(cab - vec2(0.0, 0.55), vec2(1.74, 0.96), aa));
+	light += vec3(0.21, 0.77, 1.0) * inset(vec2(abs(cab.x) - 0.82, cab.y - 0.63), vec2(0.73, 0.66), aa);
+	light += 2.0 * warm * inset(cab - vec2(1.35, -1.16), vec2(0.38, 0.15), aa);
 
-	// The sill, inspection rail and uprights sit in front of traffic.
-	float rim = inset(p, vec2(6.08, 2.78), aa);
-	float handrail = inset(p + vec2(0.0, 1.36), vec2(6.08, 0.055), aa);
-	float uprights = inset(abs(p) - vec2(3.65, 0.0), vec2(0.097, 2.8), aa);
-	return mix(light, vec3(0.018, 0.028, 0.048), max(handrail, uprights)) * rim;
+	float ribs = cos(cargo.x * TAU * 1.6) * (1.0 - smoothstep(0.08, 0.24, aa));
+	vec3 paint = finish.rgb * (0.74 + 0.17 * ribs + 0.12 * cargo.y);
+	paint *= 1.0 - 0.82 * inset(abs(cargo) - vec2(2.5, 0.0), vec2(0.17, 1.95), aa);
+	paint += pearl * inset(cargo - vec2(1.49, 0.74), vec2(0.54, 0.27), aa);
+	light = mix(light, dark, inset(cargo, vec2(3.51, 1.78), aa));
+	light = mix(light, paint, inset(cargo, vec2(3.31, 1.58), aa));
+	// The jaws open outwards only while the load is resting on the truck.
+	float jaw = abs(spreader.x) - (3.44 + 0.65 * gantry.w);
+	float clamp_body = inset(vec2(jaw, spreader.y + 0.44), vec2(0.21, 0.69), aa);
+	float bar = inset(spreader, vec2(3.65 + 0.65 * gantry.w, 0.32), aa);
+	light = mix(light, pearl, max(bar, clamp_body));
+	light += warm * inset(spreader, vec2(1.56, 0.12), aa);
+
+	float edge = inset(p, vec2(12.49, 7.57), aa);
+	return mix(dark, light, edge);
 }
 
 void fragment() {
@@ -147,14 +201,14 @@ void fragment() {
 			* (OUTPUT_IS_SRGB ? 0.72 : 0.87)
 			+ vec3(1.0, 0.88, 0.63) * lamp * (OUTPUT_IS_SRGB ? 1.65 : 3.2);
 	} else if (finish.a < -14.5) {
-		vec2 p = panel * vec2(12.88, 6.76);
+		vec2 p = panel;
 		vec2 pixel = fwidth(p);
 		float aa = max(0.001, max(pixel.x, pixel.y) * 0.54);
-		ALBEDO = vec3(0.024, 0.036, 0.055);
+		ALBEDO = vec3(0.012, 0.022, 0.035);
 		METALLIC = 0.48;
 		ROUGHNESS = 0.32;
 		EMISSION = sorting_line(p, clamp(room_view.xy, vec2(-2.0), vec2(2.0)), aa)
-			* (OUTPUT_IS_SRGB ? 1.1 : 1.55);
+			* (OUTPUT_IS_SRGB ? 1.04 : 1.38);
 	} else if (finish.a < -11.5) {
 		// A recessed control gallery. The two planes behind the windows
 		// give the overhead lamps and consoles different parallax.

@@ -34,7 +34,7 @@ var launch_attitude := Basis.IDENTITY
 var launch_translation := Vector3.ZERO
 var launch_fov := 75.0
 var launch_blend := 0.0
-const LAUNCH_BLEND_TIME := 0.44
+const LAUNCH_BLEND_TIME := 0.62
 var pending_look: Vector2 = Vector2.ZERO
 var ship_model: String = "liberator"
 var radiation_exposure: float = 0.0
@@ -55,6 +55,7 @@ var extras_clock: float = 0.0
 var repair_visual: RepairBotVisual
 var exhaust: ShipExhaust
 var hull_angular_velocity := Vector3.ZERO
+var hull_offset := Vector3.ZERO # Local displacement from pivoting the model alone.
 var boom_velocity := 0.0
 var turn_budget: float = 0.0
 ## Facing used by simulate_input(). The server copies it to `rotation`; the
@@ -106,6 +107,7 @@ func set_ship_model(value: String) -> void:
 
 func attach_model() -> void:
 	hull_angular_velocity = Vector3.ZERO
+	hull_offset = Vector3.ZERO
 	boom_velocity = 0.0
 	model = ShipCatalog.model_scene(ship_model)
 	add_child(model)
@@ -163,7 +165,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if render_enabled and camera.current:
-		arm.position = chase_position() + model.position
+		arm.position = chase_position() + (model.position - hull_offset)
 		if launch_blend > 0.0:
 			# Restore the normal spring arm before solving this frame's collision.
 			camera.transform = Transform3D(Basis.IDENTITY, Vector3.BACK * arm.get_hit_length())
@@ -335,6 +337,8 @@ func reset_health() -> void:
 	if is_instance_valid(arm):
 		arm.spring_length = ARM_LENGTH * chase_scale()
 	if is_instance_valid(model):
+		model.position -= hull_offset
+		hull_offset = Vector3.ZERO
 		model.rotation = Vector3.ZERO
 	repair_requested = false
 	robot_repairing = false
@@ -464,58 +468,79 @@ func present_motion(delta: float, movement: Vector3) -> void:
 	var load_factor := clampf((travel.z - movement.z * speed) / 24.0, -1.0, 1.0)
 	if camera.current:
 		exhaust.drive_load = load_factor
+		exhaust.yaw_load = 0.0
 	var sector := get_parent() as Sector
-	if sector != null and sector.settings.reduce_motion:
+	if not camera.current or (sector != null and sector.settings.reduce_motion):
 		hull_angular_velocity = Vector3.ZERO
+		model.position -= hull_offset
+		hull_offset = Vector3.ZERO
 		boom_velocity = 0.0
 		arm.spring_length = ARM_LENGTH * chase_scale()
 		model.rotation = Vector3(0, 0, lerp_angle(model.rotation.z, -movement.x * 0.23, delta * 5.0))
 		return
 
-	# Lead with the mouse, then hold the bank while thrust redirects momentum.
+	# The needle and slot drives lead the turn. On the broad hulls the
+	# flight path still pulls the stern out after the pilot releases thrust.
 	var drift := travel.x - movement.x * travel.length()
-	var turn := pending_look.x / 0.07 - movement.z * drift / 40.0
-	var rate := 15.0
+	var turn := clampf(pending_look.x / 0.09 - movement.z * drift / 26.0, -1.0, 1.0)
+	var damping := 11.0
+	var frequency := 10.0
 	var boom_rate := 11.0
-	var bank := 0.43
-	var pitch := 0.12
-	var yaw := 0.0
+	var pivot := 0.8
+	var bank := 0.48
+	var pitch := 0.155
+	var yaw := 0.095 * turn
 	match exhaust.drive:
 		ShipFinish.Drive.NEEDLE:
-			rate = 36.0
+			damping = 16.5
+			frequency = 26.0
 			boom_rate = 21.0
-			bank = 0.98
-			pitch = 0.26
-			# The short nose bites into the turn ahead of the thrusters.
-			yaw = 0.13 * clampf(turn, -1.0, 1.0)
+			pivot = 0.58
+			bank = 0.94
+			pitch = 0.295
+			yaw = 0.36 * turn
 		ShipFinish.Drive.REACTOR, ShipFinish.Drive.TURBINE:
-			rate = 7.5 + 6.0 * (1.0 - smoothstep(0.0, 20.0, travel.length()))
-			bank = 0.32
-			# The turbine's long wings stay flatter as the fuselage settles.
 			var turbine := exhaust.drive == ShipFinish.Drive.TURBINE
+			damping = (5.8 if turbine else 4.1) + 4.0 * (1.0 - smoothstep(0.0, 20.0, travel.length()))
+			frequency = 4.7 if turbine else 5.2
 			boom_rate = 5.5 if turbine else 7.5
-			pitch = 0.08 if turbine else 0.18
-			# The broad hull keeps pointing down its previous line of
-			# travel. The stern swings through as lateral drift bleeds off.
-			yaw = -0.36 * clampf(turn + drift / 21.0, -1.0, 1.0)
+			pivot = 1.0 if turbine else 1.32
+			bank = 0.30 if turbine else 0.22
+			pitch = 0.11 if turbine else 0.21
+			# Carry the slip angle through braking. Below 31 m/s transfer
+			# authority back to the steering jets as the ship comes to rest.
+			var slip := drift / (0.36 * maxf(31.0, travel.length()))
+			yaw = (-0.44 if turbine else -0.6) * clampf(pending_look.x / 0.13 + slip, -1.0, 1.0)
+			turn += 0.49 * clampf(drift / 26.0, -1.0, 1.0)
 	var roll := clampf(turn * bank - movement.x * 0.23, -bank, bank)
 	var target := Vector3(load_factor * pitch, yaw, roll)
-	# Exact critically damped spring step. The hull carries angular momentum
-	# across a change of command, without oscillating around the aim line.
+	swing_hull(delta, target, damping, frequency, pivot)
+	# Change only the requested reach. The arm and station solver still
+	# own clearance, with the same pivot, aim axis and unobstructed rest.
+	var reach := (ARM_LENGTH + load_factor * 1.1) * chase_scale()
+	var gap := arm.spring_length - reach
+	var boom_slope := boom_velocity + gap * boom_rate
+	var decay := exp(-boom_rate * delta)
+	arm.spring_length = reach + (gap + boom_slope * delta) * decay
+	boom_velocity = (boom_velocity - boom_slope * boom_rate * delta) * decay
+
+
+## Exact underdamped response in radians. A needle crosses level and checks
+## its roll once. A reactor swings around a point further forward, moving
+## the heavy drive housings through a wider arc than the bridge.
+func swing_hull(delta: float, target: Vector3, damping: float, frequency: float, pivot: float) -> void:
 	var offset := model.rotation - target
-	var slope := hull_angular_velocity + offset * rate
-	var decay := exp(-rate * delta)
-	model.rotation = target + (offset + slope * delta) * decay
-	hull_angular_velocity = (hull_angular_velocity - slope * rate * delta) * decay
-	if camera.current:
-		# Change only the requested reach. The arm and station solver still
-		# own clearance, with the same pivot, aim axis and unobstructed rest.
-		var reach := (ARM_LENGTH + load_factor * 1.1) * chase_scale()
-		var gap := arm.spring_length - reach
-		var boom_slope := boom_velocity + gap * boom_rate
-		var damping := exp(-boom_rate * delta)
-		arm.spring_length = reach + (gap + boom_slope * delta) * damping
-		boom_velocity = (boom_velocity - boom_slope * boom_rate * delta) * damping
+	var initial := hull_angular_velocity
+	var stiffness := damping * damping + frequency * frequency
+	var decay := exp(-damping * delta)
+	var c := decay * cos(frequency * delta)
+	var s := decay * sin(frequency * delta) / frequency
+	model.rotation = target + offset * c + (initial + damping * offset) * s
+	hull_angular_velocity = initial * c - (damping * initial + stiffness * offset) * s
+	var torque := (hull_angular_velocity.y - initial.y) / maxf(delta, 0.0001)
+	exhaust.yaw_load = clampf(torque / (0.12 * stiffness), -1.0, 1.0)
+	hull_offset = (model.basis.z - Vector3.BACK) * pivot
+	model.position = global_basis.inverse() * visual_offset + hull_offset
 
 
 ## Draws the model and camera `offset` (world space) away from the simulated
@@ -526,6 +551,6 @@ func set_visual_offset(offset: Vector3) -> void:
 		return
 	var shift := launch_translation * smoothstep(0.0, LAUNCH_BLEND_TIME, launch_blend)
 	var local := global_basis.inverse() * (offset + shift)
-	model.position = local
+	model.position = local + hull_offset
 	if is_instance_valid(arm):
 		arm.position = chase_position() + local

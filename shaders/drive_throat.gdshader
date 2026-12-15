@@ -28,7 +28,7 @@ void fragment() {
 	float aperture = 1.0 - smoothstep(-aa, aa, d);
 	float hot = 1.0 - smoothstep(-0.19 - aa, 0.01 + aa, d);
 	float plate = 0.94 * (1.0 - smoothstep(0.77, 1.02, r));
-	float halo = opacity * exp(-r * r * 1.35) * (1.0 - plate);
+	float halo = opacity * exp(-r * r * 2.0) * (1.0 - plate);
 	vec3 core = mix(tint.rgb, vec3(0.85, 1.0, 1.0), hot * (0.32 + opacity * 0.42));
 	float gain = OUTPUT_IS_SRGB ? 0.85 : 1.45;
 	vec3 lens = tint.rgb * 0.065 + core * aperture * gain * (0.42 + energy);
