@@ -12,6 +12,7 @@ const DURATION := 3.65
 var sector: Sector
 var hull: Node3D
 var drive: ShipExhaust
+var service: BayService
 var elapsed := 0.0
 var destination: Vector3
 
@@ -38,6 +39,10 @@ func _ready() -> void:
 	drive = ShipExhaust.attach(hull, pilot)
 	drive.set_process(false)
 	drive.tracking = true
+	service = BayService.new()
+	service.top_level = true
+	add_child(service)
+	service.global_position = Sector.STATION_POSITION
 	# Raking light from the bay mouth carries the hull detail through the turn.
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(-2.8, 3.6, -2.0)
@@ -111,6 +116,9 @@ func frame(delta: float) -> void:
 		look_at(point + tangent * 0.95 + Vector3.UP * 0.65)
 		global_basis = global_basis.slerp(chase.global_basis, settle)
 		fov = lerpf(45.0, chase.fov, smoothstep(0.12, 1.0, t))
+	service.visible = elapsed < CUT
+	if service.visible:
+		service.present(elapsed, spool, hull.global_position - origin, drive.ion_color)
 	drive.throttle = lerpf(ShipExhaust.IDLE_THROTTLE, 0.92, spool * (1.0 - smoothstep(CUT, DURATION, elapsed)))
 	drive.record_trail(delta)
 	drive.present()
