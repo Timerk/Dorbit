@@ -15,6 +15,8 @@ var distance := 9.2
 var rest_distance := 9.2
 var dragging := false
 var frames_pending := 0
+var slow_preview_frames := 0
+var last_preview_msec := 0
 ## Overview: a slow orbit and gentle float, like a hangar display. Pauses for a
 ## few seconds after the player rotates or zooms, and stops with Reduce motion.
 var idle_orbit := false
@@ -311,6 +313,8 @@ func update_size() -> void:
 
 func update_visibility() -> void:
 	dragging = false
+	slow_preview_frames = 0
+	last_preview_msec = 0
 	if is_visible_in_tree():
 		request_render()
 	else:
@@ -322,12 +326,24 @@ func request_render() -> void:
 	if not is_visible_in_tree() or not is_instance_valid(stage):
 		return
 	# Allow the sky radiance and first shadow frame to settle, then cache the view.
-	frames_pending = 12
+	frames_pending = 2 if slow_preview_frames >= 3 else 12
 	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 
 func _process(delta: float) -> void:
-	if idle_orbit and not dragging and not MenuMotion.reduced and is_visible_in_tree() and is_instance_valid(hull):
+	# WebGL and the Web mixer share one thread. If consecutive frames with
+	# an idle turntable exceed the refill window, cache its last image
+	# until the user moves it. Re-evaluate the next time this page opens.
+	if OS.has_feature("web") and idle_orbit and not dragging and frames_pending > 0 and slow_preview_frames < 3:
+		var now := Time.get_ticks_msec()
+		if last_preview_msec and now - last_preview_msec >= 80:
+			slow_preview_frames += 1
+		else:
+			slow_preview_frames = 0
+		last_preview_msec = now
+		if slow_preview_frames == 3:
+			frames_pending = 1
+	if idle_orbit and slow_preview_frames < 3 and not dragging and not MenuMotion.reduced and is_visible_in_tree() and is_instance_valid(hull):
 		idle_hold -= delta
 		if idle_hold <= 0.0:
 			idle_time += delta

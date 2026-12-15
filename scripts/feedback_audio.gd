@@ -234,11 +234,21 @@ func check_web_audio(delta: float) -> void:
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint.text = "Audio skipping? Try Settings > Graphics > Quality preset > Low."
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_constant_override("outline_size", 6)
-	hint.add_theme_color_override("font_outline_color", Color.BLACK)
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(0.02, 0.04, 0.07, 0.96)
+	hint.add_theme_stylebox_override("normal", panel)
 	overlay.add_child(hint)
-	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	hint.position.y = 12.0
+	var view := get_viewport()
+	var fit := func() -> void:
+		var scale := maxf(view.get_screen_transform().get_scale().x, 0.01)
+		var pixels := clampf(view.get_visible_rect().size.x * scale / 38.0, 10.0, 17.0)
+		hint.add_theme_font_size_override("font_size", ceili(pixels / scale))
+		hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		# Clear the console's title and balance strip, even in a short window.
+		hint.position.y = view.get_visible_rect().size.y * 0.12
+	view.size_changed.connect(fit)
+	overlay.tree_exiting.connect(func() -> void: view.size_changed.disconnect(fit))
+	fit.call()
 	get_tree().create_timer(12.0).timeout.connect(overlay.queue_free)
 
 

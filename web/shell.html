@@ -1157,6 +1157,9 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 				}
 				source.buffer = buffer;
 				source.connect(output);
+				// First-use decoding can outlast the scheduling margin. Anchor
+				// a fresh run only once its first slab is ready to submit.
+				if (!next) next = Math.round(context.currentTime * rate) + 256;
 				source.start(next / rate);
 				next += frames;
 			},
@@ -1182,21 +1185,21 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 			if (now - previous > rate * 0.020) busyUntil = now + rate * 0.25;
 			const lead = reserve || (now < busyUntil ? 0.094 : 0.063);
 			previous = now;
-			if (next <= now) {
+			if (next && next <= now) {
 				// Don't mix through lost time or change the pilot's settings.
 				// Repeated visible misses, not a single launch hitch, merit help.
-				if (next && !document.hidden) {
+				if (!document.hidden) {
 					if (!misses || now - firstMiss > rate * 3) {
 						firstMiss = now;
 						misses = 0;
 					}
 					if (++misses >= 5) window.dorbitGraphics.audioOverload = true;
 				}
-				next = now + 256;
+				next = 0;
 			}
 			// Limit catch-up to one horizon, even if a future bridge stops
 			// returning a chunk synchronously.
-			const count = Math.ceil((now + rate * lead - next) / frames);
+			const count = Math.ceil((now + rate * lead - (next || now + 256)) / frames);
 			for (let i = 0; i < count; i++) ring.consumed(frames * 2, queue);
 		}
 		// Transfer pull ownership before any voices start. Retain the stock

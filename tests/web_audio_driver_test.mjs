@@ -93,3 +93,18 @@ test('only sustained visible underruns trigger help and mixing remains bounded',
 		assert(starts.length - previous <= 9);
 	}
 });
+
+test('slow first decode cannot schedule the first slab in the past', () => {
+	const { bridge, tasks } = page();
+	const { context, driver, starts } = audio();
+	const consume = driver.ring_buffer.consumed;
+	driver.ring_buffer.consumed = (size, port) => {
+		if (!starts.length) context.currentTime += 0.024;
+		consume(size, port);
+	};
+	bridge.bindAudio(context, driver);
+	assert(bridge.audible);
+	tasks.forEach(f => f());
+	assert.equal(Math.round(starts[0] * 48000), 1152 + 256);
+	assert.equal(Math.round((starts[1] - starts[0]) * 48000), 512);
+});

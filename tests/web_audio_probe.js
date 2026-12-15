@@ -6,11 +6,15 @@
 	const disconnect = AudioNode.prototype.disconnect;
 	const send = MessagePort.prototype.postMessage;
 	const data = window.audioProbe = {
-		marks: {}, frames: [], errors: [], chunks: {}, pcm: [], states: [], queue: [],
+		marks: {}, repeated: [], frames: [], errors: [], chunks: {}, pcm: [], states: [], queue: [],
 		clockJumps: [], progress: [], clocks: [], callbacks: 0, clips: 0,
 	};
 	const queued = [];
 	function mark(label) {
+		if (data.marks[label]) {
+			data.repeated.push(label);
+			return;
+		}
 		data.marks[label] = [performance.now(), window.mixContext?.currentTime || 0];
 	}
 	window.audioMark = mark;
@@ -74,7 +78,7 @@
 		return promise;
 	};
 	window.addEventListener('click', event => {
-		if (!data.marks.play && event.isTrusted && event.target.closest('button.play')) mark('play');
+		if (event.isTrusted && event.target.closest('button.play')) mark('play');
 	}, true);
 	window.addEventListener('keydown', event => {
 		if (!event.isTrusted || event.key !== 'Enter' || !data.marks.play) return;
@@ -106,8 +110,15 @@
 				this.jumps = [];
 				this.calls = 0;
 				this.clips = 0;
+				this.witness = { samples: 0, errors: 0 };
 			}
-			process([input]) {
+			process([input, order]) {
+				if (order) {
+					for (let i = 0; i < 128; i++) {
+						const sample = (this.witness.samples++ % 32749 + 1) / 32768;
+						if (order[0]?.[i] !== sample) this.witness.errors++;
+					}
+				}
 				if (this.next !== undefined && this.next !== currentFrame) {
 					this.jumps.push([this.next, currentFrame]);
 				}
@@ -123,7 +134,8 @@
 					}
 				}
 				if (this.offset === this.samples.length) {
-					this.port.postMessage([this.start, this.samples, this.jumps, this.calls, this.clips]);
+					this.port.postMessage([this.start, this.samples, this.jumps, this.calls, this.clips,
+						order ? this.witness : null]);
 					this.jumps = [];
 					this.offset = 0;
 				}
@@ -161,14 +173,27 @@
 			const module = new Blob(['(' + installMeter + ')()'], { type: 'text/javascript' });
 			const url = URL.createObjectURL(module);
 			this.audioWorklet.addModule(url).then(() => {
-				const meter = this.meter = new AudioWorkletNode(this, 'output-meter');
+				const witness = window.muteWitness && this.state === 'suspended' && !this.currentTime;
+				const meter = this.meter = new AudioWorkletNode(this, 'output-meter', { numberOfInputs: witness ? 2 : 1 });
+				if (witness) {
+					// Prime-length ramp on a private meter input only. Never connect
+					// it to the game, the tap's PCM channel or an output device.
+					const source = this.createBufferSource();
+					source.buffer = this.createBuffer(1, 32749, this.sampleRate);
+					const samples = source.buffer.getChannelData(0);
+					for (let i = 0; i < samples.length; i++) samples[i] = (i + 1) / 32768;
+					source.loop = true;
+					connect.call(source, meter, 0, 1);
+					playBuffer.call(source, 0);
+				}
 				meter.port.onmessage = ({ data: message }) => {
 					if (typeof message === 'number') {
 						data.callbacks = message;
 						data.progress.push([performance.now(), this.currentTime, message]);
 						return;
 					}
-					const [frame, samples, jumps, calls, clips] = message;
+					const [frame, samples, jumps, calls, clips, order] = message;
+					if (order) data.witness = order;
 					data.clockJumps.push(...jumps);
 					data.clips = clips;
 					data.pcm.push([frame, samples, calls]);

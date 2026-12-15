@@ -1,3 +1,22 @@
+export function quantumFrame(seconds, rate) {
+	return Math.round(seconds * rate / 128) * 128;
+}
+
+export function checkTimeline(data, phases, check) {
+	const { marks, repeated = [] } = data;
+	const order = ['play'];
+	if (marks.retry || marks.denied) order.push('denied', 'retry');
+	order.push('launch', 'flight', ...phases, 'end');
+	check(!repeated.some(label => order.includes(label)), 'Overwritten timeline marker');
+	let previous = [-Infinity, -Infinity];
+	for (const label of order) {
+		const mark = marks[label];
+		check(mark?.length === 2 && mark.every(Number.isFinite) &&
+			mark[0] >= previous[0] && mark[1] >= previous[1], 'Invalid chronology at ' + label);
+		if (mark) previous = mark;
+	}
+}
+
 // Markers are [wall milliseconds, AudioContext seconds]. Assign each complete
 // render quantum once. Keep a second uninterrupted pass for boundary-spanning gaps.
 export function measureOutput(data, pcm, phases) {
@@ -83,9 +102,12 @@ export function auditDelivery(data, pcm, expected) {
 			proof.different++;
 		}
 	}
-	// Silence alone is insufficient proof of correct sample delivery.
+	// A muted graph needs a separately routed, sample-checked ordering witness.
+	const witness = data.witness;
+	proof.ordered = !!witness && witness.errors === 0 && witness.samples >= frames &&
+		witness.samples === data.calls.at(-1) * 128 && data.firstFrame === 0;
 	proof.verified = !!expected && expected.length === pcm.length && proof.frames > 0 &&
-		sequence && !proof.different && expected.some(v => v !== 0);
+		sequence && !proof.different && (expected.some(v => v !== 0) || proof.ordered);
 	proof.clock = exactClock ? 'consecutive' : proof.verified ? 'stale timestamp, PCM verified' : 'unverified';
 	return proof;
 }

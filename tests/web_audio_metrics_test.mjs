@@ -1,6 +1,56 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { measureOutput, auditDelivery } from './web_audio_metrics.mjs';
+import vm from 'node:vm';
+import { renderOffline } from './web_audio_offline.mjs';
+import { measureOutput, auditDelivery, checkTimeline, quantumFrame } from './web_audio_metrics.mjs';
+
+test('all offline repetitions use the frozen submission list while the game keeps mixing', async () => {
+	const queue = [[0, 0, 128], [0, 1, 128]];
+	const starts = [];
+	const context = {
+		atob, window: { audioProbe: { queue, rate: 48000, states: [] },
+			readQueued: (_, end) => Array(end).fill(Buffer.alloc(512).toString('base64')) },
+		OfflineAudioContext: class {
+			createBufferSource() { return { connect() {}, start(at) { starts.push(at); } }; }
+			createBuffer() { return { getChannelData: () => new Float32Array(128) }; }
+			async startRendering() {
+				queue.push([0, 2, 128]);
+				return this.createBuffer();
+			}
+		},
+	};
+	const results = await vm.runInNewContext('(' + renderOffline + ')(128, 1)', context);
+	assert.equal(results.length, 3);
+	assert.deepEqual(starts, [0, 0, 0]);
+});
+
+test('44.1 kHz endpoints land on whole quanta and a second Play invalidates the run', () => {
+	assert.equal(quantumFrame(791680 / 44100, 44100), 791680);
+	for (const rate of [44100, 48000]) {
+		for (let i = 0; i < 22000; i++) assert.equal(quantumFrame(i * 128 / rate, rate), i * 128);
+	}
+	const marks = { play: [0, 0], denied: [1, 0], retry: [450, 0], launch: [4657, 4], flight: [4900, 4.2], end: [9500, 9] };
+	const failures = [];
+	const verify = repeated => checkTimeline({ marks, repeated }, [], (ok, text) => { if (!ok) failures.push(text); });
+	verify([]);
+	assert.deepEqual(failures, []);
+	verify(['play']);
+	verify(['retry']);
+	marks.play = marks.launch;
+	verify([]);
+	assert.deepEqual(failures, ['Overwritten timeline marker', 'Overwritten timeline marker', 'Invalid chronology at denied']);
+});
+
+test('a clock jump under mute needs a complete correct independent sample sequence', () => {
+	const pcm = Buffer.alloc(8192 * 4);
+	const data = { firstFrame: 0, deliveries: [0], calls: [64], clockJumps: [[256, 128]],
+		witness: { samples: 8192, errors: 0 } };
+	assert(auditDelivery(data, pcm, pcm).verified);
+	data.witness.samples--;
+	assert(!auditDelivery(data, pcm, pcm).verified);
+	data.witness = { samples: 8192, errors: 1 };
+	assert(!auditDelivery(data, pcm, pcm).verified);
+});
 
 function capture(silence, early = false) {
 	const rate = 48000;

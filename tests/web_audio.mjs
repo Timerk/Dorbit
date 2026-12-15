@@ -10,6 +10,9 @@
 // --enter retries a refused Play with the launch key. --reference adds a
 // second, isolated silent clock for paired observations within the same tab.
 // --low seeds the existing Low preset in the disposable browser profile.
+// --hint deliberately starves the mixer and captures the real overload hint.
+// Expect a nonzero continuity result. --narrow uses a small desktop surface.
+// --offline repeats the submitted program at the recorded suspension points.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -18,7 +21,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { devtools } from '../tools/web_shaders.mjs';
-import { measureOutput, auditDelivery } from './web_audio_metrics.mjs';
+import { measureOutput, auditDelivery, checkTimeline, quantumFrame } from './web_audio_metrics.mjs';
+import { renderOffline } from './web_audio_offline.mjs';
 
 const [root, output, ...options] = process.argv.slice(2);
 const has = flag => options.includes('--' + flag);
@@ -46,8 +50,8 @@ const browser = spawn(chrome, [
 	'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--disable-renderer-backgrounding',
 	'--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
 	...(has('autoplay') ? ['--autoplay-policy=no-user-gesture-required'] : []),
-	...(has('software') ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=320,180']
-		: ['--disable-software-rasterizer', '--window-size=1936,1231']),
+	...(has('software') ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-software-rasterizer']),
+	'--window-size=' + (has('narrow') ? '576,555' : has('software') ? '320,180' : '1936,1231'),
 	'about:blank',
 ], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
 const exited = new Promise(resolve => browser.once('close', resolve));
@@ -121,6 +125,7 @@ async function run() {
 	assert(await get('(async()=>{const c=new AudioContext(); const silent=c.sinkId.type==="none"; await c.close(); return silent})()'));
 	await call('Page.addScriptToEvaluateOnNewDocument', { source: `
 		window.rate44 = ${has('rate44')};
+		window.muteWitness = ${has('mute')};
 		window.pairedClock = ${has('reference')};` });
 	const settings = ['mute', 'half', 'low'].map(has);
 	if (settings.some(Boolean)) await get('(' + seed + ')(' + settings.join(',') + ')');
@@ -176,7 +181,9 @@ async function run() {
 	await call('Page.bringToFront');
 	const button = has('fullscreen') ? 'play-fullscreen' : 'play-window';
 	const point = await get('(() => {const b=document.getElementById("' + button + '"); b.focus();' +
-		'const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+		'const r=b.getBoundingClientRect();return {' +
+		'x:(Math.max(0,r.left)+Math.min(innerWidth,r.right))/2,' +
+		'y:(Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2}})()');
 	const refused = has('recovery') || has('enter');
 	if (refused) await get('window.rejectResume=true');
 	if (has('keyboard')) await key();
@@ -189,7 +196,19 @@ async function run() {
 		await get('window.rejectResume=false;audioMark("retry")');
 		await key(!has('enter'));
 	}
-	if (!has('enter')) await wait(4200);
+	if (has('hint')) {
+		await wait(500);
+		await get(`(async () => {
+			for (let i = 0; i < 7; i++) {
+				await new Promise(resolve => setTimeout(resolve, 120));
+				const end = performance.now() + 170;
+				while (performance.now() < end) { /* deliberate mixer starvation */ }
+			}
+		})()`);
+		await wait(1650);
+		const shot = await call('Page.captureScreenshot', { format: 'png' });
+		fs.writeFileSync(path.join(output, 'hint.png'), Buffer.from(shot.data, 'base64'));
+	} else if (!has('enter')) await wait(4200);
 	const played = await get('[mixContext.state, !!document.fullscreenElement, dorbitGraphics.game]');
 	console.log('After Play without further input', played);
 	if (has('pressure')) await get('window.launchLoad=45');
@@ -227,7 +246,8 @@ async function run() {
 	// timestamp. Never repair, overwrite or pad a gap between deliveries.
 	data.deliveries = [];
 	data.calls = [];
-	const pcm = Buffer.alloc(Math.ceil(data.marks.end[1] * data.rate) * 4);
+	checkTimeline(data, phases, check);
+	const pcm = Buffer.alloc(quantumFrame(data.marks.end[1], data.rate) * 4);
 	let next = 0;
 	for (let n = 0; n < data.count; n += 32) {
 		const batch = await get('readAudio(' + n + ',' + (n + 32) + ')');
@@ -261,6 +281,18 @@ async function run() {
 	if (expected) fs.writeFileSync(path.join(output, 'expected.s16le'), expected);
 	data.delivery = auditDelivery(data, pcm, expected);
 	measure(data, pcm, phases, check);
+	if (has('offline')) {
+		try {
+			data.offline = await get('(' + renderOffline + ')(' + pcm.length / 4 + ',' + data.queue.length + ')');
+			check(data.queue.length && data.offline[1].requested.length, 'Missing offline program or stops');
+			for (const render of data.offline) {
+				check(!render.different, 'Offline sample mismatch');
+				check(render.requested.join() === render.reached.join(), 'Offline stop missed');
+			}
+		} catch (error) {
+			failures.push('Offline render failed ' + error);
+		}
+	}
 	data.failures = failures;
 	fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(data));
 	if (failures.length) throw Error(failures.join('\n'));
@@ -278,8 +310,10 @@ function measure(data, pcm, phases, check) {
 	const stock = has('stock') || has('disconnect-error');
 	check(!data.errors.length, 'Probe errors ' + JSON.stringify(data.errors));
 	check(data.delivery.sequence, 'Missing or repeated worklet callbacks');
+	if (data.witness) check(data.delivery.ordered, 'Mute ordering witness failed');
 	check(data.delivery.clock !== 'unverified', 'Clock anomaly without positive sample proof');
 	check(data.clips === 0, 'Clipped output');
+	if (has('hint')) check(data.overload, 'Overload not detected');
 	if (!has('minimal')) {
 		check(data.capacity > 0 && (Object.keys(data.chunks).length || data.queue.length), 'Missing game mixer');
 		check(stock ? !data.queue.length : !!data.queue.length, 'Unexpected driver path');
