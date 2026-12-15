@@ -302,6 +302,10 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 		await create_timer(0.35).timeout
 		check(gas[1].visible and gas[2].visible and wing.position.distance_to(wedge.position) > size * 1.5,
 			"Secondary fires ignite as the two sides separate beyond the original hull")
+		var center := wreck.drift * 0.35
+		check(wing.position.distance_to(center) > wedge.position.distance_to(center) * 1.4
+			and wedge.position.distance_to(center) > keel.position.distance_to(center),
+			"The torn wing clears the slower burning plate and central keel")
 		check(gas[3].visible and gas[3].position.distance_to(wing.position) < size * 0.35,
 			"The first fire trails the moving wing")
 		check(not wing.basis.is_equal_approx(start) and blast.global_position.is_equal_approx(point),

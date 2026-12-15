@@ -745,7 +745,13 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 			spin *= 0.18
 		var speed := rng.randf_range(3.4, 5.2)
 		if large:
-			speed = rng.randf_range(2.15, 2.55) if index < 2 else rng.randf_range(1.6, 2.1)
+			# The first side tears free, while the section carrying the late
+			# burn and the deeper keel retain more of the ship's motion.
+			match index:
+				0: speed = rng.randf_range(2.85, 3.1) if not wreck.reduced else rng.randf_range(2.15, 2.55)
+				1: speed = rng.randf_range(0.94, 1.1)
+				2: speed = rng.randf_range(0.44, 0.66)
+				_: speed = rng.randf_range(1.6, 2.1)
 		var launch := direction * reach * speed * (1.24 if wreck.rocket else 1.0)
 		var life := rng.randf_range(1.13, 1.18) if large else rng.randf_range(0.76, 1.0)
 		var origin := effect.global_position
