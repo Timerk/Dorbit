@@ -1603,7 +1603,8 @@ func draw_flight() -> void:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
 			if ship != player and ship.alive and ship.map_id == sector.map_id and not ship.get_meta("docked", false):
-				marker(ship.global_position, navigation.friend_label(id), CYAN, false, ship, false)
+				var point := ship.model.global_position if is_instance_valid(ship.model) else ship.global_position
+				marker(point, navigation.friend_label(id), CYAN, false, ship, false)
 	if sector.wingman != null and sector.wingman.ship.visible:
 		# Labelled as a bot wherever it appears; off screen, an edge arrow points to it.
 		marker(sector.wingman.ship.global_position, OfflineWingman.LABEL, OfflineWingman.COLOR, false, sector.wingman.ship)

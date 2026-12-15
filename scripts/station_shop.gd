@@ -259,7 +259,8 @@ func build_catalog(parent: Node) -> void:
 		if is_ammo and model != "x4":
 			offer += " / 100 shots"
 		card.tooltip_text = "%s / %s\n%s" % [info["name"], offer, ammo_description(model) if is_ammo else (StationUi.bonus(model) if Equipment.MODELS.has(model) else "%s hull" % credits_text(int(info["hull"])))]
-		var content := padded_rows(card, 8)
+		# Leave the price and title inside the keyboard cursor at compact scale.
+		var content := padded_rows(card, 13)
 		content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var title := text(content, info["name"], 20)
 		title.add_theme_font_override("font", StationUi.tracked(true, 1))

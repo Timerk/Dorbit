@@ -168,6 +168,7 @@ func run() -> void:
 		interrupted.elapsed = 2.07
 		interrupted.frame(0.0)
 		var seen := interrupted.global_transform.affine_inverse() * preceding.model.global_transform
+		var eye := interrupted.global_position
 		interrupted.finish(true)
 		var live := second.player.camera
 		var resumed := live.global_transform.affine_inverse() * preceding.model.global_transform
@@ -176,6 +177,7 @@ func run() -> void:
 			"Skipping releases steering and the neighbor's drive without moving its body")
 		check(resumed.origin.distance_to(seen.origin) < 0.001 and resumed.basis.is_equal_approx(seen.basis),
 			"The neighbor keeps its full view-space pose on the first playable frame")
+		check(eye.distance_to(live.global_position) < 0.01, "The nearby pier stays registered on skip")
 		var glide := preceding.model.get_parent() as BayDeparture.EscortReturn
 		check(glide != null, "The lead has its own visual path back to formation")
 		if glide != null:

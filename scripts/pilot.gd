@@ -31,6 +31,7 @@ var station_walls: Array[AABB] = []
 var chase_correction := Vector3.ZERO
 var launch_eye := Transform3D.IDENTITY
 var launch_attitude := Basis.IDENTITY
+var launch_translation := Vector3.ZERO
 var launch_fov := 75.0
 var launch_blend := 0.0
 const LAUNCH_BLEND_TIME := 0.44
@@ -180,6 +181,9 @@ func _process(delta: float) -> void:
 func leave_launch_shot(shot: Camera3D, hull: Node3D, inside: bool) -> void:
 	var view := global_basis.inverse() * shot.global_basis
 	launch_attitude = global_basis.inverse() * hull.global_basis
+	# Outside the bay carry the eye and hull together. Otherwise the sky
+	# matches but the nearby pier jumps when the chase arm takes over.
+	launch_translation = Vector3.ZERO if inside else hull.global_position - model.global_position
 	if inside:
 		# The model in the bay points away from the station. Preserve its
 		# camera-relative pose without spinning the live hull through 180°.
@@ -197,6 +201,7 @@ func settle_launch_eye(delta: float) -> void:
 	if MenuMotion.reduced or map_id != 0 or not alive:
 		launch_blend = 0.0
 	var weight := smoothstep(0.0, LAUNCH_BLEND_TIME, launch_blend)
+	set_visual_offset(visual_offset)
 	model.basis = Basis.IDENTITY.slerp(launch_attitude, weight)
 	camera.fov = lerpf(75.0, launch_fov, weight)
 	if launch_blend == 0.0:
@@ -495,7 +500,8 @@ func set_visual_offset(offset: Vector3) -> void:
 	visual_offset = offset
 	if not render_enabled or not is_instance_valid(model):
 		return
-	var local := global_basis.inverse() * offset
+	var shift := launch_translation * smoothstep(0.0, LAUNCH_BLEND_TIME, launch_blend)
+	var local := global_basis.inverse() * (offset + shift)
 	model.position = local
 	if is_instance_valid(arm):
 		arm.position = chase_position() + local

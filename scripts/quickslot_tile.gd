@@ -130,6 +130,7 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	if folded != fold or binding_only != key_only or (fold and (last_selected != selected or rows.offset_top != top)):
 		folded = fold
 		binding_only = key_only
+		key_label.add_theme_font_size_override("font_size", 15 if key_only else 12)
 		rows.offset_top = top
 		art.visible = not folded
 		title.visible = not key_only
@@ -146,6 +147,8 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	art.self_modulate = Color(1, 1, 1, 0.4) if depleted else Color.WHITE
 	amount.text = next[3]
 	var pixels := 13 if not compact or (focused and not narrow and not state.has("compact")) else 11
+	if focused and not narrow and not state.has("compact") and count.length() <= 6:
+		pixels = 15
 	if font_size != pixels:
 		font_size = pixels
 		amount.add_theme_font_size_override("font_size", font_size)
