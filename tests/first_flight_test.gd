@@ -188,7 +188,7 @@ func check_departure(client: Sector) -> void:
 		separation = minf(separation, peer.model.global_position.distance_to(camera.hull.global_position))
 		if step == 0:
 			check(peer.model.visible and peer.model.global_position.distance_to(berth.origin) > 10, "The second pilot emerges from the bay on the exterior cut")
-		if step == 0:
+			check(peer.exhaust.throttle > ShipExhaust.IDLE_THROTTLE, "The outside drives light for the climb")
 			check(last_inside.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()) < deg_to_rad(50.0), "The bay camera establishes the broadside direction before the cut")
 			check(absf(camera.fov - inside_fov) <= 10, "The exterior cut retains a similar field of view")
 			var bearing := offset.slide(Vector3.UP)
@@ -226,6 +226,7 @@ func check_departure(client: Sector) -> void:
 	client.get_viewport().push_input(skip)
 	check(client.departure == null and pilot.camera.current and client.hud.visible, "The first flight input immediately restores the chase view")
 	check(peer.model.visible and peer.model.transform.is_equal_approx(rest), "Skipping the departure also restores the joining ship")
+	check(peer.exhaust.is_processing() and peer.exhaust.throttle == ShipExhaust.IDLE_THROTTLE, "Skipping restores live exhaust tracking")
 	peer.free()
 	check(client.hud.reveal("ship") == 0.0 and client.hud.ammo_bar.modulate.a == 0.0, "Instruments start transparent before the first chase draw")
 	skip.pressed = false

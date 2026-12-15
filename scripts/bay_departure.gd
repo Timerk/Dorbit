@@ -17,6 +17,7 @@ var elapsed := 0.0
 var destination: Vector3
 var escort: Pilot
 var escort_model: Node3D
+var escort_drive: ShipExhaust
 var escort_spawn: Transform3D
 var escort_rest: Transform3D
 
@@ -80,7 +81,7 @@ func _process(delta: float) -> void:
 
 func frame(delta: float) -> void:
 	if is_instance_valid(escort_model):
-		present_escort()
+		present_escort(delta)
 	var origin := Sector.STATION_POSITION
 	var spool := smoothstep(0.12, 0.85, elapsed)
 	var rise := smoothstep(0.1, CUT, elapsed)
@@ -141,10 +142,13 @@ func join_launch(peer: Pilot) -> void:
 	escort_spawn = peer.global_transform
 	escort_model = peer.model
 	escort_rest = escort_model.transform
+	escort_drive = peer.exhaust
+	escort_drive.set_process(false)
+	escort_drive.tracking = true
 	escort_model.hide()
 
 
-func present_escort() -> void:
+func present_escort(delta: float) -> void:
 	if not is_instance_valid(escort) or escort.model != escort_model or not escort.alive \
 			or not escort.is_visible_in_tree() or not escort.global_transform.is_equal_approx(escort_spawn):
 		release_escort()
@@ -166,9 +170,18 @@ func present_escort() -> void:
 	var turn := Basis.looking_at(direction).rotated(direction, -0.26 * sin(PI * u))
 	escort_model.global_transform = Transform3D(turn, point) * escort_rest
 	escort_model.show()
+	escort_drive.throttle = lerpf(0.78, ShipExhaust.IDLE_THROTTLE, smoothstep(0.12, 0.94, t))
+	escort_drive.record_trail(delta)
+	escort_drive.present()
 
 
 func release_escort() -> void:
+	if is_instance_valid(escort_drive):
+		escort_drive.tracking = false
+		escort_drive.throttle = ShipExhaust.IDLE_THROTTLE
+		escort_drive.clear_trail()
+		escort_drive.set_process(true)
+	escort_drive = null
 	if is_instance_valid(escort_model):
 		escort_model.transform = escort_rest
 		escort_model.show()
