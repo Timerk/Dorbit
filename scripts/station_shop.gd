@@ -253,6 +253,7 @@ func build_catalog(parent: Node) -> void:
 		card.custom_minimum_size = Vector2(230, 190)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.toggle_mode = true
+		StationUi.inspection_cursor(card)
 		var is_ammo := Ammunition.types().has(model)
 		var offer := "%s CR" % credits_text(info["price"]) if supply_blocker(model).is_empty() else "Unavailable"
 		if is_ammo and model != "x4":

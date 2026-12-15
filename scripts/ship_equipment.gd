@@ -68,6 +68,7 @@ func _ready() -> void:
 	var header := StationUi.header_row(ship_title)
 	header.add_theme_constant_override("separation", 12)
 	ship_choice = OptionButton.new()
+	StationUi.inspection_cursor(ship_choice)
 	ship_choice.custom_minimum_size = Vector2(260, 48)
 	ship_choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(ship_choice)

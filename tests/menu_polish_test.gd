@@ -39,6 +39,8 @@ func run() -> void:
 	menu.select_page("hangar")
 	await settle(0.6)
 	var hangar := client.equipment_menu
+	check(hangar.ship_choice.get_theme_stylebox("focus") is StationUi.InspectionCursor,
+		"The Hangar selector uses the same corner cursor as the fitting cards")
 	var art := hangar.ship_art
 	check(art.is_visible_in_tree() and art.model_id == menu.ship_art.model_id and art.fitting_bay and is_instance_valid(art.berth.multimesh), "Hangar seats the selected live hull in its service berth")
 	check(not art.stage.transparent_bg and art.plating.position.is_equal_approx(art.catcher.position) and art.berth.position.is_equal_approx(art.plating.position), "Lift, shadow and supports share a floor in the enclosed Hangar")
@@ -197,6 +199,11 @@ func check_shop(client: Sector) -> void:
 
 	# One shortfall line, and a disabled BUY that stays legible.
 	shop.select_model("laser")
+	var next_card := shop.cards["lf-2"]
+	next_card.grab_focus()
+	check(next_card.has_focus() and next_card.get_theme_stylebox("focus") is StationUi.InspectionCursor
+		and shop.cards["laser"].button_pressed and not next_card.button_pressed and shop.selected_model == "laser",
+		"Browsing Tern II keeps Tern I selected with a distinct keyboard cursor")
 	await set_balance(client, 4000)
 	await settle(0.2)
 	check(shop.availability.visible and shop.availability.text == "Need 6,000 more CR" and not shop.balance.visible, "A shortfall is stated once (%s / %s)" % [shop.availability.text, shop.balance.text])
