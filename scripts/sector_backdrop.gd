@@ -927,19 +927,29 @@ static func severed_drive(parent: Node3D) -> void:
 		hull.tube(base, base + basis * Vector3(-159, 21 * side, 0), 9, 1)
 		hull.box(base + basis * Vector3(0, 35, 0), Vector3(122, 8, 23), 1, tilt)
 	var materials := palette()
-	# Blue light reflected from the cold side of the torn bulkhead separates
-	# the two engine shells and exposed spars from the red dust behind them.
-	for i in [0, 1]:
-		var alloy := materials[i] as StandardMaterial3D
-		alloy.emission_enabled = true
-		alloy.emission = Color("33445b") if i == 0 else Color("50627a")
-		alloy.emission_energy_multiplier = 0.62
-		alloy.emission_texture = alloy.albedo_texture
-		alloy.albedo_color = Color("8795a7") if i == 0 else Color("c2b9a2")
+	# Keep the existing triplanar pipeline. An emissive texture here flattens
+	# the seams and requires another material variant on the first jump.
+	(materials[0] as StandardMaterial3D).albedo_color = Color("73849d")
+	(materials[1] as StandardMaterial3D).albedo_color = Color("c2b9a2")
 	materials[3] = SectorVisuals.material(Color("ffb454"), true)
 	# Below the arrival transcript. Keep the drive bells in view as the
 	# pilot travels into M3 and the trusses sweep past the gate.
-	hull.finish(parent, "SeveredDrive", Vector3(-2190, -135, 350), Vector3(0.22, 1.48, -0.36), materials)
+	var drive := hull.finish(parent, "SeveredDrive", Vector3(-2190, -135, 350), Vector3(0.22, 1.48, -0.36), materials)
+	# Rake a cool reflection across the broken trusses and turbine, without
+	# tinting the adjacent rocks, gates or flight path.
+	var bounce := OmniLight3D.new()
+	bounce.name = "DriveReflection"
+	bounce.position = drive.transform * Vector3(40, -365, 470)
+	bounce.light_color = Color("85beff")
+	bounce.light_energy = 3.8
+	bounce.light_specular = .45
+	bounce.light_volumetric_fog_energy = 0.0
+	bounce.omni_range = 1230
+	bounce.omni_attenuation = .14
+	bounce.light_cull_mask = 4
+	for part: MeshInstance3D in drive.get_children():
+		part.layers = bounce.light_cull_mask
+	parent.add_child(bounce)
 
 
 static func carrier(parent: Node3D, location: Vector3, rotation: Vector3) -> void:

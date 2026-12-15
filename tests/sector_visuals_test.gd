@@ -320,7 +320,11 @@ func check_salvage_approach(backdrop: Node3D) -> void:
 	var left_edge := INF
 	var right_edge := -INF
 	var surfaces := 0
+	var reflection := backdrop.get_node("DriveReflection") as OmniLight3D
+	check(not reflection.shadow_enabled and reflection.light_cull_mask == 4
+		and is_zero_approx(reflection.light_volumetric_fog_energy), "Only the torn drive catches the reflected light")
 	for part: MeshInstance3D in drive.get_children():
+		check(part.layers == reflection.light_cull_mask, "Debris Fields keeps its other lights on separate layers")
 		check(part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "Salvage casts no distant shadows")
 		surfaces += part.mesh.get_surface_count()
 		var transform := part.global_transform
