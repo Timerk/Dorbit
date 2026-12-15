@@ -88,8 +88,11 @@ func run() -> void:
 			check(menu.home.visible and client.paused, "Offline %s returns to paused Overview" % page)
 		await click(client, menu.navigation["settings"])
 		check(client.settings_menu.binding_buttons.size() == GameSettings.ACTIONS.size(), "Offline Controls includes every current binding")
-		for tab in 3:
-			client.settings_menu.tabs.current_tab = tab
+		var settings := client.settings_menu
+		check(settings.tabs.get_tab_count() == 4 and not settings.tabs.is_tab_hidden(3), "Offline Settings offers a Pilot tab")
+		for tab in settings.tabs.get_tab_count():
+			settings.tabs.current_tab = tab
+			check(settings.reset_progress_button.is_visible_in_tree() == (tab == 3), "Only Pilot offers progress reset on tab %d" % tab)
 			await settle()
 			check(client.settings_menu.panel.is_visible_in_tree() and Rect2(Vector2.ZERO, Vector2(dimensions)).encloses(client.settings_menu.panel.get_global_rect()), "Offline Settings tab %d fits at %s" % [tab, dimensions])
 			await capture(client, "offline-settings-%d-%d" % [tab, dimensions.x])

@@ -102,6 +102,10 @@ func run() -> void:
 	check(get_nodes_in_group("transient_feedback").size() == SectorVisuals.DESTRUCTION_LIMIT, "Destruction has a bounded reserve when ordinary effects are saturated")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Saturated effects and destruction expire without leaked nodes")
+	check(get_nodes_in_group("coasting_plates").size() == CombatVfx.COASTING_LIMIT, "Only the reserved plates outlive a saturated blast")
+	CombatVfx.reset(world)
+	await process_frame
+	check(get_nodes_in_group("coasting_plates").is_empty(), "Effect reset clears detached plates")
 	await breakup_checks(world, ship)
 	pilot_contact_checks(world)
 	ship.render_enabled = false
@@ -298,6 +302,10 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 		await create_timer(0.35).timeout
 		check(gas[1].visible and gas[2].visible and wing.position.distance_to(wedge.position) > size * 1.5,
 			"Secondary fires ignite as the two sides separate beyond the original hull")
+		var center := wreck.drift * 0.35
+		check(wing.position.distance_to(center) > wedge.position.distance_to(center) * 1.4
+			and wedge.position.distance_to(center) > keel.position.distance_to(center),
+			"The torn wing clears the slower burning plate and central keel")
 		check(gas[3].visible and gas[3].position.distance_to(wing.position) < size * 0.35,
 			"The first fire trails the moving wing")
 		check(not wing.basis.is_equal_approx(start) and blast.global_position.is_equal_approx(point),
@@ -318,6 +326,17 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 			"The opposite plate carries a fresh fire after the central blast clears")
 		check(float(wing.get_instance_shader_parameter("heat")) > 0.4 and wing.scale.is_equal_approx(start.get_scale()),
 			"Main sections keep their original mass and a hot fracture through the second burn")
+		var pose := wing.global_basis
+		await create_timer(0.8).timeout
+		check(not is_instance_valid(blast) and get_nodes_in_group("destruction_feedback").is_empty(),
+			"The loot cue expires independently of the cooling plates")
+		check(is_instance_valid(wing) and wing.get_parent() == world and not wing.global_basis.is_equal_approx(pose)
+			and wing.global_position.distance_to(point) > size and wing.global_basis.get_scale().is_equal_approx(start.get_scale())
+			and float(wing.get_instance_shader_parameter("heat")) > 0.1,
+			"A hot plate keeps tumbling in world space after loot appears")
+		await create_timer(1.4).timeout
+		check(not is_instance_valid(wing) and get_nodes_in_group("coasting_plates").is_empty(),
+			"The last plates cool and expire without a second effect root")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	ship.reset_health()
@@ -469,7 +488,7 @@ func destruction_checks() -> void:
 	hud.draw_gate_parts()
 	check(hud.captions.is_empty(), "Neither ordinary loot nor an unrevealed gate part gets a marker")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
-	check(sector.loot.is_presented(id) and not SectorVisuals.explosion_active(sector, sector.alien.position), "Loot becomes visible only after the last explosion mesh is gone")
+	check(sector.loot.is_presented(id) and not SectorVisuals.explosion_active(sector, sector.alien.position), "Loot becomes visible when the blast ends even while plates coast")
 	hud.draw_gate_parts()
 	check(hud.captions == ["3 GATE PARTS"] and hud.tints == [GalaxyGates.info("korrath")["glow"]], "Mixed gate parts share one marker tinted to match the box")
 	update["parts"] = {"vashar": 1}
@@ -487,7 +506,7 @@ func destruction_checks() -> void:
 	sector.loot.apply_drop(id, {})
 	await process_frame
 	check(not sector.loot.meshes.has(id), "Removing a drop cannot resurrect its visual")
-	snapshot_breakup_checks()
+	await snapshot_breakup_checks()
 	sector.queue_free()
 	await process_frame
 
@@ -556,6 +575,32 @@ func snapshot_breakup_checks() -> void:
 		"The later lethal snapshot supplies motion to the existing breakup")
 	check(panels.all(func(panel: MeshInstance3D): return panel.get_instance_shader_parameter("plating") == tint),
 		"The confirmed hull colours the existing pieces without replacing them")
+
+	# Repeat after the plates detach but before the root expires. Step only
+	# this cue's tweens so the narrow confirmation window is frame-rate independent.
+	combat.apply_alien(live, 24)
+	var previous := get_processed_tweens()
+	sector.session.active = true
+	combat.show_explosion(point, size)
+	sector.session.active = false
+	effect = get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
+	pending = effect.get_meta("pending_breakup") as CombatVfx.Breakup
+	var plates := effect.get_children().filter(func(child: Node): return child.is_in_group("coasting_plates"))
+	for tween: Tween in get_processed_tweens():
+		if not previous.has(tween):
+			tween.pause()
+			tween.custom_step(1.15)
+	await process_frame # Let expired offcuts leave the tree.
+	check(plates.size() == 2 and plates.all(func(plate: Node): return plate.get_parent() == sector),
+		"Both plates have left the pending blast before the death snapshot")
+	combat.apply_alien(dead, 27)
+	check(not effect.has_meta("pending_breakup") and pending.panels.is_empty()
+		and plates.all(func(plate: MeshInstance3D): return plate.get_instance_shader_parameter("plating") == tint),
+		"Late confirmation paints detached plates and releases the panel references")
+	CombatVfx.reset(sector)
+	await process_frame
+	check(not is_instance_valid(effect) and get_nodes_in_group("coasting_plates").is_empty(),
+		"Reset clears the confirmed blast and its detached plates")
 
 
 func sector_effect_checks() -> void:
@@ -675,6 +720,7 @@ func sector_effect_checks() -> void:
 		SectorVisuals.explosion(sector, enemy.position + Vector3(index * 3, 0, 0), 8.0)
 		SectorVisuals.laser(sector, player.position, enemy.position, false)
 	check(get_nodes_in_group("effect_lights").size() == SectorVisuals.EFFECT_LIGHT_LIMIT, "Laser and blast lights fill, but never exceed, the 12-light cap")
+	check(get_nodes_in_group("coasting_plates").size() == CombatVfx.COASTING_LIMIT, "Simultaneous kills reserve a bounded number of lingering plates")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	# Camera shake follows hits on the local pilot and settles back to the rest pose.
@@ -724,7 +770,8 @@ func sector_effect_checks() -> void:
 	check(effect_meshes.call("shockwave_material").is_empty(), "Small blasts skip the shockwave")
 	SectorVisuals.explosion(sector, enemy.position + Vector3(20, 0, 0), 8.0)
 	var waves: Array = effect_meshes.call("shockwave_material")
-	check(waves.size() == 1 and (waves[0] as MeshInstance3D).scale.x <= 8.0 * 3.0 + 0.01, "Ship kills get one heat ring sized to the fireball")
+	check(waves.size() == 1 and (waves[0] as MeshInstance3D).scale.x >= 8.0 * 4.0
+		and (waves[0] as MeshInstance3D).scale.x <= 8.0 * 4.6 + 0.01, "One expanding vapor front clears the fireball at combat distance")
 	var fragments: Array = effect_meshes.call("debris_material")
 	var shapes := {}
 	for fragment: MeshInstance3D in fragments:
@@ -733,9 +780,10 @@ func sector_effect_checks() -> void:
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	shake.settle()
+	var coasting_before := get_nodes_in_group("coasting_plates").size()
 	sector.settings.reduce_motion = true
 	SectorVisuals.explosion(sector, enemy.position, 10.0)
-	check(effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0 and not effect_meshes.call("debris_material").is_empty(),
+	check(effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0 and get_nodes_in_group("coasting_plates").size() == coasting_before and not effect_meshes.call("debris_material").is_empty(),
 		"Reduce motion retains the breakup without distortion or camera shake")
 	sector.settings.reduce_motion = false
 	for effect in get_nodes_in_group("transient_feedback"):

@@ -17,6 +17,8 @@ const THEMES := [
 
 
 const CLOUD_COUNT: int = 40
+const GRIT_SPAN := 384.0
+const GRIT_GROUPS := 192
 # Compatibility sky tuning; see space.gdshader.
 const COMPATIBILITY_SKY_SOFTNESS: float = 0.45
 const COMPATIBILITY_NEBULA_GAIN: float = 0.84
@@ -141,6 +143,7 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	asteroid_belt(root, map, parent.settings if parent is Sector else null)
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
+	mineral_grit(root, map, sun_direction)
 	return root
 
 
@@ -653,6 +656,42 @@ static func asteroid_belt(parent: Node3D, map: int, settings: GameSettings = nul
 		belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(belt)
 		source.free()
+
+
+## Sparse pockets between the speed streaks and the distant belt. No simulation
+## or idle animation: only translation through the sector reveals their depth.
+static func mineral_grit(parent: Node3D, map: int, sun_direction: Vector3) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7381 + map * 113
+	var instances := MultiMesh.new()
+	instances.transform_format = MultiMesh.TRANSFORM_3D
+	instances.use_custom_data = true
+	instances.mesh = QuadMesh.new()
+	instances.instance_count = GRIT_GROUPS * 3
+	for group in GRIT_GROUPS:
+		var center := Vector3(rng.randf(), rng.randf(), rng.randf())
+		for member in 3:
+			var offset := Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * (5.0 * member)
+			var anchor := (center + offset / GRIT_SPAN).posmod(1.0)
+			var size := rng.randf_range(1.2, 1.8) * pow(0.68, member)
+			var index := group * 3 + member
+			instances.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * size), Vector3.ZERO))
+			instances.set_instance_custom_data(index, Color(anchor.x, anchor.y, anchor.z, rng.randf()))
+	var surface := ShaderMaterial.new()
+	surface.shader = preload("res://shaders/mineral_grit.gdshader")
+	surface.set_shader_parameter("span", GRIT_SPAN)
+	surface.set_shader_parameter("sun_direction", sun_direction)
+	surface.set_shader_parameter("mineral", ROCK_TINTS[map])
+	surface.set_shader_parameter("station_radius", Sector.PROTECTION_RADIUS if map == 0 else 0.0)
+	surface.set_shader_parameter("station_position", Sector.STATION_POSITION)
+	var grit := MultiMeshInstance3D.new()
+	grit.name = "MineralGrit"
+	grit.multimesh = instances
+	grit.material_override = surface
+	grit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var extent := Vector3.ONE * (Sector.MAP_RADIUS + GRIT_SPAN)
+	grit.custom_aabb = AABB(-extent, extent * 2.0)
+	parent.add_child(grit)
 
 
 static func nebula_clouds(parent: Node3D, map: int) -> void:

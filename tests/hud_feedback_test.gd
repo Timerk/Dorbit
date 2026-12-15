@@ -85,6 +85,7 @@ func run() -> void:
 	feedback.remember(neighbor)
 	check(feedback.confirmation_world == alien.global_position and feedback.kill_world == neighbor.global_position,
 		"Another death keeps its own mark without stealing the selected confirmation")
+	check_rocket_focus(hud)
 
 	# Bars: the target card animates the authoritative values.
 	sector.select_target(sector.aliens[2])
@@ -183,6 +184,7 @@ func run() -> void:
 	check(HudPlates.material.shader.code.contains("MODEL_MATRIX"), "The plate shader measures its rect in UI units")
 	# Check the default desktop canvas as well as native capture canvases.
 	# The intermediate 115% step used to put the slots over the chase hull.
+	sector.select_target(null)
 	var layer := hud.get_parent() as CanvasLayer
 	for window in [Vector2i(1440, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]:
 		for stretched in [true, false]:
@@ -211,6 +213,15 @@ func run() -> void:
 					for second in range(first + 1, cards.size()):
 						apart = apart and not cards[first].intersects(cards[second])
 				check(fits and apart, "Flight cards fit without overlap at %s" % label)
+				# Isolate the default cards from passing contacts and their captions.
+				hud.marker_symbols.clear()
+				hud.marker_labels.assign(cards)
+				hud.damage_labels.clear()
+				var warning := hud.defense_rect(hud.size)
+				hud.marker_labels.clear()
+				check(warning.has_area() and warning == hud.defense_rect(hud.size)
+					and warning.position.y > hud.navigation.guidance_rect().end.y,
+					"Destination leaves the same warning anchor free with or without a lock at %s" % label)
 				var hull := hud.projected_hull(sector.player)
 				check(hull.has_area() and not hud.ammo_bar.get_rect().intersects(hull.grow(6)), "Quickslots clear the player hull at %s" % label)
 				if hud.size.y < 740 and hud.ammo_bar.size.y > 100:
@@ -298,6 +309,9 @@ func check_lock_clearance(hud: FlightHud) -> void:
 	check(clear, "The rotating lock clears the target name for the entire acquisition")
 	check(hud.lock_radius(Vector2(400, 310), 0.0) == 64 and hud.lock_radius(Vector2(400, 310), 1.0) == 25,
 		"Locks with open space keep the full acquisition and orbit")
+	var scout := Rect2(393, 308, 14, 4)
+	check(hud.lock_radius(scout.get_center(), 1.0, scout) == 16 and hud.lock_radius(scout.get_center(), 1.0, scout.grow(35)) == 25,
+		"A distant Scout gets a tighter lock without making the close-range orbit larger")
 	hud.cards_reserved = 0
 	hud.marker_labels.clear()
 	hud.contact_scale = original
@@ -310,15 +324,18 @@ func check_alert_clearance(hud: FlightHud) -> void:
 	var first := hud.defense_rect(view)
 	check(first.has_area() and not first.intersects(aim), "The shield warning clears the compact aiming crosshair")
 	hud.marker_symbols.append(first)
-	var second := hud.defense_rect(view)
-	check(second.has_area() and not second.intersects(first), "An incoming lock takes priority over the warning")
+	check(not hud.defense_rect(view).has_area(), "An incoming lock transfers the alert to the ship card")
 	hud.marker_symbols.pop_back()
-	check(hud.defense_rect(view) == second, "The warning holds its new side after the lock passes")
-	hud.marker_symbols.append(hud.contact_symbol(second.get_center(), Rect2(), true))
-	var third := hud.defense_rect(view)
-	check(third.has_area() and not third.intersects(second), "An unselected threat can cross the warning without losing its marker")
+	check(not hud.defense_rect(view).has_area(), "A brief opening cannot flicker the alert back on")
+	hud.clock += 0.65
+	check(hud.defense_rect(view) == first, "A clear warning always returns to the same anchor")
+	hud.marker_symbols.append(hud.contact_symbol(first.get_center(), Rect2(), true))
+	check(not hud.defense_rect(view).has_area(), "An unselected threat can cross the warning without losing its marker")
+	hud.clock += 0.65
+	hud.marker_symbols.clear()
 	hud.marker_labels.assign([Rect2(Vector2.ZERO, view)])
 	check(not hud.defense_rect(view).has_area(), "An obstructed warning yields to custom instruments")
+	hud.defense_blocked_until = 0.0
 	hud.marker_labels.clear()
 	hud.marker_symbols.clear()
 
@@ -394,6 +411,40 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	alien.global_position = original
 	check(not nav.fold_guidance(nav.safe_contact), "Combat preserves radiation guidance")
 	check(hud.contact_detail(alien) and not hud.contact_detail(sector.aliens[2]), "The lock takes priority over passing contacts")
+	check(hud.primary_threat() == null, "A lock needs no second priority caption")
+	var other := sector.aliens[2]
+	var previous_position := other.global_position
+	var camera := sector.player.camera
+	var card := hud.target_rect()
+	var station := hud.layout.rect_for("station")
+	sector.target = null
+	var prompt := hud.target_rect()
+	check(prompt.end == card.end and prompt.size.y < card.size.y, "Between locks only the next lock prompt remains at the foot of the target card")
+	check(hud.layout.rect_for("station") == station, "Clearing a lock keeps repair controls still")
+	alien.global_position = camera.project_position(hud.size * hud.ui_scale * 0.5, 65)
+	other.global_position = camera.project_position(hud.size * hud.ui_scale * 0.5, 95)
+	hud.combat_contact = hud.primary_threat()
+	check(hud.combat_contact == alien and hud.contact_detail(alien) and not hud.contact_detail(other),
+		"After destroying a lock, only the nearest visible threat gains a caption")
+	other.global_position = camera.project_position(hud.size * hud.ui_scale * 0.5, 63)
+	check(hud.primary_threat() == alien, "A near tie does not flicker between two threats")
+	other.global_position = camera.project_position(hud.size * hud.ui_scale * 0.5, 35)
+	check(hud.primary_threat() == other, "A closing threat can take priority")
+	hud.layout.entries["ship"] = {"position": Vector2(0.5, 0.5), "scale": 1.5, "visible": true}
+	hud.marker_labels.assign([hud.layout.rect_for("ship")])
+	hud.cards_reserved = 1
+	hud.combat_contact = other
+	alien.global_position = camera.project_position(hud.size * hud.ui_scale * Vector2(0.8, 0.5), 65)
+	check(hud.primary_threat() == alien, "A nearer threat behind enlarged Ship Status yields to a visible one")
+	hud.layout.entries.erase("ship")
+	hud.marker_labels.clear()
+	hud.cards_reserved = 0
+	check(hud.primary_threat() == other, "Clearing the obstructing card restores the nearer threat")
+	other.global_position = previous_position
+	alien.global_position = original
+	sector.target = alien
+	hud.combat_contact = null
+	check(hud.target_rect() == card, "Reacquiring a lock immediately restores the meters")
 	hud.layout.editing = true
 	check(not hud.combat_focus() and not nav.fold_guidance(selected), "Layout editing restores the instruments")
 	hud.layout.editing = false
@@ -422,12 +473,42 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 		check(ahead.y - 9 > FlightNavigation.HEADING_TIP.y + 6, "A pulsing lock directly ahead clears the heading cue at %d m" % span)
 
 
+func check_rocket_focus(hud: FlightHud) -> void:
+	sector.select_target(null)
+	var rockets := sector.player.rockets
+	var saved := rockets.state()
+	var snapshot := saved.duplicate()
+	snapshot["capacity"] = 3
+	snapshot["loading"] = true
+	rockets.apply_state(snapshot)
+	sector.session.combat.request_rocket("single")
+	hud._process(0.01)
+	check(not hud.combat_focus(), "Loading and a rejected rocket request leave navigation open")
+	# A lethal shot can lose its lock before the owner's next snapshot.
+	snapshot["single_cooldown"] = 1.9
+	rockets.apply_state(snapshot)
+	hud._process(0.01)
+	check(not sector.auto_fire and hud.combat_focus(), "A confirmed rocket starts focus even after the lock clears")
+	hud._process(1.0)
+	check(hud.combat_remaining == 2.0, "Seeing the same cooldown again does not restart focus")
+	snapshot["single_cooldown"] = 0.9
+	snapshot["loading"] = false
+	snapshot["launcher_cooldown"] = 2.9
+	rockets.apply_state(snapshot)
+	hud._process(0.01)
+	check(hud.combat_remaining == 3.0, "An independent launcher volley renews focus")
+	rockets.apply_state(saved)
+	hud._process(3.1)
+	check(not hud.combat_focus(), "Rocket-only focus expires after disengagement")
+
+
 func check_radar_crossing() -> void:
 	var items: Array[FlightNavigation.RadarBlip] = []
 	for i in 9:
 		var item := FlightNavigation.RadarBlip.new()
 		item.selected = i == 1
 		item.radius = 9.0 if item.selected else 4.2
+		item.ink_radius = 8.75 if item.selected else (3.0 if i < 5 else 2.5)
 		items.append(item)
 	var closest := INF
 	var largest_move := 0.0
@@ -459,6 +540,27 @@ func check_radar_crossing() -> void:
 	check(lock_error < 4.01, "The selected ring encloses the true projection")
 	check(closest > 0.25, "Nine crossing symbols retain a gap between their painted edges (%f)" % closest)
 	check(largest_move < 5.0, "Crossings do not swap symbols between frames (%f)" % largest_move)
+	# In the longer replay the first ally passes through a cluster near the
+	# bow at 7.7 s. Include the elevation offsets and the full lock pulse.
+	closest = INF
+	for frame in 540:
+		var t := frame / 60.0
+		for i in items.size():
+			var j := i - 5
+			var ship := Vector2(24 * sin(0.95 * t + 1.4 * i), -33 - 10 * i)
+			var height := 10 * cos(0.92 * t + 2.3 * i)
+			if j >= 0:
+				ship = Vector2(32 * sin(1.2 * t + 2.5 * j), -22 - 9 * j)
+				height = 11 * cos(1.48 * t - j)
+			var anchor := FlightNavigation.radar_offset(ship, 500) + Vector2.UP * height * FlightNavigation.BLIP_LIMIT / 500.0
+			items[i].place(anchor, 0.0 if frame == 0 else exp(-9.0 / 60))
+		FlightNavigation.separate_blips(items)
+		for i in items.size():
+			var a := items[i]
+			for j in i:
+				var b := items[j]
+				closest = minf(closest, a.point.distance_to(b.point) - a.ink_radius - b.ink_radius)
+	check(closest > 0.25, "Elevated targets keep their ink clear of nearby allies (%f)" % closest)
 	items.resize(2)
 	for item in items:
 		item.place(Vector2(0, -58), 0.0)

@@ -65,7 +65,7 @@ static func result(pilot: Dictionary, action: String, subject: String, previous_
 	if action == "buy_ship":
 		return "Ship purchased with an empty fitting. Activate it in Ship equipment."
 	if action == "switch_ship":
-		return "Ship activated. Equipment and cargo stay with their ships."
+		return "%s active" % ShipCatalog.info(equipment["ships"][equipment["active_ship"]])["name"]
 	if action == "refine":
 		return "Refining complete. Ingredients consumed and output added to cargo."
 	if action in ["boost", "replace_boost"]:

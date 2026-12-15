@@ -366,6 +366,8 @@ func render(render_tick: float) -> void:
 
 
 func notice_visible() -> bool:
+	if is_instance_valid(sector.hud) and sector.hud.combat_focus():
+		return false
 	return notice_time > 0.0 and notice_delay <= 0.0 and not (
 		is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0)
 
@@ -373,8 +375,7 @@ func notice_visible() -> bool:
 func _process(delta: float) -> void:
 	if server():
 		return
-	# Give the opening transmission the first few seconds. Paused and docked
-	# time must not consume the pilot's chance to read the disclosure.
+	# Only spend reading time while the pilot can see the disclosure.
 	if not sector.paused and not sector.preflight:
 		if notice_delay > 0.0:
 			notice_delay = maxf(0.0, notice_delay - delta)

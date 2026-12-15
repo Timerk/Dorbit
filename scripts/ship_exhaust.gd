@@ -11,27 +11,22 @@ const THROAT_SHADER := preload("res://shaders/drive_throat.gdshader")
 const IDLE_THROTTLE: float = 0.12 # Nozzles keep a faint glow while drifting or parked.
 const CRUISE_THROTTLE: float = 0.3 # Holding cruise speed sustains a short plume.
 const FULL_THRUST_ACCELERATION: float = 30.0 # Flight acceleration is 40 m/s².
-const RISE_RATE: float = 12.0
-const FALL_RATE: float = 3.0
+const BOOST_RISE_RATE: float = 12.0
+const BOOST_FALL_RATE: float = 3.0
 const BOOST_HOLD: float = 0.25 # Remote energy only updates with each snapshot.
 const REVERSE_FADE_START: float = 1.0 # Ignore small rendered drift near rest (m/s).
 const REVERSE_FADE_END: float = 10.0 # Keep only a hot nozzle glow in sustained reverse.
 const TELEPORT_SPEED: float = 400.0 # Rescues, jumps and corrections reset tracking.
 const BOOST_GLOW_TINT := Color(0.62, 0.9, 1.0) # Hotter, whiter blue; stays in the engine's family.
-const GAS_SPEED: float = 45.0 # How fast plume gas leaves the nozzle; slower gas trails further.
 const MAX_BEND: float = 0.3 # Plume tail offset limit, as a fraction of plume length.
-const BEND_RATE: float = 6.0
 const TRAIL_STEP: float = 1.0 / 30.0 # History spacing; the trail head always sits on the nozzle.
 const TRAIL_POINTS: int = 24 # History samples kept per nozzle.
-# Seconds of flight a trail shows. In a turn the trail bends by the turn rate times this.
-const TRAIL_LIFE: float = 0.5
 # Trail length in nozzle radii at idle and full thrust; boost lengthens it further. About
 # 10 m on a boosting Driftward: a short wisp from the chase camera, not a beam.
 const TRAIL_IDLE_LENGTH: float = 6.0
 const TRAIL_THRUST_LENGTH: float = 48.0
 const TRAIL_BOOST_SCALE: float = 0.6
 const TRAIL_WIDTH: float = 1.4 # Half width at the nozzle, in nozzle radii.
-const TRAIL_TAPER: float = 0.35 # Half width left at the tail, as a fraction.
 # Most of the screen height a trail may cover from its nozzle; see build_trail().
 const TRAIL_SCREEN_REACH: float = 0.3
 
@@ -45,6 +40,15 @@ var lens_color: Color
 var jet_scale: Vector3 # Width, length and height relative to the round jet.
 var ribbon_width: float
 var core_spacing: float # Offset from ribbon centre to either bright streamline.
+# Rates in inverse seconds. Heat at the lens responds to boost independently.
+var rise_rate: float
+var fall_rate: float
+var bend_rate: float
+var gas_speed: float # Metres per second through the hot neck.
+var trail_life: float # Seconds of attitude history visible in a turn.
+var trail_taper: float # Fraction of head width left at the tip.
+var trail_reach: float = 1.0
+var core_length: float = 0.38 # Fraction of the wake occupied by the hot stream.
 var throttle: float = IDLE_THROTTLE
 var boost: float = 0.0
 var nozzles: Array[Vector4] = [] # Model-space position and nozzle radius.
@@ -101,40 +105,88 @@ static func throat_material() -> ShaderMaterial:
 
 
 func configure_drive() -> void:
+	var neck_power := 0.75
 	match drive:
 		ShipFinish.Drive.SLOT:
 			# A broad, flat jet between Waymark's horizontal exhaust petals.
 			ion_color = Color("30baff")
 			jet_scale = Vector3(1.13, 1.0, 0.56)
+			rise_rate = 15.0
+			fall_rate = 4.0
+			bend_rate = 9.0
+			gas_speed = 45.0
+			trail_life = 0.38
+			trail_taper = 0.31
 			ribbon_width = 1.05
 			core_spacing = 0.0
 		ShipFinish.Drive.TURBINE:
 			# A hollow annulus leaves two bright edges that converge downstream.
 			ion_color = Color("538aff")
 			jet_scale = Vector3(1.12, 0.84, 1.12)
+			# The heavy rotor spools down slowly and leaves the longest turn arc.
+			rise_rate = 8.0
+			fall_rate = 2.5
+			bend_rate = 4.5
+			gas_speed = 30.0
+			trail_life = 0.5
+			trail_taper = 0.39
+			core_length = 0.46
+			neck_power = 1.55
 			ribbon_width = 1.28
 			core_spacing = 0.34
 		ShipFinish.Drive.NEEDLE:
 			if ship.ship_model == "yamato":
 				# Driftward's diamond apertures feed a broader, divided amber wake.
+				rise_rate = 10.0
+				fall_rate = 2.8
+				bend_rate = 5.5
+				gas_speed = 36.0
+				trail_life = 0.48
+				trail_taper = 0.35
+				neck_power = 1.1
 				ion_color = Color("ff922c")
 				jet_scale = Vector3(0.86, 0.88, 1.04)
 				ribbon_width = 1.16
 				core_spacing = 0.27
 			else:
 				# Narrow independent jets leave space between stacked nacelles.
+				rise_rate = 24.0
+				fall_rate = 7.0
+				bend_rate = 16.0
+				gas_speed = 68.0
+				trail_life = 0.26
+				trail_taper = 0.17
+				core_length = 0.5
+				neck_power = 0.48
 				ion_color = Color("777fff")
 				jet_scale = Vector3(0.66, 1.17, 0.87)
 				ribbon_width = 0.72
+				if ship.ship_model == "phoenix":
+					# Give the two 6 cm ports a readable wake without enlarging the lenses.
+					jet_scale = Vector3(0.82, 1.27, 0.96)
+					ribbon_width = 1.08
+					trail_reach = 1.25
+					core_length = 0.65
 				core_spacing = 0.0
 		ShipFinish.Drive.REACTOR:
 			# The green reactor feeds a compact mint-cyan wash.
 			ion_color = Color("24e7cb")
 			jet_scale = Vector3(1.05, 0.73, 0.93)
+			# Fast ignition followed by a broad, slowly cooling wash.
+			rise_rate = 19.0
+			fall_rate = 2.7
+			bend_rate = 7.0
+			gas_speed = 33.0
+			trail_life = 0.43
+			trail_taper = 0.37
+			trail_reach = 0.82
+			core_length = 0.28
+			neck_power = 2.1
 			ribbon_width = 1.19
 			core_spacing = 0.19
 	# Only Havenframe has a green reactor lens. Watchpost has blue optics.
 	lens_color = Color("78ff67") if ship.ship_model == "aegis" else ion_color
+	plume_surface.set_shader_parameter("neck_power", neck_power)
 	plume_surface.set_shader_parameter("plume_color", ion_color)
 	plume_surface.set_shader_parameter("boost_color", ion_color.lerp(BOOST_GLOW_TINT, 0.38))
 
@@ -193,6 +245,7 @@ func _ready() -> void:
 		trail.set_instance_shader_parameter("seed", randf() * 10.0)
 		trail.set_instance_shader_parameter("ion_color", ion_color)
 		trail.set_instance_shader_parameter("core_spacing", core_spacing)
+		trail.set_instance_shader_parameter("core_decay", 1.0 / core_length)
 	present()
 
 
@@ -228,7 +281,7 @@ func track(delta: float) -> void:
 	var rotation_step := Quaternion(last_basis.inverse() * current)
 	var spin := rotation_step.get_axis() * rotation_step.get_angle() / delta if rotation_step.get_angle() > 0.0001 else Vector3.ZERO
 	var velocity := current.inverse() * (location - last_position) / delta
-	var settle := 1.0 - exp(-delta * BEND_RATE)
+	var settle := 1.0 - exp(-delta * bend_rate)
 	turn = turn.lerp(Vector2(spin.y, -spin.x), settle)
 	slip = slip.lerp(Vector2(velocity.x, velocity.y), settle)
 	last_basis = current
@@ -246,8 +299,10 @@ func track(delta: float) -> void:
 		# repeat poses between physics ticks. Boost heat stays independent of thrust.
 		var reverse := smoothstep(REVERSE_FADE_START, REVERSE_FADE_END, -forward_speed)
 		target = lerpf(1.0, IDLE_THROTTLE, reverse)
-	throttle = lerpf(throttle, target, 1.0 - exp(-delta * (RISE_RATE if target > throttle else FALL_RATE)))
-	boost = lerpf(boost, boost_target, 1.0 - exp(-delta * (RISE_RATE if boost_target > boost else FALL_RATE)))
+	# Keep reverse boost smooth even on fast-cutting drives at low frame rates.
+	var release := minf(fall_rate, BOOST_FALL_RATE) if boost_target > 0.0 else fall_rate
+	throttle = lerpf(throttle, target, 1.0 - exp(-delta * (rise_rate if target > throttle else release)))
+	boost = lerpf(boost, boost_target, 1.0 - exp(-delta * (BOOST_RISE_RATE if boost_target > boost else BOOST_FALL_RATE)))
 	record_trail(delta)
 
 
@@ -278,21 +333,23 @@ func present() -> void:
 
 
 ## Where the tail of a plume `length` metres long has drifted from the nozzle axis,
-## in this node's x and y. Gas leaves at GAS_SPEED and keeps going where it was aimed,
+## in this node's x and y. Gas leaves at gas_speed and keeps going where it was aimed,
 ## so turning swings the far end out and sideways motion leaves it behind.
 func tail_offset(length: float) -> Vector2:
-	var age := length / GAS_SPEED
+	var age := length / gas_speed
 	return (-(turn * length + slip) * age * 0.5).limit_length(length * MAX_BEND)
 
 
 ## Trail length in metres for a nozzle at the current throttle and boost.
 func trail_length(radius: float) -> float:
-	return radius * lerpf(TRAIL_IDLE_LENGTH, TRAIL_THRUST_LENGTH, throttle) * (1.0 + TRAIL_BOOST_SCALE * boost)
+	var power := inverse_lerp(IDLE_THROTTLE, 1.0, throttle)
+	var reach := lerpf(1.0, trail_reach, power)
+	return radius * reach * lerpf(TRAIL_IDLE_LENGTH, TRAIL_THRUST_LENGTH, throttle) * (1.0 + TRAIL_BOOST_SCALE * boost)
 
 
 ## Velocity of trail gas leaving a nozzle of `radius`, relative to the ship.
 func gas_drift(radius: float) -> Vector3:
-	return global_basis.z.normalized() * trail_length(radius) / TRAIL_LIFE
+	return global_basis.z.normalized() * trail_length(radius) / trail_life
 
 
 func clear_trail() -> void:
@@ -304,7 +361,7 @@ func clear_trail() -> void:
 
 
 ## Samples each nozzle into its history: the direction gas left the nozzle in, at the
-## speed that spreads it over trail_length() in TRAIL_LIFE.
+## speed that spreads it over trail_length() in trail_life.
 func record_trail(delta: float) -> void:
 	if histories.is_empty():
 		return
@@ -320,7 +377,7 @@ func record_trail(delta: float) -> void:
 			states.append(Vector2(throttle, boost))
 		# Drop gas older than the current lifetime, keeping one point past it to clip against.
 		var expired := 0
-		while expired + 1 < births.size() and (trail_clock - births[expired + 1] >= TRAIL_LIFE or births.size() - expired > TRAIL_POINTS):
+		while expired + 1 < births.size() and (trail_clock - births[expired + 1] >= trail_life or births.size() - expired > TRAIL_POINTS):
 			expired += 1
 		if expired > 0:
 			drifts = drifts.slice(expired)
@@ -337,7 +394,7 @@ func record_trail(delta: float) -> void:
 ## The trail travels with the ship: from the nozzle it steps back along the direction
 ## each sample of gas left in. Straight flight gives a straight trail; a turn gives a
 ## scaled-down copy of the arc just flown, in line with the nozzle and bending to the
-## inside of the turn by the turn rate times TRAIL_LIFE. It depends only on the ship's
+## inside of the turn by the turn rate times trail_life. It depends only on the ship's
 ## attitude history, so speed estimates and snapshot corrections never distort it.
 func build_trail() -> void:
 	if trail == null:
@@ -374,13 +431,13 @@ func build_trail() -> void:
 			var age := trail_clock - births[back]
 			if age <= 0.0:
 				continue
-			# Trapezoid step along the drift directions; the last one stops at TRAIL_LIFE.
-			var reached := minf(age, TRAIL_LIFE)
+			# Trapezoid step along the drift directions; the last one stops at trail_life.
+			var reached := minf(age, trail_life)
 			var end_drift := later_drift.lerp(drifts[back], (reached - later_age) / maxf(age - later_age, 0.0001))
 			points.append(points[points.size() - 1] + (later_drift + end_drift) * 0.5 * (reached - later_age))
 			ages.append(reached)
 			heats.append(states[back])
-			if age >= TRAIL_LIFE:
+			if age >= trail_life:
 				break
 			later_drift = drifts[back]
 			later_age = age
@@ -396,12 +453,12 @@ func build_trail() -> void:
 				if reach >= 1.0:
 					var share := 0.0 if behind else clampf((1.0 - before) / maxf(reach - before, 0.0001), 0.0, 1.0)
 					points[step] = points[step - 1].lerp(points[step], share)
-					ages[step] = TRAIL_LIFE
+					ages[step] = trail_life
 					points.resize(step + 1)
 					ages.resize(step + 1)
 					heats.resize(step + 1)
 					break
-				ages[step] = maxf(maxf(ages[step], reach * TRAIL_LIFE), ages[step - 1])
+				ages[step] = maxf(maxf(ages[step], reach * trail_life), ages[step - 1])
 				before = reach
 		if points.size() < 2:
 			continue
@@ -412,9 +469,9 @@ func build_trail() -> void:
 			var toward := (points[maxi(step - 1, 0)] - points[mini(step + 1, last)])
 			if toward.length_squared() < 0.000001:
 				toward = -global_basis.z
-			var along := clampf(ages[step] / TRAIL_LIFE, 0.0, 1.0)
+			var along := clampf(ages[step] / trail_life, 0.0, 1.0)
 			var state := heats[step]
-			var half_width := nozzle.w * TRAIL_WIDTH * ribbon_width * lerpf(1.0, TRAIL_TAPER, along) * (0.7 + 0.3 * state.x) * (1.0 + 0.2 * state.y)
+			var half_width := nozzle.w * TRAIL_WIDTH * ribbon_width * lerpf(1.0, trail_taper, along) * (0.7 + 0.3 * state.x) * (1.0 + 0.2 * state.y)
 			widths.append(half_width)
 			var heat := 0.25 + 0.75 * state.x
 			for side in [-1.0, 1.0]:

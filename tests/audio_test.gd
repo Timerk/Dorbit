@@ -37,10 +37,7 @@ func run() -> void:
 	root.size = Vector2i(960, 600)
 	root.content_scale_size = root.size
 	menu.open(true)
-	menu.tabs.current_tab = 1
-	await create_timer(0.1).timeout
-	for control: Control in [menu.master, menu.music, menu.effects, menu.engines, menu.ambience, menu.night_mode, menu.mute]:
-		check(menu.panel.get_global_rect().encloses(control.get_global_rect()), "Audio controls fit the minimum viewport")
+	await check_audio_keyboard()
 	menu.close()
 	sector.set_paused(false)
 	tap.buffer_length = 2.0
@@ -138,6 +135,38 @@ func run() -> void:
 	check(AudioServer.bus_count == initial_buses, "Client teardown restores the bus layout")
 	print("Audio checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_audio_keyboard() -> void:
+	var menu := sector.settings_menu
+	await create_timer(0.1).timeout
+	check(root.get_visible_rect().encloses(menu.panel.get_global_rect()), "Settings fit the minimum viewport")
+	# Start at Back, as when a pilot opens settings from the connection menu.
+	await tap_key(KEY_TAB)
+	await tap_key(KEY_RIGHT)
+	check(menu.tabs.current_tab == 1, "Keyboard selects the Audio page")
+	var page := menu.tabs.get_current_tab_control()
+	for control: Control in [menu.master, menu.music, menu.effects, menu.engines, menu.ambience, menu.night_mode, menu.mute]:
+		await tap_key(KEY_TAB)
+		check(control.has_focus() and page.get_global_rect().encloses(control.get_global_rect()), "Tab reaches an unclipped audio control")
+		if control is HSlider:
+			var original: float = control.value
+			await tap_key(KEY_LEFT)
+			check(control.value == original - 1.0, "Left adjusts " + control.accessibility_name)
+			await tap_key(KEY_RIGHT)
+		else:
+			var original: bool = control.button_pressed
+			await tap_key(KEY_SPACE)
+			check(control.button_pressed != original, "Space toggles " + control.text)
+			if control == menu.night_mode:
+				await tap_key(KEY_SPACE)
+	# The saved profile started muted. Leave it unmuted just for the preview.
+	await tap_key(KEY_TAB)
+	var preview := root.gui_get_focus_owner()
+	check(preview is Button and preview.text == "Test sound" and page.get_global_rect().encloses(preview.get_global_rect()), "Test sound is visible and keyboard accessible")
+	await tap_key(KEY_ENTER)
+	check(sector.audio.last_played.has("ui_confirm"), "Enter plays the preview")
+	menu.mute.button_pressed = true
 
 
 func check_crossfire(audio: FeedbackAudio) -> void:

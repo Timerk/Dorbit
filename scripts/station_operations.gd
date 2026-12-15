@@ -2,7 +2,9 @@ class_name StationOperations
 extends MultiMeshInstance3D
 ## Moving hardware in Outpost 01's local space.
 
-const RANGE := 360.0
+# Leave room for the visibility margin and the batch center above the bay
+# so the service run is already visible on a 350 m inbound approach.
+const RANGE := 400.0
 const ENAMEL := Color("ff921f")
 const PEARL := Color("e2e5df")
 const STEEL := Color("73849a")
@@ -20,6 +22,7 @@ const BEARING := -8.0
 const VANE := -9.0
 const GLAZING := -10.0
 const SPINDLE := -11.0
+const CONTROL_ROOM := -12.0
 const COBALT := Color("24417b")
 const DOCK_X := -11.0
 const LIFT_X := -0.88
@@ -33,6 +36,10 @@ const CROSS_LEFT := -9.65
 const CROSS_RIGHT := -3.65
 const SLED_IN := 53.0
 const SLED_OUT := 68.5
+const TENDER_X := -22.68
+const ARM_STOP := -14.0
+const PIER_STOP := 28.3
+const UNLOAD := 5.4
 
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
@@ -47,7 +54,9 @@ var freight: int
 var feeder: int
 var cross_slide: int
 var sled: int
-var port: int
+var tender_track: int
+var tender: int
+var consignment: int
 var starboard: int
 var shoes: int
 var lenses: int
@@ -68,8 +77,7 @@ func _ready() -> void:
 	dispatch_tower()
 	exchanger()
 	# The larger starboard pod runs on a second rail out over the tank.
-	for x in [-21.06, -22.18, 21.06]:
-		block(Vector3(x, 14, 9.71), Vector3(0.18, 14.8, 0.18), STEEL)
+	block(Vector3(21.06, 14, 9.71), Vector3(0.18, 14.8, 0.18), STEEL)
 	block(Vector3(23.88, 14, 9.47), Vector3(0.22, 14.8, 1.24), STEEL)
 	# Bridge the outboard row of recessed sockets on the +X cooling arm.
 	for z in [2.26, 4.24]:
@@ -79,13 +87,13 @@ func _ready() -> void:
 	for y in [20.68, 28.96]:
 		block(Vector3(-12.93, y, 1.45), Vector3(0.26, 0.68, 24.0), STEEL, GUIDE)
 		block(Vector3(-6.85, y, -10.91), Vector3(11.62, 0.68, 0.24), STEEL, GUIDE)
+	port_gallery()
 	freight_hoist()
 	transfer_carriers()
 	radiator_sled()
-	port = parts.size()
-	crawler(-1.0)
+	freight_tender()
 	starboard = parts.size()
-	crawler(1.0)
+	crawler()
 	shoes = parts.size()
 	for side in [-1.0, 1.0]:
 		launch_shoe(side * 4.68)
@@ -252,25 +260,58 @@ func radiator_sled() -> void:
 	block(center + Vector3.UP * 0.2, Vector3(0.56, 0.03, 1.69), CLEAR, 2.5)
 
 
-func crawler(side: float) -> void:
-	# Leave the port inspection hatch exposed. On starboard the hatch is
-	# below the track, so the carrier can span the whole ladder and jacket.
-	var wide := side > 0
-	var center := Vector3(22.32 if wide else -21.34, 0, 9.88)
-	var width := 3.96 if wide else 2.06
+func port_gallery() -> void:
+	# A long watch floor under the freight roof and two shorter decks
+	# beside the hoist. The glass sits within the existing trim allowance.
+	block(Vector3(0, 37, 14.56), Vector3(24.8, 1.52, 0.26), WORK, CONTROL_ROOM)
+	block(Vector3(7.82, 50.1, 19.44), Vector3(7.16, 2.64, 0.30), Color("abd7ef"), CONTROL_ROOM)
+	block(Vector3(7.82, 53.55, 19.44), Vector3(7.16, 2.64, 0.30), WORK, CONTROL_ROOM)
+	block(Vector3(7.82, 51.81, 19.46), Vector3(7.5, 0.45, 0.30), STEEL, GUIDE)
+	# The pier's original handrail runs above the glazed service gallery.
+	block(Vector3(-35, 43.76, 1.42), Vector3(15.6, 1.46, 0.42), WORK, GLAZING)
+	for x in [-42.55, -37.5, -32.5, -27.45]:
+		block(Vector3(x, 44, 1.46), Vector3(0.38, 2.14, 0.56), PEARL)
+		block(Vector3(x, 44.65, 1.75), Vector3(0.36, 0.62, 0.04), WORK, 1.8)
+	# Deep sockets bridge the gaps between the tank jackets and the plinth.
+	block(Vector3(TENDER_X, -22.96, 7.85), Vector3(4.68, 1.04, 4.7), STEEL, GUIDE)
+	block(Vector3(TENDER_X, 37.2, 7.85), Vector3(4.68, 0.9, 4.7), STEEL, GUIDE)
+	for y in [-22.96, 37.2]:
+		block(Vector3(TENDER_X, y, 10.21), Vector3(3.12, 0.84, 0.08), WORK, BEZEL)
+	tender_track = parts.size()
+	for side in [-1.0, 1.0]:
+		var x := TENDER_X + float(side) * 1.96
+		block(Vector3(x, 7, 9.72), Vector3(60.8, 0.74, 1.02), STEEL, GUIDE, PI / 2)
+		for y in [-15, 8, 31]:
+			block(Vector3(x, y, 10.235), Vector3(0.68, 1.14, 0.016), WORK, BEZEL)
+
+
+func freight_tender() -> void:
+	# Two bogies straddle the load. Only the faces project over the tank
+	# fittings (hatch pins reach z=10.27). Leave both ends open to unload.
+	tender = parts.size()
+	for side in [-1.0, 1.0]:
+		var x := TENDER_X + float(side) * 1.96
+		block(Vector3(x, 0, 9.76), Vector3(0.79, 9.6, 1.0), PEARL)
+		block(Vector3(x, 0, 10.263), Vector3(0.76, 3.6, 0.01), STEEL, LOUVERS)
+		for end in [-1.0, 1.0]:
+			block(Vector3(x, end * 2.72, 10.264), Vector3(0.76, 1.52, 0.012), COBALT)
+			block(Vector3(x, end * 4.04, 10.27), Vector3(0.78, 1.05, 0.016), WORK, BEZEL)
+	consignment = parts.size()
+	block(Vector3(TENDER_X, 0, 9.45), Vector3(3.12, 5.6, 1.656), ENAMEL, FREIGHT)
+	for end in [-1.0, 1.0]:
+		block(Vector3(TENDER_X, end * 2.89, 9.45), Vector3(3.12, 0.18, 1.65), STEEL)
+
+
+func crawler() -> void:
+	var center := Vector3(22.32, 0, 9.88)
+	var width := 3.96
 	block(center - Vector3.BACK * 0.04, Vector3(width, 2.96, 0.32), GRAPHITE)
 	block(center + Vector3.BACK * 0.16, Vector3(width - 0.33, 2.22, 0.24), ENAMEL)
 	for end in [-1.0, 1.0]:
-		if wide:
-			block(center + Vector3(end * (width * 0.5 - 0.13), 0, 0.16), Vector3(0.23, 1.66, 0.28), PEARL)
+		block(center + Vector3(end * (width * 0.5 - 0.13), 0, 0.16), Vector3(0.23, 1.66, 0.28), PEARL)
 		block(center + Vector3(0, end * 1.26, 0.21), Vector3(width - 0.23, 0.36, 0.32), WORK, BEZEL)
-	if wide:
-		# Offset cab and vertical grilles on the larger tank tender.
-		block(center + Vector3(-0.67, 0.26, 0.31), Vector3(1.58, 1.1, 0.16), CLEAR, BEZEL)
-		block(center + Vector3(0.88, 0, 0.3), Vector3(1.4, 1.25, 0.12), STEEL, LOUVERS, PI * 0.5)
-	else:
-		block(center + Vector3(0, 0.4, 0.31), Vector3(1.31, 0.69, 0.16), CLEAR, BEZEL)
-		block(center + Vector3(0, -0.57, 0.3), Vector3(1.35, 0.71, 0.12), STEEL, LOUVERS)
+	block(center + Vector3(-0.67, 0.26, 0.31), Vector3(1.58, 1.1, 0.16), CLEAR, BEZEL)
+	block(center + Vector3(0.88, 0, 0.3), Vector3(1.4, 1.25, 0.12), STEEL, LOUVERS, PI * 0.5)
 
 
 func launch_shoe(x: float) -> void:
@@ -299,6 +340,7 @@ func _process(delta: float) -> void:
 
 
 func move_hardware() -> void:
+	(material_override as ShaderMaterial).set_shader_parameter("gallery_phase", clock / HOIST_PERIOD)
 	for index in wheels.size():
 		var first := wheels[index]
 		var axis := parts[first].basis.z.normalized()
@@ -322,10 +364,14 @@ func move_hardware() -> void:
 	var transfer := transfer_position(clock)
 	place_carrier(feeder, cross_slide, Vector3.BACK * transfer.y, transfer.y - FEED_BACK)
 	place_carrier(cross_slide, sled, Vector3.RIGHT * transfer.x, CROSS_RIGHT - transfer.x)
-	place(sled, port, Vector3.RIGHT * sled_position(clock + 1.25))
-	# Coast to a stop for inspection before reversing. Stagger the cycles so
-	# one unit is always moving while the other works at a landing.
-	place(port, starboard, Vector3.UP * inspection_height(clock + 2.5))
+	place(sled, tender, Vector3.RIGHT * sled_position(clock + 1.25))
+	var haul := tender_position(clock)
+	place(tender, consignment, Vector3.UP * haul.x)
+	place(consignment, starboard, Vector3.UP * haul.y)
+	var release := smoothstep(0.0, 1.0, absf(haul.y - haul.x))
+	for i in range(tender, consignment):
+		if finishes[i].a == BEZEL:
+			multimesh.set_instance_custom_data(i, Color(WORK.lerp(CLEAR, release), BEZEL))
 	place(starboard, shoes, Vector3.UP * inspection_height(clock))
 
 
@@ -343,6 +389,16 @@ func place_carrier(first: int, end: int, offset: Vector3, remaining: float) -> v
 static func pump_angle(index: int, seconds: float) -> float:
 	# Integral turns per hoist cycle keep the orange index vane continuous.
 	return TAU * seconds * PUMP_TURNS[index] / HOIST_PERIOD
+
+
+static func tender_position(seconds: float) -> Vector2:
+	# Bogie and cargo heights. Start underway so the load passes the bay
+	# during departure, then roll it into each socket with the drive parked.
+	var phase := fmod(seconds + 3.0, HOIST_PERIOD)
+	var t := minf(phase, HOIST_PERIOD - phase)
+	var height := lerpf(ARM_STOP, PIER_STOP, smoothstep(2.0, 8.0, t))
+	var slide := smoothstep(8.2, 9.5, t) - (1.0 - smoothstep(0.5, 1.8, t))
+	return Vector2(height, height + UNLOAD * slide)
 
 
 static func inspection_height(seconds: float) -> float:

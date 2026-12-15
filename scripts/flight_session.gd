@@ -63,6 +63,7 @@ var sent_profiles: Dictionary[int, Dictionary] = {}
 var profile_revisions: Dictionary[Vector2i, Array] = {}
 var host_port: int = PORT
 var menu: PanelContainer
+var signal_panel: Control
 var session_heading: Label
 var online_options: Button
 var server_fields: VBoxContainer
@@ -164,34 +165,53 @@ func build_menu() -> void:
 	var page := StationUi.rows(menu, 16)
 	page.add_theme_constant_override("separation", 10)
 	StationUi.header(page, "CONNECTION", "SYSTEM")
-	var body := HBoxContainer.new()
+	var body := CenterContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(body)
-	var form := StationUi.card(body)
-	form.custom_minimum_size.x = 520
-	form.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var rows := StationUi.rows(form, 22)
-	rows.add_theme_constant_override("separation", 12)
-	session_heading = StationUi.heading(rows, "", 20, StationUi.AMBER)
-	status_label = StationUi.text(rows, "", 18)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 0)
+	StationUi.card(body).add_child(columns)
+	signal_panel = Control.new()
+	signal_panel.custom_minimum_size = Vector2(360, 380)
+	signal_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	signal_panel.draw.connect(draw_signal_panel)
+	columns.add_child(signal_panel)
+	var rows := StationUi.rows(columns, 30)
+	rows.custom_minimum_size.x = 540
+	rows.alignment = BoxContainer.ALIGNMENT_CENTER
+	rows.add_theme_constant_override("separation", 16)
+	StationUi.heading(rows, "SESSION STATUS", 16, StationUi.MUTED)
+	session_heading = StationUi.heading(rows, "", 32, StationUi.AMBER)
+	status_label = StationUi.text(rows, "", 21)
+	var rule := ColorRect.new()
+	rule.color = StationUi.LINE
+	rule.custom_minimum_size.y = 1
+	rows.add_child(rule)
 	online_options = add_button(rows, "Online options", show_online_options)
 	StationUi.primary(online_options)
+	online_options.custom_minimum_size.y = 56
 	server_fields = VBoxContainer.new()
 	server_fields.add_theme_constant_override("separation", 12)
 	rows.add_child(server_fields)
 	StationUi.heading(server_fields, "SERVER ADDRESS", 16, StationUi.MUTED)
+	var endpoint := HBoxContainer.new()
+	endpoint.add_theme_constant_override("separation", 12)
+	server_fields.add_child(endpoint)
 	address = LineEdit.new()
+	address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	address.custom_minimum_size = Vector2(220, 44)
 	address.accessibility_name = "Server address"
 	address.placeholder_text = "Server address"
 	address.text = preferences.address
-	server_fields.add_child(address)
+	endpoint.add_child(address)
 	port_field = SpinBox.new()
+	port_field.custom_minimum_size.x = 190
 	port_field.get_line_edit().accessibility_name = "UDP port"
 	port_field.min_value = 1
 	port_field.max_value = 65535
 	port_field.value = preferences.port
 	port_field.prefix = "UDP port: "
-	server_fields.add_child(port_field)
+	endpoint.add_child(port_field)
 	host_button = add_button(server_fields, "Host encounter (development)", host_from_menu)
 	host_button.visible = not sector.client_only
 	join_button = add_button(server_fields, "Connect", connect_from_menu)
@@ -202,6 +222,7 @@ func build_menu() -> void:
 	port_field.get_line_edit().text_submitted.connect(func(_text: String): connect_from_menu.call_deferred())
 	preference_label = StationUi.text(rows, "Could not save this connection for the next launch.", 16, FlightHud.RED)
 	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 8)
 	rows.add_child(footer)
 	back_button = add_button(footer, "Back", func(): menu.hide(); sector.set_paused(false))
 	add_button(footer, "Settings", func(): sector.settings_menu.open(true))
@@ -209,8 +230,29 @@ func build_menu() -> void:
 	menu.hide()
 
 
+## Echo the rail's radio glyph on a graduated dial. Decorative only, not a ping meter.
+func draw_signal_panel() -> void:
+	var center := signal_panel.size * 0.5
+	var amber := StationUi.AMBER
+	var line := StationUi.LINE
+	signal_panel.draw_rect(Rect2(Vector2.ONE, signal_panel.size - Vector2.ONE * 2), Color(StationUi.DEEP, 0.72))
+	signal_panel.draw_line(Vector2(signal_panel.size.x, 0), signal_panel.size, line)
+	for radius: float in [72.0, 108.0, 144.0]:
+		signal_panel.draw_circle(center, radius, line, false, 1.0, true)
+	for tick in 72:
+		var direction := Vector2.from_angle(TAU * tick / 72.0)
+		var major := tick % 6 == 0
+		signal_panel.draw_line(center + direction * 144, center + direction * (132 if major else 139), StationUi.MUTED if major else line, 2.0, true)
+	for angle: float in [0.0, PI]:
+		for radius: float in [36.0, 72.0, 108.0]:
+			signal_panel.draw_arc(center, radius, angle - 0.8, angle + 0.8, 48, amber, 5.0, true)
+	signal_panel.draw_circle(center, 23, Color(amber, 0.13))
+	signal_panel.draw_circle(center, 11, amber, true, -1.0, true)
+
+
 func layout_menu() -> void:
-	if is_instance_valid(sector.main_menu) and sector.main_menu.visible:
+	signal_panel.visible = is_instance_valid(sector.main_menu) and sector.main_menu.visible
+	if signal_panel.visible:
 		sector.main_menu.fit_panel(menu, Vector2(500, 430))
 		return
 	StationUi.set_panel_style(menu, StationUi.window_style())
@@ -975,6 +1017,8 @@ func flight_launched(id: int) -> void:
 		sector.notify(launch_notice())
 		if DisplayServer.get_name() != "headless":
 			BayDeparture.play(sector)
+	elif sector.departure != null:
+		sector.departure.join_launch(ships[id])
 
 
 ## The steering reminder, unless an open Controls pop-up already teaches it.

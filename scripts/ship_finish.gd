@@ -51,7 +51,14 @@ static func apply_to(hull: Node3D, model: String) -> void:
 						surface.clearcoat = 0.16
 						surface.clearcoat_roughness = 0.43
 					Drive.TURBINE:
-						surface.albedo_color = Color("bbc6d6")
+						# Ballast has a broad pressure shell. Keep the blue
+						# visible right across its crown under the aft fill.
+						if model == "bigboy":
+							surface.albedo_color = Color("82b5ff")
+							surface.clearcoat = 0.19
+							surface.clearcoat_roughness = 0.35
+						else:
+							surface.albedo_color = Color("bbc6d6")
 					Drive.NEEDLE:
 						surface.albedo_color = Color("ffcece") if label == "Phoenix red enamel" else Color("c6d9db")
 						surface.metallic_specular *= 0.6
@@ -59,8 +66,18 @@ static func apply_to(hull: Node3D, model: String) -> void:
 						surface.albedo_color = Color("baffdb")
 						surface.roughness *= 0.84
 			elif silver:
-				# A warm brushed shell against the dark turbine housings.
-				surface.albedo_color = Color("f3e7d6") if drive == Drive.TURBINE else Color("dcecff")
+				# Separate Longspan's ivory ceramic from the blue steel of
+				# Farreach's fork. Leave the gold identification strips intact.
+				match model:
+					"goliath":
+						surface.albedo_color = Color("ffe9c3")
+						surface.metallic *= 0.35
+						surface.metallic_specular *= 0.62
+					"leonov":
+						surface.albedo_color = Color("abcdf0")
+						surface.roughness *= 0.9
+					_:
+						surface.albedo_color = Color("f3e7d6") if drive == Drive.TURBINE else Color("dcecff")
 			elif wing_trim or graphite:
 				# Crosswind's graphite extends to the wing tips. Give the
 				# leading edges more diffuse response against a dark sky.

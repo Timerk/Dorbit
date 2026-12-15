@@ -171,11 +171,24 @@ func check_finish(part: MeshInstance3D, id: String) -> void:
 	check(coated, id + " separates painted panels from the machinery")
 
 
-func check_drive(hull: Node3D, id: String) -> void:
+## A correctly aligned outlet can still sit behind an opaque end cap.
+func check_apertures(mesh: Mesh, exhaust: ShipExhaust, id: String) -> void:
+	var eye := Pilot.ARM_POSITION + Vector3.BACK.rotated(Vector3.RIGHT, -0.12) * 14.0
+	var faces := mesh.get_faces()
+	for flare in exhaust.flares:
+		var lens := flare.position
+		for i in range(0, faces.size(), 3):
+			if Geometry3D.segment_intersects_triangle(eye, lens, faces[i], faces[i + 1], faces[i + 2]) != null:
+				check(false, "%s obscures its drive core at %s in chase view" % [id, lens])
+				break
+
+
+func check_drive(hull: Node3D, mesh: Mesh, id: String) -> void:
 	var pilot := Pilot.new()
 	pilot.ship_model = id
 	var exhaust := ShipExhaust.attach(hull, pilot)
 	root.add_child(hull)
+	check_apertures(mesh, exhaust, id)
 	var aperture := exhaust.flares[0].transform
 	exhaust.tracking = true
 	exhaust.throttle = 1.0
@@ -196,6 +209,11 @@ func check_drive(hull: Node3D, id: String) -> void:
 	var spacing: float = exhaust.trail.get_instance_shader_parameter("core_spacing")
 	var color: Color = exhaust.trail.get_instance_shader_parameter("ion_color")
 	match id:
+		"phoenix":
+			var reach := exhaust.trail_length(exhaust.nozzles[0].w)
+			var decay: float = exhaust.trail.get_instance_shader_parameter("core_decay")
+			check(reach > 5.0 and reach < 6.0 and decay < 1.8, "Pinhole sustains a visible short boost core")
+			check(width > 1.5 and exhaust.half_widths[0][0] < 0.15, "Pinhole keeps two distinct streams")
 		"liberator":
 			check(jet.x > jet.z * 1.8 and is_zero_approx(spacing), "Waymark has a flat unsplit jet")
 		"goliath":
@@ -205,6 +223,45 @@ func check_drive(hull: Node3D, id: String) -> void:
 		"aegis":
 			check(color.g > color.b and spacing > 0.0, "Havenframe's paired streams pick up its green lens")
 	pilot.free()
+
+
+## Compare the same rendered manoeuvre in nozzle radii, independent of hull size.
+func sample_drive(world: Node3D, id: String) -> Vector3:
+	var pilot := Pilot.new()
+	pilot.ship_model = id
+	world.add_child(pilot)
+	pilot.camera.clear_current(false) # Compare full arcs before camera clipping.
+	var exhaust := pilot.exhaust
+	exhaust._process(STEP)
+	fly(pilot, 0.25, func(t: float) -> float: return 40.0 * t)
+	var onset := exhaust.throttle
+	check(onset > 0.35, id + " responds during the first quarter second")
+	pilot.boosting = true
+	for frame in 60:
+		pilot.rotate_y(1.5 * STEP)
+		pilot.global_position -= pilot.global_basis.z * 70.0 * STEP
+		exhaust._process(STEP)
+	var radius := exhaust.nozzles[0].w
+	var arc := trail_bend(exhaust, exhaust.centerlines[0]) / radius
+	check(exhaust.throttle > 0.98 and exhaust.boost > 0.98, id + " reaches full boost")
+	check(exhaust.centerlines[0].size() <= ShipExhaust.TRAIL_POINTS + 1, id + " respects the history budget")
+	pilot.boosting = false
+	fly(pilot, 0.5, func(_t: float) -> float: return 0.0)
+	var release := exhaust.throttle
+	pilot.free()
+	return Vector3(onset, release, arc)
+
+
+func check_families(world: Node3D) -> void:
+	var needle := sample_drive(world, "vengeance")
+	var slot := sample_drive(world, "liberator")
+	var turbine := sample_drive(world, "goliath")
+	var reactor := sample_drive(world, "aegis")
+	check(needle.x > slot.x and slot.x > turbine.x, "Needles open first and turbines spool up last")
+	check(needle.y < slot.y and slot.y < turbine.y, "Heavy drives retain heat longer on release")
+	check(reactor.x > slot.x and reactor.y > slot.y, "Reactors light quickly but cool slowly")
+	check(needle.z < slot.z and slot.z < turbine.z, "Heavy wakes retain more of a turn")
+	check(reactor.z < turbine.z, "The compact reactor wash stays inside the turbine arc")
 
 
 func run() -> void:
@@ -220,13 +277,14 @@ func run() -> void:
 			check_twin_lenses(mesh, nozzles, "Ion blue", id)
 		elif id == "aegis":
 			check_twin_lenses(mesh, nozzles, "Green reactor lens", id)
-		check_drive(hull, id)
+		check_drive(hull, mesh, id)
 		hull.free()
 		for nozzle: Array in nozzles:
 			var point := Vector3(nozzle[0], nozzle[1], nozzle[2])
 			check(point.z > 0.0 and bounds.grow(0.01).has_point(point) and float(nozzle[3]) > 0.0, id + " nozzles sit aft, on the hull, with a radius")
 	var world := Node3D.new()
 	root.add_child(world)
+	check_families(world)
 	var pilot := Pilot.new()
 	world.add_child(pilot)
 	pilot.global_position = Vector3(0, 500, 0)

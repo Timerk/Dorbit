@@ -52,6 +52,7 @@ var reset_progress_button: Button
 var reset_progress_armed_msec: int = -1
 ## Desktop offline only, while another copy's lock keeps this one from saving:
 ## clears that lock after a second press.
+var recovery_card: Control
 var recover_lock_button: Button
 var recover_lock_armed_msec: int = -1
 var pending_action: String = ""
@@ -93,9 +94,9 @@ func _ready() -> void:
 	rows.add_child(tabs)
 	build_controls(page("Controls"))
 	build_audio(page("Audio"))
-	var graphics := page("Graphics")
-	build_graphics(graphics)
-	build_interface(graphics)
+	build_graphics(page("Graphics"))
+	build_pilot(page("Pilot"))
+	tabs.set_tab_hidden(tabs.get_tab_count() - 1, not sector.offline)
 	for index in tabs.get_tab_count():
 		tabs.set_tab_title(index, tabs.get_tab_title(index).to_upper())
 	var footer := HBoxContainer.new()
@@ -107,13 +108,6 @@ func _ready() -> void:
 	save_status = label(footer, "", 14)
 	save_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	save_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	reset_progress_button = button(footer, RESET_PROGRESS, reset_progress)
-	reset_progress_button.custom_minimum_size.x = 220
-	reset_progress_button.tooltip_text = "Deletes the offline pilot saved on this device: credits, ships, equipment, cargo, contracts, story, Foundry and research. Online pilots are not affected."
-	recover_lock_button = button(footer, RECOVER_LOCK, recover_lock)
-	recover_lock_button.custom_minimum_size.x = 260
-	recover_lock_button.tooltip_text = "Use only when no other copy of Dorbit is running, for example after a crash. This window then saves the offline pilot; changes made here without saving are replaced by the saved pilot."
-	recover_lock_button.hide()
 	back_button = button(footer, "Back  /  Esc", close)
 	back_button.custom_minimum_size.x = 180
 	panel.hide()
@@ -123,6 +117,23 @@ func _ready() -> void:
 			sync_resolution())
 	layout()
 
+
+func build_pilot(page_rows: VBoxContainer) -> void:
+	recovery_card = StationUi.card(page_rows)
+	var recovery := content(recovery_card)
+	StationUi.heading(recovery, "SAVE RECOVERY", 15, StationUi.AMBER)
+	label(recovery, "Close any other copy of Dorbit first. Recovery reloads your last save and discards unsaved changes.", 16)
+	var rows := section(page_rows, "RESET OFFLINE PILOT")
+	label(rows, "Start over with a new pilot. This permanently deletes your offline progress on this device. Online pilots are unaffected.", 16)
+	label(rows, "Press twice within five seconds to confirm.", 14)
+	reset_progress_button = button(rows, RESET_PROGRESS, reset_progress)
+	reset_progress_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	reset_progress_button.tooltip_text = "Deletes the offline pilot saved on this device: credits, ships, equipment, cargo, contracts, story, Foundry and research. Online pilots are not affected."
+	recover_lock_button = button(recovery, RECOVER_LOCK, recover_lock)
+	recover_lock_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	recover_lock_button.tooltip_text = "Use only when no other copy of Dorbit is running, for example after a crash. This window then saves the offline pilot; changes made here without saving are replaced by the saved pilot."
+	recover_lock_button.hide()
+	recovery_card.hide()
 
 
 const RESET_PROGRESS := "Reset progress"
@@ -176,7 +187,7 @@ func sync_fullscreen() -> void:
 
 
 static func frame_rate_note() -> String:
-	return "0 = unlimited. The browser also limits FPS to the display refresh rate." if Sector.browser else "0 = unlimited. VSync may limit FPS further."
+	return "0 = unlimited. The browser also limits FPS to the display refresh rate." if Sector.browser else "Use 0 for no limit. VSync can still cap the frame rate."
 
 
 static func menu_theme() -> Theme:
@@ -277,7 +288,7 @@ func checkbox(parent: Node, title: String, action: Callable) -> CheckButton:
 
 func build_controls(rows: VBoxContainer) -> void:
 	var response := HBoxContainer.new()
-	rows.add_child(response)
+	section(rows, "MOUSE").add_child(response)
 	sensitivity_label = label(response, "Mouse sensitivity")
 	sensitivity_label.custom_minimum_size.x = 300
 	sensitivity_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -293,34 +304,20 @@ func build_controls(rows: VBoxContainer) -> void:
 		sector.player.mouse_sensitivity = sector.settings.sensitivity
 		sensitivity_label.text = "Mouse sensitivity  /  %.2fx" % value
 		sector.settings.save())
-	rows.add_child(HSeparator.new())
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 24)
-	rows.add_child(columns)
-	var bindings: Array[VBoxContainer] = []
-	for index in 2:
-		var column := VBoxContainer.new()
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		column.add_theme_constant_override("separation", 12)
-		columns.add_child(column)
-		bindings.append(column)
-	var rows_per_column := ceili(GameSettings.ACTIONS.size() / 2.0)
-	var index := 0
+	label(rows, "Select a control, then press a key or mouse button. If it's already in use, the two actions swap.", 14)
+	var columns := binding_grid(rows)
+	var flight := section(columns, "MOVEMENT")
+	var systems := section(columns, "SHIP SYSTEMS")
+	var slots := binding_grid(section(rows, "QUICKSLOTS"))
 	for action: String in GameSettings.ACTIONS:
-		var row := HBoxContainer.new()
-		bindings[index / rows_per_column].add_child(row)
-		index += 1
-		var caption := label(row, GameSettings.ACTIONS[action])
-		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		var binding := button(row, "", func(): begin_binding(action))
-		binding.custom_minimum_size.x = 150
-		binding.add_theme_font_override("font", StationUi.BOLD)
-		binding.add_theme_stylebox_override("normal", keycap())
-		binding.tooltip_text = "Choose a key or mouse button. An occupied binding swaps actions; Esc cancels."
-		binding_buttons[action] = binding
+		if action.begins_with("quickslot_"):
+			add_binding(slots, action)
+		elif action in ["forward", "backward", "strafe_left", "strafe_right", "move_down", "move_up", "boost", "steer"]:
+			add_binding(flight, action)
+		else:
+			add_binding(systems, action)
 	binding_help = label(rows, "", 14)
-	reset_button = button(rows, "Restore defaults", func():
+	reset_button = button(rows, "Restore default controls", func():
 		sector.settings.reset_controls()
 		sector.player.mouse_sensitivity = sector.settings.sensitivity
 		sector.settings.save()
@@ -328,7 +325,34 @@ func build_controls(rows: VBoxContainer) -> void:
 	reset_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 
 
-func build_audio(rows: VBoxContainer) -> void:
+func binding_grid(parent: VBoxContainer) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 20)
+	grid.add_theme_constant_override("v_separation", 8)
+	parent.add_child(grid)
+	# Stack the cards before the keycaps crowd out the action captions.
+	grid.resized.connect(func(): grid.columns = 2 if grid.size.x >= 840 else 1)
+	return grid
+
+
+func add_binding(group: Container, action: String) -> void:
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	group.add_child(row)
+	var caption := label(row, GameSettings.ACTIONS[action])
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var binding := button(row, "", func(): begin_binding(action))
+	binding.custom_minimum_size.x = 150
+	binding.add_theme_font_override("font", StationUi.BOLD)
+	binding.add_theme_stylebox_override("normal", keycap())
+	binding.tooltip_text = "Choose a key or mouse button. An occupied binding swaps actions; Esc cancels."
+	binding_buttons[action] = binding
+
+
+func build_audio(page_rows: VBoxContainer) -> void:
+	var rows := section(page_rows, "VOLUME")
 	master = audio_fader(rows, "Master volume", "master")
 	music = audio_fader(rows, "Music", "music")
 	effects = audio_fader(rows, "Effects volume", "effects")
@@ -365,9 +389,21 @@ func audio_fader(rows: VBoxContainer, title: String, key: String) -> HSlider:
 	return slider
 
 
-func build_graphics(rows: VBoxContainer) -> void:
-	var page_rows := rows
-	rows = section(rows, "DISPLAY & PERFORMANCE")
+func build_graphics(page_rows: VBoxContainer) -> void:
+	var rows := section(page_rows, "DISPLAY")
+	var preset_row := HBoxContainer.new()
+	rows.add_child(preset_row)
+	var preset_label := label(preset_row, "Quality preset")
+	preset_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preset_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	preset = OptionButton.new()
+	preset.custom_minimum_size = Vector2(220, 36)
+	for title: String in GameSettings.PRESET_NAMES + ["Custom"]:
+		preset.add_item(title)
+	preset.set_item_disabled(GameSettings.PRESET_NAMES.size(), true)
+	preset_row.add_child(preset)
+	preset.item_selected.connect(select_preset)
+	label(rows, "Choose a preset or fine-tune individual effects under Advanced graphics.", 14)
 	fullscreen = checkbox(rows, "Fullscreen", func(value: bool):
 		sector.set_fullscreen(value)
 		if Sector.browser:
@@ -382,7 +418,7 @@ func build_graphics(rows: VBoxContainer) -> void:
 	resolution_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	resolution_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	resolution = OptionButton.new()
-	resolution.custom_minimum_size.x = 240
+	resolution.custom_minimum_size = Vector2(220, 36)
 	resolution_row.add_child(resolution)
 	resolution.tooltip_text = "Selecting a resolution switches to windowed mode. Fullscreen uses your desktop resolution."
 	resolution.item_selected.connect(func(index: int):
@@ -412,34 +448,8 @@ func build_graphics(rows: VBoxContainer) -> void:
 	frame_rate_help = label(rows, frame_rate_note(), 14)
 	frame_rate_limit.text_submitted.connect(func(_text: String): apply_frame_rate_limit())
 	frame_rate_limit.focus_exited.connect(apply_frame_rate_limit)
-	var hud_scale_row := HBoxContainer.new()
-	rows.add_child(hud_scale_row)
-	var hud_scale_label := label(hud_scale_row, "HUD scale")
-	hud_scale_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hud_scale_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hud_scale = OptionButton.new()
-	hud_scale.custom_minimum_size = Vector2(220, 36)
-	for text: String in HudScale.LABELS:
-		hud_scale.add_item(text)
-	hud_scale_row.add_child(hud_scale)
-	hud_scale.item_selected.connect(func(index: int):
-		sector.settings.hud_scale = HudScale.STEPS[index]
-		sector.settings.save())
-	label(rows, "Auto sizes the flight HUD to your resolution. Steps make it smaller or larger.", 14)
-	graphics_choice(rows, "msaa_3d", "Antialiasing", ["Off", "2x MSAA", "4x MSAA", "8x MSAA"],
-		"Smooths geometry edges. Higher levels increase GPU and memory use. Off while FSR 2 antialiases.")
-	quality = graphics_options.msaa_3d
-	performance = checkbox(rows, "Show performance overlay", func(value: bool):
-		sector.settings.show_performance = value
-		sector.apply_graphics(false)
-		sector.settings.save())
-	net_simulator = checkbox(rows, "Route connections through the network simulator (debug)", func(value: bool):
-		sector.session.use_net_simulator = value)
-	var simulator_help := label(rows, "Applies on the next connection and is not saved. F8 shows the netcode overlay with the simulator controls.", 14)
-	# The browser build only plays offline, so it has no connection to route.
-	net_simulator.visible = not Sector.browser
-	simulator_help.visible = not Sector.browser
-	rows = section(page_rows, "RENDERER & PRESET")
+	build_interface(page_rows)
+	rows = section(page_rows, "ADVANCED GRAPHICS")
 	rows.add_theme_constant_override("separation", 4)
 	var renderer_row := HBoxContainer.new()
 	rows.add_child(renderer_row)
@@ -459,23 +469,11 @@ func build_graphics(rows: VBoxContainer) -> void:
 	# The browser build always uses Compatibility.
 	renderer_row.visible = not Sector.browser
 	renderer_status.visible = not Sector.browser
-	var preset_row := HBoxContainer.new()
-	rows.add_child(preset_row)
-	var preset_label := label(preset_row, "Quality preset")
-	preset_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preset_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	preset = OptionButton.new()
-	preset.custom_minimum_size = Vector2(220, 36)
-	for title: String in GameSettings.PRESET_NAMES + ["Custom"]:
-		preset.add_item(title)
-	preset.set_item_disabled(GameSettings.PRESET_NAMES.size(), true)
-	preset_row.add_child(preset)
-	preset.item_selected.connect(select_preset)
-	label(rows, "Sets every image-quality option below. Changing one afterwards shows Custom.", 14)
-	rows = section(page_rows, "IMAGE QUALITY")
-	rows.add_theme_constant_override("separation", 4)
+	graphics_choice(rows, "msaa_3d", "Antialiasing", ["Off", "2x MSAA", "4x MSAA", "8x MSAA"],
+		"Smooth jagged edges on ships and stations. FSR 2 replaces this setting when active.")
+	quality = graphics_options.msaa_3d
 	graphics_choice(rows, "render_scale", "3D render scale", ["Off / Native (100%)", "85%", "75%", "50%"],
-		"Lower scales improve GPU performance. Menus and HUD stay sharp. Cinematic upscales with FSR.")
+		"Lower the scale for smoother flight. Menus and the HUD stay sharp.")
 	graphics_choice(rows, "anisotropic_filtering", "Anisotropic filtering", ["Off", "2x", "4x", "8x", "16x"],
 		"Sharpens angled textures. Strength changes require a restart; Off applies immediately.")
 	filtering_status = label(rows, "", 14)
@@ -512,6 +510,21 @@ func build_graphics(rows: VBoxContainer) -> void:
 	if Sector.browser:
 		# Browsers always use Compatibility, which cannot apply this section.
 		rows.get_parent().get_parent().visible = false
+	build_diagnostics(page_rows)
+
+
+func build_diagnostics(page_rows: VBoxContainer) -> void:
+	var rows := section(page_rows, "DIAGNOSTICS")
+	performance = checkbox(rows, "Show performance overlay", func(value: bool):
+		sector.settings.show_performance = value
+		sector.apply_graphics(false)
+		sector.settings.save())
+	net_simulator = checkbox(rows, "Simulate network conditions", func(value: bool):
+		sector.session.use_net_simulator = value)
+	var simulator_help := label(rows, "Takes effect on your next connection and resets when you quit. Press F8 to adjust lag and packet loss.", 14)
+	# The browser build only plays offline, so it has no connection to route.
+	net_simulator.visible = not Sector.browser
+	simulator_help.visible = not Sector.browser
 
 
 ## A switch for a boolean graphics setting, with its help text below.
@@ -630,6 +643,7 @@ func sync_filtering_status() -> void:
 
 func section(parent: Node, title: String) -> VBoxContainer:
 	var card := StationUi.card(parent)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var rows := content(card)
 	rows.add_theme_constant_override("separation", 8)
 	for side in ["left", "right", "top", "bottom"]:
@@ -648,10 +662,14 @@ func open(connection: bool = false) -> void:
 	sector.hud.contract_panel.hide()
 	sector.session.menu.hide()
 	pause_panel.hide()
+	back_button.visible = not sector.main_menu.visible or from_connection
 	panel.show()
 	layout()
 	sync_controls()
-	back_button.grab_focus()
+	if back_button.visible:
+		back_button.grab_focus()
+	else:
+		tabs.get_tab_bar().grab_focus()
 
 
 func close() -> void:
@@ -782,10 +800,10 @@ func _process(_delta: float) -> void:
 		layout()
 		save_status.text = "Could not save settings. Changes will last for this session." if sector.settings.save_failed or sector.audio.save_failed else "Saved on this device"
 		save_status.visible = sector.settings.save_failed or sector.audio.save_failed
-		back_button.visible = not sector.main_menu.visible or from_connection
 		reset_progress_button.visible = sector.offline
 		var ownership := sector.session.ownership
-		recover_lock_button.visible = sector.offline and ownership != null and ownership.lock_blocked
+		recovery_card.visible = sector.offline and ownership != null and ownership.lock_blocked
+		recover_lock_button.visible = recovery_card.visible
 		if recover_lock_armed_msec >= 0 and Time.get_ticks_msec() - recover_lock_armed_msec > RESET_CONFIRM_MSEC:
 			recover_lock_armed_msec = -1
 			recover_lock_button.text = RECOVER_LOCK
@@ -795,14 +813,27 @@ func _process(_delta: float) -> void:
 		save_status.add_theme_color_override("font_color", FlightHud.RED if sector.settings.save_failed or sector.audio.save_failed else FlightHud.GREEN)
 
 
-## Interface preferences, in their own card after the graphics options.
 func build_interface(page_rows: VBoxContainer) -> void:
 	var rows := section(page_rows, "INTERFACE")
+	var hud_scale_row := HBoxContainer.new()
+	rows.add_child(hud_scale_row)
+	var hud_scale_label := label(hud_scale_row, "HUD scale")
+	hud_scale_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_scale_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hud_scale = OptionButton.new()
+	hud_scale.custom_minimum_size = Vector2(220, 36)
+	for text: String in HudScale.LABELS:
+		hud_scale.add_item(text)
+	hud_scale_row.add_child(hud_scale)
+	hud_scale.item_selected.connect(func(index: int):
+		sector.settings.hud_scale = HudScale.STEPS[index]
+		sector.settings.save())
+	label(rows, "Choose Auto to fit the flight HUD to your screen.", 14)
 	reduce_motion = checkbox(rows, "Reduce motion", func(value: bool):
 		set_reduce_motion(value)
 		sector.settings.save())
 	reduce_motion.tooltip_text = "Turns off menu transitions, hover glides, the idle hangar orbit, backdrop drift, card shimmer and the launch sequence."
-	label(rows, "Pages and changes appear instantly, without animation.", 14)
+	label(rows, "Skip menu animations and the launch sequence.", 14)
 	panel.visibility_changed.connect(func(): reduce_motion.set_pressed_no_signal(sector.settings.reduce_motion))
 
 
