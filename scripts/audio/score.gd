@@ -1,6 +1,14 @@
 extends Node
-## Night Meridian. All three arrangements follow the same 224 bars, including
-## their reverb tails. Keep them on one clock even during silence.
+## Night Meridian. Two orchestrations of the same 224 bars share one stream.
+## Battle and danger repeat once per orchestration. Never seek on a transition.
+
+const CODAS := {
+	"vashar": ["refraction", "parhelion"],
+	"korrath": ["landfall", "standard"],
+	"sylith": ["benediction", "solace"],
+}
+# First bar of each eight-bar exploration rest. Leave both joins untouched.
+const RESTS := [16, 40, 64, 80, 104, 124, 156, 192, 208, 244, 268, 304, 332, 368, 396, 420]
 
 # Semitones from the D-A reward interval, one per bar of the five movements.
 # Prefer common tones with the next bar so a late reply can ring across it.
@@ -27,6 +35,8 @@ var battle := AudioStreamPlayer.new()
 var pressure := AudioStreamPlayer.new()
 var accent := AudioStreamPlayer.new()
 var victory_cue: AudioStream
+var endings: Dictionary[String, AudioStream] = {}
+var next_ending: Dictionary[String, int] = {}
 var replies: Array[AudioStream] = []
 var next_reply := 0
 var intensity := 0.0
@@ -45,7 +55,9 @@ func setup(bus: StringName) -> void:
 	exploration.stream = load("res://assets/audio/score/meridian.ogg")
 	battle.stream = load("res://assets/audio/score/intercept.ogg")
 	pressure.stream = load("res://assets/audio/score/redline.ogg")
-	victory_cue = load("res://assets/audio/score/landfall.ogg")
+	for gate: String in CODAS:
+		for ending: String in CODAS[gate]:
+			endings[ending] = load("res://assets/audio/score/%s.ogg" % ending)
 	for reply in ["signal", "chime", "uplink"]:
 		replies.append(load("res://assets/audio/score/%s.ogg" % reply))
 	# Enqueue together so even the first attack falls in the same mix block.
@@ -75,9 +87,23 @@ func reward() -> void:
 	cooldown = 4.0
 
 
+static func rest_depth(bar: float) -> float:
+	for start: int in RESTS:
+		if bar < start:
+			break
+		if bar < start + 8:
+			return smoothstep(0.0, 2.0, bar - start) * smoothstep(0.0, 2.0, start + 8 - bar)
+	return 0.0
+
+
 func update(delta: float, combat: float, danger: float, victory: bool, map_id: int, docked: bool) -> void:
 	cooldown = maxf(0.0, cooldown - delta)
 	if victory:
+		var gate := GalaxyGates.for_map(map_id)
+		var choices: Array = CODAS.get(gate, ["landfall"])
+		var choice: int = next_ending.get(gate, 0)
+		victory_cue = endings[choices[choice]]
+		next_ending[gate] = (choice + 1) % choices.size()
 		accent.stream = victory_cue
 		accent.pitch_scale = 1.0
 		accent.volume_linear = 1.0
@@ -90,6 +116,9 @@ func update(delta: float, combat: float, danger: float, victory: bool, map_id: i
 	var energy := 0.0 if quiet else maxf(combat, 0.19 if map_id >= 4 else 0.0)
 	var threat := 0.0 if quiet else danger
 	var level := 0.75 if quiet else 1.0
+	if not quiet:
+		var rest := rest_depth(exploration.get_playback_position() / BAR_SECONDS)
+		level -= 0.974 * rest * (1.0 - smoothstep(0.19, 0.45, maxf(energy, threat)))
 	if listening and not quiet:
 		# Let a passing contact through between fights. Fade this out as the
 		# battle arrangement comes forward, including danger from radiation.

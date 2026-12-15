@@ -317,7 +317,9 @@ $env:DORBIT_TEST_PROFILE = 'isolated'
 `combat` stages isolated attacks and wrecks followed by a full-volume stress test.
 `space` mutes music for a gate and sector tour. `score` mutes effects and stages
 combat, danger and victory. `crossfire` overlaps returning fire, shield breaks,
-rockets and three capital wrecks. `cruise` follows a moving contact during
+rockets and three capital wrecks. `exchange` repeats the same impact sequence
+for all four laser cartridges. `regions` tours seven sectors between alien calls.
+`cruise` follows a moving contact during
 Watchpost flight. `sweep` covers rapid hover and overlapping responses.
 `interrupt` covers skips on either side of the exterior cut, a lethal presentation
 frame and a disconnect. The Dummy driver skips playback by default. Pass

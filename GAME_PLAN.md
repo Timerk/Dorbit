@@ -241,20 +241,24 @@ The rendered replay covers click/Tab selection, fire-state reasons using real co
 
 #### Client sound and music
 
-Each of the twelve player hulls has its own synthesized engine and boost sounds.
-Acceleration, braking, steering and strafe shape the local drive, with separate
-jet sounds for the four propulsion families. The departure
+Each of the twelve player hulls has its own synthesized engine, maneuver jets
+and boost sounds. Acceleration, braking, steering and strafe shape the local
+drive. Repeated impacts shorten to reveal sustained laser fire and nearby
+rockets. First contact, shield breaks and critical hits retain full tails.
+The departure
 tracks the pad release, exterior cut and chase camera. Skipping fades the flyby.
 Short launches, confirmed docking and successful jumps have separate cues.
 Station traffic, each sector's background, nearby gates and visible aliens change
-with the listener's location. Each region has two contact calls and intermittent
-activity. Calls follow their source while it remains alive and visible.
+with the listener's location. Each region has a second independently timed
+layer, intermittent activity and four contact calls. Distance and closing
+speed influence calls, which follow their source while it remains alive and visible.
 
 *Night Meridian* is an original five-movement, 224-bar score at 96 BPM. Its
 exploration, combat and danger arrangements share a cycle lasting 9 minutes and
-20 seconds. Combat alternates percussion with quieter passages. Critical hull
+20 seconds. Exploration has a second orchestration on alternate cycles and
+rests that let the sector come forward. Combat alternates percussion with quieter passages. Critical hull
 during combat and radiation bring in the danger part. Confirmed kills can add
-one of three short replies tuned to the current bar. Gate victory has its own cadence.
+one of three short replies tuned to the current bar. Each gate has two victory cadences.
 Changes follow existing client state and require no extra network messages.
 
 Settings > Audio saves master, effects, music, engines and ambience, night mode

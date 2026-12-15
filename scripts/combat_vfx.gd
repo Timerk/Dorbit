@@ -249,6 +249,8 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 	SectorVisuals.sound(ship, "shield" if shield_hit else "hull", location, {
 		"pilot": world is Sector and ship == world.player, "direction": contact_direction,
 		"focused": world is Sector and ship == world.target, "broke": shatter,
+		"source": ship.get_instance_id(),
+		"critical": ship is SpaceShip and ship.hull <= ship.max_hull * 0.2,
 	})
 	var duration := SHATTER_DURATION if shatter else SHIELD_DURATION
 	var effect := SectorVisuals.feedback_root(world, location, duration)

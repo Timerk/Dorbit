@@ -44,6 +44,8 @@ func run() -> void:
 		"crossfire": await crossfire()
 		"sweep": await sweep()
 		"cruise": await cruise()
+		"exchange": await exchange()
+		"regions": await regions()
 		_:
 			failures += 1
 			push_error("Unknown take")
@@ -139,6 +141,45 @@ func crossfire() -> void:
 				SectorVisuals.explosion(sector, enemy.position, SectorVisuals.alien_diameter(kind), enemy)
 			await create_timer(0.18).timeout
 		await create_timer(1.0).timeout
+
+
+func exchange() -> void:
+	# Same contact timing for each cartridge. Include both orderings of
+	# rocket and damage requests in the same frame.
+	sector.settings.effects_quality = 0
+	var origin := sector.player.position
+	var target := sector.alien
+	target.position = origin + Vector3(44, 0, -78)
+	sector.select_target(target)
+	for ammo in ["x1", "x2", "x3", "x4"]:
+		mark(ammo)
+		for i in 16:
+			SectorVisuals.laser(sector, origin, target.position, false, ammo, true)
+			if i == 4:
+				mark("rocket before shield")
+				audio.play("rocket_hit", target.position)
+			target.present_impact(i < 8, true, i == 7)
+			if i % 2 == 1:
+				sector.player.present_impact(i < 10, true, i == 9)
+			if i == 12:
+				mark("rocket after plate")
+				audio.play("rocket_hit", target.position)
+			await create_timer(0.31).timeout
+		await create_timer(1.3).timeout
+
+
+func regions() -> void:
+	# No incidental calls. Compare the layers between encounters at cruise.
+	for map in 7:
+		mark(SectorMaps.code(map))
+		sector.player.map_id = map
+		sector.activate_map(map)
+		sector.player.position = SectorMaps.origin(map) + Vector3.RIGHT * 350.0
+		sector.player.velocity = Vector3.FORWARD * 36.0
+		await process_frame
+		audio.space.call_delay = 60.0
+		audio.space.event_delay = 60.0
+		await create_timer(6.6).timeout
 
 
 func sweep() -> void:

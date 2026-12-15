@@ -10,6 +10,7 @@ const VARIANTS := {
 	"pulse": 3, "ion": 3, "ember": 3, "crown": 3, "barb": 3,
 	"shield": 3, "shatter": 3, "hull": 3,
 	"shield_inner": 3, "hull_inner": 3,
+	"shield_tap": 3, "hull_tap": 3, "shield_inner_tap": 3, "hull_inner_tap": 3,
 	"rocket": 2, "salvo": 2, "detonate": 2, "miss": 2,
 	"skiff": 3, "break": 3, "keel": 3, "capital": 3,
 	"prism": 2, "forge": 2, "choir": 2, "canopy": 1,
@@ -22,6 +23,9 @@ var last_variant: Dictionary[String, int] = {}
 var last_played: Dictionary[String, int] = {}
 var priorities := PackedFloat32Array()
 var started := PackedInt64Array()
+var yielding := PackedByteArray()
+var impact_source: Dictionary[String, int] = {}
+var rocket_until := 0
 var rng := RandomNumberGenerator.new()
 var volley_count := 0
 var capital_started := -5000
@@ -36,6 +40,7 @@ func setup(bus: StringName) -> void:
 			clips[key] = load("res://assets/audio/combat/%s.wav" % key)
 	priorities.resize(LIMIT)
 	started.resize(LIMIT)
+	yielding.resize(LIMIT)
 	for i in LIMIT:
 		var voice := AudioStreamPlayer3D.new()
 		voice.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
@@ -50,6 +55,8 @@ func stop() -> void:
 	for voice in voices:
 		voice.stop()
 	last_played.clear()
+	impact_source.clear()
+	rocket_until = 0
 	volley_count = 0
 	capital_gain = 0.0
 
@@ -72,6 +79,8 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 	var pan := 1.0
 	var detail := ""
 	var boss := false
+	var impact := cue in ["shield", "hull"]
+	var protected_hit: bool = impact and (context.get("broke", false) or context.get("critical", false))
 	match cue:
 		"laser":
 			var hostile: bool = context.get("hostile", false)
@@ -93,7 +102,7 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 			priority = 2.0
 		"rocket_hit":
 			family = "detonate"
-			priority = 3.0
+			priority = 4.0
 		"rocket_miss":
 			family = "miss"
 		"destruction":
@@ -125,8 +134,17 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 			lane = "threat"
 		lane += "L" if camera.to_local(location).x < 0.0 else "R"
 	var key := lane + ("breakup" if destruction and not boss and family != "capital" else family)
+	if protected_hit and family != "shatter":
+		key += "_critical"
 	var now := Time.get_ticks_msec()
 	var gap: int = now - last_played.get(key, -5000)
+	if impact and (local or focused):
+		# A target switch starts a new phrase even if the last ship was hit
+		# in the same frame. Keep the table bounded by lane and material.
+		var source: int = context.get("source", 0)
+		if impact_source.get(key, 0) != source:
+			gap = 5000
+		impact_source[key] = source
 	var interval := 75 if local or focused else 110
 	if boss:
 		interval = 1800
@@ -149,13 +167,31 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 	var depth := clampf((distance - 20.0) / (reach - 20.0), 0.0, 1.0)
 	var loss := 0.0 if local else (7.5 if destruction or threat or focused else 20.0)
 	var gain := -loss * depth - 34.0 * smoothstep(0.78, 1.0, depth)
+	var repeated := impact and not protected_hit and gap < 1200
 	if local and cue == "laser":
 		gain -= VOLLEY_TRIM[volley_count]
-	elif local and family in ["shield", "hull"]:
-		family += "_inner"
-	elif focused and family == "hull" and gap < 800:
-		# Keep the first plate strike clear, then reveal the pulse beneath it.
-		gain -= 2.7
+	elif family == "barb" and gap < 1200:
+		# The first report establishes the bearing. Don't mask our own
+		# damage with a second full-strength attack from the same side.
+		gain -= 4.5 * (1.0 - smoothstep(850, 1200, gap))
+	elif impact and family != "shatter":
+		if local:
+			family += "_inner"
+		if repeated:
+			# Short, damped recordings keep the leading edge and clear the
+			# cartridge's decay. Reopen gradually as the firing rate falls.
+			family += "_tap"
+			gain += lerpf(-1.5, 5.0, smoothstep(250, 1200, gap))
+			if now < rocket_until:
+				gain -= 5.0
+	if (cue == "rocket_hit" or cue == "rocket") and depth < 0.48:
+		# Same-frame ordering varies. Make room once per overlapping tap
+		# whether damage arrived before the rocket or just after it.
+		rocket_until = now + 145
+		for i in voices.size():
+			if yielding[i] and voices[i].playing:
+				voices[i].volume_db -= 5.0
+				yielding[i] = 0
 	if not (local or threat or focused or destruction):
 		gain -= 3.0
 	# Leave the delayed keel strike and core collapse audible through nearby
@@ -169,7 +205,7 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 			gain -= 13.0 * focus
 		elif priority < 6.0:
 			gain -= 5.0 * focus
-	emit_voice(family, location, priority, pitch, pan, gain, now)
+	emit_voice(family, location, priority, pitch, pan, gain, now, repeated and now >= rocket_until)
 	if not detail.is_empty() and now - last_played.get(detail, -1000) > 250:
 		last_played[detail] = now
 		emit_voice(detail, location, priority + 0.5, pitch, pan, gain - 1.0, now)
@@ -199,7 +235,7 @@ func wreck_detail(kind: String, diameter: float) -> String:
 	return ""
 
 
-func emit_voice(family: String, location: Vector3, priority: float, pitch: float, pan: float, gain: float, now: int) -> void:
+func emit_voice(family: String, location: Vector3, priority: float, pitch: float, pan: float, gain: float, now: int, tap: bool = false) -> void:
 	var idle := -1
 	var index := -1
 	var weakest := priority + gain * 0.08
@@ -223,6 +259,8 @@ func emit_voice(family: String, location: Vector3, priority: float, pitch: float
 	# Reserve the foreground for damage and capital signatures. Incoming
 	# launches stay behind them, then our own repeated fire and distant fights.
 	var trim_limit := 3.0 if priority >= 6.0 else 6.0 if priority >= 5.0 else 14.0
+	if family in ["rocket", "salvo", "detonate"] and gain >= -8.0:
+		trim_limit = 5.0
 	gain -= clampf((pressure - 1.5) * 1.9, 0.0, trim_limit)
 	var count: int = VARIANTS[family]
 	var variant := rng.randi_range(1, count)
@@ -238,4 +276,5 @@ func emit_voice(family: String, location: Vector3, priority: float, pitch: float
 	voice.attenuation_filter_cutoff_hz = lerpf(7700.0, 1900.0, clampf(-gain / 18.0, 0.0, 1.0))
 	priorities[index] = priority + gain * 0.08
 	started[index] = now
+	yielding[index] = int(tap)
 	voice.play()

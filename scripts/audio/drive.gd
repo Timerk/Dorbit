@@ -34,9 +34,9 @@ func setup(bus: StringName) -> void:
 	for id: String in ShipCatalog.MODELS:
 		loops[id] = _loop(id)
 		loops["burn_" + id] = _loop("burn_" + id, VALVE_END)
+		loops["jet_" + id] = _loop("jet_" + id, VALVE_END)
 	for id: String in DRIVE_NAMES:
 		loops[id] = _loop(id)
-		loops["jet_" + id] = _loop("jet_" + id, VALVE_END)
 	for voice: Node in [core, thrust, jets, burn]:
 		voice.bus = bus
 		voice.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
@@ -68,7 +68,7 @@ func _start(pilot: Pilot) -> void:
 	var family: String = DRIVE_NAMES[ShipFinish.DRIVES[hull]]
 	core.stream = loops[hull]
 	thrust.stream = loops[family]
-	jets.stream = loops["jet_" + family]
+	jets.stream = loops["jet_" + hull]
 	burn.stream = loops["burn_" + hull]
 	lag_velocity = pilot.velocity
 	lag_forward = pilot.basis.z

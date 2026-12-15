@@ -89,13 +89,16 @@ func run() -> void:
 	menu.night_mode.button_pressed = false
 	var pilot := sector.player
 	var signatures := {}
+	var jets := {}
 	for model: String in ShipCatalog.MODELS:
 		pilot.ship_model = model
 		audio.drive.stop()
 		audio.drive.update(0.1, pilot, true)
 		signatures[hash(audio.drive.core.stream.data)] = true
+		jets[hash(audio.drive.jets.stream.data)] = true
 		check(audio.drive.core.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, model + " loops")
 	check(signatures.size() == 12, "All twelve hulls have unique recordings")
+	check(jets.size() == 12, "Steering, braking and lateral jets are hull-specific")
 	for clip: AudioStreamWAV in audio.drive.loops.values():
 		var stride := 4 if clip.stereo else 2
 		var pcm := clip.data
@@ -113,7 +116,9 @@ func run() -> void:
 	check(audio.voices.size() == 14 and audio.combat.last_played.size() <= 3, "Duplicate destruction is coalesced inside a bounded pool")
 	check(await level() < 0.82, "Client limiter leaves headroom at maximum settings")
 	check_crossfire(audio)
+	check_impacts(audio)
 	check_contacts(audio)
+	check_score(audio)
 	audio.travel("departure")
 	await create_timer(0.32).timeout
 	check(not audio.transition.playing, "An interrupted departure leaves no flyby")
@@ -168,6 +173,49 @@ func check_crossfire(audio: FeedbackAudio) -> void:
 		check(audio.voices.any(func(v): return v.playing and family in v.stream.resource_path), "Capital signature survives saturation: " + family)
 
 
+func check_impacts(audio: FeedbackAudio) -> void:
+	var combat := audio.combat
+	var point := sector.player.position + Vector3.FORWARD * 48.0
+	combat.stop()
+	var selected := {"focused": true, "source": 1}
+	combat.play("hull", point, selected)
+	var first := audio.voices[0]
+	var gain := first.volume_db
+	combat.last_played["targethull"] -= 420
+	combat.play("hull", point, selected)
+	var repeat := audio.voices[1]
+	var level_before := repeat.volume_db
+	check("tap" not in first.stream.resource_path and "hull_tap" in repeat.stream.resource_path and repeat.stream.get_length() < first.stream.get_length() * 0.5, "A volley damps the repeat, keeping the initial plate strike")
+	combat.play("rocket_hit", point)
+	combat.play("rocket", point)
+	check(is_equal_approx(repeat.volume_db, level_before - 5.0) and is_equal_approx(first.volume_db, gain), "Simultaneous rockets open one pocket in repeated strikes only")
+	combat.last_played["targethull"] -= 420
+	combat.play("hull", point, selected)
+	check("hull_tap" in audio.voices[4].stream.resource_path and audio.voices[4].volume_db < level_before - 4.0, "Impacts after a rocket share the pocket")
+	selected.source = 2
+	combat.play("hull", point, selected)
+	check("tap" not in audio.voices[5].stream.resource_path, "A different selected ship has a full first strike")
+	sector.player.hull = sector.player.max_hull * 0.1
+	sector.player.present_impact(false, true)
+	check(combat.last_played.has("nearhull_critical") and "hull_inner_tap" not in audio.voices[6].stream.resource_path, "Critical cockpit damage keeps the full strike")
+	combat.stop()
+	check(combat.rocket_until == 0 and combat.impact_source.is_empty(), "A stopped encounter leaves no impact history")
+
+
+func check_score(audio: FeedbackAudio) -> void:
+	var score := audio.score
+	var cycle := score.battle.stream.get_length()
+	check(is_equal_approx(cycle, 560.0) and is_equal_approx(score.pressure.stream.get_length(), cycle) and is_equal_approx(score.exploration.stream.get_length(), 2.0 * cycle), "Two exploration orchestrations cover exactly two battle and danger cycles")
+	check(score.rest_depth(20.0) == 1.0 and score.rest_depth(224.0) == 0.0 and score.rest_depth(448.0) == 0.0, "Exploration rests leave the score joins intact")
+	var endings := {}
+	for map in [4, 5, 6, 6, 5, 4]:
+		score.update(0.01, 0.0, 0.0, true, map, false)
+		endings[score.accent.stream.resource_path] = true
+		score.reward()
+		check(score.accent.stream == score.victory_cue and score.cooldown > 5.0, "A reward cannot replace the gate coda")
+	check(endings.size() == 6, "Each gate has a different return cadence")
+
+
 func check_contacts(audio: FeedbackAudio) -> void:
 	var space := audio.space
 	var source := sector.alien
@@ -178,7 +226,26 @@ func check_contacts(audio: FeedbackAudio) -> void:
 	source.position += Vector3.RIGHT * 30.0
 	space.update(0.01, sector, false, false)
 	check(space.contact.playing and space.contact.position == source.position, "Moving contacts carry the tail of their call")
+	var bearing := sector.player.position.direction_to(source.position)
+	source.velocity = bearing * -50.0
+	space.update(0.01, sector, false, false)
+	var approach := space.contact.pitch_scale
+	source.velocity = bearing * 50.0
+	space.update(0.01, sector, false, false)
+	check(space.contact.pitch_scale < approach, "The same call falls in pitch as the source recedes")
+	source.velocity = Vector3.ZERO
 	source.hide()
 	space.update(0.01, sector, false, false)
 	check(not space.contact.playing, "A removed contact no longer discloses its position")
 	source.show()
+	var layers := {}
+	for map in 7:
+		space._change_map(map)
+		space.station_level = 0.0
+		space._region(1.0, 0.0)
+		var pitch := space.layer.pitch_scale
+		space._region(1.0, 80.0)
+		layers[space.layer.stream.resource_path] = true
+		check(space.layer.playing and space.layer.stream.loop and space.layer.stream.get_length() > 35.0 and space.layer.pitch_scale > pitch, "Independent regional motion survives between calls")
+	check(layers.size() == 7, "Each sector has a different second layer")
+	space._change_map(sector.map_id)
