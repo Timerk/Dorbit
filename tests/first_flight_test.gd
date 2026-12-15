@@ -310,6 +310,7 @@ func check_bay_warmup(client: Sector) -> void:
 	var poses := {}
 	var approach_poses := {}
 	var cargo_light_states := {}
+	var gate_surfaces := {}
 	var viewport := client.get_viewport()
 	var observe := func():
 		if warmup.shown_groups == warmup.total_groups and client.player.camera.current and not viewport.disable_3d:
@@ -317,6 +318,10 @@ func check_bay_warmup(client: Sector) -> void:
 			var light := client.find_child("EffectLightWarmup", true, false) as OmniLight3D
 			if cargo != null and client.player.camera.is_position_in_frustum(cargo.global_position):
 				cargo_light_states[light != null and light.visible] = true
+			for probe in warmup.probes:
+				if probe.name.begins_with("WarmupExtraGate") and probe.is_visible_in_tree() \
+						and client.player.camera.is_position_in_frustum(probe.global_position):
+					gate_surfaces[probe.name] = true
 		var camera := viewport.get_camera_3d()
 		if camera != null and camera == warmup.approach_camera and not viewport.disable_3d:
 			var fill := camera.get_node_or_null("FlightLightWarmup") as OmniLight3D
@@ -340,6 +345,9 @@ func check_bay_warmup(client: Sector) -> void:
 		check(cargo_light_states.is_empty() if client.browser else cargo_light_states.has(false),
 			"Forward+ prepares the first cargo drop before launch and the browser skips the desktop probe")
 	check(not client.has_node("WarmupExtraCargo") and client.loot.meshes.is_empty(), "Warming cargo leaves no collectible or preview mesh")
+	check(gate_surfaces.size() == (0 if client.browser else 2 if CombatVfx.cinematic() else 3),
+		"Desktop draws the dust ring, extraction stream and any light-specific wreck finish before launch")
+	check(client.find_child("WarmupExtraGate*", false, false) == null, "Gate surfaces leave the scene before flight")
 	var expected := not client.browser and not client.settings.reduce_motion
 	check(poses.size() >= 3 if expected else poses.is_empty(), "Desktop draws the pad, exterior cut and turn behind the menu")
 	check(client.player.camera.current and viewport.disable_3d and client.departure == null,

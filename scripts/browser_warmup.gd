@@ -345,6 +345,27 @@ func add_probes() -> void:
 		sector.add_child(cargo)
 		cargo.global_position = view * (PROBE_VIEW + Vector3(0, -PROBE_SPACING, 0))
 		probes.append(cargo)
+		add_gate_probes(view)
+
+
+## The first gate exposes a dust ring and extraction streams together. Use
+## the existing hidden pass without instantiating the destination sector.
+func add_gate_probes(view: Transform3D) -> void:
+	var surfaces: Array[Material] = []
+	for shader: Shader in [preload("res://shaders/planet_rings.gdshader"), preload("res://shaders/mining_stream.gdshader")]:
+		var surface := ShaderMaterial.new()
+		surface.shader = shader
+		surfaces.append(surface)
+	if not CombatVfx.cinematic():
+		# M3's broken drive sees a local light on its triplanar panels.
+		surfaces.append(SectorBackdrop.palette()[0])
+	var quad := QuadMesh.new()
+	for i in surfaces.size():
+		var probe := SectorVisuals.mesh(sector, quad, Vector3.ZERO, surfaces[i])
+		probe.name = "WarmupExtraGate%d" % i
+		probe.global_transform = view.translated_local(PROBE_VIEW + Vector3(i * 2.0, PROBE_SPACING, 0))
+		probe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		probes.append(probe)
 
 
 ## Compatibility links different shaders for the first hit and for the
