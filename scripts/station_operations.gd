@@ -52,6 +52,7 @@ const UNLOAD := 5.4
 const SHUTTLE_IN := 23.5
 const SHUTTLE_OUT := 39.15
 
+var lighter := preload("res://scripts/freight_lighter.gd").new()
 var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
 var facade_end: int
@@ -76,6 +77,7 @@ var starboard: int
 var shoes: int
 var lenses: int
 var clock := 0.0
+var lighter_clock := 0.0
 var launching := false
 
 
@@ -143,6 +145,8 @@ func _ready() -> void:
 	var paint := ShaderMaterial.new()
 	paint.shader = preload("res://shaders/station_operations.gdshader")
 	material_override = paint
+	add_child(lighter)
+	lighter.travel(0.0)
 	move_hardware()
 	departure(-1.0)
 
@@ -386,8 +390,14 @@ func launch_shoe(x: float) -> void:
 func _process(delta: float) -> void:
 	var view := get_viewport()
 	var camera := view.get_camera_3d()
-	if not is_visible_in_tree() or view.disable_3d or camera == null \
-			or camera.global_position.distance_squared_to(global_position) > RANGE * RANGE:
+	if not is_visible_in_tree() or view.disable_3d or camera == null:
+		return
+	var distance_sq := camera.global_position.distance_squared_to(global_position)
+	# Traffic clears the silhouette well before the small machinery resolves.
+	if not MenuMotion.reduced and distance_sq < 750.0 * 750.0:
+		lighter_clock = fmod(lighter_clock + delta, HOIST_PERIOD)
+		lighter.travel(lighter_clock / HOIST_PERIOD)
+	if distance_sq > RANGE * RANGE:
 		return
 	if not MenuMotion.reduced:
 		clock = fmod(clock + delta, HOIST_PERIOD)

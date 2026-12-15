@@ -11,6 +11,7 @@ func run() -> void:
 	root.add_child(room)
 	var station := SectorVisuals.station(room, Vector3.ZERO)
 	var parts := station.find_children("*", "MeshInstance3D", true, false)
+	parts.erase((station.get_node("StationOperations") as StationOperations).lighter)
 	if parts.size() != 1:
 		fail("Station must export one mesh without a Blender studio.")
 		return
@@ -178,7 +179,7 @@ func check_service_traffic(station: Node3D) -> bool:
 		var size := (collider.shape as BoxShape3D).size
 		boxes.append(AABB(collider.global_position - size * 0.5, size).grow(0.28))
 	if not check_pumps(ops, boxes) or not check_tender(ops) or not check_crew_tram(ops) \
-			or not check_coolant_shuttle(ops):
+			or not check_coolant_shuttle(ops) or not check_lighter(ops, boxes):
 		return false
 	var control_decks := 0
 	for i in ops.lift:
@@ -255,6 +256,52 @@ func check_service_traffic(station: Node3D) -> bool:
 		if sorting_line.intersects(carrier):
 			fail("The traverse must clear the sorting line at full extension.")
 			return false
+	return true
+
+
+func check_lighter(ops: StationOperations, boxes: Array[AABB]) -> bool:
+	var craft := ops.lighter
+	var hull := craft.mesh.get_aabb()
+	if hull.size.x < 29.0 or hull.size.y < 15.0 or craft.mesh.get_surface_count() != 1 \
+			or craft.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+		fail("The port lighter needs a full silhouette in one shadowless draw.")
+		return false
+	var arrays := craft.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var finishes: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var cargo := Rect2()
+	for i in vertices.size():
+		if finishes[i].x == craft.Finish.BOX and normals[i].z > 0.99 and vertices[i].z > 0.0:
+			var point := Vector2(vertices[i].x, vertices[i].y)
+			cargo = cargo.expand(point) if cargo != Rect2() else Rect2(point, Vector2.ZERO)
+	if cargo.size.x < 16 or cargo.size.y < 7 or cargo.end.y > 0:
+		fail("The slung cargo must present a broad face to inbound pilots.")
+		return false
+	var start := craft.transform
+	var previous := start
+	var span := AABB(start.origin, Vector3.ZERO)
+	var pier_lit := false
+	var wing_lit := false
+	for tick in range(1, 1201):
+		craft.travel(tick / 1200.0)
+		var bounds := craft.transform * hull
+		if bounds.end.x > -32.0 or boxes.any(func(box: AABB): return box.intersects(bounds)):
+			fail("The lighter must fly clear of the port pier, tower and wing at tick %d." % tick)
+			return false
+		if previous.origin.distance_to(craft.position) > 0.21:
+			fail("The laden lighter must move smoothly through the turn.")
+			return false
+		previous = craft.transform
+		span = span.expand(craft.position)
+		if craft.spill.light_energy > 5.0:
+			var source := craft.spill.global_position
+			pier_lit = pier_lit or source.distance_to(Vector3(-40, 43, 1)) < 4.0
+			wing_lit = wing_lit or source.distance_to(Vector3(-66, -23.5, 5)) < 4.0
+	if not start.is_equal_approx(craft.transform) or span.size.y < 45 or span.size.z < 10 \
+			or not pier_lit or not wing_lit:
+		fail("The service run must close and carry light onto both the pier and the wing.")
+		return false
 	return true
 
 
