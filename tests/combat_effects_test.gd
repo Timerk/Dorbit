@@ -102,6 +102,10 @@ func run() -> void:
 	check(get_nodes_in_group("transient_feedback").size() == SectorVisuals.DESTRUCTION_LIMIT, "Destruction has a bounded reserve when ordinary effects are saturated")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Saturated effects and destruction expire without leaked nodes")
+	check(get_nodes_in_group("coasting_plates").size() == CombatVfx.COASTING_LIMIT, "Only the reserved plates outlive a saturated blast")
+	CombatVfx.reset(world)
+	await process_frame
+	check(get_nodes_in_group("coasting_plates").is_empty(), "Effect reset clears detached plates")
 	await breakup_checks(world, ship)
 	pilot_contact_checks(world)
 	ship.render_enabled = false
@@ -318,6 +322,17 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 			"The opposite plate carries a fresh fire after the central blast clears")
 		check(float(wing.get_instance_shader_parameter("heat")) > 0.4 and wing.scale.is_equal_approx(start.get_scale()),
 			"Main sections keep their original mass and a hot fracture through the second burn")
+		var pose := wing.global_basis
+		await create_timer(0.8).timeout
+		check(not is_instance_valid(blast) and get_nodes_in_group("destruction_feedback").is_empty(),
+			"The loot cue expires independently of the cooling plates")
+		check(is_instance_valid(wing) and wing.get_parent() == world and not wing.global_basis.is_equal_approx(pose)
+			and wing.global_position.distance_to(point) > size and wing.global_basis.get_scale().is_equal_approx(start.get_scale())
+			and float(wing.get_instance_shader_parameter("heat")) > 0.1,
+			"A hot plate keeps tumbling in world space after loot appears")
+		await create_timer(1.4).timeout
+		check(not is_instance_valid(wing) and get_nodes_in_group("coasting_plates").is_empty(),
+			"The last plates cool and expire without a second effect root")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	ship.reset_health()
@@ -469,7 +484,7 @@ func destruction_checks() -> void:
 	hud.draw_gate_parts()
 	check(hud.captions.is_empty(), "Neither ordinary loot nor an unrevealed gate part gets a marker")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
-	check(sector.loot.is_presented(id) and not SectorVisuals.explosion_active(sector, sector.alien.position), "Loot becomes visible only after the last explosion mesh is gone")
+	check(sector.loot.is_presented(id) and not SectorVisuals.explosion_active(sector, sector.alien.position), "Loot becomes visible when the blast ends even while plates coast")
 	hud.draw_gate_parts()
 	check(hud.captions == ["3 GATE PARTS"] and hud.tints == [GalaxyGates.info("korrath")["glow"]], "Mixed gate parts share one marker tinted to match the box")
 	update["parts"] = {"vashar": 1}
@@ -675,6 +690,7 @@ func sector_effect_checks() -> void:
 		SectorVisuals.explosion(sector, enemy.position + Vector3(index * 3, 0, 0), 8.0)
 		SectorVisuals.laser(sector, player.position, enemy.position, false)
 	check(get_nodes_in_group("effect_lights").size() == SectorVisuals.EFFECT_LIGHT_LIMIT, "Laser and blast lights fill, but never exceed, the 12-light cap")
+	check(get_nodes_in_group("coasting_plates").size() == CombatVfx.COASTING_LIMIT, "Simultaneous kills reserve a bounded number of lingering plates")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	# Camera shake follows hits on the local pilot and settles back to the rest pose.
@@ -724,7 +740,8 @@ func sector_effect_checks() -> void:
 	check(effect_meshes.call("shockwave_material").is_empty(), "Small blasts skip the shockwave")
 	SectorVisuals.explosion(sector, enemy.position + Vector3(20, 0, 0), 8.0)
 	var waves: Array = effect_meshes.call("shockwave_material")
-	check(waves.size() == 1 and (waves[0] as MeshInstance3D).scale.x <= 8.0 * 3.0 + 0.01, "Ship kills get one heat ring sized to the fireball")
+	check(waves.size() == 1 and (waves[0] as MeshInstance3D).scale.x >= 8.0 * 4.0
+		and (waves[0] as MeshInstance3D).scale.x <= 8.0 * 4.6 + 0.01, "One expanding vapor front clears the fireball at combat distance")
 	var fragments: Array = effect_meshes.call("debris_material")
 	var shapes := {}
 	for fragment: MeshInstance3D in fragments:
@@ -733,9 +750,10 @@ func sector_effect_checks() -> void:
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	shake.settle()
+	var coasting_before := get_nodes_in_group("coasting_plates").size()
 	sector.settings.reduce_motion = true
 	SectorVisuals.explosion(sector, enemy.position, 10.0)
-	check(effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0 and not effect_meshes.call("debris_material").is_empty(),
+	check(effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0 and get_nodes_in_group("coasting_plates").size() == coasting_before and not effect_meshes.call("debris_material").is_empty(),
 		"Reduce motion retains the breakup without distortion or camera shake")
 	sector.settings.reduce_motion = false
 	for effect in get_nodes_in_group("transient_feedback"):

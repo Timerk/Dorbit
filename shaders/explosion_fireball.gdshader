@@ -45,7 +45,7 @@ void vertex() {
 	// its edges. A vent seen end-on smoothly returns to the round profile.
 	vec2 along = vec2(dot(right, vent_axis), dot(up, vent_axis));
 	vec2 across = vec2(-along.y, along.x);
-	vec2 plane = VERTEX.xy - across * dot(across, VERTEX.xy) * 0.53;
+	vec2 plane = VERTEX.xy - across * dot(across, VERTEX.xy) * 0.31;
 	vec3 world = center + (right * plane.x + up * plane.y) * length(MODEL_MATRIX[0].xyz);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 	spin = seed * 6.2831853;
@@ -74,20 +74,24 @@ void fragment() {
 	vec2 warp = vec2(fbm(p * 1.7 + seed * 11.0), fbm(p * 1.7 + vec2(5.2, 1.3) + seed * 7.0)) - 0.5;
 	float turbulence = fbm(p * 2.4 + warp * 1.6 + vec2(seed * 31.0, seed * 17.0) - p * t * 1.5);
 	float radius = length(p) + (turbulence - 0.5) * 0.5;
-	float edge = 0.4 + 0.3 * sqrt(t);
+	// Hold a broader incandescent shell around a breached hull. Free
+	// rocket detonations have no vent axis and retain their radial burn.
+	float hull = step(0.5, dot(vent_axis, vent_axis));
+	float edge = 0.4 + 0.3 * sqrt(t) + hull * 0.12;
 	// Fine detail erodes the rim into wisps that thin out instead of ending in a cut line.
 	float detail = fbm(p * 6.5 + warp * 2.0 + vec2(seed * 13.0, t * 2.5));
 	float body = (1.0 - smoothstep(edge - 0.35, edge + 0.05, radius)) * round_mask;
 	body *= smoothstep(0.0, 0.35, body + (detail - 0.5) * 0.5);
 	float inner = clamp(1.0 - radius / edge, 0.0, 1.0);
 	// The second half of the burn cools into soot, so no flat orange patches outlive the fire.
-	float temperature = clamp(inner * 1.6 * heat * (1.0 - t * 1.5) + (turbulence - 0.5) * 0.7 + (detail - 0.5) * 0.9 - t * 0.3 - smoothstep(0.3, 0.75, t) * 0.5 + 0.12, 0.0, 1.0);
+	float burn = t * (1.5 - hull * 0.39);
+	float temperature = clamp(inner * 1.6 * heat * (1.0 - burn) + (turbulence - 0.5) * 0.7 + (detail - 0.5) * 0.9 - t * 0.3 - smoothstep(0.3, 0.75, t) * 0.5 + 0.12, 0.0, 1.0);
 	vec3 soot = vec3(0.05, 0.045, 0.045) * (0.5 + turbulence + detail * 0.5) * soot_gain;
 	vec3 color = mix(vec3(0.3, 0.035, 0.01), vec3(0.95, 0.3, 0.05), smoothstep(0.12, 0.38, temperature));
 	color = mix(color, vec3(1.0, 0.68, 0.22), smoothstep(0.38, 0.62, temperature));
 	color = mix(color, vec3(1.0, 0.94, 0.8), smoothstep(0.68, 0.92, temperature));
 	// HDR: hot regions exceed 1.0 so bloom catches them; filmic keeps them from clipping.
-	color *= 0.8 + temperature * temperature * 3.2;
+	color *= 0.8 + temperature * temperature * (3.2 - hull * 1.3);
 	// Compatibility clips each channel at 1.0 with no glow or filmic curve, which leaves
 	// hot gas a saturated red. Spill the overflow into the other channels and keep
 	// flame orange, as ACES and bloom do on Forward+, so both renderers burn alike.
