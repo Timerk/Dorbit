@@ -1,5 +1,7 @@
 shader_type spatial;
-render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled;
+// Fog adds light even to zero-coverage pixels of a premultiplied billboard.
+// Leave the background haze visible through the gaps between burning sections.
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 // Camera-facing turbulent puff: white-hot core, orange flame, then dark smoke as it cools.
 // Premultiplied alpha lets burning gas add light like an additive HDR core while cooled
 // soot still occludes. A round, noise-eroded mask keeps the quad's edges invisible, and
