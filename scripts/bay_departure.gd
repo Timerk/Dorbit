@@ -101,7 +101,7 @@ func frame(delta: float) -> void:
 		# Track toward the side wall as the ship accelerates. Establish its
 		# rightward screen direction before cutting to the exterior broadside.
 		var crane := smoothstep(0.0, 1.0, elapsed / CUT)
-		var offset := Vector3(-4.4, 3.35, -7.6).lerp(Vector3(-10.4, 4.9, -9.4), crane)
+		var offset := Vector3(-4.4, 3.35, -7.6).lerp(Vector3(-11.4, 4.9, -8.0), crane)
 		global_position = point + offset
 		look_at(point + Vector3(0, 0.24 + 0.31 * crane, 0.38 + 1.27 * crane))
 		fov = lerpf(53.0, 54.0, crane)
@@ -181,14 +181,16 @@ func present_escort(delta: float) -> void:
 	# From the second seat the prior departure is already clear of the
 	# sill. Keep its wing above the chase ship as the camera passes aft.
 	if escort_ahead:
-		start = Sector.STATION_POSITION + Vector3(-5, 3.8, 29)
+		start = Sector.STATION_POSITION + Vector3(5, 1.3, 29)
+		u += 0.1 * u * (1.0 - u)
 	var end := escort_spawn.origin
-	var reach := 17.0 if escort_ahead else 21.0
+	var reach := 6.8 if escort_ahead else 21.0
 	var a := start + Vector3.BACK * reach
 	var b := end + Vector3.BACK * reach
 	var arch := u * (1.0 - u)
-	var point := start.bezier_interpolate(a, b, end, u) + Vector3.UP * 45.0 * arch * arch
-	var tangent := start.bezier_derivative(a, b, end, u) + Vector3.UP * 90.0 * arch * (1.0 - 2.0 * u)
+	var climb := 66.0 if escort_ahead else 45.0
+	var point := start.bezier_interpolate(a, b, end, u) + Vector3.UP * climb * arch * arch
+	var tangent := start.bezier_derivative(a, b, end, u) + Vector3.UP * 2.0 * climb * arch * (1.0 - 2.0 * u)
 	var direction := tangent.normalized()
 	var turn := Basis.looking_at(direction).rotated(direction, -0.26 * sin(PI * u))
 	escort_model.global_transform = Transform3D(turn, point) * escort_rest

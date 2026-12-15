@@ -695,15 +695,17 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 ## broken roots, leaving the painted outer halves against space.
 static func wing_fire(effect: CombatEffect, size: float, wreck: Breakup) -> void:
 	var sections := debris(effect, size, wreck)
-	var length := size * (0.66 if wreck.reduced else 1.0)
+	# Leave enough room for the first burn to separate from the core on
+	# a small patrol hull. The pressure wave and the metal stay hull-sized.
+	var length := size * 0.66 if wreck.reduced else maxf(size, 10.8)
 	var across := wreck.frame.y * length
 	var breach := 0.07 if wreck.rocket else 0.21
 	fire_puff(effect, Vector3.ZERO, length * 1.18, 1.0, 0.0, wreck)
-	fire_puff(effect, across * 0.25, length * 0.78, 0.94, 0.05, wreck)
-	fire_puff(effect, -across * 0.22, length * 0.63, 0.82, breach, wreck)
+	fire_puff(effect, across * 0.28, length * 0.95, 0.94, 0.05, wreck)
+	fire_puff(effect, -across * 0.26, length * 0.86, 0.82, breach, wreck)
 	for index in 2:
 		var wing := sections[index]
-		fire_puff(effect, wing.position, wing.scale.x * 2.45, 0.85, 0.12 if index == 0 else breach + 0.19, wreck, wing)
+		fire_puff(effect, wing.position, length * 0.93, 0.85, 0.08 if index == 0 else breach + 0.08, wreck, wing)
 	# A final short burn runs across the exposed centre. The larger ships
 	# shed their ventral armour and drive cowl here.
 	for index in range(1, sections.size()):
@@ -725,6 +727,11 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 		puff.set_instance_shader_parameter("vent_axis", axis)
 		puff.set_instance_shader_parameter("compression", 0.77 if delay == 0.0 else 0.62)
 		lifetime = 0.4 if delay == 0.0 else 0.62
+		if section != null:
+			puff.set_instance_shader_parameter("wake", true)
+			lifetime = 0.98
+		elif delay > 0.0:
+			puff.set_instance_shader_parameter("compression", 0.37)
 	elif wreck != null:
 		puff.set_instance_shader_parameter("vent_axis", wreck.frame.x if offset.is_zero_approx() else offset.normalized())
 		lifetime = 0.56 if delay == 0.0 else randf_range(0.68, 0.81)
@@ -742,10 +749,10 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 	var expand := func(t: float):
 		if section != null:
 			if wreck.paired_wings:
-				# Keep the stream behind the cut, rotating with the plate.
-				var axis := section.basis.x.normalized()
+				# Keep the wake on the separation axis while each plate tumbles.
+				var axis := section.position.slide(wreck.frame.z).normalized()
 				puff.set_instance_shader_parameter("vent_axis", axis)
-				puff.position = section.position - section.basis.x * (0.53 + 0.47 * t) - wreck.frame.z * scale * 0.27
+				puff.position = section.position - section.basis.x * 0.42 - wreck.frame.z * scale * 0.15
 				return
 			# Follow the inboard edge, including late snapshot drift. Leave
 			# cooling gas behind the plate so the metal stays in silhouette.

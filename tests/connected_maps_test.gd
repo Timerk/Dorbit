@@ -149,6 +149,16 @@ func run() -> void:
 		check(shot.escort == preceding and preceding.model.visible and preceding.model.global_position.y > shot.hull.global_position.y,
 			"The second pilot sees the prior launch climb above the sill")
 		check(preceding.global_transform.is_equal_approx(berth), "The lead pilot stays at the replicated berth")
+		var clear := true
+		for i in 61:
+			shot.elapsed = lerpf(BayDeparture.CUT, BayDeparture.DURATION, i / 60.0)
+			shot.frame(0.0)
+			var lead := preceding.model.global_position
+			var own := shot.hull.global_position
+			var separation := shot.unproject_position(own).distance_to(shot.unproject_position(lead))
+			if lead.distance_to(own) < 5.9 or separation < shot.get_viewport().size.y * 0.16 or not shot.is_position_in_frustum(lead):
+				clear = false
+		check(clear, "The preceding pilot stays framed and clear of the second ship through the bank")
 		shot.finish()
 		check(preceding.model.position.is_zero_approx() and preceding.exhaust.is_processing(),
 			"Skipping in the second seat immediately releases the lead")

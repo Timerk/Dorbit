@@ -93,7 +93,8 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	var locked: bool = not bar.slot_editing and (bar.sector.hud.layout.editing or not state.get("available", true))
 	var count: String = state.get("compact", state.get("count", "")).replace("\n", " ") if compact else state.get("count", "")
 	var depleted: bool = slot >= 0 and not bar.slot_editing and state.get("depleted", false)
-	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, narrow]
+	var idle := slot >= 0 and not bar.slot_editing and not bar.sector.hud.layout.editing
+	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, idle, narrow]
 	if narrow:
 		next[1] = state.get("short_name", next[1])
 		next[3] = state.get("short_count", count)
@@ -112,6 +113,9 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 		header.add_theme_constant_override("separation", 1 if narrow else 4)
 		title.add_theme_font_size_override("font_size", 10 if narrow else 12)
 	shown = next
+	# Subdue the glass behind spent stacks and empty bindings. The labels,
+	# selection and hit areas stay in place as supply changes in flight.
+	self_modulate.a = (0.64 if depleted else 0.39) if idle and (locked or depleted) else 1.0
 	key_label.text = shortcut
 	title.text = next[1]
 	art.texture = next[2]

@@ -10,6 +10,7 @@ instance uniform float seed = 0.0;
 instance uniform float heat = 1.0;
 instance uniform vec3 vent_axis = vec3(0.0); // World-space tear. Rocket puffs stay radial.
 instance uniform float compression = 0.31;
+instance uniform bool wake = false;
 uniform float soot_gain = 1.0; // Renderer tuning: lifts the cooled smoke off black space.
 uniform float highlight_rolloff = 0.0; // Renderer tuning: 1 on Compatibility, see fragment().
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
@@ -47,6 +48,11 @@ void vertex() {
 	vec2 along = vec2(dot(right, vent_axis), dot(up, vent_axis));
 	vec2 across = vec2(-along.y, along.x);
 	vec2 plane = VERTEX.xy - across * dot(across, VERTEX.xy) * compression;
+	if (wake) {
+		// The hot end is anchored at the separating plate. Project the
+		// stream into the camera plane and let it shorten when seen end-on.
+		plane = along * (UV.x - 0.94) * (0.3 + 0.55 * progress) + across * (UV.y - 0.5) * 0.36;
+	}
 	vec3 world = center + (right * plane.x + up * plane.y) * length(MODEL_MATRIX[0].xyz);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 	spin = seed * 6.2831853;
@@ -106,4 +112,15 @@ void fragment() {
 	// Burning gas mostly adds light (low alpha); cooled soot mostly blocks it.
 	ALBEDO = (soot * smoke_alpha * (1.0 - glowing) + color * glowing) * coverage;
 	ALPHA = clamp(coverage * mix(smoke_alpha, 0.55, glowing), 0.0, 1.0);
+	if (wake) {
+		float age = 1.0 - UV.x;
+		float y = abs(2.0 * UV.y - 1.0 + (turbulence - 0.5) * 0.42);
+		float plume = 1.0 - smoothstep(0.06, 0.38 + age * 0.48, y);
+		float ends = smoothstep(0.0, 0.38, UV.x) * smoothstep(0.0, 0.10, age);
+		float density = plume * ends * soft * (1.0 - smoothstep(0.54, 1.0, t));
+		float flame = smoothstep(0.32, 0.92, UV.x + (detail - 0.5) * 0.65 - t * 0.34);
+		vec3 fire = mix(vec3(0.46, 0.075, 0.018), vec3(1.8, 0.9, 0.26), flame);
+		ALBEDO = mix(soot, fire, flame) * density;
+		ALPHA = density * (0.83 - flame * 0.55);
+	}
 }
