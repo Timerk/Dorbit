@@ -636,6 +636,22 @@ func run() -> void:
 	check(await bar_slots(client) == starter_bar, "Unused quickslots stay hidden during First Contact")
 	await at_step(client, Story.index("heavier_resistance"))
 	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS and bar_packed(client), "Heavier Resistance brings back the whole quickslot bar")
+	var original_scale := client.settings.hud_scale
+	client.settings.hud_scale = 1.15
+	await resize(client, Vector2i(1920, 1080))
+	hud.combat_remaining = 3.0
+	check(await panel_drawn(client, "tutorial") and hud.tip_keys.size() == 3,
+		"Combat keeps all three Heavier Resistance bindings visible")
+	var lesson := hud.tutorial_rect()
+	check(lesson.position.y > navigation.radar_rect().end.y and lesson.end.x == navigation.radar_rect().end.x,
+		"The combat lesson uses the space under the radar")
+	var warning := Rect2((hud.size * Vector2(0.5, 0.22) - Vector2(74, 14) * hud.contact_scale).round(), Vector2(148, 28) * hud.contact_scale)
+	check(not lesson.intersects(warning) and navigation.guidance_rect().end.y < warning.position.y,
+		"The combat lesson leaves the defense warning clear with Destination visible")
+	check(not hud.combat_tutorial_rect().has_area(), "A reserved card in the same space prevents side placement")
+	hud.combat_remaining = 0.0
+	check(hud.tutorial_rect().get_center().x == hud.size.x * 0.5, "Controls return to the center after combat")
+	client.settings.hud_scale = original_scale
 	await at_step(client, Story.index("beacon_parts") - 1)
 	check(not layout.shown("station"), "Station shortcuts stay hidden before Beacon Parts")
 	await at_step(client, Story.index("beacon_parts"))

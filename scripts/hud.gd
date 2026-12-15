@@ -124,6 +124,7 @@ var story_hint_height := 0.0
 var tip_keys: Array[Array] = []
 var tip_keys_key := Vector2i(-1, -1)
 var flight_hint_width := 0.0
+var side_tutorial := Rect2()
 var navigation: FlightNavigation
 var ammo_bar: AmmoBar
 var netcode: NetcodeOverlay
@@ -1185,9 +1186,22 @@ func notice_age(id: String) -> float:
 	return clampf((clock - times.x) / NOTICE_SLIDE, 0.0, 1.0)
 
 
-# Centered under the destination card, clear of the side cards and the reticle,
-# or at the top while the first flight still holds that card back.
+# Keep later lessons available under fire without covering the defense
+# warning. Decide once after notices and instruments have claimed their space.
+func combat_tutorial_rect() -> Rect2:
+	if not combat_focus() or layout.placed("tutorial") or layout.placed("radar") \
+			or not layout.shown("radar") or not layout.shown("guidance") or fold_flight_tips():
+		return Rect2()
+	var radar := navigation.radar_rect()
+	var rect := Rect2(radar.end.x - 300, radar.end.y + 12, 300, 92)
+	if navigation.autopilot_status.visible:
+		rect.position.y = maxf(rect.position.y, navigation.autopilot_status.get_rect().end.y + 8)
+	return Rect2() if rect.end.y > size.y or occupied(rect.grow(4)) else rect
+
+
 func tutorial_rect() -> Rect2:
+	if side_tutorial.has_area() and combat_focus() and not layout.placed("tutorial"):
+		return side_tutorial
 	var top := navigation.guidance_rect().end.y + 12 if layout.shown("guidance") else TOP_MARGIN
 	if fold_flight_tips():
 		return Rect2((size.x - 300) * 0.5, top, 300, 38)
@@ -1212,6 +1226,7 @@ func defer_controls() -> bool:
 
 
 func draw_tutorial() -> void:
+	side_tutorial = Rect2()
 	var sites := sector.story_sites
 	if defer_controls():
 		return
@@ -1237,11 +1252,12 @@ func draw_tutorial() -> void:
 				tip_keys[index].append(width)
 				flight_hint_width += tip_keys[index][1] + 6 + width
 			flight_hint_width += 20
+	side_tutorial = combat_tutorial_rect()
 	if not layout.begin_draw(self, "tutorial"):
 		return
 	var rect := tutorial_rect()
 	var folded := fold_flight_tips()
-	var compact := compact_panel("tutorial")
+	var compact := side_tutorial.has_area() or compact_panel("tutorial")
 	if folded:
 		panel(rect, MUTED, 0.2)
 	elif compact:
@@ -1345,7 +1361,6 @@ func draw_flight() -> void:
 		layout.end_draw(self)
 	draw_context()
 	draw_gate_countdown()
-	draw_tutorial()
 	draw_performance()
 	if netcode.visible:
 		marker_labels.append(layout.rect_for("netcode"))
@@ -1378,6 +1393,7 @@ func draw_flight() -> void:
 		var warning := layout.transform_rect("radiation", boundary_rect(remaining))
 		warning.position += reveal_offset(layout.rect_for("radiation"), reveal("radiation"))
 		marker_labels.append(warning)
+	draw_tutorial()
 	cards_reserved = marker_labels.size()
 	reserve_player_hull()
 	combat_contact = primary_threat()
@@ -1699,8 +1715,8 @@ func draw_target_panel() -> void:
 	var pitch := Vector2(0, 20 if compact else 43)
 	if not is_instance_valid(sector.target) or not sector.target.alive:
 		text_at(origin, bound("%s or %s to lock", "cycle_target", "select_target"), 16, INK, 250)
-		text_at(origin + pitch, "%d ALIENS DESTROYED" % sector.kills, 16, MUTED)
-		text_at(origin + pitch * 2, "M / Choose a contact on the map", 16, MUTED, 250)
+		text_at(origin + pitch, "1 ALIEN DESTROYED" if sector.kills == 1 else "%d ALIENS DESTROYED" % sector.kills, 16, MUTED)
+		text_at(origin + pitch * 2, bound("%s / Choose a contact on the map", "sector_map"), 16, MUTED, 250)
 		return
 	meter(origin, "SHIELD", enemy.shield, enemy.max_shield, CYAN, target_shield, compact)
 	meter(origin + pitch, "HULL", enemy.hull, enemy.max_hull, RED, target_hull, compact)
