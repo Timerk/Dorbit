@@ -47,8 +47,8 @@ const STEPS: Array[Dictionary] = [
 		"map": 0, "position": Vector3(0, 40, -560), "radius": 40.0, "required": 1, "site": "Survey point",
 		"credits": 500, "research": 0,
 		"objective": "Reach the survey point beyond the asteroid field",
-		"hint": "Press {sector_map}, click the survey point, then press {autopilot} to fly there. {boost} boosts.",
-		"briefing": "Our charts of this sector are thirty years old. Fly past the asteroid field and give us fresh sensor data on the route to the outer gate. Plot the course on the sector map; the autopilot can take you there.",
+		"hint": "Follow the gold beam beyond the rocks. You can also plot a course on the sector map.",
+		"briefing": "Our charts of this sector are thirty years old. Fly past the asteroid field and give us fresh sensor data on the route to the outer gate. Watch for debris on the far side.",
 		"done": "Telemetry received. Those craters on the planet are bombardment scars. This was a colony once.",
 	},
 	{
@@ -56,7 +56,7 @@ const STEPS: Array[Dictionary] = [
 		"map": 0, "position": Vector3(520, -60, 300), "radius": 45.0, "required": 5, "site": "Defense ring wreck",
 		"credits": 800, "research": 0,
 		"objective": "Hold position inside the scan field",
-		"hint": "Stay inside the ring until the scan completes. Leaving restarts it. While you hold, {hud_editor} moves, resizes or hides HUD panels.",
+		"hint": "Stay inside the gold field for five seconds. Leaving restarts the scan.",
 		"briefing": "Dr. Imani Sato, xenobiology. A section of the old orbital defense ring drifted into the sector. I need a close scan, so stay inside the scanning field until my instruments finish.",
 		"done": "Look at these marks. The ring was not just destroyed. Something cut it apart and hauled the pieces away.",
 	},
@@ -65,7 +65,7 @@ const STEPS: Array[Dictionary] = [
 		"kind": "Scout", "required": 2,
 		"credits": 1200, "research": 0,
 		"objective": "Destroy Scouts",
-		"hint": "{cycle_target} or {select_target} locks a target. {fire} toggles automatic lasers; keep the target ahead and in range.",
+		"hint": "Choose a Scout on the map. Keep it ahead and in range while your lasers fire.",
 		"briefing": "Sato's scan woke something up. Scout patrols are probing our perimeter. Lock on and drive them off; two kills will make the point.",
 		"done": "That is how it is done. They will be back, and bigger.",
 	},
@@ -74,8 +74,8 @@ const STEPS: Array[Dictionary] = [
 		"kind": "Sentinel", "required": 1,
 		"credits": 2500, "research": 0,
 		"objective": "Destroy a Sentinel",
-		"hint": "Sentinels carry strong shields. {rocket} fires a rocket; {launcher} loads and fires a rocket launcher if fitted.",
-		"briefing": "A Sentinel is moving on the outpost. Its shields are stronger than anything you have faced. Hit it with everything: lasers and rockets.",
+		"hint": "Stay on the Sentinel. Keep hitting its shields so they can't recover.",
+		"briefing": "A Sentinel is moving on the outpost. Its shields are stronger than anything you have faced. Keep the pressure on.",
 		"done": "Sentinel down. Good work, pilot.",
 	},
 	{
@@ -101,7 +101,7 @@ const STEPS: Array[Dictionary] = [
 		"resource": "prometium", "required": 5,
 		"credits": 2000, "research": 0,
 		"objective": "Deliver Cinderite at Outpost 01",
-		"hint": "Return to Outpost 01, slow down, open Quests ({contracts}) and press DELIVER. {repair} repairs your ship.",
+		"hint": "Bring five Cinderite to Outpost 01. Slow down and choose Deliver in Quests ({contracts}).",
 		"briefing": "Bring five units of Cinderite to the outpost. I will fabricate the beacon parts while you get patched up.",
 		"done": "Parts are printing. I am loading them into your ship.",
 	},
@@ -146,7 +146,7 @@ const STEPS: Array[Dictionary] = [
 		"kind": "Scout", "required": 3,
 		"credits": 2500, "research": 0,
 		"objective": "Destroy Scouts with your upgraded ship",
-		"hint": "{cycle_target} locks a target and {fire} toggles lasers. Kills for a hunting contract count here too.",
+		"hint": "Look for Scouts near Outpost 01. Each kill also counts toward an active Scout hunt.",
 		"briefing": "Vance. Sato says your ship has new tricks. A lab bench is not a battlefield. Take it out and prove it on three Scouts.",
 		"done": "Confirmed kills. Command will want more of that.",
 	},
@@ -173,7 +173,7 @@ const STEPS: Array[Dictionary] = [
 		"kind": "Sentinel", "required": 1,
 		"credits": 3000, "research": 2,
 		"objective": "Destroy a Sentinel",
-		"hint": "Sentinels carry strong shields. Combine lasers with {rocket} rockets; your research applies in every fight.",
+		"hint": "Find a Sentinel in M1. Sato's sensors will record the shield collapse automatically.",
 		"briefing": "One more reading. I need to watch a Sentinel shield collapse against your countermeasures. Bring one down and my sensors will do the rest.",
 		"done": "There it is. Their shield pattern shifts with every hit, but it is a pattern. With enough research we can stay ahead of it.",
 	},
@@ -183,7 +183,7 @@ const STEPS: Array[Dictionary] = [
 		"map": 0, "position": Vector3(1220, 690, -1010), "radius": 22.0, "site": "Aerial spool", "required": 1,
 		"credits": 1800, "research": 0,
 		"objective": "M1 / Recover the aerial",
-		"hint": "Select the gold objective on {sector_map}. Hold {cruise} with thrust for long flights. Slow near the spool.",
+		"hint": "Follow the gold marker out to Aegis. Slow down as you approach the spool.",
 		"briefing": "There is a gap in the Sentinel shield cycle. I can hear a woman counting in it. Find the loose aerial from Aegis. I want a longer sample.",
 		"done": "She reaches nineteen. Then the carrier cuts out.",
 	},
@@ -243,7 +243,7 @@ const STEPS: Array[Dictionary] = [
 		"credits": 3400, "research": 0,
 		"objective": "M2 / Stop Skirmishers",
 		"hint": "Select Skirmishers on {sector_map}. Their patrols stay close to the central gates.",
-		"briefing": "Traffic at Kepler is up a hundredfold. Break the patrol covering the ore carriers. We need a look at their manifests.",
+		"briefing": "The gate to M2 takes you to Kepler. Skirmishers are escorting the ore carriers. Break their patrol so we can read the manifests.",
 		"done": "They're dumping refined metals overboard to make room for raw Cinderite.",
 	},
 	{
@@ -472,89 +472,27 @@ const STEPS: Array[Dictionary] = [
 		"done": "They turned. The fleet jumped after the decoys. Outpost 01 is safe. We shut down every transmitter, but Vale kept counting. At twenty, she said your name.",
 	},
 ]
-# Controls taught by each step's pop-up: input actions shown as key caps, then the
-# explanation. A row is ticked when the pilot presses any of its actions.
+# One introduction per skill. The target card already teaches locking and
+# firing, and the station panels teach their own shortcuts.
 const CONTROLS := {
 	"comms_check": [
 		[["steer"], "Hold and move mouse to steer"],
 		[["forward", "backward"], "Thrust forward / reverse"],
 		[["strafe_left", "strafe_right"], "Strafe sideways"],
 	],
-	"survey_run": [
-		[["sector_map"], "Map: click the survey point"],
-		[["autopilot"], "Autopilot to your selection"],
-		[["boost"], "Boost while energy lasts"],
-	],
-	"dead_air": [
-		[["cruise"], "Hold with thrust for cruise"],
-		[["field_journal"], "Explore nearby transmissions"],
-		[["autopilot"], "Fly to a plotted signal"],
-	],
+	"survey_run": [[["sector_map"], "Inspect the gold Survey point"]],
+	"survey_course": [[["autopilot"], "Fly the plotted course"]],
 	"ring_scan": [
 		[["move_up", "move_down"], "Climb / descend"],
-		[["backward"], "Reverse to stop in the field"],
 		[[HudLayout.ACTION], "Arrange HUD panels"],
 	],
-	"first_contact": [
-		[["cycle_target"], "Lock the alien nearest your aim"],
-		[["select_target"], "Or click a ship to lock it"],
-		[["fire"], "Toggle automatic lasers"],
-	],
-	"heavier_resistance": [
-		[["rocket"], "Fire a single rocket"],
-		[["launcher"], "Load, then fire launcher"],
-		[["quickslot_1", "quickslot_2"], "Switch laser ammunition"],
-	],
-	"black_box": [
-		[["sector_map"], "Find the recorder on the map"],
-		[["autopilot"], "Autopilot stops right at it"],
-	],
-	"field_salvage": [
-		[["cycle_target"], "Lock an alien"],
-		[["fire"], "Destroy it, fly into its loot"],
-	],
-	"beacon_parts": [
-		[["repair"], "Repair at the outpost"],
-		[["station_shop"], "Shop and sell spare cargo"],
-		[["contracts"], "Quests: deliver Cinderite"],
-	],
-	"light_beacon": [
-		[["ship_equipment"], "Fit equipment at the station"],
-		[["move_up", "move_down"], "Climb / descend to the mast"],
-	],
-	"standing_orders": [
-		[["contracts"], "Open Quests and accept a hunt"],
-		[["jump_gate"], "Jump through a gate (later)"],
-	],
-	"industry_online": [
-		[["pause_game"], "Menu, then FOUNDRY"],
-		[["contracts"], "Quests: reread the briefing"],
-	],
-	"countermeasures": [
-		[["sector_map"], "Map: select Outpost 01"],
-		[["autopilot"], "Autopilot home"],
-		[["pause_game"], "Menu, then RESEARCH"],
-	],
-	"raw_supply": [
-		[["pause_game"], "Menu, then FOUNDRY"],
-		[["contracts"], "Quests: reread the briefing"],
-	],
-	"field_test": [
-		[["cycle_target"], "Lock an alien"],
-		[["fire"], "Toggle automatic lasers"],
-		[["contracts"], "Take a hunt for the same kills"],
-	],
-	"supply_line": [
-		[["pause_game"], "Menu, then FOUNDRY > Transport"],
-		[["station_shop"], "Shop: sell delivered cargo"],
-	],
-	"shield_samples": [
-		[["rocket"], "Fire a single rocket"],
-		[["launcher"], "Load, then fire launcher"],
-		[["repair"], "Repair between fights"],
-	],
+	"single_rocket": [[["rocket"], "Fire one rocket"]],
+	"load_rack": [[["launcher"], "Load rack, press again to fire"]],
+	"fire_rack": [[["launcher"], "Fire the loaded rack"]],
+	"dead_air": [[["cruise"], "Hold with thrust for cruise"]],
+	"thread_the_eye": [[["field_journal"], "Explore nearby signals"]],
 }
-# Rows may also name HudLayout.ACTION, ticked when the pilot opens the HUD editor.
+# Story steps with physical sites in space.
 const POSITIONAL := ["reach", "scan", "recover", "route"]
 const BEACON_STEP := 8
 
@@ -763,7 +701,7 @@ static func hint(step: Dictionary, source_map: int = -1) -> String:
 	if source_map >= 0 and step.has("map") and source_map != step["map"]:
 		var hop := SectorMaps.first_hop(source_map, step["map"])
 		if hop >= 0:
-			text = "{sector_map} / Connected maps: select %s. Fly within 50 m of the %s gate and press {jump_gate}." % [SectorMaps.code(step["map"]), SectorMaps.code(hop)]
+			text = "On {sector_map}, select %s in Connected maps. Fly within 50 m of the %s gate." % [SectorMaps.code(step["map"]), SectorMaps.code(hop)]
 	var start := text.find("{")
 	while start >= 0:
 		var finish := text.find("}", start)

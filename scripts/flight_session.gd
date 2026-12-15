@@ -95,6 +95,7 @@ var preview_tools_enabled: bool = false
 var preview_pilots: PackedStringArray = []
 var lab_clock: float = 0.0
 var jump_pending := false
+var prompt_after := 0
 var jump_cover: CanvasLayer
 var jump_until: Dictionary[int, int] = {}
 ## Netcode measurements; see NetStats. Clients feed and the F8 overlay reads them.
@@ -1051,19 +1052,17 @@ func flight_launched(id: int, location: Vector3) -> void:
 		sector.main_menu.hide_pages()
 		menu.hide()
 		sector.set_paused(false)
-		sector.notify(launch_notice())
+		sector.notify(LAUNCH_CONFIRMATION)
 		if DisplayServer.get_name() != "headless":
 			BayDeparture.play(sector)
 	elif sector.departure != null:
 		sector.departure.join_launch(ships[id])
 
 
-## The steering reminder, unless an open Controls pop-up already teaches it.
-func launch_notice() -> String:
-	var sites := sector.story_sites
-	if is_instance_valid(sites) and is_instance_valid(sector.hud) and sector.hud.layout.shown("tutorial") and sites.tips.any(func(row: Array) -> bool: return "steer" in row[0]):
-		return LAUNCH_CONFIRMATION
-	return LAUNCH_CONFIRMATION + " Hold %s to steer." % GameSettings.binding_text("steer")
+## This local timer only suppresses premature prompts. The server still
+## decides whether a requested transfer is legal.
+func transit_ready() -> bool:
+	return not jump_pending and sector.player.alive and not sector.preflight and Time.get_ticks_msec() >= prompt_after
 
 
 func peer_left(id: int) -> void:
@@ -1671,6 +1670,7 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 	profile_revisions.clear()
 	jump_pending = false
 	jump_until.clear()
+	prompt_after = 0
 	send_clock = 0.0
 	if sector.dedicated_server:
 		status = message
@@ -1791,7 +1791,7 @@ func request_jump() -> void:
 			nearest = distance
 			destination = map
 	if destination < 0:
-		sector.notify("Fly within 50 m of a gate, then press %s to jump." % GameSettings.binding_text("jump_gate"))
+		sector.notify("Fly within 50 m of a gate to jump.")
 		return
 	if not sector.map_scenery.has(destination) and DisplayServer.get_name() != "headless":
 		# Present a frame before synchronous geometry construction on first entry.
@@ -1979,14 +1979,12 @@ func loot_for_map(map: int) -> Dictionary:
 	return result
 
 
-static func arrival_notice(map: int, include_hint := true) -> String:
-	var arrival := "Arrived at %s." % SectorMaps.MAPS[map]["name"]
-	if include_hint:
-		arrival += " Gates are protected; press %s nearby to return." % GameSettings.binding_text("jump_gate")
-	return arrival
+static func arrival_notice(map: int) -> String:
+	return "Arrived at %s." % SectorMaps.MAPS[map]["name"]
 
 
 func finish_local_jump(local_relay: bool = false) -> void:
+	prompt_after = Time.get_ticks_msec() + int(SectorMaps.JUMP_COOLDOWN * 1000)
 	sector.player.velocity = Vector3.ZERO
 	sector.player.pending_look = Vector2.ZERO
 	sector.player.radiation_exposure = 0.0
@@ -2000,7 +1998,7 @@ func finish_local_jump(local_relay: bool = false) -> void:
 	if local_relay:
 		sector.notify("Local transit complete  /  %s" % ExpeditionSites.NAMES[sector.map_id])
 	elif not arena.is_empty():
-		sector.notify("Entered the %s. The gate behind you returns to M1 between waves (%s)." % [GalaxyGates.info(arena)["arena"], GameSettings.binding_text("jump_gate")])
+		sector.notify("Entered the %s. The exit opens between waves." % GalaxyGates.info(arena)["arena"])
 	else:
 		sector.notify(arrival_notice(sector.map_id))
 	WarpTransit.play(sector)

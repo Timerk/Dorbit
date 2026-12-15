@@ -1236,6 +1236,8 @@ func activate_map(map: int) -> void:
 				loot.apply_drop(id, loot.drops[id])
 	if is_instance_valid(hud):
 		hud.navigation.waypoint_key = "station" if map == 0 else "gate%d" % SectorMaps.links(map, open_rift).keys()[0]
+		hud.navigation.manual_waypoint = false
+		hud.navigation.guided_step = -1
 		hud.navigation.reset_view()
 		hud.navigation.close_overview(false)
 	SectorBackdrop.activate(self, map)

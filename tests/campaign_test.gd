@@ -99,7 +99,7 @@ func check_intercept(server: Sector, pilot: Sector, site: Dictionary) -> void:
 
 func run() -> void:
 	var directions := Story.hint(Story.STEPS[Story.index("frontier_watch")], 0)
-	check(directions.contains("M4") and directions.contains("M2") and directions.contains(GameSettings.binding_text("jump_gate")), "Off-map hints give the final sector, next gate and bound jump key")
+	check(directions.contains("M4") and directions.contains("M2") and directions.contains("50 m") and not directions.contains("to jump"), "Off-map hints give the destination and approach before jumping")
 	var server := make_sector("CampaignServer", true, CONTRACT_PORT)
 	var pilot := make_sector("CampaignPilot")
 	await connect_pilot(pilot, 0)

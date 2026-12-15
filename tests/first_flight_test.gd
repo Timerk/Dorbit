@@ -351,17 +351,73 @@ func check_compact_hints(hud: FlightHud) -> void:
 	bar.update_geometry()
 
 
+func check_rocket_lessons(client: Sector) -> void:
+	var sites := client.story_sites
+	var step := Story.current(client.story_state())
+	var ship := client.player
+	var rack := ship.rockets
+	var original := rack.state()
+	var ammo := ship.ammo.duplicate()
+	var origin := ship.position
+	# Live patrols can be returning or destroyed by the wingman by this point.
+	var enemy := Alien.new()
+	enemy.render_enabled = false
+	client.add_child(enemy)
+	check(sites.tips.is_empty(), "Rockets wait for a lock")
+	ship.position = Sector.STATION_POSITION + Vector3.BACK * 400.0
+	enemy.position = ship.position + Vector3.LEFT * 80.0
+	client.select_target(enemy)
+	enemy.returning = true
+	sites.track_tips(step, 0.1)
+	check(sites.tips.is_empty(), "A returning enemy cannot be engaged and gives no rocket lesson")
+	enemy.returning = false
+	sites.track_tips(step, 0.1)
+	check(sites.tips == Story.CONTROLS["single_rocket"], "The starter ship learns only its single rocket")
+	client.select_target(null)
+	sites.track_tips(step, 0.1)
+	check(sites.tips.is_empty(), "Losing the target clears the prompt")
+	client.select_target(enemy)
+	rack.equip(3)
+	ship.ammo[rack.launcher_type] = 0
+	sites.track_tips(step, 0.1)
+	check(sites.tips.is_empty(), "A dry launcher teaches nothing and the single rocket lesson stays closed")
+	ship.ammo[rack.launcher_type] = 3
+	enemy.position = ship.position + Vector3.LEFT * 900.0
+	sites.track_tips(step, 0.1)
+	check(sites.tips.is_empty(), "An out-of-range lock does not introduce the launcher")
+	enemy.position = ship.position + Vector3.LEFT * 80.0
+	check(sites.next_lesson(Story.STEPS[Story.index("shield_samples")]) == "load_rack", "Pilots fitting a launcher later can learn it on a later hunt")
+	check(sites.next_lesson(Story.STEPS[Story.index("first_contact")]).is_empty(), "First Contact stays focused on locking and firing")
+	sites.track_tips(step, 0.1)
+	check(sites.tips == Story.CONTROLS["load_rack"], "A fitted and supplied launcher gets its own lesson")
+	rack.loaded = 2
+	sites.track_tips(step, 0.1)
+	check(sites.tips.is_empty(), "Loading does not open a second launcher lesson")
+	client.select_target(null)
+	enemy.free()
+	ship.position = origin
+	ship.ammo = ammo
+	rack.apply_state(original)
+
+
 func check_small_arrival(client: Sector) -> void:
 	var hud := client.hud
 	var original_size := hud.size
-	var original_toast := client.toast
-	var arrival := FlightSession.arrival_notice(client.map_id)
-	client.toast = arrival
-	check(hud.context_toast(true) == "Arrived at M1 / Outpost 01.", "The live protected gate prompt leaves just the destination in the toast")
-	check(hud.context_toast(false) == arrival, "Outside jump range the full arrival instructions remain")
-	client.toast += " Hold RMB to steer."
-	check(hud.context_toast(true) == client.toast, "An appended reminder survives the gate prompt")
-	client.toast = original_toast
+	var origin := client.player.position
+	var gate := SectorMaps.gate_position(0, 1)
+	check(FlightSession.arrival_notice(0) == "Arrived at M1 / Outpost 01.", "Arrival no longer repeats the jump binding")
+	client.player.position = gate + Vector3.RIGHT * 51.0
+	check(hud.gate_prompt(1).is_empty(), "Jump remains hidden outside the gate")
+	client.player.position = gate + Vector3.RIGHT * 50.0
+	check(hud.gate_prompt(1).begins_with(GameSettings.binding_text("jump_gate") + " / JUMP TO M2"), "The gate shows the bound jump key exactly at 50 m")
+	check(hud.gate_prompt(1, true) == GameSettings.binding_text("jump_gate") + " / JUMP", "A custom HUD can show a compact jump key in guidance")
+	client.session.jump_pending = true
+	check(hud.gate_prompt(1, true).is_empty(), "A pending transfer suppresses the compact prompt")
+	client.session.jump_pending = false
+	client.session.prompt_after = Time.get_ticks_msec() + 2000
+	check(hud.gate_prompt(1).is_empty(), "A stabilizing gate withholds the prompt")
+	client.session.prompt_after = 0
+	client.player.position = origin
 
 	# Measured below the opening transmission at 960 x 600. Even a single
 	# line would run into the ship card, before adding the arrival toast.
@@ -587,7 +643,8 @@ func run() -> void:
 	await settle(0.3)
 	check(layout.shown("radar") and layout.shown("guidance") and layout.shown("controls") and not layout.shown("station") and not layout.shown("target"), "Survey Run brings back the radar, destination card and control hints")
 	check(not hud.focus_rendezvous(Story.site(client.story_state(), client.map_id)), "Survey Run restores navigation markers at the outpost")
-	check(client.session.launch_notice().contains(GameSettings.binding_text("steer")), "Without a steering pop-up the launch notice teaches steering")
+	hud.refresh_control_hints(14)
+	check(not hud.control_hints.any(func(h: Array): return h[2] in ["Target", "Fire", "Cruise", "Jump"]), "Survey Run keeps future controls off the hint strip")
 	check(navigation.map_button.visible, "The revealed radar's buttons work again")
 	check(hud.tutorial_rect().position.y > navigation.guidance_rect().end.y, "Controls tips return below the destination card")
 	# An idle repair robot away from the outpost waits for the station shortcuts.
@@ -621,29 +678,26 @@ func run() -> void:
 	client.story_sites.set_process(true)
 	await at_step(client, Story.index("survey_run"))
 	await at_step(client, Story.index("ring_scan"))
-	check(client.story_sites.tips == Story.CONTROLS["ring_scan"] and Story.CONTROLS["ring_scan"].any(func(row: Array) -> bool: return row[0] == [HudLayout.ACTION]), "Ring Scan's controls pop-up teaches the HUD editor")
-	check(Story.hint(Story.current(client.story_state())).contains(GameSettings.binding_text(HudLayout.ACTION)), "The Ring Scan hint names the HUD editor chord")
-	var row := Story.CONTROLS["ring_scan"].find_custom(func(tip: Array) -> bool: return tip[0] == [HudLayout.ACTION])
-	check(not client.story_sites.tips_used[row], "The HUD editor row starts unticked")
-	layout.set_editing(true)
-	check(layout.editing and client.story_sites.tips_used[row], "Opening the HUD editor ticks its row")
-	layout.set_editing(false)
+	check(client.story_sites.tips.is_empty(), "Revisiting Ring Scan does not repeat the editor lesson")
 	await at_step(client, Story.index("first_contact") - 1)
 	check(not layout.shown("target") and await bar_slots(client) == starter_bar, "The target card and unused quickslots stay hidden before First Contact")
 	await at_step(client, Story.index("first_contact"))
 	check(layout.shown("target") and await panel_drawn(client, "target"), "First Contact brings back the target card")
 	hud.combat_remaining = 3.0
-	check(not hud.fold_flight_tips(), "Combat keeps the full targeting and fire instructions")
+	check(client.story_sites.tips.is_empty(), "First Contact leaves targeting and fire instructions on the target panel")
 	hud.combat_remaining = 0.0
 	check(await bar_slots(client) == starter_bar, "Unused quickslots stay hidden during First Contact")
 	await at_step(client, Story.index("heavier_resistance"))
-	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS and bar_packed(client), "Heavier Resistance brings back the whole quickslot bar")
+	check(await bar_slots(client) == starter_bar and bar_packed(client), "Heavier Resistance keeps unfitted launcher slots hidden")
+	check_rocket_lessons(client)
 	var original_scale := client.settings.hud_scale
 	client.settings.hud_scale = 1.15
 	await resize(client, Vector2i(1920, 1080))
+	client.story_sites.set_process(false)
+	client.story_sites.tips = Story.CONTROLS["single_rocket"]
 	hud.combat_remaining = 3.0
-	check(await panel_drawn(client, "tutorial") and hud.tip_keys.size() == 3,
-		"Combat keeps all three Heavier Resistance bindings visible")
+	check(await panel_drawn(client, "tutorial") and hud.tip_keys.size() == 1,
+		"Combat keeps the contextual rocket binding visible")
 	var lesson := hud.tutorial_rect()
 	check(lesson.position.y > navigation.radar_rect().end.y and lesson.end.x == navigation.radar_rect().end.x,
 		"The combat lesson uses the space under the radar")
@@ -654,6 +708,8 @@ func run() -> void:
 	hud.combat_remaining = 0.0
 	check(hud.tutorial_rect().get_center().x == hud.size.x * 0.5, "Controls return to the center after combat")
 	client.settings.hud_scale = original_scale
+	client.story_sites.tips = []
+	client.story_sites.set_process(true)
 	await at_step(client, Story.index("beacon_parts") - 1)
 	check(not layout.shown("station"), "Station shortcuts stay hidden before Beacon Parts")
 	await at_step(client, Story.index("beacon_parts"))

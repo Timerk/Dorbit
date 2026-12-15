@@ -361,25 +361,26 @@ its reading time. Vance's opening line lasts eight seconds. During that
 briefing Operations keeps steering and thrust visible, then the default
 Controls card adds the remaining bindings. Custom layouts keep their choices.
 
-The December 4 request also covered teaching HUD customization. Ring Scan,
-where the pilot holds still for the scan, carries the lesson: its hint and
-Controls pop-up name the Ctrl + Alt chord through `GameSettings.binding_text`,
-and the row ticks when the pilot opens the editor. This adds no story step, so
-step indices, save schema 8 and the network protocol are unchanged. A separate
-"open the HUD editor" step remains possible; it would need a save migration that
-shifts stored step indices and a client-reported completion event.
+The December 15 playtest prompted a second pass on tutorial timing. Opening
+lessons teach steering, the survey map and a plotted course, then vertical
+flight and the HUD editor (Ctrl + Alt) at Ring Scan. Autopilot guidance waits
+for selection of the Survey point. Short transmissions scale with reading
+length. Control cards time out after 12 seconds of visible flight or close
+after use. A lesson appears at most once in the current pilot session.
 
-On 2026-12-08 the user approved three further first-flight reductions. The
-target card waits for First Contact (step 4), the first step that targets an
-alien; a target the pilot locks earlier shows the card as feedback for that
-lock, unless the card was hidden in the HUD editor. The control-hints row
-waits for Survey Run (step 2), so during Comms Check steering is taught by the
-Operations hint and the Controls pop-up, and the launch notice drops its
-"Hold RMB to steer" reminder while an open Controls pop-up teaches steering.
-Until Heavier Resistance (step 5) teaches rockets and ammunition switching, the
-quickslot bar shows only the slots that can act: laser and rocket ammunition the
-ship holds or has selected, single-rocket fire, the equipped launcher, its
-selected ammunition and unload only with a launcher fitted, and usable extras.
+The compass suggests the current objective or the next gate on the way there,
+leaving manual destinations and flight control to the pilot. At First Contact
+the target panel teaches locking and firing. A single rocket prompt waits for
+a valid target in Heavier Resistance. The launcher lesson needs a fitted and
+supplied rack and a target it can engage during a hunt or interception.
+Groundwork uses objective directions and the station's own controls. Dead Air
+introduces cruise and Thread the Eye points out the Discovery Journal. Off-map
+hunts such as Ore Tax guide pilots to the correct gate. Show the jump binding
+within 50 m of an available gate and suppress it during transit and cooldown.
+
+The two introductory chapters keep the quickslot bar limited to the slots
+the pilot can use. Show selected or stocked ammunition, single-rocket fire,
+the equipped launcher and its unload action, and usable extras.
 For a starter ship that is Pulse I, Kite I and rocket fire. The kept slots pack
 together, centred where the full bar sits, and keep their own key labels.
 Loading or firing the launcher never adds or removes a tile, so Load and Fire
@@ -1920,9 +1921,8 @@ kills, pickups and active contracts. It saves each step together with its reward
 delivery and skipping are station transactions that use the existing request
 sequence. Clients present briefings and the contact's closing lines from the
 synchronized step, alongside a flight-card objective, a gold marker and a map
-contact. On 2026-10-20 the user asked for each prologue step to also teach its
-controls: a small HUD pop-up lists that step's key bindings, ticks each one as
-the pilot presses it and closes once all have been tried. Sites, timings,
+contact. The flight HUD introduces each control in context as
+described in the December 15 tutorial revision above. Sites, timings,
 quantities, rewards and dialogue remain provisional
 until playtested. Later chapters and
 shared construction stages are still to be designed.
