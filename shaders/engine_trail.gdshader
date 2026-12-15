@@ -11,6 +11,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 uniform vec4 core_color : source_color = vec4(0.82, 0.97, 1.0, 1.0);
 instance uniform vec4 ion_color : source_color = vec4(0.16, 0.48, 1.0, 1.0);
 instance uniform float core_spacing = 0.0;
+instance uniform float core_decay = 2.6;
 uniform vec4 boost_color : source_color = vec4(0.42, 0.76, 1.0, 1.0);
 uniform vec4 tail_color : source_color = vec4(0.06, 0.16, 0.55, 1.0);
 // Renderer tuning set once on the shared material (CombatVfx.tune_material): Forward+
@@ -69,7 +70,7 @@ void fragment() {
 	// Gas from an annular or divided throat merges into a single stream.
 	float split = core_spacing * (1.0 - smoothstep(0.02, 0.37, along));
 	float edge = x - split;
-	float core = exp(-edge * edge * (10.0 + 92.0 * split)) * pow(max(0.0, 1.0 - along * 2.6), 2.0);
+	float core = exp(-edge * edge * (10.0 + 92.0 * split)) * pow(max(0.0, 1.0 - along * core_decay), 2.0);
 	// Pulses travel down the trail; boost packs them tighter and faster.
 	float pulse = 0.8 + 0.2 * sin((along * mix(7.0, 11.0, boost) - TIME * mix(9.0, 15.0, boost)) * 3.14159 + seed * 5.0);
 	// Patchy breakup along the length: the ribbon tears into drifting clumps and wisps.

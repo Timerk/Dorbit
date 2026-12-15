@@ -42,7 +42,17 @@ func run() -> void:
 	menu.sync_controls()
 	check(sector.settings.vsync and menu.vsync.button_pressed, "Menu reflects the enabled VSync preference")
 	check(menu.panel.visible and not sector.session.menu.visible and sector.paused, "Settings can open before connecting")
+	check(menu.tabs.is_tab_hidden(3), "Connection settings hide offline pilot actions")
+	check(menu.binding_buttons.size() == GameSettings.ACTIONS.size(), "Controls includes every binding")
 	menu.tabs.current_tab = 2
+	await process_frame
+	await process_frame
+	check(menu.preset.global_position.y < menu.hud_scale.global_position.y and menu.reduce_motion.global_position.y < menu.renderer.global_position.y, "Display and interface precede advanced graphics")
+	check(menu.graphics_toggles.film_effects.global_position.y < menu.performance.global_position.y and menu.performance.global_position.y < menu.net_simulator.global_position.y, "Diagnostics follow all visual effects")
+	menu.net_simulator.grab_focus()
+	await process_frame
+	await process_frame
+	check(menu.tabs.get_current_tab_control().get_global_rect().encloses(menu.net_simulator.get_global_rect()), "Keyboard focus scrolls to network diagnostics")
 	menu.frame_rate_limit.grab_focus()
 	await process_frame
 	for code in [KEY_3, KEY_0]:
@@ -193,6 +203,8 @@ func run() -> void:
 			menu.back_button.grab_focus()
 			(menu.tabs.get_tab_control(0) as ScrollContainer).scroll_vertical = 0
 			for tab in range(menu.tabs.get_tab_count()):
+				if menu.tabs.is_tab_hidden(tab):
+					continue
 				menu.tabs.current_tab = tab
 				await process_frame
 				await RenderingServer.frame_post_draw

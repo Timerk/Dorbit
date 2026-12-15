@@ -232,14 +232,14 @@ func ground_hull() -> void:
 	if not hull_only or not is_instance_valid(deck):
 		return
 	var bounds := hull_bounds()
-	floor_height = bounds.position.y - 0.16
+	floor_height = bounds.position.y - (0.05 if spotlight else 0.16)
 	catcher.position = Vector3(bounds.get_center().x, floor_height, bounds.get_center().z)
 	contact.position = catcher.position + Vector3(0, 0.01, 0)
-	(contact.mesh as PlaneMesh).size = Vector2(bounds.size.x, bounds.size.z) * 1.45
+	(contact.mesh as PlaneMesh).size = Vector2(bounds.size.x, bounds.size.z) * (1.75 if spotlight else 1.45)
 	if is_instance_valid(light_pool):
 		light_pool.position = catcher.position + Vector3(0, 0.005, 0)
-		var reach := maxf(bounds.size.x, bounds.size.z) * 2.4
-		(light_pool.mesh as PlaneMesh).size = Vector2(reach, reach)
+		# Same marked bay for every ship so a small hull still reads as small.
+		(light_pool.mesh as PlaneMesh).size = Vector2(10, 10)
 	if is_instance_valid(reflection):
 		room.remove_child(reflection)
 		reflection.queue_free()
@@ -332,9 +332,10 @@ func _process(delta: float) -> void:
 		if idle_hold <= 0.0:
 			idle_time += delta
 			yaw += delta * IDLE_SPEED
-			hull.position.y = sin(idle_time * 0.8) * 0.06
-			hull.rotation.z = sin(idle_time * 0.55) * 0.015
-			sync_reflection()
+			if not spotlight:
+				hull.position.y = sin(idle_time * 0.8) * 0.06
+				hull.rotation.z = sin(idle_time * 0.55) * 0.015
+				sync_reflection()
 			update_camera()
 	if frames_pending > 0:
 		frames_pending -= 1

@@ -72,11 +72,11 @@ func run() -> void:
 
 func check_station_operations(client: Node3D) -> void:
 	var ops := client.get_node("Outpost01/StationOperations") as StationOperations
-	check(ops.multimesh.instance_count <= 128 and ops.multimesh.mesh.get_surface_count() == 1
+	check(ops.multimesh.instance_count <= 160 and ops.multimesh.mesh.get_surface_count() == 1
 		and ops.visibility_range_end == StationOperations.RANGE
 		and ops.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 		"Station activity shares a single small shadowless batch")
-	var on_facade := ops.facade_end > 0 and ops.facade_end <= ops.port
+	var on_facade := ops.facade_end > 0 and ops.facade_end <= ops.tender
 	var faces := {}
 	var mounted: Array[AABB] = []
 	for i in ops.facade_end:
@@ -107,7 +107,7 @@ func check_station_operations(client: Node3D) -> void:
 	var on_deck := true
 	for t in [0.0, 5.0]:
 		var offset := Vector3.UP * StationOperations.inspection_height(t)
-		for i in range(ops.port, ops.shoes):
+		for i in range(ops.starboard, ops.shoes):
 			var bounds := ops.parts[i].translated(offset) * ops.multimesh.mesh.get_aabb()
 			on_rails = on_rails and bounds.position.y > 6.7 and bounds.end.y < 21.3 \
 				and minf(absf(bounds.position.x), absf(bounds.end.x)) > 20.25 and bounds.end.z < 10.3
@@ -117,7 +117,7 @@ func check_station_operations(client: Node3D) -> void:
 			var bounds := ops.parts[i].translated(offset) * ops.multimesh.mesh.get_aabb()
 			on_deck = on_deck and bounds.end.y < -8.65 and bounds.end.z < 14.25 \
 				and absf(absf(bounds.get_center().x) - 4.68) < 0.01
-	check(on_rails and on_deck, "Crawlers and release shoes stay on the tank ladders and deck tracks")
+	check(on_rails and on_deck, "The crawler and release shoes stay on the tank ladder and deck tracks")
 	check(StationOperations.inspection_height(5.0) - StationOperations.inspection_height(0.0) > 10
 		and StationOperations.inspection_height(5.0) == StationOperations.inspection_height(5.3),
 		"Inspection units traverse the tank and dwell at the landing")
@@ -341,6 +341,22 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		and surface.metallic_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_BLUE,
 		"Foreground rocks have a detail normal and share packed mineral, roughness and occlusion data")
 	check(rock.mesh.get_faces().size() <= 5000 * 3, "Foreground rock geometry fits its authoring budget")
+	var grit := backdrop.get_node("MineralGrit") as MultiMeshInstance3D
+	var grit_surface := grit.material_override as ShaderMaterial
+	check(grit.multimesh.mesh is QuadMesh and grit.multimesh.use_custom_data
+		and grit.multimesh.instance_count == SectorBackdrop.GRIT_GROUPS * 3
+		and grit.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"Local mineral fragments share one shadowless quad batch")
+	check(grit.global_position == SectorMaps.origin(map)
+		and grit.custom_aabb.has_point(Vector3.RIGHT * Sector.MAP_RADIUS)
+		and grit_surface.get_shader_parameter("span") == SectorBackdrop.GRIT_SPAN,
+		"Fragment field follows its sector and stays in view at the flight boundary")
+	check(grit_surface.get_shader_parameter("mineral") == SectorBackdrop.ROCK_TINTS[map]
+		and (flight.get_node("Sun") as DirectionalLight3D).basis.z.is_equal_approx(grit_surface.get_shader_parameter("sun_direction")),
+		"Local fragments inherit the sector minerals and sun direction")
+	check(grit_surface.get_shader_parameter("station_radius") == (Sector.PROTECTION_RADIUS if map == 0 else 0.0)
+		and grit_surface.get_shader_parameter("station_position") == Sector.STATION_POSITION,
+		"Only Outpost 01 clears the fragment field around station services")
 	var previous_drift := INF
 	for variant in range(3):
 		var belt := backdrop.get_node("AsteroidBelt%d" % variant) as SectorBackdrop.BeltLayer

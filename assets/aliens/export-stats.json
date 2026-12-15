@@ -1,29 +1,29 @@
 {
   "Scout": {
-    "triangles": 42936,
+    "triangles": 45920,
     "materials": 7,
-    "bytes": 12290304,
+    "bytes": 12594672,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 7.547966,
     "bounds_godot": [
       4.864836,
-      1.061592,
-      5.672582
+      2.99,
+      4.936098
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Sentinel": {
-    "triangles": 44576,
+    "triangles": 48012,
     "materials": 7,
-    "bytes": 12415576,
+    "bytes": 12766040,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 9.702295,
     "bounds_godot": [
       6.378223,
-      1.598126,
-      7.134339
+      3.72,
+      6.293997
     ],
     "forward": "-Z",
     "up": "+Y",

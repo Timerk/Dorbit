@@ -36,7 +36,11 @@ void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float radius = length(p);
 	float t = clamp(progress, 0.0, 1.0);
-	float front = mix(0.35, 0.92, 1.0 - (1.0 - t) * (1.0 - t));
+	float front = mix(0.22, 0.90, 1.0 - (1.0 - t) * (1.0 - t));
+	// Skip both screen reads outside the moving shell.
+	if (radius > front + 0.21 || radius < front - 0.36) {
+		discard;
+	}
 	// Polar noise erodes the band into uneven, broken arcs of hot air.
 	float angle = atan(p.y, p.x) / 6.2831853 + 0.5;
 	vec2 polar = vec2(angle * 9.0 + seed * 13.0, radius * 3.0 - t * 1.5);
@@ -44,11 +48,15 @@ void fragment() {
 	float thickness = 0.09 * (0.6 + 0.8 * n);
 	float gap = (radius - front + (n - 0.5) * 0.06) / thickness;
 	float band = exp(-gap * gap * 1.6) * smoothstep(0.25, 0.65, n);
-	float fade = (1.0 - t) * (1.0 - t) * strength * (1.0 - smoothstep(0.9, 1.0, radius));
+	// Narrow compressed edge followed by diffuse, cooler vented gas.
+	float crest = exp(-gap * gap * 8.0) * (0.25 + 0.75 * n);
+	float wake = exp(-pow(abs(gap + 1.05), 2.0) * 1.35) * smoothstep(0.32, 0.78, n);
+	float fade = (1.0 - smoothstep(0.12, 1.0, t)) * strength * (1.0 - smoothstep(0.9, 1.0, radius));
 	vec2 normal = radius > 0.001 ? p / radius : vec2(0.0);
-	vec2 bend = normal * band * fade * 0.018 * vec2(1.0, -1.0);
+	vec2 bend = normal * band * fade * 0.011 * vec2(1.0, -1.0);
 	vec3 straight = texture(screen_texture, SCREEN_UV).rgb;
 	vec3 bent = texture(screen_texture, SCREEN_UV - bend).rgb;
 	vec3 refraction = max(bent - straight, vec3(0.0)) * 1.5;
-	ALBEDO = refraction + rim_color.rgb * band * fade * 0.18 * rim_gain;
+	vec3 vapor = mix(rim_color.rgb, vec3(0.48, 0.64, 0.78), smoothstep(0.1, 0.72, t));
+	ALBEDO = refraction + vapor * (band * 0.12 + crest * 0.31 + wake * 0.13) * fade * rim_gain;
 }

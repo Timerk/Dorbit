@@ -100,6 +100,8 @@ func run() -> void:
 		clients[index].session.credential_id = "pilot%d" % index
 		clients[index].session.credential_token = test_token(index)
 		clients[index].session.join("127.0.0.1", test_port(24683))
+		# Authenticate in order so the second pilot occupies the outer berth.
+		await wait_until(func(): return server.session.ships.size() == index + 1 and clients[index].session.active)
 	await wait_until(func(): return server.session.ships.size() == 2 and first.session.active and second.session.active)
 	check(server.session.ships.size() == 2, "Two authenticated pilots connect")
 	if server.session.ships.size() != 2:
@@ -114,12 +116,27 @@ func run() -> void:
 		BayDeparture.play(first)
 	var departure := first.departure
 	var other_id := second.multiplayer.get_unique_id()
+	var joining := server.session.ships[other_id]
+	joining.set_ship_model("phoenix")
 	second.session.launch()
 	check(await wait_until(func(): return not second.preflight and first.session.ships.has(other_id)), "The first pilot sees the second pilot launch")
 	await process_frame
 	check(is_instance_valid(departure) and first.departure == departure and departure.current and not first.hud.visible, "A remote pilot launching leaves the local departure camera in control")
 	if is_instance_valid(first.departure):
+		departure.set_process(false)
+		await replicate(server)
+		var outside := first.session.ships[other_id]
+		departure.elapsed = BayDeparture.CUT + 0.3
+		departure.frame(0.0)
+		check(outside.ship_model == "phoenix" and outside.model == departure.escort_model and outside.model.visible,
+			"The first public snapshot replaces the launch placeholder with the equipped hull")
+		check(outside.model.global_position.distance_to(outside.global_position) > 5.0 and outside.global_position.is_equal_approx(joining.position),
+			"Only the joining model travels through the cinematic")
 		first.departure.finish()
+		check(outside.model.position.is_zero_approx() and outside.exhaust.is_processing()
+			and is_equal_approx(outside.exhaust.plume_surface.get_shader_parameter("throttle"), ShipExhaust.IDLE_THROTTLE),
+			"Skipping during the bank restores the remote model and its rendered idle throttle immediately")
+	joining.set_ship_model("liberator")
 	check(first.player.camera.current and first.hud.visible, "The local chase view resumes after departure")
 	await replicate(server)
 	var id := first.multiplayer.get_unique_id()

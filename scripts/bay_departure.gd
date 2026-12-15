@@ -12,8 +12,14 @@ const DURATION := 3.65
 var sector: Sector
 var hull: Node3D
 var drive: ShipExhaust
+var service: BayService
 var elapsed := 0.0
 var destination: Vector3
+var escort: Pilot
+var escort_model: Node3D
+var escort_drive: ShipExhaust
+var escort_spawn: Transform3D
+var escort_rest: Transform3D
 
 
 static func play(client: Sector) -> void:
@@ -38,6 +44,10 @@ func _ready() -> void:
 	drive = ShipExhaust.attach(hull, pilot)
 	drive.set_process(false)
 	drive.tracking = true
+	service = BayService.new()
+	service.top_level = true
+	add_child(service)
+	service.global_position = Sector.STATION_POSITION
 	# Raking light from the bay mouth carries the hull detail through the turn.
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(-2.8, 3.6, -2.0)
@@ -70,6 +80,8 @@ func _process(delta: float) -> void:
 
 
 func frame(delta: float) -> void:
+	if is_instance_valid(escort):
+		present_escort(delta)
 	var origin := Sector.STATION_POSITION
 	var spool := smoothstep(0.12, 0.85, elapsed)
 	var rise := smoothstep(0.1, CUT, elapsed)
@@ -111,14 +123,90 @@ func frame(delta: float) -> void:
 		look_at(point + tangent * 0.95 + Vector3.UP * 0.65)
 		global_basis = global_basis.slerp(chase.global_basis, settle)
 		fov = lerpf(45.0, chase.fov, smoothstep(0.12, 1.0, t))
+	service.visible = elapsed < CUT
+	if service.visible:
+		service.present(elapsed, spool, hull.global_position - origin, drive.ion_color)
 	drive.throttle = lerpf(ShipExhaust.IDLE_THROTTLE, 0.92, spool * (1.0 - smoothstep(CUT, DURATION, elapsed)))
 	drive.record_trail(delta)
 	drive.present()
 
 
+## Only stage a newly launched neighbor in the outside lane. Established
+## traffic and pilots already flying must stay at their replicated poses.
+func join_launch(peer: Pilot) -> void:
+	if elapsed >= 1.0 or is_instance_valid(escort) or peer == sector.player \
+			or not is_instance_valid(peer.model) or not peer.model.is_visible_in_tree() \
+			or not peer.global_position.is_equal_approx(destination + Vector3.RIGHT * 6.0):
+		return
+	escort = peer
+	escort_spawn = peer.global_transform
+	stage_escort_model()
+
+
+func stage_escort_model() -> void:
+	escort_model = escort.model
+	escort_rest = escort_model.transform
+	escort_drive = escort.exhaust
+	escort_drive.set_process(false)
+	escort_drive.tracking = true
+	escort_model.hide()
+
+
+func present_escort(delta: float) -> void:
+	if not escort.alive or not is_instance_valid(escort.model) \
+			or not escort.is_visible_in_tree() or not escort.global_transform.is_equal_approx(escort_spawn):
+		release_escort()
+		return
+	# Spawn precedes the public fitting snapshot. The pilot replaces and
+	# frees the placeholder model when its equipped hull arrives.
+	if escort.model != escort_model:
+		stage_escort_model()
+	if elapsed < CUT:
+		return
+	# The second hull emerges behind and above the first, climbing over
+	# its turn. The final tangent meets the resting pilot's forward axis.
+	var t := clampf((elapsed - CUT) / (DURATION - CUT), 0.0, 1.0)
+	var u := t * (2.0 - t)
+	var start := Sector.STATION_POSITION + Vector3(5, 0.5, 9)
+	var end := escort_spawn.origin
+	var a := start + Vector3.BACK * 21
+	var b := end + Vector3.BACK * 21
+	var arch := u * (1.0 - u)
+	var point := start.bezier_interpolate(a, b, end, u) + Vector3.UP * 45.0 * arch * arch
+	var tangent := start.bezier_derivative(a, b, end, u) + Vector3.UP * 90.0 * arch * (1.0 - 2.0 * u)
+	var direction := tangent.normalized()
+	var turn := Basis.looking_at(direction).rotated(direction, -0.26 * sin(PI * u))
+	escort_model.global_transform = Transform3D(turn, point) * escort_rest
+	escort_model.show()
+	escort_drive.throttle = lerpf(0.78, ShipExhaust.IDLE_THROTTLE, smoothstep(0.12, 0.94, t))
+	escort_drive.record_trail(delta)
+	escort_drive.present()
+
+
+func release_escort() -> void:
+	if is_instance_valid(escort_model):
+		escort_model.transform = escort_rest
+		escort_model.show()
+	if is_instance_valid(escort_drive):
+		escort_drive.tracking = false
+		escort_drive.throttle = ShipExhaust.IDLE_THROTTLE
+		escort_drive.clear_trail()
+		if escort_drive.is_inside_tree():
+			escort_drive.present()
+		escort_drive.set_process(true)
+	escort_drive = null
+	escort_model = null
+	escort = null
+
+
+func _exit_tree() -> void:
+	release_escort()
+
+
 func finish() -> void:
 	if is_queued_for_deletion():
 		return
+	release_escort()
 	sector.player.model.show()
 	sector.player.camera.make_current()
 	sector.departure = null

@@ -31,6 +31,9 @@ var fitting_stats := Equipment.StatsCache.new()
 var ship_title: Label
 var ship_art: ShipHangarPreview
 var ship_choice: OptionButton
+var hull_readout: Label
+var preview_ship := ""
+var preview_hp := -1.0
 var activate_button: Button
 var owned_ships: Array[String] = []
 var slot_rows: VBoxContainer
@@ -73,17 +76,21 @@ func _ready() -> void:
 	ship_art.idle_orbit = true
 	ship_art.distance = 7.8
 	ship_art.spotlight = true
-	ship_art.custom_minimum_size = Vector2(0, 180)
+	ship_art.custom_minimum_size = Vector2(0, 152)
 	ship_art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ship_rows.add_child(ship_art)
+	hull_readout = StationUi.text(ship_rows, "", 18)
+	hull_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hull_readout.autowrap_mode = TextServer.AUTOWRAP_OFF
+	hull_readout.add_theme_font_override("font", StationUi.BOLD)
 	activate_button = StationUi.button(ship_rows, "ACTIVE", activate_selected)
 	StationUi.primary(activate_button)
 	var fitting := StationUi.card(body)
 	fitting.custom_minimum_size.x = 360
 	fitting.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var fitting_rows := StationUi.rows(fitting, 12)
-	StationUi.heading(fitting_rows, "EQUIPMENT", 20)
+	StationUi.heading(fitting_rows, "ACTIVE EQUIPMENT", 20)
 	var fitting_scroll := ScrollContainer.new()
 	fitting_scroll.follow_focus = true
 	fitting_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -182,7 +189,7 @@ func _ready() -> void:
 	var stats_rows := StationUi.rows(specifications, 12)
 	var heading := HBoxContainer.new()
 	stats_rows.add_child(heading)
-	StationUi.heading(heading, "SHIP SPECIFICATIONS", 14, StationUi.MUTED).add_theme_font_override("font", StationUi.tracked(true, 3))
+	StationUi.heading(heading, "ACTIVE SHIP SPECIFICATIONS", 14, StationUi.MUTED).add_theme_font_override("font", StationUi.tracked(true, 3))
 	ship_stats = StationUi.text(heading, "", 14, StationUi.MUTED)
 	ship_stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -332,6 +339,35 @@ func update_capacity(data: Dictionary) -> void:
 		header.text = "%sS   %d / %d" % [kind.to_upper(), used, kinds.values().count(kind)]
 
 
+func update_ship_preview() -> void:
+	if ship_choice.selected < 0:
+		return
+	var id := owned_ships[ship_choice.selected]
+	if preview_ship == id and preview_hp == sector.player.hull:
+		return
+	preview_ship = id
+	preview_hp = sector.player.hull
+	var data := inventory()
+	var stats := fitting_stats.get_stats(data, id)
+	var model: String = stats["model"]
+	if ship_art.model_id != model:
+		ship_title.text = ShipCatalog.info(model)["name"].to_upper()
+		ship_art.set_model(model)
+	# Equipment.apply_stats carries absolute HP across the switch, capped by
+	# the selected fitting including research. Repairs can change HP mid-preview.
+	var maximum: float = stats["hull"]
+	var hp := minf(preview_hp, maximum)
+	var critical := hp <= maximum * FlightHud.HULL_WARNING
+	# Match the conservative whole percent used by the flight warning.
+	var percent := "<1%" if hp > 0 and hp < maximum * 0.01 else "%d%%" % floori(100.0 * (hp / maximum))
+	var line := "%s  %s / %s  %s%s" % [
+		"Hull" if id == data["active_ship"] else "Hull on switch",
+		StationShop.credits_text(roundi(hp)), StationShop.credits_text(roundi(maximum)),
+		percent, "  CRITICAL" if critical else ""]
+	hull_readout.text = line
+	hull_readout.add_theme_color_override("font_color", FlightHud.RED if critical else FlightHud.INK)
+
+
 func activate_selected() -> void:
 	if ship_choice.selected < 0 or not StationUi.blocker(sector).is_empty():
 		return
@@ -365,8 +401,6 @@ func refresh_inventory() -> void:
 	last_revision = int(data["revision"])
 	var model_id: String = ShipCatalog.canonical(data["ships"][data["active_ship"]])
 	rebuild_slots(model_id)
-	ship_title.text = ShipCatalog.info(model_id)["name"].to_upper()
-	ship_art.set_model(model_id)
 	ship_choice.clear()
 	owned_ships.clear()
 	for id: String in data["ships"]:
@@ -374,6 +408,8 @@ func refresh_inventory() -> void:
 		ship_choice.add_item(ShipCatalog.info(data["ships"][id])["name"] + (" (active)" if id == data["active_ship"] else ""))
 		if id == data["active_ship"]:
 			ship_choice.select(owned_ships.size() - 1)
+	preview_ship = ""
+	update_ship_preview()
 	if not data["items"].has(selected_item):
 		selected_item = ""
 	for slot: String in slots:
@@ -712,6 +748,7 @@ func _process(_delta: float) -> void:
 		return
 	fit_window()
 	refresh_inventory()
+	update_ship_preview()
 	var blocked := StationUi.blocker(sector)
 	if not blocked.is_empty() and not preview.text.is_empty():
 		clear_proposal()

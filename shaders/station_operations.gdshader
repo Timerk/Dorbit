@@ -3,6 +3,8 @@ shader_type spatial;
 varying vec4 finish;
 varying vec2 panel;
 varying float flank;
+uniform float gallery_phase = 0.0;
+varying vec3 room_view;
 
 void vertex() {
 	vec3 paint = INSTANCE_CUSTOM.rgb;
@@ -17,6 +19,19 @@ void vertex() {
 	}
 	panel = VERTEX.xy;
 	flank = abs(NORMAL.x);
+	room_view = vec3(0.0);
+	if (energy == -12.0) {
+		// Use the bearing from the forward face to place the back wall
+		// separately so a banking pilot can see past the window mullions.
+		if (NORMAL.z > 0.5) {
+			float width = length(MODEL_MATRIX[0].xyz);
+			vec3 eye = CAMERA_POSITION_WORLD - (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+			room_view = vec3(eye.xy / max(0.5, eye.z), width > 10.0 ? 10.0 : 3.0);
+		} else {
+			paint = vec3(0.09);
+			energy = 0.0;
+		}
+	}
 	if ((energy == -1.0 || energy == -10.0) && flank > 0.5) {
 		panel.x = VERTEX.z;
 	} else if (energy == -6.0) {
@@ -45,7 +60,54 @@ void fragment() {
 	METALLIC = 0.35;
 	ROUGHNESS = 0.47;
 	EMISSION = finish.rgb * max(0.0, finish.a);
-	if (finish.a < -10.5) {
+	if (finish.a < -11.5) {
+		// A recessed control gallery. The two planes behind the windows
+		// give the overhead lamps and consoles different parallax.
+		vec2 uv = vec2((panel.x + 0.5) * room_view.z, panel.y);
+		vec2 aa = max(fwidth(uv) * 0.55, vec2(0.002));
+		vec2 opening = vec2(0.435, 0.37) - abs(vec2(fract(uv.x) - 0.5, uv.y));
+		vec2 mask = smoothstep(-aa, aa, opening);
+		float glass = mask.x * mask.y;
+		// Coordinates in metres relative to the glazing. The shorter
+		// letterbox windows above freight look into a full-height room.
+		vec2 span = room_view.z > 5.0 ? vec2(2.48, 1.52) : vec2(2.387, 2.64);
+		vec2 ray = clamp(room_view.xy, vec2(-3.0), vec2(3.0)) / span;
+		vec2 back = uv - ray * 1.65;
+		vec2 front = uv - ray * 0.42;
+		float detail = 1.0 - smoothstep(0.10, 0.48, max(aa.x, aa.y));
+		// Ceiling strips, structural ribs and a darker wall behind the desks.
+		float cell = fract(floor(back.x) * 0.618 + room_view.z * 0.37);
+		float edge = abs(fract(back.x) - 0.5);
+		float lamp = 1.0 - smoothstep(0.026, 0.05 + aa.y, abs(back.y - 0.23));
+		float strip = 1.0 - smoothstep(0.29, 0.36 + aa.x, edge);
+		float bulkhead = 1.0 - smoothstep(0.43, 0.48 + aa.x, edge);
+		float pool = smoothstep(-0.3, 0.14, back.y) * (1.0 - smoothstep(0.2, 0.38, back.y));
+		float wall = 0.055 + bulkhead * (0.06 + cell * 0.14 + pool * (0.09 + 0.25 * strip));
+		wall += lamp * strip * (0.72 + 0.95 * cell);
+		// The figure leaves the visible deck before the phase wraps.
+		float crossing = fract(gallery_phase + 0.37 * room_view.z + (finish.b > 0.75 ? 0.5 : 0.0));
+		float offset = (room_view.z + 4.0) * crossing - 2.0;
+		vec2 q = (uv - ray * 0.88 - vec2(offset, 0.04)) * span;
+		float head = length(q * vec2(1.12, 0.96)) - 0.124;
+		float torso = length((q + vec2(0.0, 0.57)) * vec2(1.0, 0.51)) - 0.217;
+		float collar = max(abs(q.x) - 0.064, abs(q.y + 0.17) - 0.1);
+		float penumbra = max(aa.x * span.x, aa.y * span.y);
+		float figure = 1.0 - smoothstep(-penumbra, penumbra, min(head, min(torso, collar)));
+		// Group console screens into asymmetric pairs with a dark bezel.
+		vec2 desk = vec2(fract(front.x + 0.18) - 0.5, front.y + 0.135);
+		float monitor = max(abs(desk.x) - 0.155, abs(desk.y) - 0.082);
+		float bevel = max(aa.x, aa.y);
+		float housing = 1.0 - smoothstep(-bevel, bevel, monitor);
+		float screen = 1.0 - smoothstep(0.0, 0.016 + bevel, monitor + 0.03);
+		screen *= smoothstep(0.0, 0.015 + aa.x, abs(desk.x - 0.044));
+		float sill = smoothstep(-0.24, -0.21 + aa.y, front.y);
+		vec3 inside = finish.rgb * wall * (1.0 - figure * 0.95) * sill * (1.0 - housing);
+		inside += vec3(0.03, 0.34, 0.61) * screen;
+		ALBEDO = vec3(0.035, 0.052, 0.07);
+		METALLIC = 0.58;
+		ROUGHNESS = 0.28;
+		EMISSION = mix(finish.rgb * 0.48, inside, detail) * glass * (OUTPUT_IS_SRGB ? 1.06 : 1.35);
+	} else if (finish.a < -10.5) {
 		float r = length(panel);
 		float aa = max(fwidth(r) * 0.5, 0.001);
 		float axle = 1.0 - smoothstep(0.27 - aa, 0.27 + aa, r);

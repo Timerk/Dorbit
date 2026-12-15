@@ -78,11 +78,12 @@ func scroll_map(point: Vector2, up: bool, ctrl: bool = false) -> void:
 
 func check_plot_clearance(navigation: FlightNavigation) -> void:
 	var labels := navigation.plot_labels(true)
-	var bounds := Rect2(Vector2(0, 41), navigation.plot.size - Vector2(0, 41))
+	var top := 41 + navigation.map_type_step * 2
+	var bounds := Rect2(Vector2(0, top), navigation.plot.size - Vector2(0, top))
 	var occupied: Array[Rect2] = [Rect2(navigation.plot_point(sector.player.position), Vector2.ZERO).grow(5)]
 	for contact in navigation.contacts():
 		var position: Vector3 = contact["position"]
-		occupied.append(Rect2(navigation.plot_point(position), Vector2.ZERO).grow(14))
+		occupied.append(Rect2(navigation.plot_point(position), Vector2.ZERO).grow(14 + navigation.map_type_step))
 		occupied.append(Rect2(navigation.plot_point(Vector3(position.x, 0, position.z)), Vector2.ZERO).grow(2))
 	for key: String in labels:
 		var rect := labels[key]
@@ -101,7 +102,7 @@ func check_crowded_outpost(navigation: FlightNavigation) -> void:
 	# Put two markers directly over the original upper-right Outpost caption.
 	navigation.view_yaw = 0
 	navigation.view_pitch = 0
-	var scale := navigation.plot.size.y * 0.44 / Sector.MAP_RADIUS
+	var scale := navigation.plot_radius() / Sector.MAP_RADIUS
 	sector.aliens[0].position = Sector.STATION_POSITION + Vector3(22, 9, 0) / scale
 	sector.aliens[2].position = Sector.STATION_POSITION + Vector3(52, 14, 0) / scale
 	check(navigation.plot_labels().has("station"), "Crowded Outpost keeps its caption")
@@ -146,7 +147,7 @@ func run() -> void:
 		navigation.change_range(1)
 	check(navigation.range_index == navigation.RANGES.size() - 1, "Radar range stops at maximum")
 	navigation.change_range(-2)
-	for pixels in [Vector2i(960, 600), Vector2i(1440, 900), Vector2i(1920, 1080)]:
+	for pixels in [Vector2i(960, 600), Vector2i(1440, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]:
 		root.size = pixels
 		root.content_scale_size = pixels
 		DisplayServer.window_set_size(pixels)
@@ -166,6 +167,14 @@ func run() -> void:
 		await sync_physics()
 		check(navigation.overview.visible and sector.paused and not sector.auto_fire and not sector.player.steering, "M opens overview and releases flight/fire controls")
 		await capture("map-overview-%d" % pixels.x)
+		check_plot_clearance(navigation)
+		var panel := navigation.overview.get_global_rect()
+		check(panel.get_center().distance_to(Vector2(pixels) * 0.5) <= 1, "Map stays centered at %d" % pixels.x)
+		if pixels.x >= 1920:
+			var chart := navigation.plot.get_global_rect()
+			check(chart.size.x >= pixels.x * 0.55 and chart.size.y >= pixels.y * 0.55, "Desktop plot fills most of both axes at %d" % pixels.x)
+			check(navigation.plot_radius() >= pixels.y * 0.26, "Sector projection grows with the chart")
+			check(navigation.plot_labels()["alien1"].size.y >= 24 and navigation.contact_buttons["alien1"].button_pressed, "Selected destination has a large caption and active contact row")
 		check_crowded_outpost(navigation)
 		for button in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			var previous_yaw := navigation.view_yaw

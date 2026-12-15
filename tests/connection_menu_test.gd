@@ -99,10 +99,19 @@ func check_solo() -> void:
 	check(session.session_heading.text.contains("OFFLINE") and session.status_label.text.contains("saved on this device"), "Solo identifies the local save")
 	check(not session.status_label.text.contains("Players") and not session.status_label.text.contains("UDP"), "Solo omits network diagnostics")
 	check(session.online_options.is_visible_in_tree() and not session.address.is_visible_in_tree() and not session.leave_button.is_visible_in_tree(), "Solo offers online options without network fields or Disconnect")
+	for dimensions: Vector2i in [Vector2i(2560, 1440), Vector2i(960, 600)]:
+		client.get_viewport().size = dimensions
+		await settle()
+		var bounds := menu.page_area().grow(1)
+		var graphic := session.signal_panel.get_global_rect()
+		var action := session.online_options.get_global_rect()
+		check(session.signal_panel.is_visible_in_tree() and bounds.encloses(graphic) and bounds.encloses(action), "Station graphic and primary action fit at %s" % dimensions)
+		check(graphic.end.x < action.position.x and action.position.y >= session.status_label.get_global_rect().end.y, "Session details stay clear of the graphic and action at %s" % dimensions)
 	session.online_options.pressed.emit()
 	await settle()
 	check(session.address.has_focus() and session.port_field.is_visible_in_tree() and session.join_button.is_visible_in_tree() and session.host_button.is_visible_in_tree(), "Online options focus the address and expose server actions")
 	check(menu.content_rect().grow(1).encloses(session.menu.get_global_rect()), "Online options fit the small console")
+	check(session.address.get_global_rect().end.x < session.port_field.get_global_rect().position.x, "Address and UDP port have separate editing space")
 	session.address.text = " "
 	session.join_button.pressed.emit()
 	await settle()

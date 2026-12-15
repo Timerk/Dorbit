@@ -25,7 +25,9 @@ const SCORCH_COOLING: float = 2.4
 const SHIELD_TINT := Color("65dfff")
 const HULL_FLASH := Color("ffaf50")
 const FLASH_TINTS: Array[Color] = [Color("ffc46e"), Color("ffd59a"), Color("ffb35a")]
-const SHOCKWAVE_DURATION: float = 0.3
+const SHOCKWAVE_DURATION: float = 0.58
+const COASTING_LIMIT: int = 12 # Two surviving plates each for up to six concurrent kills.
+const COASTING_LIFE: float = 2.65
 const BOOST_BURST_INTERVAL_MSEC: int = 1500
 const SHOCKWAVE_MIN_SIZE: float = 4.5 # Rocket blasts and the smallest hulls skip the heat ring.
 # Forward+ blooms the HDR core. Keep the surrounding light narrow and coloured
@@ -100,6 +102,19 @@ class Breakup:
 	var drift := Vector3.ZERO
 	var rocket := false
 	var reduced := false
+	# At most eight pieces. Offcuts can expire and plates can reparent before confirmation.
+	var panels: Array[WeakRef] = []
+
+	func paint_plating(ship: SpaceShip) -> void:
+		var alien := ship as Alien
+		if alien == null or panels.is_empty():
+			return
+		var tint: Color = alien.tuning()["color"]
+		for panel in panels:
+			var chunk := panel.get_ref() as MeshInstance3D
+			if chunk != null and not chunk.is_queued_for_deletion():
+				chunk.set_instance_shader_parameter("plating", tint)
+		panels.clear()
 
 	func inherit_motion(speed: Vector3, size: float, hit: Vector3 = Vector3.ZERO) -> void:
 		drift = (speed * 0.55).limit_length(size * 1.1) - hit * size * 0.38
@@ -390,7 +405,7 @@ static func explosion(parent: Node3D, location: Vector3, diameter: float, victim
 	if victim == null:
 		effect.set_meta("pending_breakup", wreck)
 	blast(effect, parent, location, size, wreck)
-	paint_plating(effect, victim)
+	wreck.paint_plating(victim)
 	if not wreck.reduced:
 		CameraShake.add(parent, clampf(size / 14.0, 0.25, 0.85), location, 90.0 + size * 10.0)
 
@@ -425,7 +440,7 @@ static func reset(context: Node) -> void:
 	var sector := SectorVisuals.sector_of(context)
 	var scope: Node = sector if sector != null else context
 	var tree := scope.get_tree()
-	for group in ["transient_feedback", "rocket_trails"]:
+	for group in ["transient_feedback", "rocket_trails", "coasting_plates"]:
 		for node in tree.get_nodes_in_group(group):
 			if scope.is_ancestor_of(node):
 				node.queue_free()
@@ -484,21 +499,8 @@ static func snapshot_death(ship: SpaceShip, point: Vector3, buffer: SnapshotBuff
 	if pending != null:
 		var wreck := pending.get_meta("pending_breakup") as Breakup
 		wreck.inherit_motion(speed, size)
-		paint_plating(pending, ship)
+		wreck.paint_plating(ship)
 		pending.remove_meta("pending_breakup")
-
-
-## Keep the ship's armour colour on the surviving panels. An anonymous cue
-## starts with bare metal until a unique death confirms the hull.
-static func paint_plating(effect: CombatEffect, ship: SpaceShip) -> void:
-	var alien := ship as Alien
-	if alien == null or SectorVisuals.effects_quality(effect) < 2:
-		return
-	var material := SectorVisuals.effect_resource("debris_material")
-	var tint: Color = alien.tuning()["color"]
-	for child in effect.get_children():
-		if child is MeshInstance3D and child.material_override == material:
-			child.set_instance_shader_parameter("plating", tint)
 
 
 ## The reliable cue has no identity. Only a unique dead hull at the server
@@ -596,14 +598,14 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 			var delay := 0.0 if index == 0 else randf_range(0.0, 0.12)
 			var spread := 0.0 if index == 0 else randf_range(0.2, 0.4)
 			fire_puff(effect, random_direction() * size * spread, size * randf_range(0.85, 1.25), 1.0 if index == 0 else randf_range(0.6, 0.95), delay)
-	# Stage 3: a heat ring sized to the fireball (about 1.4 times its radius); small
+	# Stage 3: a pressure front beyond the fireball. Small
 	# kills and rocket blasts skip it. High bends the scene; Low shows a soft ring.
 	if size >= SHOCKWAVE_MIN_SIZE and (not high or reduced):
 		var ring := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size, Color(1.0, 0.78, 0.55, 0.3), 0.45)
 		ring.set_instance_shader_parameter("ring", true)
 		effect.create_tween().tween_property(ring, "scale", Vector3(size * 2.8, size * 2.8, 1.0), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	elif size >= SHOCKWAVE_MIN_SIZE:
-		var wave := SectorVisuals.effect_mesh(effect, "glow", "shockwave_material", Vector3.ZERO, Vector3.ONE * size * 3.0)
+		var wave := SectorVisuals.effect_mesh(effect, "glow", "shockwave_material", Vector3.ZERO, Vector3.ONE * size * lerpf(4.6, 3.0, smoothstep(12.0, 30.0, size)))
 		wave.set_instance_shader_parameter("strength", clampf(size / 10.0, 0.6, 1.0))
 		wave.set_instance_shader_parameter("seed", randf())
 		var waves := wave.create_tween()
@@ -612,12 +614,20 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	if high:
 		# Anamorphic streak across the flash.
 		SectorVisuals.glow(effect, Vector3.ZERO, Vector2(size * 4.0, size * 0.16), Color("ffd598"), 0.2).set_instance_shader_parameter("energy", 1.5)
-		SectorVisuals.effect_light(effect, Vector3.ZERO, Color("ffa04a"), maxf(size * 6.0, 20.0), 6.0, 0.7)
+		var light := SectorVisuals.effect_light(effect, Vector3.ZERO, Color("ffa04a"), maxf(size * 6.0, 20.0), 6.0, 0.98 if destruction else 0.7)
+		if light != null and destruction:
+			# Carry the one shared light through the gas towards the far breach.
+			var sweep := func(age: float):
+				var vent := -wreck.frame.x * size * (0.18 if reduced else 0.46)
+				light.position = wreck.drift * age + vent * smoothstep(0.08, 0.48, age)
+				light.light_color = Color("ffa04a").lerp(Color("ef5121"), age)
+			light.create_tween().tween_method(sweep, 0.0, 0.98, 0.98)
 	# Stage 4: sparks, burning debris trails, embers and smoke from the pooled emitters.
 	var scale := size / 8.0
+	var ember_scale := minf(scale * 2.1, scale * 1.2 + 1.5) if destruction and not reduced else scale * 1.2
 	var jet := wreck.frame.x if destruction else normal
 	EffectParticles.burst(parent, "blast_sparks", location, jet, scale * (0.8 if reduced else 1.65), HULL_FLASH, 0.5 if reduced else 1.0)
-	EffectParticles.burst(parent, "embers", location, Vector3.ZERO, scale * 1.2, Color.WHITE, 1.0)
+	EffectParticles.burst(parent, "embers", location, Vector3.ZERO, ember_scale, Color.WHITE, 1.0)
 	EffectParticles.burst(parent, "smoke", location, Vector3.ZERO, scale * 1.5, Color.WHITE, 1.0 if destruction else 0.5)
 	if high and not reduced:
 		EffectParticles.burst(parent, "debris", location, Vector3.ZERO, scale * 1.5, Color.WHITE, 1.0 if destruction else 0.4)
@@ -626,14 +636,17 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: bool) -> void:
 	var axis := wreck.frame.x
 	var spread := size * (0.6 if wreck.reduced else 1.0)
+	# The shader erodes the outer half of each billboard. Give small hulls
+	# more burning volume without increasing the white ignition or boss fill.
+	var volume := size * lerpf(1.48, 1.0, smoothstep(12.0, 30.0, size))
 	# A rocket tears both sides open together. A laser burns through to the
 	# opposite side later. Even Low keeps the three distinct ignition points.
 	var breach := 0.08 if wreck.rocket else randf_range(0.21, 0.26)
 	# Vent along the tear. The core burns out first, then the smaller fires
 	# trail the two departing pieces, leaving the drive clear below the split.
-	fire_puff(effect, Vector3.ZERO, size * 0.92, 1.0, 0.0, wreck)
-	fire_puff(effect, (axis * 0.39 + wreck.frame.y * 0.09) * spread, size * 0.56, 0.85, 0.025, wreck)
-	fire_puff(effect, (-axis * 0.4 + wreck.frame.y * 0.14) * spread, size * 0.72, 0.95, breach, wreck)
+	fire_puff(effect, Vector3.ZERO, volume, 0.91, 0.0, wreck)
+	fire_puff(effect, (axis * 0.39 + wreck.frame.y * 0.09) * spread, volume * 0.67, 0.8, 0.045, wreck)
+	fire_puff(effect, (-axis * 0.4 + wreck.frame.y * 0.14) * spread, volume * 0.78, 0.89, breach, wreck)
 	if not high:
 		return
 	# Spend two of the secondary puffs on the torn roots. Stagger the
@@ -642,15 +655,17 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 	for index in 2:
 		var section := sections[index]
 		var ignition := 0.13 if index == 0 else breach + 0.2
-		fire_puff(effect, section.position, section.scale.x * 2.25, 0.74, ignition, wreck, section)
+		fire_puff(effect, section.position, section.scale.x * 3.05, 0.82, ignition, wreck, section)
 	var count := 1 + randi() % 3
 	if size > 8.0:
 		count += 1 if size < 16.0 else 2
 	for index in count:
 		var late := index % 2 == 0
 		var delay := (breach if late else 0.0) + randf_range(0.04, 0.13)
-		var offset := axis * (-0.28 if late else 0.18) + random_direction() * 0.22
-		fire_puff(effect, offset * spread, size * randf_range(0.3, 0.52), randf_range(0.6, 0.9), delay, wreck)
+		# Stagger smaller vents across the keel, away from the core.
+		var side := 1.0 if index % 4 < 2 else -1.0
+		var offset := axis * (-0.24 if late else 0.21) + wreck.frame.y * side * randf_range(0.22, 0.36)
+		fire_puff(effect, offset * spread, volume * randf_range(0.36, 0.53), randf_range(0.6, 0.9), delay, wreck)
 
 
 static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat: float, delay: float, wreck: Breakup = null, section: MeshInstance3D = null) -> void:
@@ -662,7 +677,7 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 	var lifetime: float
 	if wreck != null:
 		puff.set_instance_shader_parameter("vent_axis", wreck.frame.x if offset.is_zero_approx() else offset.normalized())
-		lifetime = 0.48 if delay == 0.0 else randf_range(0.56, 0.68)
+		lifetime = 0.56 if delay == 0.0 else randf_range(0.68, 0.81)
 	else:
 		lifetime = randf_range(0.85, 1.05)
 	lifetime = minf(lifetime, SectorVisuals.EXPLOSION_DURATION - 0.1 - delay)
@@ -714,6 +729,7 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 		var direction := (outward.x + frame.z * rng.randf_range(-0.26, 0.26)).normalized()
 		var start := direction * span * (0.31 if large else 0.11)
 		var chunk := SectorVisuals.effect_mesh(effect, "fragment_" + shape, "debris_material", start, Vector3.ONE)
+		wreck.panels.append(weakref(chunk))
 		if large:
 			sections.append(chunk)
 		var scale := width * extent
@@ -729,20 +745,36 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 			spin *= 0.18
 		var speed := rng.randf_range(3.4, 5.2)
 		if large:
-			speed = rng.randf_range(2.15, 2.55) if index < 2 else rng.randf_range(1.6, 2.1)
+			# The first side tears free, while the section carrying the late
+			# burn and the deeper keel retain more of the ship's motion.
+			match index:
+				0: speed = rng.randf_range(2.85, 3.1) if not wreck.reduced else rng.randf_range(2.15, 2.55)
+				1: speed = rng.randf_range(0.94, 1.1)
+				2: speed = rng.randf_range(0.44, 0.66)
+				_: speed = rng.randf_range(1.6, 2.1)
 		var launch := direction * reach * speed * (1.24 if wreck.rocket else 1.0)
 		var life := rng.randf_range(1.13, 1.18) if large else rng.randf_range(0.76, 1.0)
+		var origin := effect.global_position
+		if index < 2 and not wreck.reduced and effect.get_tree().get_node_count_in_group("coasting_plates") < COASTING_LIMIT:
+			# Reserve a slot now. Keep the plate under the blast until the
+			# attached fire clears, then let its own tween finish in world space.
+			chunk.add_to_group("coasting_plates")
+			life = COASTING_LIFE
+			chunk.create_tween().tween_callback(chunk.reparent.bind(effect.get_parent())).set_delay(SectorVisuals.EXPLOSION_DURATION - 0.08)
 		chunk.basis = initial.scaled(Vector3.ONE * scale)
 		chunk.set_instance_shader_parameter("seed", rng.randf())
 		# One axis per body avoids Euler flips. Only the blast impulse falls
 		# off, so the shared hull velocity survives until the metal cools.
 		var tumble := func(t: float):
 			var age := t * life
-			chunk.position = start + (wreck.drift + launch * (1.0 - 0.29 * t)) * age
+			var point := origin + start + wreck.drift * age + launch * age / (1.0 + 0.36 * age)
 			var shrink := 1.0 - smoothstep(0.86 if large else 0.8, 1.0, t)
-			chunk.basis = (Basis(axis, spin * age) * initial).scaled(Vector3.ONE * scale * maxf(0.001, shrink))
+			var rotation := (Basis(axis, spin * age) * initial).scaled(Vector3.ONE * scale * maxf(0.001, shrink))
+			chunk.global_transform = Transform3D(rotation, point)
 			chunk.set_instance_shader_parameter("heat", 1.0 - smoothstep(0.34 if large else 0.14, 0.95, t))
-		chunk.create_tween().tween_method(tumble, 0.0, 1.0, life)
+		var motion := chunk.create_tween()
+		motion.tween_method(tumble, 0.0, 1.0, life)
+		motion.tween_callback(chunk.queue_free)
 	return sections
 
 
