@@ -154,6 +154,7 @@ func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstan
 	if finishes.size() != 3:
 		return
 	var rim: Color = finishes["Gunmetal"].emission
+	check(rim == Alien.FLIGHT_RIMS[kind], kind + " shares the gunmetal rim with confirmed wreckage")
 	if kind == "Heavy":
 		check(rim.b > rim.r and rim.r > rim.g, "Heavy keeps violet shoulders in shadow")
 	else:

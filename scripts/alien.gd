@@ -5,6 +5,8 @@ const RETURN_TIMEOUT: float = 30.0
 const HULL_RESET_DELAY: float = 30.0
 # Engaged aliens close only to this fraction of their weapon range, not to point blank.
 const STANDOFF: float = 0.75
+# The surviving edges of a confirmed wreck keep the contact's flight paint.
+const FLIGHT_RIMS := {"Scout": Color("ff921b"), "Sentinel": Color("ff3024"), "Heavy": Color("c07aff")}
 # Baked asset diameters, before presentation scaling; independent of colliders.
 const VISUAL_DIAMETERS := {
 	"Scout": 7.547966,
@@ -178,15 +180,14 @@ func _ready() -> void:
 
 static func prepare_flight_finish(root: Node3D, alien_kind: String) -> Array[BaseMaterial3D]:
 	var surfaces: Array[BaseMaterial3D] = []
-	var rims := {"Scout": Color("ff921b"), "Sentinel": Color("ff3024"), "Heavy": Color("c07aff")}
-	if not rims.has(alien_kind):
+	if not FLIGHT_RIMS.has(alien_kind):
 		return surfaces
 	# Front-on, graphite joins the painted tips to the nose and gunmetal
 	# wraps their outer edges. Keep the underslung hooks a step darker.
 	var accents := {
-		"Graphite armor": Color("64768d").lerp(rims[alien_kind], 0.48),
+		"Graphite armor": Color("64768d").lerp(FLIGHT_RIMS[alien_kind], 0.48),
 		"Dark mechanical structure": Color("374456"),
-		"Gunmetal": rims[alien_kind],
+		"Gunmetal": FLIGHT_RIMS[alien_kind],
 	}
 	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for index in part.mesh.get_surface_count():

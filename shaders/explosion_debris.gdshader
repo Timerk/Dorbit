@@ -7,6 +7,7 @@ render_mode cull_disabled, shadows_disabled;
 instance uniform float heat = 1.0;
 instance uniform float seed = 0.0;
 instance uniform vec4 plating : source_color = vec4(0.52, 0.65, 0.8, 1.0);
+instance uniform vec4 rim_paint : source_color = vec4(0.0);
 varying vec3 local_position;
 varying float edge;
 
@@ -53,7 +54,25 @@ void fragment() {
 	vec3 hot = mix(vec3(0.55, 0.05, 0.01), vec3(1.0, 0.32, 0.05), smoothstep(0.3, 0.85, h));
 	// Separate the cooler outline from the hot fracture even on the unlit side.
 	EMISSION = hot * glow * h * 2.8 + vec3(0.21, 0.31, 0.44) * COLOR.b + plating.rgb * COLOR.g * (0.34 + 0.19 * soot);
-	if (COLOR.a < 0.5) {
+	if (COLOR.a < 0.5 && rim_paint.a > 0.5) {
+		// The spar and shoulder share coordinates. Keep the centre dark
+		// between its hot cut and the original coloured rim. Thin panels
+		// average together at patrol range, so paint the full outside rail.
+		float x = local_position.x + 0.055 * (grain - 0.5);
+		float z = local_position.z;
+		float fracture = 1.0 - smoothstep(-1.45, -1.23, x);
+		// Follow the bent leading edge back under the spar. The dark
+		// mechanical side faces into the notch, away from the light.
+		float crown = 1.0 - smoothstep(-0.25, 0.0, z);
+		float rail = max(crown, max(smoothstep(0.07, 0.33, x), smoothstep(0.81, 1.08, z)));
+		float enamel = max(COLOR.g * 0.38, rail);
+		vec3 paint = mix(rim_paint.rgb, plating.rgb, crown * 0.45);
+		vec3 steel = vec3(0.055, 0.079, 0.118);
+		ALBEDO = mix(steel, paint * 0.46, enamel);
+		EMISSION = mix(steel, paint * (0.86 + 0.28 * soot + rail * 0.62), enamel);
+		EMISSION += COLOR.b * vec3(0.18, 0.27, 0.36) * (1.0 - rail);
+		EMISSION += hot * (fracture * 2.4 + seam * 0.15) * h;
+	} else if (COLOR.a < 0.5) {
 		// The large wings carry one continuous cut. Keep the far edge
 		// cool and the enamel saturated as the burn recedes inboard.
 		float x = local_position.x + 0.09 * (grain - 0.5);

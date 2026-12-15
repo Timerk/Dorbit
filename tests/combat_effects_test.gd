@@ -364,6 +364,8 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 	var effect := CombatEffect.new()
 	alien.add_child(effect)
 	CombatVfx.debris(effect, size, wreck)
+	var connected := alien.kind in ["Scout", "Sentinel"]
+	var mains: int = {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind]
 	var sections := 0
 	for part: MeshInstance3D in effect.get_children():
 		var bounds := part.mesh.get_aabb().size * part.scale
@@ -381,12 +383,15 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 				if colors[index].r > 0.9:
 					hot_min = minf(hot_min, vertices[index].x)
 					hot_max = maxf(hot_max, vertices[index].x)
-			check(hot_min < -0.3 and hot_max < -0.14, alien.kind + " only the torn root is hot")
+			if connected and part.get_index() == mains:
+				check(hot_min == INF, alien.kind + " retained blade has no exposed hot root")
+			else:
+				check(hot_min < -0.3 and hot_max < -0.14, alien.kind + " only the torn root is hot")
 	var lead := effect.get_child(0) as MeshInstance3D
 	var lead_mesh := lead.mesh
 	silhouettes[lead_mesh.get_aabb().size] = true
-	check(lead.scale.x > width * 0.28 and sections == {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind],
-		alien.kind + " sheds a readable class-specific number of main sections")
+	check(lead.scale.x > width * 0.28 and sections == mains + (2 if connected else 0),
+		alien.kind + " keeps its main sections and full-width pieces of the connected wing")
 	check(effect.get_child_count() >= 5 and effect.get_child_count() <= 8, alien.kind + " stays inside the draw budget")
 	effect.free()
 
@@ -420,10 +425,11 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 	var cut: Vector3 = gas[0].get_instance_shader_parameter("vent_axis")
 	check(cut.is_equal_approx(wreck.frame.y) and float(gas[0].get_instance_shader_parameter("compression")) > 0.7,
 		alien.kind + " starts with a narrow cut across the span")
-	check(pieces[0].mesh == pieces[1].mesh and pieces[mains].mesh == pieces[mains + 1].mesh
+	var connected := alien.kind in ["Scout", "Sentinel"]
+	check((pieces[0].mesh != pieces[1].mesh) == connected and (pieces[mains].mesh != pieces[mains + 1].mesh) == connected
 		and pieces[0].basis.x.normalized().dot(pieces[1].basis.x.normalized()) < -0.99
 		and pieces[0].basis.z.normalized().dot(pieces[1].basis.z.normalized()) > 0.9,
-		alien.kind + " has two mirrored wings with both lower blades pointing down")
+		alien.kind + " preserves handedness with an asymmetric light wreck or mirrored Heavy")
 	var tint: Color = alien.tuning()["color"]
 	for side in 2:
 		var wing := pieces[side]
@@ -449,9 +455,48 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 		if tween.is_valid():
 			tween.custom_step(0.48)
 	check(pieces[0].position.distance_to(pieces[1].position) > spread
-		and pieces[0].position.distance_to(pieces[mains].position) > 0.1 * width
 		and pieces[1].position.distance_to(pieces[mains + 1].position) > 0.05 * width,
-		alien.kind + " lower blades tear loose during the second burn")
+		alien.kind + " opposite blade tears loose during the second burn")
+	if connected:
+		var shoulder := pieces[0]
+		var blade := pieces[mains]
+		var spar := pieces[mains + 2]
+		var bounds := shoulder.mesh.get_aabb().merge(blade.mesh.get_aabb()).merge(spar.mesh.get_aabb())
+		check(spar.mesh.get_aabb().intersects(shoulder.mesh.get_aabb())
+			and bounds.size.x * shoulder.scale.x > width * 0.6
+			and bounds.size.z * shoulder.scale.z > width * 0.6,
+			alien.kind + " keeps over three fifths of the original span in one connected silhouette")
+		check(spar.get_instance_shader_parameter("rim_paint") == Alien.FLIGHT_RIMS[alien.kind]
+			and shoulder.get_instance_shader_parameter("rim_paint") == Alien.FLIGHT_RIMS[alien.kind]
+			and blade.get_instance_shader_parameter("rim_paint") == Alien.FLIGHT_RIMS[alien.kind],
+			alien.kind + " carries the flight rim across the joint")
+		var tip := blade.mesh.get_aabb()
+		if alien.kind == "Scout":
+			check(tip.position.x < -0.3 and spar.mesh.get_aabb().position.z > -0.4,
+				"Scout has a low spar and inward hook")
+		else:
+			check(tip.position.x > -0.2 and spar.mesh.get_aabb().position.z < -0.7,
+				"Sentinel has a tall inner fin and outward claw")
+		for tween: Tween in local_tweens:
+			if tween.is_valid():
+				tween.custom_step(0.23)
+		check(shoulder.global_transform.is_equal_approx(blade.global_transform)
+			and shoulder.global_transform.is_equal_approx(spar.global_transform)
+			and shoulder.global_basis.y.normalized().dot(wreck.frame.z) > 0.9
+			and shoulder.global_basis.x.normalized().dot(wreck.frame.x) > 0.86,
+			alien.kind + " exposes a broad, slowly rolling face through the first second")
+		for tween: Tween in local_tweens:
+			if tween.is_valid():
+				tween.custom_step(0.28)
+		check(shoulder.get_parent() == alien and blade.get_parent() == alien
+			and shoulder.global_position.distance_to(blade.global_position) > width * 0.16
+			and not pieces[1].is_in_group("coasting_plates"),
+			alien.kind + " shoulder and freed blade coast in the original two slots after loot appears")
+		shoulder.free()
+		blade.free()
+	else:
+		check(pieces[0].position.distance_to(pieces[mains].position) > 0.1 * width,
+			"Heavy first blade still tears loose during the second burn")
 	effect.free()
 
 

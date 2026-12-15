@@ -28,6 +28,7 @@ const FLASH_TINTS: Array[Color] = [Color("ffc46e"), Color("ffd59a"), Color("ffb3
 const SHOCKWAVE_DURATION: float = 0.58
 const COASTING_LIMIT: int = 12 # Two surviving plates each for up to six concurrent kills.
 const COASTING_LIFE: float = 2.65
+const JOINT_RELEASE: float = 1.04
 const BOOST_BURST_INTERVAL_MSEC: int = 1500
 const SHOCKWAVE_MIN_SIZE: float = 4.5 # Rocket blasts and the smallest hulls skip the heat ring.
 # Forward+ blooms the HDR core. Keep the surrounding light narrow and coloured
@@ -73,8 +74,10 @@ const WARM_LIGHT_RANGE: float = 120.0
 # Width / diagonal from the GLBs' bounds_godot in assets/aliens/export-stats.json.
 # The first pair separates along the breach. Additional sections leave across it.
 const WRECK_PROFILES := {
-	"Scout": {"width": 0.645, "parts": ["arch", "arch"], "tip": "hook", "extent": 0.33},
-	"Sentinel": {"width": 0.657, "parts": ["stabilizer", "stabilizer", "wedge"], "tip": "claw", "extent": 0.34},
+	"Scout": {"width": 0.645, "parts": ["sweep", "arch"], "tip": "hook", "extent": 0.33,
+		"spar": "bridge", "blade": "sickle", "roll": 0.48},
+	"Sentinel": {"width": 0.657, "parts": ["tower", "stabilizer", "wedge"], "tip": "claw", "extent": 0.34,
+		"spar": "fork", "blade": "greave", "roll": -0.32},
 	"Heavy": {"width": 0.688, "parts": ["mantle", "mantle", "keel", "cowl"], "tip": "spur", "extent": 0.35},
 	"Skirmisher": {"width": 0.542, "parts": ["fin", "talon"]},
 	"Raider": {"width": 0.616, "parts": ["talon", "crescent", "fin"]},
@@ -115,6 +118,8 @@ class Breakup:
 			var chunk := panel.get_ref() as MeshInstance3D
 			if chunk != null and not chunk.is_queued_for_deletion():
 				chunk.set_instance_shader_parameter("plating", tint)
+				if profile.has("spar"):
+					chunk.set_instance_shader_parameter("rim_paint", Alien.FLIGHT_RIMS[alien.kind])
 		panels.clear()
 
 	func inherit_motion(speed: Vector3, size: float, hit: Vector3 = Vector3.ZERO) -> void:
@@ -705,7 +710,9 @@ static func wing_fire(effect: CombatEffect, size: float, wreck: Breakup) -> void
 	fire_puff(effect, -across * 0.26, length * 0.86, 0.82, breach, wreck)
 	for index in 2:
 		var wing := sections[index]
-		fire_puff(effect, wing.position, length * 0.93, 0.85, 0.08 if index == 0 else breach + 0.08, wreck, wing)
+		# The intact spar vents from its inboard end. Keep the opposite streak.
+		var wake := 0.34 if index == 0 and wreck.profile.has("spar") else 0.93
+		fire_puff(effect, wing.position, length * wake, 0.85, 0.08 if index == 0 else breach + 0.08, wreck, wing)
 	# A final short burn runs across the exposed centre. The larger ships
 	# shed their ventral armour and drive cowl here.
 	for index in range(1, sections.size()):
@@ -752,7 +759,8 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 				# Keep the wake on the separation axis while each plate tumbles.
 				var axis := section.position.slide(wreck.frame.z).normalized()
 				puff.set_instance_shader_parameter("vent_axis", axis)
-				puff.position = section.position - section.basis.x * 0.42 - wreck.frame.z * scale * 0.15
+				var root := 1.48 if wreck.profile.has("spar") and offset.dot(wreck.frame.x) > 0.0 else 0.42
+				puff.position = section.position - section.basis.x * root - wreck.frame.z * scale * 0.15
 				return
 			# Follow the inboard edge, including late snapshot drift. Leave
 			# cooling gas behind the plate so the metal stays in silhouette.
@@ -770,6 +778,7 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 	var sections: Array[MeshInstance3D] = []
 	var rng := wreck.rng
 	var parts: Array = wreck.profile["parts"]
+	var connected := wreck.paired_wings and wreck.profile.has("spar")
 	var count := parts.size() + rng.randi_range(3, 4)
 	# Sublinear growth keeps boss fragments from sweeping across the entire view.
 	var span := minf(size, sqrt(size * 18.0))
@@ -781,11 +790,16 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 	var chip_angle := rng.randf_range(-PI, PI)
 	for index in count:
 		var large := index < parts.size()
+		if connected and index == parts.size() + 2:
+			# Spend one of the chip draws on the centre spar.
+			attach_spar(effect, wreck, sections[0])
+			continue
 		if wreck.paired_wings and index >= parts.size() and index < parts.size() + 2:
 			# Spend two offcuts on the hooked lower halves, one per wing.
 			tear_tip(effect, wreck, sections[index - parts.size()], index - parts.size())
 			continue
 		var paired := wreck.paired_wings and index < 2
+		var intact := connected and index == 0
 		var shape: String = parts[index] if large else CHIP_SHAPES[rng.randi_range(0, 2)]
 		var extent := rng.randf_range(0.10, 0.16)
 		var angle := chip_angle + index * 2.4
@@ -836,25 +850,38 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 			initial = outward * Basis(Vector3.RIGHT, side * (PI * 0.5 + rng.randf_range(-0.18, 0.18)))
 			speed = (1.24 if index == 0 else 0.86) * lerpf(1.0, 0.61, mass)
 			spin *= 0.69
+			if intact:
+				# Carry the original attitude through ignition, then reveal
+				# the curved Scout blade or upright twin Sentinel fins.
+				initial = outward * Basis(Vector3.RIGHT, PI * 0.5 + 0.22)
+				axis = (frame.z - frame.x * 0.48).normalized()
+				spin = float(wreck.profile["roll"]) * (0.18 if wreck.reduced else 1.0)
+				# Get the shoulder above the opposing exhaust. The shorter
+				# wake stays at the torn spar, leaving clear sky behind the hook.
+				direction = (frame.x + frame.y * 0.64 + frame.z * 0.82).normalized()
+				speed *= 1.38
 		elif wreck.paired_wings and large:
 			speed *= 0.54
 		var launch := direction * reach * speed * (1.24 if wreck.rocket else 1.0)
 		var life := rng.randf_range(1.13, 1.18) if large else rng.randf_range(0.76, 1.0)
 		var origin := effect.global_position
-		if index < 2 and not wreck.reduced and effect.get_tree().get_node_count_in_group("coasting_plates") < COASTING_LIMIT:
-			# Reserve a slot now. Keep the plate under the blast until the
-			# attached fire clears, then let its own tween finish in world space.
-			chunk.add_to_group("coasting_plates")
+		# For a connected wing the lower blade gets the second slot.
+		if (index == 0 or (index == 1 and not connected)) and not wreck.reduced and reserve_plate(effect, chunk):
 			life = COASTING_LIFE
-			chunk.create_tween().tween_callback(chunk.reparent.bind(effect.get_parent())).set_delay(SectorVisuals.EXPLOSION_DURATION - 0.08)
+		elif intact:
+			life = 1.18
 		chunk.basis = initial.scaled(Vector3.ONE * scale)
 		chunk.set_instance_shader_parameter("seed", rng.randf())
 		# One axis per body avoids Euler flips. Only the blast impulse falls
 		# off, so the shared hull velocity survives until the metal cools.
 		var tumble := func(t: float):
 			var age := t * life
-			var point := origin + start + wreck.drift * age + launch * age / (1.0 + 0.36 * age)
-			var shrink := 1.0 - smoothstep(0.86 if large else 0.8, 1.0, t)
+			var impulse := age / (1.0 + 0.36 * age)
+			if intact:
+				# At impact the assembly still has the hull's velocity.
+				impulse *= age / (age + 0.08)
+			var point := origin + start + wreck.drift * age + launch * impulse
+			var shrink := 1.0 - smoothstep(0.9 if intact else (0.86 if large else 0.8), 1.0, t)
 			var rotation := (Basis(axis, spin * age) * initial).scaled(Vector3.ONE * scale * maxf(0.001, shrink))
 			chunk.global_transform = Transform3D(rotation, point)
 			chunk.set_instance_shader_parameter("heat", 1.0 - smoothstep(0.34 if large else 0.14, 0.95, t))
@@ -864,22 +891,53 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 	return sections
 
 
+## Keep at most two draws from a kill in world space after loot appears.
+static func reserve_plate(effect: CombatEffect, plate: MeshInstance3D) -> bool:
+	if effect.get_tree().get_node_count_in_group("coasting_plates") >= COASTING_LIMIT:
+		return false
+	plate.add_to_group("coasting_plates")
+	plate.create_tween().tween_callback(plate.reparent.bind(effect.get_parent())).set_delay(SectorVisuals.EXPLOSION_DURATION - 0.08)
+	return true
+
+
+## All three shells use the shoulder pivot. The hot centre collapses
+## back to the shoulder as the cold blade comes free.
+static func attach_spar(effect: CombatEffect, wreck: Breakup, wing: MeshInstance3D) -> void:
+	var spar := SectorVisuals.effect_mesh(effect, "fragment_" + str(wreck.profile["spar"]), "debris_material", wing.position, Vector3.ONE)
+	wreck.panels.append(weakref(spar))
+	spar.basis = wing.basis
+	spar.set_instance_shader_parameter("seed", wreck.rng.randf())
+	var follow := func(age: float):
+		var collapse := smoothstep(JOINT_RELEASE, 1.18, age)
+		spar.global_transform = wing.global_transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * maxf(0.001, 1.0 - collapse)), Vector3.LEFT * 0.4 * collapse)
+		spar.set_instance_shader_parameter("heat", 1.0 - collapse)
+	var motion := spar.create_tween()
+	motion.tween_method(follow, 0.0, 1.18, 1.18)
+	motion.tween_callback(spar.queue_free)
+
+
 ## Initially seated against the shoulder. The lower blade tears away on
 ## the second burn. Its parent stays under the player's normal effect cap.
 static func tear_tip(effect: CombatEffect, wreck: Breakup, wing: MeshInstance3D, side: int) -> void:
-	var tip := SectorVisuals.effect_mesh(effect, "fragment_" + str(wreck.profile["tip"]), "debris_material", wing.position, Vector3.ONE)
+	var intact := side == 0 and wreck.profile.has("spar")
+	var shape: String = wreck.profile["blade" if intact else "tip"]
+	var tip := SectorVisuals.effect_mesh(effect, "fragment_" + shape, "debris_material", wing.position, Vector3.ONE)
 	wreck.panels.append(weakref(tip))
 	tip.basis = wing.basis
 	tip.set_instance_shader_parameter("seed", wreck.rng.randf())
-	var release := 0.43 if side == 0 else 0.61
+	var release := JOINT_RELEASE if intact else (0.43 if side == 0 else 0.61)
+	var life := 1.18 if intact else 1.08
+	if intact and wing.is_in_group("coasting_plates") and reserve_plate(effect, tip):
+		life = 2.16
 	var peel := func(age: float):
 		var t := maxf(0.0, age - release)
 		var arc := t * (0.35 if wreck.reduced else 1.0)
-		var scale := maxf(0.001, 1.0 - smoothstep(0.9, 1.08, age))
-		tip.transform = wing.transform * Transform3D(Basis(Vector3.UP, arc * 1.6).scaled(Vector3.ONE * scale), Vector3(-0.6, 0.12, 1.65) * arc)
+		var scale := maxf(0.001, 1.0 - smoothstep(maxf(release, life - 0.18), life, age))
+		var separation := Vector3(0.46, 0.32, 2.55) if intact else Vector3(-0.6, 0.12, 1.65)
+		tip.global_transform = wing.global_transform * Transform3D(Basis(Vector3.UP, arc * 1.6).scaled(Vector3.ONE * scale), separation * arc)
 		tip.set_instance_shader_parameter("heat", scale)
 	var motion := tip.create_tween()
-	motion.tween_method(peel, 0.0, 1.08, 1.08)
+	motion.tween_method(peel, 0.0, life, life)
 	if not wreck.reduced and SectorVisuals.effects_quality(effect) >= 2:
 		motion.parallel().tween_callback(shear_sparks.bind(tip)).set_delay(release)
 	motion.tween_callback(tip.queue_free)
@@ -1081,8 +1139,36 @@ const FRAGMENTS := {
 ## the wing, inboard X and outboard X. Each pair shares its last/first
 ## row, so the blade and shoulder mate before separating. The scout
 ## curls back inward, the sentinel has a high fin and the heavy a
-## low, armoured shoulder. All six meshes use the same vertex format.
+## low, armoured shoulder. The first six shells include the exposed
+## underside, seen as the assembly rolls clear of the flash.
 const WING_SECTIONS := {
+	"sweep": {"depth": 0.11, "rows": [
+		Vector3(-0.57, -0.28, -0.14), Vector3(-0.48, 0.04, 0.32),
+		Vector3(-0.36, -0.13, 0.48), Vector3(-0.26, -0.51, 0.51),
+		Vector3(0.03, -0.51, 0.47), Vector3(0.17, -0.18, 0.50),
+		Vector3(0.36, 0.01, 0.50)]},
+	"sickle": {"depth": 0.11, "rows": [
+		Vector3(0.36, 0.01, 0.50), Vector3(0.65, 0.04, 0.49),
+		Vector3(0.88, -0.14, 0.36), Vector3(1.02, -0.53, 0.19),
+		Vector3(1.29, -0.50, -0.36)]},
+	"bridge": {"depth": 0.14, "rows": [
+		Vector3(-0.31, -1.35, -0.38), Vector3(-0.18, -1.60, -0.36),
+		Vector3(-0.02, -1.44, -0.36), Vector3(0.13, -1.54, -0.42),
+		Vector3(0.19, -1.21, -0.84)]},
+	"tower": {"depth": 0.13, "rows": [
+		Vector3(-0.84, -0.41, 0.02), Vector3(-0.69, -0.38, 0.10),
+		Vector3(-0.32, -0.44, 0.16), Vector3(-0.29, -0.49, 0.39),
+		Vector3(-0.05, -0.48, 0.44), Vector3(0.10, -0.32, 0.41),
+		Vector3(0.14, -0.14, 0.41)]},
+	"greave": {"depth": 0.13, "rows": [
+		Vector3(0.14, -0.14, 0.41), Vector3(0.36, -0.02, 0.56),
+		Vector3(0.58, 0.03, 0.54), Vector3(0.66, 0.18, 0.49),
+		Vector3(1.02, 0.29, 0.46)]},
+	"fork": {"depth": 0.15, "rows": [
+		Vector3(-0.73, -1.34, -1.04), Vector3(-0.57, -1.33, -0.96),
+		Vector3(-0.28, -1.30, -0.99), Vector3(-0.25, -1.35, -0.38),
+		Vector3(-0.02, -1.36, -0.38), Vector3(0.12, -1.19, -0.51),
+		Vector3(0.16, -0.94, -0.79)]},
 	"arch": {"depth": 0.10, "rows": [
 		Vector3(-0.77, -0.26, -0.21), Vector3(-0.63, 0.06, 0.33),
 		Vector3(-0.46, 0.07, 0.50), Vector3(-0.27, -0.32, 0.47),
@@ -1156,7 +1242,8 @@ static func append_wing(tool: SurfaceTool, section: Dictionary) -> void:
 
 static func wing_quad(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, finish: Color) -> void:
 	for point: Vector3 in [a, b, c, a, c, d]:
-		var dye := Color.RED if point.x < -0.35 else finish
+		# The Scout hook turns back across the root's X without sharing the cut.
+		var dye := Color.RED if point.x < -0.35 and point.z < 0.3 else finish
 		dye.a = 0.0
 		tool.set_color(dye)
 		tool.add_vertex(point)
