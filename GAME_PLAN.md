@@ -250,7 +250,8 @@ tracks the pad release, exterior cut and chase camera. Skipping fades the flyby.
 Short launches, confirmed docking and successful jumps have separate cues.
 Collected cargo and gate parts give the collecting pilot a short two-note
 confirmation after the pickup succeeds. Expired boxes stay silent.
-M3 uses passing dust clouds and M4 uses slow swells under the shared score.
+Under the shared score, M2 uses soft patrol pulses, M3 has passing dust
+clouds and M4 has slow swells.
 Station traffic, each sector's background, nearby gates and visible aliens change
 with the listener's location. Each region has a second independently timed
 layer, intermittent activity and four contact calls. Distance and closing
