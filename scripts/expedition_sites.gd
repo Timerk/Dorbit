@@ -74,7 +74,7 @@ const CATALOG := [
 			"Four reeds ring in the vacuum. Your hull supplies a fifth note. For one pulse the signal resolves into the sound of people waiting in a queue."],
 		["Field splice", Vector3(420, -1040, -2750), "Forensics",
 			"A human cable passes straight through the relay skin. It has grown a layer of enamel around the splice. The serial number matches a line taken from the Aegis defense ring."],
-		["The quiet side", Vector3(-2120, 910, -1610), "Unresolved",
+		["The quiet side", Vector3(-2120, 910, -1610), "Unknown origin",
 			"The lens bends a strip of starlight into a circle. In the stillness at its centre, a woman reads the names of the seed varieties from the winter garden. At the end she asks if it is safe to plant."],
 	],
 ]

@@ -587,9 +587,12 @@ func fit_panel(panel: Control, _preferred: Vector2) -> void:
 	var scale_factor := minf(factor, minf(area.size.x / minimum.x, area.size.y / minimum.y))
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	panel.size = (area.size / scale_factor).max(minimum)
-	panel.scale = Vector2.ONE * scale_factor
+	# Quests lives on the flight HUD layer. Its user scale must not magnify
+	# the console's page rectangle a second time.
+	var to_panel := get_canvas_transform().get_scale() / panel.get_canvas_transform().get_scale()
+	panel.scale = to_panel * scale_factor
 	# Entering pages slide in from the right; modulation carries the fade.
-	panel.position = area.position + Vector2(page_slide * factor, 0)
+	panel.position = to_panel * (area.position + Vector2(page_slide * factor, 0))
 
 
 func build_wingman_toggle() -> void:

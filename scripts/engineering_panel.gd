@@ -1,6 +1,7 @@
 extends RefCounted
 ## The left Hangar column. Slots and storage stay available to compare copies.
 
+const MATERIALS := ["credits", "prometid", "duranium", "promerium", "seprom"]
 const Rules := Equipment.Engineering
 const DESCRIPTIONS := {
 	"Power": "Increase damage against all targets.",
@@ -18,7 +19,20 @@ var track: Array[ColorRect] = []
 var hint: Label
 var paths: Array[Button] = []
 var preview: Label
-var costs: Label
+var art: TextureRect
+var rank: Label
+var change: HBoxContainer
+var metric: Label
+var before: Label
+var costs: GridContainer
+var bill_rows: Array[Label] = []
+var held: Array[Label] = []
+var required: Array[Label] = []
+var fee_label: Label
+var rack: HBoxContainer
+var empty: VBoxContainer
+var level_bar: HBoxContainer
+var max_art: TextureRect
 var notice: Label
 var buy: Button
 var current_id := ""
@@ -33,32 +47,147 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	panel.custom_minimum_size.x = 320
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_stretch_ratio = 1.3
-	var rows := StationUi.rows(panel, 14)
-	StationUi.heading(rows, "ENGINEERING", 20, StationUi.AMBER)
-	title = StationUi.text(rows, "", 18)
-	var bar := HBoxContainer.new()
-	rows.add_child(bar)
+	var rows := StationUi.rows(panel, 12)
+	rows.add_theme_constant_override("separation", 5)
+	var heading := HBoxContainer.new()
+	rows.add_child(heading)
+	StationUi.heading(heading, "ENGINEERING", 18, StationUi.AMBER).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rank = StationUi.heading(heading, "", 16, FlightHud.CYAN)
+	empty = VBoxContainer.new()
+	empty.alignment = BoxContainer.ALIGNMENT_CENTER
+	empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rows.add_child(empty)
+	var samples := HBoxContainer.new()
+	empty.add_child(samples)
+	for model in ["laser", "shield", "engine"]:
+		var sample := StationUi.art(samples, model, Vector2(70, 96))
+		sample.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var prompt := StationUi.text(empty, "Select a laser, shield or engine", 22)
+	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	StationUi.text(empty, "Choose a fitted or stored item to compare its upgrades. The specialization stays with that copy through refitting and trade.", 17, StationUi.MUTED)
+	max_art = StationUi.art(rows, "laser", Vector2(140, 138))
+	max_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	max_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	rack = HBoxContainer.new()
+	rack.add_theme_constant_override("separation", 14)
+	rack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rows.add_child(rack)
+	art = StationUi.art(rack, "laser", Vector2(94, 72))
+	art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	art.size_flags_horizontal = Control.SIZE_FILL
+	art.draw.connect(draw_mount)
+	var identity := VBoxContainer.new()
+	identity.alignment = BoxContainer.ALIGNMENT_CENTER
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rack.add_child(identity)
+	title = StationUi.text(identity, "", 24)
+	title.add_theme_font_override("font", StationUi.BOLD)
+	hint = StationUi.text(identity, "", 16, StationUi.MUTED)
+	level_bar = HBoxContainer.new()
+	rows.add_child(level_bar)
 	for i in Rules.MAX_LEVEL:
 		var pip := ColorRect.new()
 		pip.custom_minimum_size.y = 5
 		pip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bar.add_child(pip)
+		level_bar.add_child(pip)
 		track.append(pip)
-	hint = StationUi.text(rows, "", 14, StationUi.MUTED)
 	var options := HBoxContainer.new()
 	rows.add_child(options)
 	for i in 2:
 		var button := StationUi.button(options, "", choose.bind(i))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.toggle_mode = true
+		StationUi.tab(button)
 		paths.append(button)
-	preview = StationUi.text(rows, "", 16, Color("a7e277"))
-	costs = StationUi.text(rows, "", 15)
-	costs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	notice = StationUi.text(rows, "", 14, StationUi.AMBER)
+	change = HBoxContainer.new()
+	change.add_theme_constant_override("separation", 10)
+	rows.add_child(change)
+	metric = StationUi.text(change, "", 17)
+	metric.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	before = StationUi.heading(change, "", 18, StationUi.MUTED)
+	before.add_theme_font_override("font", StationUi.FONT)
+	StationUi.text(change, "to", 16, StationUi.MUTED).autowrap_mode = TextServer.AUTOWRAP_OFF
+	preview = StationUi.heading(change, "", 21, Color("a7e277"))
+	preview.add_theme_font_override("font", StationUi.BOLD)
+	costs = GridContainer.new()
+	costs.columns = 4
+	costs.add_theme_constant_override("v_separation", 1)
+	costs.add_theme_constant_override("h_separation", 14)
+	rows.add_child(costs)
+	costs.add_child(Control.new())
+	fee_label = StationUi.text(costs, "FOUNDRY", 15, StationUi.MUTED)
+	for heading_text in ["HELD", "COST"]:
+		amount(heading_text, StationUi.MUTED)
+	for key in MATERIALS:
+		var icon := TextureRect.new()
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(21, 21)
+		icon.texture = preload("res://assets/ui/menu/wallet.svg") if key == "credits" else load("res://assets/ui/resources/%s.png" % key)
+		if key == "credits":
+			icon.modulate = StationUi.AMBER
+		costs.add_child(icon)
+		var label := StationUi.text(costs, "Credits" if key == "credits" else CargoResources.TYPES[key]["name"], 17)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		bill_rows.append(label)
+		held.append(amount("", FlightHud.INK))
+		required.append(amount("", FlightHud.CYAN))
+	notice = StationUi.text(rows, "", 16, StationUi.AMBER)
 	buy = StationUi.button(rows, "", purchase)
 	StationUi.primary(buy)
+	buy.add_theme_font_size_override("font_size", 18)
+	buy.custom_minimum_size.y = 42
 	panel.hide()
+
+
+func amount(value: String, color: Color) -> Label:
+	var label := StationUi.heading(costs, value, 16, color)
+	label.add_theme_font_override("font", StationUi.FONT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	return label
+
+
+func draw_mount() -> void:
+	var center := art.size * 0.5
+	var radius := minf(center.x, center.y) - 3.0
+	for i in 4:
+		var theta := i * PI / 2
+		art.draw_arc(center, radius, theta - 0.44, theta + 0.44, 16, StationUi.LINE, 1.5, true)
+		var axis := Vector2.from_angle(theta)
+		art.draw_line(center + (radius - 2) * axis, center + (radius + 2) * axis, FlightHud.CYAN, 1.5)
+
+
+func show_costs(bill: Dictionary, credits: int, stock: Dictionary, discount: int) -> void:
+	fee_label.text = "FOUNDRY" if discount == 0 else "FEES  -%d%%" % discount
+	for i in bill_rows.size():
+		var key: String = MATERIALS[i]
+		var need: int = bill["credits"] if i == 0 else bill["stock"].get(key, 0)
+		var have: int = credits if i == 0 else stock.get(key, 0)
+		for j in costs.columns:
+			costs.get_child((i + 1) * costs.columns + j).visible = need > 0
+		held[i].text = StationShop.credits_text(have)
+		required[i].text = StationShop.credits_text(need)
+		required[i].add_theme_color_override("font_color", FlightHud.CYAN if have >= need else FlightHud.RED)
+
+
+func show_change(item: Dictionary, proposed: Dictionary) -> void:
+	metric.text = {"Power": "Damage", "Hunter": "Alien damage", "Recovery": "Regen bonus",
+		"Capacity": "Shield", "Cruise": "Cruise · m/s", "Sprint": "Boost · m/s"}[path]
+	before.text = stat_value(item)
+	preview.text = stat_value(proposed)
+	change.tooltip_text = "Now   %s\n+%s      %s" % [bonus(item), target, bonus(proposed)]
+
+
+func stat_value(item: Dictionary) -> String:
+	var info := Rules.stats(item)
+	match path:
+		"Power": return number(info["damage"])
+		"Hunter": return number(info["damage"] * (1.0 + info.get("npc_bonus", 0.0)))
+		"Capacity": return number(info["shield"])
+		"Recovery": return number(info.get("regen_bonus", 0.0) * 100) + "%"
+		"Cruise": return number(info["speed"])
+		_: return number(info["speed"] + info.get("boost_extra", 0.0))
 
 
 func choose(index: int) -> void:
@@ -93,39 +222,48 @@ func refresh() -> void:
 	var available := not options.is_empty()
 	var can_advance := available and level < Rules.MAX_LEVEL
 	for i in track.size():
-		track[i].color = StationUi.AMBER if i < level else StationUi.LINE
+		track[i].color = StationUi.AMBER if i < level else (FlightHud.CYAN if i == level else StationUi.LINE)
 	for i in paths.size():
 		paths[i].visible = available and level == 0
 		if available:
 			paths[i].text = options[i]
 			paths[i].tooltip_text = DESCRIPTIONS[options[i]]
 			paths[i].set_pressed_no_signal(path == options[i])
-	for control: Control in [preview, costs, notice, buy]:
+	empty.visible = not available
+	rack.visible = available
+	rank.visible = available
+	level_bar.visible = available
+	max_art.visible = available and not can_advance
+	art.visible = can_advance
+	rack.size_flags_vertical = Control.SIZE_EXPAND_FILL if can_advance else Control.SIZE_FILL
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if can_advance else HORIZONTAL_ALIGNMENT_CENTER
+	hint.horizontal_alignment = title.horizontal_alignment
+	for control: Control in [change, costs, notice, buy]:
 		control.visible = can_advance
 	buy.disabled = true
 	if not available:
-		title.text = "Select a laser, shield or engine"
-		hint.text = "Choose a fitted or stored copy. Each upgrade is guaranteed and stays with the item through refitting and trade."
 		return
-	title.text = Rules.label(item)
-	hint.text = "Choose a permanent specialization for this copy." if level == 0 else "Specialization locked to this copy."
+	var model: String = item["model"]
+	if art.get_meta("model", "") != model:
+		StationUi.show_art(art, model, false)
+		art.set_meta("model", model)
+		MenuMotion.fade_in(art, MenuMotion.PAGE_FADE, 0.0, MenuMotion.CARD_ALPHA)
+	title.text = Equipment.MODELS[model]["name"]
+	rank.text = "+%d / %d" % [level, Rules.MAX_LEVEL]
+	hint.text = "Specialization is permanent" if level == 0 else "%s  /  Permanent" % path
 	if not can_advance:
-		hint.text = "Maximum level reached.\n" + bonus(item)
+		StationUi.show_art(max_art, model, false)
+		hint.text = "%s  /  Maximum\n%s" % [path, bonus(item)]
 		return
 	target = str(level + 1)
 	var proposed := item.duplicate()
 	proposed.merge({"specialization": path, "level": level + 1}, true)
-	preview.text = "Now   %s\n+%s      %s" % [bonus(item), target, bonus(proposed)]
-	var bill := Rules.cost(item, inventory)
-	var lines := ["COST   /   HELD" + ("    -%d%% CR" % discount if discount > 0 else ""), "%s CR   /   %s" % [StationShop.credits_text(bill["credits"]), StationShop.credits_text(credits)]]
-	for resource: String in bill["stock"]:
-		lines.append("%d %s   /   %d" % [bill["stock"][resource], CargoResources.TYPES[resource]["name"], stock.get(resource, 0)])
-	costs.text = "\n".join(lines)
+	show_change(item, proposed)
+	show_costs(Rules.cost(item, inventory), credits, stock, discount)
 	if blocked.is_empty():
 		blocked = Rules.blocker(inventory, item, path, credits, stock)
-	notice.text = blocked if not blocked.is_empty() else "Foundry stock  /  Guaranteed upgrade"
-	if intel < 3 and not notice.text.contains("Survey"):
-		notice.text += "\nSurvey 3 hidden sites for +6  (%d/3)" % intel
+	notice.text = blocked if not blocked.is_empty() else ("Surveys for +6     %d / 3" % intel if intel < 3 else "Advanced engineering unlocked")
+	notice.add_theme_color_override("font_color", FlightHud.RED if not blocked.is_empty() else StationUi.MUTED)
 	buy.text = "UPGRADE TO +%s  /  %s" % [target, path.to_upper()]
 	buy.disabled = not blocked.is_empty()
 

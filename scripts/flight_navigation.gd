@@ -49,7 +49,7 @@ var map_type_step := 0
 var tabs: TabContainer
 var network_plot: NetworkPlot
 const FieldJournal := preload("res://scripts/field_journal.gd")
-var journal := FieldJournal.new()
+var journal: FieldJournal
 var field_contacts := 0
 var survey_notice := ""
 var survey_key := Vector3i(-1, -1, -1)
@@ -482,6 +482,7 @@ func build_overview() -> void:
 	network_plot.navigation = self
 	network_plot.custom_minimum_size = Vector2(810, 360)
 	tabs.add_child(network_plot)
+	journal = FieldJournal.new()
 	journal.build(self)
 	tabs.add_child(journal)
 	sidebar = StationUi.card(body)
@@ -514,6 +515,8 @@ func layout_overview() -> void:
 	var screen := get_viewport_rect().size
 	var preferred := Vector2(minf(screen.x * 0.8, screen.y * 1.5), screen.y * 0.84).round()
 	var minimum := Vector2(1100, 700) if tabs.current_tab == 1 else Vector2(880, 550)
+	if tabs.current_tab == 2:
+		minimum = Vector2(1140, 688).min(screen - Vector2(32, 32))
 	var step := clampi(roundi((minf(screen.x / 1.6, screen.y) - 600) / 200.0), 0, 6) * 2
 	if step != map_type_step:
 		map_type_step = step
@@ -551,6 +554,8 @@ func open_overview(show_journal: bool = false) -> void:
 	overview.show()
 	layout_overview()
 	update_contacts()
+	if show_journal:
+		journal.rows[Expedition.HUB].grab_focus()
 	plot.queue_redraw()
 
 
