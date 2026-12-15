@@ -1,7 +1,7 @@
 class_name ShipExhaust
 extends Node3D
-## Presentation-only ion drive plumes behind each modeled nozzle. Thrust is
-## inferred from rendered motion, so remote pilots animate without network state.
+## Presentation-only ion drive plumes. The local pilot supplies axial load.
+## Remote pilots infer thrust from rendered motion without extra network state.
 ## Each nozzle has a short hot plume at the nozzle plus a short, faint trail ribbon of
 ## the gas it left behind, which bends along the arc just flown, tapers and frays.
 
@@ -29,6 +29,22 @@ const TRAIL_BOOST_SCALE: float = 0.6
 const TRAIL_WIDTH: float = 1.4 # Half width at the nozzle, in nozzle radii.
 # Most of the screen height a trail may cover from its nozzle; see build_trail().
 const TRAIL_SCREEN_REACH: float = 0.3
+# Starboard collar position, gas displacement at full load and port radius
+# in metres. Mirror across the hull, including Parallax's single upper pod.
+const BRAKE_PORTS := {
+	"phoenix": [Vector3(0.45, -0.55, 1.04), Vector3(0.64, -0.24, -0.78), 0.065],
+	"liberator": [Vector3(1.34, 0.11, 2.56), Vector3(1.22, 0.0, -0.96), 0.115],
+	"piranha": [Vector3(0.70, -0.18, 2.67), Vector3(1.14, -0.32, -0.91), 0.085],
+	"nostromo": [Vector3(1.33, 0.29, 2.40), Vector3(1.46, 0.08, -1.32), 0.18],
+	"bigboy": [Vector3(0.72, 0.18, 2.21), Vector3(1.52, -0.13, -1.12), 0.145],
+	"leonov": [Vector3(0.77, -0.51, 2.71), Vector3(1.47, 0.0, -1.10), 0.12],
+	"vengeance": [Vector3(2.00, -0.78, 2.30), Vector3(1.02, -0.18, -1.12), 0.105],
+	"spearhead": [Vector3(0.26, 0.85, 2.33), Vector3(1.16, 0.14, -1.24), 0.12],
+	"goliath": [Vector3(0.33, -0.41, 2.26), Vector3(1.73, -0.36, -0.95), 0.105],
+	"aegis": [Vector3(1.05, -0.64, 2.62), Vector3(1.32, 0.36, -1.32), 0.17],
+	"defcom": [Vector3(0.70, -0.32, 2.10), Vector3(1.27, 0.22, -1.22), 0.125],
+	"yamato": [Vector3(1.80, 0.72, 2.08), Vector3(1.24, 0.13, -1.08), 0.13],
+}
 
 static var _trail_surface: ShaderMaterial
 static var _throat_surface: ShaderMaterial
@@ -54,6 +70,12 @@ var trail_reach: float = 1.0
 var core_length: float = 0.38 # Fraction of the wake occupied by the hot stream.
 var throttle: float = IDLE_THROTTLE
 var boost: float = 0.0
+var drive_load: float = NAN # Signed speed error from the local pilot only.
+var brake: float = 0.0
+var brake_mount: Vector3
+var brake_throw: Vector3
+var brake_jets: Array[MeshInstance3D] = []
+var brake_surface: ShaderMaterial
 var nozzles: Array[Vector4] = [] # Model-space position and nozzle radius.
 var plumes: Array[MeshInstance3D] = []
 var flares: Array[MeshInstance3D] = []
@@ -210,6 +232,9 @@ func _ready() -> void:
 	cone.rings = 10
 	cone.cap_top = false
 	cone.cap_bottom = false
+	var sector := ship.get_parent() as Sector
+	if ship.model == get_parent() and (sector == null or sector.player == ship):
+		fit_brake_jets(cone)
 	for nozzle in nozzles:
 		var plume := SectorVisuals.mesh(self, cone, Vector3.ZERO, plume_surface)
 		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -257,6 +282,23 @@ func _ready() -> void:
 	present()
 
 
+## These short forward-canted ports share the ion shader but leave no wake.
+func fit_brake_jets(cone: CylinderMesh) -> void:
+	var port: Array = BRAKE_PORTS[ShipCatalog.canonical(ship.ship_model)]
+	brake_mount = port[0]
+	brake_throw = port[1]
+	var radius: float = port[2]
+	brake_surface = plume_surface.duplicate()
+	for side: float in [-1.0, 1.0]:
+		var mirror := Vector3(side, 1.0, 1.0)
+		var jet := SectorVisuals.mesh(self, cone, brake_mount * mirror, brake_surface)
+		jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		jet.quaternion = Quaternion(Vector3.DOWN, brake_throw.normalized() * mirror)
+		jet.scale = Vector3(radius, 1.0, radius)
+		jet.set_instance_shader_parameter("seed", side * 0.73)
+		brake_jets.append(jet)
+
+
 func _process(delta: float) -> void:
 	if delta > 0.0 and is_instance_valid(ship):
 		track(delta)
@@ -271,6 +313,8 @@ func track(delta: float) -> void:
 	var motion_window := maxf(delta, 1.0 / Engine.physics_ticks_per_second)
 	if not tracking or location.distance_to(last_position) > TELEPORT_SPEED * motion_window:
 		tracking = true
+		drive_load = NAN
+		brake = 0.0
 		last_position = location
 		last_energy = ship.energy
 		forward_speed = 0.0
@@ -312,6 +356,14 @@ func track(delta: float) -> void:
 		target = lerpf(1.0, IDLE_THROTTLE, reverse)
 	# Keep reverse boost smooth even on fast-cutting drives at low frame rates.
 	var release := minf(fall_rate, BOOST_FALL_RATE) if boost_target > 0.0 else fall_rate
+	if not is_nan(drive_load):
+		# Transfer thrust to the collars as soon as the pilot brakes. The
+		# lens and the gas already in the wake retain their own boost heat.
+		var braking := smoothstep(0.05, 0.8, -drive_load)
+		brake = lerpf(brake, braking, 1.0 - exp(-delta * (rise_rate if braking > brake else fall_rate * 2.0)))
+		if not ship.boosting or braking > 0.0:
+			target = maxf(lerpf(cruise, IDLE_THROTTLE, braking), drive_load)
+			release = fall_rate * (1.0 + 2.5 * braking)
 	throttle = lerpf(throttle, target, 1.0 - exp(-delta * (rise_rate if target > throttle else release)))
 	boost = lerpf(boost, boost_target, 1.0 - exp(-delta * (boost_rise if boost_target > boost else boost_fall)))
 	record_trail(delta)
@@ -320,6 +372,15 @@ func track(delta: float) -> void:
 func present() -> void:
 	plume_surface.set_shader_parameter("throttle", throttle)
 	plume_surface.set_shader_parameter("boost", boost)
+	if brake_surface != null:
+		brake_surface.set_shader_parameter("throttle", brake)
+		for jet in brake_jets:
+			jet.visible = brake > 0.025
+			if jet.visible:
+				var side := signf(jet.position.x)
+				var reach := brake_throw * (0.25 + 0.75 * brake)
+				jet.position = (brake_mount + reach * 0.5) * Vector3(side, 1.0, 1.0)
+				jet.scale.y = reach.length()
 	var heat := 0.18 + 0.28 * boost
 	var lens_tint := lens_color.lerp(BOOST_GLOW_TINT, heat)
 	var opacity := lerpf(0.07, 0.52, throttle) + 0.16 * boost
@@ -327,7 +388,7 @@ func present() -> void:
 	if engine_light != null:
 		engine_light.visible = SectorVisuals.effects_quality(self) > 1
 		engine_light.light_color = ion_color.lerp(BOOST_GLOW_TINT, heat)
-		engine_light.light_energy = (0.4 + 2.2 * throttle) * (1.0 + 0.5 * boost)
+		engine_light.light_energy = (0.4 + 2.2 * maxf(throttle, brake * 0.6)) * (1.0 + 0.5 * boost)
 	for index in nozzles.size():
 		var nozzle := nozzles[index]
 		# The cone is only the hot, collimated neck; the trail ribbon carries the length.

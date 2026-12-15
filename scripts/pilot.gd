@@ -55,6 +55,7 @@ var extras_clock: float = 0.0
 var repair_visual: RepairBotVisual
 var exhaust: ShipExhaust
 var hull_angular_velocity := Vector3.ZERO
+var boom_velocity := 0.0
 var turn_budget: float = 0.0
 ## Facing used by simulate_input(). The server copies it to `rotation`; the
 ## owning client keeps its view in `rotation` instead.
@@ -105,6 +106,7 @@ func set_ship_model(value: String) -> void:
 
 func attach_model() -> void:
 	hull_angular_velocity = Vector3.ZERO
+	boom_velocity = 0.0
 	model = ShipCatalog.model_scene(ship_model)
 	add_child(model)
 	SectorVisuals.configure_texture_filtering(model, SectorVisuals.texture_filtering_enabled(self))
@@ -329,6 +331,9 @@ func chase_position() -> Vector3:
 func reset_health() -> void:
 	super.reset_health()
 	hull_angular_velocity = Vector3.ZERO
+	boom_velocity = 0.0
+	if is_instance_valid(arm):
+		arm.spring_length = ARM_LENGTH * chase_scale()
 	if is_instance_valid(model):
 		model.rotation = Vector3.ZERO
 	repair_requested = false
@@ -444,7 +449,7 @@ func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis) -> void
 	move_and_slide()
 
 
-## Cosmetic banking and boost field of view; never part of the simulation.
+## Cosmetic banking, engine load and chase response. Never part of the simulation.
 func present_motion(delta: float, movement: Vector3) -> void:
 	# The skip arc owns the cosmetic attitude and lens only. The pilot's
 	# transform, steering and thrust remain live for the entire handoff.
@@ -452,26 +457,33 @@ func present_motion(delta: float, movement: Vector3) -> void:
 		return
 	camera.fov = lerpf(camera.fov, 83.0 if boosting else 75.0, delta * 3.0)
 	movement = movement.limit_length()
+	# The owner knows the speed error even on frames between physics ticks.
+	# Cruise has no axial load. Assisted braking loads the opposite end.
+	var travel := global_basis.transposed() * velocity
+	var speed := boost_speed if boosting else cruise_speed
+	var load_factor := clampf((travel.z - movement.z * speed) / 24.0, -1.0, 1.0)
+	if camera.current:
+		exhaust.drive_load = load_factor
 	var sector := get_parent() as Sector
 	if sector != null and sector.settings.reduce_motion:
 		hull_angular_velocity = Vector3.ZERO
+		boom_velocity = 0.0
+		arm.spring_length = ARM_LENGTH * chase_scale()
 		model.rotation = Vector3(0, 0, lerp_angle(model.rotation.z, -movement.x * 0.23, delta * 5.0))
 		return
 
 	# Lead with the mouse, then hold the bank while thrust redirects momentum.
-	# Speed error gives opposite trim under acceleration and assisted braking.
-	var travel := global_basis.transposed() * velocity
 	var drift := travel.x - movement.x * travel.length()
 	var turn := pending_look.x / 0.07 - movement.z * drift / 40.0
-	var speed := boost_speed if boosting else cruise_speed
-	var load_factor := clampf((travel.z - movement.z * speed) / 24.0, -1.0, 1.0)
 	var rate := 15.0
+	var boom_rate := 11.0
 	var bank := 0.43
-	var pitch := 0.09
+	var pitch := 0.12
 	var yaw := 0.0
 	match exhaust.drive:
 		ShipFinish.Drive.NEEDLE:
 			rate = 36.0
+			boom_rate = 21.0
 			bank = 0.98
 			pitch = 0.26
 			# The short nose bites into the turn ahead of the thrusters.
@@ -479,7 +491,10 @@ func present_motion(delta: float, movement: Vector3) -> void:
 		ShipFinish.Drive.REACTOR, ShipFinish.Drive.TURBINE:
 			rate = 7.5 + 6.0 * (1.0 - smoothstep(0.0, 20.0, travel.length()))
 			bank = 0.32
-			pitch = 0.14
+			# The turbine's long wings stay flatter as the fuselage settles.
+			var turbine := exhaust.drive == ShipFinish.Drive.TURBINE
+			boom_rate = 5.5 if turbine else 7.5
+			pitch = 0.08 if turbine else 0.18
 			# The broad hull keeps pointing down its previous line of
 			# travel. The stern swings through as lateral drift bleeds off.
 			yaw = -0.36 * clampf(turn + drift / 21.0, -1.0, 1.0)
@@ -492,6 +507,15 @@ func present_motion(delta: float, movement: Vector3) -> void:
 	var decay := exp(-rate * delta)
 	model.rotation = target + (offset + slope * delta) * decay
 	hull_angular_velocity = (hull_angular_velocity - slope * rate * delta) * decay
+	if camera.current:
+		# Change only the requested reach. The arm and station solver still
+		# own clearance, with the same pivot, aim axis and unobstructed rest.
+		var reach := (ARM_LENGTH + load_factor * 1.1) * chase_scale()
+		var gap := arm.spring_length - reach
+		var boom_slope := boom_velocity + gap * boom_rate
+		var damping := exp(-boom_rate * delta)
+		arm.spring_length = reach + (gap + boom_slope * delta) * damping
+		boom_velocity = (boom_velocity - boom_slope * boom_rate * delta) * damping
 
 
 ## Draws the model and camera `offset` (world space) away from the simulated

@@ -1,9 +1,14 @@
 extends SceneTree
-## Ion exhaust placement and its response to motion inferred from rendering.
+## Ion drive placement, local thrust feedback and remote motion inference.
 
 const STEP: float = 1.0 / 60.0
 
 var failures: int = 0
+
+
+class FlightScene extends Sector:
+	func _ready() -> void:
+		pass # Only the owner and its presentation settings are needed here.
 
 
 func _initialize() -> void:
@@ -306,6 +311,102 @@ func check_attitude(world: Node3D) -> void:
 	check(heavy[225].x < -0.08, "Havenframe loads up under sustained braking")
 
 
+func check_brake_mounts(pilot: Pilot) -> void:
+	var jets := pilot.exhaust.brake_jets
+	var id := pilot.ship_model
+	check(jets.size() == 2, id + " has a matched braking pair")
+	var part := pilot.model.find_children("*", "MeshInstance3D")[0] as MeshInstance3D
+	var faces := part.mesh.get_faces()
+	for jet in jets:
+		var mouth := jet.transform * (Vector3.UP * 0.5)
+		var tip := jet.transform * (Vector3.DOWN * 0.5)
+		var reach := tip - mouth
+		check(jet.visible and reach.x * mouth.x > 0.0 and reach.z < 0 and reach.length() < 2.2,
+			id + " redirects gas forward and out, close to the drive")
+		var probe := reach.normalized() * 0.06
+		var seated := false
+		var clear := true
+		for i in range(0, faces.size(), 3):
+			if Geometry3D.segment_intersects_triangle(mouth - probe, mouth + probe, faces[i], faces[i + 1], faces[i + 2]) != null:
+				seated = true
+			if Geometry3D.segment_intersects_triangle(mouth + probe, tip, faces[i], faces[i + 1], faces[i + 2]) != null:
+				clear = false
+				break
+		check(seated, id + " seats each braking jet on the imported collar")
+		check(clear, id + " vents clear of the rest of the hull")
+
+
+## Identical straight inputs, with no mouse turn or boost lens change.
+func sample_load(scene: FlightScene) -> Vector3:
+	var pilot := scene.player
+	var id := pilot.ship_model
+	var drive := pilot.exhaust
+	check(drive.get_parent() == pilot.model and drive.brake_jets.size() == 2 and pilot.camera.current,
+		id + " starts with paired brake ports attached to the local flight model")
+	scene.settings.reduce_motion = false
+	pilot.velocity = Vector3.ZERO
+	pilot.global_position = Sector.SPAWN_POSITION
+	drive._process(STEP)
+	var rest := pilot.arm.spring_length
+	var response := Vector3.ZERO
+	for tick in 150:
+		pilot.fly_command(STEP, Vector3.FORWARD, false)
+		drive._process(STEP)
+		if tick == 8:
+			response.x = pilot.arm.spring_length / rest
+		if tick == 28:
+			check(drive.throttle > 0.8 and pilot.arm.spring_length > rest, id + " loads up under forward thrust")
+	check(absf(pilot.arm.spring_length - rest) < 0.01 and drive.throttle < 0.35 and drive.brake == 0.0,
+		id + " returns to steady framing and a short wake at cruise")
+	for tick in 100:
+		pilot.fly_command(STEP, Vector3.ZERO, false)
+		drive._process(STEP)
+		if tick == 8:
+			response.y = pilot.arm.spring_length / rest
+		if tick == 19:
+			check(drive.brake > 0.85 and drive.throttle < 0.15, id + " transfers thrust outboard on release")
+			check_brake_mounts(pilot)
+		if tick == 42:
+			response.z = drive.brake
+	check(absf(pilot.arm.spring_length - rest) < 0.02 and drive.brake_jets.all(func(jet: MeshInstance3D) -> bool: return not jet.visible),
+		id + " finishes the stop with dark collars and the ordinary chase distance")
+	scene.settings.reduce_motion = true
+	for tick in 15:
+		pilot.fly_command(STEP, Vector3.FORWARD, false)
+		drive._process(STEP)
+	check(pilot.arm.spring_length == rest and pilot.model.rotation.is_zero_approx(), id + " holds the boom still with reduced motion")
+	for tick in 6:
+		pilot.fly_command(STEP, Vector3.ZERO, false)
+		drive._process(STEP)
+	check(drive.brake > 0.0, id + " retains braking feedback with reduced motion")
+	pilot.global_position += Vector3.RIGHT * 5000.0
+	drive._process(STEP)
+	check(drive.brake == 0.0 and drive.centerlines.is_empty(), id + " clears braking and wake on a jump")
+	return response
+
+
+func check_load(world: Node3D) -> void:
+	var scene := FlightScene.new()
+	world.add_child(scene)
+	scene.setup_pilot()
+	# Check the actual starter before the first refit, then every hull switch.
+	var slot := sample_load(scene)
+	var loads: Dictionary[String, Vector3] = {}
+	for id: String in ShipCatalog.MODELS:
+		scene.player.set_ship_model(id)
+		loads[id] = sample_load(scene)
+	scene.free()
+	var needle := loads["phoenix"]
+	var turbine := loads["goliath"]
+	var reactor := loads["aegis"]
+	check(needle.x > slot.x and slot.x > reactor.x and reactor.x > turbine.x and turbine.x > 1.0,
+		"Pinhole pulls ahead quickest and Longspan takes longest to build load")
+	check(needle.y < slot.y and slot.y < reactor.y and reactor.y < turbine.y and turbine.y < 1.0,
+		"The same four hulls close on the eye at different rates on release")
+	check(needle.z < slot.z and slot.z < reactor.z and reactor.z < turbine.z,
+		"The broad drives vent longer after the assisted stop")
+
+
 func run() -> void:
 	for id: String in ShipCatalog.MODELS:
 		var nozzles: Array = ShipCatalog.info(id).get("exhausts", [])
@@ -327,6 +428,7 @@ func run() -> void:
 	var world := Node3D.new()
 	root.add_child(world)
 	check_attitude(world)
+	check_load(world)
 	check_families(world)
 	var pilot := Pilot.new()
 	world.add_child(pilot)
