@@ -177,7 +177,7 @@ func check_service_traffic(station: Node3D) -> bool:
 	for collider: CollisionShape3D in station.find_children("*", "CollisionShape3D", true, false):
 		var size := (collider.shape as BoxShape3D).size
 		boxes.append(AABB(collider.global_position - size * 0.5, size).grow(0.28))
-	if not check_pumps(ops, boxes) or not check_tender(ops):
+	if not check_pumps(ops, boxes) or not check_tender(ops) or not check_crew_tram(ops):
 		return false
 	var control_decks := 0
 	for i in ops.lift:
@@ -191,6 +191,7 @@ func check_service_traffic(station: Node3D) -> bool:
 	if control_decks != 3:
 		fail("The freight roof and the two hoist decks need their watch windows.")
 		return false
+	var sorting_line := AABB()
 	for i in range(ops.facade_end, ops.shoes):
 		var start := Vector3.ZERO
 		var finish := Vector3.ZERO
@@ -216,6 +217,8 @@ func check_service_traffic(station: Node3D) -> bool:
 		elif i >= ops.lift:
 			start = Vector3.UP * bottom
 			finish = Vector3.UP * top
+		elif i >= ops.tram and i < ops.tram_end:
+			finish = Vector3.RIGHT * (StationOperations.TRAM_OUT - StationOperations.TRAM_IN)
 		var mesh_bounds := ops.multimesh.mesh.get_aabb()
 		var first := ops.parts[i].translated(start) * mesh_bounds
 		var last := ops.parts[i].translated(finish) * mesh_bounds
@@ -223,6 +226,8 @@ func check_service_traffic(station: Node3D) -> bool:
 		if not ops.multimesh.custom_aabb.encloses(swept) or not boxes.any(func(box: AABB): return box.encloses(swept)):
 			fail("Station hardware %d travels outside its collision or rendering envelope." % i)
 			return false
+		if ops.finishes[i].a == StationOperations.SORTING_LINE:
+			sorting_line = swept
 		if i >= ops.feeder and i < ops.sled:
 			if swept.end.x > -12.7 and swept.end.z > -10.7:
 				fail("A transfer carrier enters the flyable upper bay.")
@@ -237,6 +242,53 @@ func check_service_traffic(station: Node3D) -> bool:
 			if not supported:
 				fail("A transfer carrier runs off its rail.")
 				return false
+	if sorting_line.end.z > -10.7 or sorting_line.size.x < 12.0:
+		fail("The sorting line must show a full tug and trailer behind the upper bay wall.")
+		return false
+	for i in range(ops.cross_slide, ops.sled):
+		var carrier := ops.parts[i].translated(Vector3.RIGHT * locked.x) * ops.multimesh.mesh.get_aabb()
+		if sorting_line.intersects(carrier):
+			fail("The traverse must clear the sorting line at full extension.")
+			return false
+	return true
+
+
+func check_crew_tram(ops: StationOperations) -> bool:
+	var inner := StationOperations.tram_position(9.0)
+	var outer := StationOperations.tram_position(4.0)
+	if inner - outer < 20.0 or inner != StationOperations.tram_position(9.3) \
+			or outer != StationOperations.tram_position(4.3):
+		fail("The crew tram must cross the arm and dwell at both stops.")
+		return false
+	var last := StationOperations.tram_position(0.0)
+	for tick in range(1, 1201):
+		var x := StationOperations.tram_position(tick / 60.0)
+		if x < outer or x > inner or absf(x - last) > 0.14:
+			fail("The crew tram jumps or travels past the end stops.")
+			return false
+		last = x
+	if not is_equal_approx(last, StationOperations.tram_position(0.0)):
+		fail("The crew tram must loop continuously when the station clock wraps.")
+		return false
+	var cars := 0
+	var mesh_bounds := ops.multimesh.mesh.get_aabb()
+	for i in range(ops.tram, ops.tram_end):
+		if ops.finishes[i].a != StationOperations.TRAM:
+			continue
+		cars += 1
+		var car := ops.parts[i] * mesh_bounds
+		var rails := 0
+		for j in range(ops.facade_end, ops.tram):
+			var rail := ops.parts[j] * mesh_bounds
+			if ops.finishes[j].a == StationOperations.GUIDE and rail.intersects(car) \
+					and rail.position.x <= car.position.x + outer - inner and rail.end.x >= car.end.x:
+				rails += 1
+		if rails != 2 or car.size.y < 2.4:
+			fail("Every occupied car must ride both guides for the entire crossing.")
+			return false
+	if cars < 2:
+		fail("A coupled pair must cross the arm together.")
+		return false
 	return true
 
 

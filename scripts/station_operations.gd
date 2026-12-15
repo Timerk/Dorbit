@@ -23,13 +23,18 @@ const VANE := -9.0
 const GLAZING := -10.0
 const SPINDLE := -11.0
 const CONTROL_ROOM := -12.0
+const CREW_DECK := -13.0
+const TRAM := -14.0
+const SORTING_LINE := -15.0
 const COBALT := Color("24417b")
 const DOCK_X := -11.0
 const LIFT_X := -0.88
 const LIFT_LOW := 48.0
 const LIFT_HIGH := 107.0
 const HOIST_PERIOD := 20.0
-const PUMP_TURNS := [1, -2, 3, 2]
+const PUMP_TURNS := [1]
+const TRAM_IN := -22.6
+const TRAM_OUT := -44.4
 const FEED_FRONT := 10.1
 const FEED_BACK := -7.6
 const CROSS_LEFT := -9.65
@@ -45,6 +50,8 @@ var parts: Array[Transform3D] = []
 var finishes := PackedColorArray()
 var facade_end: int
 var wheels: Array[int] = []
+var tram: int
+var tram_end: int
 var shelf: int
 var lower_lamp: int
 var upper_lamp: int
@@ -76,6 +83,7 @@ func _ready() -> void:
 	facade_end = parts.size()
 	dispatch_tower()
 	exchanger()
+	crew_transit()
 	# The larger starboard pod runs on a second rail out over the tank.
 	block(Vector3(21.06, 14, 9.71), Vector3(0.18, 14.8, 0.18), STEEL)
 	block(Vector3(23.88, 14, 9.47), Vector3(0.22, 14.8, 1.24), STEEL)
@@ -83,7 +91,7 @@ func _ready() -> void:
 	for z in [2.26, 4.24]:
 		block(Vector3(60.75, -24.24, z), Vector3(19.2, 1.56, 0.26), STEEL)
 	# Flush rails meet at the port corner, below the gallery and the three
-	# side lamps. Leave the illuminated parcel on the shutter unobstructed.
+	# side lamps. Keep the sorting line clear of the traversing shoe.
 	for y in [20.68, 28.96]:
 		block(Vector3(-12.93, y, 1.45), Vector3(0.26, 0.68, 24.0), STEEL, GUIDE)
 		block(Vector3(-6.85, y, -10.91), Vector3(11.62, 0.68, 0.24), STEEL, GUIDE)
@@ -179,13 +187,42 @@ func exchanger() -> void:
 	for y in [51, 62, 73]:
 		block(Vector3(31.68, y, 11.61), Vector3(3.43, 9.9, 0.32), STEEL, LOUVERS)
 		block(Vector3(31.68, y + 5.17, 11.61), Vector3(3.5, 0.81, 0.33), WORK, BEZEL)
-	# The main drive faces outboard. Two smaller pump heads sit between
-	# the inspection tracks on the front of the same pressure column.
-	pump(Vector3(34.56, 65.6, -5), 21.6, PI * 0.5)
-	pump(Vector3(23.5, 26.4, 10.06), 6.3, 0.0)
-	pump(Vector3(22.7, -6.25, 10.1), 4.72, 0.0)
-	# A second drive sits on the blue armor beside the freight chase.
-	pump(Vector3(7.5, 72, 19.46), 9.2, 0.0)
+	# Keep the drive outboard. The forward face is the occupied side.
+	pump(Vector3(34.56, 65.6, -5), 8.6, PI * 0.5)
+
+
+func crew_transit() -> void:
+	# Starboard landings, just above the inspection rails. The upper
+	# level looks out over freight and the lower level takes the lift.
+	block(Vector3(23.5, 25.56, 9.05), Vector3(6.08, 6.38, 2.26), GRAPHITE)
+	block(Vector3(23.5, 27.1, 10.19), Vector3(5.92, 2.78, 0.16), WORK, CREW_DECK)
+	block(Vector3(23.5, 24.03, 10.19), Vector3(5.92, 2.78, 0.16), Color("a6dae7"), CREW_DECK)
+	block(Vector3(23.5, 22.52, 9.8), Vector3(6.46, 0.41, 0.95), PEARL)
+	# A separate watch above the launch hatch establishes storey height
+	# even when the pilot can only see straight down the launch lane.
+	block(Vector3(0, 7.47, -10.96), Vector3(16.8, 2.44, 0.36), Color("ffcd95"), CREW_DECK)
+	# Face each row of seven dispatch windows into the bay. Fit between
+	# the original sill and sunshade, inside the wall trim allowance.
+	for side in [-1, 1]:
+		var height := 1.84 if side > 0 else 3.18
+		block(Vector3(side * 12.765, height, 8.64), Vector3(9.24, 1.32, 0.08), WORK, CREW_DECK)
+		parts[-1].basis = parts[-1].basis.rotated(Vector3.UP, -side * PI / 2.0)
+	# Recess the cargo train behind pressure glass on the rear bulkhead.
+	# The plate behind it reaches z=-10.76 and the slot begins at -10.70.
+	block(Vector3(5.38, 28.1, -10.83), Vector3(12.88, 6.76, 0.22), ENAMEL, SORTING_LINE)
+
+	# Two short coupled cars along the face of the port power arm.
+	# Sink the guideway into the spar, above the octagonal access hatch.
+	for y in [-27.64, -23.88]:
+		block(Vector3(-33.5, y, 6.4), Vector3(32.4, 0.54, 1.59), STEEL, GUIDE)
+	for x in [-49.5, -17.5]:
+		block(Vector3(x, -25.76, 6.36), Vector3(0.52, 3.26, 1.65), COBALT)
+		block(Vector3(x, -25.76, 7.19), Vector3(0.46, 1.42, 0.1), WORK, BEZEL)
+	tram = parts.size()
+	block(Vector3(TRAM_IN, -25.76, 6.95), Vector3(0.82, 2.74, 0.42), STEEL, LOUVERS)
+	for side in [-1, 1]:
+		block(Vector3(TRAM_IN + side * 2.51, -25.76, 7.02), Vector3(4.32, 3.42, 0.46), PEARL, TRAM)
+	tram_end = parts.size()
 
 
 func pump(center: Vector3, diameter: float, yaw: float) -> void:
@@ -306,12 +343,10 @@ func crawler() -> void:
 	var center := Vector3(22.32, 0, 9.88)
 	var width := 3.96
 	block(center - Vector3.BACK * 0.04, Vector3(width, 2.96, 0.32), GRAPHITE)
-	block(center + Vector3.BACK * 0.16, Vector3(width - 0.33, 2.22, 0.24), ENAMEL)
+	block(center + Vector3.BACK * 0.16, Vector3(width - 0.33, 2.22, 0.24), Color("c2eaff"), CREW_DECK)
 	for end in [-1.0, 1.0]:
 		block(center + Vector3(end * (width * 0.5 - 0.13), 0, 0.16), Vector3(0.23, 1.66, 0.28), PEARL)
 		block(center + Vector3(0, end * 1.26, 0.21), Vector3(width - 0.23, 0.36, 0.32), WORK, BEZEL)
-	block(center + Vector3(-0.67, 0.26, 0.31), Vector3(1.58, 1.1, 0.16), CLEAR, BEZEL)
-	block(center + Vector3(0.88, 0, 0.3), Vector3(1.4, 1.25, 0.12), STEEL, LOUVERS, PI * 0.5)
 
 
 func launch_shoe(x: float) -> void:
@@ -341,6 +376,7 @@ func _process(delta: float) -> void:
 
 func move_hardware() -> void:
 	(material_override as ShaderMaterial).set_shader_parameter("gallery_phase", clock / HOIST_PERIOD)
+	place(tram, tram_end, Vector3.RIGHT * (tram_position(clock) - TRAM_IN))
 	for index in wheels.size():
 		var first := wheels[index]
 		var axis := parts[first].basis.z.normalized()
@@ -389,6 +425,11 @@ func place_carrier(first: int, end: int, offset: Vector3, remaining: float) -> v
 static func pump_angle(index: int, seconds: float) -> float:
 	# Integral turns per hoist cycle keep the orange index vane continuous.
 	return TAU * seconds * PUMP_TURNS[index] / HOIST_PERIOD
+
+
+static func tram_position(seconds: float) -> float:
+	var phase := fmod(seconds + 1.0, 10.0)
+	return lerpf(TRAM_IN, TRAM_OUT, smoothstep(0.4, 4.6, minf(phase, 10.0 - phase)))
 
 
 static func tender_position(seconds: float) -> Vector2:
