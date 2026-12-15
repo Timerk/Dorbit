@@ -7,8 +7,7 @@ extends Node3D
 const GOLD := Color("ffd36b")
 const COMM_SECONDS := 26.0
 const OPENING_SECONDS := 8.0
-const BEACON_DARK := Color("6b2a24")
-const BEACON_LIT := Color("7dffd1")
+const Relay := preload("res://scripts/approach_relay.gd")
 const GATE_SHADER := preload("res://shaders/objective_gate.gdshader")
 const BEAM_SHADER := preload("res://shaders/objective_beam.gdshader")
 const FIELD_SHADER := preload("res://shaders/objective_field.gdshader")
@@ -40,7 +39,7 @@ var beam: MeshInstance3D
 var recorder: Node3D
 var capsule: Node3D
 var beacon: Node3D
-var beacon_lamp: StandardMaterial3D
+var beacon_lamp: ShaderMaterial
 var beacon_light: OmniLight3D
 var beacon_lit := false
 var seen_step := -1
@@ -69,6 +68,9 @@ func _ready() -> void:
 	gate = effect(GATE_SHADER)
 	field = MeshInstance3D.new()
 	field.mesh = SphereMesh.new()
+	# Both scan shells scale a unit-radius sphere by the gameplay range.
+	(field.mesh as SphereMesh).radius = 1.0
+	(field.mesh as SphereMesh).height = 2.0
 	(field.mesh as SphereMesh).radial_segments = 64
 	(field.mesh as SphereMesh).rings = 32
 	field_material = ShaderMaterial.new()
@@ -114,30 +116,8 @@ func _ready() -> void:
 	recorder.add_child(light)
 	site.add_child(recorder)
 	beacon = Node3D.new()
-	var mast := MeshInstance3D.new()
-	mast.mesh = CylinderMesh.new()
-	(mast.mesh as CylinderMesh).top_radius = 0.35
-	(mast.mesh as CylinderMesh).bottom_radius = 0.8
-	(mast.mesh as CylinderMesh).height = 16.0
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color("59626b")
-	metal.metallic = 0.8
-	metal.roughness = 0.4
-	mast.material_override = metal
-	beacon.add_child(mast)
-	var lamp := MeshInstance3D.new()
-	lamp.mesh = SphereMesh.new()
-	(lamp.mesh as SphereMesh).radius = 1.3
-	(lamp.mesh as SphereMesh).height = 2.6
-	lamp.position.y = 9.0
-	beacon_lamp = glow(BEACON_DARK, 1.0)
-	lamp.material_override = beacon_lamp
-	beacon.add_child(lamp)
 	beacon_light = OmniLight3D.new()
-	beacon_light.position.y = 9.0
-	beacon_light.omni_range = 60.0
-	beacon_light.light_color = BEACON_LIT
-	beacon.add_child(beacon_light)
+	beacon_lamp = Relay.new().install(beacon, beacon_light)
 	beacon.position = Story.site_position(Story.STEPS[Story.BEACON_STEP])
 	add_child(beacon)
 	set_lit(false)
@@ -179,8 +159,7 @@ static func glow(color: Color, alpha: float) -> StandardMaterial3D:
 
 func set_lit(lit: bool) -> void:
 	beacon_lit = lit
-	beacon_lamp.albedo_color = BEACON_LIT if lit else BEACON_DARK
-	beacon_lamp.emission = beacon_lamp.albedo_color
+	beacon_lamp.set_shader_parameter("online", lit)
 	beacon_light.visible = lit
 
 

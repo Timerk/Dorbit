@@ -352,6 +352,7 @@ func record_damage(ship: SpaceShip, attacker: SpaceShip) -> void:
 
 func tick(delta: float) -> void:
 	var sector := session.sector
+	intercepts.scout_delay = maxf(0.0, intercepts.scout_delay - delta)
 	if sector.dedicated_server: trading.tick()
 	boost_save_clock += delta
 	for alien: Alien in sector.world_aliens.values():
@@ -440,6 +441,7 @@ func tick(delta: float) -> void:
 		alien.tick_combat(delta)
 		if alien.interceptor and (not alien.alive or alien.returning):
 			if alien.alive:
+				intercepts.scout_lost(alien, false)
 				GateRun.dormant(alien)
 			continue
 		if alien.alive:
@@ -514,6 +516,7 @@ func destroyed(ship: SpaceShip, attacker: SpaceShip = null) -> void:
 		# damaged the alien, in full when that is the offline pilot alone, and an
 		# alien it destroys alone pays and drops nothing.
 		var by_wingman := wingman != null and attacker == wingman.ship
+		intercepts.scout_lost(alien, not contributors.is_empty())
 		if by_wingman and contributors.is_empty():
 			if wingman.leader_id != 0:
 				message(wingman.leader_id, "Your AI wingman destroyed an alien alone. Damage aliens yourself to earn their credits and loot.")
@@ -613,6 +616,9 @@ func tick_story(id: int, delta: float) -> bool:
 		return true
 	if step["type"] == "contract":
 		return records[id]["contracts"].is_empty() or advance_story(id, "contract")
+	if step["type"] == "kill" and step["kind"] == "Scout":
+		intercepts.hunt(session, id, step, story["progress"])
+		return true
 	if not step["type"] in Story.POSITIONAL:
 		return true
 	var ship := session.ships[id]

@@ -26,7 +26,8 @@ func check_story_card_routes() -> void:
 	for seconds: float in [1.0, 2.6]:
 		check(hud.story_card_objective(scan, 0, seconds) == Story.objective(scan, seconds), "Local scan progress stays live")
 	var hunt := {"step": 3, "progress": 1}
-	check(hud.story_card_objective(hunt, 3, 0.0) == Story.objective(hunt), "Kills have no fixed destination")
+	check(hud.story_card_objective(hunt, 3, 0.0) == "Gate to M2 / Scout (M1)", "First Contact routes remote pilots back to Scout territory")
+	check(hud.story_card_objective(hunt, 0, 0.0) == Story.objective(hunt), "Hunts show the local kill count")
 	hud.free()
 
 
@@ -126,6 +127,40 @@ func saved(server: Sector, client: Sector) -> Dictionary:
 	return Story.state(server.session.store.pilots[server.session.pilot_ids[client.multiplayer.get_unique_id()]]["equipment"])
 
 
+func fight_scout(server: Sector, pilot: Sector, partner: Sector = null) -> void:
+	var combat := server.session.combat
+	var id := pilot.multiplayer.get_unique_id()
+	var ship := server.session.ships[id]
+	combat.tick_story(id, 0.02)
+	var group := server.aliens.values().filter(func(a: Alien): return a.interceptor and a.alive)
+	check(group.size() == 1, "The hunt brings one Scout to the pilot")
+	if group.is_empty():
+		return
+	var scout: Alien = group[0]
+	var distance := ship.position.distance_to(scout.position)
+	check(scout.kind == "Scout" and distance >= 150 and distance <= 205 and combat.choose_target(scout) == ship, "Scout arrives within engagement range")
+	check(scout.shot_cooldown >= 3.9 and scout.firing_blocker(ship).is_empty(), "A clear approach gives the pilot time to react")
+	await replicate(server)
+	var remote: Alien = pilot.aliens.get(scout.alien_id)
+	check(is_instance_valid(remote) and remote.alive and remote.life == scout.life, "The pilot sees the new Scout life")
+	pilot.hud.navigation.sync_waypoint()
+	check(pilot.hud.navigation.destination()["ship"] == remote and pilot.target == null, "The compass points at the incoming Scout without taking the lock")
+	if partner != null:
+		var health := ship.shield + ship.hull
+		for frame in 248:
+			combat.tick(1.0 / 60.0)
+		check(ship.shield + ship.hull < health, "The lead Scout opens fire after the initial grace period")
+		var ally := server.session.ships[partner.multiplayer.get_unique_id()]
+		ally.position = ship.position + Vector3.RIGHT * 18
+		scout.take_damage(1, ally)
+	scout.take_damage(scout.max_hull + scout.max_shield + 1, ship)
+	combat.tick_story(id, 0.02)
+	check(not scout.alive, "The next Scout waits while the wreck clears")
+	await replicate(server)
+	for frame in 181:
+		combat.tick(1.0 / 60.0)
+
+
 # Operation Groundwork through authenticated Skylab, research, combat and transport requests.
 func play_groundwork(server: Sector, pilot: Sector) -> void:
 	var store := server.session.store
@@ -168,8 +203,11 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	await process_frame
 	await process_frame
 	check(sites.comm_lines[0][0] == "sato" and sites.comm_lines[-1][0] == "vance" and sites.comm_time > 0.0 and sites.comm_queue.is_empty(), "The queued research transmission follows once flight resumes")
+	server.session.combat.tick_story(id, 0.02)
+	check(not server.aliens.values().any(func(a: Alien): return a.interceptor and a.alive), "Scouts wait until the pilot leaves station protection")
+	server.session.ships[id].position = Sector.STATION_POSITION + Vector3.BACK * 260
 	for count in 3:
-		await kill(server, "Scout", [pilot])
+		await fight_scout(server, pilot)
 	check(saved(server, pilot)["step"] == 13, "Three Scout kills complete the field test")
 	pilot.session.combat.request_lab("finish_upgrade", {"module": "basic"})
 	await station_settled(pilot)
@@ -270,8 +308,9 @@ func run() -> void:
 	check(pilot.hud.navigation.waypoint_key == "story_survey_run" and not pilot.autopilot.enabled, "The compass points at the survey site without engaging autopilot")
 	check(sites.comm_time < StorySites.COMM_SECONDS, "Short briefings clear sooner than the longest exchanges")
 	pilot.hud.navigation.choose_contact("story_survey_run")
-	await process_frame
-	check(sites.tips == Story.CONTROLS["survey_course"], "Autopilot appears only after plotting the survey course")
+	# A rendered capture resumes after drawing. The next process_frame
+	# signal fires before StorySites has processed the plotted course.
+	check(await wait_until(func(): return sites.tips == Story.CONTROLS["survey_course"], 1.0), "Autopilot appears only after plotting the survey course")
 	sites.track_tips(Story.current(pilot.story_state()), StorySites.LESSON_SECONDS + 1.0)
 	check(sites.tips.is_empty(), "An ignored control lesson expires")
 	pilot.hud.navigation.choose_contact("station")
@@ -298,11 +337,15 @@ func run() -> void:
 	check(saved(server, pilot)["step"] == 2, "Leaving the scan field restarts the scan")
 	await reach(server, pilot, 2.1)
 	check(saved(server, pilot)["step"] == 3, "Five seconds inside the field completes the scan")
+	var ring := server.session.ships[id].position
 	await kill(server, "Sentinel", [pilot])
+	server.session.ships[id].position = ring
+	pilot.hud.navigation.manual_waypoint = false
 	check(saved(server, pilot) == {"step": 3, "progress": 0}, "Kills of another kind do not count")
-	await kill(server, "Scout", [pilot, partner])
+	await fight_scout(server, pilot, partner)
 	check(saved(server, pilot) == {"step": 3, "progress": 1} and saved(server, partner) == Story.empty(), "Contributors progress only steps that ask for the kill")
-	await kill(server, "Scout", [pilot])
+	station(server, partner)
+	await fight_scout(server, pilot)
 	await kill(server, "Sentinel", [pilot])
 	check(saved(server, pilot)["step"] == 5, "Scout and Sentinel kills complete the combat steps")
 	var research: int = Research.state(store.pilots[pilot_id]["equipment"])["points"]
@@ -331,10 +374,14 @@ func run() -> void:
 	pilot.session.combat.request_station("story_deliver", "")
 	await station_settled(pilot)
 	check(saved(server, pilot)["step"] == 8 and pilot.session.combat.station_message == "Nothing to deliver for this step.", "Repeated delivery cannot pay twice")
+	var relay := pilot.story_sites
+	check(relay.beacon.visible and not relay.beacon_light.visible and not relay.beacon_lamp.get_shader_parameter("online"), "The approach relay starts on standby")
+	check(is_equal_approx(relay.field.mesh.get_aabb().size.y * relay.field.scale.y, 60.0), "The displayed installation field matches the 30 m scan radius")
 	await reach(server, pilot, 6.1)
 	check(saved(server, pilot)["step"] == 9, "Holding at the beacon lights it")
 	await process_frame
 	check(pilot.story_sites.beacon_lit, "The owner's beacon is lit after installation")
+	check(relay.beacon_light.visible and relay.beacon_lamp.get_shader_parameter("online") and not partner.story_sites.beacon_light.visible, "The relay lights and animated sweep follow each pilot's installation")
 	station(server, pilot)
 	research = Research.state(store.pilots[pilot_id]["equipment"])["points"]
 	await action(server, pilot, "accept", "scout")
