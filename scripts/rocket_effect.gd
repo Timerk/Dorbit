@@ -17,6 +17,12 @@ static var _smoke_process: ParticleProcessMaterial
 
 
 static func spawn(parent: Sector, event: Dictionary) -> void:
+	if event["count"] > 1 and event.has("id") and parent.audio != null and parent.audio.combat != null:
+		parent.audio.combat.track_salvo(event["id"])
+	# One ignition per volley, even when visual effects are off or at capacity.
+	if event["index"] == 0:
+		var local_shot := parent.audio != null and parent.audio.matches_launch(event["origin"], event["count"])
+		SectorVisuals.sound(parent, "rocket", event["origin"], {"salvo": event["count"] > 1, "pilot": local_shot})
 	if SectorVisuals.effects_quality(parent) == 0:
 		return
 	var limit := 32 if SectorVisuals.effects_quality(parent) == 1 else SectorVisuals.EFFECT_LIMIT
@@ -61,10 +67,11 @@ static func spawn(parent: Sector, event: Dictionary) -> void:
 		effect.smoke.amount_ratio = EffectParticles.LOW_RATIO
 	effect.add_child(effect.smoke)
 	effect.smoke.position = Vector3(0, 0, 1.0)
-	SectorVisuals.sound(parent, "laser", effect.position)
 
 
 static func resolve(parent: Sector, id: String, location: Vector3, hit: bool) -> void:
+	var salvo := parent.audio != null and parent.audio.combat != null and parent.audio.combat.take_salvo(id)
+	SectorVisuals.sound(parent, "rocket_hit" if hit else "rocket_miss", location, {"salvo": salvo})
 	var rocket: RocketEffect
 	for node: Node in parent.get_tree().get_nodes_in_group("rocket_feedback"):
 		if node is RocketEffect and node.sector == parent and node.event_id == id:

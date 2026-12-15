@@ -273,4 +273,5 @@ func finish() -> void:
 	for viewport in worlds:
 		viewport.queue_free()
 	await process_frame
+	await TestProfile.drain_audio(self)
 	quit(0 if failures == 0 else 1)

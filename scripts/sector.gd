@@ -916,7 +916,7 @@ func on_laser(start: Vector3, finish: Vector3, hostile: bool, shooter: SpaceShip
 		if multiplayer.is_server():
 			session.map_event("show_laser", [start, finish, hostile, ammo_type], shooter.map_id if shooter != null else map_id)
 		return
-	SectorVisuals.laser(self, start, finish, hostile, ammo_type)
+	SectorVisuals.laser(self, start, finish, hostile, ammo_type, shooter != null and shooter == player)
 
 
 func on_destroyed(ship: SpaceShip, attacker: SpaceShip) -> void:

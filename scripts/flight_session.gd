@@ -896,6 +896,7 @@ func launch() -> void:
 
 func quit_to_menu() -> void:
 	if offline_main_menu():
+		sector.audio.travel("dock")
 		open_offline_main_menu()
 		return
 	if active and sector.offline and multiplayer.is_server():
@@ -977,6 +978,7 @@ func flight_docked(id: int, data: Dictionary, sequence: int) -> void:
 		prediction.reset(sector.player)
 		sector.set_paused(true)
 		sector.main_menu.show_home()
+		sector.audio.travel("dock")
 	# Keep a sequence barrier when an observer later receives the same peer's relaunch.
 	player_sequences[id] = maxi(player_sequences.get(id, -1), sequence)
 
@@ -1903,4 +1905,5 @@ func finish_local_jump() -> void:
 	else:
 		sector.notify(arrival_notice(sector.map_id))
 	WarpTransit.play(sector)
+	sector.audio.travel("transit")
 	reveal_jump()

@@ -952,16 +952,14 @@ func pulse_chip(color: Color) -> void:
 	chip_tween.tween_property(wallet_chip, "self_modulate", Color.WHITE, 0.7)
 
 
-## A station reply that changed the pilot's saved state chimes. The reply
-## carries only a message, not a success flag, so the console never guesses
-## a refusal from it; the error cue is kept for refusals the client knows.
+## Only the authority's purchase message plays a receipt. A wallet change
+## during a pending request can come from an unrelated reward.
 func watch_station() -> void:
 	var combat := sector.session.combat
 	var pending := combat.station_pending
 	if pending and not was_pending:
 		pending_state = station_state()
 	elif was_pending and not pending and station_state() != pending_state:
-		fx.audio_cue("ui_confirm")
 		fx.pulse(1.2)
 	was_pending = pending
 

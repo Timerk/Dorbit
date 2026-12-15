@@ -247,6 +247,7 @@ func run() -> void:
 	var carried := int(server.loot.drops[drop]["parts"][VASHAR])
 	await pick_up(server, pilot, drop)
 	check(saved(server, pilot)["parts"] == carried and saved(server, pilot)["progress"] == mini(carried, GalaxyGates.info(VASHAR)["signal"]["required"] - 1), "Gate parts are collected and saved with a full cargo hold")
+	check(pilot.audio.last_played.has("cargo") and not partner.audio.last_played.has("cargo"), "A parts-only pickup sounds for its collector")
 	check(server.loot.drops.has(drop) and not server.loot.drops[drop].has("parts"), "Resources stay in the box when the hold is full")
 	var partner_drop: int = await kill_on_map(server, 1, [partner])
 	check(partner_drop < 0 or int(server.loot.drops[partner_drop].get("parts", {}).get(VASHAR, 0)) <= 1, "Pilots without the operation get only random parts")

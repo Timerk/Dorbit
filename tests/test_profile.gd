@@ -37,3 +37,18 @@ static func guard(tree: SceneTree) -> bool:
 	printerr("ERROR: Refusing to run against the real profile at %s. Run tests through tools/check-game.py, or point APPDATA and XDG_DATA_HOME at a temporary directory." % ProjectSettings.globalize_path("user://"))
 	tree.quit(1)
 	return false
+
+
+## A process frame can be much shorter than a Dummy audio block. Let the
+## mixer consume pending stops and retire the playbacks before freeing Godot.
+static func drain_audio(tree: SceneTree) -> void:
+	if "--mix-audio" not in OS.get_cmdline_user_args() or AudioServer.get_driver_name() != "Dummy":
+		return
+	var tap := AudioEffectCapture.new()
+	tap.buffer_length = 0.5
+	var slot := AudioServer.get_bus_effect_count(0)
+	AudioServer.add_bus_effect(0, tap)
+	var until := Time.get_ticks_msec() + 1000
+	while tap.get_frames_available() < AudioServer.get_mix_rate() * 0.2 and Time.get_ticks_msec() < until:
+		await tree.process_frame
+	AudioServer.remove_bus_effect(0, slot)

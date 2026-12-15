@@ -964,7 +964,8 @@ func receive_message(text: String, sound_cue: String = "") -> void:
 @rpc("authority", "call_local", "unreliable", 3)
 func show_laser(start: Vector3, finish: Vector3, hostile: bool, ammo_type: String = "x1", visit: int = -1) -> void:
 	if session.active and not session.sector.dedicated_server and session.receives_map(visit):
-		SectorVisuals.laser(session.sector, session.drawn_point(start), session.drawn_point(finish), hostile, ammo_type)
+		var local_shot := not hostile and session.sector.audio.matches_launch(start)
+		SectorVisuals.laser(session.sector, session.drawn_point(start), session.drawn_point(finish), hostile, ammo_type, local_shot)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1138,6 +1139,10 @@ func station_result(data: Dictionary, result: String, test_credits_allowed: bool
 		# is still processing an action. A station action always has a reply message.
 		# A solicited Skylab snapshot can still complete with an empty message.
 		if not result.is_empty() or (station_pending and station_action.is_empty()):
+			# Purchases have a separate reliable receipt. For fitting and gate
+			# actions, require a solicited reply with a committed revision.
+			if station_pending and new_revision and station_action in ["fit", "switch_ship", "configure_extra", "gate_assemble", "gate_signal"] and session.sector.audio != null:
+				session.sector.audio.play_ui("ui_confirm")
 			if station_action == "configure_extra":
 				session.sector.notify(result)
 			station_action = ""
@@ -1292,17 +1297,20 @@ func collect_loot() -> void:
 	for id: int in results:
 		if balances.has(session.pilot_ids[id]):
 			records[id]["credits"] = balances[session.pilot_ids[id]]
+		# Use the ore notice below when the same pilot also collected resources.
+		var cue := "" if notices.has(id) else "cargo"
 		for gate_id: String in results[id]:
 			var result: Dictionary = results[id][gate_id]
 			var definition := GalaxyGates.info(gate_id)
 			var count: int = parts[id][gate_id]
-			message(id, "Collected %d %s part%s. %d / %d toward the gate." % [count, definition["faction"] + " gate", "" if count == 1 else "s", int(result["gates"]["parts"]), definition["parts_required"]])
+			message(id, "Collected %d %s part%s. %d / %d toward the gate." % [count, definition["faction"] + " gate", "" if count == 1 else "s", int(result["gates"]["parts"]), definition["parts_required"]], cue)
+			cue = ""
 			if result["completed"]:
 				var operation: Dictionary = definition["signal"]
 				message(id, "%s: %s %s and +%d gate parts." % [Story.CONTACTS[operation["contact"]]["call"], operation["done"], Story.reward_text(result["credits"], result["research"]), int(operation["parts"])])
 		publish_inventory(id)
 	for id: int in notices:
-		message(id, "Collected " + CargoResources.describe(notices[id]))
+		message(id, "Collected " + CargoResources.describe(notices[id]), "cargo")
 		if session.sector.dedicated_server and not advance_story(id, "collect", CargoResources.units(notices[id])):
 			return
 		if session.sector.dedicated_server:
