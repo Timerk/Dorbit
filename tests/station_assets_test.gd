@@ -268,6 +268,12 @@ func check_service_traffic(station: Node3D) -> bool:
 
 func check_lighter(ops: StationOperations, boxes: Array[AABB]) -> bool:
 	var craft := ops.lighter
+	var lamp := craft.spill
+	if not lamp.distance_fade_enabled or lamp.distance_fade_begin < 350.0 \
+			or lamp.distance_fade_length <= 0.0 \
+			or lamp.distance_fade_begin + lamp.distance_fade_length > StationOperations.RANGE:
+		fail("Keep the full work light on approach and fade it out with the pier machinery.")
+		return false
 	var hull := craft.mesh.get_aabb()
 	if hull.size.x < 29.0 or hull.size.y < 15.0 or craft.mesh.get_surface_count() != 1 \
 			or craft.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:

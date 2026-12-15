@@ -32,6 +32,11 @@ func _ready() -> void:
 	material_override = paint
 	spill = OmniLight3D.new()
 	spill.light_color = WORK
+	# Keep the distant hull and lamps visible without lighting the station
+	# outside the pier's draw range. The extra light stalls GL on withdrawal.
+	spill.distance_fade_enabled = true
+	spill.distance_fade_begin = 355.0
+	spill.distance_fade_length = 45.0
 	spill.light_specular = 0.3
 	spill.light_volumetric_fog_energy = 0.0
 	spill.omni_range = 13.0
