@@ -340,7 +340,7 @@ func add_probes() -> void:
 	# Forward+ can compile the emissive prism as soon as the first drop
 	# enters the tree, even while the explosion hides it.
 	if not sector.browser:
-		var cargo := ResourceLoot.box_mesh()
+		var cargo := ResourceLoot.box_mesh(true)
 		cargo.name = "WarmupExtraCargo"
 		sector.add_child(cargo)
 		cargo.global_position = view * (PROBE_VIEW + Vector3(0, -PROBE_SPACING, 0))

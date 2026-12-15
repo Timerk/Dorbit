@@ -542,6 +542,12 @@ func destruction_checks() -> void:
 	check(not sector.loot.is_presented(id), "Updating a drop during destruction does not expose its box early")
 	sector.loot.apply_drop(999, {"position": sector.alien.position + Vector3(30, 0, 0), "resources": {"prometium": 1}, "ttl": 180.0})
 	check(sector.loot.is_presented(999), "An explosion does not suppress unrelated nearby loot")
+	var probe := ResourceLoot.box_mesh(true)
+	var drop := sector.loot.meshes[id]
+	check(drop.mesh == probe.mesh and drop.mesh == sector.loot.meshes[999].mesh
+		and drop.material_override != probe.material_override and drop.material_override != sector.loot.meshes[999].material_override,
+		"Cargo reuses the warmed prism with separate material tints for each drop")
+	probe.free()
 	var hud := LootHud.new()
 	hud.sector = sector
 	hud.draw_gate_parts()

@@ -5,6 +5,9 @@ extends Node3D
 const PICKUP_RADIUS := 12.0
 const LIFETIME := 180.0
 const MAX_DROPS := 64
+static var _box_shape: PrismMesh
+static var _box_finish: StandardMaterial3D
+
 var sector: Sector
 var drops: Dictionary[int, Dictionary] = {}
 var meshes: Dictionary[int, MeshInstance3D] = {}
@@ -42,16 +45,18 @@ func change(id: int, data: Dictionary) -> void:
 	if sector.session.active and multiplayer.is_server():
 		sector.session.map_event("loot_changed", [id, data], map)
 
-## Warm-up uses the same geometry and emissive material without spawning loot.
-static func box_mesh() -> MeshInstance3D:
+## Keep the compiled emissive material alive after the loading probe leaves
+## the tree. Each collectible still needs an independent ore or gate tint.
+static func box_mesh(preview := false) -> MeshInstance3D:
+	if _box_shape == null:
+		_box_shape = PrismMesh.new()
+		_box_shape.size = Vector3(3, 3, 3)
+		_box_finish = StandardMaterial3D.new()
+		_box_finish.emission_enabled = true
+		_box_finish.emission_energy_multiplier = 1.8
 	var mesh := MeshInstance3D.new()
-	var shape := PrismMesh.new()
-	shape.size = Vector3(3, 3, 3)
-	mesh.mesh = shape
-	var material := StandardMaterial3D.new()
-	material.emission_enabled = true
-	material.emission_energy_multiplier = 1.8
-	mesh.material_override = material
+	mesh.mesh = _box_shape
+	mesh.material_override = _box_finish if preview else _box_finish.duplicate() as StandardMaterial3D
 	return mesh
 
 func apply_drop(id: int, data: Dictionary) -> void:
