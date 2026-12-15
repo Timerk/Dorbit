@@ -142,7 +142,7 @@ func docked() -> bool:
 
 
 func wants_docked_pass() -> bool:
-	return not prepared and not CombatVfx.cinematic() and docked()
+	return not prepared and docked()
 
 
 func wants_bay() -> bool:
@@ -173,8 +173,8 @@ func _process(_delta: float) -> void:
 			if requested and first_draw and prelink_settled():
 				begin()
 			elif first_draw and wants_docked_pass():
-				# The connection panel hid the console during setup. Prepare just
-				# the active Compatibility preset after login, even with motion off.
+				# Joining early can hide the console before its first draw.
+				# Prepare just the active preset after login, even with motion off.
 				swept = true
 				begin()
 			elif not requested and dock_drawn and wants_bay():

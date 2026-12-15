@@ -310,6 +310,7 @@ func check_bay_warmup(client: Sector) -> void:
 	check(await wait_until(docked.bind(client)), "A new offline pilot docks at the outpost")
 	if not failures:
 		check(await wait_until(func(): return not warmup.busy(), 60.0, "flight warm-up", true), "Warm-up finishes")
+		check(warmup.prepared and not warmup.wants_docked_pass(), "Docking completes the flight pass without scheduling a repeat")
 	RenderingServer.frame_post_draw.disconnect(observe)
 	if not client.browser and not CombatVfx.cinematic():
 		check(approach_poses.size() == 3 and approach_poses.values().count(true) == 1,
