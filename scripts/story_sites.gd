@@ -26,6 +26,7 @@ const PORTRAITS := {
 static var portraits: Dictionary[String, Texture2D] = {}
 # The controls pop-up lingers briefly after every row has been tried.
 const TIPS_LINGER := 1.5
+const LESSON_SECONDS := 12.0
 
 var sector: Sector
 # The current objective: a waypoint gate or scan field, plus a locator beam.
@@ -57,6 +58,9 @@ var comm_unseen := false
 var tips: Array = []
 var tips_used: Array[bool] = []
 var tips_linger := -1.0
+var lesson := ""
+var lesson_time := 0.0
+var shown_lessons: Dictionary[String, bool] = {}
 
 
 func _ready() -> void:
@@ -233,11 +237,13 @@ func _process(delta: float) -> void:
 		comm_queue = []
 		show_comm("", [])
 		scan_seconds = 0.0
+		lesson = ""
 		tips = []
+		shown_lessons.clear()
 		hide_sites()
 		return
 	observe(story)
-	track_tips(delta)
+	track_tips(Story.current(story), delta)
 	var step := sector.story_site()
 	beacon.visible = sector.map_id == 0
 	if beacon_lit != (int(story["step"]) > Story.BEACON_STEP):
@@ -279,16 +285,57 @@ func update_locator(step: Dictionary, extent: float) -> void:
 	(beam.material_override as ShaderMaterial).set_shader_parameter("gap", extent * 1.1 / BEAM_HALF_HEIGHT)
 
 
-func track_tips(delta: float) -> void:
-	if not tips.is_empty() and tips_linger >= 0.0:
+## Keep one instruction on screen, only while the pilot can act on it.
+## Changing a target or reopening a map must not restart a dismissed lesson.
+func next_lesson(step: Dictionary) -> String:
+	if step.is_empty() or step.get("map", sector.map_id) != sector.map_id:
+		return ""
+	var id: String = step["id"]
+	match id:
+		"survey_run":
+			if sector.autopilot.enabled:
+				return ""
+			var navigation := sector.hud.navigation
+			if navigation.manual_waypoint and navigation.waypoint_key == "story_survey_run":
+				return "survey_course"
+			return id
+		"dead_air":
+			return id if sector.player.drive_available() and not sector.autopilot.enabled else ""
+		"comms_check", "ring_scan", "thread_the_eye":
+			return id
+	if id == "first_contact" or not (step["type"] == "kill" or step.has("intercept")) or not is_instance_valid(sector.target):
+		return ""
+	var rack := sector.player.rockets
+	if rack.capacity > 0 and (rack.loaded > 0 or rack.available(rack.launcher_type) > 0):
+		if not rack.loading and rack.launcher_cooldown <= 0.0 and rack.target_blocker(sector.target, rack.launcher_type).is_empty():
+			return "fire_rack" if rack.loaded > 0 else "load_rack"
+	elif id == "heavier_resistance" and rack.single_cooldown <= 0.0 and rack.available(rack.single_type) > 0:
+		if rack.target_blocker(sector.target, rack.single_type).is_empty():
+			return "single_rocket"
+	return ""
+
+
+func track_tips(step: Dictionary, delta: float) -> void:
+	if sector.paused or sector.preflight or sector.departure != null:
+		return
+	var next := next_lesson(step) if sector.player.alive and sector.hud.layout.shown("tutorial") else ""
+	if next != lesson:
+		set_lesson(next)
+	if tips.is_empty():
+		return
+	if tips_linger >= 0.0:
 		tips_linger -= delta
 		if tips_linger < 0.0:
+			tips = []
+	elif not sector.hud.defer_controls():
+		lesson_time -= delta
+		if lesson_time <= 0.0:
 			tips = []
 
 
 # Events rather than polled state, so a quick tap between frames still counts.
 func _input(event: InputEvent) -> void:
-	if tips.is_empty() or tips_linger >= 0.0 or event.is_echo():
+	if sector.paused or sector.preflight or tips.is_empty() or tips_linger >= 0.0 or event.is_echo():
 		return
 	for index in tips.size():
 		for action: String in tips[index][0]:
@@ -304,6 +351,11 @@ func use_tip(action: String) -> void:
 	var story := sector.story_state()
 	if not story.is_empty():
 		observe(story)
+		# The editor may open between the step update and the next flight frame.
+		if lesson.is_empty() and action == HudLayout.ACTION:
+			var next := next_lesson(Story.current(story))
+			if next == "ring_scan":
+				set_lesson(next)
 	if tips.is_empty() or tips_linger >= 0.0:
 		return
 	for index in tips.size():
@@ -313,18 +365,30 @@ func use_tip(action: String) -> void:
 		tips_linger = TIPS_LINGER
 
 
-func open_tips(story: Dictionary) -> void:
-	tips = Story.CONTROLS.get(Story.current(story).get("id", ""), [])
+func set_lesson(id: String) -> void:
+	lesson = id
+	tips = []
+	if id.is_empty() or shown_lessons.has(id):
+		return
+	shown_lessons[id] = true
+	# Loading and firing are two states of the same lesson.
+	if id in ["load_rack", "fire_rack"]:
+		shown_lessons["load_rack"] = true
+		shown_lessons["fire_rack"] = true
+	tips = Story.CONTROLS[id]
 	tips_used.clear()
 	tips_used.resize(tips.size())
 	tips_used.fill(false)
 	tips_linger = -1.0
+	lesson_time = LESSON_SECONDS
 
 
 func show_comm(text: String, lines: Array) -> void:
 	comm = text
 	comm_lines = lines
-	comm_time = COMM_SECONDS if not comm.is_empty() else 0.0
+	# Give longer exchanges their full reading time. A short acknowledgement
+	# should release the Operations column as soon as the pilot can read it.
+	comm_time = clampf(2.0 + text.length() / 15.0, OPENING_SECONDS, COMM_SECONDS) if not text.is_empty() else 0.0
 	comm_unseen = sector.paused and not comm.is_empty()
 
 
@@ -360,7 +424,7 @@ func observe(story: Dictionary) -> void:
 		show_comm(text, lines)
 		if step == 0:
 			comm_time = OPENING_SECONDS
-	open_tips(story)
 	seen_step = step
+	set_lesson("")
 	seen_progress = progress
 	scan_seconds = 0.0

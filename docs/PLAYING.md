@@ -277,21 +277,30 @@ waypoint beyond the outpost, and the station shortcuts card (shop, equipment,
 repair and contracts) appears at **Beacon Parts**, the first step that sends you
 back to dock. Until the destination card appears, the Controls pop-up takes its
 place at the top centre. The repair robot's status still shows while it is
-repairing away from the outpost. The control-hints row also returns at Survey
-Run; during Comms Check the Operations card and Controls pop-up teach steering,
-and the launch notice leaves the steering reminder to an open Controls pop-up.
-The target card appears at **First Contact**, the first step that targets an
-alien, or as soon as you lock a target. Until **Heavier Resistance** teaches
-rockets and ammunition switching, the quickslot bar shows only the slots that
-can act (on a starter ship Pulse I, Kite I and rocket fire), packed and centred; a
-hidden slot's key does nothing. Open **+** or the HUD editor to see all ten
+repairing away from the outpost. The compass follows the active objective by
+default. Picking a destination on the map overrides that suggestion, and
+autopilot always waits for you to engage it.
+
+Short control cards introduce a skill once per session and close after use
+or 12 seconds of flight. In **Survey Run**, open the map and select the gold
+Survey point to see the autopilot shortcut. **Ring Scan** introduces vertical
+movement and the HUD editor. The target panel teaches locking and firing in
+**First Contact**. In **Heavier Resistance**, lock an enemy in range to see
+the single rocket shortcut. A launcher needs a fitted rack and ammunition
+before its lesson can appear during a fight.
+
+The two introductory chapters show a compact quickslot bar. A starter ship
+shows Pulse I, Kite I and rocket fire. A hidden slot's key does nothing.
+Open **+** or the HUD editor to see all ten
 slots. Changing an assignment or the orientation keeps all ten until **Reset
 slots**, and moving the bar in the HUD editor keeps all ten until **Reset
-layout**; assignments never change. Pilots past those steps, or who skip the prologue, see the
-full HUD. A panel you show, hide or move in the HUD editor keeps that choice
+layout**. Assignments never change. The full bar appears in **Dead Air**,
+including after skipping both introductory chapters. A panel you show,
+hide or move in the HUD editor keeps that choice
 whatever the tutorial step, and **Reset layout** returns to these defaults.
-The **Ring Scan** step teaches the editor: its hint and Controls pop-up name
-Ctrl + Alt, and the row ticks when you open the editor.
+**Dead Air** introduces cruise, and **Thread the Eye** points out the Discovery
+Journal. For the trip to Kepler in **Ore Tax**, follow the compass to the M2
+gate. The jump key appears within 50 m of a ready gate.
 
 Press **Ctrl + Alt** together during flight to customize the HUD. Drag a panel
 or its title bar to move it, drag the lower-right corner to resize it, and use

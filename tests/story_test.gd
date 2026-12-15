@@ -8,7 +8,10 @@ func check_story_card_routes() -> void:
 	check(hud.story_card_objective(story, 3, 0.0) == "Gate to M2 / Rendezvous (M1)",
 		"Comms Check on M4 names the first gate and the final site")
 	check(hud.story_gate == 1, "The M4 guidance caption prioritizes M2 rather than the arrival gate")
-	check(hud.story_hint.contains(GameSettings.binding_text("jump_gate")), "Remote guidance uses the bound jump key")
+	check(hud.story_hint.contains("50 m") and not hud.story_hint.contains("to jump"), "Remote guidance explains the approach before offering a jump")
+	var ore_tax := {"step": Story.index("ore_tax"), "progress": 0}
+	check(hud.story_card_objective(ore_tax, 0, 0.0) == "Gate to M2 / Skirmisher (M2)" and hud.story_gate == 1, "The first off-map hunt guides the pilot to Kepler")
+	check(hud.story_card_objective(ore_tax, 1, 0.0) == Story.objective(ore_tax), "Arrival restores the hunt objective")
 	check(hud.story_card_objective(story, 1, 0.0) == "Gate to M1 / Rendezvous (M1)",
 		"Changing maps refreshes the next gate without advancing the story")
 	check(hud.story_gate == 0, "The gate caption follows the changed route")
@@ -222,12 +225,13 @@ func run() -> void:
 	pilot.hud.layout.entries.clear()
 	check(not pilot.hud.layout.shown("radar") and not pilot.hud.layout.shown("guidance") and not pilot.hud.layout.shown("station"), "An online first flight holds back the radar, destination and station shortcuts")
 	await capture(pilot, "story-comms-check")
-	for step: Dictionary in Story.STEPS.slice(0, Story.chapter_start(2)):
-		var rows: Array = Story.CONTROLS.get(step["id"], [])
-		check(rows.size() >= 2 and rows.size() <= 3, "%s teaches two or three controls" % step["title"])
+	for name: String in Story.CONTROLS:
+		var rows: Array = Story.CONTROLS[name]
+		check(rows.size() >= 1 and rows.size() <= 3, "%s is a short lesson" % name)
 		for row: Array in rows:
 			for input: String in row[0]:
-				check(InputMap.has_action(input) or input == HudLayout.ACTION, "%s control %s is a bound input action or the HUD editor" % [step["title"], input])
+				check(InputMap.has_action(input) or input == HudLayout.ACTION, "%s uses a real control" % name)
+				check(input != "jump_gate", "The gate handles its own proximity prompt")
 	var sites := pilot.story_sites
 	check(sites.tips == Story.CONTROLS["comms_check"] and not sites.tips_used.has(true), "The first step opens its controls pop-up")
 	press(pilot, "backward")
@@ -263,6 +267,16 @@ func run() -> void:
 	var handover := Story.completion_lines(Story.STEPS[1], {"step": 2, "progress": 0})
 	check(handover.size() == 2 and handover[0][0] == "vance" and handover[1] == ["sato", Story.STEPS[2]["briefing"]], "A new speaker gets their own portrait line")
 	await capture(pilot, "story-controls")
+	check(pilot.hud.navigation.waypoint_key == "story_survey_run" and not pilot.autopilot.enabled, "The compass points at the survey site without engaging autopilot")
+	check(sites.comm_time < StorySites.COMM_SECONDS, "Short briefings clear sooner than the longest exchanges")
+	pilot.hud.navigation.choose_contact("story_survey_run")
+	await process_frame
+	check(sites.tips == Story.CONTROLS["survey_course"], "Autopilot appears only after plotting the survey course")
+	sites.track_tips(Story.current(pilot.story_state()), StorySites.LESSON_SECONDS + 1.0)
+	check(sites.tips.is_empty(), "An ignored control lesson expires")
+	pilot.hud.navigation.choose_contact("station")
+	await process_frame
+	check(sites.tips.is_empty(), "Changing the waypoint does not repeat the map lesson")
 	for pixels in [Vector2i(960, 600), Vector2i(1440, 900)]:
 		pilot.get_viewport().size = pixels
 		await process_frame
@@ -277,6 +291,7 @@ func run() -> void:
 	check(saved(server, pilot)["step"] == 2, "A partial scan does not complete the step")
 	await capture(pilot, "story-ring-scan")
 	check(pilot.hud.navigation.has_contact("story_ring_scan") and not pilot.hud.navigation.has_contact("story_survey_run"), "The current site replaces the previous map contact")
+	check(pilot.hud.navigation.waypoint_key == "station", "A manually chosen destination survives a change of mission")
 	server.session.ships[id].position = Story.site_position(Story.STEPS[2]) + Vector3(0, 0, 60)
 	combat.tick(0.02)
 	await reach(server, pilot, 3.0)

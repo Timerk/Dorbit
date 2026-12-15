@@ -16,12 +16,13 @@ const SWEEP_SECONDS := 3.2
 const SWEEP_TRAIL := 1.1
 var sector: Sector
 var range_index: int = 1
-var pilot_selected_gate := false
+var manual_waypoint := false
 var waypoint_key := "station":
 	set(value):
 		waypoint_key = value
 		# Map transitions and target loss can assign even the same gate again.
-		pilot_selected_gate = false
+		manual_waypoint = false
+var guided_step := -1
 var last_target: SpaceShip
 var overview: PanelContainer
 var overview_shared: bool = false
@@ -391,14 +392,31 @@ func build_contacts() -> Array[Dictionary]:
 
 
 func sync_waypoint() -> void:
+	var story := sector.story_state()
+	var step := int(story.get("step", -1))
+	var refresh := guided_step != step and not manual_waypoint and not sector.autopilot.enabled
+	guided_step = step
 	if sector.target != last_target:
 		if sector.target is Alien and sector.target.alive:
 			waypoint_key = "alien%d" % sector.target.alien_id
 		elif waypoint_key.begins_with("alien"):
-			waypoint_key = contacts()[0]["key"]
+			refresh = true
 		last_target = sector.target
-	if not has_contact(waypoint_key):
-		waypoint_key = contacts()[0]["key"]
+	if not has_contact(waypoint_key) or (refresh and not is_instance_valid(sector.target)):
+		waypoint_key = suggested_waypoint(story)
+
+
+## A new objective should not direct a pilot back to the dock by default.
+## This sets guidance only. The pilot still chooses whether to engage autopilot.
+func suggested_waypoint(story: Dictionary) -> String:
+	var step := Story.current(story)
+	if step.has("map") and step["map"] != sector.map_id:
+		var hop := SectorMaps.first_hop(sector.map_id, step["map"])
+		if hop >= 0:
+			return "gate%d" % hop
+	elif step.get("type") in Story.POSITIONAL:
+		return "story_" + step["id"]
+	return contacts()[0]["key"]
 
 
 func destination() -> Dictionary:
@@ -420,7 +438,7 @@ func choose_contact(key: String) -> void:
 		sector.select_target(contact["ship"] if contact["ship"] is Alien else null)
 		last_target = sector.target
 		waypoint_key = key
-		pilot_selected_gate = key.begins_with("gate")
+		manual_waypoint = true
 		close_overview()
 		return
 
@@ -575,7 +593,7 @@ func update_contacts() -> void:
 		overview_title.text = ("STAR SYSTEM / " if tabs.current_tab == 1 else "SECTOR OVERVIEW / ") + SectorMaps.MAPS[sector.map_id]["name"]
 		reset_button.visible = tabs.current_tab == 0
 		overview_legend.text = "Hover to preview a route / Click a sector to navigate / Arrow keys + Enter also select" if tabs.current_tab == 1 else "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots" + (" / Violet: AI wingman bot" if sector.wingman != null else "")
-		overview_hint.text = "Click a map to set the next gate on its route. Fly to the gate and press %s to jump." % GameSettings.binding_text("jump_gate") if tabs.current_tab == 1 else "Click a contact to navigate. Drag to rotate / Scroll to zoom"
+		overview_hint.text = "Select a sector to plot the next gate. Approach within 50 m to jump." if tabs.current_tab == 1 else "Click a contact to navigate. Drag to rotate / Scroll to zoom"
 	network_plot.queue_redraw()
 	if tabs.current_tab == 2:
 		journal.refresh()
@@ -654,7 +672,8 @@ func update_survey(delta: float) -> void:
 			var label := "RECALIBRATING" if slot == Expedition.BEACON else "SAMPLING"
 			survey_notice = "%s  /  %.1f of 3 s  /  Hold within 42 m" % [label, survey_elapsed]
 	elif stage == 2 and minf(ship.position.distance_to(ExpeditionSites.relay(map)), ship.position.distance_to(ExpeditionSites.hub(map))) <= ExpeditionSites.RELAY_RANGE:
-		survey_notice = "%s  /  LOCAL RELAY  /  Jump to %s" % [GameSettings.binding_text("relay_jump"), "beacon" if ship.position.distance_to(ExpeditionSites.hub(map)) < 100 else ExpeditionSites.NAMES[map]]
+		if ship.drive_available() and sector.session.transit_ready():
+			survey_notice = "%s  /  LOCAL RELAY  /  Jump to %s" % [GameSettings.binding_text("relay_jump"), "beacon" if ship.position.distance_to(ExpeditionSites.hub(map)) < 100 else ExpeditionSites.NAMES[map]]
 	elif stage == 3 and ship.position.distance_to(ExpeditionSites.hub(map)) <= 200:
 		survey_notice = "LINK JAMMED  /  Recalibrate at the local beacon"
 	if not is_instance_valid(sites):
@@ -776,7 +795,7 @@ func draw_instruments() -> void:
 # An automatic return gate remains on the map and radar. Avoid issuing
 # turn commands against a hunt until the pilot requests a course.
 func quiet_return_gate(selected: Dictionary) -> bool:
-	if pilot_selected_gate or not selected["key"].begins_with("gate"):
+	if manual_waypoint or not selected["key"].begins_with("gate"):
 		return false
 	if sector.autopilot.enabled or sector.hud.layout.editing or GalaxyGates.is_arena(sector.map_id):
 		return false
@@ -1150,7 +1169,12 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	if selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
 		hint = "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
-		hint = GameSettings.binding_text("jump_gate") + " / JUMP THROUGH GATE"
+		# The context panel owns the binding. Keep a fallback for custom HUDs.
+		hint = "AT GATE"
+		if not hud.layout.shown("context"):
+			var prompt := hud.gate_prompt(int(selected["key"].trim_prefix("gate")), true)
+			if not prompt.is_empty():
+				hint = prompt
 	label_at(self, center + Vector2(39, 5 if short and not compact else -4), hint, FlightHud.fit_pixels(hint, 16, 186), FlightHud.INK if compact else color)
 	var detail := center + Vector2(39, 18 if compact else 24)
 	if not compact:
