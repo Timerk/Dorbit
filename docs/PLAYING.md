@@ -522,9 +522,11 @@ joining an advanced server.
 | 5 · The Choir | M4 · Meridian Relay | A human signal inside an alien transmission |
 | 6 · The Counterattack | Across the network | The cost of answering the signal |
 
-[Kepler Excavation](sector-art/kepler-excavation.webp) and
-[Meridian Relay](sector-art/meridian-relay.webp) show the restored facilities
-from a ship on approach.
+On approach, look for the open ring of [Aegis Array](sector-art/aegis-array.webp),
+the twin rock clamps of [Kepler Excavation](sector-art/kepler-excavation.webp),
+the cranes below the flight path at [Ashfall Shipyards](sector-art/ashfall-shipyards.webp)
+and the paired violet cores of [Meridian Relay](sector-art/meridian-relay.webp).
+These flight views show all four facilities after restoration.
 
 Fly through route markers in order. When a rescue pod drifts, match its movement
 to stay in the scan field. For alignment, turn the nose toward **AIM**. For silent

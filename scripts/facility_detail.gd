@@ -168,7 +168,7 @@ func _resonators() -> void:
 			var center := Vector3(side*(157+76*i), 18+35*i, -59*i)
 			var height := 342-i*63
 			for end: int in [-1, 1]:
-				var p := center + Y*end*height*0.22 + Z*51
+				var p := center + Y*end*height*0.22 + Z*51*(1.0-i*0.14)
 				var energy := Hull.LILAC if yard.stage == 0 else yard.signal_color
 				# Three bent, tapering arms wind around a raised lens.
 				yard.mount = Transform3D(Basis(Z, side*end*0.35), p)
@@ -185,5 +185,5 @@ func _resonators() -> void:
 					yard._beam(c, r*(Y*13 + X*side*5) + Z*7, 2.5, Hull.JADE, Hull.SPIRE)
 				if yard.stage >= 2 and i < 2:
 					var facet := Basis(Y, side*PI/4)
-					yard.mount = Transform3D(facet, center + Y*end*height*0.49 + facet*Z*49)
+					yard.mount = Transform3D(facet, center + Y*end*height*0.49 + facet*Z*49*(1.0-i*0.14))
 					_booth(Vector3.ZERO, Hull.FRAME)
