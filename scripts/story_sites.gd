@@ -6,6 +6,7 @@ extends Node3D
 
 const GOLD := Color("ffd36b")
 const COMM_SECONDS := 26.0
+const MAX_COMM_HOLD := 18.0
 const OPENING_SECONDS := 8.0
 const BEACON_DARK := Color("6b2a24")
 const BEACON_LIT := Color("7dffd1")
@@ -45,6 +46,7 @@ var comm := ""
 # The current transmission as [contact, text] lines for the portrait dialogue box.
 var comm_lines: Array = []
 var comm_time := 0.0
+var comm_hold := 0.0
 # Transmissions waiting behind one still on screen or held by a menu, as [text, lines].
 var comm_queue: Array = []
 # Whether the transmission arrived behind a menu and has not been on screen yet.
@@ -181,7 +183,12 @@ func burst(location: Vector3, radius: float) -> void:
 func _process(delta: float) -> void:
 	# Hold transmissions while menus cover the HUD, such as a step finished in Skylab.
 	if not sector.paused and sector.departure == null:
-		comm_time = maxf(0.0, comm_time - delta)
+		# Keep reading time through a fight without queuing stale orders.
+		# A long engagement releases the radio even under continuous fire.
+		if is_instance_valid(sector.hud) and sector.hud.hold_transmission():
+			comm_hold += delta
+		else:
+			comm_time = maxf(0.0, comm_time - delta)
 		comm_unseen = false
 		if comm_time == 0.0 and not comm_queue.is_empty():
 			var queued: Array = comm_queue.pop_front()
@@ -279,6 +286,7 @@ func open_tips(story: Dictionary) -> void:
 func show_comm(text: String, lines: Array) -> void:
 	comm = text
 	comm_lines = lines
+	comm_hold = 0.0
 	comm_time = COMM_SECONDS if not comm.is_empty() else 0.0
 	comm_unseen = sector.paused and not comm.is_empty()
 

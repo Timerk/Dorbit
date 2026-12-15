@@ -47,6 +47,9 @@ const HULL_WARNING := 0.3
 const SHIELD_RECOVERY_TIME := 2.0
 const SHIELD_RECOVERY_TAG := "SHIELD REGEN"
 const FLIGHT_VERBS := ["Steer", "Thrust", "Strafe"]
+const WEAPON_VERBS := ["Rocket", "Launcher", "Ammo"]
+const SOLO_SHARE := "Alien destroyed. Your share: +"
+const WING_SHARE := "Alien destroyed with your AI wingman. Your share: +"
 ## Damage number colours: amber for hull, cyan for shield.
 const DAMAGE_HULL := Color("ffb340")
 const DAMAGE_SHIELD := Color("5fe6f5")
@@ -130,6 +133,7 @@ var mission_hint_width := 0.0
 var tip_keys: Array[Array] = []
 var tip_keys_key := Vector2i(-1, -1)
 var flight_hint_width := 0.0
+var weapon_hint_width := 0.0
 var side_tutorial := Rect2()
 var navigation: FlightNavigation
 var ammo_bar: AmmoBar
@@ -765,7 +769,16 @@ func target_rect() -> Rect2:
 
 
 func combat_focus() -> bool:
-	return combat_remaining > 0.0 and not layout.editing
+	# Don't repopulate the escape corridor with distant names and controls
+	# between the last incoming shot and the first visible recharge.
+	return not layout.editing and (combat_remaining > 0.0 or shield_depleted or shield_recovery > 0.0)
+
+
+func hold_transmission() -> bool:
+	var sites := sector.story_sites
+	return combat_focus() and is_instance_valid(sites) and sites.seen_step > 0 and sites.comm_time > 0.0 \
+		and sites.comm_hold < StorySites.MAX_COMM_HOLD and sites.comm_queue.is_empty() \
+		and layout.shown("objectives") and not layout.entries.has("context") and not layout.entries.has("objectives")
 
 
 ## After the opening lesson, keep the current order above the radio on the
@@ -875,14 +888,18 @@ func draw_story(rect: Rect2) -> void:
 		var width := rect.size.x - 32
 		var origin := rect.position + Vector2(16, 0)
 		var objective := story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds)
-		panel(rect, GOLD, 0.24)
-		text_at(origin + Vector2(0, 23), str(step["title"]).to_upper(), 15, GOLD, width - 76)
-		value_at(origin + Vector2(width, 23), "%02d / %02d" % [current, count], 15, GOLD)
-		text_at(origin + Vector2(0, 48), objective, 21, INK, width)
+		var focused := combat_focus() and not layout.entries.has("objectives")
+		var share := mission_share(story)
+		var heading := str(step["title"]).to_upper() if share.is_empty() else share
+		var accent := MUTED if focused else GOLD
+		panel(rect, accent, 0.12 if focused else 0.24)
+		text_at(origin + Vector2(0, 23), heading, 15, accent, width - 76)
+		value_at(origin + Vector2(width, 23), "%02d / %02d" % [current, count], 15, accent)
+		text_at(origin + Vector2(0, 48), objective, 18 if focused else 21, INK, width)
 		var track := Rect2(origin + Vector2(0, 56), Vector2(width, 2))
 		draw_rect(track, tone(LINE))
 		track.size.x *= (current - 1 + reveal_step) / count
-		draw_rect(track, tone(GOLD))
+		draw_rect(track, tone(accent))
 		if not mission_hint.is_empty():
 			paragraph(origin + Vector2(0, 78), mission_hint, width, 15, MUTED)
 		return
@@ -916,10 +933,30 @@ func meter(point: Vector2, title: String, value: float, maximum: float, color: C
 	var ghost := state.ghost if state != null else filled
 	var bar := Rect2(point + Vector2(56, -8), Vector2(120, 6)) if compact else Rect2(point + Vector2(0, 9), Vector2(250, 6))
 	segments(bar, filled, ghost, color, flash)
+	if state == ship_shield and shield_recovery > 0.0:
+		draw_recharge(bar, filled)
 	if state != null and state.broken > 0.0:
 		# An emptied bar flares once across its length.
 		var burst := state.broken / HudMeter.BREAK_TIME
 		draw_rect(bar.grow(2), tone(Color(color, burst * 0.5)), false, 1.5)
+
+
+## One pass below the meter leaves the actual fill distinct, even on the
+## first tick. Reduced motion retains only the bright charge edge.
+func draw_recharge(bar: Rect2, filled: float) -> void:
+	var strength := minf(1.0, shield_recovery * 3.0)
+	var tip := bar.position + Vector2(bar.size.x * filled, 0)
+	draw_rect(Rect2(tip - Vector2(5, 3), Vector2(10, bar.size.y + 6)), tone(Color(CYAN, 0.34 * strength)))
+	draw_rect(Rect2(tip - Vector2(2, 2), Vector2(4, bar.size.y + 4)), tone(Color(INK, strength)))
+	if sector.settings.reduce_motion:
+		return
+	var sweep := 1.3 * (1.0 - shield_recovery / SHIELD_RECOVERY_TIME)
+	for index in SEGMENTS:
+		var phase := sweep - float(index) / SEGMENTS
+		if phase >= 0.0 and phase < 0.3:
+			var step := bar.size.x / SEGMENTS
+			var start := Vector2(bar.position.x + index * step, bar.end.y + 4)
+			draw_line(start, start + Vector2(step - 1, 0), tone(Color(CYAN, 1.0 - phase / 0.3)), 2.0)
 
 
 ## Segmented bar: dim track, fading damage ghost, then the live fill with a lit leading edge.
@@ -1085,6 +1122,22 @@ func opening_briefing() -> bool:
 	return is_instance_valid(sites) and sites.seen_step == 0 and sites.comm_time > 0.0
 
 
+## Only fold a plain kill payment. Contract payouts and appended navigation
+## or control hints must survive in full, even during crossfire.
+func mission_share(story: Dictionary) -> String:
+	if sector.toast_time <= 0.0 or not mission_strip(story) \
+			or not layout.shown("objectives") or layout.entries.has("objectives") or layout.entries.has("context"):
+		return ""
+	var wing := sector.toast.begins_with(WING_SHARE)
+	var prefix := WING_SHARE if wing else SOLO_SHARE
+	if not sector.toast.begins_with(prefix) or not sector.toast.ends_with(" credits."):
+		return ""
+	var credits := sector.toast.trim_prefix(prefix).trim_suffix(" credits.")
+	if not credits.is_valid_int():
+		return ""
+	return "KILL SHARE   +%s CR" % credits + ("   /   AI WINGMAN" if wing else "")
+
+
 ## On small displays, let the transcript wrap below each portrait.
 func compact_transmission() -> bool:
 	return (size.x < 1260 or size.y < 800) and not layout.editing and not layout.placed("context") \
@@ -1157,11 +1210,12 @@ func draw_context() -> void:
 	if not layout.shown("objectives") and not layout.placed("context") and not layout.editing:
 		point.y = TOP_MARGIN
 	var width := context_width()
-	if compact_transmission():
+	var radio := is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0 and not hold_transmission()
+	if radio and compact_transmission():
 		var card := draw_compact_transmission(point, width)
 		marker_labels.append(layout.to_screen(card))
 		point.y = card.end.y + 8
-	elif is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0:
+	elif radio:
 		# Contact transmissions stay on screen independently of ordinary notices.
 		# Each speaker's line sits beside their portrait.
 		var lines: Array = sector.story_sites.comm_lines
@@ -1213,7 +1267,7 @@ func draw_context() -> void:
 	if CargoResources.units(sector.cargo) >= sector.cargo_capacity:
 		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
 		ids.append("cargo_full")
-	if show_toast():
+	if show_toast() and mission_share(sector.story_state()).is_empty():
 		messages.append(context_toast(protected_jump))
 		ids.append("toast")
 		# Each toast is a new notification: a restarted timer or new text replays the entrance.
@@ -1298,10 +1352,17 @@ func tutorial_rect() -> Rect2:
 
 
 func fold_flight_tips() -> bool:
-	# Only compress the opening movement lesson. Long custom bindings
-	# and all later lessons retain their full instructions.
+	# The opening movement controls can also fold without a radar.
 	return combat_focus() and not layout.entries.has("tutorial") and is_instance_valid(sector.story_sites) \
 		and sector.story_sites.tips == Story.CONTROLS["comms_check"] and flight_hint_width > 0 and flight_hint_width <= 280
+
+
+func fold_weapon_tips() -> bool:
+	# Reserve the full lesson under the radar so a hover can restore the
+	# instructions without displacing a contact or the warning.
+	return combat_focus() and not layout.entries.has("tutorial") and side_tutorial.has_area() \
+		and weapon_hint_width > 0 and weapon_hint_width <= 280 \
+		and (sector.player.steering or not side_tutorial.has_point(get_local_mouse_position()))
 
 
 func defer_controls() -> bool:
@@ -1335,19 +1396,28 @@ func draw_tutorial() -> void:
 			var caption := " / ".join(labels)
 			tip_keys.append([caption, font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 14])
 		flight_hint_width = 0.0
-		if tips == Story.CONTROLS["comms_check"]:
+		weapon_hint_width = 0.0
+		var flight := tips == Story.CONTROLS["comms_check"]
+		if flight or tips == Story.CONTROLS["heavier_resistance"]:
+			var verbs := FLIGHT_VERBS if flight else WEAPON_VERBS
+			var total := 20.0
 			for index in tips.size():
-				var width := font.get_string_size(FLIGHT_VERBS[index], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+				var width := font.get_string_size(verbs[index], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 				tip_keys[index].append(width)
-				flight_hint_width += tip_keys[index][1] + 6 + width
-			flight_hint_width += 20
+				total += tip_keys[index][1] + 6 + width
+			if flight:
+				flight_hint_width = total
+			else:
+				weapon_hint_width = total
 	side_tutorial = radar_tutorial_rect()
 	if not layout.begin_draw(self, "tutorial"):
 		return
 	var rect := tutorial_rect()
-	var folded := fold_flight_tips()
+	var weapons := fold_weapon_tips()
+	var folded := weapons or fold_flight_tips()
 	var compact := side_tutorial.has_area() or compact_panel("tutorial")
 	if folded:
+		rect.size.y = 38
 		panel(rect, MUTED, 0.2)
 	elif compact:
 		panel(rect, CYAN)
@@ -1355,7 +1425,8 @@ func draw_tutorial() -> void:
 		card_title(rect, "CONTROLS", CYAN)
 	var point := rect.position + Vector2(18, 26 if compact else 64)
 	if folded:
-		point = rect.position + Vector2((rect.size.x - flight_hint_width) * 0.5, 24)
+		var total := weapon_hint_width if weapons else flight_hint_width
+		point = rect.position + Vector2((rect.size.x - total) * 0.5, 24)
 	for index in tips.size():
 		var done: bool = live and sites.tips_used[index]
 		var key_width: float = tip_keys[index][1]
@@ -1365,7 +1436,7 @@ func draw_tutorial() -> void:
 			if done:
 				draw_line(point + Vector2(4, 5), point + Vector2(key_width - 4, 5), GREEN, 2.0)
 			point.x += key_width + 6
-			text_at(point, FLIGHT_VERBS[index], 14, MUTED)
+			text_at(point, WEAPON_VERBS[index] if weapons else FLIGHT_VERBS[index], 14, MUTED)
 			point.x += tip_keys[index][2] + 10
 			continue
 		var label_x := key_width + 10
@@ -1722,6 +1793,9 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	elif shield_depleted:
 		accent = CYAN
 		glow = 0.85
+	elif shield_recovery > 0.0:
+		accent = CYAN
+		glow = 0.5 + 0.7 * shield_recovery / SHIELD_RECOVERY_TIME
 	panel(rect, accent, glow)
 	var tag := "" if warning_visible else ship_tag(critical)
 	var compact := rect.size.y == COMPACT_HEIGHT
@@ -1730,12 +1804,14 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	if not tag.is_empty():
 		tag_width = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 24
 		var baseline := Vector2(rect.end.x - tag_width, rect.position.y + header - 1)
+		var badge := Rect2(baseline - Vector2(6, 15), Vector2(tag_width - 12, 20))
 		if tag == SHIELD_RECOVERY_TAG:
+			draw_rect(badge, tone(Color(CYAN, 0.16)))
+			draw_rect(badge, tone(Color(CYAN, 0.8)), false, 1.0)
 			text_at(baseline, tag, 15, CYAN)
 		else:
 			var tag_color := RED if tag == "HULL CRITICAL" else CYAN
 			var blink := ship_tag_alpha(critical, pulse, sector.settings.reduce_motion)
-			var badge := Rect2(baseline - Vector2(6, 15), Vector2(tag_width - 12, 20))
 			draw_rect(badge, tone(Color(tag_color, 0.5 + 0.5 * blink)))
 			text_at(baseline, tag, 15, DAMAGE_OUTLINE)
 	text_at(rect.position + Vector2(18, header), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
@@ -1961,6 +2037,9 @@ func contact_detail(ship: SpaceShip) -> bool:
 		# more contacts, without ever losing nearby or engaged threats.
 		var reach := maxf(500.0, FlightNavigation.RANGES[navigation.range_index])
 		return ship.engaged or ship.returning or sector.player.global_position.distance_squared_to(ship.global_position) <= reach * reach
+	# Friendly traffic at the bay matters even before shields recover.
+	if ship != null and combat_remaining <= 0.0 and sector.player.global_position.distance_to(ship.global_position) <= Sector.REPAIR_RADIUS:
+		return true
 	return not combat_focus() or (ship != null and combat_waypoint.get("ship") == ship)
 
 

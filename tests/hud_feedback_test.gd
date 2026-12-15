@@ -239,6 +239,7 @@ func run() -> void:
 	check(plates.used == 0 and plates.shown == 0, "Docked pilots see no flight plates")
 	check_shield_recovery(hud)
 	sector.preflight = false
+	check_radio_focus(hud)
 	sector.queue_free()
 	await process_frame
 	print("HUD feedback: %d passed, %d failed" % [checks - failures, failures])
@@ -246,6 +247,7 @@ func run() -> void:
 
 
 func check_shield_recovery(hud: FlightHud) -> void:
+	hud.combat_remaining = 0.0
 	hud.ship_shield.primed = false
 	hud.update_ship_shield(0, 1000, 0.016, true)
 	check(hud.ship_tag(false).is_empty(), "Starting empty is not a witnessed break")
@@ -261,6 +263,15 @@ func check_shield_recovery(hud: FlightHud) -> void:
 	check(hud.ship_tag_alpha(false, 0.0, false) < 1.0, "The initial break warning pulses")
 	check(hud.ship_tag_alpha(false, 0.0, true) == 1.0, "Reduced motion keeps the break warning steady")
 	hud.update_ship_shield(0, 1000, 6.0, true)
+	check(hud.combat_focus(), "The approach route stays clear after the firing timer expires with shields down")
+	var peer := Pilot.new()
+	peer.render_enabled = false
+	sector.add_child(peer)
+	peer.global_position = sector.player.global_position + Vector3.RIGHT * 60
+	check(hud.contact_detail(peer), "Nearby friendly traffic retains its identity during recovery")
+	peer.global_position += Vector3.RIGHT * 600
+	check(not hud.contact_detail(peer), "A distant pilot keeps a marker until the recovery cue ends")
+	peer.free()
 	check(hud.ship_tag(false) == "SHIELDS DOWN", "The warning persists until charge returns")
 	check(hud.defense_label(0.7) == "SHIELDS DOWN", "An empty shield stays visible beside aim throughout the delay")
 	check(hud.defense_label(0.299) == "HULL 29%", "Critical hull overrides depletion and never rounds health up")
@@ -270,9 +281,11 @@ func check_shield_recovery(hud: FlightHud) -> void:
 	check(hud.defense_label(0.7).is_empty() and hud.defense_label(0.2) == "HULL 20%",
 		"Recharging retires the shield cue without hiding critical hull")
 	hud.update_ship_shield(83, 1000, 1.0, true)
+	check(hud.combat_focus(), "Distant captions and the control strip wait for the recovery cue")
 	check(hud.ship_tag(false) == "SHIELD REGEN", "Recovery remains readable one second into recharge")
 	check(hud.ship_tag(true) == "HULL CRITICAL", "Critical hull takes priority over recovery")
 	hud.update_ship_shield(170, 1000, 1.1, true)
+	check(not hud.combat_focus(), "Recovery returns to cruise without waiting for a full shield")
 	check(hud.ship_tag(false).is_empty(), "Continued regeneration does not renew the cue")
 	hud.update_ship_shield(0, 1000, 0.016, true)
 	hud.update_ship_shield(10, 1000, 0.016, true)
@@ -290,6 +303,40 @@ func check_shield_recovery(hud: FlightHud) -> void:
 	hud.update_ship_shield(0, 1000, 0.016, true)
 	hud.update_ship_shield(10, 1000, 0.016, false)
 	check(hud.ship_tag(false).is_empty(), "Leaving flight suppresses recovery")
+
+
+func check_radio_focus(hud: FlightHud) -> void:
+	var story := {"step": Story.index("heavier_resistance"), "progress": 0}
+	sector.session.active = true
+	sector.session.combat.inventory = {"story": story}
+	var sites := sector.story_sites
+	sites.observe(story)
+	var reading := sites.comm_time
+	hud.combat_remaining = 3.0
+	check(hud.hold_transmission(), "The mission order takes priority over dialogue in crossfire")
+	sites._process(2.0)
+	check(sites.comm_time == reading, "An interrupted transmission retains its reading time")
+	sector.notify("Alien destroyed. Your share: +300 credits.")
+	check(hud.mission_share(story).contains("+300 CR"), "The payment fits in the order header")
+	sector.notify("Alien destroyed with your AI wingman. Your share: +1250 credits.")
+	check(hud.mission_share(story).contains("+1250 CR") and hud.mission_share(story).contains("AI WINGMAN"),
+		"The short receipt keeps the pilot's exact share and assist")
+	hud.layout.entries["context"] = {"visible": true}
+	check(not hud.hold_transmission() and hud.mission_share(story).is_empty(), "A custom notification panel keeps its full content")
+	hud.layout.entries.erase("context")
+	sector.toast += " Hunt complete. +500 credits."
+	check(hud.mission_share(story).is_empty(), "Compound rewards retain the whole announcement")
+	hud.combat_remaining = 0.0
+	sites._process(1.0)
+	check(sites.comm_time == reading - 1.0, "Reading resumes after the escape")
+	hud.combat_remaining = 3.0
+	sites.observe({"step": Story.index("black_box"), "progress": 0})
+	check(sites.comm_hold == 0.0 and sites.comm_queue.is_empty(), "A new objective supersedes a held order without a stale queue")
+	sector.session.combat.inventory.story = {"step": Story.index("black_box"), "progress": 0}
+	sites._process(StorySites.MAX_COMM_HOLD)
+	check(not hud.hold_transmission(), "Continuous fire cannot silence the radio indefinitely")
+	sector.session.active = false
+	sector.session.combat.inventory = {}
 
 
 func check_lock_clearance(hud: FlightHud) -> void:

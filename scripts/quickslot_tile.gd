@@ -19,6 +19,7 @@ var picker := false
 var shown: Array = []
 var font_size := 0
 var font_color := Color.TRANSPARENT
+var folded := false
 
 
 func _ready() -> void:
@@ -94,7 +95,8 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	var count: String = state.get("compact", state.get("count", "")).replace("\n", " ") if compact else state.get("count", "")
 	var depleted: bool = slot >= 0 and not bar.slot_editing and state.get("depleted", false)
 	var idle := slot >= 0 and not bar.slot_editing and not bar.sector.hud.layout.editing
-	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, idle, narrow]
+	var fold := idle and (locked or depleted) and not bar.config.vertical and not is_hovered()
+	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, idle, fold, size.y, narrow]
 	if narrow:
 		next[1] = state.get("short_name", next[1])
 		next[3] = state.get("short_count", count)
@@ -113,9 +115,17 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 		header.add_theme_constant_override("separation", 1 if narrow else 4)
 		title.add_theme_font_size_override("font_size", 10 if narrow else 12)
 	shown = next
-	# Subdue the glass behind spent stacks and empty bindings. The labels,
-	# selection and hit areas stay in place as supply changes in flight.
-	self_modulate.a = (0.64 if depleted else 0.39) if idle and (locked or depleted) else 1.0
+	# Collapse the contents into the shared rail. Keep the whole button
+	# available to hover, inspect or select in its original position.
+	if folded or fold:
+		folded = fold
+		rows.offset_top = size.y - AmmoBar.RAIL_HEIGHT + (11 if next[3].is_empty() else 2) if folded else 2
+		art.visible = not folded
+		title.self_modulate = Color("acbfce") if folded else Color.WHITE
+		bar.queue_redraw()
+	self_modulate.a = 0.0 if folded else 1.0
+	if idle and not folded and (locked or depleted):
+		self_modulate.a = 0.64 if depleted else 0.39
 	key_label.text = shortcut
 	title.text = next[1]
 	art.texture = next[2]

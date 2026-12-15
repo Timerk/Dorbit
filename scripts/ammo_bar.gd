@@ -2,6 +2,8 @@ class_name AmmoBar
 extends Control
 ## One mixed instrument; weapon rules remain in existing combat commands.
 
+const RAIL_HEIGHT := 40.0
+
 var sector: Sector
 var config := Quickslots.new()
 var tiles: Array[QuickslotTile] = []
@@ -19,6 +21,8 @@ var selected_slot := -1
 var selection_label: Label
 var picker_help: Label
 var items_button: Button
+var rail := StationUi.chamfer(Color(0.026, 0.045, 0.063, 0.88), FlightHud.LINE, 5, 6)
+var rail_visible := false
 var orientation_button: Button
 var clear_button: Button
 var reset_button: Button
@@ -503,12 +507,14 @@ func refresh_tiles() -> void:
 	single_fire = null
 	launcher_fire = null
 	unload_button = null
+	var has_folded := false
 	for index in tiles.size():
 		var tile := tiles[index]
 		tile.action_id = config.slots[index]
 		if not is_instance_valid(tile.amount) or not is_instance_valid(sector.hud.layout):
 			continue
 		tile.refresh(state_for(tile.action_id), GameSettings.binding_text("quickslot_%d" % (index + 1)))
+		has_folded = has_folded or (tile.visible and tile.folded)
 		if tile.action_id.begins_with("ammo:"):
 			var kind := tile.action_id.trim_prefix("ammo:")
 			buttons[kind] = tile
@@ -517,6 +523,13 @@ func refresh_tiles() -> void:
 			"rocket:single": single_fire = tile
 			"rocket:launcher": launcher_fire = tile
 			"rocket:unload": unload_button = tile
+	# Leave the picker button's entire hit area intact. Its resting glyph
+	# sits on the rail, and hovering brings back the full-height button.
+	var show_button := not has_folded or items_button.is_hovered()
+	if has_folded != rail_visible or show_button != (items_button.self_modulate.a > 0):
+		rail_visible = has_folded
+		items_button.self_modulate.a = 1.0 if show_button else 0.0
+		queue_redraw()
 	# A hidden picker does no work; begin_editing() refreshes it when shown.
 	if not picker.visible:
 		return
@@ -531,6 +544,30 @@ func refresh_tiles() -> void:
 	for button: Button in [clear_button, reset_button, orientation_button]:
 		button.visible = slot_editing
 	orientation_button.text = "Horizontal" if config.vertical else "Vertical"
+
+
+func _draw() -> void:
+	if not rail_visible:
+		return
+	var bottom := -1.0
+	for tile in tiles:
+		if not tile.visible:
+			continue
+		var rect := tile.get_rect()
+		if rect.end.y != bottom:
+			bottom = rect.end.y
+			var width := size.x if bottom == size.y else toolbar.position.x
+			draw_style_box(rail, Rect2(0, bottom - RAIL_HEIGHT, width, RAIL_HEIGHT))
+		elif tile.folded:
+			var divider := Vector2(rect.position.x - 2.5, bottom - RAIL_HEIGHT)
+			draw_line(divider + Vector2(0, 7), divider + Vector2(0, RAIL_HEIGHT - 7), FlightHud.LINE)
+		if tile.folded and tile.last_selected:
+			var start := Vector2(rect.position.x + 3, bottom - RAIL_HEIGHT + 1)
+			draw_line(start, start + Vector2(rect.size.x - 6, 0), FlightHud.AMBER, 2)
+	if items_button.self_modulate.a == 0:
+		var plus := Vector2(toolbar.get_rect().get_center().x, size.y - RAIL_HEIGHT * 0.5).round()
+		draw_line(plus - Vector2(6, 0), plus + Vector2(6, 0), FlightHud.MUTED, 2)
+		draw_line(plus - Vector2(0, 6), plus + Vector2(0, 6), FlightHud.MUTED, 2)
 
 
 func _process(_delta: float) -> void:

@@ -16,6 +16,10 @@ func run() -> void:
 	player.ammo["x2"] = 5000
 	bar.refresh_tiles()
 	var tile := bar.tiles[1]
+	var original := tile.get_rect()
+	check(not tile.folded and bar.tiles[9].folded and bar.tiles[8].folded, "Only live items use the full tile height in flight")
+	check(bar.rail_visible and bar.items_button.self_modulate.a == 0.0 and not bar.items_button.disabled,
+		"The resting plus shares the low rail and retains its button")
 	check(bar.tiles[9].title.text == "—" and not bar.tiles[9].key_label.text.is_empty(), "An unassigned flight slot marks its binding as vacant")
 	check(bar.tiles[8].amount.text.is_empty(), "An idle unload action does not advertise zero rounds")
 	check(bar.tiles[9].get_tooltip(Vector2.ZERO).is_empty(), "Vacant shortcuts do not promise a flight action")
@@ -35,8 +39,12 @@ func run() -> void:
 	bar.refresh_tiles()
 	check(tile.amount.text == "0" and tile.amount.get_theme_color("font_color") == FlightHud.RED and notices[0] == 1, "Running out updates the count and colour once")
 	check(tile.art.self_modulate.a < 0.5 and not tile.disabled, "Spent ammo recedes without disabling selection")
+	check(tile.folded and not tile.art.visible and tile.header.visible and tile.amount.visible and tile.get_rect() == original,
+		"Spent ammunition folds below the active art while preserving key, quantity and hit area")
 	check(tile.self_modulate.a < 0.7 and tile.amount.modulate.a == 1, "Spent slot glass recedes without dimming the count")
 	bar.begin_editing()
+	check(not bar.rail_visible and bar.items_button.self_modulate.a == 1.0, "Editing restores the full toolbar")
+	check(not tile.folded and tile.art.visible and tile.rows.offset_top == 2, "The picker restores full-height drag contents")
 	check(tile.self_modulate.a == 1, "Editing restores an opaque slot control")
 	check(tile.art.self_modulate == Color.WHITE, "Editing restores full item art even for an empty stack")
 	bar.close_picker()
@@ -82,6 +90,7 @@ func run() -> void:
 	player.ammo["x2"] = 777
 	bar.refresh_tiles()
 	check(tile.art.self_modulate == Color.WHITE, "Restocking restores the icon in flight")
+	check(not tile.folded and tile.art.visible and tile.get_rect() == original, "Restocking restores the full tile in place")
 	check(picker_tile.amount.text == shown_before, "Hidden picker tiles are not refreshed")
 	bar.begin_editing()
 	check(bar.tiles[9].title.text == "Empty", "Editing identifies the free slot")
