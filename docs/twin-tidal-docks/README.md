@@ -29,8 +29,8 @@ two clients connected to the same local dedicated server.
 
 ## Runtime asset
 
-The local authoring archive is `art/Twin Tidal Docks - playable 03`, derived
-from `art/Twin Tidal Docks - playable 02` and `art/Twin Tidal Docks - prototype 04`.
+The local authoring archive is `art/Twin Tidal Docks - playable 04`, derived
+from `art/Twin Tidal Docks - playable 03` and `art/Twin Tidal Docks - prototype 04`.
 The client loads the packed Godot scene and mipmapped sky in
 `assets/sector/tidal`. The authoring scene,
 cameras, offline flight tracks and concept images stay in the archive.
@@ -48,7 +48,18 @@ at each sampled joint across all detail bands. UV2 carries
 local warm and cool light spill. Five work lights illuminate the
 pad and moving hull. Each distance band drops complete fittings with
 hysteresis. The permanent band keeps the tower profiles, amber guides,
-crossbeam and keel. The 22 cargo sleds use 12 instanced batches.
+crossbeam and keel.
+
+The outboard workshop shells retain recessed backs in the permanent band.
+The next two bands add the service bays, cooling equipment, underdeck
+housings and crossbeam returns. To inspect them, fly 100 m to port
+of the station marker, face back toward the workshops and descend
+below the hatch covers. Look to the right for the inner crossbeam.
+Follow the stepped outer edge toward the towers and descend beneath
+the apron to see the three suspended equipment tiers. Their recessed
+backs remain when the smaller fittings drop out at distance.
+
+The 22 cargo sleds use 12 instanced batches.
 StationOperations identifies ten moving sleds by their original berth Z.
 Each has an exclusive run with a loading stop at both ends. The other
 twelve stay parked. Each moving batch's culling bounds cover its full
