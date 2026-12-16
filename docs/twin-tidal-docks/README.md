@@ -1,0 +1,51 @@
+# Twin Tidal Docks
+
+These frames come from the playable Home sector in Godot 4.7.2. The first
+and third show the starter Waymark on a fresh offline pilot. The second shows
+two clients connected to the same local dedicated server.
+
+| Launch | Two pilots | Approach at 316 m |
+| --- | --- | --- |
+| [![Waymark lifting off the working deck](launch.webp)](launch.webp) | [![Two Waymarks leaving to starboard](two-pilots.webp)](two-pilots.webp) | [![Inbound HUD and open amber guide](approach.webp)](approach.webp) |
+
+## Trying the station
+
+1. Start a flight at Outpost 01. The desktop shot follows the equipped ship
+   off the right edge of the deck and around to the assigned berth. Press a
+   movement key during the shot to take control immediately. Reduce motion
+   also skips the shot and stops the hover animation.
+2. Fly out over the open side and turn back toward the outpost. The full
+   crossbeam is easiest to see from the keel side, 300 to 400 m from the
+   service marker. The towers stand at the other end of the apron.
+3. Choose Outpost 01 on the map for a return. Autopilot aims to stop 50 m
+   from the service point. Manual arrivals may approach from any clear side.
+   The amber opening is optional.
+4. Stop within 120 m of the marker, at or below 8 m/s and at least five
+   seconds after taking damage. B opens the shop, I opens equipment and R
+   repairs the hull with default bindings. The first Operations lesson
+   defers the shortcut card, but the bindings still work.
+
+## Runtime asset
+
+The local authoring archive is `art/Twin Tidal Docks - playable 01`, derived
+from `art/Twin Tidal Docks - prototype 04`. The client loads the packed Godot
+scene and mipmapped sky in `assets/sector/tidal`. The authoring scene,
+cameras, offline flight tracks and concept images stay in the archive.
+The runtime transform scales source units by 0.4 and translates by
+(0, -6, -282) metres relative to the service point.
+
+The mesh has one surface per spatial batch. Its vertex colours encode
+reflectance and lamp intensity, UV encodes metal and roughness, and UV2
+carries local warm and cool light spill. Five work lights illuminate the
+pad and moving hull. Each distance band drops complete fittings with
+hysteresis. The permanent band keeps the tower profiles, amber guides,
+crossbeam and keel. The 22 cargo sleds use 12 instanced batches.
+The build needs a rendering backend to serialize the MultiMesh buffers.
+Run the station asset test on a rendered client as well as headless to
+verify the placement of the sleds.
+
+Clients and servers read the same 83-box collision manifest. It approximates
+the structure, including the flared sill and raised handling equipment.
+Trim, individual rails and moving cargo are visual details. The server
+reserves clear berths for launch and rescue. Network schema 28 requires
+matching builds. Existing saves remain on schema 8.

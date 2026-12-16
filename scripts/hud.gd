@@ -16,8 +16,8 @@ const BOTTOM_MARGIN := 71.0
 const COMPACT_MARGIN := 48.0
 const COMPACT_HEIGHT := 92.0
 const CONTACT_RADIUS := 12.0
-## Service deck to communications mast, including the habitat drum but excluding wings.
-const OUTPOST_TOWER := AABB(Vector3(-46, -12, -35), Vector3(92, 220, 62))
+## Both pinnacles and the amber opening at the far end of the apron.
+const OUTPOST_TOWER := AABB(Vector3(-71, -9, -313), Vector3(164, 159, 57))
 ## Ship and target status cards in the bottom corners.
 const CARD_WIDTH := 290.0
 const CARD_HEIGHT := 174.0
@@ -2248,7 +2248,7 @@ func projected_hull(ship: SpaceShip) -> Rect2:
 
 
 func projected_tower() -> Rect2:
-	if sector.player.global_position.distance_to(Sector.STATION_POSITION) < 260.0:
+	if sector.player.global_position.distance_to(Sector.STATION_POSITION) < Sector.REPAIR_RADIUS:
 		return Rect2()
 	var tower := projected_box(OUTPOST_TOWER, Transform3D(Basis.IDENTITY, Sector.STATION_POSITION))
 	# Close approaches and oblique views must never reserve a large part of the HUD.

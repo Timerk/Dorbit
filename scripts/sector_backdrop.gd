@@ -219,6 +219,8 @@ static func activate(parent: Node3D, map: int) -> void:
 	surface.set_shader_parameter("nebula_light", theme["light"])
 	surface.set_shader_parameter("cloud_offset", Vector3(5+map*7, 1+map*3, 9-map*2))
 	surface.set_shader_parameter("panorama_rotation", float(map)*0.73)
+	surface.set_shader_parameter("nebula_panorama", load("res://assets/sector/tidal/dust.webp") if map == 0 else preload("res://assets/sector/nebula-panorama.png"))
+	surface.set_shader_parameter("tidal_dust", map == 0)
 	# Compatibility lacks the bloom, TAA and haze that soften the painted dust lanes.
 	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	surface.set_shader_parameter("edge_softness", COMPATIBILITY_SKY_SOFTNESS if compatibility else 0.0)

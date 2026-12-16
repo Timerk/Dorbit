@@ -9,7 +9,7 @@ const LAUNCH_CONFIRMATION := "Launched at Outpost 01."
 const INPUT_TIMEOUT_TICKS: int = InputBuffer.TIMEOUT_TICKS
 const CONNECT_TIMEOUT: float = 10.0
 # Bump when packet contents or shared physics change without an RPC signature change.
-const NETWORK_SCHEMA: int = 27
+const NETWORK_SCHEMA: int = 28
 ## ENet packet throttle for every server/client peer: [interval ms,
 ## acceleration, deceleration]. ENet's default deceleration (2) discards
 ## unreliable packets at the sender whenever one round trip exceeds the
@@ -836,12 +836,12 @@ func ready_for_flight(docked: bool = false) -> void:
 	var slot := 1
 	while slot in occupied:
 		slot += 1
-	var location := Vector3(-24 + (slot % 5) * 6, int(slot / 5) * 6, 33)
+	var location := station_berth(slot)
 	if docked:
 		spawn(id, location, true)
 		spawn.rpc_id(id, id, location, true)
 	else:
-		spawn.rpc(id, location)
+		spawn.rpc(id, clear_berth(id, location))
 	ships[id].set_meta("spawn_slot", slot)
 	if can_grant_test_credits(id) and not store.preview_max_lab(pilot_ids[id], Skylab.now()):
 		stop_for_save_failure()
@@ -852,6 +852,38 @@ func ready_for_flight(docked: bool = false) -> void:
 	status = "Server on UDP %d. Players: %d/%d" % [host_port, ships.size(), MAX_PLAYERS]
 	if sector.dedicated_server and sector.local_peer == null:
 		print(status)
+
+
+## Ten reserved berths above the crossbeam. The host fixture uses Sector.SPAWN_POSITION.
+static func station_berth(slot: int) -> Vector3:
+	return Vector3(-24 + (slot % 5) * 6, int(slot / 5) * 6, 33)
+
+
+static func alternate_berth(index: int) -> Vector3:
+	return Vector3(-24 + (index % 5) * 12, 24 + int(index / 5) * 12, 33)
+
+
+## A returning pilot can park on a neighbor's berth. Resolve against live
+## positions on the authority, including launches earlier in this same tick.
+## The upper grid is inside service range, with 12 m between alternate
+## berths so a single ship can obstruct at most one of the ten.
+func clear_berth(id: int, preferred: Vector3) -> Vector3:
+	for index in range(-1, MAX_PLAYERS):
+		var candidate := preferred if index == -1 else alternate_berth(index)
+		var escort := sector.wingman
+		if escort != null and escort.targetable() and escort.ship.map_id == 0 \
+				and escort.ship.position.distance_squared_to(candidate) < 36.0:
+			continue
+		var occupied := false
+		for other_id in ships:
+			var other := ships[other_id]
+			if other_id != id and other.alive and other.map_id == 0 and not other.get_meta("docked", false) \
+					and other.position.distance_squared_to(candidate) < 36.0:
+				occupied = true
+				break
+		if not occupied:
+			return candidate
+	return preferred
 
 
 @rpc("authority", "call_local", "reliable")
@@ -990,6 +1022,7 @@ func launch_request() -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not ships.has(id) or not ships[id].get_meta("docked", false) or not ships[id].alive:
 		return
+	ships[id].position = clear_berth(id, combat.records[id]["spawn"])
 	ships[id].set_meta("docked", false)
 	ships[id].show()
 	ships[id].collision_layer = 2
@@ -997,17 +1030,18 @@ func launch_request() -> void:
 	for peer_id in multiplayer.get_peers():
 		if peer_id != id:
 			spawn.rpc_id(peer_id, id, ships[id].position)
-	flight_launched.rpc(id)
+	flight_launched.rpc(id, ships[id].position)
 
 
 @rpc("authority", "call_remote", "reliable")
-func flight_launched(id: int) -> void:
+func flight_launched(id: int, location: Vector3) -> void:
 	if not active or not ships.has(id):
 		return
 	ships[id].set_meta("docked", false)
 	ships[id].show()
 	ships[id].collision_layer = 2
 	if id == multiplayer.get_unique_id():
+		sector.player.position = location
 		prediction.reset(sector.player)
 		sector.preflight = false
 		sector.main_menu.hide()

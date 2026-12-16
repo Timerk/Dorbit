@@ -102,79 +102,8 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 	root.position = location
 	parent.add_child(root)
 	if render:
-		var model := (load("res://assets/sector/outpost-01.glb") as PackedScene).instantiate()
-		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-			for index in part.mesh.get_surface_count():
-				var surface := part.mesh.surface_get_material(index) as BaseMaterial3D
-				# Keep geometric recess shading without suppressing the sun highlights.
-				surface.ao_light_affect = 0.7 if surface.resource_name.begins_with("Bay ") else 0.2
-				if surface.resource_name.begins_with("Amber navigation"):
-					var beacon := surface.duplicate() as BaseMaterial3D
-					part.set_surface_override_material(index, beacon)
-					var blink := root.create_tween().set_loops()
-					blink.tween_property(beacon, "emission_energy_multiplier", 0.65, 0.16)
-					blink.tween_interval(1.7)
-					blink.tween_property(beacon, "emission_energy_multiplier", 3.2, 0.09)
-					blink.tween_interval(0.13)
-		configure_texture_filtering(model)
-		root.add_child(model)
-		root.add_child(StationOperations.new())
-		var approach_light := OmniLight3D.new()
-		approach_light.position = Vector3(0, 7.8, 13.2)
-		approach_light.omni_range = 19.0
-		approach_light.omni_attenuation = 1.0
-		approach_light.light_color = Color("7edaff")
-		approach_light.light_energy = 4.0
-		approach_light.light_specular = 0.15
-		root.add_child(approach_light)
-		var work_light := OmniLight3D.new()
-		work_light.name = "BayHatchWorkLight"
-		work_light.position = Vector3(0, 5.0, -7.5)
-		work_light.omni_range = 16.0
-		work_light.omni_attenuation = 1.0
-		work_light.light_color = Color("ffae62")
-		work_light.light_energy = 10.0
-		work_light.light_specular = 0.2
-		root.add_child(work_light)
-		for side in [-1, 1]:
-			var wall_light := OmniLight3D.new()
-			wall_light.name = "BayGuideSpill"
-			wall_light.position = Vector3(side * 10.4, -1.0, 5.5)
-			wall_light.omni_range = 11.5
-			wall_light.omni_attenuation = 1.1
-			wall_light.light_color = Color("67ddff")
-			wall_light.light_energy = 5.4
-			wall_light.light_specular = 0.1
-			root.add_child(wall_light)
-		var pad_light := SpotLight3D.new()
-		pad_light.name = "BayPadDownlight"
-		pad_light.position = Vector3(0, 7.3, 5.0)
-		pad_light.rotation.x = -PI / 2.0
-		pad_light.spot_range = 24.0
-		pad_light.spot_attenuation = 0.85
-		pad_light.spot_angle = 33.0
-		pad_light.spot_angle_attenuation = 2.1
-		pad_light.light_color = Color("c2d7e3")
-		pad_light.light_energy = 5.0
-		pad_light.light_specular = 0.13
-		root.add_child(pad_light)
-		# Aim work light into the cargo recess so the shutter and container
-		# ribs stay legible in the launch shot, including on Compatibility.
-		var transfer_light := SpotLight3D.new()
-		transfer_light.name = "TransferDeckWorkLight"
-		transfer_light.position = Vector3(-3.0, 34.3, 0.0)
-		transfer_light.rotation.x = deg_to_rad(-37.0)
-		transfer_light.spot_range = 25.0
-		transfer_light.spot_angle = 51.0
-		transfer_light.spot_attenuation = 0.7
-		transfer_light.spot_angle_attenuation = 1.8
-		transfer_light.light_color = Color("ffc19a")
-		transfer_light.light_energy = 24.0
-		transfer_light.light_specular = 0.15
-		transfer_light.light_volumetric_fog_energy = 0.0
-		root.add_child(transfer_light)
-	# Blender exports simple physics envelopes separately from the render mesh.
-	# The same manifest is loaded by clients and servers; hangar throats stay open.
+		StationOperations.install(root)
+	# Rendered and dedicated sectors share the same open deck and tower envelopes.
 	var boxes: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sector/outpost-01-collision.json"))
 	for entry: Dictionary in boxes:
 		var p: Array = entry["position"]
@@ -317,6 +246,13 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	var world := parent.get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if world == null:
 		return # Dedicated servers have no environment or presentation settings.
+	var docks := parent.get_node_or_null("Outpost01/TidalDocks")
+	if docks:
+		for part in docks.get_children():
+			if part is MultiMeshInstance3D:
+				# All cargo variants share this material within the sector.
+				part.material_override.set_shader_parameter("freight", not preferences.reduce_motion)
+				break
 	# GLES3 ignores runtime Viewport strengths; the saved startup override
 	# sets the maximum. Material samplers still switch filtering on/off live.
 	configure_texture_filtering(parent, preferences.anisotropic_filtering > 0)

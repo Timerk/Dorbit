@@ -69,8 +69,8 @@ func run() -> void:
 	# without revisions, so only the schema separates their fingerprints.
 	var preview := server.session.protocol_fingerprint(17)
 	check(preview != server.session.protocol_fingerprint(), "Profile revisions change the protocol fingerprint")
-	var prior_station := server.session.protocol_fingerprint(26)
-	check(FlightSession.NETWORK_SCHEMA == 27 and prior_station != server.session.protocol_fingerprint(),
+	var prior_station := server.session.protocol_fingerprint(27)
+	check(FlightSession.NETWORK_SCHEMA == 28 and prior_station != server.session.protocol_fingerprint(),
 		"The changed station collision layout requires matching client and server builds")
 	var prior_server := func(id: int): server.multiplayer.send_auth(id, JSON.stringify({"nonce": "00".repeat(32), "protocol": prior_station}).to_utf8_buffer())
 	server.multiplayer.peer_authenticating.connect(prior_server)

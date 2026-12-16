@@ -275,6 +275,30 @@ func obstacle_points(obstacle: Dictionary, start: Vector3, finish: Vector3) -> A
 	return points
 
 
+## A straight return can graze an arm or hit a tower even when the radial
+## stopping point is clear. Try nearby points on the same service sphere
+## before routing around the structure. Keep the chosen point for the trip.
+func station_approach(start: Vector3, center: Vector3, radius: float) -> Vector3:
+	var radial := (start - center).normalized()
+	var endpoint := center + radial * radius
+	if segment_clear(start, endpoint):
+		return endpoint
+	var nearest := start.distance_to(endpoint) if segment_clear(endpoint, endpoint) else INF
+	var side := radial.cross(Vector3.UP if absf(radial.y) < 0.9 else Vector3.RIGHT).normalized()
+	var up := side.cross(radial)
+	for tilt in [0.25, 0.65, 1.5]:
+		for tangent in [up, -up, side, -side]:
+			var direction: Vector3 = radial + tangent * tilt
+			var candidate := center + direction.normalized() * radius
+			var distance := start.distance_to(candidate)
+			if distance < nearest and segment_clear(candidate, candidate):
+				endpoint = candidate
+				nearest = distance
+			if segment_clear(start, candidate):
+				return candidate
+	return endpoint
+
+
 func command(delta: float) -> Vector3:
 	var pilot := sector.player
 	if sector.paused or not pilot.alive or (sector.client_only and not sector.session.active):
@@ -299,18 +323,10 @@ func command(delta: float) -> Vector3:
 		return Vector3.ZERO
 	var endpoint := location - offset.normalized() * arrival_radius
 	if selected["key"] == "station":
-		# The taller station can occupy the radial stopping point above/below
-		# the service origin. Keep a chosen clear approach stable during detours.
 		if destination_key == "station" and goal != Vector3.INF:
 			endpoint = goal
-		elif not segment_clear(endpoint, endpoint):
-			var nearest := INF
-			for direction in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
-				var candidate: Vector3 = location + direction * arrival_radius
-				var distance_to_pilot := candidate.distance_squared_to(pilot.position)
-				if distance_to_pilot < nearest and segment_clear(candidate, candidate):
-					endpoint = candidate
-					nearest = distance_to_pilot
+		else:
+			endpoint = station_approach(pilot.position, location, arrival_radius)
 	if goal == Vector3.INF or goal.distance_to(endpoint) > 8.0 or destination_key != selected["key"]:
 		goal = endpoint
 		destination_key = selected["key"]
