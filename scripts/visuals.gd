@@ -246,13 +246,9 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	var world := parent.get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if world == null:
 		return # Dedicated servers have no environment or presentation settings.
-	var docks := parent.get_node_or_null("Outpost01/TidalDocks")
-	if docks:
-		for part in docks.get_children():
-			if part is MultiMeshInstance3D:
-				# All cargo variants share this material within the sector.
-				part.material_override.set_shader_parameter("freight", not preferences.reduce_motion)
-				break
+	var operations := parent.get_node_or_null("Outpost01/StationOperations") as StationOperations
+	if operations:
+		operations.reduce_motion = preferences.reduce_motion
 	# GLES3 ignores runtime Viewport strengths; the saved startup override
 	# sets the maximum. Material samplers still switch filtering on/off live.
 	configure_texture_filtering(parent, preferences.anisotropic_filtering > 0)

@@ -1,6 +1,7 @@
 # Twin Tidal Docks
 
-These frames come from the playable Home sector in Godot 4.7.2. The first
+These frames show the first playable revision before the exterior and
+traffic pass. They come from the Home sector in Godot 4.7.2. The first
 and third show the starter Waymark on a fresh offline pilot. The second shows
 two clients connected to the same local dedicated server.
 
@@ -13,7 +14,8 @@ two clients connected to the same local dedicated server.
 1. Start a flight at Outpost 01. The desktop shot follows the equipped ship
    off the right edge of the deck and around to the assigned berth. Press a
    movement key during the shot to take control immediately. Reduce motion
-   also skips the shot and stops the hover animation.
+   also skips the shot and freezes the carriers. With motion enabled, watch
+   the rail-side carrier pull away while the ship lifts off.
 2. Fly out over the open side and turn back toward the outpost. The full
    crossbeam is easiest to see from the keel side, 300 to 400 m from the
    service marker. The towers stand at the other end of the apron.
@@ -27,19 +29,25 @@ two clients connected to the same local dedicated server.
 
 ## Runtime asset
 
-The local authoring archive is `art/Twin Tidal Docks - playable 01`, derived
-from `art/Twin Tidal Docks - prototype 04`. The client loads the packed Godot
-scene and mipmapped sky in `assets/sector/tidal`. The authoring scene,
+The local authoring archive is `art/Twin Tidal Docks - playable 02`, derived
+from the first playable revision and `art/Twin Tidal Docks - prototype 04`.
+The client loads the packed Godot scene and mipmapped sky in
+`assets/sector/tidal`. The authoring scene,
 cameras, offline flight tracks and concept images stay in the archive.
 The runtime transform scales source units by 0.4 and translates by
 (0, -6, -282) metres relative to the service point.
 
 The mesh has one surface per spatial batch. Its vertex colours encode
-reflectance and lamp intensity, UV encodes metal and roughness, and UV2
-carries local warm and cool light spill. Five work lights illuminate the
+reflectance with baked contact shading and lamp intensity. UV selects the
+surface finish and encodes metallic response and roughness. UV2 carries
+local warm and cool light spill. Five work lights illuminate the
 pad and moving hull. Each distance band drops complete fittings with
 hysteresis. The permanent band keeps the tower profiles, amber guides,
 crossbeam and keel. The 22 cargo sleds use 12 instanced batches.
+StationOperations identifies ten moving sleds by their original berth Z.
+Each has an exclusive run with a loading stop at both ends. The other
+twelve stay parked. Each moving batch's culling bounds cover its full
+routes. Check the berth keys and swept bounds when repacking the scene.
 The build needs a rendering backend to serialize the MultiMesh buffers.
 Run the station asset test on a rendered client as well as headless to
 verify the placement of the sleds.

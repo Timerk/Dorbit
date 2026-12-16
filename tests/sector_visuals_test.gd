@@ -100,13 +100,76 @@ func check_station_operations(client: Node3D) -> void:
 			if freight == null:
 				freight = part.material_override
 			check(part.material_override == freight and part.visibility_range_end == StationOperations.FREIGHT_RANGE,
-				"All hover variants share one motion control and culling distance")
+				"All hover variants share one finish and culling distance")
 	check(count == 22 and batches < count, "Hover traffic uses instancing for repeated cargo sleds")
+	var operations := client.get_node("Outpost01/StationOperations") as StationOperations
+	check_haulers(client, operations)
+
+
+func check_haulers(client: Node3D, operations: StationOperations) -> void:
+	if DisplayServer.get_name() == "headless":
+		# Dummy rendering discards instance transforms. Exercise the same
+		# controller with the authored berths and conservative hull sizes.
+		var fleet := MultiMesh.new()
+		fleet.transform_format = MultiMesh.TRANSFORM_3D
+		fleet.instance_count = 10
+		var hull := BoxMesh.new()
+		hull.size = Vector3(3.8, 3.0, 6.4)
+		fleet.mesh = hull
+		for berth in [695, 660, 612, 576, 468, 300, 662, 630, 587, 507]:
+			var x := -15 if operations.haulers.size() < 6 else -35
+			var pose := Transform3D(Basis.IDENTITY, Vector3(x, 0, berth))
+			operations.haulers.append(StationOperations.Hauler.new(fleet, operations.haulers.size(), pose))
+	check(operations.haulers.size() == 10, "Ten shoulder haulers work while twelve load")
+	var sweeps: Array[AABB] = []
+	var nearest: StationOperations.Hauler
+	for hauler in operations.haulers:
+		if hauler.run == StationOperations.RUNS[695]:
+			nearest = hauler
+		var sweep := hauler.swept_bounds()
+		check(sweep.position.z > 220 and sweep.end.z < 710 and (
+			(sweep.end.x < -32 and sweep.position.x > -37) or (sweep.position.x > -18 and sweep.end.x < -13.2)),
+			"Entire freight run clears the launch lane, workshop and rails")
+		for other in sweeps:
+			check(not sweep.intersects(other), "Freight runs never overlap, regardless of phase")
+		sweeps.append(sweep)
+		if DisplayServer.get_name() != "headless":
+			check(hauler.batch.custom_aabb.encloses(sweep), "Batch culling contains the complete run")
+		var leg := hauler.run.z + StationOperations.LOAD_TIME
+		for arrival: float in [leg - hauler.run.w, 2.0 * leg - hauler.run.w]:
+			hauler.present(arrival - 0.01)
+			var last := hauler.pose.origin.z
+			hauler.present(arrival + 0.01)
+			check(absf(last - hauler.pose.origin.z) < 0.01, "Turnaround and loop remain continuous")
+		hauler.present(0.0)
+	if nearest == null:
+		check(false, "Opening shot has an active rail-side hauler")
+		return
+	var start := nearest.pose.origin.z
+	operations._process(2.0)
+	check((start - nearest.pose.origin.z) * StationOperations.SCALE > 6, "Opening hauler visibly recedes in two seconds")
+	if DisplayServer.get_name() != "headless":
+		check(nearest.batch.get_instance_transform(nearest.index).is_equal_approx(nearest.pose),
+			"Hauler movement reaches the rendered instance")
+	var stopped := nearest.pose
 	var settings := GameSettings.new()
-	for reduced in [true, false]:
-		settings.reduce_motion = reduced
-		SectorVisuals.apply_graphics(client, settings)
-		check(freight.get_shader_parameter("freight") == (not reduced), "Reduce motion controls the cargo pads")
+	settings.reduce_motion = true
+	SectorVisuals.apply_graphics(client, settings)
+	operations._process(5.0)
+	check(nearest.pose == stopped, "Reduced motion freezes travel and hover")
+	settings.reduce_motion = false
+	SectorVisuals.apply_graphics(client, settings)
+	operations.sector = Sector.new()
+	operations.sector.paused = true
+	operations._process(5.0)
+	check(nearest.pose == stopped, "Pausing keeps the hauler in place")
+	operations.sector.free()
+	operations.sector = null
+	operations._process(0.5)
+	check(nearest.pose.origin.z < stopped.origin.z, "Hauling resumes on the same leg")
+	var stop := nearest.pose.origin.z
+	operations._process(1.0)
+	check(is_equal_approx(nearest.pose.origin.z, stop), "Hauler dwells at its loading stop")
 
 
 func check_backdrop_faces() -> void:

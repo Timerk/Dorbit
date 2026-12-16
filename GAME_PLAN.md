@@ -1367,7 +1367,10 @@ Network schema 28 requires matching clients and servers. Saves are unchanged.
 
 The selected ship lifts off the deck and banks right into open space.
 The desktop shot hands over to the live chase camera. Flight input skips it
-immediately. Reduced motion skips the shot and freezes the freight pads.
+immediately. Ten hover carriers shuttle freight between loading stops along
+the shoulders while twelve stay parked. The center lane stays open. This
+traffic runs locally without collision or network updates. Pausing freezes
+the carriers. Reduced motion also freezes them and skips the departure shot.
 The renderer batches fittings by size and location, keeps the structural frame
 visible at range and instances hover freight. Home uses the blue dust sky
 from the same study. Other sectors keep their existing skies.
