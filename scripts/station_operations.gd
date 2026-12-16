@@ -103,6 +103,10 @@ static func install(parent: Node3D) -> void:
 	operations.sector = parent.get_parent() as Sector
 	var hull := ShaderMaterial.new()
 	hull.shader = preload("res://shaders/station_operations.gdshader")
+	hull.set_shader_parameter("dust", preload("res://assets/sector/tidal/dust.webp"))
+	hull.set_shader_parameter("sun_axis", Basis.from_euler(SectorVisuals.OUTPOST_SUN_ROTATION * (PI / 180.0)).z)
+	var planet: Vector3 = SectorBackdrop.THEMES[0]["planet"]
+	hull.set_shader_parameter("planet_axis", (planet - parent.position).normalized())
 	for part: GeometryInstance3D in docks.get_children():
 		var band: int = part.get_meta("band")
 		var moving := part is MultiMeshInstance3D

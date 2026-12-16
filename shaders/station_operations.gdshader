@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 
 // One finish per batch. COLOR stores sqrt(linear reflectance) and lamp power.
-// UV stores metal response (+2 apron, +4 exterior) and microfacet roughness.
+// UV stores metal response (+2 apron, +4 alloy, +6 paint, +8 ceramic) and microfacet roughness.
 varying vec3 face_normal;
 varying vec3 local;
 
@@ -24,6 +24,33 @@ float field(vec2 p) {
 		mix(grain(a + vec2(0, 1)), grain(a + vec2(1)), f.x), f.y);
 }
 
+// The default sky filters the dust lane into broad ambient illumination.
+// Resolve a narrower, still prefiltered reflection for the station finish.
+uniform sampler2D dust : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec3 sun_axis;
+uniform vec3 planet_axis;
+
+vec3 surroundings(vec3 ray, float rough) {
+	vec2 uv = vec2(atan(ray.x, -ray.z) / TAU + 0.5,
+		acos(clamp(ray.y, -1.0, 1.0)) / PI);
+	float lod = 3.8 + 7.0 * rough;
+	vec3 gas = textureLod(dust, uv, lod).rgb;
+	if (OUTPUT_IS_SRGB) {
+		gas = pow(gas, vec3(2.2));
+	}
+	float spread = rough * rough;
+	float rim = dot(ray, planet_axis);
+	float disc = smoothstep(0.94 - spread, 0.96 + spread, rim);
+	float sun = pow(max(dot(ray, sun_axis), 0.0), 9.0);
+	// Preserve the broad blue band on shaded vertical metal without
+	// resolving individual stars or amplifying bright knots.
+	vec3 sky = vec3(0.009, 0.015, 0.027)
+		+ gas * vec3(27.0, 16.0, 11.0) / (1.0 + gas.b * 1.8);
+	sky += vec3(0.56, 0.72, 0.92) * disc;
+	sky += vec3(1.0, 0.83, 0.65) * sun * 1.65;
+	return OUTPUT_IS_SRGB ? pow(sky, vec3(1.0 / 2.2)) * 0.65 : sky;
+}
+
 // Exterior service skins use source units before the dock scale.
 // Project each hard face separately so joints wrap the tapered towers.
 void plating(inout vec3 tint, inout float metal, inout float rough,
@@ -36,7 +63,10 @@ void plating(inout vec3 tint, inout float metal, inout float rough,
 		v = vec3(0,0,1);
 	}
 	vec2 p = vec2(dot(point, u), dot(point, v));
-	float ceramic = smoothstep(0.17, 0.52, tint.r);
+	// The material tag survives contact shading and coloured spill.
+	bool ceramic = metal >= 8.0;
+	bool alloy = metal < 6.0;
+	metal = mod(metal, 2.0);
 	// Broken courses of overlapping service plates, with a folded return
 	// at the joint. Fade the narrow rim before it becomes subpixel.
 	float row = floor(p.y / 5.4);
@@ -53,18 +83,23 @@ void plating(inout vec3 tint, inout float metal, inout float rough,
 	float lip = (1.0 - smoothstep(0.0, 0.11 + softness, abs(seam - 0.2)))
 		* min(1.0, 0.17 / softness) * detail;
 	float cloud = field(p * vec2(0.45, 0.16));
-	float streak = field(p * vec2(2.4, 0.31));
+	float streak = mix(0.5, field(p * vec2(1.7, 0.31)), detail);
 	float wear = smoothstep(0.51, 0.83, mix(cloud, streak, 0.39));
 	float scuff = lip * smoothstep(0.22, 0.72, streak);
-	tint *= (1.02 - 0.21 * wear + (panel - 0.5) * 0.29 * detail)
-		* (1.0 - 0.74 * groove + 0.17 * scuff);
-	tint = mix(tint, vec3(0.19, 0.24, 0.28), scuff * 0.045);
-	metal = mix(min(metal * 1.17, 0.86), 0.18, ceramic);
-	rough = clamp(rough - 0.10 + 0.12 * panel + 0.25 * wear
-		+ 0.16 * groove - 0.1 * scuff + 0.06 * ceramic, 0.19, 0.75);
+	float plate = (panel - 0.5) * detail;
+	tint *= (1.02 - 0.18 * wear + plate * 0.23) * (1.0 - 0.67 * groove);
+	// Exposed alloy, coated panels and ceramic shields have different
+	// specular colour and spread. Worn lips reveal polished metal.
+	float polish = alloy ? 0.80 : (ceramic ? 0.32 : 0.59);
+	metal = mix(polish + 0.16 * (metal - 0.42), 0.93, scuff);
+	tint = mix(tint, sqrt(tint), alloy ? 0.43 : (ceramic ? 0.0 : 0.08));
+	tint = mix(tint, vec3(0.35, 0.41, 0.46), scuff * 0.16);
+	rough = clamp(rough - (alloy ? 0.15 : (ceramic ? 0.09 : 0.12))
+		+ 0.08 * plate + 0.13 * wear + 0.12 * groove - 0.06 * scuff, 0.16, 0.52);
 	vec3 bevel = gap.x < gap.y ? u * sign(edge.x) : v * sign(edge.y);
-	vec3 slope = bevel * (lip * 0.31 - groove * 0.14)
-		+ (u * (streak - 0.5) + v * (cloud - 0.5)) * 0.058 * detail;
+	vec3 slope = bevel * (lip * 0.21 - groove * 0.08)
+		+ u * (0.055 * plate + (streak - 0.5) * 0.021 * detail)
+		+ v * ((cloud - 0.5) * 0.044 + 0.08 * plate);
 	normal = normalize(normal + view * slope);
 }
 
@@ -73,11 +108,20 @@ void fragment() {
 	float rough = UV.y;
 	float metal = UV.x;
 	float distance_to_eye = length(VERTEX);
+	RADIANCE = vec4(0.0);
+	CLEARCOAT = 0.0;
+	CLEARCOAT_ROUGHNESS = 0.0;
 	float footprint = max(length(dFdx(local)), length(dFdy(local)));
 	if (metal > 3.0) {
-		metal -= 4.0;
 		if (COLOR.a == 0.0) {
+			bool coated = metal >= 6.0;
 			plating(tint, metal, rough, NORMAL, local, face_normal, mat3(VIEW_MATRIX), footprint);
+			vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
+			RADIANCE = vec4(surroundings(ray, rough), 0.84);
+			CLEARCOAT = coated ? 0.69 : 0.29;
+			CLEARCOAT_ROUGHNESS = rough;
+		} else {
+			metal = mod(metal, 2.0);
 		}
 	} else if (metal > 1.0) {
 		metal -= 2.0;

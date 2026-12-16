@@ -1,6 +1,16 @@
 extends SceneTree
 ## Source and packed client must both carry the real geometry and portable shader.
 
+# One point on each exposed eave in source coordinates. The first is the
+# ray through the reported flickering pixel. Both wall and skin used to hit.
+const EAVES := [
+	Vector3(-88.87, 21, 480.946), Vector3(-98, 17, 418.1),
+	Vector3(-136, 11, 360.1), Vector3(-118, 14, 272.1),
+	Vector3(-134, 11, 209.1), Vector3(-164, 6, 128.1), Vector3(-131, 9, 58.1),
+	# Partition heads below the adjoining high workshop roofs.
+	Vector3(-45.72, 48, 688.36), Vector3(-55, 48.96, 648.18), Vector3(-64, 48.96, 588.18),
+]
+
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -21,6 +31,8 @@ func run() -> void:
 	var right := 0.0
 	var guides := {}
 	var bounds := AABB()
+	var roof_hits := PackedInt32Array()
+	roof_hits.resize(EAVES.size())
 	for part: GeometryInstance3D in docks.get_children():
 		var material := part.material_override as ShaderMaterial
 		if not material or not material.shader:
@@ -49,6 +61,8 @@ func run() -> void:
 				or vertices.size() != arrays[Mesh.ARRAY_TEX_UV2].size():
 			fail("A fitting lost reflectance, emission or metal response.")
 			return
+		if not check_roof_skins(vertices, indices, arrays[Mesh.ARRAY_TEX_UV], band, roof_hits):
+			return
 		if band != 0:
 			continue
 		bounds = bounds.merge(docks.transform * mesh.get_aabb())
@@ -71,6 +85,10 @@ func run() -> void:
 			if lo.z < 65 and hi.y > 15 and hi.x > -25 and lo.x < 25:
 				fail("Distant structure crosses the amber approach.")
 				return
+	for i in EAVES.size():
+		if roof_hits[i] != 1:
+			fail("Expected one permanent roof skin at %s, got %d" % [EAVES[i], roof_hits[i]])
+			return
 	if bounds.size.x < 450 or bounds.size.z < 380 or bounds.position.y > -78 \
 			or left < 200 or right < left + 100 or guides.size() != 2:
 		fail("Lost tower, guide, apron or keel at distance: %s %s %s %s" % [bounds, left, right, guides])
@@ -81,6 +99,27 @@ func run() -> void:
 	room.free()
 	print("Twin Tidal Docks triangles by detail band: ", totals, ", hover transports: ", sleds)
 	quit()
+
+
+func check_roof_skins(vertices: PackedVector3Array, indices: PackedInt32Array,
+		finish: PackedVector2Array, band: int, hits: PackedInt32Array) -> bool:
+	for i in range(0, indices.size(), 3):
+		var a := vertices[indices[i]]
+		if a.x > -40 or a.y < 5 or a.y > 49 or a.z > 750:
+			continue
+		var b := vertices[indices[i + 1]]
+		var c := vertices[indices[i + 2]]
+		if absf(b.y - a.y) > 0.001 or absf(c.y - a.y) > 0.001:
+			continue
+		for j in EAVES.size():
+			var p: Vector3 = EAVES[j]
+			if absf(p.y - a.y) < 0.001 and Geometry2D.point_is_inside_triangle(
+					Vector2(p.x, p.z), Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)):
+				if band != 0 or finish[indices[i]].x < 4.0:
+					fail("Gallery roof at %s needs a permanent metal surface" % p)
+					return false
+				hits[j] += 1
+	return true
 
 
 func fail(message: String) -> void:

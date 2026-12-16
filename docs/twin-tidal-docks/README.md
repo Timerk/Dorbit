@@ -29,8 +29,8 @@ two clients connected to the same local dedicated server.
 
 ## Runtime asset
 
-The local authoring archive is `art/Twin Tidal Docks - playable 02`, derived
-from the first playable revision and `art/Twin Tidal Docks - prototype 04`.
+The local authoring archive is `art/Twin Tidal Docks - playable 03`, derived
+from `art/Twin Tidal Docks - playable 02` and `art/Twin Tidal Docks - prototype 04`.
 The client loads the packed Godot scene and mipmapped sky in
 `assets/sector/tidal`. The authoring scene,
 cameras, offline flight tracks and concept images stay in the archive.
@@ -39,7 +39,12 @@ The runtime transform scales source units by 0.4 and translates by
 
 The mesh has one surface per spatial batch. Its vertex colours encode
 reflectance with baked contact shading and lamp intensity. UV selects the
-surface finish and encodes metallic response and roughness. UV2 carries
+surface finish and encodes metallic response and roughness. UV.x offsets
+of 2, 4, 6 and 8 identify the apron, alloy, paint and ceramic respectively.
+The three exterior finishes reflect the filtered dust sky and approximate
+the planet and sun as broad highlights. Keep workshop walls and posts
+below the roof skins. The asset test checks for one permanent surface
+at each sampled joint across all detail bands. UV2 carries
 local warm and cool light spill. Five work lights illuminate the
 pad and moving hull. Each distance band drops complete fittings with
 hysteresis. The permanent band keeps the tower profiles, amber guides,
