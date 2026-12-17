@@ -47,6 +47,10 @@ func run() -> void:
 	var art := hangar.ship_art
 	check(art.is_visible_in_tree() and art.model_id == menu.ship_art.model_id and art.fitting_bay and is_instance_valid(art.berth.multimesh), "Hangar seats the selected live hull in its service berth")
 	check(not art.stage.transparent_bg and art.plating.position.is_equal_approx(art.catcher.position) and art.berth.position.is_equal_approx(art.plating.position), "Lift, shadow and supports share a floor in the enclosed Hangar")
+	var pads: Array = ShipHangarPreview.ServiceBerth.SADDLES[art.model_id]
+	var contact := art.contact.material_override as ShaderMaterial
+	check(contact.get_shader_parameter("saddles") == Vector4(pads[0].x, pads[0].z, pads[1].x, pads[1].z),
+		"Contact shadows follow both pairs of shoes on the selected hull")
 	check(menu.ship_art.stage.transparent_bg and menu.ship_art.berth == null, "Overview keeps the painted hangar behind its hull")
 	check_hero(hangar.ship_art, "Hangar")
 	check(hangar.browse_shop.is_visible_in_tree(), "The empty hangar links directly to the shop")

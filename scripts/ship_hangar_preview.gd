@@ -293,6 +293,9 @@ func ground_hull() -> void:
 		berth.position = catcher.position
 		plating.position = catcher.position
 		berth.fit(model_id, bounds.position.y - floor_height)
+		var pads: Array = ServiceBerth.SADDLES[model_id]
+		var pool := contact.material_override as ShaderMaterial
+		pool.set_shader_parameter("saddles", Vector4(pads[0].x, pads[0].z, pads[1].x, pads[1].z))
 	if is_instance_valid(reflection):
 		room.remove_child(reflection)
 		reflection.queue_free()

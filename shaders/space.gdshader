@@ -2,6 +2,9 @@ shader_type sky;
 #include "res://shaders/celestial_noise.gdshaderinc"
 
 uniform float reflection_energy : hint_range(1.0, 4.0) = 3.0;
+uniform vec3 planet_axis = vec3(0.0, 0.0, -1.0);
+uniform float planet_radius = 0.0;
+uniform vec4 planet_tint : source_color = vec4(1.0);
 uniform vec4 nebula_cool : source_color = vec4(0.08, 0.24, 0.46, 1.0);
 uniform vec4 nebula_warm : source_color = vec4(0.12, 0.38, 0.54, 1.0);
 uniform vec4 nebula_light : source_color = vec4(0.22, 0.55, 0.68, 1.0);
@@ -45,6 +48,22 @@ vec3 galaxy(vec3 d, vec3 axis, float tilt) {
 	return vec3(0.47, 0.57, 0.86) * stars_in_disc * 0.15 + vec3(1.0, 0.78, 0.53) * core * 0.60;
 }
 
+// Ray/sphere intersection in units of planet distance. Keep the terminator
+// and a soft atmospheric limb, without baking surface detail into rough metal.
+vec3 planet_radiance(vec3 d, vec3 sun_axis, vec3 sky_light) {
+	float along = dot(d, planet_axis);
+	float depth2 = planet_radius * planet_radius - (1.0 - along * along);
+	if (along <= 0.0 || depth2 <= 0.0) {
+		return sky_light;
+	}
+	float depth = sqrt(depth2);
+	vec3 normal = normalize((along - depth) * d - planet_axis);
+	float daylight = smoothstep(-0.15, 0.85, dot(normal, sun_axis));
+	float limb = 1.0 - depth / planet_radius;
+	vec3 bounce = planet_tint.rgb * (0.12 + daylight * 2.4 + limb * limb * 1.6);
+	return mix(sky_light, bounce, smoothstep(0.0, 0.16, depth / planet_radius));
+}
+
 void sky() {
 	vec3 d = normalize(EYEDIR);
 	vec3 sun_axis = normalize(sun_direction);
@@ -67,10 +86,13 @@ void sky() {
 	float corridor = mix(0.24, 1.0, smoothstep(0.12, 0.65, length(d.xy - vec2(0.0, 0.08))));
 	vec3 background = vec3(0.002, 0.004, 0.009);
 	if (AT_CUBEMAP_PASS) {
-		// Filter only broad illumination into the existing radiance cubemap.
-		vec3 nebula = gas * pow(value, 1.15) * 0.58 + nebula_light.rgb * pow(value, 2.5) * 0.45;
-		COLOR = (background + nebula * poles * corridor) * reflection_energy
-			+ sun_color.rgb * pow(sun_angle, 12.0) * 0.15;
+		// Concentrate energy in cloud banks so polished surfaces pick up
+		// moving streaks of light while rough surfaces integrate the whole sky.
+		vec3 banks = mix(nebula_light.rgb, vec3(1.0), 0.28);
+		vec3 nebula = gas * pow(value, 1.4) * 0.58 + banks * pow(value, 2.6) * 2.8;
+		vec3 radiance = (background + nebula * poles * corridor) * reflection_energy
+			+ sun_color.rgb * pow(sun_angle, 32.0) * 0.65;
+		COLOR = planet_radiance(d, sun_axis, radiance);
 	} else {
 		if (edge_softness > 0.0) {
 			vec3 soft = mix(textureLod(nebula_panorama, uv, 2.6).rgb, textureLod(nebula_panorama, mirror, 2.6).rgb, seam);

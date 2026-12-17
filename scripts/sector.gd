@@ -1138,6 +1138,7 @@ func activate_map(map: int) -> void:
 		hud.navigation.reset_view()
 		hud.navigation.close_overview(false)
 	SectorBackdrop.activate(self, map)
+	RenderPipeline.configure_planet_light(self, SectorBackdrop.THEMES[map])
 
 
 # Shows an Outpost 01 galaxy gate only while the server reports its run open.
