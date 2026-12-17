@@ -1,8 +1,8 @@
 {
   "aegis": {
-    "triangles": 91688,
+    "triangles": 98072,
     "materials": 15,
-    "bytes": 7194900
+    "bytes": 8935900
   },
   "bigboy": {
     "triangles": 76600,
@@ -10,14 +10,14 @@
     "bytes": 7731856
   },
   "defcom": {
-    "triangles": 84076,
+    "triangles": 99380,
     "materials": 14,
-    "bytes": 7700380
+    "bytes": 6772472
   },
   "goliath": {
-    "triangles": 48760,
+    "triangles": 89172,
     "materials": 15,
-    "bytes": 6235100
+    "bytes": 6110924
   },
   "leonov": {
     "triangles": 53244,
@@ -45,9 +45,9 @@
     "bytes": 5243920
   },
   "spearhead": {
-    "triangles": 36868,
+    "triangles": 54472,
     "materials": 17,
-    "bytes": 5610148
+    "bytes": 5349004
   },
   "vengeance": {
     "triangles": 69576,
