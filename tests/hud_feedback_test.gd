@@ -1090,5 +1090,12 @@ func check_flight_core(hud: FlightHud) -> void:
 	hud.combat_remaining = 0.0
 	await process_frame
 	check(hud.core_alpha == 1.0, "The hull warning keeps the flight core at full strength")
+	# An older saved layout that puts the dial under the quickslots keeps every ship figure at the aim point.
+	var saved: Dictionary = hud.layout.entries.duplicate(true)
+	var bar := Rect2(hud.ammo_bar.position, hud.ammo_bar.size * hud.ammo_bar.scale)
+	hud.layout.store_rect("ship", Rect2(bar.get_center() - FlightHud.DIAL * 0.5, FlightHud.DIAL))
+	check(hud.ship_obscured() and hud.core_bounds(hud.size * 0.5).size() == 3, "A covered dial reserves shield, hull and boost beside the aim point")
+	hud.layout.entries = saved
+	check(not hud.ship_obscured(), "The default dial is not covered")
 	sector.settings.reduce_motion = false
 	player.reset_health()

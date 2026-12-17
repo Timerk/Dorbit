@@ -69,7 +69,7 @@ legible over the bright station.
   Captions and the target readout keep clear of them.
 - Target: the readout follows the locked ship on an angled amber leader: name,
   range, shield and hull bars with their glyphs and percentages, and the fire
-  status with its lamp, wrapping to three lines for long translations. It searches beside the bracket for a clear spot, nearest
+  status with its lamp, wrapping to four lines for long translations. It searches beside the bracket for a clear spot, nearest
   first, and keeps its side and offset while they stay clear, so it does not flip
   every frame. When the lock is at the screen edge, crowded out or placed by the
   pilot, the same readout docks in the lower right. Enemy hull stays red, apart
@@ -81,7 +81,7 @@ legible over the bright station.
 - Customization: every instrument stays independently movable, resizable and
   hideable. Saved positions are never rewritten. If a saved layout covers the
   dial (such as an enlarged ship card over the quickslots), the aim-point arcs
-  stay visible and add their percentages.
+  stay visible and add their percentages, with boost below them.
 - Locking a target closes rotated brackets onto it, then holds them with a
   slow orbiting ring and compact shield/hull bars. Lasers are hit-scan, so there
   is no lead indicator. Hits on the locked target show a hit marker and floating

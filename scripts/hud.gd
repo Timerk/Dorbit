@@ -49,8 +49,8 @@ const DIAL := Vector2(364, 236)
 const DIAL_COMPACT := Vector2(280, 112)
 const DIAL_MARGIN := 22.0
 const HALO := Color(0.0, 0.012, 0.022, 0.72)
-## Lines a target readout's fire status may wrap to; long German messages need three.
-const STATUS_LINES := 3
+## Lines a target readout's fire status may wrap to; long German messages need four.
+const STATUS_LINES := 4
 ## Speed readout, and how far it reaches right of the dial's left edge.
 const SPEED := Vector2(142, 56)
 const SPEED_REACH := 386.0
@@ -839,7 +839,7 @@ func sweep(center: Vector2, radius: float, arc: Vector2, filled: float, ghost: f
 		var high := float(index + 1) / cells
 		var start := arc.x + arc.y * low
 		var end := arc.x + arc.y * high - gap
-		draw_arc(center, radius, start, end, 4, tone(Color(LINE, 0.85 * alpha)), width, true)
+		draw_arc(center, radius, start, end, 4, tone(Color(LINE, 0.6 * alpha)), width, true)
 		if ghost > low:
 			draw_arc(center, radius, start, lerpf(start, end, clampf((ghost - low) / (high - low), 0.0, 1.0)), 4, tone(Color(1.0, 0.93, 0.85, 0.5 * alpha)), width, true)
 		if filled > low:
@@ -1775,6 +1775,13 @@ func draw_flight_core(center: Vector2) -> void:
 			draw_string_outline(digits, at, figure, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, tone(Color(DAMAGE_OUTLINE, 0.8 * core_alpha)))
 			draw_string(digits, at, figure, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tone(Color(color, core_alpha)))
 		fade = previous
+	# A covered dial also hides boost, so it reads below the arcs.
+	if ship_obscured():
+		var energy := "» %d" % ceili(player.energy)
+		var width := digits.get_string_size(energy, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var at := center + Vector2(-width * 0.5, CORE_RADIUS * sin(CORE_SPAN) + 20.0)
+		draw_string_outline(digits, at, energy, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, tone(Color(DAMAGE_OUTLINE, 0.8 * core_alpha)))
+		draw_string(digits, at, energy, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tone(Color(AMBER if player.boosting else INK, core_alpha)))
 
 
 ## Areas the shield and hull arcs and their glyphs occupy, for caption placement.
@@ -1783,8 +1790,12 @@ func core_bounds(center: Vector2) -> Array[Rect2]:
 	var inner := CORE_RADIUS * cos(CORE_SPAN) - 4.0
 	var reach := CORE_RADIUS + 26.0
 	var low := 34.0 if ship_obscured() or not layout.shown("ship") else rise
-	return [Rect2(center.x - reach, center.y - rise, reach - inner, rise + low),
+	var areas: Array[Rect2] = [Rect2(center.x - reach, center.y - rise, reach - inner, rise + low),
 		Rect2(center.x + inner, center.y - rise, reach - inner, rise + low)]
+	if ship_obscured():
+		# The boost figure below the arcs.
+		areas.append(Rect2(center.x - 30, center.y + rise, 60, 26))
+	return areas
 
 
 ## Whether another instrument covers the ship dial, as in an older saved layout
@@ -1794,7 +1805,8 @@ func ship_obscured() -> bool:
 	if not layout.shown("ship"):
 		return false
 	var dial := layout.rect_for("ship").grow(-8)
-	if ammo_bar.visible and ammo_bar.get_global_rect().intersects(dial):
+	# The bar is positioned and scaled in HUD units, like the layout rects.
+	if ammo_bar.visible and Rect2(ammo_bar.position, ammo_bar.size * ammo_bar.scale).intersects(dial):
 		return true
 	for id: String in ["speed", "radar", "objectives", "guidance"]:
 		if layout.placed(id) and layout.shown(id) and layout.rect_for(id).intersects(dial):
@@ -2049,6 +2061,9 @@ func draw_ship_panel(warning_visible: bool) -> void:
 		var color: Color = entry[0]
 		var state: HudMeter = entry[3]
 		var lit := color.lerp(Color.WHITE, state.flash / HudMeter.FLASH_TIME * 0.6)
+		# An empty bar reads as off, not as a cyan figure beside a full-length track.
+		if entry[1] <= 0.0:
+			lit = MUTED.lerp(Color.WHITE, state.flash / HudMeter.FLASH_TIME * 0.6)
 		var glyph_at := Vector2(column + 7, row_y - figure * 0.36)
 		if color == CYAN:
 			shield_glyph(self, glyph_at, 7.0, tone(color), 1.6)
