@@ -21,7 +21,7 @@ func run() -> void:
 	var client_shapes := collision_manifest(client)
 	var server_shapes := collision_manifest(server)
 	check(client_shapes == server_shapes, "Rendered and dedicated sectors have identical obstacle geometry")
-	check(client_shapes.size() == 71, "All 24 asteroids and 47 simple station collision shapes are present")
+	check(client_shapes.size() == 107, "All 24 asteroids and 83 simple station collision shapes are present")
 	check(render_nodes(server) == 0, "Dedicated server creates no meshes, lights or environment")
 	check(client.get_node_or_null("DistantScenery") != null, "Client has distant scenery")
 	check(server.get_node_or_null("DistantScenery") == null, "Server skips distant scenery")
@@ -47,22 +47,7 @@ func run() -> void:
 		check(rock.position.is_equal_approx(expected), "Asteroid %d preserves its original position" % index)
 		check(is_equal_approx((rock.get_child(0).shape as SphereShape3D).radius, radius), "Asteroid %d preserves its original radius" % index)
 	await sync_physics()
-	var space := server.get_world_3d().direct_space_state
-	var center := Sector.STATION_POSITION
-	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, 0, 45), center, 1)).is_empty(), "Lowest hangar has an open approach to the station service point")
-	for x in [-8.0, 8.0]:
-		for y in [-5.0, 5.0]:
-			var berth := center + Vector3(x, y, 0)
-			check(space.intersect_ray(PhysicsRayQueryParameters3D.create(berth, berth + Vector3(0, 0, 45), 1)).is_empty(), "Flight lanes inside the launch aperture remain clear")
-	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(Sector.SPAWN_POSITION, Sector.SPAWN_POSITION + Vector3(0, 0, -10), 1)).is_empty(), "Launch and rescue spawn remain clear of the larger structure")
-	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center, center + Vector3(0, 0, -30), 1)).is_empty(), "Hangar rear bulkhead blocks weapons and ships")
-	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(14, 0, 30), center + Vector3(14, 0, -20), 1)).is_empty(), "Hangar jamb blocks weapons and ships")
-	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(60, -28, 30), center + Vector3(60, -28, -30), 1)).is_empty(), "Large docking blade has collision")
-	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, 162, 40), center + Vector3(0, 162, -40), 1)).is_empty(), "Command crown has collision")
-	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, 81, 32), center + Vector3(0, 81, 0), 1)).is_empty(), "The closed pressure spine blocks entry above the transfer deck")
-	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(41, 136, 40), center + Vector3(41, 136, -40), 1)).is_empty(), "The habitat drum's outer shoulder has collision")
-	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(49, 136, 40), center + Vector3(49, 136, -40), 1)).is_empty(), "Approach remains clear beyond the habitat drum")
-	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, -63, 30), center + Vector3(0, -63, -30), 1)).is_empty(), "Underside reactor has collision")
+	check_dock_clearance(server.get_world_3d().direct_space_state)
 	client.free()
 	server.free()
 	await check_campaign_backdrops()
@@ -70,77 +55,121 @@ func run() -> void:
 	quit(0 if failures == 0 else 1)
 
 
+func check_dock_clearance(space: PhysicsDirectSpaceState3D) -> void:
+	var center := Sector.STATION_POSITION
+	var hull := SphereShape3D.new()
+	hull.radius = 2.2
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = hull
+	query.collision_mask = 1
+	# Sweep a pilot's full collision volume along each open lane.
+	for lane in [
+		[Vector3(0, 0, 120), Vector3.ZERO],
+		[Vector3(-10, -3, 0), Vector3(35, 3, -20)],
+		[Vector3(0, 8, -230), Vector3(0, 8, -350)],
+	]:
+		query.transform = Transform3D(Basis.IDENTITY, center + lane[0])
+		query.motion = lane[1] - lane[0]
+		check(space.intersect_shape(query).is_empty() and space.cast_motion(query)[0] == 1.0,
+			"Service, starboard departure and amber gap stay open at %s" % lane[0])
+	for ray in [
+		[Vector3(-10, 4, -40), Vector3(-10, -12, -40), "working deck"],
+		[Vector3(0, 4, 0), Vector3(-25, 4, 0), "gallery"],
+		[Vector3(0, -63, 95), Vector3(0, -63, 20), "hanging keel"],
+		[Vector3(-28, 12, -127), Vector3(-28, -3, -127), "transfer crane"],
+		[Vector3(10, -4, -249), Vector3(10, -15, -249), "flared sill"],
+		[Vector3(-37, -37, -65), Vector3(-37, -37, -120), "stepped apron"],
+		[Vector3(-40, 58, -220), Vector3(-40, 58, -330), "west tower"],
+		[Vector3(51, 125, -220), Vector3(51, 125, -330), "east tower"],
+		[Vector3(14, 14, -220), Vector3(14, 14, -270), "amber guide"],
+		[Vector3(190, -15, 70), Vector3(190, -15, 0), "starboard outrigger"],
+	]:
+		var cast := PhysicsRayQueryParameters3D.create(center + ray[0], center + ray[1], 1)
+		check(not space.intersect_ray(cast).is_empty(), "Ships and weapons are blocked by the " + ray[2])
+
+
 func check_station_operations(client: Node3D) -> void:
-	var ops := client.get_node("Outpost01/StationOperations") as StationOperations
-	check(ops.multimesh.instance_count <= 160 and ops.multimesh.mesh.get_surface_count() == 1
-		and ops.visibility_range_end == StationOperations.RANGE
-		and ops.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-		"Station activity shares a single small shadowless batch")
-	var on_facade := ops.facade_end > 0 and ops.facade_end <= ops.tender
-	var faces := {}
-	var mounted: Array[AABB] = []
-	for i in ops.facade_end:
-		var bounds := ops.parts[i] * ops.multimesh.mesh.get_aabb()
-		var center := bounds.get_center() - Vector3(0, 0, -4)
-		var flank := absf(center.x) > 32.0
-		var depth := absf(center.x) - 46.0 if flank else absf(center.z) - 31.0
-		var half_depth := (bounds.size.x if flank else bounds.size.z) * 0.5
-		var offset := absf(center.z) if flank else absf(center.x)
-		var half_width := (bounds.size.z if flank else bounds.size.x) * 0.5
-		var anchored := depth < half_depth
-		for support in mounted:
-			if support.intersects(bounds):
-				anchored = true
-				break
-		if anchored:
-			mounted.append(bounds)
-		faces[Vector2(signf(center.x), 0) if flank else Vector2(0, signf(center.z))] = true
-		on_facade = on_facade and anchored and ops.multimesh.custom_aabb.encloses(bounds) \
-			and bounds.position.y > 143.0 and bounds.end.y < 151.0 \
-			and depth - half_depth >= -0.05 and depth + half_depth < 0.7 \
-			and offset - half_width > 7.0 and offset + half_width < (21.0 if flank else 32.0)
-	check(on_facade and faces.size() == 4,
-		"Hardware stays within the batch bounds and clear of the 01, windows and chamfers")
-	# Check the actual parts and both travel limits without GPU readback.
-	# The dummy rendering server doesn't retain MultiMesh transforms.
-	var on_rails := true
-	var on_deck := true
-	for t in [0.0, 5.0]:
-		var offset := Vector3.UP * StationOperations.inspection_height(t)
-		for i in range(ops.starboard, ops.shoes):
-			var bounds := ops.parts[i].translated(offset) * ops.multimesh.mesh.get_aabb()
-			on_rails = on_rails and bounds.position.y > 6.7 and bounds.end.y < 21.3 \
-				and minf(absf(bounds.position.x), absf(bounds.end.x)) > 20.25 and bounds.end.z < 10.3
-	for t in [0.0, 1.0]:
-		var offset := Vector3.BACK * StationOperations.shoe_position(t)
-		for i in range(ops.shoes, ops.lenses):
-			var bounds := ops.parts[i].translated(offset) * ops.multimesh.mesh.get_aabb()
-			on_deck = on_deck and bounds.end.y < -8.65 and bounds.end.z < 14.25 \
-				and absf(absf(bounds.get_center().x) - 4.68) < 0.01
-	check(on_rails and on_deck, "The crawler and release shoes stay on the tank ladder and deck tracks")
-	check(StationOperations.inspection_height(5.0) - StationOperations.inspection_height(0.0) > 10
-		and StationOperations.inspection_height(5.0) == StationOperations.inspection_height(5.3),
-		"Inspection units traverse the tank and dwell at the landing")
-	check(StationOperations.shoe_position(1.0) - StationOperations.shoe_position(0.0) > 10
-		and StationOperations.shoe_position(BayDeparture.DURATION) == StationOperations.shoe_position(0.0),
-		"Launch shoes run ahead of the ship and return before the chase view")
-	check(StationOperations.signal_color(0.6, 3.5).is_equal_approx(StationOperations.CLEAR)
-		and StationOperations.signal_color(0.6, 12.5).is_equal_approx(StationOperations.ENAMEL),
-		"Clearance progresses from the pad to the mouth during spool")
-	var camera := Camera3D.new()
-	client.add_child(camera)
-	camera.make_current()
-	ops.departure(0.6)
-	check(ops.launching and ops.multimesh.visible_instance_count == ops.multimesh.instance_count,
-		"Spooling exposes the deck and wall inserts in the same batch")
-	var reduced := MenuMotion.reduced
-	MenuMotion.reduced = true
-	var before := ops.clock
-	ops._process(0.5)
-	check(ops.clock == before and not ops.launching and ops.multimesh.visible_instance_count == ops.lenses,
-		"Reduced motion freezes inspection and restores the original bay lights after a skip")
-	MenuMotion.reduced = reduced
-	camera.free()
+	var docks := client.get_node("Outpost01/TidalDocks")
+	var count := 0
+	var batches := 0
+	var freight: ShaderMaterial
+	for part in docks.get_children():
+		if part is MultiMeshInstance3D:
+			count += part.multimesh.instance_count
+			batches += 1
+			if freight == null:
+				freight = part.material_override
+			check(part.material_override == freight and part.visibility_range_end == StationOperations.FREIGHT_RANGE,
+				"All hover variants share one finish and culling distance")
+	check(count == 22 and batches < count, "Hover traffic uses instancing for repeated cargo sleds")
+	var operations := client.get_node("Outpost01/StationOperations") as StationOperations
+	check_haulers(client, operations)
+
+
+func check_haulers(client: Node3D, operations: StationOperations) -> void:
+	if DisplayServer.get_name() == "headless":
+		# Dummy rendering discards instance transforms. Exercise the same
+		# controller with the authored berths and conservative hull sizes.
+		var fleet := MultiMesh.new()
+		fleet.transform_format = MultiMesh.TRANSFORM_3D
+		fleet.instance_count = 10
+		var hull := BoxMesh.new()
+		hull.size = Vector3(3.8, 3.0, 6.4)
+		fleet.mesh = hull
+		for berth in [695, 660, 612, 576, 468, 300, 662, 630, 587, 507]:
+			var x := -15 if operations.haulers.size() < 6 else -35
+			var pose := Transform3D(Basis.IDENTITY, Vector3(x, 0, berth))
+			operations.haulers.append(StationOperations.Hauler.new(fleet, operations.haulers.size(), pose))
+	check(operations.haulers.size() == 10, "Ten shoulder haulers work while twelve load")
+	var sweeps: Array[AABB] = []
+	var nearest: StationOperations.Hauler
+	for hauler in operations.haulers:
+		if hauler.run == StationOperations.RUNS[695]:
+			nearest = hauler
+		var sweep := hauler.swept_bounds()
+		check(sweep.position.z > 220 and sweep.end.z < 710 and (
+			(sweep.end.x < -32 and sweep.position.x > -37) or (sweep.position.x > -18 and sweep.end.x < -13.2)),
+			"Entire freight run clears the launch lane, workshop and rails")
+		for other in sweeps:
+			check(not sweep.intersects(other), "Freight runs never overlap, regardless of phase")
+		sweeps.append(sweep)
+		if DisplayServer.get_name() != "headless":
+			check(hauler.batch.custom_aabb.encloses(sweep), "Batch culling contains the complete run")
+		var leg := hauler.run.z + StationOperations.LOAD_TIME
+		for arrival: float in [leg - hauler.run.w, 2.0 * leg - hauler.run.w]:
+			hauler.present(arrival - 0.01)
+			var last := hauler.pose.origin.z
+			hauler.present(arrival + 0.01)
+			check(absf(last - hauler.pose.origin.z) < 0.01, "Turnaround and loop remain continuous")
+		hauler.present(0.0)
+	if nearest == null:
+		check(false, "Opening shot has an active rail-side hauler")
+		return
+	var start := nearest.pose.origin.z
+	operations._process(2.0)
+	check((start - nearest.pose.origin.z) * StationOperations.SCALE > 6, "Opening hauler visibly recedes in two seconds")
+	if DisplayServer.get_name() != "headless":
+		check(nearest.batch.get_instance_transform(nearest.index).is_equal_approx(nearest.pose),
+			"Hauler movement reaches the rendered instance")
+	var stopped := nearest.pose
+	var settings := GameSettings.new()
+	settings.reduce_motion = true
+	SectorVisuals.apply_graphics(client, settings)
+	operations._process(5.0)
+	check(nearest.pose == stopped, "Reduced motion freezes travel and hover")
+	settings.reduce_motion = false
+	SectorVisuals.apply_graphics(client, settings)
+	operations.sector = Sector.new()
+	operations.sector.paused = true
+	operations._process(5.0)
+	check(nearest.pose == stopped, "Pausing keeps the hauler in place")
+	operations.sector.free()
+	operations.sector = null
+	operations._process(0.5)
+	check(nearest.pose.origin.z < stopped.origin.z, "Hauling resumes on the same leg")
+	var stop := nearest.pose.origin.z
+	operations._process(1.0)
+	check(is_equal_approx(nearest.pose.origin.z, stop), "Hauler dwells at its loading stop")
 
 
 func check_backdrop_faces() -> void:
@@ -184,7 +213,7 @@ func check_campaign_backdrops() -> void:
 	root.add_child(authority)
 	authority.set_physics_process(false)
 	var client_obstacles := static_obstacles(flight)
-	check(client_obstacles == static_obstacles(authority) and client_obstacles.size() == 215, "All four rendered maps and three gate arenas retain identical server obstacles")
+	check(client_obstacles == static_obstacles(authority) and client_obstacles.size() == 251, "All four rendered maps and three gate arenas retain identical server obstacles")
 	check(render_nodes(authority) == 0, "Four-map server creates no campaign planets, machines or sky")
 	check(flight.map_scenery.keys() == [0], "Startup builds only the current map's scenery")
 	check(authority.map_scenery.is_empty(), "Dedicated startup has no visual map cache")
@@ -194,7 +223,7 @@ func check_campaign_backdrops() -> void:
 			check(flight.map_terrain[map].get_child_count() == 24 and render_nodes(flight.map_terrain[map]) == 0, "Unvisited terrain contains all 24 physical obstacles without meshes")
 		flight.map_id = map
 		flight.autopilot.collect_obstacles()
-		check(flight.autopilot.obstacles.size() == (71 if map == 0 else 24), "Autopilot sees every map's obstacles before its scenery exists")
+		check(flight.autopilot.obstacles.size() == (107 if map == 0 else 24), "Autopilot sees every map's obstacles before its scenery exists")
 		var enemy: Alien = authority.map_rosters[map].values()[0]
 		if SectorMaps.MAPS[map].get("instance", false):
 			check(not enemy.alive and not enemy.visible, "Gate arena aliens stay dormant until a run spawns them")
@@ -552,23 +581,23 @@ func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) ->
 
 
 func check_pier_turn(world: Node3D) -> void:
-	# Recorded boost turn through the narrow channel between the bay and pier.
+	# Look away from the gallery while turning along the launch lane.
 	var pilot := Pilot.new()
 	world.add_child(pilot)
 	pilot.camera.make_current()
 	var space := world.get_world_3d().direct_space_state
 	for pose in [Vector2(7.85, 0.895), Vector2(2.87, 1.034), Vector2(0.19, 1.103),
 			Vector2(-5.51, 1.242), Vector2(-11.63, 1.381)]:
-		pilot.position = Vector3(-20.799, -0.5, pose.x)
-		pilot.rotation.y = pose.y
+		pilot.position = Sector.STATION_POSITION + Vector3(-11, 3, pose.x)
+		pilot.rotation.y = -pose.y
 		await sync_physics()
 		pilot._process(1.0 / 60.0)
 		var eye := pilot.camera.global_position
 		var offset := eye - pilot.model.global_position
 		check(space.intersect_ray(PhysicsRayQueryParameters3D.create(pilot.model.global_position, eye, 1)).is_empty(),
-			"Pier turn keeps an open sightline at z=%s" % pose.x)
+			"Workshop turn keeps an open sightline at z=%s" % pose.x)
 		check(offset.length() > 9.0 and pilot.camera.global_basis.z.angle_to(offset) < deg_to_rad(24),
-			"Pier turn keeps the whole ship in frame at z=%s" % pose.x)
+			"Workshop turn keeps the whole ship in frame at z=%s" % pose.x)
 	pilot.position = Sector.SPAWN_POSITION
 	pilot.rotation = Vector3.ZERO
 	await sync_physics()
@@ -576,7 +605,7 @@ func check_pier_turn(world: Node3D) -> void:
 		pilot._process(1.0 / 60.0)
 	check(pilot.camera.position.is_equal_approx(Vector3.BACK * pilot.arm.spring_length)
 		and pilot.camera.basis.is_equal_approx(Basis.IDENTITY), "Chase returns to its launch framing in clear space")
-	pilot.position = Vector3(-60, 34, 20)
+	pilot.position = Sector.STATION_POSITION + Vector3(14, 14, -288)
 	pilot.rotation = Vector3(0.45, deg_to_rad(101), 0)
 	await sync_physics()
 	pilot._process(1.0 / 60.0)
@@ -585,27 +614,31 @@ func check_pier_turn(world: Node3D) -> void:
 	await sync_physics()
 	pilot._process(1.0 / 60.0)
 	check(before.distance_to(pilot.camera.global_position) < 1.0, "One degree of steering across a grazing view stays smooth")
-	pilot.position = Vector3(-51, 34, 24)
-	pilot.rotation = Vector3(0, deg_to_rad(245), 0)
+	pilot.position = Sector.STATION_POSITION + Vector3(-13, 14, -288)
+	pilot.rotation = Vector3(0, deg_to_rad(215), 0)
 	await sync_physics()
 	for frame in 60:
 		pilot._process(1.0 / 60.0)
-	pilot.rotation.y = deg_to_rad(250)
-	await sync_physics()
+	check(not pilot.chase_correction.is_zero_approx(), "The west tower initially pushes the camera off the arm")
+	# Compare presented poses. Between the physics and process callbacks
+	# the spring arm has updated but the hull cast has not yet run.
 	before = pilot.camera.global_position
+	pilot.rotation.y = deg_to_rad(210)
+	await sync_physics()
 	var largest_step := 0.0
 	for frame in 60:
 		pilot._process(1.0 / 60.0)
 		largest_step = maxf(largest_step, before.distance_to(pilot.camera.global_position))
 		before = pilot.camera.global_position
-	check(largest_step < 2.0, "Releasing the wall does not snap to a shortened shoulder cast")
-	pilot.position = Vector3(-16, 24, -12)
-	pilot.rotation = Vector3.ZERO
+	check(largest_step < 2.0 and pilot.chase_correction.is_zero_approx(), "Releasing the wall does not snap to a shortened shoulder cast")
+	pilot.position = Sector.STATION_POSITION + Vector3(15, 14, -288)
+	pilot.rotation = Vector3(0, PI / 2, 0)
 	await sync_physics()
 	pilot.chase_correction = Vector3.ZERO
 	pilot._process(1.0 / 60.0)
-	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(pilot.position, pilot.camera.global_position, 1)).is_empty(),
-		"A tight upper-bay corner preserves the sightline after the final slide")
+	check(not pilot.chase_correction.is_zero_approx()
+		and space.intersect_ray(PhysicsRayQueryParameters3D.create(pilot.position, pilot.camera.global_position, 1)).is_empty(),
+		"The distant east tower triggers a camera slide and preserves the sightline")
 	pilot.free()
 
 

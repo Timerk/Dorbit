@@ -80,7 +80,7 @@ func planning_checks(sector: Sector) -> void:
 	var rock := sector.get_node("Asteroid0") as Node3D
 	var cases: Array[Array] = [
 		[rock.position + Vector3(0, 0, 80), rock.position - Vector3(0, 0, 80)],
-		[Sector.STATION_POSITION + Vector3(0, 270, 0), Sector.STATION_POSITION + Vector3(0, 0, 50)],
+		[Sector.STATION_POSITION + Vector3(-40, 50, -370), Sector.STATION_POSITION + Vector3(-40, 50, -220)],
 	]
 	planner.planning = planner.begin_plan(cases[0][0], cases[0][1])
 	planner.collect_obstacles()
@@ -283,7 +283,7 @@ func run() -> void:
 	sector.autopilot.toggle()
 	await step_flight(sector)
 	check(sector.autopilot.status == "ARRIVED" and sector.repair_blocker().is_empty(), "Outpost approach stops clear of station colliders in service range")
-	for approach in [Vector3(0, 270, 0), Vector3(0, -140, 0)]:
+	for approach in [Vector3(0, 270, 0), Vector3(0, -140, 0), Vector3(0, 0, -550), Vector3(0, -95, 300)]:
 		place(sector, Sector.STATION_POSITION + approach)
 		nav.choose_contact("station")
 		sector.autopilot.toggle()
@@ -293,7 +293,10 @@ func run() -> void:
 		for point in sector.autopilot.route:
 			approach_clear = approach_clear and sector.autopilot.segment_clear(previous, point)
 			previous = point
-		check(approach_clear and sector.autopilot.goal.distance_to(Sector.STATION_POSITION) < Sector.REPAIR_RADIUS, "Vertical station approach plans around the tower/reactor to a clear service point")
+		check(approach_clear and is_equal_approx(sector.autopilot.goal.distance_to(Sector.STATION_POSITION), 50.0),
+			"Return from %s clears the towers and keel and reaches the service sphere" % approach)
+		if approach.z < 0:
+			check(sector.autopilot.route.size() == 1, "A nearby service point permits a direct return between the towers")
 	place(sector, Vector3(0, 1300, 0))
 	sector.autopilot.toggle()
 	sector.read_flight_movement(0.1)

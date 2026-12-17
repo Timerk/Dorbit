@@ -1,6 +1,6 @@
 # Dorbit game requirements and development plan
 
-Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 27. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
+Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 28. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
 
 This document records the planning discussion. Proposed values and open questions are marked separately so they can be adjusted through playtesting.
 
@@ -417,7 +417,7 @@ only and changes no tuning, rules or protocol.
 
 The sector overview supports direct clicks on contact markers, names and height lines, with hover feedback. A left click selects on release; holding left mouse and dragging at least six pixels rotates the view horizontally and vertically without selecting. Right-mouse drag also rotates. Mouse wheel zooms around the pointer from 0.6× to 3× without requiring a modifier key, with clipping inside the map panel. Reset view restores the original angle, zoom and center. These controls affect presentation only.
 
-M opens a larger sector overview with a rotatable height projection and contact list. Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 19).
+M opens a larger sector overview with a rotatable height projection and contact list. Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 28).
 
 ### Death and recovery
 
@@ -510,7 +510,7 @@ unavailable until the ship is alive. Start can then launch the prepared ship aga
 
 The console fits 960 x 600 through 1440 x 900 and larger windows; station panels
 scale inside the content area to leave the top bar and left navigation accessible. Client and
-server builds must match (docked state and launch RPCs were introduced in network schema 7; current is 19).
+server builds must match (docked state and launch RPCs were introduced in network schema 7; current is 28).
 
 ### Menu visual direction
 
@@ -540,8 +540,8 @@ changes count up; cards use a shared glass material; the hangar backdrop drifts
 under a vignette; and the Overview hull orbits slowly. Desktop windows open on a
 boot screen with real start-up progress and tips, and Start plays a short
 launch transition over the live flight view. After the server confirms Start,
-the desktop camera tracks the selected hull rising through the service bay,
-then cuts outside for the turn into chase view. This is local presentation.
+the desktop camera tracks the selected hull rising from the apron,
+then follows the starboard turn into chase view. This is local presentation.
 The authoritative pilot remains at the assigned spawn until the pilot flies.
 The briefing and instruments wait for the chase view. Flight input cuts to it
 immediately and still reaches the controls. Quiet synthesized interface sounds
@@ -581,7 +581,7 @@ The first Milestone 3 equipment slice added fittings for the Waymark starter. It
 - Current and proposed damage, shield capacity, absorption, cruise and boost speeds remain visible. Unavailable purchases and fitting actions explain why. B, I and C switch station screens; Esc returns to flight. Generated item art and a temporary ship preview do not depend on the final ship models.
 - Fitting changes never repair hull, refill shields or boost energy, or reset weapon cooldowns. Added shield capacity starts empty and recovers through the normal shield regeneration rules. Removing capacity discards excess charge.
 - The server commits a purchase's credit deduction, new item and request sequence together. Successful requests cannot run again, even after restart. A new intentional purchase uses the next sequence. Inventory and fittings survive death, reconnects and server restarts.
-- Equipment purchases have an editable quantity with minus/plus buttons that change it by one, defaulting to one when selecting another model. The shop shows the batch total and remaining balance. Each request buys 1–999 items into storage as one saved transaction; insufficient funds reject the entire batch. Ships remain limited to one owned hull per model. Batch purchases were introduced in network schema 10 (current is 19), requiring matching clients and servers; save schema 5 introduced resource boosts (current is 8).
+- Equipment purchases have an editable quantity with minus/plus buttons that change it by one, defaulting to one when selecting another model. The shop shows the batch total and remaining balance. Each request buys 1–999 items into storage as one saved transaction; insufficient funds reject the entire batch. Ships remain limited to one owned hull per model. Batch purchases were introduced in network schema 10 (current is 28), requiring matching clients and servers; save schema 5 introduced resource boosts (current is 8).
 - Direct player trading is described below. Equipment selling to the station, rarity, equipment leveling, loot acquisition and assembly remain outside this slice. Resource cargo and sales are described below.
 
 ### Direct player trading
@@ -1028,9 +1028,9 @@ or network schema is required. Laser/timed reserve behavior is unchanged.
 
 The user chose a dedicated Linux server at the start of Milestone 3. Everyone connects to the same server; playing alone means being the only connected pilot. The server runs independently of any player's game client and controls movement, alien behavior, damage, rewards and action validation. The normal client has a connection menu and does not fall back to a playable offline world.
 
-Clients predict their own facing and send it with each flight command. The server does not adopt it directly. It turns each remote ship toward the requested angles at no more than 720°/s, plus one 50 ms command interval of allowance for network jitter. Firing arcs, rocket launch points and snapshots use this server-limited facing. That rate lets a 180° mouse flick complete in the 0.2 seconds normal steering already takes, so local steering and prediction are unchanged; a modified client can no longer snap onto a target behind it. The rate remains a playtesting setting, and the limit is required before any PvP work. This facing limit did not change the then-current network schema 15 (current is 19).
+Clients predict their own facing and send it with each flight command. The server does not adopt it directly. It turns each remote ship toward the requested angles at no more than 720°/s, plus one 50 ms command interval of allowance for network jitter. Firing arcs, rocket launch points and snapshots use this server-limited facing. That rate lets a 180° mouse flick complete in the 0.2 seconds normal steering already takes, so local steering and prediction are unchanged; a modified client can no longer snap onto a target behind it. The rate remains a playtesting setting, and the limit is required before any PvP work. This facing limit did not change the then-current network schema 15 (current is 28).
 
-World snapshots (introduced in network schema 18; current is 19) send each viewer one batched, unreliable binary packet per 20 Hz tick, containing every pilot and alien on its map. Each entity is packed once per tick. Owner-only velocity, progress, ammunition, rocket and boost state ride in the owner's own entry. Model, stats, fitting, contracts, alien kind and home position travel reliably only when they change, and are resent when a viewer starts a new map visit. Each entry names the profile revision it was packed with, and clients skip an entity until that revision arrives, so fresh state is never combined with an outdated model or fitting. With ten pilots and five aliens on one map this cut measured traffic from about 6.9 KB and 16 datagrams to 0.9 KB and one datagram per client per tick. Interpolation, reconciliation, per-entity sequence checks and map-visit rejection are unchanged.
+World snapshots (introduced in network schema 18; current is 28) send each viewer one batched, unreliable binary packet per 20 Hz tick, containing every pilot and alien on its map. Each entity is packed once per tick. Owner-only velocity, progress, ammunition, rocket and boost state ride in the owner's own entry. Model, stats, fitting, contracts, alien kind and home position travel reliably only when they change, and are resent when a viewer starts a new map visit. Each entry names the profile revision it was packed with, and clients skip an entity until that revision arrives, so fresh state is never combined with an outdated model or fitting. With ten pilots and five aliens on one map this cut measured traffic from about 6.9 KB and 16 datagrams to 0.9 KB and one datagram per client per tick. Interpolation, reconciliation, per-entity sequence checks and map-visit rejection are unchanged.
 
 Client requests that can save the ledger (station, Foundry, player trade, contract and repair requests) share a per-pilot server budget of 20 requests at once, refilling at 10 per second (`RequestBudget`). Each accepted request can rewrite the whole ledger on the server's main thread (about 2–5 ms p95, see PERFORMANCE.md), so without a limit one modified or faulty client could stall combat for everyone. Normal play never reaches it: the UI keeps one station or trade request in flight and refreshes the Foundry every 15 seconds. Over budget, the server saves nothing and replies "Server busy. Try again." through the normal station, trade or message reply, so the client's waiting state clears; the request consumes no sequence number, the pilot stays connected and the server logs the first rejection of each burst. The budget is forgotten when the pilot disconnects. Flight inputs, rocket, ammunition, docking, launch, jump and wingman requests are not budgeted because they do not save the ledger. Offline mode runs the same server rules, budget included.
 
@@ -1350,53 +1350,32 @@ colony's broken defenses form a debris belt with scattered deck sections and
 smaller fragments. The supply gantry uses weathered enamel, marked loading
 bays and recessed work lights.
 
-### Larger Outpost 01 station
+### Twin Tidal Docks at Outpost 01
 
-The user approved building the generated station concept as an editable Blender
-model and integrating its GLB into the existing sector. The design has a tall
-cobalt armored spine, six recessed hangars, exposed structural trusses, long side
-buttresses, a sloping command crown and four broad cyan-tipped docking blades.
-The rear and underside follow the same design in the single source model. See
-station study and Godot review views (`art/station-review/README.md` in the art archive).
+The approved fourth study defines the Home landmark. Two unequal towers frame
+an open amber U beyond a long working apron. A stepped workshop and hovering
+freight line the deck, with an inhabited crossbeam and a hanging keel below.
+The flight model spans about 459 m across, 387 m deep and 234 m high. The
+scale and the service point near the apron keep the docks legible from a
+normal chase approach without changing the pilot's field of view or zoom.
 
-The provisional model is approximately 294 m tall and 170 m across. Its origin
-is the lowest main hangar's service point. The station location, launch/rescue
-spawn retain their current values. The user requested doubling the service radius
-to 120 m and matching protection to that same 120 m radius;
-protection is around the service point, not the entire station. The larger upper
-hangars and outer docking arms do not extend station services or protection.
-Clients and dedicated servers load the same collision boxes. Autopilot chooses
-a clear service approach when the tower or reactor occupies its usual radial
-stopping point. The larger station layout was introduced in network schema
-16 and revised in schema 27. Matching builds are required. The layout changes
-preserve saves.
-Final visual acceptance, scale, approach comfort and group performance remain
-playtesting decisions within Milestone 3.
+Outpost 01 retains its name, progression, console, rescue and services. Service
+and protection extend 120 m from the marked point. The tower gap is optional.
+Autopilot aims to stop 50 m from the marker and can choose a clear alternative
+when the radial endpoint is inside the structure. Clients and servers share
+the same station collision manifest. The authority assigns launch and rescue
+positions above the crossbeam and checks for returning pilots before release.
+Network schema 28 requires matching clients and servers. Saves are unchanged.
 
-Following model review, the user requested shinier metallic materials and
-brighter reflections. Blue armor now has smoother metallic paint and a polished
-coat, titanium trim is smoother, and machinery retains its rougher finish.
-The static sky radiance uses a brighter reflection exposure while the visible
-background compensates for that exposure; this affects other reflective sector
-materials as well. These material settings remain open to visual playtesting.
-
-The hero art pass gives Outpost 01 four occupied decks, offset pressure tanks,
-a canted communications dish, and four wings carrying radiator and solar banks.
-The lowest hangar retains its +Z approach, with recessed cyan lane lights and a
-striped sill. The visual mesh fits the original 53-box collision manifest with
-clearance for thin trim and light fixtures.
-
-The secondary detail pass adds service conduits, docking gear, cargo fixtures,
-maintenance rails and antenna clusters. Hull weathering follows the scale of
-the assemblies, and raised equipment and recessed panels define the larger
-surface breaks. The service deck has worn landing marks, lift covers and
-approach lights. The detail shares the station mesh and its distance LODs.
-
-The massing pass closes the upper frame stack with a solid aft pressure spine,
-offset machinery shoulders and a broad octagonal habitat drum. Two rows of
-warm observation windows read along the drum even on its shadow side. The
-lower launch and transfer bays retain their existing entrances and physics.
-The updated upper hull and existing lower structure use 47 box colliders.
+The selected ship lifts off the deck and banks right into open space.
+The desktop shot hands over to the live chase camera. Flight input skips it
+immediately. Ten hover carriers shuttle freight between loading stops along
+the shoulders while twelve stay parked. The center lane stays open. This
+traffic runs locally without collision or network updates. Pausing freezes
+the carriers. Reduced motion also freezes them and skips the departure shot.
+The renderer batches fittings by size and location, keeps the structural frame
+visible at range and instances hover freight. Home uses the blue dust sky
+from the same study. Other sectors keep their existing skies.
 
 ### Realistic in-flight lighting and effects
 
@@ -1811,7 +1790,7 @@ snapshots, effects, loot collection, targeting and damage are scoped to map
 membership; owner ammunition and inventory remain private. Player snapshots give
 other pilots only public ship state (movement, health, fitting stats, effects and
 repair state); credits, kills, objective stage, rescue countdown and contracts go
-only to their owner (introduced in network schema 16; current is 19). Each transfer
+only to their owner (introduced in network schema 16; current is 28). Each transfer
 increments the flight life and map-visit epoch, so delayed commands, world state
 and effects cannot revive an earlier visit, including returning to the same map.
 Map transfers were introduced in network schema 16; current schema 21 requires matching client/server builds. Save schema 8 is unchanged

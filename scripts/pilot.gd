@@ -27,6 +27,7 @@ var steering: bool = false
 var camera: Camera3D
 var arm: SpringArm3D
 var station_walls: Array[AABB] = []
+var station_camera_bounds: AABB
 var chase_correction := Vector3.ZERO
 var pending_look: Vector2 = Vector2.ZERO
 var ship_model: String = "liberator"
@@ -144,6 +145,11 @@ func _ready() -> void:
 				arm.add_excluded_object(body.get_rid())
 				# Reserve space for the lens, shake and raised surface details.
 				station_walls.append(AABB(body.global_position - box.size * 0.5, box.size).grow(0.7))
+		# The far tower is hundreds of metres from the service anchor.
+		# Include the whole footprint, shoulder, arm and boost look-ahead.
+		for wall in station_walls:
+			station_camera_bounds = station_camera_bounds.merge(wall) if station_camera_bounds.has_volume() else wall
+		station_camera_bounds = station_camera_bounds.grow(arm.spring_length + 16.0)
 
 
 func _process(delta: float) -> void:
@@ -223,7 +229,7 @@ static func clear_box(wall: AABB, origin: Vector3, offset: Vector3) -> Vector3:
 
 func clear_station_camera(delta: float, travel: Vector3) -> void:
 	var origin := model.global_position
-	var near_station := map_id == 0 and origin.distance_squared_to(Sector.STATION_POSITION) < 250.0 * 250.0
+	var near_station := map_id == 0 and station_camera_bounds.has_point(origin)
 	if not near_station and chase_correction.is_zero_approx():
 		return
 	var ideal := arm.global_position + arm.global_basis.z * arm.get_hit_length() - origin

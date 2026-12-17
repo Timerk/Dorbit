@@ -124,17 +124,22 @@ func run() -> void:
 		check(menu.bloom.button_pressed == enabled and menu.ssao.button_pressed == enabled, "Environment toggles reflect saved state")
 	var surface := SectorVisuals.asteroid_surface(0, 0)
 	check(surface.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC, "Asteroid materials support anisotropic filtering")
-	var station := Node3D.new()
-	SectorVisuals.station(station, Vector3.ZERO)
+	# The docks use vertex finishes. Check texture filtering on the nearby
+	# imported supply gantry and mipmaps on the Home dust panorama.
+	var gantry := sector.get_node("DistantScenery/SupplyStaging")
+	SectorVisuals.configure_texture_filtering(gantry)
 	var textured_surfaces := 0
-	for part: MeshInstance3D in station.find_children("*", "MeshInstance3D", true, false):
+	for part: MeshInstance3D in gantry.find_children("*", "MeshInstance3D", true, false):
 		for index in range(part.mesh.get_surface_count()):
 			var material := part.get_active_material(index) as BaseMaterial3D
 			if material != null and material.albedo_texture != null:
 				textured_surfaces += 1
-				check(material.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC, "Textured station materials support anisotropic filtering")
-	check(textured_surfaces > 0, "Filtering checks include actual imported station textures")
-	station.free()
+				check(material.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC, "Textured gantry materials support anisotropic filtering")
+	check(textured_surfaces > 0, "Filtering checks include actual imported gantry textures")
+	var sky := environment.sky.sky_material as ShaderMaterial
+	var dust := sky.get_shader_parameter("nebula_panorama") as Texture2D
+	check(sky.get_shader_parameter("tidal_dust") and dust != null and dust.get_image().has_mipmaps(),
+		"Home uses the mipmapped Twin Tidal Docks sky")
 
 	# Changing the presentation setting must clear old effects and never suppress damage.
 	select_option(menu, "effects_quality", 2)

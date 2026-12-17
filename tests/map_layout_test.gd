@@ -106,9 +106,15 @@ func run() -> void:
 	check(FlightNavigation.compass_point(Vector3.FORWARD).is_equal_approx(Vector2.ZERO), "Forward destination centers the compass")
 	check(FlightNavigation.compass_point(Vector3.BACK).is_equal_approx(Vector2.DOWN), "Behind destination stays on compass rim")
 	(client.get_parent() as SubViewport).size = Vector2i(960, 600)
-	client.player.position = Vector3(0, 100, 0)
+	client.player.position = Vector3(12, 100, 0)
 	client.player.rotation = Vector3.ZERO
-	client.aliens[1].position = Vector3(0, 100, -2200)
+	client.aliens[1].position = Vector3(12, 100, -2200)
+	await physics_frame
+	await process_frame
+	client.pick_target(client.player.camera.unproject_position(client.aliens[1].global_position))
+	check(client.target == null, "The east tower blocks selection through its hull")
+	client.player.position.y = 220
+	client.aliens[1].position.y = 220
 	await physics_frame
 	await process_frame
 	client.pick_target(client.player.camera.unproject_position(client.aliens[1].global_position))

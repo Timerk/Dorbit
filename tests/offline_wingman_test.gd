@@ -120,8 +120,9 @@ func run() -> void:
 	var radar := contacts.filter(func(contact: Dictionary): return contact.get("bot", false))
 	check(radar.size() == 1 and radar[0]["name"] == OfflineWingman.RADAR_NAME, "The radar lists it as the AI wingman")
 
-	# Formation behind a moving leader.
-	leader.position = Vector3(0, 0, -450)
+	# The pursuit crosses the amber opening, clear of the east tower.
+	var beyond_docks := Vector3(-43, 6, -450)
+	leader.position = beyond_docks
 	leader.rotation = Vector3.ZERO
 	wingman.ship.position = leader.position + Vector3(0, 0, 200)
 	isolate(server, 0, Vector3(0, 0, -4000))
@@ -173,12 +174,16 @@ func run() -> void:
 	isolate(server, 0, Vector3(0, 0, -4000))
 	wingman.ship.take_damage(20000.0, null)
 	var damaged := wingman.ship.hull
+	var berth: Vector3 = server.session.combat.records[id]["spawn"]
+	wingman.ship.position = berth
+	check(server.session.clear_berth(id, berth).distance_to(berth) >= 6.0,
+		"A surviving wingman occupying the pilot's berth also reserves that space during rescue")
 	leader.take_damage(1.0e9, null)
 	check(await wait_until(func(): return leader.alive, 5.0), "The pilot is rescued again")
 	check(wingman.ship.alive and wingman.ship.hull <= damaged + 1.0 and wingman.ship.hull < wingman.ship.max_hull, "A rescue does not repair a surviving wingman")
 
 	# Regroup into a blocked slot beside the outpost: it takes the next clear one.
-	leader.position = Vector3(-50, -20, 25)
+	leader.position = Sector.STATION_POSITION + Vector3(-35, -24, 67)
 	leader.rotation = Vector3.ZERO
 	await settle(0.1)
 	var blocked := WingmanBrain.wing_position(leader.position, 0.0, OfflineWingman.FORMATION)
@@ -271,7 +276,7 @@ func run() -> void:
 	session.launch()
 	check(await wait_until(func(): return not client.preflight and wingman.flying), "The wingman launches with the reconnected pilot")
 	var rejoined: Pilot = server.session.ships[wingman.leader_id]
-	rejoined.position = Vector3(0, 0, -450)
+	rejoined.position = beyond_docks
 	wingman.ship.position = rejoined.position + Vector3(0, 0, 200)
 	isolate(server, 0, Vector3(0, 0, -4000))
 	var start := wingman.ship.position

@@ -81,6 +81,18 @@ func run() -> void:
 		check(client.session.ships.size() == 10 and client.session.received_snapshot, "Client receives full ten-player roster and snapshot")
 	check(server.find_children("*", "Camera3D", true, false).is_empty(), "Remote server pilots create no cameras")
 	check(collision_geometry(server) == collision_geometry(clients[0]), "Headless station and asteroid colliders match the rendered client's geometry")
+	server.autopilot.collect_obstacles()
+	for pilot_id in server.session.ships:
+		var berth := server.session.ships[pilot_id].position
+		check(berth.distance_to(Sector.STATION_POSITION) <= Sector.REPAIR_RADIUS
+			and server.session.clear_berth(pilot_id, berth) == berth
+			and server.autopilot.segment_clear(berth, berth + Vector3.FORWARD * 150.0),
+			"Every concurrent departure starts in a distinct protected berth with a clear lane")
+	for index in FlightSession.MAX_PLAYERS:
+		var alternate := FlightSession.alternate_berth(index)
+		check(alternate.distance_to(Sector.STATION_POSITION) <= Sector.REPAIR_RADIUS
+			and server.autopilot.segment_clear(alternate, alternate + Vector3.FORWARD * 150.0),
+			"Alternate launch and rescue positions clear the crossbeam and stay in service range")
 	var client := clients[0]
 	var id := client.multiplayer.get_unique_id()
 	var remote := server.session.ships[id]

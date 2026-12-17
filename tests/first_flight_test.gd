@@ -159,10 +159,10 @@ func check_departure(client: Sector) -> void:
 	var berth := peer.global_transform
 	var rest := peer.model.transform
 	camera.join_launch(peer)
-	check(not peer.model.visible and peer.visible, "The outside berth waits for the cut without hiding the network pilot")
+	check(not peer.model.visible and peer.visible, "Only the outside model moves, leaving the network pilot visible")
 	var briefing := client.story_sites.comm_time
 	check(not client.hud.visible and not pilot.model.visible, "The launch shows a single hull without flight panels")
-	check(camera.hull.global_position.distance_to(Sector.STATION_POSITION + BayDeparture.PAD) < 1.0, "The active hull lifts from inside the service bay")
+	check(camera.hull.global_position.distance_to(Sector.STATION_POSITION + BayDeparture.PAD) < 1.0, "The active hull lifts from the working deck")
 	await settle(0.18)
 	check(client.story_sites.comm_time == briefing and briefing > 0.0, "The briefing waits for the pilot to see it")
 	camera.elapsed = 0.79
@@ -170,11 +170,13 @@ func check_departure(client: Sector) -> void:
 	check(-camera.hull.global_basis.z.y > 0.08, "The hull pitches up as the drives lift it off the pad")
 	camera.elapsed = BayDeparture.CUT - 0.01
 	camera.frame(0.0)
-	check(absf(camera.hull.global_basis.z.y) < 0.001, "The hull levels out before the broadside")
+	check(-camera.hull.global_basis.z.x > 0.7, "The hull banks to starboard over the open edge")
 	var mouth := camera.hull.global_position - Sector.STATION_POSITION
 	var last_inside := camera.global_basis
-	var inside_fov := camera.fov
-	check(absf(mouth.x) < 1.0 and absf(mouth.y) < 8.0 and mouth.z > 14.5, "The hull clears the aperture before the exterior cut")
+	var release := camera.hull.global_transform
+	check(mouth.x > 7.0 and mouth.y > -4.0 and mouth.z < -14.5, "The hull clears the deck before the exterior cut")
+	check(camera.projection == Camera3D.PROJECTION_FRUSTUM and camera.is_position_in_frustum(peer.model.global_position),
+		"The second pilot is in the open sky at release")
 	# Check the full bank, including the closest approach to the camera.
 	# Positive elevation in ship space keeps the dorsal panels in view.
 	var minimum_elevation := 1.0
@@ -187,12 +189,12 @@ func check_departure(client: Sector) -> void:
 		var offset := camera.global_position - camera.hull.global_position
 		separation = minf(separation, peer.model.global_position.distance_to(camera.hull.global_position))
 		if step == 0:
-			check(peer.model.visible and peer.model.global_position.distance_to(berth.origin) > 10, "The second pilot emerges from the bay on the exterior cut")
+			check(peer.model.visible and peer.model.global_position.distance_to(berth.origin) > 10, "The second pilot accompanies the exterior turn")
 			check(peer.exhaust.throttle > ShipExhaust.IDLE_THROTTLE, "The outside drives light for the climb")
-			check(last_inside.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()) < deg_to_rad(50.0), "The bay camera establishes the broadside direction before the cut")
-			check(absf(camera.fov - inside_fov) <= 10, "The exterior cut retains a similar field of view")
-			var bearing := offset.slide(Vector3.UP)
-			check(bearing.angle_to(camera.hull.global_basis.x) < deg_to_rad(5.0), "The exterior cut opens broadside with the bay clear of the hull")
+			check(last_inside.get_rotation_quaternion().angle_to(camera.global_basis.get_rotation_quaternion()) < deg_to_rad(50.0), "The open-deck camera establishes the turn direction before the cut")
+			check(camera.projection == Camera3D.PROJECTION_PERSPECTIVE and camera.hull.global_position.distance_to(release.origin) < 0.5,
+				"The camera cuts from offset to centered perspective on the same flight track")
+			check(camera.hull.global_basis.z.angle_to(release.basis.z) < deg_to_rad(5.0), "The heading matches across the cut")
 		minimum_elevation = minf(minimum_elevation, offset.normalized().dot(camera.hull.global_basis.y))
 		closest = minf(closest, offset.length())
 		if offset.angle_to(camera.global_basis.z) > deg_to_rad(camera.fov * 0.4):

@@ -2,20 +2,17 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b0w1dvq1m4srt"
-path.s3tc="res://.godot/imported/outpost-01_finish.png-08ea9fac48084784da9d05fccbdf35ed.s3tc.ctex"
+uid="uid://c7msu5m0cir71"
+path.s3tc="res://.godot/imported/dust.webp-262b6fad61037da07275f2628c06e7c4.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
-generator_parameters={
-"md5": "2e058b0aa106e000fecb8aa94479dfaf"
-}
 
 [deps]
 
-source_file="res://assets/sector/outpost-01_finish.png"
-dest_files=["res://.godot/imported/outpost-01_finish.png-08ea9fac48084784da9d05fccbdf35ed.s3tc.ctex"]
+source_file="res://assets/sector/tidal/dust.webp"
+dest_files=["res://.godot/imported/dust.webp-262b6fad61037da07275f2628c06e7c4.s3tc.ctex"]
 
 [params]
 

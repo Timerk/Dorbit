@@ -394,7 +394,7 @@ func tick(delta: float) -> void:
 					ship.hide()
 					ship.collision_layer = 0
 				ship.energy = 100.0
-				ship.position = records[id]["spawn"]
+				ship.position = session.clear_berth(id, records[id]["spawn"])
 				ship.rotation = Vector3.ZERO
 				records[id]["life"] += 1
 				ship.set_meta("life", records[id]["life"])

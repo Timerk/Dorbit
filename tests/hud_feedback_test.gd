@@ -797,11 +797,13 @@ func check_tower_captions(hud: FlightHud) -> void:
 	var view := camera.global_transform
 	check(not hud.projected_tower().has_area(), "Launch leaves the first-flight HUD clear of the tower reserve")
 	var near_width := 0.0
-	for distance in [900, 1500]:
+	for distance in [316, 900, 1500]:
 		player.global_position = Sector.STATION_POSITION + Vector3(0, 0, distance)
 		camera.global_transform = Transform3D(Basis.IDENTITY, player.global_position)
 		var tower := hud.projected_tower()
-		check(tower.has_point(hud.project(Sector.STATION_POSITION + Vector3.UP * 140)), "The projected habitat drum is reserved at %d m" % distance)
+		for point in [Vector3(-36, 76, -288), Vector3(0, 15, -262), Vector3(48, 140, -288)]:
+			check(tower.has_point(hud.project(Sector.STATION_POSITION + point)),
+				"Both pinnacles and the amber U are reserved at %d m" % distance)
 		check(near_width == 0.0 or tower.size.x < near_width, "The reserve shrinks as the tower recedes")
 		near_width = tower.size.x
 	camera.look_at(camera.global_position + Vector3.BACK)

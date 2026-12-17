@@ -319,8 +319,16 @@ func run() -> void:
 	await click(client, menu.navigation["hangar"])
 	check(client.equipment_menu.visible and client.session.combat.inventory["items"]["purchase-1"]["slot"] == "laser2", "Returned pilot can access the prepared hangar")
 	await click(client, menu.navigation["overview"])
+	# A second pilot has flown back to the original berth during preparation.
+	var visitor := server.session.ships[observer.multiplayer.get_unique_id()]
+	visitor.position = origin
 	await click(client, menu.start_button)
+	await wait_until(func(): return not client.preflight)
+	check(ship.position.distance_to(visitor.position) >= 6.0 and ship.position == client.player.position
+		and ship.position.distance_to(Sector.STATION_POSITION) <= Sector.REPAIR_RADIUS,
+		"Launch confirms a protected alternate berth to the owner before the next snapshot")
 	await replicate(server)
+	check(observer.session.ships[id].position == ship.position, "Returning pilot observes the same alternate berth")
 	check(not client.preflight and observer.session.ships.has(id) and ship.hull == 50000 and ship.shield == 350 and ship.energy == 42 and ship.laser_damage == 130 and client.credits == 9000 and not client.active_contracts.is_empty(), "Relaunch preserves ship state and progression and restores observer visibility")
 	client.session.send_command(Vector3(0, 0, -1), Vector3.ZERO, true, true, old_life)
 	await settle() # The server drops commands from an old life without a reply.

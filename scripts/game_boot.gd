@@ -141,7 +141,7 @@ static func preload_paths(compatibility: bool = false) -> PackedStringArray:
 static func collect(folder: String, paths: PackedStringArray) -> void:
 	for file in DirAccess.get_files_at(folder):
 		var path := folder.path_join(file.trim_suffix(".import").trim_suffix(".remap"))
-		if path.get_extension() in ["glb", "png", "svg", "ttf", "jpg", "webp"] and not path in paths and ResourceLoader.exists(path):
+		if path.get_extension() in ["glb", "scn", "png", "svg", "ttf", "jpg", "webp"] and not path in paths and ResourceLoader.exists(path):
 			paths.append(path)
 	for child in DirAccess.get_directories_at(folder):
 		collect(folder.path_join(child), paths)
