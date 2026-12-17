@@ -220,7 +220,7 @@ func build_categories(parent: Node) -> void:
 	parent.add_child(tabs)
 	for id: String in CATEGORIES:
 		var entry := button(tabs, "All" if id == "all" else CATEGORIES[id], func(): select_category(id))
-		entry.add_theme_font_size_override("font_size", 15)
+		entry.add_theme_font_size_override("font_size", 16)
 		entry.custom_minimum_size.y = 34
 		entry.toggle_mode = true
 		entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -238,6 +238,7 @@ func build_catalog(parent: Node) -> void:
 	var rows := column(parent, 540, true)
 	build_categories(rows)
 	var scroll := ScrollContainer.new()
+	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rows.add_child(scroll)
@@ -253,12 +254,14 @@ func build_catalog(parent: Node) -> void:
 		card.custom_minimum_size = Vector2(230, 190)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.toggle_mode = true
+		StationUi.inspection_cursor(card)
 		var is_ammo := Ammunition.types().has(model)
 		var offer := "%s CR" % credits_text(info["price"]) if supply_blocker(model).is_empty() else "Unavailable"
 		if is_ammo and model != "x4":
 			offer += " / 100 shots"
 		card.tooltip_text = "%s / %s\n%s" % [info["name"], offer, ammo_description(model) if is_ammo else (StationUi.bonus(model) if Equipment.MODELS.has(model) else "%s hull" % credits_text(int(info["hull"])))]
-		var content := padded_rows(card, 8)
+		# Leave the price and title inside the keyboard cursor at compact scale.
+		var content := padded_rows(card, 13)
 		content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var title := text(content, info["name"], 20)
 		title.add_theme_font_override("font", StationUi.tracked(true, 1))
@@ -275,7 +278,7 @@ func build_product(parent: Node) -> void:
 	product_rows = column(parent, 360, true)
 	product_title = text(product_rows, "", 32)
 	product_title.add_theme_font_override("font", StationUi.tracked(true, 2))
-	summary = text(product_rows, "", 15, StationUi.MUTED)
+	summary = text(product_rows, "", 18, StationUi.MUTED)
 	# The product sits beside its numbers and a comparison with what is fitted.
 	var showcase := HBoxContainer.new()
 	showcase.name = "Showcase"
@@ -293,14 +296,14 @@ func build_product(parent: Node) -> void:
 	bonus = text(facts, "", 20)
 	bonus.add_theme_font_override("font", StationUi.BOLD)
 	# Make the fitting guidance available without hovering the title.
-	fitting_note = text(product_rows, "", 15, StationUi.MUTED)
+	fitting_note = text(product_rows, "", 17, StationUi.MUTED)
 	var strip := StationUi.chamfer(StationUi.SURFACE.lightened(0.035), StationUi.LINE, 0, 6)
 	strip.set_border_width_all(0)
 	strip.border_width_left = 2
 	strip.set_content_margin_all(6)
 	strip.content_margin_left = 10
 	fitting_note.add_theme_stylebox_override("normal", strip)
-	compare_title = StationUi.heading(product_rows, "", 12, StationUi.AMBER)
+	compare_title = StationUi.heading(product_rows, "", 15, StationUi.AMBER)
 	compare_grid = GridContainer.new()
 	compare_grid.name = "Comparison"
 	compare_grid.columns = 3
@@ -445,6 +448,8 @@ func select_model(model: String) -> void:
 	selected_model = model
 	for key: String in cards:
 		cards[key].set_pressed_no_signal(key == model)
+	if is_visible_in_tree() and is_instance_valid(sector.main_menu):
+		link_catalog_focus()
 	var available := not model.is_empty()
 	StationUi.show_art(product_art, model if available else "ship", false)
 	# The equipment atlas has studio padding above and below each item.
@@ -567,17 +572,17 @@ func update_comparison() -> void:
 		return
 	compare_title.text = result["title"]
 	for caption: String in ["", "FITTED" if not ShipCatalog.MODELS.has(selected_model) else "ACTIVE", "THIS ITEM" if not ShipCatalog.MODELS.has(selected_model) else "THIS HULL"]:
-		var head := StationUi.heading(compare_grid, caption, 11, StationUi.MUTED)
+		var head := StationUi.heading(compare_grid, caption, 14, StationUi.MUTED)
 		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for row: Array in result["rows"]:
-		text(compare_grid, row[0], 15, StationUi.MUTED).autowrap_mode = TextServer.AUTOWRAP_OFF
-		var now := text(compare_grid, stat_text(row[1], row[3]) if result["fitted"] else "-", 15, FlightHud.INK)
+		text(compare_grid, row[0], 17, StationUi.MUTED).autowrap_mode = TextServer.AUTOWRAP_OFF
+		var now := text(compare_grid, stat_text(row[1], row[3]) if result["fitted"] else "-", 17, FlightHud.INK)
 		now.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		now.autowrap_mode = TextServer.AUTOWRAP_OFF
 		var delta: float = row[2] - row[1]
 		var change := "" if is_zero_approx(delta) else "  %s%s" % ["+" if delta > 0 else "-", stat_text(absf(delta), row[3])]
-		var value := text(compare_grid, stat_text(row[2], row[3]) + change, 16, FlightHud.GREEN if delta > 0.0 else (FlightHud.RED if delta < 0.0 else FlightHud.INK))
+		var value := text(compare_grid, stat_text(row[2], row[3]) + change, 18, FlightHud.GREEN if delta > 0.0 else (FlightHud.RED if delta < 0.0 else FlightHud.INK))
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		value.add_theme_font_override("font", StationUi.BOLD)
 		value.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -656,6 +661,25 @@ func select_cargo(cargo: bool) -> void:
 	equipment_page.visible = not cargo
 	cargo_page.visible = cargo
 	page_title.text = "CARGO TRADE" if cargo else "SHOP"
+	if not cargo:
+		link_catalog_focus()
+
+
+func link_catalog_focus() -> void:
+	# Sidebar and catalog live on separate canvas layers. Right enters the
+	# selected row at the next offer, leaving Enter to change the comparison.
+	var sidebar: Button = sector.main_menu.navigation["shop"]
+	var offers := models_in_category(category)
+	var index := offers.find(selected_model)
+	if index < 0:
+		sidebar.focus_neighbor_right = sidebar.get_path_to(categories[category])
+		return
+	for i in offers.size():
+		var card := cards[offers[i]]
+		card.focus_neighbor_left = card.get_path_to(sidebar) if i % grid.columns == 0 else NodePath()
+	if index % grid.columns == 0 and index + 1 < offers.size():
+		index += 1
+	sidebar.focus_neighbor_right = sidebar.get_path_to(cards[offers[index]])
 
 
 func open() -> void:

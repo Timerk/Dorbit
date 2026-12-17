@@ -259,9 +259,9 @@ func rail_style(state: String) -> StyleBox:
 	else:
 		var flat := StyleBoxFlat.new()
 		flat.bg_color = Color(1, 1, 1, 0.04) if state == "hover" else Color.TRANSPARENT
-		flat.border_color = {"hover": Color(AMBER, 0.45), "focus": Color(AMBER, 0.8)}.get(state, Color("172229"))
-		flat.border_width_left = 3 if state in ["hover", "focus"] else 0
-		flat.border_width_bottom = 0 if state == "focus" else 1
+		flat.border_color = Color(AMBER, 0.45) if state == "hover" else Color("172229")
+		flat.border_width_left = 3 if state == "hover" else 0
+		flat.border_width_bottom = 1
 		value = flat
 	value.content_margin_left = 34
 	StationUi.cached[key] = value
@@ -291,7 +291,8 @@ func rail_button(text: String, icon_name: String, action: Callable) -> Button:
 	for state: String in ["normal", "disabled"]:
 		button.add_theme_stylebox_override(state, rail_style("normal"))
 	button.add_theme_stylebox_override("hover", rail_style("hover"))
-	button.add_theme_stylebox_override("focus", rail_style("focus"))
+	# Follow the same cursor from the active page into the equipment grid.
+	StationUi.inspection_cursor(button)
 	for state: String in ["pressed", "hover_pressed"]:
 		button.add_theme_stylebox_override(state, rail_style("pressed"))
 	button.pressed.connect(action)

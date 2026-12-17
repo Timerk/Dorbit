@@ -36,6 +36,10 @@ layouts, actions or input. They follow these rules:
   and tabs share one hover or focus glow: an amber outline with a soft halo and
   a lit bottom-right chamfer. It glides between items for mouse, keyboard and
   controller alike and flashes briefly on press.
+- Cyan inset corners mark keyboard focus on the sidebar, Shop offers,
+  Hangar ship selector and equipment tiles. Amber marks the selection.
+  Right enters the Shop catalog, Enter selects the focused offer and
+  Left at the first column returns to the sidebar.
 - Wheel scrolling in menu lists eases rather than jumping.
 - The header wallet always holds the exact balance. A ticker counts toward a new
   balance, and the wallet chip pulses amber on spending and green on income.
@@ -55,8 +59,9 @@ layouts, actions or input. They follow these rules:
   agreeing with the painting as the hull orbits. A shadow catcher, a soft
   contact-occlusion pool and a faint mirrored reflection
   (`shaders/hangar_contact.gdshader`, `shaders/hangar_reflection.gdshader`)
-  tie it to the deck. On the Hangar's plain card a soft light pool
-  (`shaders/hangar_pool.gdshader`) stands in for the painted floor.
+  tie it to the deck. Hangar uses a service lift with supports fitted to
+  each hull. Its deck and room use `shaders/hangar_pool.gdshader` and
+  `shaders/ship_service_berth.gdshader` independently of the flight scene.
 - Desktop windows open on a boot screen over a deeply dimmed hangar with a slow
   light sweep: the brand reveal, a progress bar that
   follows real start-up (menu built, pilot session, Start available) with
