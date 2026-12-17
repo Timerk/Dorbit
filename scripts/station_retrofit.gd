@@ -72,13 +72,12 @@ func build(stages: PackedByteArray) -> ArrayMesh:
 	return mesh
 
 
-# The habitat belt leaves only 25 cm of trim depth. Stepped annular
-# faces form a flush optical receiver between the windows and the stencil.
+# Four receivers on the forward equipment bays of the crossbeam.
 func sensor_wing() -> void:
 	for side: int in [-1, 1]:
-		var aim := Basis(Vector3.UP, PI if side < 0 else 0.0)
-		for edge: int in [-1, 1]:
-			mount = Transform3D(aim, Vector3(11.5 * edge, 146.8, -4 + 31 * side))
+		for x in [27.0, 37.8]:
+			mount = Transform3D(Basis.IDENTITY, Vector3(x * side, -18.4, 56.53))
+			box(Vector3(0, 0, -1.6), Vector3(7.7, 7.7, 3.2), FRAME)
 			box(Vector3.ZERO, Vector3(8.35, 8.05, .09), RECESS)
 			for i in 4:
 				var turn := Basis(Vector3.BACK, i * PI / 2)
@@ -102,17 +101,14 @@ func sensor_wing() -> void:
 				plate(Vector3(0, 0, .23), .5, .5, core_color)
 
 
-# Fit a short rack on either side of the moving inspection track. Leave
-# both pump rotors exposed on the starboard column.
+# Paired supply bays along the lower lip, clear of the suspended keel.
 func supply_racks() -> void:
-	for x: int in [-1, 1]:
-		for side: int in [-1, 1]:
-			var aim := Basis(Vector3.UP, PI if side < 0 else 0.0)
-			for i in 6:
-				if side > 0 and (i == 1 or (x > 0 and i in [0, 2])):
-					continue
-				var y := -3 + i * 14.8
-				mount = Transform3D(aim, Vector3(23.5 * x, y, 1 + side * 9))
+	for side: int in [-1, 1]:
+		for i in 3:
+			for x: int in [-1, 1]:
+				var bay := 21.0 + 9.4 * i
+				var position := Vector3(side * bay + 1.85 * x, -36, 56.74)
+				mount = Transform3D(Basis.from_scale(Vector3.ONE * .53), position)
 				box(Vector3(0, -6.56, -1.32), Vector3(6.32, 1.53, 2.82), FRAME)
 				lens(Vector3(0, -6.56, .11), 3.32, .69)
 				for end: float in [-1.0, 1.0]:
@@ -146,21 +142,12 @@ func supply_racks() -> void:
 					plate(Vector3(-1.85 + tag * .46, 4.71, .1), .26, .8, FRAME)
 
 
-# A recessed coolant strip between staggered cladding and an exhaust grille.
+# Line the upper edge of the crossbeam with coolant grilles.
 func engineering() -> void:
-	for arm in 4:
-		var turn := Basis(Vector3.UP, arm * PI / 2)
-		for segment: Vector3 in [Vector3(33, -29.5, 7), Vector3(61, -28, 5), Vector3(79, -27.2, 3.5)]:
-			var count := 4 if segment.x < 40 else 2
-			var pitch := 8.0 if count == 4 else (10.0 if segment.x < 70 else 6.0)
-			var height := segment.z * 1.56
-			for side: int in [-1, 1]:
-				for i in count:
-					var x := segment.x + (i - (count - 1) * .5) * pitch
-					var origin := turn * Vector3(x, segment.y, side * segment.z)
-					var face := turn * Basis(Vector3.UP, PI if side < 0 else 0.0)
-					mount = Transform3D(face, origin)
-					jacket(pitch, height, i)
+	for side: int in [-1, 1]:
+		for i in 4:
+			mount = Transform3D(Basis.IDENTITY, Vector3(side * (5.4 + i * 10.8), -8.78, 55.65))
+			jacket(9.4, 4.4, i)
 
 
 func jacket(width: float, height: float, index: int) -> void:
@@ -192,10 +179,10 @@ func jacket(width: float, height: float, index: int) -> void:
 		plate(Vector3(end * (width * .5 - .64), -mid, .19), .42, depth * .87, FRAME)
 
 
-# The starboard roof carries the occupied watch floor. Fit the decoder to
-# the port dish instead, matching the original reflector's axis and deck.
+# Seat the dish over the port socket, just below the keel's upper edge.
 func decoder() -> void:
-	mount = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-26)), Vector3(-4.2, 170, 6.4))
+	mount = Transform3D(Basis.from_scale(Vector3(.30, .30, .15)), Vector3(-7.6, -39.3, 65.57))
+	box(Vector3(0, 0, -4), Vector3(14, 14, 8), FRAME)
 	for i in 40:
 		ring(i, 40, 8.63, 1.69, 8.92, .5, FRAME)
 		ring(i, 40, 7.97, 1.87, 8.63, 1.69, STEEL if i % 5 else OCHRE, .012)
@@ -228,10 +215,6 @@ func decoder() -> void:
 			ring(i, 20, .51, 6.06, .73, 6.08, RECESS)
 			ring(i, 20, .18, 6.21, .51, 6.06, light_color, 0, true)
 		plate(Vector3(0, 0, 6.19), .39, .39, core_color)
-	mount = Transform3D.IDENTITY
-	for y in [190, 196, 203]:
-		box(Vector3(4, y, -10), Vector3(1.89, 2.23, 1.89), FRAME)
-		box(Vector3(4, y, -10), Vector3(2, 1.04, 2), light_color)
 
 
 # Housing, luminous diffuser and a narrow hot filament.
@@ -278,8 +261,8 @@ func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color, gradient
 	var tangent := (b - a).normalized()
 	var normal := (c - b).cross(tangent).normalized()
 	var bitangent := normal.cross(tangent)
-	surface.set_normal(mount.basis * normal)
-	surface.set_tangent(Plane(mount.basis * tangent, 1.0))
+	surface.set_normal((mount.basis * normal).normalized())
+	surface.set_tangent(Plane((mount.basis * tangent).normalized(), 1.0))
 	for p: Vector3 in [a, b, c, c, d, a]:
 		if gradient:
 			surface.set_color(core_color if p == a or p == d else color.darkened(.7))

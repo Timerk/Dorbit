@@ -69,11 +69,11 @@ func run() -> void:
 	# without revisions, so only the schema separates their fingerprints.
 	var preview := server.session.protocol_fingerprint(17)
 	check(preview != server.session.protocol_fingerprint(), "Profile revisions change the protocol fingerprint")
-	var prior_station := server.session.protocol_fingerprint(26)
+	var prior_station := server.session.protocol_fingerprint(29)
 	check(prior_station != server.session.protocol_fingerprint(),
-		"The changed station collision layout requires matching client and server builds")
+		"Campaign builds from before Twin Tidal Docks have incompatible station collisions")
 	var prior_campaign := server.session.protocol_fingerprint(28)
-	check(FlightSession.NETWORK_SCHEMA == 29 and prior_campaign != server.session.protocol_fingerprint(),
+	check(FlightSession.NETWORK_SCHEMA == 30 and prior_campaign != server.session.protocol_fingerprint(),
 		"Clients must recognize campaign interceptors in world snapshots")
 	var prior_server := func(id: int): server.multiplayer.send_auth(id, JSON.stringify({"nonce": "00".repeat(32), "protocol": prior_campaign}).to_utf8_buffer())
 	server.multiplayer.peer_authenticating.connect(prior_server)

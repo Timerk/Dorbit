@@ -75,12 +75,11 @@ func inspect_station() -> void:
 		output += "-gl"
 	DirAccess.make_dir_recursive_absolute(output)
 	for view in [
-		["upper", Vector3(30, 176, 75), Vector3(0, 157, 2)],
-		["lower", Vector3(-53, 14, 89), Vector3(0, 1, 0)],
-		["sensor", Vector3(18, 149, 40), Vector3(11.5, 146.6, 27)],
-		["rack", Vector3(-34, 5, 32), Vector3(-23.5, -2, 8)],
-		["jacket", Vector3(42, -24, 26), Vector3(33, -29.5, 7)],
-		["dish", Vector3(1, 181, 26), Vector3(-8.5, 170, 7)]
+		["crossbeam", Vector3(10, -5, 151), Vector3(0, -21, 54)],
+		["sensor", Vector3(40, -17, 72), Vector3(37.8, -18.4, 56)],
+		["rack", Vector3(-35, -39, 72), Vector3(-30.4, -36, 56)],
+		["jacket", Vector3(12, -6, 68), Vector3(16.2, -8.78, 55)],
+		["dish", Vector3(-4, -40, 76), Vector3(-7.6, -39.3, 65)]
 	]:
 		camera.look_at_from_position(view[1], view[2])
 		for i in 6:
