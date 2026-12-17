@@ -7,6 +7,11 @@ const RADAR_RINGS := [21, 42]
 const SCOPE := 62.0
 const BLIP_LIMIT := SCOPE - 4.0
 const HEADING_TIP := Vector2(0, -74)
+## The scope is drawn RADAR_ZOOM times larger than its SCOPE units, so contact
+## placement keeps its exact projection while the instrument reads at A's size.
+const RADAR_SIZE := Vector2(300, 224)
+const RADAR_ZOOM := 1.45
+const RADAR_CENTER := Vector2(RADAR_SIZE.x - 104, RADAR_SIZE.y * 0.5)
 const SWEEP_SECONDS := 3.2
 const SWEEP_TRAIL := 1.1
 var sector: Sector
@@ -272,12 +277,17 @@ func _ready() -> void:
 	for button in radar_buttons:
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_size_override("font_size", 16)
+	# Open instrument keys: faint chamfered outlines that light on hover.
+	for button in radar_buttons:
+		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+			var fill := Color(0.016, 0.028, 0.038, 0.55 if state != "hover" else 0.8)
+			var edge := Color(FlightHud.AMBER, 0.8) if state in ["hover", "pressed"] else Color(0.5, 0.58, 0.63, 0.4 if state == "disabled" else 0.6)
+			var style := StationUi.chamfer(fill, edge, 6, 6)
+			style.set_border_width_all(1)
+			style.set_content_margin_all(2 if button in range_buttons else 6)
+			button.add_theme_stylebox_override(state, style)
 	for button in range_buttons:
 		button.custom_minimum_size = Vector2(26, 26)
-		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-			var style := button.get_theme_stylebox(state).duplicate() as StyleBoxFlat
-			style.set_content_margin_all(2)
-			button.add_theme_stylebox_override(state, style)
 	build_overview()
 
 
@@ -592,13 +602,13 @@ func _process(_delta: float) -> void:
 	var radar := layout.rect_for("radar")
 	var factor := radar.size.x / radar_rect().size.x
 	var origin := radar.position
-	range_less.position = origin + Vector2(216, 8) * factor
-	range_more.position = origin + Vector2(248, 8) * factor
+	range_less.position = origin + Vector2(4, 6) * factor
+	range_more.position = origin + Vector2(34, 6) * factor
 	for button in range_buttons:
 		button.size = Vector2(26, 26)
 		button.scale = Vector2.ONE * factor
-	map_button.position = origin + Vector2(164, 131) * factor
-	map_button.size = Vector2(110, 34)
+	map_button.position = origin + Vector2(4, RADAR_SIZE.y - 40) * factor
+	map_button.size = Vector2(84, 30)
 	map_button.scale = Vector2.ONE * factor
 	var status_rect := layout.rect_for("autopilot")
 	autopilot_status.text = "Autopilot / preview" if layout.editing else "Autopilot enabled"
@@ -624,8 +634,10 @@ func label_at(canvas: Control, point: Vector2, content: String, pixels: int = 12
 	canvas.draw_string(font, point, content, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, sector.hud.tone(color))
 
 
+## A freestanding round scope at the right, with a quiet column of controls,
+## range and counts to its left.
 func radar_rect() -> Rect2:
-	return Rect2(size.x - FlightHud.SIDE_MARGIN - 290, FlightHud.TOP_MARGIN, 290, 182)
+	return Rect2(size.x - FlightHud.DIAL_MARGIN - RADAR_SIZE.x, FlightHud.TOP_MARGIN, RADAR_SIZE.x, RADAR_SIZE.y)
 
 
 func guidance_rect() -> Rect2:
@@ -802,16 +814,48 @@ func scan_radar(selected_key: String, clock: float) -> void:
 
 func draw_radar() -> void:
 	var hud := sector.hud
+	var layout := hud.layout
 	var origin := radar_rect().position
 	var title_state := Vector2i(sector.map_id, range_index)
 	if title_state != radar_title_state:
 		blips.clear()
 		radar_title_state = title_state
 		radar_title = "%s / RADAR / %s m" % [SectorMaps.code(sector.map_id), FlightHud.number(RANGES[range_index])]
-	card(radar_rect(), radar_title)
-	var center := origin + Vector2(84, 110)
-	draw_circle(center, SCOPE + 2.0, hud.tone(Color(0.02, 0.035, 0.045, 0.92)))
-	# Rotating sweep: a fan whose leading edge is brightest.
+	var center := origin + RADAR_CENTER
+	var face := SCOPE * RADAR_ZOOM
+	var rim := face + 6.0
+	FlightHud.backing(self, Rect2(center - Vector2.ONE * rim * 1.28, Vector2.ONE * rim * 2.56), 0.7 * hud.fade)
+	FlightHud.backing(self, Rect2(origin + Vector2(-14, -6), Vector2(112, RADAR_SIZE.y + 12)), 0.5 * hud.fade)
+	# The left column: sector and range, then counts in a fight or the legend at rest.
+	label_at(self, origin + Vector2(6, 50), "%s  RADAR" % SectorMaps.code(sector.map_id), 12, FlightHud.LABEL)
+	canvas_value(origin + Vector2(6, 70), "%s m" % FlightHud.number(RANGES[range_index]), 16, FlightHud.INK)
+	draw_line(origin + Vector2(6, 77), origin + Vector2(86, 77), hud.tone(Color(FlightHud.MUTED, 0.45)))
+	# Slim calibrated metal rim, amber index tabs and a quiet dark face.
+	draw_circle(center, rim, hud.tone(Color(0.012, 0.024, 0.032, 0.82)))
+	draw_arc(center, rim, 0, TAU, 96, hud.tone(Color(0.62, 0.69, 0.74, 0.6)), 1.4, true)
+	draw_arc(center, rim, PI * 1.05, PI * 1.45, 24, hud.tone(Color(0.9, 0.95, 1.0, 0.5)), 1.6, true)
+	draw_arc(center, rim + 4.0, 0, TAU, 96, hud.tone(Color(FlightHud.MUTED, 0.22)), 1.0, true)
+	for index in 4:
+		var middle := PI * 0.25 + index * PI * 0.5
+		draw_arc(center, rim + 4.0, middle - 0.16, middle + 0.16, 10, hud.tone(FlightHud.AMBER), 3.0, true)
+	for angle: float in [PI * 0.5]:
+		var tab := center + Vector2.from_angle(angle) * (rim + 1.0)
+		draw_colored_polygon(PackedVector2Array([tab + Vector2(-5, 5), tab + Vector2(5, 5), tab + Vector2(0, -2)]), hud.tone(FlightHud.AMBER))
+	# Range label inside the bottom of the face.
+	var range_text := "%s m" % FlightHud.number(RANGES[range_index])
+	var range_width := FlightHud.digits.get_string_size(range_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	canvas_value(center + Vector2(-range_width * 0.5, face - 12.0), range_text, 13, Color(FlightHud.INK, 0.85))
+	# Everything inside the scope keeps its SCOPE units, drawn larger about the centre.
+	var zoom := RADAR_ZOOM
+	draw_set_transform(layout.draw_origin + center * layout.draw_factor * (1.0 - zoom), 0, Vector2.ONE * layout.draw_factor * zoom)
+	var hair := 1.0 / zoom
+	# Bezel ticks every 15 degrees, longer every 90, just inside the rim.
+	for index in 24:
+		var angle := index * TAU / 24.0
+		var direction := Vector2(cos(angle), sin(angle))
+		var length := 4.0 if index % 6 == 0 else 2.0
+		draw_line(center + direction * (SCOPE - length), center + direction * SCOPE, hud.tone(Color(FlightHud.MUTED, 0.6 if index % 6 == 0 else 0.3)), hair)
+	# Rotating sweep: a faint fan whose leading edge is brightest.
 	var sweep := fmod(hud.clock * TAU / SWEEP_SECONDS, TAU)
 	sweep_points[0] = center
 	sweep_colors[0] = hud.tone(Color(FlightHud.CYAN, 0.02))
@@ -819,32 +863,22 @@ func draw_radar() -> void:
 		var share := float(index - 1) / (sweep_points.size() - 2)
 		var angle := sweep - share * SWEEP_TRAIL
 		sweep_points[index] = center + Vector2(cos(angle), sin(angle)) * SCOPE
-		sweep_colors[index] = hud.tone(Color(FlightHud.CYAN, 0.2 * (1.0 - share) * (1.0 - share)))
+		sweep_colors[index] = hud.tone(Color(FlightHud.CYAN, 0.12 * (1.0 - share) * (1.0 - share)))
 	draw_polygon(sweep_points, sweep_colors)
-	draw_line(center, center + Vector2(cos(sweep), sin(sweep)) * SCOPE, hud.tone(Color(FlightHud.CYAN, 0.45)), 1.0, true)
+	draw_line(center, center + Vector2(cos(sweep), sin(sweep)) * SCOPE, hud.tone(Color(FlightHud.CYAN, 0.3)), hair, true)
 	for radius: int in RADAR_RINGS:
-		draw_arc(center, radius, 0, TAU, 48, hud.tone(Color(FlightHud.MUTED, 0.22)), 1, true)
-	draw_arc(center, SCOPE, 0, TAU, 64, hud.tone(Color(FlightHud.MUTED, 0.55)), 1.5, true)
-	# Bezel ticks every 15 degrees, longer every 90.
-	for index in 24:
-		if index == 18:
-			# The heading mark replaces the twelve o'clock tick.
-			continue
-		var angle := index * TAU / 24.0
-		var direction := Vector2(cos(angle), sin(angle))
-		var length := 5.0 if index % 6 == 0 else 2.5
-		draw_line(center + direction * (SCOPE + 1.0), center + direction * (SCOPE + 1.0 + length), hud.tone(Color(FlightHud.MUTED, 0.6 if index % 6 == 0 else 0.3)), 1.0)
+		draw_arc(center, radius, 0, TAU, 48, hud.tone(Color(FlightHud.MUTED, 0.2)), hair, true)
 	var view := view_half_angle()
 	cone_points[0] = center
 	for index in range(1, cone_points.size()):
 		var angle := -PI * 0.5 - view + 2.0 * view * (index - 1) / (cone_points.size() - 2)
 		cone_points[index] = center + Vector2(cos(angle), sin(angle)) * SCOPE
-	draw_colored_polygon(cone_points, hud.tone(Color(FlightHud.AMBER, 0.11)))
-	draw_line(center - Vector2(SCOPE, 0), center + Vector2(SCOPE, 0), hud.tone(Color(FlightHud.MUTED, 0.12)))
-	draw_line(center - Vector2(0, SCOPE), center + Vector2(0, SCOPE), hud.tone(Color(FlightHud.MUTED, 0.12)))
+	draw_colored_polygon(cone_points, hud.tone(Color(FlightHud.AMBER, 0.09)))
+	draw_line(center - Vector2(SCOPE, 0), center + Vector2(SCOPE, 0), hud.tone(Color(FlightHud.MUTED, 0.14)), hair)
+	draw_line(center - Vector2(0, SCOPE), center + Vector2(0, SCOPE), hud.tone(Color(FlightHud.MUTED, 0.14)), hair)
 	# Keep the forward cue outside even an elevated contact's selection ring.
 	var tip_forward := center + HEADING_TIP
-	draw_polyline(PackedVector2Array([tip_forward + Vector2(-7, 5), tip_forward, tip_forward + Vector2(7, 5)]), hud.tone(Color.WHITE), 2.0, true)
+	draw_polyline(PackedVector2Array([tip_forward + Vector2(-5, 4), tip_forward, tip_forward + Vector2(5, 4)]), hud.tone(Color.WHITE), 1.6 * hair, true)
 	var selected := destination()
 	var pulse := 0.5 + 0.5 * sin(hud.clock * TAU * 1.2)
 	var selected_point := Vector2.INF
@@ -857,10 +891,10 @@ func draw_radar() -> void:
 		var anchor := center + item.anchor
 		var color: Color = item.contact["color"]
 		if absf(item.base.y - item.anchor.y) > 2.0:
-			draw_line(floor_point, anchor, hud.tone(Color(color, 0.55)), 1.0)
-			draw_line(floor_point - Vector2(2, 0), floor_point + Vector2(2, 0), hud.tone(Color(color, 0.7)), 1.0)
+			draw_line(floor_point, anchor, hud.tone(Color(color, 0.55)), hair)
+			draw_line(floor_point - Vector2(2, 0), floor_point + Vector2(2, 0), hud.tone(Color(color, 0.7)), hair)
 		if item.point.distance_squared_to(item.anchor) > 16.0:
-			draw_line(anchor, center + item.point, hud.tone(Color(color, 0.40)), 1.0)
+			draw_line(anchor, center + item.point, hud.tone(Color(color, 0.40)), hair)
 	for item in visible_blips:
 		var contact := item.contact
 		var point := center + item.point
@@ -871,10 +905,10 @@ func draw_radar() -> void:
 			# Height arrow on the far end of the stem, pointing up or down.
 			var sign_y := -1.0 if item.height > 0 else 1.0
 			var tip := point + Vector2(0, sign_y * 7)
-			draw_line(tip, tip + Vector2(-2.5, -sign_y * 2.5), hud.tone(color))
-			draw_line(tip, tip + Vector2(2.5, -sign_y * 2.5), hud.tone(color))
+			draw_line(tip, tip + Vector2(-2.5, -sign_y * 2.5), hud.tone(color), hair)
+			draw_line(tip, tip + Vector2(2.5, -sign_y * 2.5), hud.tone(color), hair)
 		if lit > 0.05:
-			draw_circle(point, 4.0 + 4.0 * lit, hud.tone(Color(color, 0.28 * lit)))
+			draw_circle(point, 4.0 + 4.0 * lit, hud.tone(Color(color, 0.24 * lit)))
 		if contact["ship"] is Alien:
 			foes += 1
 		elif contact["ship"] != null:
@@ -882,6 +916,8 @@ func draw_radar() -> void:
 		if item.selected:
 			selected_point = point
 		else:
+			# A dark keyline keeps each contact shape crisp on the sweep and cone.
+			draw_circle(point, 3.6, hud.tone(Color(0.01, 0.02, 0.03, 0.55)))
 			contact_icon(point, contact, hud.tone(color.lerp(Color.WHITE, lit * 0.35)))
 	var local_goal := relative_position(sector.player.global_transform, selected["position"])
 	if local_goal.length() > RANGES[range_index] or selected["key"] == "safe":
@@ -899,21 +935,24 @@ func draw_radar() -> void:
 		if selected_point.distance_squared_to(center) < 16 * 16:
 			draw_circle(selected_point, 4.0, hud.tone(Color("0b1821")))
 		contact_icon(selected_point, selected, hud.tone(selected["color"]))
-		draw_arc(selected_point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5, true)
+		draw_arc(selected_point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5 * hair, true)
+	draw_set_transform(layout.draw_origin, 0, Vector2.ONE * layout.draw_factor)
 	if hud.combat_focus():
 		# Exact counts stay legible even when multiple blips share a bearing.
-		diamond(origin + Vector2(170, 68), 4.0, hud.tone(FlightHud.RED))
-		label_at(self, origin + Vector2(184, 74), "HOSTILES   %d" % foes, 16, FlightHud.RED)
-		draw_circle(origin + Vector2(170, 98), 3.0, hud.tone(FlightHud.CYAN))
-		label_at(self, origin + Vector2(184, 104), "ALLIES   %d" % allies, 16, FlightHud.CYAN)
+		diamond(origin + Vector2(12, 101), 4.5, hud.tone(FlightHud.RED))
+		label_at(self, origin + Vector2(24, 107), "HOSTILES", 12, FlightHud.RED)
+		canvas_value(origin + Vector2(24, 128), str(foes), 18, FlightHud.RED.lerp(FlightHud.INK, 0.2))
+		draw_circle(origin + Vector2(12, 144), 3.5, hud.tone(FlightHud.CYAN))
+		label_at(self, origin + Vector2(24, 150), "ALLIES", 12, FlightHud.CYAN)
+		canvas_value(origin + Vector2(24, 171), str(allies), 18, FlightHud.CYAN.lerp(FlightHud.INK, 0.2))
 		return
-	label_at(self, origin + Vector2(163, 61), "↑↓  HEIGHT", 13, FlightHud.MUTED)
-	draw_arc(origin + Vector2(168, 78), 4, 0, TAU, 20, hud.tone(FlightHud.AMBER), 1.5, true)
-	label_at(self, origin + Vector2(180, 82), "WAYPOINT", 13, FlightHud.MUTED)
-	draw_rect(Rect2(origin + Vector2(165, 97), Vector2(6, 6)), hud.tone(FlightHud.GREEN))
-	label_at(self, origin + Vector2(180, 104), "GATE / BASE", 13, FlightHud.MUTED)
-	diamond(origin + Vector2(168, 120), 4.0, hud.tone(FlightHud.RED))
-	label_at(self, origin + Vector2(180, 124), "HOSTILE", 13, FlightHud.MUTED)
+	label_at(self, origin + Vector2(6, 100), "↑↓  HEIGHT", 12, FlightHud.MUTED)
+	draw_arc(origin + Vector2(11, 115), 4, 0, TAU, 20, hud.tone(FlightHud.AMBER), 1.5, true)
+	label_at(self, origin + Vector2(22, 119), "WAYPOINT", 12, FlightHud.MUTED)
+	draw_rect(Rect2(origin + Vector2(8, 131), Vector2(6, 6)), hud.tone(FlightHud.GREEN))
+	label_at(self, origin + Vector2(22, 138), "GATE / BASE", 12, FlightHud.MUTED)
+	diamond(origin + Vector2(11, 153), 4.0, hud.tone(FlightHud.RED))
+	label_at(self, origin + Vector2(22, 157), "HOSTILE", 12, FlightHud.MUTED)
 
 
 ## Radar icons: diamonds for aliens and objectives, squares for the outpost,

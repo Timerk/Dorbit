@@ -159,20 +159,20 @@ func run() -> void:
 	await process_frame
 	var plates := hud.plates
 	var drawn := plates.drawn()
-	check(drawn.any(func(rect: Rect2): return rect.is_equal_approx(hud.ship_rect())), "The ship card has a glass plate at its screen rect")
+	# Orbital instruments are open: the ship dial and speed have no plate. Notices
+	# and the destination card keep pooled glass plates.
+	check(not drawn.any(func(rect: Rect2): return rect.intersects(hud.ship_rect().grow(-20))), "The ship dial is open, without a glass plate")
+	var guidance := hud.navigation.guidance_rect()
+	check(hud.navigation.plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(guidance)), "The destination card has a glass plate at its screen rect")
 	var pool := plates.items.size()
 	for frame in range(10):
 		await process_frame
 	check(plates.items.size() == pool and hud.navigation.plates.used >= 1, "Plates are reused across frames on both HUD canvases")
-	hud.layout.entries["ship"] = {"position": Vector2(0.5, 0.5), "scale": 1.5, "visible": true}
+	hud.layout.entries["guidance"] = {"position": Vector2(0.5, 0.5), "scale": 1.5, "visible": true}
 	await process_frame
 	await process_frame
-	check(plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("ship"))), "A moved and scaled card's plate follows its saved layout")
-	check(drawn.any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("speed"))), "The speed readout has a glass plate")
-	hud.layout.entries["speed"] = {"position": Vector2(0.4, 0.3), "scale": 1.25, "visible": true}
-	await process_frame
-	await process_frame
-	check(not hud.layout.rect_for("speed").is_equal_approx(hud.layout.speed_rect()) and plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("speed"))), "The speed plate follows the readout's saved layout")
+	check(hud.navigation.plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("guidance"))), "A moved and scaled card's plate follows its saved layout")
+	check(not drawn.any(func(rect: Rect2): return rect.intersects(hud.layout.rect_for("speed").grow(-10))), "The speed readout is open, without a plate")
 	hud.layout.entries.clear()
 	# Under canvas_items stretch the plates stay in UI units, matching their cards.
 	var native := root.size
@@ -181,7 +181,7 @@ func run() -> void:
 	root.size = Vector2i(960, 600)
 	await process_frame
 	await process_frame
-	check(hud.size.is_equal_approx(Vector2(1440, 900)) and plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.ship_rect())), "Stretched to 960 x 600, plates keep the cards' UI rects")
+	check(hud.size.is_equal_approx(Vector2(1440, 900)) and hud.navigation.plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.navigation.guidance_rect())), "Stretched to 960 x 600, plates keep the cards' UI rects")
 	check(HudPlates.material.shader.code.contains("MODEL_MATRIX"), "The plate shader measures its rect in UI units")
 	# Check the default desktop canvas as well as native capture canvases.
 	# The intermediate 115% step used to put the slots over the chase hull.
@@ -210,10 +210,19 @@ func run() -> void:
 				var cards: Array[Rect2] = [hud.objectives_rect(), hud.navigation.radar_rect(), hud.ship_rect(), hud.navigation.guidance_rect(), hud.target_rect(), hud.ammo_bar.get_rect(), hud.layout.rect_for("speed"), hud.layout.rect_for("controls")]
 				var fits := cards.all(func(card: Rect2): return area.encloses(card))
 				var apart := true
+				var clash := ""
 				for first in range(cards.size()):
 					for second in range(first + 1, cards.size()):
-						apart = apart and not cards[first].intersects(cards[second])
-				check(fits and apart, "Flight cards fit without overlap at %s" % label)
+						# Speed nests in the ship dial's lower-right corner, clear of its face and figures.
+						if first == 2 and second == 6:
+							continue
+						if cards[first].intersects(cards[second]):
+							apart = false
+							clash = "%d/%d %s %s" % [first, second, cards[first], cards[second]]
+				var speed_rect := hud.layout.rect_for("speed")
+				var dial_face := Rect2(hud.ship_rect().position, Vector2.ONE * hud.ship_rect().size.y)
+				apart = apart and not speed_rect.intersects(dial_face)
+				check(fits and apart, "Flight cards fit without overlap at %s %s" % [label, clash])
 				# Isolate the default cards from passing contacts and their captions.
 				hud.marker_symbols.clear()
 				hud.marker_labels.assign(cards)
@@ -436,7 +445,8 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	hud.marker_labels.assign([hud.layout.rect_for("ship")])
 	hud.cards_reserved = 1
 	hud.combat_contact = other
-	alien.global_position = camera.project_position(hud.size * hud.ui_scale * Vector2(0.8, 0.5), 65)
+	# The enlarged dial spans more than half the window; take a threat clear of it.
+	alien.global_position = camera.project_position(hud.size * hud.ui_scale * Vector2(0.88, 0.5), 65)
 	check(hud.primary_threat() == alien, "A nearer threat behind enlarged Ship Status yields to a visible one")
 	hud.layout.entries.erase("ship")
 	hud.marker_labels.clear()

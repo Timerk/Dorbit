@@ -127,17 +127,19 @@ func default_rect(id: String) -> Rect2:
 		"controls":
 			if hud.compact_panel("controls"):
 				return compact_controls_rect()
-			return Rect2(FlightHud.SIDE_MARGIN, size.y - 46, size.x - 2 * FlightHud.SIDE_MARGIN, 32)
+			# Between the ship dial with its speed readout and the docked target readout.
+			var left := hud.ship_rect().position.x + FlightHud.SPEED_REACH + 8
+			return Rect2(left, size.y - 46, hud.target_slot().position.x - 8 - left, 32)
 		"context": return Rect2(FlightHud.SIDE_MARGIN, hud.objectives_rect().end.y + 12, hud.context_width(), 170)
 		"station": return Rect2(hud.target_slot().position - Vector2(0, 88 if hud.sector.session.active else 66), Vector2(290, 78 if hud.sector.session.active else 56))
 		"radiation": return Rect2(maxf(FlightHud.SIDE_MARGIN, (size.x - 764) * 0.5), 248, 410, 62)
 		"reticle": return Rect2(size * 0.5 - Vector2(48, 20), Vector2(96, 40))
-		"autopilot": return Rect2(hud.navigation.radar_rect().position + Vector2(14, 190), Vector2(170, 26))
+		"autopilot": return Rect2(hud.navigation.radar_rect().position + Vector2(FlightNavigation.RADAR_SIZE.x - 184, FlightNavigation.RADAR_SIZE.y + 4), Vector2(170, 26))
 		"performance":
 			var top := minf(hud.objectives_rect().end.y + 192, hud.ship_rect().position.y - 29)
 			return Rect2(FlightHud.SIDE_MARGIN, top, FlightHud.CARD_WIDTH, 26)
 		"tutorial": return hud.tutorial_rect()
-		"netcode": return Rect2(Vector2(size.x - FlightHud.SIDE_MARGIN - NetcodeOverlay.SIZE.x, hud.navigation.radar_rect().end.y + 14), NetcodeOverlay.SIZE)
+		"netcode": return Rect2(Vector2(size.x - FlightHud.SIDE_MARGIN - NetcodeOverlay.SIZE.x, minf(hud.navigation.radar_rect().end.y + 14, size.y - NetcodeOverlay.SIZE.y - 8)), NetcodeOverlay.SIZE)
 	return Rect2()
 
 
@@ -162,15 +164,17 @@ func compact_controls_rect() -> Rect2:
 	return best
 
 
-## Beside the ship card, or above that row when the quickslot bar needs the room.
+## Nested in the ship dial's lower-right corner, below its figures and beside
+## the quickslots; to the right of the dial when the bar needs that room.
 func speed_rect() -> Rect2:
 	if hud.compact_panel("speed"):
 		return Rect2(hud.size.x - FlightHud.SIDE_MARGIN - 224, hud.size.y - 40, 224, 34)
-	var low := Rect2(hud.ship_rect().end.x + 20, size.y - 124, 130, 50)
+	var ship := hud.ship_rect()
+	var low := Rect2(ship.position.x + FlightHud.SPEED_REACH - FlightHud.SPEED.x, size.y - FlightHud.DIAL_MARGIN - FlightHud.SPEED.y + 4, FlightHud.SPEED.x, FlightHud.SPEED.y)
 	var bar := hud.ammo_bar.default_rect()
-	if size.x >= 1200 and not hud.ammo_bar.needs_dock(bar) and (hud.ammo_bar.config.vertical or not low.grow(12).intersects(bar)):
+	if size.x >= 1200 and not hud.ammo_bar.needs_dock(bar) and (hud.ammo_bar.config.vertical or not low.grow(6).intersects(bar)):
 		return low
-	return Rect2(low.position.x, size.y - 236, 130, 50)
+	return Rect2(ship.end.x + 12, ship.position.y + 8, FlightHud.SPEED.x, FlightHud.SPEED.y)
 
 
 func placed(id: String) -> bool:

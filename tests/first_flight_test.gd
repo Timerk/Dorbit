@@ -377,9 +377,9 @@ func check_small_arrival(client: Sector) -> void:
 	hud.layout.entries["ship"] = {"visible": true}
 	check(not clear_lane.intersects(hud.ship_rect()), "Reopening status keeps the compact layout")
 	hud.layout.editing = true
-	hud.layout.store_rect("ship", Rect2(12, 300, 290, 174))
+	hud.layout.store_rect("ship", Rect2(Vector2(12, 300), FlightHud.DIAL))
 	hud.layout.editing = false
-	check(hud.layout.rect_for("ship").is_equal_approx(Rect2(12, 300, 290, 174)), "Explicitly placed status retains the original meter layout")
+	check(hud.layout.rect_for("ship").is_equal_approx(Rect2(Vector2(12, 300), FlightHud.DIAL)), "Explicitly placed status retains the full dial layout")
 	hud.layout.entries.erase("ship")
 	hud.layout.entries.erase("guidance")
 	var notices := Rect2(hud.notice_origin(start, stack), stack)

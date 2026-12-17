@@ -26,14 +26,17 @@ var font_color := Color.TRANSPARENT
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	toggle_mode = true
-	# Flight tiles share the HUD instrument glass: deep graphite with a chamfered corner.
-	# The active slot gets an amber frame with a lit top edge.
-	selected_style = StationUi.chamfer(Color(0.075, 0.10, 0.115, 0.92), FlightHud.AMBER, 0, 6)
+	# Flight keys: individually chamfered dark glass with a slim metal edge.
+	# The active key warms to amber with a lit top edge and a soft glow.
+	selected_style = StationUi.chamfer(Color(0.15, 0.085, 0.03, 0.9), FlightHud.AMBER, 9, 9)
+	selected_style.set_border_width_all(2)
 	selected_style.border_width_top = 3
-	selected_style.shadow_color = Color(FlightHud.AMBER, 0.22)
-	selected_style.shadow_size = 5
-	normal_style = StationUi.chamfer(Color(0.027, 0.042, 0.054, 0.86), Color(0.24, 0.30, 0.33, 0.9), 0, 6)
-	empty_style = StationUi.chamfer(Color(0.027, 0.042, 0.054, 0.42), Color(0.24, 0.30, 0.33, 0.35), 0, 6)
+	selected_style.shadow_color = Color(FlightHud.AMBER, 0.3)
+	selected_style.shadow_size = 7
+	normal_style = StationUi.chamfer(Color(0.016, 0.028, 0.038, 0.8), Color(0.5, 0.58, 0.63, 0.55), 9, 9)
+	normal_style.set_border_width_all(1)
+	empty_style = StationUi.chamfer(Color(0.016, 0.028, 0.038, 0.36), Color(0.5, 0.58, 0.63, 0.22), 9, 9)
+	empty_style.set_border_width_all(1)
 	if picker:
 		# Picker entries use the station item tiles; the flight bar keeps its HUD style.
 		selected_style = EquipmentTile.tile_style("selected")
@@ -56,8 +59,11 @@ func _ready() -> void:
 	rows.add_child(header)
 	header.add_theme_constant_override("separation", 4)
 	# The key takes only its own width; the title fills the rest and trims with an ellipsis.
-	key_label = StationUi.text(header, "", 12, FlightHud.MUTED)
+	key_label = StationUi.text(header, "", 13, FlightHud.INK)
 	key_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	if not picker and FlightHud.italic_digits != null:
+		# Slanted key numbers, as on the speed figure.
+		key_label.add_theme_font_override("font", FlightHud.italic_digits)
 	title = StationUi.text(header, "", 12)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
