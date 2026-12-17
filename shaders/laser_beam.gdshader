@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 // Layered laser bolt on a camera-facing ribbon: +Y points from the muzzle to the target.
 // A white-hot core sits inside a coloured falloff; energy noise scrolls toward the
 // target and a bright bolt head races ahead before the beam thins and fades.
@@ -21,7 +21,9 @@ uniform float core_white = 1.0; // How white the core runs; Compatibility keeps 
 
 instance uniform vec4 plasma : source_color = vec4(1.0);
 instance uniform float fork = 0.0;
+instance uniform bool crossfire = false;
 varying float spread;
+varying float lateral;
 varying float separation;
 varying float along;
 varying float view_depth;
@@ -42,7 +44,10 @@ void vertex() {
 	float depth = max(0.0, -(VIEW_MATRIX * vec4(spine, 1.0)).z);
 	float radius = length(MODEL_MATRIX[0].xyz) * 0.5;
 	spread = max(1.0, fork * (0.53 + depth * 0.031) / radius);
-	vec3 world = spine + right * VERTEX.x * 2.0 * radius * spread;
+	// Interpolate the signed offset itself. Multiplying two interpolants
+	// bends the core at the triangle seam when the far end is wider.
+	lateral = VERTEX.x * 2.0 * spread;
+	vec3 world = spine + right * lateral * radius;
 	vec4 view = VIEW_MATRIX * vec4(world, 1.0);
 	view_depth = -view.z;
 	start_depth = -(VIEW_MATRIX * vec4(center - MODEL_MATRIX[1].xyz * 0.5, 1.0)).z;
@@ -59,14 +64,20 @@ void fragment() {
 	float metres = along * beam_length;
 	// Heat shimmer: the profile wobbles slightly along the bolt.
 	float wobble = (wave(metres * 0.6 - TIME * 30.0 + seed * 9.0) - 0.5) * 0.025;
-	float transverse = abs(UV.x * 2.0 - 1.0);
-	float x = abs((UV.x * 2.0 - 1.0) * spread + wobble);
+	float transverse = abs(lateral) / spread;
+	float x = abs(lateral + wobble);
 	// Narrow either end near the chase camera, including incoming fire.
 	// Distant shots need the full profile to survive pixel sampling.
 	float distance_fade = smoothstep(15.0, 46.0, view_depth);
+	// The narrower hostile fork needs a red edge even when a gold pulse
+	// crosses it. Preserve the white filament and trim the surrounding haze.
+	bool incoming = fork > 0.0 && fork < 0.5;
 	float width = mix(1.0, 0.35, t) * mix(0.65, 1.0, distance_fade);
 	// At long range cover at least one sample on the last span.
 	width += fork * smoothstep(45.0, 180.0, view_depth) * 0.55 * (1.0 - t);
+	if (crossfire) {
+		width *= 0.62;
+	}
 	x /= width;
 	// Energy noise scrolls from muzzle to target.
 	float flow = wave(metres * 0.9 - TIME * 95.0 + seed * 21.0) * wave(metres * 2.3 - TIME * 61.0 + seed * 5.0);
@@ -90,6 +101,15 @@ void fragment() {
 	// cartridge colour, especially where several shots cross near the nose.
 	vec3 color = mix(mix(hue, tint.rgb, 0.28 * fork), white, core_white) * core * energy * hdr_gain;
 	float body = inner * energy * 0.55 * mix(1.0, hdr_gain, 0.2);
+	if (crossfire) {
+		halo *= 0.10;
+		body *= 0.45;
+	}
+	if (incoming) {
+		color *= vec3(1.0, 0.32, 0.20);
+		body *= 0.82;
+		halo *= 0.44;
+	}
 	color += hue * (body + halo * 0.9 * halo_gain) * mix(0.55, 1.0, distance_fade);
 	color += mix(hue, white, 0.35) * flare * (1.0 + core * 4.0) * exp(-x * x * 10.0) * 1.6;
 	if (fork > 0.0) {
@@ -99,7 +119,7 @@ void fragment() {
 		float opening = 0.46 + 0.54 * sin(3.14159 * min(1.0, t * 1.55));
 		float s = clamp(u / (0.18 + 0.17 * opening), 0.0, 1.0);
 		float hook = pow(s, 0.83) * (1.0 - 0.86 * s) * 2.17 * opening;
-		float y = transverse / mix(0.46, 1.0, separation) + (flow - 0.25) * 0.045;
+		float y = transverse / (mix(0.46, 1.0, separation) * (incoming ? 0.64 : 1.0)) + (flow - 0.25) * 0.045;
 		// Avoid flattening the outer contour at the edge of the ribbon.
 		float aa = max(fwidth(y), 0.008);
 		float jaw = abs(y - hook);
@@ -113,11 +133,21 @@ void fragment() {
 		float sheath = (1.0 - smoothstep(0.0, aa + 0.065, gap)) * 1.9 + exp(-gap * 12.0) * 0.85;
 		float window = (1.0 - smoothstep(0.85, 1.0, y)) * smoothstep(0.0, 0.025, u);
 		window *= 1.0 - smoothstep(0.9, 1.0, u);
+		if (crossfire) {
+			// A gold crown at the muzzle, a compact red travelling pulse.
+			// Leave the long shared span clear of both sets of hooks.
+			window *= incoming ? 0.0 : (1.0 - smoothstep(0.09, 0.28, u));
+			color += hue * (1.0 + 1.8 * flare) * (1.0 - smoothstep(0.65, 1.65, abs(lateral) / max(fwidth(lateral), 0.0001)));
+		}
 		color += (hue + vec3(0.04)) * window * separation * (crown + sheath * smoothstep(0.0, 0.22, ridge));
 	}
 	// Roll off the HDR peak where the travelling pulse meets the core.
 	float peak = max(color.r, max(color.g, color.b));
 	color /= 1.0 + max(peak - 2.0, 0.0) * 0.24;
 	ALBEDO = color * fade * ends * tint.a;
-	ALPHA = 1.0;
+	// Keep the incoming filament distinct through crossing fire. A narrow
+	// absorptive rim follows its fade. All other light remains additive.
+	float rim = abs(lateral) / max(fwidth(lateral), 0.0001);
+	float mask = 1.0 - smoothstep(2.4, 4.1, rim);
+	ALPHA = incoming && crossfire ? mask * ends * smoothstep(0.0, 0.5, fade) : 0.0;
 }

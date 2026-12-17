@@ -422,6 +422,15 @@ static func _create_effect_resource(key: String) -> Resource:
 	if key.begins_with("fragment_"):
 		return CombatVfx.hull_fragment(key.trim_prefix("fragment_"))
 	match key:
+		"wake_material":
+			var wake := ShaderMaterial.new()
+			wake.shader = preload("res://shaders/wreck_wake.gdshader")
+			return wake
+		"surge_material":
+			var surge := ShaderMaterial.new()
+			surge.shader = preload("res://shaders/shield_surge.gdshader")
+			surge.render_priority = 1
+			return surge
 		"fracture_material":
 			var fracture := ShaderMaterial.new()
 			fracture.shader = preload("res://shaders/scout_fracture.gdshader")

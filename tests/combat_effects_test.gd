@@ -365,7 +365,12 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 	alien.add_child(effect)
 	CombatVfx.debris(effect, size, wreck)
 	var sections := 0
+	var fragments := 0
 	for part: MeshInstance3D in effect.get_children():
+		# The gas ribbons share the draw budget but have no metal or torn root.
+		if part.material_override == SectorVisuals.effect_resource("wake_material"):
+			continue
+		fragments += 1
 		var bounds := part.mesh.get_aabb().size * part.scale
 		check(bounds.length() < width * 0.48, alien.kind + " fragments stay under half the wingspan at any angle")
 		if bounds.x > width * 0.19:
@@ -387,7 +392,7 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 	silhouettes[lead_mesh.get_aabb().size] = true
 	check(lead.scale.x > width * 0.28 and sections == {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind],
 		alien.kind + " sheds a readable class-specific number of main sections")
-	check(effect.get_child_count() >= 5 and effect.get_child_count() <= 8, alien.kind + " stays inside the draw budget")
+	check(fragments >= 5 and effect.get_child_count() <= 8, alien.kind + " keeps five or more solid fragments within eight debris draws")
 	effect.free()
 
 	# Record both geometry and launch transforms to catch accidental global RNG use.
@@ -609,6 +614,16 @@ func moving_shot_checks(player: Pilot, enemy: Alien) -> void:
 	SectorVisuals.laser(sector, origin - player.basis.z * 3.0, destination, false, "x3", true)
 	var bolt := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
 	check(bolt.beam.get_instance_shader_parameter("fork") == 1.0, "High local laser has the full discharge fork")
+	SectorVisuals.laser(sector, destination + Vector3.UP * 30.0, origin, true)
+	var remote := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	check(bolt.beam.get_instance_shader_parameter("crossfire") != true, "Shots from another direction keep the full pulse")
+	remote.free()
+	SectorVisuals.laser(sector, destination, origin, true)
+	var reply := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	check(bolt.beam.get_instance_shader_parameter("crossfire") == true
+		and reply.beam.get_instance_shader_parameter("crossfire") == true
+		and reply.beam.sorting_offset > bolt.beam.sorting_offset, "Opposed shots share a narrower profile with red drawn last")
+	reply.free()
 	var muzzle := bolt.global_position
 	var tip := bolt.contact.global_position
 	player.position += Vector3.RIGHT
@@ -786,7 +801,7 @@ func sector_effect_checks() -> void:
 			drawn[visual.material_override] = true
 		elif visual is GPUParticles3D:
 			drawn[visual.draw_pass_1.surface_get_material(0)] = true
-	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material", "spall_material", "fracture_material"]
+	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material", "spall_material", "fracture_material", "surge_material", "wake_material"]
 	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
 	probe.free()
 	# Blasts below the heat-ring size skip it; ship kills get one, and charred fragments fly.
@@ -800,8 +815,18 @@ func sector_effect_checks() -> void:
 					found.append(visual)
 		return found
 	var scout := sector.aliens[1] as Alien
+	SectorVisuals.impact(scout, scout.position, true, true)
+	SectorVisuals.impact(scout, scout.position, true, true, true)
+	SectorVisuals.impact(scout, scout.position, false, true)
+	var fronts: Array = effect_meshes.call("surge_material")
+	check(fronts.size() == 2 and fronts[0].get_instance_shader_parameter("shatter") == 0.0
+		and fronts[1].get_instance_shader_parameter("shatter") == 1.0,
+		"Only a depleted shield releases the wave, leakage keeps it intact and exposed armor skips it")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
 	var diameter := SectorVisuals.destruction_size(scout)
 	SectorVisuals.explosion(sector, scout.position, diameter, scout)
+	check(effect_meshes.call("wake_material").size() == 3, "Two Scout plates and a transverse chip carry burning trails")
 	var halves: Array = effect_meshes.call("fracture_material")
 	check(halves.size() == 2 and halves[0].mesh == halves[1].mesh
 		and halves[0].get_instance_shader_parameter("side") == -halves[1].get_instance_shader_parameter("side"),
@@ -829,6 +854,9 @@ func sector_effect_checks() -> void:
 	sector.settings.reduce_motion = true
 	SectorVisuals.explosion(sector, scout.position, diameter, scout)
 	SectorVisuals.laser(sector, player.position, scout.position, false, "x3", true)
+	SectorVisuals.impact(scout, scout.position, true, true, true)
+	check(effect_meshes.call("surge_material").is_empty() and effect_meshes.call("wake_material").is_empty(),
+		"High with reduced motion omits the shield sweep and burning trails")
 	check(effect_meshes.call("fracture_material").is_empty()
 		and effect_meshes.call("laser_material")[0].get_instance_shader_parameter("fork") != 1.0,
 		"Reduced motion omits the rolling halves and travelling fork")

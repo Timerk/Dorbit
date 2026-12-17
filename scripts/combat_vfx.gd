@@ -73,7 +73,7 @@ const WARM_LIGHT_RANGE: float = 120.0
 # Width / diagonal from the GLBs' bounds_godot in assets/aliens/export-stats.json.
 # The first pair separates along the breach. Additional sections leave across it.
 const WRECK_PROFILES := {
-	"Scout": {"width": 0.645, "parts": ["crescent", "fin"]},
+	"Scout": {"width": 0.645, "parts": ["crescent", "fin"], "burning": true},
 	"Sentinel": {"width": 0.657, "parts": ["talon", "wedge", "cowl"]},
 	"Heavy": {"width": 0.688, "parts": ["shoulder", "keel", "cowl", "wedge"]},
 	"Skirmisher": {"width": 0.542, "parts": ["fin", "talon"]},
@@ -101,6 +101,7 @@ class Breakup:
 	var frame := Basis.IDENTITY
 	var drift := Vector3.ZERO
 	var rocket := false
+	var exit_side := 1.0
 	var reduced := false
 	# At most eight pieces. Offcuts can expire and plates can reparent before confirmation.
 	var panels: Array[WeakRef] = []
@@ -115,6 +116,11 @@ class Breakup:
 			if chunk != null and not chunk.is_queued_for_deletion():
 				chunk.set_instance_shader_parameter("plating", tint)
 		panels.clear()
+
+	# Use the same trajectory for the tumbling plate and both ends of its wake.
+	func travel(launch: Vector3, age: float, delay: float) -> Vector3:
+		var flight := maxf(0.0, age - delay)
+		return drift * age + launch * flight / (1.0 + 0.36 * flight)
 
 	func inherit_motion(speed: Vector3, size: float, hit: Vector3 = Vector3.ZERO) -> void:
 		drift = (speed * 0.55).limit_length(size * 1.1) - hit * size * 0.38
@@ -220,6 +226,8 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	beam.set_instance_shader_parameter("tint", core)
 	if high and parent is Sector and not parent.settings.reduce_motion:
 		beam.set_instance_shader_parameter("fork", 0.43 if hostile else 1.0)
+		if hostile or local_shot:
+			separate_crossfire(effect, hostile)
 		beam.set_instance_shader_parameter("plasma", color)
 		beam.extra_cull_margin = 2.0
 	beam.set_instance_shader_parameter("seed", randf())
@@ -261,6 +269,25 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 		# Hits briefly light the target hull in the beam colour.
 		if high:
 			SectorVisuals.effect_light(tip, point, color, 12.0, 3.0, 0.16)
+
+
+## When two shots run between the same ships, leave space between their
+## filaments. Compare rendered endpoints so no extra attacker ID is needed.
+static func separate_crossfire(shot: CombatEffect, hostile: bool) -> void:
+	var incoming := &"incoming_ribbons"
+	var outgoing := &"outgoing_ribbons"
+	shot.add_to_group(incoming if hostile else outgoing)
+	var end := shot.beam.global_position * 2.0 - shot.global_position
+	for other: CombatEffect in shot.get_tree().get_nodes_in_group(outgoing if hostile else incoming):
+		if other.get_parent() != shot.get_parent() or other.is_queued_for_deletion():
+			continue
+		var other_end := other.beam.global_position * 2.0 - other.global_position
+		# Allow for the dome, muzzle height and a few frames of flight.
+		if end.distance_squared_to(other.global_position) < 144.0 and shot.global_position.distance_squared_to(other_end) < 144.0:
+			shot.beam.set_instance_shader_parameter("crossfire", true)
+			other.beam.set_instance_shader_parameter("crossfire", true)
+			var red := shot.beam if hostile else other.beam
+			red.sorting_offset = 8.0
 
 
 ## SectorVisuals.glow on a steady effect's clock.
@@ -315,6 +342,12 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 		if quality > 1 and home != null and not home.settings.reduce_motion:
 			pulse.set_instance_shader_parameter("lift", 0.10 if drawn else 0.35)
 			pulse.extra_cull_margin = radius * 0.4
+			if ship is Alien:
+				var surge := SectorVisuals.effect_mesh(effect, "glow", "surge_material", Vector3.ZERO, Vector3.ONE * radius)
+				surge.extra_cull_margin = radius * (6.0 if shatter else 2.5)
+				surge.set_instance_shader_parameter("hit_direction", direction)
+				surge.set_instance_shader_parameter("shatter", 1.0 if shatter else 0.0)
+				surge.create_tween().tween_method(func(t: float): surge.set_instance_shader_parameter("progress", t), 0.0, 1.0, duration)
 		pulse.set_instance_shader_parameter("shatter", 1.0 if shatter else 0.0)
 		if ship is SpaceShip and ship.max_shield > 0.0:
 			pulse.set_instance_shader_parameter("charge", clampf(ship.shield / ship.max_shield, 0.0, 1.0))
@@ -520,8 +553,10 @@ static func split_scout(effect: CombatEffect, scout: Alien, wreck: Breakup, size
 		half.set_instance_shader_parameter("cut_axis", (pose.basis.transposed() * axis).normalized())
 		var roll := (wreck.frame.z + wreck.frame.y * side * 0.74).normalized()
 		var tumble := func(t: float):
-			var travel := t * (1.7 - 0.7 * t)
-			var offset := axis * (side * size * travel * 1.52) + wreck.drift * t
+			var impulse := clampf((t - (0.055 if side > 0 else 0.11)) * 1.15, 0.0, 1.0)
+			var travel := impulse * (2.0 - impulse)
+			var flight := axis * (3.15 if side > 0 else -2.05) + wreck.frame.y * (0.64 if side > 0 else 0.31)
+			var offset := flight * size * travel + wreck.drift * t
 			var turn := Basis(roll, t * side * 2.45) * pose.basis
 			var shrink := 1.0 - smoothstep(0.74, 1.0, t)
 			half.global_transform = Transform3D(turn.scaled(Vector3.ONE * maxf(0.001, shrink)), pose.origin + offset)
@@ -671,9 +706,9 @@ static func breakup_at(parent: Node3D, location: Vector3, size: float, hull: Spa
 	var view := camera.global_position - location if camera != null else Vector3.BACK
 	view = Vector3.BACK if view.is_zero_approx() else view.normalized()
 	var wing := Vector3.RIGHT
+	var hit := Vector3.ZERO
 	if hull != null:
 		wing = hull.global_basis.x
-		var hit := Vector3.ZERO
 		# Replicated contact and death messages don't identify the killing
 		# shot. A lost or late laser must never promote an earlier rocket.
 		if hull.simulation_authority and not hull.alive and recent_contact(hull):
@@ -688,6 +723,9 @@ static func breakup_at(parent: Node3D, location: Vector3, size: float, hull: Spa
 	var axis := wing.normalized().rotated(view, wreck.rng.randf_range(-0.65, 0.65))
 	if wreck.rng.randf() < 0.5:
 		axis = -axis
+	# Keep the short burst of incandescent slivers moving away from the shooter.
+	if wreck.profile.has("burning") and not wreck.rocket and axis.dot(hit) > 0.0:
+		wreck.exit_side = -1.0
 	wreck.frame = Basis(axis, view.cross(axis), view)
 	return wreck
 
@@ -759,7 +797,7 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	var jet := wreck.frame.x if destruction else normal
 	EffectParticles.burst(parent, "blast_sparks", location, jet, scale * (0.8 if reduced else 1.65), HULL_FLASH, 0.5 if reduced else 1.0)
 	if high and destruction and not reduced:
-		hot_chips(effect, location, jet, clampf(scale * 1.6, 1.2, 3.0))
+		hot_chips(effect, location, jet * wreck.exit_side, clampf(scale * 1.6, 1.2, 3.0))
 	EffectParticles.burst(parent, "embers", location, Vector3.ZERO, ember_scale, Color.WHITE, 1.0)
 	EffectParticles.burst(parent, "smoke", location, Vector3.ZERO, scale * 1.5, Color.WHITE, 1.0 if destruction else 0.5)
 	if high and not reduced:
@@ -846,7 +884,9 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 	var sections: Array[MeshInstance3D] = []
 	var rng := wreck.rng
 	var parts: Array = wreck.profile["parts"]
-	var count := parts.size() + rng.randi_range(3, 4)
+	var burning := not wreck.reduced and not wreck.rocket and wreck.profile.has("burning")
+	# Spend three of the eight debris draws on trails for the Scout.
+	var count := 5 if burning else parts.size() + rng.randi_range(3, 4)
 	# Sublinear growth keeps boss fragments from sweeping across the entire view.
 	var span := minf(size, sqrt(size * 18.0))
 	var width := span * float(wreck.profile["width"])
@@ -864,6 +904,8 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 			extent = rng.randf_range(0.31, 0.36) if index < 2 else rng.randf_range(0.22, 0.27)
 			angle = (0.0 if index < 2 else cross_angle) + PI * (index % 2)
 		angle += rng.randf_range(-0.38, 0.38)
+		if burning and index == 2:
+			angle = cross_angle + 0.38
 		var outward := frame * Basis(Vector3.BACK, angle)
 		var direction := (outward.x + frame.z * rng.randf_range(-0.26, 0.26)).normalized()
 		var start := direction * span * (0.31 if large else 0.11)
@@ -891,6 +933,12 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 				1: speed = rng.randf_range(0.94, 1.1)
 				2: speed = rng.randf_range(0.44, 0.66)
 				_: speed = rng.randf_range(1.6, 2.1)
+		# Let the seam ignite before the first plate breaks loose. A slower
+		# second plate and a smaller transverse chip break the symmetry.
+		var delay := 0.0
+		if burning and index < 3:
+			delay = [0.055, 0.13, 0.085][index]
+			speed = [6.1, 4.4, 5.1][index]
 		var launch := direction * reach * speed * (1.24 if wreck.rocket else 1.0)
 		var life := rng.randf_range(1.13, 1.18) if large else rng.randf_range(0.76, 1.0)
 		var origin := effect.global_position
@@ -900,13 +948,15 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 			chunk.add_to_group("coasting_plates")
 			life = COASTING_LIFE
 			chunk.create_tween().tween_callback(chunk.reparent.bind(effect.get_parent())).set_delay(SectorVisuals.EXPLOSION_DURATION - 0.08)
+		if burning and index < 3:
+			burning_wake(effect, wreck, start, launch, span * (1.18 if large else 0.76), index, delay)
 		chunk.basis = initial.scaled(Vector3.ONE * scale)
 		chunk.set_instance_shader_parameter("seed", rng.randf())
 		# One axis per body avoids Euler flips. Only the blast impulse falls
 		# off, so the shared hull velocity survives until the metal cools.
 		var tumble := func(t: float):
 			var age := t * life
-			var point := origin + start + wreck.drift * age + launch * age / (1.0 + 0.36 * age)
+			var point := origin + start + wreck.travel(launch, age, delay)
 			var shrink := 1.0 - smoothstep(0.86 if large else 0.8, 1.0, t)
 			var rotation := (Basis(axis, spin * age) * initial).scaled(Vector3.ONE * scale * maxf(0.001, shrink))
 			chunk.global_transform = Transform3D(rotation, point)
@@ -915,6 +965,26 @@ static func debris(effect: CombatEffect, size: float, wreck: Breakup) -> Array[M
 		motion.tween_method(tumble, 0.0, 1.0, life)
 		motion.tween_callback(chunk.queue_free)
 	return sections
+
+
+## Leave the plume with the blast, even if its plate coasts beyond loot reveal.
+static func burning_wake(effect: CombatEffect, wreck: Breakup, start: Vector3, launch: Vector3, width: float, index: int, delay: float) -> void:
+	var wake := SectorVisuals.effect_mesh(effect, "glow", "wake_material", start, Vector3.ONE)
+	wake.set_instance_shader_parameter("seed", index * 6.3)
+	var lifetime := 1.06 - index * 0.11
+	var trail := func(age: float):
+		var lag := maxf(0.0, age - 0.52)
+		var tail := start + wreck.travel(launch, lag, delay)
+		var head := start + wreck.travel(launch, age, delay)
+		var path := head - tail
+		if age <= delay or path.is_zero_approx():
+			return
+		var up := wreck.frame.z.cross(path).normalized()
+		wake.transform = Transform3D(Basis(path, up * width, path.normalized().cross(up)), (head + tail) * 0.5)
+		wake.set_instance_shader_parameter("progress", age / lifetime)
+	var burn := wake.create_tween()
+	burn.tween_method(trail, 0.0, lifetime, lifetime)
+	burn.tween_callback(wake.queue_free)
 
 
 ## A short ion flash at each nozzle when boost engages, in the engine's own blue.
@@ -969,6 +1039,7 @@ static func build_warm_probe() -> Node3D:
 	var probe := Node3D.new()
 	probe.name = "CombatEffectsWarmup"
 	var parts := {
+		"surge_material": "progress", "wake_material": "progress",
 		"glow_material": "opacity", "laser_material": "progress", "fireball_material": "progress",
 		"shockwave_material": "progress", "scorch_material": "heat", "streak_material": "tint",
 	}
