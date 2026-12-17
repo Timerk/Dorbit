@@ -431,6 +431,11 @@ static func _create_effect_resource(key: String) -> Resource:
 	if key.begins_with("fragment_"):
 		return CombatVfx.hull_fragment(key.trim_prefix("fragment_"))
 	match key:
+		"pilot_crest_material":
+			var crest := ShaderMaterial.new()
+			crest.shader = preload("res://shaders/pilot_crest.gdshader")
+			crest.render_priority = 1
+			return crest
 		"wake_material":
 			var wake := ShaderMaterial.new()
 			wake.shader = preload("res://shaders/wreck_wake.gdshader")

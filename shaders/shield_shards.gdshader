@@ -14,6 +14,7 @@ uniform float hdr_gain = 1.0;
 const vec2 HEX = vec2(1.0, 1.7320508);
 
 instance uniform float peel = 0.0;
+instance uniform bool splinters = false;
 varying float life;
 varying float heat;
 varying float flicker_seed;
@@ -44,6 +45,10 @@ void vertex() {
 	// The upper and lower banks part and slide off the breach together.
 	float bank = step(0.0, center.y + center.x * 0.26) * 2.0 - 1.0;
 	VERTEX.xy += peel * eased * vec2(-0.78 - rnd * 0.92, bank * 0.74 + 0.38);
+	if (splinters) {
+		vec3 fleck = local * vec3(0.34, 0.085, 0.12) * step(0.56, rnd);
+		VERTEX = center + fleck + eased * vec3(sign(center.x) * (0.78 + rnd * 0.62), center.y * 0.63, -0.5);
+	}
 	heat = 1.0 - smoothstep(0.0, 0.45, life);
 	flicker_seed = rnd * 37.0;
 }

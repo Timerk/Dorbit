@@ -1446,6 +1446,12 @@ without changing combat timing, damage, networking or server behaviour:
 - Shield hits keep the hex lattice local to the impact; the rest of the dome stays a
   faint rim of about 25% that falls off towards the edges and fades further as the
   shield runs low.
+- On High with full motion the local pilot sees a continuous blue crest sweep
+  from the contact across the banked field. At depletion two jagged edges peel
+  apart over the ship. The hull and drives stay visible through the opening.
+  At this setting a Scout laser kill backlights the separating plates with two
+  lobes of burning gas. A smaller ignition follows a detached drive about a third
+  of a second later. The same six gas puffs serve the full sequence.
 - Kill debris is irregular charred hull plates and shards (three flat-shaded mesh
   variants, every kill mixing all three) with varied size and spin. Torn edges glow
   orange and cool through dull red to black within about a second. The pooled debris

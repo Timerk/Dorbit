@@ -72,7 +72,7 @@ void fragment() {
 		// Darken the enamel in broken patches as the Scout's drive vents.
 		// The cold hook on a live ship and other classes keep their finish.
 		float charred = smoothstep(0.0, 0.54, charring * 1.36 - 0.86 * soot);
-		paint = mix(paint, vec3(0.065, 0.047, 0.038), charred);
+		paint = mix(paint, vec3(0.012, 0.008, 0.006), charred);
 		vec3 steel = vec3(0.046, 0.074, 0.11) * (0.66 + soot);
 		float bevel = COLOR.b * (1.0 - outer);
 		ALBEDO = mix(steel, paint * 0.34, outer);
@@ -84,6 +84,11 @@ void fragment() {
 		float glint = smoothstep(0.78, 0.98, u);
 		EMISSION = mix(steel, paint * (0.75 + 0.38 * soot + glint * 0.84), outer);
 		EMISSION += bevel * vec3(0.17, 0.27, 0.39);
+		EMISSION *= 1.0 - 0.88 * charred;
+		ALBEDO *= 1.0 - 0.71 * charred;
+		// The spar's red vertex mask spans the entire root. Hot metal
+		// recedes to the inboard seam instead of lighting the whole plate.
+		exposed = mix(exposed, joint + cut * fracture * (0.18 + 0.5 * grain) + seam * 0.24, charred);
 		EMISSION += hot * exposed * (1.72 + 1.5 * soot + seam * 0.34) * h;
 		if (reactor) {
 			// Both halves share the same local datum and meet at z = 0.

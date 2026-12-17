@@ -14,6 +14,7 @@ instance uniform float heat = 1.0;
 instance uniform vec3 vent_axis = vec3(0.0); // World-space tear. Rocket puffs stay radial.
 instance uniform float compression = 0.31;
 instance uniform bool wake = false;
+instance uniform bool billow = false;
 uniform float soot_gain = 1.0; // Renderer tuning: lifts the cooled smoke off black space.
 uniform float highlight_rolloff = 0.0; // Renderer tuning: 1 on Compatibility, see fragment().
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
@@ -54,7 +55,7 @@ void vertex() {
 	downstream = dot(VERTEX.xy, along) + 0.5;
 	vec2 plane = VERTEX.xy - across * dot(across, VERTEX.xy) * compression;
 	// A narrow vent punches out first, then spreads as the gas cools.
-	plane += jet * along * dot(along, VERTEX.xy) * (0.82 - 0.6 * progress);
+	plane += jet * along * dot(along, VERTEX.xy) * (billow ? 0.10 : 0.82 - 0.6 * progress);
 	plane -= jet * across * dot(across, VERTEX.xy) * (0.05 - 0.31 * progress);
 	if (wake) {
 		// The hot end is anchored at the separating plate. Project the
@@ -124,6 +125,24 @@ void fragment() {
 	float smoke_alpha = 0.85 * (1.0 - smoothstep(0.5, 1.0, t)) * (0.55 + detail * 0.5);
 	float soft = soft_fade(SCREEN_UV, VERTEX, INV_PROJECTION_MATRIX);
 	float coverage = body * soft;
+	if (billow) {
+		// Pressure rolls the hot boundary around cooler pockets. Open the
+		// core first, leaving an eroding copper rim and translucent soot.
+		float roll = fbm(p * 4.1 + warp * 1.4 - p * t * 2.3 + seed * 13.0);
+		float folds = roll + 0.34 * (detail - 0.5);
+		float skin = exp(-abs(folds - 0.53) * 14.0);
+		float fire = 0.29 + 0.81 * inner + 0.57 * skin + 0.88 * (detail - 0.5);
+		fire -= smoothstep(0.49, 0.68, folds) * 1.04 + t * 1.45;
+		fire += (1.0 - jet) * (0.11 + 0.84 * inner);
+		float hole = smoothstep(0.32, 0.67, t) * smoothstep(0.14, 0.62, inner);
+		vec3 gas = mix(vec3(0.24, 0.017, 0.002), vec3(2.4, 0.29, 0.009), smoothstep(0.0, 0.44, fire));
+		gas = mix(gas, vec3(4.0, 2.6, 1.32), smoothstep(0.46, 0.94, fire));
+		glowing = smoothstep(-0.09, 0.16, fire);
+		color = gas;
+		soot *= vec3(0.91, 0.48, 0.31);
+		smoke_alpha *= 0.14 + 0.48 * smoothstep(0.24, 0.76, folds);
+		coverage *= (1.0 - hole) * smoothstep(0.0, 0.09, t);
+	}
 	// Burning gas mostly adds light (low alpha); cooled soot mostly blocks it.
 	ALBEDO = (soot * smoke_alpha * (1.0 - glowing) + color * glowing) * coverage;
 	ALPHA = clamp(coverage * mix(smoke_alpha, 0.55, glowing), 0.0, 1.0);

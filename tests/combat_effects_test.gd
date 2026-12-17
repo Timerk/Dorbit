@@ -1062,7 +1062,7 @@ func sector_effect_checks() -> void:
 			drawn[visual.material_override] = true
 		elif visual is GPUParticles3D:
 			drawn[visual.draw_pass_1.surface_get_material(0)] = true
-	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material", "spall_material", "fracture_material", "surge_material", "wake_material"]
+	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material", "spall_material", "fracture_material", "surge_material", "wake_material", "pilot_crest_material"]
 	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
 	probe.free()
 	# Blasts below the heat-ring size skip it; ship kills get one, and charred fragments fly.
@@ -1076,6 +1076,29 @@ func sector_effect_checks() -> void:
 					found.append(visual)
 		return found
 	var scout := sector.aliens[1] as Alien
+	var bank := player.model.global_basis
+	player.model.global_basis = bank.rotated(Vector3.FORWARD, 0.62)
+	var up := player.model.global_basis.y.normalized()
+	for ray: Vector3 in [Vector3.FORWARD, Vector3(1, 0.2, 0.4).normalized(), up]:
+		CombatVfx.record_contact(player, ray, false)
+		SectorVisuals.impact(player, player.position, true, true, false)
+		CombatVfx.record_contact(player, ray, false)
+		SectorVisuals.impact(player, player.position, true, true, true)
+		var crests: Array = effect_meshes.call("pilot_crest_material")
+		check(crests.size() == 2 and crests[0].get_instance_shader_parameter("shatter") == 0.0
+			and crests[1].get_instance_shader_parameter("shatter") == 1.0,
+			"Only depletion tears the pilot's crest, even when both hits damage the hull")
+		var splinters: Array = effect_meshes.call("shards_material")
+		if crests.size() == 2:
+			var frame: Basis = crests[0].global_basis.orthonormalized()
+			check(frame.z.is_equal_approx(ray) and (ray == up or frame.y.is_equal_approx(up.slide(ray).normalized())),
+				"The crest starts at the incoming ray and banks with the ship, including polar hits")
+			check(splinters.size() == 1 and splinters[0].get_instance_shader_parameter("splinters") == true
+				and splinters[0].global_basis.is_equal_approx(crests[1].global_basis),
+				"One batch of ice flecks follows the torn lips only on overload")
+		for effect in get_nodes_in_group("transient_feedback"):
+			effect.free()
+	player.model.global_basis = bank
 	SectorVisuals.impact(scout, scout.position, true, true)
 	SectorVisuals.impact(scout, scout.position, true, true, true)
 	SectorVisuals.impact(scout, scout.position, false, true)
@@ -1098,10 +1121,24 @@ func sector_effect_checks() -> void:
 	check(effect_meshes.call("fireball_material").filter(func(puff):
 		return puff.get_instance_shader_parameter("jet") == 1.0).size() == 2,
 		"Two jets vent through the Scout drive")
+	var gas: Array = effect_meshes.call("fireball_material")
+	var lobes := gas.filter(func(puff): return puff.get_instance_shader_parameter("billow") == true)
+	check(gas.size() == 6 and lobes.size() == 3 and not lobes.any(func(puff): return puff.visible),
+		"Scout gas waits behind the contact flash and stays within the six-puff budget")
 	var split_tweens := get_processed_tweens().filter(func(tween: Tween): return not before_split.has(tween))
 	for tween: Tween in split_tweens:
 		tween.pause()
-		tween.custom_step(0.38)
+		tween.custom_step(0.16)
+	check(lobes.size() == 3 and lobes[0].visible and lobes[1].visible and not lobes[2].visible,
+		"Pressure fills the initial blast before the detached drive ignites")
+	for tween: Tween in split_tweens:
+		if tween.is_valid():
+			tween.custom_step(0.22)
+	if lobes.size() == 3 and halves.size() == 2:
+		var burn := lobes[2] as MeshInstance3D
+		check(burn.visible and burn.position.length() > diameter
+			and burn.position.distance_to(halves[1].position) < diameter * 0.5,
+			"The late burst follows the off-axis half of the drive")
 	var anchors := halves + metal.filter(func(part): return part.mesh == SectorVisuals.effect_resource("fragment_sweep"))
 	for piece: MeshInstance3D in anchors:
 		check(trails.any(func(trail: MeshInstance3D):
@@ -1130,7 +1167,11 @@ func sector_effect_checks() -> void:
 	shake.settle()
 	var coasting_before := get_nodes_in_group("coasting_plates").size()
 	sector.settings.reduce_motion = true
+	SectorVisuals.impact(player, player.position, true, true, true)
 	SectorVisuals.explosion(sector, scout.position, diameter, scout)
+	check(effect_meshes.call("pilot_crest_material").is_empty() and not effect_meshes.call("fireball_material").any(
+		func(puff): return puff.get_instance_shader_parameter("billow") == true),
+		"Reduced motion skips the pilot crest and the enlarged Scout ignition")
 	SectorVisuals.laser(sector, player.position, scout.position, false, "x3", true)
 	SectorVisuals.impact(scout, scout.position, true, true, true)
 	check(effect_meshes.call("surge_material").is_empty() and effect_meshes.call("wake_material").is_empty(),

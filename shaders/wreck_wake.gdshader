@@ -29,6 +29,7 @@ void fragment() {
 	float flame = smoothstep(0.25, 1.05, u * 0.86 + billow * 0.83 - y - t * t * 0.69);
 	vec3 soot = vec3(0.11, 0.073, 0.064) * (0.35 + billow);
 	vec3 fire = vec3(3.2, 0.42, 0.028) + vec3(0.9, 1.5, 0.42) * pow(flame, 6.0);
-	ALBEDO = mix(soot, fire, flame * flame) * opacity;
+	float cooling = 1.0 - 0.88 * smoothstep(0.23, 0.51, t);
+	ALBEDO = mix(soot, fire, flame * flame * cooling) * opacity;
 	ALPHA = opacity;
 }
