@@ -7,9 +7,15 @@ The copper returns run below the bridge grilles. The ion plumes still use
 the original two catalog positions. The same 52,464-triangle mesh supplies
 the hangar, flight and shop thumbnail.
 
+Waymark's blue panels use a coated metallic finish. The normal map curves
+the reflections across each panel, and the roughness map separates polished
+drive rims from brushed rails and duller cooling vanes. The amber bands and
+the dark field under the ivory chevrons keep a softer painted finish.
+Flight uses the sector's existing sky reflections and lights.
+
 The editable model, component maps and rebuild instructions are in
-`art/Waymark - trial 01` in the local archive. Use its atlas script for
-Waymark to retain the aligned shoulder stripes and metal finishes. The
+`art/Waymark - trial 01` in the local archive. Use the updated
+`refit-metal/atlas.py` with that model to retain the reflective finish. The
 other ships still use the standard roster exporter and atlas.
 
 ## Earlier Waymark airframe

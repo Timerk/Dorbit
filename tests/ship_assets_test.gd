@@ -121,7 +121,13 @@ func check_finish(id: String, mesh: Mesh) -> bool:
 				return fail("Cockpit glass must retain its instrument glow: " + id)
 		elif PAINT.has(material.resource_name):
 			brightest_armor = maxf(brightest_armor, color.get_luminance())
-			if not material.clearcoat_enabled or material.clearcoat > .20 or orm.b > .32 or orm.g < .35:
+			if not material.clearcoat_enabled or material.clearcoat > .20:
+				return fail("Colored armor must retain its protective top coat: " + id)
+			if id == "liberator" and material.resource_name == "Blue grey armor":
+				# The blue alloy shares its atlas region with some painted markings.
+				if orm.b < .55 or orm.g < .17 or orm.g > .40:
+					return fail("Waymark needs reflective blue metal with a softened highlight.")
+			elif orm.b > .32 or orm.g < .35:
 				return fail("Colored armor must retain a satin painted finish: " + id)
 		if material.resource_name in ["Ion blue", "Green reactor lens", "Port position light", "Starboard position light", "Tail position light"]:
 			if not material.emission_enabled:
