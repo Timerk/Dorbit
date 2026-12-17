@@ -50,10 +50,15 @@ func setup_encounter(slot: int) -> void:
 
 ## Background launcher with --fixed-fps 60 --script res://tests/combat_effects_playthrough.gd
 ## ++ --encounter [--near|--reverse|--bright] [--low|--off] [--load]. Step the MJPEG at 60 fps.
+## Add --frame=N for one lossless PNG instead of recording the entire clip.
 ## Load is a separate uncaptured run without --fixed-fps, adding synthetic crossfire.
 func encounter() -> void:
 	var args := OS.get_cmdline_user_args()
 	var load_test := "--load" in args
+	var frame := -1
+	for option in args:
+		if option.begins_with("--frame="):
+			frame = int(option.get_slice("=", 1))
 	var player := sector.player
 	var scout := sector.aliens[1]
 	var size := Vector2i(1280, 800)
@@ -77,8 +82,9 @@ func encounter() -> void:
 	var output: FileAccess
 	if rendered and not load_test:
 		DirAccess.make_dir_recursive_absolute("res://build/validation")
-		output = FileAccess.open("res://build/validation/encounter.mjpg", FileAccess.WRITE)
-		check(output != null, "Open encounter video")
+		if frame < 0:
+			output = FileAccess.open("res://build/validation/encounter.mjpg", FileAccess.WRITE)
+			check(output != null, "Open encounter video")
 	if load_test:
 		Engine.max_fps = 0
 	print("Encounter ", RenderingServer.get_current_rendering_method(), " ", RenderingServer.get_video_adapter_name(), " ", root.size, " quality ", sector.settings.effects_quality)
@@ -103,6 +109,9 @@ func encounter() -> void:
 		if output != null:
 			await RenderingServer.frame_post_draw
 			output.store_buffer(root.get_texture().get_image().save_jpg_to_buffer(0.94))
+		elif tick == frame and rendered and not load_test:
+			await RenderingServer.frame_post_draw
+			check(root.get_texture().get_image().save_png("res://build/validation/frame-%d.png" % tick) == OK, "Save encounter frame")
 		await process_frame
 		var now := Time.get_ticks_usec()
 		if load_test and tick >= 60:

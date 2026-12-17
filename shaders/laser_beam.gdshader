@@ -74,6 +74,10 @@ void fragment() {
 	float body = inner * energy * 0.55 * mix(1.0, hdr_gain, 0.2);
 	color += hue * (body + halo * 0.9 * halo_gain) * mix(0.55, 1.0, distance_fade);
 	color += mix(hue, white, 0.35) * flare * (1.0 + core * 4.0) * exp(-x * x * 10.0) * 1.6;
+	// Roll off the HDR peak where the travelling pulse meets the core.
+	// Preserve hue across the shoulder, especially for incoming red fire.
+	float peak = max(color.r, max(color.g, color.b));
+	color /= 1.0 + max(peak - 2.0, 0.0) * 0.24;
 	ALBEDO = color * fade * ends * tint.a;
 	ALPHA = 1.0;
 }

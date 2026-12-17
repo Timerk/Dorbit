@@ -79,8 +79,10 @@ void fragment() {
 		intensity = (fragments + flash * 0.7 * (1.0 - smoothstep(0.0, 0.15, t))) * far_fade;
 	}
 	vec3 white = vec3(0.75, 0.95, 1.0);
-	float whiten = flash * 0.28 + edges * wave * 0.12;
-	ALBEDO = mix(vec3(0.005, 0.64, 1.0), white, clamp(whiten, 0.0, 1.0)) * intensity;
-	// Attenuate bright scenery only under the lit cells.
-	ALPHA = min(0.86, intensity * 1.25);
+	float whiten = flash * 0.15 + edges * wave * 0.035;
+	ALBEDO = mix(vec3(0.001, 0.54, 1.0), white, clamp(whiten, 0.0, 1.0)) * intensity;
+	// A deeper blue return immediately behind the crest keeps the cells
+	// legible when the sunlit face of a planet is behind the target.
+	float shadow = exp(-0.41 * front * front) * local * fade;
+	ALPHA = min(0.96, intensity * 1.5 + (1.0 - shatter) * shadow * 1.65);
 }
