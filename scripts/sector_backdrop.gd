@@ -200,7 +200,7 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		quarry.name = "PatrolQuarry"
 		quarry.flight = parent as Sector
 		root.add_child(quarry)
-		quarry.build(sun_direction)
+		quarry.build()
 	asteroid_belt(root, map, parent.settings if parent is Sector else null)
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
@@ -224,14 +224,13 @@ class PatrolQuarry extends Node3D:
 	var flight: Sector
 	var wheel: MeshInstance3D
 
-	func build(sun_direction: Vector3) -> void:
+	func build() -> void:
 		var model := (load("res://assets/sector/patrol-quarry.glb") as PackedScene).instantiate()
 		add_child(model)
 		var surface := ShaderMaterial.new()
 		surface.shader = preload("res://shaders/patrol_quarry.gdshader")
 		surface.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
 		surface.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
-		surface.set_shader_parameter("sun_direction", sun_direction)
 		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 			part.material_override = surface
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -987,6 +986,9 @@ static func works_probe() -> Node3D:
 	probe.part(BrokenWorks.PANEL, Vector3.ZERO, Vector3.ONE, BrokenWorks.ARMOR)
 	probe.pipe(Vector3.DOWN, Vector3.UP, 0.1, BrokenWorks.STEEL)
 	probe.finish(1)
+	# Patrol and Salvage now compile different pipelines. Reuse one
+	# of the three probe batches for the translucent salvage finish.
+	probe.get_node("Conduit").material_override = BrokenWorks.make_material(2)
 	return probe
 
 
@@ -996,7 +998,7 @@ class BrokenWorks extends Node3D:
 	enum { STONE, PANEL, PIPE }
 	enum { ORE, VEIN, SILICA, FRAME, STEEL, ARMOR, OCHRE, LAMP }
 	var flight: Sector
-	var material := ShaderMaterial.new()
+	var material: ShaderMaterial
 	var frame := Transform3D.IDENTITY
 	var poses := [[], [], []]
 	var details := [[], [], []]
@@ -1023,14 +1025,23 @@ class BrokenWorks extends Node3D:
 		part(PIPE, (start + end) * 0.5, Vector3(radius, axis.length(), radius), finish_id,
 			Basis(Quaternion(Vector3.UP, axis.normalized())))
 
+	static func make_material(map: int) -> ShaderMaterial:
+		var surface := ShaderMaterial.new()
+		if map == 1:
+			surface.shader = preload("res://shaders/patrol_cut.gdshader")
+			surface.set_shader_parameter("stone_normal", load("res://assets/sector/rock-normal.png"))
+			surface.set_shader_parameter("stone_orm", load("res://assets/sector/rock-orm.png"))
+		else:
+			surface.shader = preload("res://shaders/broken_works.gdshader")
+			surface.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(map) * PI / 180.0).z)
+		surface.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
+		surface.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
+		surface.set_shader_parameter("mineral", Color("6c6260") if map == 1 else SectorBackdrop.ROCK_TINTS[map])
+		surface.set_shader_parameter("running_light", Color("50e2de") if map == 1 else Color("ffa14c"))
+		return surface
+
 	func finish(map: int) -> void:
-		material.shader = preload("res://shaders/broken_works.gdshader")
-		material.set_shader_parameter("patrol_cut", map == 1)
-		material.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
-		material.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
-		material.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(map) * PI / 180.0).z)
-		material.set_shader_parameter("mineral", Color("6c6260") if map == 1 else SectorBackdrop.ROCK_TINTS[map])
-		material.set_shader_parameter("running_light", Color("50e2de") if map == 1 else Color("ffa14c"))
+		material = make_material(map)
 		for shape in 3:
 			var batch := MultiMesh.new()
 			batch.transform_format = MultiMesh.TRANSFORM_3D
