@@ -5,9 +5,9 @@
     "bytes": 7194900
   },
   "bigboy": {
-    "triangles": 76600,
+    "triangles": 88876,
     "materials": 15,
-    "bytes": 7731856
+    "bytes": 6608244
   },
   "defcom": {
     "triangles": 84076,
@@ -20,9 +20,9 @@
     "bytes": 6235100
   },
   "leonov": {
-    "triangles": 53244,
+    "triangles": 68616,
     "materials": 14,
-    "bytes": 7057556
+    "bytes": 5373836
   },
   "liberator": {
     "triangles": 52464,
@@ -30,9 +30,9 @@
     "bytes": 6920156
   },
   "nostromo": {
-    "triangles": 41368,
+    "triangles": 58844,
     "materials": 15,
-    "bytes": 5888532
+    "bytes": 4734352
   },
   "phoenix": {
     "triangles": 52906,
@@ -50,9 +50,9 @@
     "bytes": 5610148
   },
   "vengeance": {
-    "triangles": 69576,
+    "triangles": 93744,
     "materials": 13,
-    "bytes": 7726308
+    "bytes": 6170808
   },
   "yamato": {
     "triangles": 71084,

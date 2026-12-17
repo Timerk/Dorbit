@@ -129,28 +129,47 @@ func check_reverse_boost(pilot: Pilot, fps: int) -> void:
 	pilot.energy = energy
 
 
+## Havenframe also uses the green lens material on the underside.
+## Measure only the aft face of each drive.
+func lens_pair(points: PackedVector3Array) -> Array[AABB]:
+	var lenses: Array[AABB] = []
+	var aft := -INF
+	for point in points:
+		aft = maxf(aft, point.z)
+	for side in [-1, 1]:
+		var bounds := AABB()
+		var found := false
+		for point in points:
+			if point.x * side > 0.0 and point.z >= aft - 0.04:
+				bounds = bounds.expand(point) if found else AABB(point, Vector3.ZERO)
+				found = true
+		if found:
+			lenses.append(bounds)
+	return lenses
+
+
 ## A plume can sit inside the hull bounds and still miss its nozzle.
-## Compare the two exhaust anchors to the imported drive lenses.
-func check_twin_lenses(mesh: Mesh, nozzles: Array, material: String, id: String) -> void:
+func check_drive_lenses(mesh: Mesh, nozzles: Array, material: String, id: String) -> void:
 	var lenses: Array[AABB] = []
 	for surface in mesh.get_surface_count():
 		if mesh.surface_get_material(surface).resource_name != material:
 			continue
 		var points: PackedVector3Array = mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
-		# Havenframe also uses the green lens material on the underside.
-		var aft := -INF
-		for point in points:
-			aft = maxf(aft, point.z)
-		for side in [-1, 1]:
-			var bounds := AABB()
-			var found := false
+		if id == "vengeance":
+			# Breakline's upper pair sits forward of the lower one.
+			var upper := PackedVector3Array()
+			var lower := PackedVector3Array()
 			for point in points:
-				if point.x * side > 0.0 and point.z >= aft - 0.04:
-					bounds = bounds.expand(point) if found else AABB(point, Vector3.ZERO)
-					found = true
-			if found:
-				lenses.append(bounds)
-	check(lenses.size() == 2 and nozzles.size() == 2, id + " has two distinct drive lenses and plumes")
+				if point.y > 0.0:
+					upper.append(point)
+				else:
+					lower.append(point)
+			lenses.append_array(lens_pair(upper))
+			lenses.append_array(lens_pair(lower))
+		else:
+			lenses.append_array(lens_pair(points))
+	var expected := 4 if id == "vengeance" else 2
+	check(lenses.size() == expected and nozzles.size() == lenses.size(), id + " has one plume per drive lens")
 	for lens in lenses:
 		check(nozzles.any(func(n: Array) -> bool:
 			return lens.get_center().distance_to(Vector3(n[0], n[1], n[2])) < 0.025
@@ -273,10 +292,10 @@ func run() -> void:
 		check_finish(part, id)
 		var mesh := part.mesh
 		var bounds := mesh.get_aabb()
-		if id == "liberator":
-			check_twin_lenses(mesh, nozzles, "Ion blue", id)
+		if id in ["liberator", "nostromo", "bigboy", "leonov", "vengeance"]:
+			check_drive_lenses(mesh, nozzles, "Ion blue", id)
 		elif id == "aegis":
-			check_twin_lenses(mesh, nozzles, "Green reactor lens", id)
+			check_drive_lenses(mesh, nozzles, "Green reactor lens", id)
 		check_drive(hull, mesh, id)
 		hull.free()
 		for nozzle: Array in nozzles:
