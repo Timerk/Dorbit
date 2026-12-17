@@ -35,9 +35,9 @@
     "bytes": 4734352
   },
   "phoenix": {
-    "triangles": 52906,
+    "triangles": 75698,
     "materials": 16,
-    "bytes": 6403692
+    "bytes": 5571056
   },
   "piranha": {
     "triangles": 46068,
@@ -55,8 +55,8 @@
     "bytes": 6170808
   },
   "yamato": {
-    "triangles": 71084,
+    "triangles": 95836,
     "materials": 17,
-    "bytes": 7398424
+    "bytes": 10396956
   }
 }
