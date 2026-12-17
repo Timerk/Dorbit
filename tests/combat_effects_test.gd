@@ -1123,6 +1123,7 @@ func sector_effect_checks() -> void:
 		"Two jets vent through the Scout drive")
 	var gas: Array = effect_meshes.call("fireball_material")
 	var lobes := gas.filter(func(puff): return puff.get_instance_shader_parameter("billow") == true)
+	var behind_drive: Vector3 = lobes[2].position if lobes.size() == 3 else Vector3.ZERO
 	check(gas.size() == 6 and lobes.size() == 3 and not lobes.any(func(puff): return puff.visible),
 		"Scout gas waits behind the contact flash and stays within the six-puff budget")
 	var split_tweens := get_processed_tweens().filter(func(tween: Tween): return not before_split.has(tween))
@@ -1136,9 +1137,10 @@ func sector_effect_checks() -> void:
 			tween.custom_step(0.22)
 	if lobes.size() == 3 and halves.size() == 2:
 		var burn := lobes[2] as MeshInstance3D
-		check(burn.visible and burn.position.length() > diameter
-			and burn.position.distance_to(halves[1].position) < diameter * 0.5,
-			"The late burst follows the off-axis half of the drive")
+		# Either drive may light, depending on which is still inside the chase lens.
+		check(burn.visible and burn.position.length() > diameter and halves.any(func(half):
+			return burn.position.is_equal_approx(half.position + behind_drive)),
+			"The late burst stays directly behind one of the two departing drives")
 	var anchors := halves + metal.filter(func(part): return part.mesh == SectorVisuals.effect_resource("fragment_sweep"))
 	for piece: MeshInstance3D in anchors:
 		check(trails.any(func(trail: MeshInstance3D):

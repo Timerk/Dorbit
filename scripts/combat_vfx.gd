@@ -986,7 +986,7 @@ static func wing_fire(effect: CombatEffect, size: float, wreck: Breakup) -> void
 	if venting:
 		# Two rolling lobes backlight the separated metal. Keep the centre
 		# free for the last, smaller ignition on the departing drive.
-		var span := length * reach
+		var span := length * reach * lerpf(0.78, 1.0, wreck.patrol_range)
 		fire_puff(effect, jet * span * 0.12, span * 2.9, 1.0, 0.03, wreck, null, true)
 		fire_puff(effect, -jet * span * 0.32, span * 1.92, 0.9, breach, wreck, null, true)
 		# The rising hook keeps its silhouette but loses the live ship's
@@ -1010,7 +1010,8 @@ static func wing_fire(effect: CombatEffect, size: float, wreck: Breakup) -> void
 	# Short, staggered cookoffs along the split spine.
 	if venting:
 		var drive := wreck.torn_drive if wreck.torn_drive != null else sections[1]
-		fire_puff(effect, Vector3.ZERO, length * reach * 1.68, 1.0, 0.33, wreck, drive, true)
+		var ignition := lerpf(0.37, 0.33, wreck.patrol_range)
+		fire_puff(effect, Vector3.ZERO, length * reach * 1.68, 1.0, ignition, wreck, drive, true)
 		return
 	for index in range(1, sections.size()):
 		var direction := wreck.frame.x if index % 2 == 1 else -wreck.frame.x
@@ -1035,11 +1036,9 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 		if section != null and not billow:
 			axis = section.basis.x.normalized()
 		puff.set_instance_shader_parameter("vent_axis", axis)
-		puff.set_instance_shader_parameter("compression", 0.84 if delay == 0.0 else (0.36 if jet else 0.68))
-		lifetime = 0.3 if delay == 0.0 else 0.52
+		puff.set_instance_shader_parameter("compression", 0.08 if billow else (0.84 if delay == 0.0 else 0.68))
 		if billow:
-			puff.set_instance_shader_parameter("compression", 0.08)
-			lifetime = 0.43 if section != null else 0.53
+			lifetime = 0.43 if section != null else lerpf(0.41, 0.53, wreck.patrol_range)
 			offset -= wreck.frame.z * scale * 0.19
 			puff.position = offset
 		elif section != null:
@@ -1048,6 +1047,7 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 		else:
 			# Depth-tested gas can backlight a rolling shoulder without
 			# washing out its broad face on either renderer.
+			lifetime = 0.3 if delay == 0.0 else 0.52
 			offset -= wreck.frame.z * scale * 0.28
 			puff.position = offset
 	elif wreck != null:

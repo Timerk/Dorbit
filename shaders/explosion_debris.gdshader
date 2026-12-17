@@ -90,6 +90,9 @@ void fragment() {
 		// recedes to the inboard seam instead of lighting the whole plate.
 		exposed = mix(exposed, joint + cut * fracture * (0.18 + 0.5 * grain) + seam * 0.24, charred);
 		EMISSION += hot * exposed * (1.72 + 1.5 * soot + seam * 0.34) * h;
+		// Thin copper flecks trace the cooling silhouette against dark rocks.
+		float scale_edge = smoothstep(0.86, 0.99, u) * smoothstep(0.38, 0.7, grain);
+		EMISSION += vec3(0.94, 0.19, 0.032) * scale_edge * charred * h;
 		if (reactor) {
 			// Both halves share the same local datum and meet at z = 0.
 			// The breach travels from the first released mount to the last.

@@ -12,7 +12,9 @@ varying float front;
 void vertex() {
 	shell = normalize(VERTEX);
 	float t = progress;
-	front = 1.96 * (1.0 - pow(1.0 - t, 3.1));
+	// Hold a tight dimple for the first two frames before it fans out.
+	float travel = t * smoothstep(0.0, 0.18, t);
+	front = 1.96 * (1.0 - pow(1.0 - travel, 3.1));
 	float a = acos(clamp(shell.z, -1.0, 1.0));
 	float fold = exp(-12.0 * (a - front) * (a - front));
 	float dent = exp(-a * a * 16.0 - t * 9.0);
@@ -37,6 +39,7 @@ void fragment() {
 	float ridge = exp(-abs(u) * 31.0) + 0.54 * exp(-abs(u + 0.22 + 0.09 * roll) * 41.0);
 	float veil = exp(-abs(u + 0.16) * 5.2);
 	float gain = crown * (1.0 - smoothstep(0.33, 0.93, t)) * (0.79 + 0.21 * charge);
+	gain *= smoothstep(0.0, 0.12, t);
 	float crack = 0.0;
 	if (shatter > 0.5) {
 		float gap = 0.04 + 0.96 * smoothstep(0.0, 0.75, t);
@@ -50,6 +53,10 @@ void fragment() {
 	}
 	float glint = 0.80 + 0.43 * roll + 0.28 * grain;
 	float contact = exp(-angle * angle * 57.0 - t * 12.0);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Carry the thin trailing fold in the absence of HDR glow.
+	ridge *= 1.38;
+#endif
 	vec3 blue = mix(vec3(0.012, 0.14, 0.96), vec3(0.13, 0.79, 1.0), smoothstep(0.3, 1.48, glint));
 	vec3 light = blue * (0.17 * veil + 1.85 * ridge) * glint;
 	light += vec3(0.44, 0.53, 1.0) * (crack * (1.05 + glint) + ridge * smoothstep(1.0, 1.75, glint));
