@@ -1025,6 +1025,7 @@ class BrokenWorks extends Node3D:
 
 	func finish(map: int) -> void:
 		material.shader = preload("res://shaders/broken_works.gdshader")
+		material.set_shader_parameter("patrol_cut", map == 1)
 		material.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
 		material.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
 		material.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(map) * PI / 180.0).z)

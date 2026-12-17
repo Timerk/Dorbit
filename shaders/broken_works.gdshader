@@ -7,6 +7,7 @@ uniform vec3 sun_direction;
 uniform vec4 mineral : source_color;
 uniform vec4 running_light : source_color;
 uniform vec4 target;
+uniform bool patrol_cut = false;
 
 varying flat float coverage;
 varying flat float finish;
@@ -46,9 +47,17 @@ void vertex() {
 }
 
 void fragment() {
-	// Fade the distant silhouettes without a stipple pattern moving against
-	// the sky. The depth prepass keeps the foreground steel and rock solid.
+	// A translucent cut loses depth testing between its superimposed layers
+	// as soon as it falls below the opaque prepass threshold. Use the same
+	// coverage mask for every bucket, spoke and rock at a given pixel.
 	ALPHA = coverage;
+	if (patrol_cut) {
+		float threshold = fract(52.982 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+		if (coverage <= threshold) {
+			discard;
+		}
+		ALPHA = 1.0;
+	}
 	vec3 n = normalize(world_normal);
 	vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
 	vec2 uv = facet.z > max(facet.x, facet.y) ? local.xy : (facet.x > facet.y ? local.yz : local.xz);

@@ -485,6 +485,8 @@ func check_lane_passes(flight: Sector, map: int, layer: SectorBackdrop.GateDebri
 
 
 func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) -> void:
+	check(works.material.get_shader_parameter("patrol_cut") == (map == 1),
+		"Only Outer Patrol masks overlapping cutter parts during fades")
 	var source := SectorBackdrop.BrokenWorks.new()
 	source.populate(map)
 	var pivots := {}
