@@ -839,7 +839,7 @@ func draw_radar() -> void:
 	for index in range(1, cone_points.size()):
 		var angle := -PI * 0.5 - view + 2.0 * view * (index - 1) / (cone_points.size() - 2)
 		cone_points[index] = center + Vector2(cos(angle), sin(angle)) * SCOPE
-	draw_colored_polygon(cone_points, hud.tone(Color(FlightHud.AMBER, 0.07)))
+	draw_colored_polygon(cone_points, hud.tone(Color(FlightHud.AMBER, 0.11)))
 	draw_line(center - Vector2(SCOPE, 0), center + Vector2(SCOPE, 0), hud.tone(Color(FlightHud.MUTED, 0.12)))
 	draw_line(center - Vector2(0, SCOPE), center + Vector2(0, SCOPE), hud.tone(Color(FlightHud.MUTED, 0.12)))
 	# Keep the forward cue outside even an elevated contact's selection ring.

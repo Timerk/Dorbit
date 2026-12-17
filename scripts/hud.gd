@@ -41,10 +41,11 @@ const NOTICE_GAP := 0.25
 ## Notice ids drawn as red, pulsing alerts.
 const ALERTS := ["disconnected", "cargo_full", "exit_sealed"]
 const SEGMENTS := 10
-## Flight core arcs around the aim point, in reticle units.
+## Flight core arcs around the aim point, in HUD units.
 const CORE_RADIUS := 92.0
 const CORE_SPAN := 0.48
 const CORE_FADE := 0.35
+const CORE_CALM := 0.45
 const HULL_WARNING := 0.3
 const SHIELD_RECOVERY_TIME := 2.0
 const SHIELD_RECOVERY_TAG := "SHIELD REGEN"
@@ -299,7 +300,10 @@ func _process(delta: float) -> void:
 	else:
 		combat_remaining = maxf(0.0, combat_remaining - delta)
 	ship_boost.update(player.energy, 100.0, delta)
-	var core_goal := 1.0 if flying and core_wanted() else 0.0
+	# Full strength in a fight or under hull warning; a quiet reminder of damage otherwise.
+	var core_goal := 0.0
+	if flying and core_wanted():
+		core_goal = 1.0 if combat_focus() or hit_flash > 0.0 or layout.editing or player.hull <= player.max_hull * HULL_WARNING else CORE_CALM
 	core_alpha = core_goal if sector.settings.reduce_motion else move_toward(core_alpha, core_goal, delta / CORE_FADE)
 	if player.alive and (shield_lost or hull_lost):
 		hit_flash = HudMeter.FLASH_TIME
@@ -1513,6 +1517,10 @@ func draw_flight() -> void:
 	if layout.begin_draw(self, "ship"):
 		draw_ship_panel(warning_visible)
 		layout.end_draw(self)
+	# The flight core keeps its radius when the pilot enlarges the reticle,
+	# but hides with it.
+	if layout.shown("reticle") and not idle_dot:
+		draw_flight_core(center)
 	if layout.begin_draw(self, "reticle"):
 		draw_reticle(center, idle_dot)
 		layout.end_draw(self)
@@ -1534,7 +1542,6 @@ func draw_reticle(center: Vector2, idle_dot: bool) -> void:
 		draw_circle(center, 2.0, tone(AMBER))
 		return
 	var engaged := sector.auto_fire and is_instance_valid(sector.target) and sector.target.alive and sector.weapon_status.is_empty()
-	draw_flight_core(center)
 	var reach := 16.0 if engaged else 13.0
 	for direction: Vector2 in CROSS:
 		draw_line(center + direction * 4.0, center + direction * reach, tone(DAMAGE_OUTLINE), 4.0)
