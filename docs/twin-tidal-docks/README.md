@@ -29,8 +29,8 @@ two clients connected to the same local dedicated server.
 
 ## Runtime asset
 
-The local authoring archive is `art/Twin Tidal Docks - playable 04`, derived
-from `art/Twin Tidal Docks - playable 03` and `art/Twin Tidal Docks - prototype 04`.
+The local authoring archive is `art/Twin Tidal Docks - playable 05`, derived
+from `art/Twin Tidal Docks - playable 04` and `art/Twin Tidal Docks - prototype 04`.
 The client loads the packed Godot scene and mipmapped sky in
 `assets/sector/tidal`. The authoring scene,
 cameras, offline flight tracks and concept images stay in the archive.
@@ -41,6 +41,8 @@ The mesh has one surface per spatial batch. Its vertex colours encode
 reflectance with baked contact shading and lamp intensity. UV selects the
 surface finish and encodes metallic response and roughness. UV.x offsets
 of 2, 4, 6 and 8 identify the apron, alloy, paint and ceramic respectively.
+Offset 10 identifies the arrival covers. They use the apron finish with
+smaller tread plates and worn lips inside each removable frame.
 The three exterior finishes reflect the filtered dust sky and approximate
 the planet and sun as broad highlights. Keep workshop walls and posts
 below the roof skins. The asset test checks for one permanent surface
@@ -49,6 +51,17 @@ local warm and cool light spill. Five work lights illuminate the
 pad and moving hull. Each distance band drops complete fittings with
 hysteresis. The permanent band keeps the tower profiles, amber guides,
 crossbeam and keel.
+
+The amber bends share cross sections along each sweep. The darker centre
+coupling and the stepped marker supports stay in the permanent mesh. Keep
+the tower floor runners clear of the supporting slab. The original 1 cm
+separation produced alternating triangles in Compatibility when looking
+down from the east tower. To reproduce, move sideways at (99, 95, -240) m
+relative to the station while facing (54, 60, -280) m. The asset test
+samples the floor and both sides of the arrival threshold. The floor
+runners and the orange panels at the tower feet use satin metal with
+authored roughness above 0.6. They retain the broad environment reflection
+to avoid horizontal bands in the shadow of the towers on Forward+.
 
 The outboard workshop shells retain recessed backs in the permanent band.
 The next two bands add the service bays, cooling equipment, underdeck

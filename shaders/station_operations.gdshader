@@ -2,7 +2,8 @@ shader_type spatial;
 render_mode cull_disabled;
 
 // One finish per batch. COLOR stores sqrt(linear reflectance) and lamp power.
-// UV stores metal response (+2 apron, +4 alloy, +6 paint, +8 ceramic) and microfacet roughness.
+// UV stores metal response (+2 apron, +4 alloy, +6 paint, +8 ceramic,
+// +10 arrival covers) and microfacet roughness.
 varying vec3 face_normal;
 varying vec3 local;
 
@@ -112,19 +113,27 @@ void fragment() {
 	CLEARCOAT = 0.0;
 	CLEARCOAT_ROUGHNESS = 0.0;
 	float footprint = max(length(dFdx(local)), length(dFdy(local)));
-	if (metal > 3.0) {
+	bool inspection_cover = metal >= 10.0;
+	if (metal > 3.0 && !inspection_cover) {
 		if (COLOR.a == 0.0) {
 			bool coated = metal >= 6.0;
 			plating(tint, metal, rough, NORMAL, local, face_normal, mat3(VIEW_MATRIX), footprint);
-			vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
-			RADIANCE = vec4(surroundings(ray, rough), 0.84);
-			CLEARCOAT = coated ? 0.69 : 0.29;
-			CLEARCOAT_ROUGHNESS = rough;
+			// The satin tower floor and foot panels use the broad sky
+			// reflection. A second sharp lobe produces bands in shadow.
+			if (UV.y >= 0.6) {
+				metal = 0.48;
+				rough = UV.y;
+			} else {
+				vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
+				RADIANCE = vec4(surroundings(ray, rough), 0.84);
+				CLEARCOAT = coated ? 0.69 : 0.29;
+				CLEARCOAT_ROUGHNESS = rough;
+			}
 		} else {
 			metal = mod(metal, 2.0);
 		}
 	} else if (metal > 1.0) {
-		metal -= 2.0;
+		metal -= inspection_cover ? 10.0 : 2.0;
 		vec2 uv = local.xz;
 		float detail = 1.0 - smoothstep(5.0, 32.0, distance_to_eye);
 		float cloud = 0.45 * field(uv * 0.9) + 0.32 * field(uv * vec2(6, 3))
@@ -132,6 +141,31 @@ void fragment() {
 		float scars = smoothstep(0.62, 0.75, cloud) * detail;
 		tint = mix(tint * (1.35 - 0.51 * cloud), vec3(0.064, 0.071, 0.085), scars);
 		rough = 0.15 + 0.27 * cloud + 0.18 * scars;
+		if (inspection_cover) {
+			// Four courses of tread plates per removable cover, aligned
+			// with its raised rim. Keep the same worn alloy as the runway.
+			vec2 pitch = vec2(23.0, 20.0) / 4.0;
+			vec2 cell = (vec2(abs(uv.x), uv.y) - vec2(0.5, 745.0)) / pitch;
+			vec2 offset = fract(cell) - 0.5;
+			vec2 edge = (0.5 - abs(offset)) * pitch;
+			float gap = min(edge.x, edge.y);
+			float width = max(0.025, footprint * 0.55);
+			float reveal = 1.0 - smoothstep(0.02, 0.06 + width, gap);
+			float fade = min(1.0, 0.095 / width);
+			float plate = grain(floor(cell)) - 0.5;
+			float polish = field(uv * vec2(0.6, 0.08));
+			float lip = 1.0 - smoothstep(0.0, 0.08 + width, abs(gap - 0.13));
+			tint *= 1.0 + 0.18 * plate - 0.71 * reveal * fade;
+			rough = clamp(rough + 0.08 * (0.5 - polish) + 0.06 * plate
+				+ (0.23 * reveal - 0.09 * lip) * fade, 0.18, 0.59);
+			vec2 slope = edge.x < edge.y ? vec2(sign(offset.x * uv.x), 0.0)
+				: vec2(0.0, sign(offset.y));
+			slope *= (0.15 * lip - 0.07 * reveal) * fade;
+			slope += vec2(plate, polish - 0.5) * 0.04;
+			NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * vec3(slope.x, 0.0, slope.y));
+			vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
+			RADIANCE = vec4(surroundings(ray, rough), 0.52);
+		}
 	}
 	// The lamp and paint values are linear. Compatibility lights in sRGB.
 	float power = COLOR.a * 12.6;

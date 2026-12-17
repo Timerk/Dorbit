@@ -11,6 +11,13 @@ const EAVES := [
 	Vector3(-45.72, 48, 688.36), Vector3(-55, 48.96, 648.18), Vector3(-64, 48.96, 588.18),
 ]
 
+# Probe inside the covers on either side of the handoff and across the
+# tower floor. The old plinth was only 0.025 units below the metal strips.
+const DECK := [
+	Vector3(-34.8, 0.11, 754.3), Vector3(35.4, 0.11, 776.5),
+	Vector3(-7.3, 0.025, -46.1), Vector3(12.4, 0.025, 2.2), Vector3(4.5, 0.025, 43.8),
+]
+
 # Source-space probes on the three workshop steps and three suspended
 # module faces. A flush wall here would hide the service equipment.
 const SERVICE_FACES := [
@@ -39,8 +46,8 @@ func run() -> void:
 	var guides := {}
 	var bounds := AABB()
 	var backs := {}
-	var roof_hits := PackedInt32Array()
-	roof_hits.resize(EAVES.size())
+	var hits := PackedInt32Array()
+	hits.resize(EAVES.size() + DECK.size())
 	for part: GeometryInstance3D in docks.get_children():
 		var material := part.material_override as ShaderMaterial
 		if not material or not material.shader:
@@ -69,7 +76,7 @@ func run() -> void:
 				or vertices.size() != arrays[Mesh.ARRAY_TEX_UV2].size():
 			fail("A fitting lost reflectance, emission or metal response.")
 			return
-		if not check_roof_skins(vertices, indices, arrays[Mesh.ARRAY_TEX_UV], band, roof_hits):
+		if not check_skins(vertices, indices, arrays[Mesh.ARRAY_TEX_UV], band, hits):
 			return
 		if band != 0:
 			continue
@@ -105,9 +112,10 @@ func run() -> void:
 	if backs.size() != SERVICE_FACES.size():
 		fail("Missing a permanent backing behind the service equipment.")
 		return
-	for i in EAVES.size():
-		if roof_hits[i] != 1:
-			fail("Expected one permanent roof skin at %s, got %d" % [EAVES[i], roof_hits[i]])
+	var samples := EAVES + DECK
+	for i in samples.size():
+		if hits[i] != 1:
+			fail("Expected one permanent skin at %s, got %d" % [samples[i], hits[i]])
 			return
 	if bounds.size.x < 450 or bounds.size.z < 380 or bounds.position.y > -78 \
 			or left < 200 or right < left + 100 or guides.size() != 2:
@@ -121,24 +129,32 @@ func run() -> void:
 	quit()
 
 
-func check_roof_skins(vertices: PackedVector3Array, indices: PackedInt32Array,
+func check_skins(vertices: PackedVector3Array, indices: PackedInt32Array,
 		finish: PackedVector2Array, band: int, hits: PackedInt32Array) -> bool:
 	for i in range(0, indices.size(), 3):
 		var a := vertices[indices[i]]
-		if a.x > -40 or a.y < 5 or a.y > 49 or a.z > 750:
+		var deck := a.y > -0.3 and a.y < 0.2 and (a.z < 65 or a.z > 740)
+		if not deck and (a.x > -40 or a.y < 5 or a.y > 49 or a.z > 750):
 			continue
 		var b := vertices[indices[i + 1]]
 		var c := vertices[indices[i + 2]]
 		if absf(b.y - a.y) > 0.001 or absf(c.y - a.y) > 0.001:
 			continue
-		for j in EAVES.size():
-			var p: Vector3 = EAVES[j]
-			if absf(p.y - a.y) < 0.001 and Geometry2D.point_is_inside_triangle(
+		var samples := DECK if deck else EAVES
+		for j in samples.size():
+			var p: Vector3 = samples[j]
+			var clearance := 0.25 if deck and p.z < 65 else 0.001
+			if absf(p.y - a.y) < clearance and Geometry2D.point_is_inside_triangle(
 					Vector2(p.x, p.z), Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)):
-				if band != 0 or finish[indices[i]].x < 4.0:
-					fail("Gallery roof at %s needs a permanent metal surface" % p)
+				var tag := 10.0 if deck and p.z > 740 else 4.0
+				var surface := finish[indices[i]]
+				if deck and p.z < 65 and surface.y < 0.6:
+					fail("Tower floor at %s lost its satin finish." % p)
 					return false
-				hits[j] += 1
+				if band != 0 or surface.x < tag or absf(p.y - a.y) > 0.001:
+					fail("Missing finish or competing surface at %s (height %s)" % [p, a.y])
+					return false
+				hits[j + (EAVES.size() if deck else 0)] += 1
 	return true
 
 
