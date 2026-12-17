@@ -113,10 +113,15 @@ func run() -> void:
 	enemy.engaged = true
 	enemy.respawn = 2.5
 	var alien := combat.pack_alien(enemy)
+	# The wire format rounds half steps away from zero. Vector3.snapped
+	# rounds negative ties up, so random homes occasionally failed here.
+	var step := 1.0 / SnapshotCodec.POSITION_SCALE
+	alien["position"] = Vector3(-32.0 - step * 0.5, 32.0 + step * 0.5, -12.0 + step * 0.25)
 	var alien_entry := SnapshotCodec.alien_entry(alien, 9)
 	var alien_packet := SnapshotCodec.encode_world(9, 0, 1, {SnapshotCodec.alien_key(alien_entry): alien_entry})[0]
 	world = SnapshotCodec.decode_world(alien_packet)
-	alien["position"] = alien["position"].snapped(Vector3.ONE / SnapshotCodec.POSITION_SCALE)
+	alien["position"] = Vector3(-32.0 - step, 32.0 + step, -12.0)
+	check(world["aliens"][enemy.alien_id]["position"] == alien["position"], "Alien positions round signed half steps away from zero")
 	alien["since_hit"] = minf(alien["since_hit"], SnapshotCodec.HIT_TIME_LIMIT)
 	check(world["aliens"][enemy.alien_id]["profile"] == 9 and same(SnapshotCodec.alien_state(world["aliens"][enemy.alien_id], SnapshotCodec.alien_profile(alien)), alien), "Alien state and profile revision pack and unpack")
 	check(SnapshotCodec.decode_world(alien_packet.slice(0, 8)).is_empty() and SnapshotCodec.decode_world(alien_packet + PackedByteArray([0])).is_empty(), "Short or oversized packets are rejected")
