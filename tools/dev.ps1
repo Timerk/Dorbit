@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('setup', 'check', 'build', 'web', 'run', 'background', 'editor', 'bot')]
+    [ValidateSet('setup', 'import', 'check', 'build', 'web', 'run', 'background', 'editor', 'bot')]
     [string]$Task = 'run'
 )
 
@@ -122,6 +122,19 @@ function Invoke-Godot([string[]]$EngineArgs) {
     }
 }
 
+function Invoke-ProjectImport {
+    # CI manages its own validated cache. Existing worktrees stay incremental.
+    $imported = Join-Path $projectRoot '.godot/imported'
+    if ($useCiCache -or $env:DORBIT_NO_IMPORT_CACHE -eq '1' -or
+        -not (Test-Path -LiteralPath (Join-Path $projectRoot '.git')) -or
+        (Get-ChildItem -LiteralPath $imported -File -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+        Invoke-Godot @('--headless', '--path', $projectRoot, '--editor', '--import')
+        return
+    }
+    & python (Join-Path $PSScriptRoot 'import-cache.py') local --project $projectRoot --engine $engine
+    if ($LASTEXITCODE -ne 0) { throw 'Local Godot import failed.' }
+}
+
 function Get-ProtocolFingerprint([string]$Executable, [string]$Label) {
     $validationDir = Join-Path $projectRoot 'build/validation'
     New-Item -ItemType Directory -Force -Path $validationDir | Out-Null
@@ -162,15 +175,16 @@ if ($Task -eq 'run' -and ($env:CODEX_THREAD_ID -or $env:CODEX_SESSION_ID)) {
 }
 
 switch ($Task) {
+    'import' { Invoke-ProjectImport }
     'check' {
-        Invoke-Godot @('--headless', '--path', $projectRoot, '--editor', '--import')
+        Invoke-ProjectImport
         & python (Join-Path $PSScriptRoot 'check-game.py') $engine --suite windows
         if ($LASTEXITCODE -ne 0) { throw 'Game validation failed.' }
     }
     'build' {
         Get-ExportTemplates @('windows_release_x86_64.exe', 'windows_debug_x86_64.exe')
         New-Item -ItemType Directory -Force -Path (Join-Path $projectRoot 'build/windows') | Out-Null
-        Invoke-Godot @('--headless', '--path', $projectRoot, '--editor', '--import')
+        Invoke-ProjectImport
         Invoke-Godot @('--headless', '--path', $projectRoot, '--export-release', 'Windows Desktop')
         $sourceProtocol = Get-ProtocolFingerprint $engine 'source'
         $releaseProtocol = Get-ProtocolFingerprint (Join-Path $projectRoot 'build/windows/Dorbit.exe') 'release'
@@ -212,7 +226,7 @@ switch ($Task) {
         $webDir = Join-Path $projectRoot 'build/web'
         if (Test-Path -LiteralPath $webDir) { Remove-Item -LiteralPath $webDir -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $webDir | Out-Null
-        Invoke-Godot @('--headless', '--path', $projectRoot, '--editor', '--import')
+        Invoke-ProjectImport
         Invoke-Godot @('--headless', '--path', $projectRoot, '--export-release', 'Web', (Join-Path $webDir 'index.html'))
         Invoke-Godot @('--headless', '--path', $projectRoot, '--script', 'res://tools/export_notices.gd', '--', 'res://build/web/THIRD_PARTY_NOTICES.txt')
         # Record the programs the page compiles in the background on a first visit.
@@ -224,6 +238,9 @@ switch ($Task) {
         Write-Host 'Serve it with: python -m http.server 8060 --directory build/web'
     }
     'background' {
+        if (-not $useCiCache -and -not (Test-Path -LiteralPath (Join-Path $projectRoot '.godot/imported'))) {
+            Invoke-ProjectImport
+        }
         # A plain launch is a bounded smoke test. Scripts normally quit themselves.
         if (-not $args.Count) { $args = @('--quit-after', '300') }
         & python (Join-Path $PSScriptRoot 'background.py') --temporary-profile $engine --path $projectRoot --audio-driver Dummy --max-fps 60 @args
