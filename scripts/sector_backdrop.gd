@@ -195,9 +195,19 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		13.0, sun_direction)
 	if map in [1, 6]:
 		dust_ring(root, planet_position, radius, theme["atmosphere"], sun_direction)
+	if map == 1:
+		var quarry := PatrolQuarry.new()
+		quarry.name = "PatrolQuarry"
+		quarry.flight = parent as Sector
+		root.add_child(quarry)
+		quarry.build(sun_direction)
 	asteroid_belt(root, map, parent.settings if parent is Sector else null)
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
+	if map == 1:
+		# Keep the drifting foreground veil thin over the dark working faces.
+		var clouds := root.get_node("NebulaClouds") as MultiMeshInstance3D
+		(clouds.material_override as ShaderMaterial).set_shader_parameter("density", 0.10)
 	mineral_grit(root, map, sun_direction)
 	if map in [1, 2]:
 		gate_debris(root, map, parent.settings if parent is Sector else null)
@@ -208,6 +218,64 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		works.populate(map)
 		works.finish(map)
 	return root
+
+
+class PatrolQuarry extends Node3D:
+	var flight: Sector
+	var wheel: MeshInstance3D
+
+	func build(sun_direction: Vector3) -> void:
+		var model := (load("res://assets/sector/patrol-quarry.glb") as PackedScene).instantiate()
+		add_child(model)
+		var surface := ShaderMaterial.new()
+		surface.shader = preload("res://shaders/patrol_quarry.gdshader")
+		surface.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
+		surface.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
+		surface.set_shader_parameter("sun_direction", sun_direction)
+		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+			part.material_override = surface
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wheel = model.get_node("Buckets")
+		for bench: String in ["Benches", "Tailings"]:
+			add_dust(model.get_node(bench))
+
+	func add_dust(bench: MeshInstance3D) -> void:
+		# Dust kicked up along each haul road. Use the existing soft gas
+		# pipeline, with smaller, warm wisps anchored to the terraces.
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.use_custom_data = true
+		batch.mesh = QuadMesh.new()
+		batch.instance_count = 40
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 339
+		var depot := bench.name == "Tailings"
+		for i in batch.instance_count:
+			var row := i % 5
+			var pos := Vector3(rng.randf_range(-1630, -800 + row * 290), -260 - 207 * row, 680 + row * 76)
+			var width := rng.randf_range(185, 415)
+			var scale_factor := 0.78 if depot else 1.10
+			pos *= scale_factor
+			if depot:
+				pos.x *= -1.0
+			width *= scale_factor
+			batch.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * width), pos))
+			batch.set_instance_custom_data(i, Color(rng.randf(), 0, 0))
+		var haze := ShaderMaterial.new()
+		haze.shader = preload("res://shaders/nebula_cloud.gdshader")
+		haze.set_shader_parameter("gas_cool", Color("9f7640"))
+		haze.set_shader_parameter("gas_light", Color("f5bd74"))
+		haze.set_shader_parameter("density", 0.13)
+		var dust := MultiMeshInstance3D.new()
+		dust.multimesh = batch
+		dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dust.material_override = haze
+		dust.extra_cull_margin = 210.0
+		bench.add_child(dust)
+
+	func _process(delta: float) -> void:
+		if is_visible_in_tree() and flight and not flight.settings.reduce_motion:
+			wheel.rotation.z = wrapf(wheel.rotation.z + delta * 0.025, -PI, PI)
 
 
 static func build_structures(root: Node3D, map: int) -> void:
@@ -224,8 +292,8 @@ static func build_structures(root: Node3D, map: int) -> void:
 		# apparent size or position on approach from Outpost 01.
 		var approach := SectorMaps.arrival(map, 0, 2) - SectorMaps.origin(map)
 		planet_collectors(root, planet_position, radius, 2, approach, 0.76)
-		human_relay(root, Vector3(-1500, 80, -2100), 1.3)
-		derelict(root, Vector3(-1800, -410, -1600), Vector3(0.3, 0.7, 0.5), 2.8)
+		human_relay(root, Vector3(-950, 80, -2810), 1.3)
+		derelict(root, Vector3(-1800, -520, -1320), Vector3(0.3, 0.7, 0.5), 2.8)
 		derelict(root, Vector3(1350, 180, 1500), Vector3(0.1, -0.6, 0.25), 1.5)
 	elif map == 2:
 		planet_collectors(root, planet_position, radius, 1)
@@ -285,7 +353,9 @@ static func activate(parent: Node3D, map: int) -> void:
 	# Compatibility lacks the bloom, TAA and haze that soften the painted dust lanes.
 	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	surface.set_shader_parameter("edge_softness", COMPATIBILITY_SKY_SOFTNESS if compatibility else 0.0)
-	surface.set_shader_parameter("nebula_gain", COMPATIBILITY_NEBULA_GAIN if compatibility else 1.0)
+	# Only the visible gas changes here. The radiance cubemap ignores this gain.
+	var gain := COMPATIBILITY_NEBULA_GAIN if compatibility else 1.0
+	surface.set_shader_parameter("nebula_gain", gain * 0.49 if map == 1 else gain)
 	surface.set_shader_parameter("highlight_reduction", 0.0 if OS.has_feature("web") else 0.32)
 	# Match the metal and rock highlights to the sector's stellar light.
 	var sun := parent.get_node("Sun") as DirectionalLight3D
@@ -958,13 +1028,17 @@ class BrokenWorks extends Node3D:
 		material.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
 		material.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
 		material.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(map) * PI / 180.0).z)
-		material.set_shader_parameter("mineral", SectorBackdrop.ROCK_TINTS[map])
+		material.set_shader_parameter("mineral", Color("6c6260") if map == 1 else SectorBackdrop.ROCK_TINTS[map])
 		material.set_shader_parameter("running_light", Color("50e2de") if map == 1 else Color("ffa14c"))
 		for shape in 3:
 			var batch := MultiMesh.new()
 			batch.transform_format = MultiMesh.TRANSFORM_3D
 			batch.use_custom_data = true
-			if shape == STONE:
+			if shape == STONE and map == 1:
+				var cut := (load("res://assets/sector/patrol-strata.glb") as PackedScene).instantiate()
+				batch.mesh = (cut.get_child(0) as MeshInstance3D).mesh
+				cut.free()
+			elif shape == STONE:
 				batch.mesh = SectorBackdrop.belt_meshes[0]
 			else:
 				var source := Geometry.panel if shape == PANEL else Geometry.cylinder
@@ -1074,6 +1148,13 @@ class BrokenWorks extends Node3D:
 					part(PANEL, hook + Vector3.LEFT * 11.6, Vector3(0.4, 1, 4), LAMP)
 			return
 		var count := 4 + i % 4
+		# Seat the clamp teeth on a common spine pinned through the cut.
+		var spine := Vector3(-11, -11, 10)
+		var end := spine + Vector3(0, 5, -3) * count
+		pipe(spine, end, 3.2, FRAME)
+		for foot: Vector3 in [spine, end]:
+			pipe(foot, foot + Vector3(17, 0, -4), 2.4, OCHRE)
+			pipe(foot, foot + Vector3.LEFT * 5, 1.65, STEEL)
 		for j in count:
 			var clamp_base := Vector3(-14, -10 + 5 * j, 9 - j * 3)
 			part(PANEL, clamp_base, Vector3(10, 4.3, 9), STEEL if j % 3 else OCHRE)
@@ -1239,7 +1320,8 @@ static func wreckage_field(parent: Node3D, map: int) -> void:
 		var x := float(index)*52-310
 		frame.tube(Vector3(x,15,-30),Vector3(x+50,65,-30),3,1)
 		frame.tube(Vector3(x,15,30),Vector3(x+50,65,30),3,1)
-	frame.finish(parent,"LostDefensePlatform",Vector3(-1600,30,-1900),Vector3(0.1,0.15,-0.25),palette())
+	var position := Vector3(2230, -615, -1490) if map == 1 else Vector3(-1600, 30, -1900)
+	frame.finish(parent,"LostDefensePlatform",position,Vector3(0.1,0.15,-0.25),palette())
 
 
 ## The M2 gate looks across the port side of a severed stern. Keep the break

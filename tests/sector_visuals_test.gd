@@ -239,6 +239,9 @@ func check_campaign_backdrops() -> void:
 		check(backdrop.is_visible_in_tree() and backdrop.position == SectorMaps.origin(map), "Current map backdrop follows its sector origin")
 		check(backdrop.find_children("*", "CollisionObject3D", true, false).is_empty(), "Background landmarks add no collision or targeting bodies")
 		check_asteroid_art(flight, backdrop, map)
+		check(backdrop.has_node("PatrolQuarry") == (map == 1), "Only Outer Patrol runs the bucket wheel")
+		if map == 1:
+			check_quarry(flight, backdrop.get_node("PatrolQuarry"))
 		check(backdrop.has_node("SeveredDrive") == (map == 2), "Only Debris Fields has the severed drive")
 		if map == 2:
 			check_freighter_finish(backdrop.get_node("DerelictFreighter"))
@@ -778,6 +781,26 @@ func frontier_screen_point(view: Projection, point: Vector3) -> Vector2:
 	if clip.w <= 0.0:
 		return Vector2(-1, -1)
 	return Vector2(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w)
+
+
+func check_quarry(flight: Sector, quarry: SectorBackdrop.PatrolQuarry) -> void:
+	var wheel := quarry.wheel
+	var start := wheel.transform
+	var reduced := flight.settings.reduce_motion
+	flight.settings.reduce_motion = false
+	quarry._process(1.0)
+	var moving := wheel.transform
+	check(moving.origin == start.origin and moving.basis.z.is_equal_approx(start.basis.z)
+		and not moving.basis.x.is_equal_approx(start.basis.x), "Buckets turn on the fixed axle")
+	flight.settings.reduce_motion = true
+	quarry._process(1.0)
+	check(wheel.transform == moving, "Reduce motion stops the quarry drive")
+	flight.settings.reduce_motion = reduced
+	wheel.transform = start
+	var radius := 0.0
+	for vertex in wheel.mesh.get_faces():
+		radius = maxf(radius, vertex.length())
+	check(start.origin.length() - radius > Sector.MAP_RADIUS, "The full wheel sweep clears safe space")
 
 
 func check_background_bounds(node: Node, origin: Vector3) -> void:
