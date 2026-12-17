@@ -363,6 +363,31 @@ static func _create_effect_resource(key: String) -> Resource:
 	if key.begins_with("fragment_"):
 		return CombatVfx.hull_fragment(key.trim_prefix("fragment_"))
 	match key:
+		"pilot_crest_material":
+			var crest := ShaderMaterial.new()
+			crest.shader = preload("res://shaders/pilot_crest.gdshader")
+			crest.render_priority = 1
+			return crest
+		"wake_material":
+			var wake := ShaderMaterial.new()
+			wake.shader = preload("res://shaders/wreck_wake.gdshader")
+			return wake
+		"surge_material":
+			var surge := ShaderMaterial.new()
+			surge.shader = preload("res://shaders/shield_surge.gdshader")
+			surge.render_priority = 1
+			return surge
+		"fracture_material":
+			var fracture := ShaderMaterial.new()
+			fracture.shader = preload("res://shaders/scout_fracture.gdshader")
+			return fracture
+		"spall":
+			return CombatVfx.spall_mesh()
+		"spall_material":
+			var spall := ShaderMaterial.new()
+			spall.shader = preload("res://shaders/hull_spall.gdshader")
+			spall.render_priority = 1
+			return spall
 		"beam_low", "beam_high":
 			var beam := CylinderMesh.new()
 			beam.top_radius = 0.055

@@ -6,6 +6,7 @@ render_mode cull_disabled, shadows_disabled;
 
 instance uniform float heat = 1.0;
 instance uniform float joint_heat = 0.0;
+instance uniform float charring = 0.0;
 instance uniform float seed = 0.0;
 instance uniform vec4 plating : source_color = vec4(0.52, 0.65, 0.8, 1.0);
 instance uniform vec4 rim_paint : source_color = vec4(0.0);
@@ -68,6 +69,10 @@ void fragment() {
 		float joint = joint_heat * (1.0 - smoothstep(0.04, 0.16, UV.y));
 		float exposed = max(joint, cut * fracture);
 		vec3 paint = mix(plating.rgb, rim_paint.rgb, rim_paint.a);
+		// Darken the enamel in broken patches as the Scout's drive vents.
+		// The cold hook on a live ship and other classes keep their finish.
+		float charred = smoothstep(0.0, 0.54, charring * 1.36 - 0.86 * soot);
+		paint = mix(paint, vec3(0.012, 0.008, 0.006), charred);
 		vec3 steel = vec3(0.046, 0.074, 0.11) * (0.66 + soot);
 		float bevel = COLOR.b * (1.0 - outer);
 		ALBEDO = mix(steel, paint * 0.34, outer);
@@ -79,7 +84,15 @@ void fragment() {
 		float glint = smoothstep(0.78, 0.98, u);
 		EMISSION = mix(steel, paint * (0.75 + 0.38 * soot + glint * 0.84), outer);
 		EMISSION += bevel * vec3(0.17, 0.27, 0.39);
+		EMISSION *= 1.0 - 0.88 * charred;
+		ALBEDO *= 1.0 - 0.71 * charred;
+		// The spar's red vertex mask spans the entire root. Hot metal
+		// recedes to the inboard seam instead of lighting the whole plate.
+		exposed = mix(exposed, joint + cut * fracture * (0.18 + 0.5 * grain) + seam * 0.24, charred);
 		EMISSION += hot * exposed * (1.72 + 1.5 * soot + seam * 0.34) * h;
+		// Thin copper flecks trace the cooling silhouette against dark rocks.
+		float scale_edge = smoothstep(0.86, 0.99, u) * smoothstep(0.38, 0.7, grain);
+		EMISSION += vec3(0.94, 0.19, 0.032) * scale_edge * charred * h;
 		if (reactor) {
 			// Both halves share the same local datum and meet at z = 0.
 			// The breach travels from the first released mount to the last.

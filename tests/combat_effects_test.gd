@@ -367,7 +367,12 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 	var connected := alien.kind in ["Scout", "Sentinel"]
 	var mains: int = {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind]
 	var sections := 0
+	var fragments := 0
 	for part: MeshInstance3D in effect.get_children():
+		# The gas ribbons share the draw budget but have no metal or torn root.
+		if part.material_override == SectorVisuals.effect_resource("wake_material"):
+			continue
+		fragments += 1
 		var bounds := part.mesh.get_aabb().size * part.scale
 		check(bounds.length() < width * 0.48, alien.kind + " fragments stay under half the wingspan at any angle")
 		if bounds.x > width * 0.19:
@@ -393,7 +398,7 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 	var extra_sections: int = {"Scout": 2, "Sentinel": 3, "Heavy": 0}[alien.kind]
 	check(lead.scale.x > width * 0.28 and sections == mains + extra_sections,
 		alien.kind + " keeps its main sections and full-width pieces of the connected wing")
-	check(effect.get_child_count() >= 5 and effect.get_child_count() <= 8, alien.kind + " stays inside the draw budget")
+	check(fragments >= 5 and effect.get_child_count() <= 8, alien.kind + " keeps five or more solid fragments within eight debris draws")
 	effect.free()
 
 	# Record both geometry and launch transforms to catch accidental global RNG use.
@@ -512,6 +517,9 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 	check(spread > width * limits.x and spread < width * limits.y and pieces[0].transform.is_equal_approx(pieces[mains].transform)
 		and pieces[1].transform.is_equal_approx(pieces[mains + 1].transform),
 		alien.kind + " wings stay assembled as they clear the first flash")
+	if alien.kind == "Scout":
+		check(pieces.all(func(piece: MeshInstance3D): return piece.get_instance_shader_parameter("charring") > 0.4),
+			"The Scout's detached enamel darkens while its shoulder, blade and spar still share a pose")
 	if alien.kind == "Heavy":
 		var held := frame * pieces[1].position / width
 		check(first_position.x - mount > 0.19 and absf(held.x + mount) < 0.04 and pieces[2].transform == pieces[3].transform
@@ -862,6 +870,43 @@ func snapshot_breakup_checks() -> void:
 	await process_frame
 
 
+func moving_shot_checks(player: Pilot, enemy: Alien) -> void:
+	var origin := player.position
+	var destination := enemy.position
+	SectorVisuals.laser(sector, origin - player.basis.z * 3.0, destination, false, "x3", true)
+	var bolt := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	check(bolt.beam.get_instance_shader_parameter("fork") == 1.0, "High local laser has the full discharge fork")
+	SectorVisuals.laser(sector, destination + Vector3.UP * 30.0, origin, true)
+	var remote := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	check(bolt.beam.get_instance_shader_parameter("crossfire") != true, "Shots from another direction keep the full pulse")
+	remote.free()
+	SectorVisuals.laser(sector, destination, origin, true)
+	var reply := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	check(bolt.beam.get_instance_shader_parameter("crossfire") == true
+		and reply.beam.get_instance_shader_parameter("crossfire") == true
+		and reply.beam.sorting_offset > bolt.beam.sorting_offset, "Opposed shots share a narrower profile with red drawn last")
+	reply.free()
+	var muzzle := bolt.global_position
+	var tip := bolt.contact.global_position
+	player.position += Vector3.RIGHT
+	enemy.position += Vector3.UP
+	bolt._process(0.02)
+	check(bolt.global_position.is_equal_approx(muzzle + Vector3.RIGHT)
+		and bolt.contact.global_position.is_equal_approx(tip + Vector3.UP),
+		"Local discharge and impact follow separate ships")
+	enemy.hide()
+	player.position += Vector3.RIGHT
+	enemy.position += Vector3.UP
+	bolt._process(0.02)
+	check(bolt.contact.global_position.is_equal_approx(tip + Vector3.UP)
+		and (bolt.beam.global_position * 2.0 - bolt.global_position).is_equal_approx(tip + Vector3.UP),
+		"The tip stays at the wreck while the muzzle travels")
+	enemy.show()
+	player.position = origin
+	enemy.position = destination
+	bolt.free()
+
+
 func sector_effect_checks() -> void:
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
@@ -874,6 +919,7 @@ func sector_effect_checks() -> void:
 	enemy.position = player.position + Vector3(0, 0, -30)
 	enemy.home_position = enemy.position
 	await process_frame
+	moving_shot_checks(player, enemy)
 	# Pooled particles: bursts reuse a fixed set of emitters and allocate nothing once warm.
 	SectorVisuals.laser(sector, player.position, enemy.position, false)
 	enemy.present_impact(false, true)
@@ -881,6 +927,11 @@ func sector_effect_checks() -> void:
 	var pool := sector.get_node_or_null(EffectParticles.POOL_NAME) as EffectParticles
 	check(pool != null, "Rendered sectors create one particle pool on first use")
 	var spray := pool.emitters["sparks"][pool.next_index["sparks"] - 1] as GPUParticles3D
+	var fan := SectorVisuals.effect_resource("spall") as ArrayMesh
+	check(fan.surface_get_array_len(0) == 72 and get_nodes_in_group("transient_feedback").any(
+		func(root_node: Node): return root_node.find_children("*", "MeshInstance3D", true, false).any(
+			func(part: MeshInstance3D): return part.mesh == fan)),
+		"High hull hits add the shared twelve-chip fan")
 	var alignment := spray.global_basis.y.normalized().dot(enemy.position.direction_to(player.position))
 	check(alignment > 0.25 and alignment < 0.7 and spray.amount_ratio < 0.8,
 		"Hull sparks form an oblique fan instead of a full burst aligned with the beam")
@@ -1011,7 +1062,7 @@ func sector_effect_checks() -> void:
 			drawn[visual.material_override] = true
 		elif visual is GPUParticles3D:
 			drawn[visual.draw_pass_1.surface_get_material(0)] = true
-	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material"]
+	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material", "spall_material", "fracture_material", "surge_material", "wake_material", "pilot_crest_material"]
 	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
 	probe.free()
 	# Blasts below the heat-ring size skip it; ship kills get one, and charred fragments fly.
@@ -1024,6 +1075,84 @@ func sector_effect_checks() -> void:
 				if visual.material_override == SectorVisuals.effect_resource(surface):
 					found.append(visual)
 		return found
+	var scout := sector.aliens[1] as Alien
+	var bank := player.model.global_basis
+	player.model.global_basis = bank.rotated(Vector3.FORWARD, 0.62)
+	var up := player.model.global_basis.y.normalized()
+	for ray: Vector3 in [Vector3.FORWARD, Vector3(1, 0.2, 0.4).normalized(), up]:
+		CombatVfx.record_contact(player, ray, false)
+		SectorVisuals.impact(player, player.position, true, true, false)
+		CombatVfx.record_contact(player, ray, false)
+		SectorVisuals.impact(player, player.position, true, true, true)
+		var crests: Array = effect_meshes.call("pilot_crest_material")
+		check(crests.size() == 2 and crests[0].get_instance_shader_parameter("shatter") == 0.0
+			and crests[1].get_instance_shader_parameter("shatter") == 1.0,
+			"Only depletion tears the pilot's crest, even when both hits damage the hull")
+		var splinters: Array = effect_meshes.call("shards_material")
+		if crests.size() == 2:
+			var frame: Basis = crests[0].global_basis.orthonormalized()
+			check(frame.z.is_equal_approx(ray) and (ray == up or frame.y.is_equal_approx(up.slide(ray).normalized())),
+				"The crest starts at the incoming ray and banks with the ship, including polar hits")
+			check(splinters.size() == 1 and splinters[0].get_instance_shader_parameter("splinters") == true
+				and splinters[0].global_basis.is_equal_approx(crests[1].global_basis),
+				"One batch of ice flecks follows the torn lips only on overload")
+		for effect in get_nodes_in_group("transient_feedback"):
+			effect.free()
+	player.model.global_basis = bank
+	SectorVisuals.impact(scout, scout.position, true, true)
+	SectorVisuals.impact(scout, scout.position, true, true, true)
+	SectorVisuals.impact(scout, scout.position, false, true)
+	var fronts: Array = effect_meshes.call("surge_material")
+	check(fronts.size() == 2 and fronts[0].get_instance_shader_parameter("shatter") == 0.0
+		and fronts[1].get_instance_shader_parameter("shatter") == 1.0,
+		"Only a depleted shield releases the wave, leakage keeps it intact and exposed armor skips it")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	var diameter := SectorVisuals.destruction_size(scout)
+	var before_split := get_processed_tweens()
+	SectorVisuals.explosion(sector, scout.position, diameter, scout)
+	var trails: Array = effect_meshes.call("wake_material")
+	var metal: Array = effect_meshes.call("debris_material")
+	check(trails.size() == 3 and metal.size() == 5, "Three Scout trails and five connected pieces fit the debris budget")
+	var halves: Array = effect_meshes.call("fracture_material")
+	check(halves.size() == 2 and halves[0].mesh == halves[1].mesh
+		and halves[0].get_instance_shader_parameter("side") == -halves[1].get_instance_shader_parameter("side"),
+		"Scout ignition cuts the shared hull along opposite sides of one seam")
+	check(effect_meshes.call("fireball_material").filter(func(puff):
+		return puff.get_instance_shader_parameter("jet") == 1.0).size() == 2,
+		"Two jets vent through the Scout drive")
+	var gas: Array = effect_meshes.call("fireball_material")
+	var lobes := gas.filter(func(puff): return puff.get_instance_shader_parameter("billow") == true)
+	var behind_drive: Vector3 = lobes[2].position if lobes.size() == 3 else Vector3.ZERO
+	check(gas.size() == 6 and lobes.size() == 3 and not lobes.any(func(puff): return puff.visible),
+		"Scout gas waits behind the contact flash and stays within the six-puff budget")
+	var split_tweens := get_processed_tweens().filter(func(tween: Tween): return not before_split.has(tween))
+	for tween: Tween in split_tweens:
+		tween.pause()
+		tween.custom_step(0.16)
+	check(lobes.size() == 3 and lobes[0].visible and lobes[1].visible and not lobes[2].visible,
+		"Pressure fills the initial blast before the detached drive ignites")
+	for tween: Tween in split_tweens:
+		if tween.is_valid():
+			tween.custom_step(0.22)
+	if lobes.size() == 3 and halves.size() == 2:
+		var burn := lobes[2] as MeshInstance3D
+		# Either drive may light, depending on which is still inside the chase lens.
+		check(burn.visible and burn.position.length() > diameter and halves.any(func(half):
+			return burn.position.is_equal_approx(half.position + behind_drive)),
+			"The late burst stays directly behind one of the two departing drives")
+	var anchors := halves + metal.filter(func(part): return part.mesh == SectorVisuals.effect_resource("fragment_sweep"))
+	for piece: MeshInstance3D in anchors:
+		check(trails.any(func(trail: MeshInstance3D):
+			return trail.visible and trail.to_global(Vector3.RIGHT * 0.5).distance_to(piece.global_position) < 0.001),
+			"The end of a burning trail follows each Scout hull half and the rising hook")
+	for tween: Tween in split_tweens:
+		if tween.is_valid():
+			tween.custom_step(0.65)
+	check(trails.all(func(trail: MeshInstance3D): return trail.is_queued_for_deletion()),
+		"The trails clear before the coasting plates detach and loot appears")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
 	SectorVisuals.explosion(sector, enemy.position, CombatVfx.SHOCKWAVE_MIN_SIZE - 1.0)
 	check(effect_meshes.call("shockwave_material").is_empty(), "Small blasts skip the shockwave")
 	SectorVisuals.explosion(sector, enemy.position + Vector3(20, 0, 0), 8.0)
@@ -1040,7 +1169,18 @@ func sector_effect_checks() -> void:
 	shake.settle()
 	var coasting_before := get_nodes_in_group("coasting_plates").size()
 	sector.settings.reduce_motion = true
-	SectorVisuals.explosion(sector, enemy.position, 10.0)
+	SectorVisuals.impact(player, player.position, true, true, true)
+	SectorVisuals.explosion(sector, scout.position, diameter, scout)
+	check(effect_meshes.call("pilot_crest_material").is_empty() and not effect_meshes.call("fireball_material").any(
+		func(puff): return puff.get_instance_shader_parameter("billow") == true),
+		"Reduced motion skips the pilot crest and the enlarged Scout ignition")
+	SectorVisuals.laser(sector, player.position, scout.position, false, "x3", true)
+	SectorVisuals.impact(scout, scout.position, true, true, true)
+	check(effect_meshes.call("surge_material").is_empty() and effect_meshes.call("wake_material").is_empty(),
+		"High with reduced motion omits the shield sweep and burning trails")
+	check(effect_meshes.call("fracture_material").is_empty()
+		and effect_meshes.call("laser_material")[0].get_instance_shader_parameter("fork") != 1.0,
+		"Reduced motion omits the rolling halves and travelling fork")
 	check(effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0 and get_nodes_in_group("coasting_plates").size() == coasting_before and not effect_meshes.call("debris_material").is_empty(),
 		"Reduce motion retains the breakup without distortion or camera shake")
 	sector.settings.reduce_motion = false

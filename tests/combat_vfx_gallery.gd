@@ -1,5 +1,6 @@
 extends SceneTree
-## Rendered combat-effect review shots; writes PNGs to build/validation/combat-vfx.
+## Diagnostic poses without HUD. Use --fixed-fps 60 for repeatable phases.
+## For a continuous HUD encounter see combat_effects_playthrough.gd --encounter.
 ## Usage: godot --path . [--rendering-method forward_plus|gl_compatibility] --script res://tests/combat_vfx_gallery.gd
 ##   -- [--gallery-tag=name] [--effects=0|1|2] [--preset=0-3] [--gallery-size=2560x1440]
 ## --preset applies a graphics preset (0 Low ... 3 Ultra) on builds that have them.
@@ -114,14 +115,17 @@ func run() -> void:
 	seed(1234)
 	var muzzle := player.position + player.global_basis * Vector3(0.9, -0.4, -2.5)
 	var muzzle_b := player.position + player.global_basis * Vector3(-0.9, -0.4, -2.5)
-	# Shield hit from a short volley.
+	# Separate the connected shot, expanding front and repeated contact.
 	enemy.reset_health()
 	SectorVisuals.laser(sector, muzzle_b, enemy.position, false)
 	enemy.present_impact(true, false)
-	await create_timer(0.07).timeout
+	await frames(2)
+	await capture("01a-discharge", true)
+	await frames(8)
+	await capture("01b-crest", true)
 	SectorVisuals.laser(sector, muzzle, enemy.position, false)
-	enemy.present_impact(true, false)
-	await create_timer(0.03).timeout
+	enemy.present_impact(true, true)
+	await frames(3)
 	await capture("01-shield")
 	await create_timer(0.6).timeout
 	clear_effects()
