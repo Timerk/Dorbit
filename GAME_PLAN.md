@@ -414,6 +414,11 @@ the screen height (1.0 at 1080p, 1.33 at 1440p, 2.0 at 2160p), and a Graphics HU
 setting offers 80%, 90%, 115% and 130% steps. Only the flight HUD layer scales.
 Lasers are hit-scan, so there is no lead indicator. Presentation reads authoritative health
 only and changes no tuning, rules or protocol.
+On 2026-12-17 the user requested a visual redesign trial of the flight HUD that keeps the
+layout, information, customization and controls. The refit gives panels an instrument-bezel
+plate with a state spine, ink titles and tracked labels with amber reserved for attention,
+large shield and hull percentages, and a flight core: shield and hull arcs beside the aim point
+during combat and damage. See [the native finish](docs/hud-design/README.md#native-finish).
 
 The sector overview supports direct clicks on contact markers, names and height lines, with hover feedback. A left click selects on release; holding left mouse and dragging at least six pixels rotates the view horizontally and vertically without selecting. Right-mouse drag also rotates. Mouse wheel zooms around the pointer from 0.6× to 3× without requiring a modifier key, with clipping inside the map panel. Reset view restores the original angle, zoom and center. These controls affect presentation only.
 

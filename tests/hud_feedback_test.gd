@@ -11,6 +11,7 @@ func run() -> void:
 	check_pool()
 	check_merging()
 	check_hit_threshold()
+	check_percent()
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
 	root.add_child(sector)
@@ -239,6 +240,7 @@ func run() -> void:
 	check(plates.used == 0 and plates.shown == 0, "Docked pilots see no flight plates")
 	check_shield_recovery(hud)
 	sector.preflight = false
+	await check_flight_core(hud)
 	sector.queue_free()
 	await process_frame
 	print("HUD feedback: %d passed, %d failed" % [checks - failures, failures])
@@ -1030,3 +1032,38 @@ func check_hit_threshold() -> void:
 	var boost := HudMeter.new(false)
 	boost.update(100, 100, 0.016)
 	check(not boost.update(20, 100, 0.016) and boost.flash == 0.0 and boost.ghost == boost.shown and boost.broken == 0.0, "Spent resources show no damage effects")
+
+
+## Card shares never round a surviving hull to zero or a damaged one to full.
+func check_percent() -> void:
+	check(FlightHud.percent(116000, 116000) == "100%" and FlightHud.percent(115952, 116000) == "99%", "A damaged hull never reads 100%")
+	check(FlightHud.percent(1, 116000) == "<1%" and FlightHud.percent(0, 1000) == "0%", "A surviving hull never reads 0%")
+	check(FlightHud.percent(5, 0) == "0%" and FlightHud.percent(30, 20) == "100%", "Shares stay within 0-100% for empty maxima and overcharge")
+
+
+## The flight core rests out of sight at full health, stays quiet while damaged
+## in calm flight and shows fully in combat.
+func check_flight_core(hud: FlightHud) -> void:
+	var player := sector.player
+	sector.paused = false
+	sector.select_target(null)
+	player.reset_health()
+	hud.combat_remaining = 0.0
+	hud.hit_flash = 0.0
+	sector.settings.reduce_motion = true
+	await process_frame
+	check(hud.core_alpha == 0.0, "The flight core rests out of sight at full health out of combat")
+	player.hull = player.max_hull * 0.6
+	hud.ship_hull.primed = false
+	await process_frame
+	await process_frame
+	check(is_equal_approx(hud.core_alpha, FlightHud.CORE_CALM), "Damage in calm flight leaves a quiet flight core")
+	hud.combat_remaining = 3.0
+	await process_frame
+	check(hud.core_alpha == 1.0, "Combat shows the full flight core")
+	player.hull = player.max_hull * 0.2
+	hud.combat_remaining = 0.0
+	await process_frame
+	check(hud.core_alpha == 1.0, "The hull warning keeps the flight core at full strength")
+	sector.settings.reduce_motion = false
+	player.reset_health()

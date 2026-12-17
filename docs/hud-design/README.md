@@ -35,21 +35,45 @@ no new ship/environment art or gameplay tuning.
 The native HUD keeps this layout and palette and adds a published-game finish
 (December 2026):
 
-- Panels sit on pooled glass plates drawn by `shaders/hud_panel.gdshader`:
-  translucent graphite with fine scanlines and grain, chamfered top-left and
-  bottom-right corners, an accent edge that warms toward the top-left corner and
-  a soft backdrop dim. Plate geometry is measured in UI units, so plates match
-  their cards at every window size under the canvas_items stretch. Hits, low
-  hull and new notices brighten the accent glow. The small speed readout has
-  its own low plate, so it stays legible over bright station hulls at launch.
-- Cards share an 18 px inset, a 40 px header rule with a short accent lead and
-  Rajdhani Bold tabular figures for changing values.
-- Shield, hull and boost use 20-segment bars. Losses show instantly with a pale
-  damage trail that holds briefly and then drains. Regeneration and repairs fill
-  smoothly. Bars flash on hits of at least 0.4% of the bar, at most every
-  0.25 s, so radiation drain does not strobe. An emptied shield flares and the
-  ship card shows SHIELDS DOWN. Boost is spent rather than damaged, so its bar
-  has no trail or flash. Below 30% hull the card, bar and screen edges pulse red.
+- Panels sit on pooled instrument plates drawn by `shaders/hud_panel.gdshader`
+  (December 2026 refit): deep graphite glass with very fine scanlines and grain,
+  chamfered top-left and bottom-right corners, a quiet hairline rim with brighter
+  corner ticks like an instrument bezel, a solid accent spine inside the left
+  edge and a soft backdrop dim. The spine carries the card's state: amber at
+  rest, cyan when shields are down, red for a hostile target or critical hull.
+  Plate geometry is measured in UI units, so plates match their cards at every
+  window size under the canvas_items stretch. Hits, low hull and new notices
+  brighten the spine and light a glow around the plate, which stays dark at rest.
+  The small speed readout has its own low plate, so it stays legible over bright
+  station hulls at launch.
+- Type has a clear hierarchy. Card titles are tracked Rajdhani Bold in ink, not
+  amber, over a hairline rule; instrument labels are small tracked capitals.
+  Changing values use Rajdhani Bold tabular figures. Amber is kept for
+  selection, range, boost and attention. Cards share an 18 px inset and a 40 px
+  header rule.
+- Shield and hull show their share as a large percentage over a thick ten-step
+  bar, with the exact value beside the label. Short cards (small windows and
+  large HUD scales) keep the percentage and the exact value on one row. A
+  surviving hull never rounds to 0% and a damaged one never shows 100%. Boost is
+  a slim inline gauge. Losses show instantly with a pale damage trail that holds
+  briefly and then drains. Regeneration and repairs fill smoothly. Bars flash on
+  hits of at least 0.4% of the bar, at most every 0.25 s, so radiation drain
+  does not strobe. An emptied shield flares and the ship card shows SHIELDS
+  DOWN. Boost is spent rather than damaged, so its gauge has no trail or flash.
+  Below 30% hull the card, bar and screen edges pulse red.
+- The flight core flanks the aim point with a shield arc (left) and a hull arc
+  (right), both filling upward with the same trails and flashes as the cards and
+  a small percentage at each side. It shows at full strength in combat, after a
+  hit and under the hull warning, at a lower strength while the ship is damaged
+  in quiet flight, and not at all at full health out of combat. It keeps its
+  radius when the pilot resizes the reticle and hides with it. The reticle keeps
+  an open centre with a dot, four ticks whose tips turn amber during automatic
+  fire, and two faint guard arcs.
+- The target card puts the target's name on the left and its range, in amber,
+  on the right; a lamp beside the fire status lights during automatic fire.
+- The radar shows the chase camera's horizontal view as a faint amber cone.
+  Quickslot tiles use the plate glass; the active slot has an amber frame with a
+  lit top edge, and unassigned slots recede.
 - Locking a target closes rotated brackets onto it, then holds them with a
   slow orbiting ring and compact shield/hull bars. Lasers are hit-scan, so there
   is no lead indicator. Hits on the locked target show a hit marker and floating

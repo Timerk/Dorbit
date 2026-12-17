@@ -3,6 +3,8 @@ extends Control
 
 const INK := Color("e3edf7")
 const MUTED := Color("93a5b5")
+## Instrument labels: a little brighter than MUTED, so small tracked caps stay legible.
+const LABEL := Color("a9bac8")
 const AMBER := Color("ff880b")
 const LINE := Color("34434b")
 const CYAN := Color("66e2ee")
@@ -907,12 +909,14 @@ func meter(point: Vector2, title: String, value: float, maximum: float, color: C
 	var ghost := state.ghost if state != null else filled
 	var bar: Rect2
 	if compact:
-		label_at(point, title, 12)
-		value_at(point + Vector2(250, 0), number(value), 16, lit)
-		bar = Rect2(point + Vector2(56, -8), Vector2(120, 6))
+		# Short cards keep the share as the main figure and the exact value beside the bar.
+		label_at(point, title, 12, LABEL)
+		value_at(point + Vector2(206, 0), number(value), 13, Color(INK, 0.78))
+		value_at(point + Vector2(250, 0), percent(value, maximum), 16, lit)
+		bar = Rect2(point + Vector2(56, -8), Vector2(96, 6))
 	else:
 		# The share reads at a glance; the exact value stays beside its label.
-		label_at(point, title, 12)
+		label_at(point, title, 13, LABEL)
 		value_at(point + Vector2(118, 0), number(value), 15, Color(INK, 0.78))
 		value_at(point + Vector2(250, 2), percent(value, maximum), 24, lit)
 		bar = Rect2(point + Vector2(0, 8), Vector2(250, 7))
@@ -1792,7 +1796,7 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	else:
 		# Boost is spent, not damaged: a slim inline gauge under the two health bars.
 		var row := origin + pitch * 2 - Vector2(0, 4)
-		label_at(row, "BOOST", 12)
+		label_at(row, "BOOST", 13, LABEL)
 		value_at(row + Vector2(250, 1), str(ceili(player.energy)), 16, AMBER)
 		var bar := Rect2(row + Vector2(62, -6), Vector2(150, 4))
 		draw_rect(bar, tone(Color(LINE, 0.8)))
