@@ -13,7 +13,9 @@ var art: TextureRect
 var amount: Label
 var selected_style: StyleBoxFlat
 var normal_style: StyleBoxFlat
-var last_selected := false
+## Unassigned flight slots recede so the usable ones read first.
+var empty_style: StyleBoxFlat
+var last_look := ""
 var picker := false
 # Values last applied; theme overrides notify even when unchanged, so skip equal states.
 var shown: Array = []
@@ -24,11 +26,14 @@ var font_color := Color.TRANSPARENT
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	toggle_mode = true
-	# Flight tiles share the HUD glass: translucent graphite with a chamfered corner.
-	selected_style = StationUi.chamfer(Color(0.09, 0.17, 0.23, 0.9), FlightHud.AMBER, 0, 6)
-	selected_style.shadow_color = Color(FlightHud.AMBER, 0.25)
-	selected_style.shadow_size = 4
-	normal_style = StationUi.chamfer(Color(0.035, 0.052, 0.066, 0.84), FlightHud.LINE, 0, 6)
+	# Flight tiles share the HUD instrument glass: deep graphite with a chamfered corner.
+	# The active slot gets an amber frame with a lit top edge.
+	selected_style = StationUi.chamfer(Color(0.075, 0.10, 0.115, 0.92), FlightHud.AMBER, 0, 6)
+	selected_style.border_width_top = 3
+	selected_style.shadow_color = Color(FlightHud.AMBER, 0.22)
+	selected_style.shadow_size = 5
+	normal_style = StationUi.chamfer(Color(0.027, 0.042, 0.054, 0.86), Color(0.24, 0.30, 0.33, 0.9), 0, 6)
+	empty_style = StationUi.chamfer(Color(0.027, 0.042, 0.054, 0.42), Color(0.24, 0.30, 0.33, 0.35), 0, 6)
 	if picker:
 		# Picker entries use the station item tiles; the flight bar keeps its HUD style.
 		selected_style = EquipmentTile.tile_style("selected")
@@ -125,12 +130,18 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 		amount.add_theme_color_override("font_color", font_color)
 	set_pressed_no_signal(active)
 	disabled = locked
-	if selected != last_selected:
-		last_selected = selected
+	var look := "selected" if selected else ("empty" if empty_slot() else "normal")
+	if look != last_look:
+		last_look = look
+		var style: StyleBoxFlat = {"selected": selected_style, "empty": empty_style, "normal": normal_style}[look]
 		for style_name: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-			add_theme_stylebox_override(style_name, selected_style if selected else normal_style)
+			add_theme_stylebox_override(style_name, style)
 		if picker and not selected:
 			add_theme_stylebox_override("hover", EquipmentTile.tile_style("hover"))
+
+
+func empty_slot() -> bool:
+	return not picker and slot >= 0 and action_id.is_empty() and not bar.slot_editing
 
 
 # Built when Godot shows the tooltip instead of on every refresh.

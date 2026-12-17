@@ -61,6 +61,8 @@ var plates: HudPlates
 var sweep_points := PackedVector2Array()
 var sweep_colors := PackedColorArray()
 var icon_points := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+## The forward view cone: centre plus an arc of points.
+var cone_points := PackedVector2Array()
 
 
 class NetworkPlot extends Control:
@@ -254,6 +256,7 @@ func _ready() -> void:
 	theme = StationUi.menu_theme()
 	plates = HudPlates.new(self)
 	sweep_points.resize(14)
+	cone_points.resize(14)
 	sweep_colors.resize(14)
 	range_less = StationUi.button(self, "-", func(): change_range(-1))
 	range_more = StationUi.button(self, "+", func(): change_range(1))
@@ -633,10 +636,11 @@ func guidance_rect() -> Rect2:
 func card(rect: Rect2, title: String, accent: Color = FlightHud.AMBER) -> void:
 	var hud := sector.hud
 	plates.add(hud.layout.to_screen(rect), accent, 0.5, hud.fade)
-	var width := 174.0 if rect == radar_rect() else rect.size.x - 24
-	label_at(self, rect.position + Vector2(14, 28), title, FlightHud.fit_pixels(title, 18, width), accent)
-	draw_line(rect.position + Vector2(14, 40), Vector2(rect.end.x - 14, rect.position.y + 40), hud.tone(FlightHud.LINE))
-	draw_line(rect.position + Vector2(14, 40), rect.position + Vector2(42, 40), hud.tone(accent), 2.0)
+	var width := 174.0 if rect == radar_rect() else rect.size.x - 32
+	var pixels := FlightHud.fit_font(FlightHud.title_font, title, 16, width)
+	draw_string(FlightHud.title_font, rect.position + Vector2(18, 28), title, HORIZONTAL_ALIGNMENT_LEFT, width, pixels, hud.tone(FlightHud.INK))
+	draw_line(rect.position + Vector2(18, 40), Vector2(rect.end.x - 14, rect.position.y + 40), hud.tone(Color(FlightHud.LINE, 0.9)))
+	draw_line(rect.position + Vector2(18, 40), rect.position + Vector2(34, 40), hud.tone(Color(accent, 0.7)), 1.0)
 
 
 func draws_instruments() -> bool:
@@ -830,6 +834,12 @@ func draw_radar() -> void:
 		var direction := Vector2(cos(angle), sin(angle))
 		var length := 5.0 if index % 6 == 0 else 2.5
 		draw_line(center + direction * (SCOPE + 1.0), center + direction * (SCOPE + 1.0 + length), hud.tone(Color(FlightHud.MUTED, 0.6 if index % 6 == 0 else 0.3)), 1.0)
+	var view := view_half_angle()
+	cone_points[0] = center
+	for index in range(1, cone_points.size()):
+		var angle := -PI * 0.5 - view + 2.0 * view * (index - 1) / (cone_points.size() - 2)
+		cone_points[index] = center + Vector2(cos(angle), sin(angle)) * SCOPE
+	draw_colored_polygon(cone_points, hud.tone(Color(FlightHud.AMBER, 0.07)))
 	draw_line(center - Vector2(SCOPE, 0), center + Vector2(SCOPE, 0), hud.tone(Color(FlightHud.MUTED, 0.12)))
 	draw_line(center - Vector2(0, SCOPE), center + Vector2(0, SCOPE), hud.tone(Color(FlightHud.MUTED, 0.12)))
 	# Keep the forward cue outside even an elevated contact's selection ring.
@@ -908,6 +918,14 @@ func draw_radar() -> void:
 
 ## Radar icons: diamonds for aliens and objectives, squares for the outpost,
 ## rings for gates, dots for pilots and a framed square for the AI wingman.
+## Half the chase camera's horizontal field of view, for the radar's view cone.
+func view_half_angle() -> float:
+	var camera := sector.player.camera
+	var view := get_viewport().get_visible_rect().size
+	var aspect := view.x / maxf(view.y, 1.0)
+	return clampf(atan(tan(deg_to_rad(camera.fov) * 0.5) * aspect), 0.3, 1.3)
+
+
 func contact_icon(point: Vector2, contact: Dictionary, color: Color) -> void:
 	var key: String = contact["key"]
 	if key.begins_with("alien"):

@@ -40,7 +40,11 @@ const NOTICE_SLIDE := 0.32
 const NOTICE_GAP := 0.25
 ## Notice ids drawn as red, pulsing alerts.
 const ALERTS := ["disconnected", "cargo_full", "exit_sealed"]
-const SEGMENTS := 20
+const SEGMENTS := 10
+## Flight core arcs around the aim point, in reticle units.
+const CORE_RADIUS := 92.0
+const CORE_SPAN := 0.48
+const CORE_FADE := 0.35
 const HULL_WARNING := 0.3
 const SHIELD_RECOVERY_TIME := 2.0
 const SHIELD_RECOVERY_TAG := "SHIELD REGEN"
@@ -53,6 +57,10 @@ const DAMAGE_OUTLINE := Color(0.015, 0.03, 0.045)
 static var digits: FontVariation
 ## Damage numbers: tabular Rajdhani Bold, slightly emboldened and condensed.
 static var combat_digits: FontVariation
+## Instrument labels: small tracked capitals that sit quietly beside values.
+static var label_font: FontVariation
+## Card titles: tracked Rajdhani Bold.
+static var title_font: FontVariation
 # Fitted sizes per string: [requested size, width, fitted size], cleared at 256 entries.
 static var fitted: Dictionary[String, Array] = {}
 
@@ -161,6 +169,8 @@ var flight_key := Vector3i(-1, -1, -1)
 var fade := 1.0
 ## Remaining seconds of the local ship's hit flash and its colour.
 var hit_flash := 0.0
+## Opacity of the flight core arcs.
+var core_alpha := 0.0
 var hit_color := CYAN
 ## Per notice id: when it appeared (x) and when it was last shown (y), for its slide-in.
 var notice_since: Dictionary[String, Vector2] = {}
@@ -190,6 +200,12 @@ func _ready() -> void:
 		combat_digits.variation_embolden = 0.45
 		combat_digits.variation_transform = Transform2D(Vector2(0.88, 0), Vector2(0, 1), Vector2.ZERO)
 		combat_digits.spacing_glyph = 1
+		label_font = FontVariation.new()
+		label_font.base_font = StationUi.FONT
+		label_font.spacing_glyph = 2
+		title_font = FontVariation.new()
+		title_font.base_font = StationUi.BOLD
+		title_font.spacing_glyph = 2
 	build_contract_panel()
 	navigation = FlightNavigation.new()
 	navigation.sector = sector
@@ -283,6 +299,8 @@ func _process(delta: float) -> void:
 	else:
 		combat_remaining = maxf(0.0, combat_remaining - delta)
 	ship_boost.update(player.energy, 100.0, delta)
+	var core_goal := 1.0 if flying and core_wanted() else 0.0
+	core_alpha = core_goal if sector.settings.reduce_motion else move_toward(core_alpha, core_goal, delta / CORE_FADE)
 	if player.alive and (shield_lost or hull_lost):
 		hit_flash = HudMeter.FLASH_TIME
 		hit_color = RED if hull_lost else CYAN
@@ -706,14 +724,46 @@ func panel(rect: Rect2, accent: Color = AMBER, glow: float = 0.5) -> void:
 
 func card_title(rect: Rect2, title: String, accent: Color = AMBER, glow: float = 0.5) -> void:
 	panel(rect, accent, glow)
-	text_at(rect.position + Vector2(18, 28), title, 18, AMBER, rect.size.x - 36)
+	title_at(rect.position + Vector2(18, 28), title, 16, INK, rect.size.x - 36)
 	divider(rect, 40.0, accent)
 
 
-## Header rule with a short accent lead, shared by every card.
+## Header hairline shared by every card. The plate's spine carries the accent;
+## a faint accent lead keeps the card's state legible on the rule itself.
 func divider(rect: Rect2, y: float, accent: Color = AMBER) -> void:
-	draw_line(rect.position + Vector2(18, y), Vector2(rect.end.x - 18, rect.position.y + y), tone(LINE))
-	draw_line(rect.position + Vector2(18, y), rect.position + Vector2(46, y), tone(accent), 2.0)
+	draw_line(rect.position + Vector2(18, y), Vector2(rect.end.x - 18, rect.position.y + y), tone(Color(LINE, 0.9)))
+	draw_line(rect.position + Vector2(18, y), rect.position + Vector2(34, y), tone(Color(accent, 0.7)), 1.0)
+
+
+## A card or instrument title in tracked bold capitals, fitted to `width`.
+func title_at(point: Vector2, text: String, size_px: int, color: Color = INK, width: float = -1.0) -> void:
+	if width > 0:
+		size_px = fit_font(title_font, text, size_px, width)
+	draw_string(title_font, point, text, HORIZONTAL_ALIGNMENT_LEFT, width, size_px, tone(color))
+
+
+## A quiet instrument label in small tracked capitals.
+func label_at(point: Vector2, text: String, size_px: int = 12, color: Color = MUTED, width: float = -1.0) -> float:
+	if width > 0:
+		size_px = fit_font(label_font, text, size_px, width)
+	draw_string(label_font, point, text, HORIZONTAL_ALIGNMENT_LEFT, width, size_px, tone(color))
+	return label_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+
+
+static func fit_font(face: Font, text: String, pixels: int, width: float) -> int:
+	while pixels > 10 and face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+		pixels -= 1
+	return pixels
+
+
+static func percent(value: float, maximum: float) -> String:
+	if maximum <= 0.0:
+		return "0%"
+	var share := clampf(value / maximum, 0.0, 1.0)
+	# Never round a surviving hull to zero or a damaged one up to full.
+	if share > 0.0 and share < 0.01:
+		return "<1%"
+	return "%d%%" % (floori(share * 100.0) if share < 1.0 else 100)
 
 
 static func number(value: float) -> String:
@@ -839,7 +889,7 @@ func paragraph(point: Vector2, content: String, width: float, pixels: int = 16, 
 
 ## Captions, key caps and notices: translucent graphite with a chamfered corner.
 static func panel_style() -> StyleBoxFlat:
-	var style := StationUi.chamfer(Color(0.035, 0.052, 0.066, 0.82), Color(LINE, 0.9), 0, 6)
+	var style := StationUi.chamfer(Color(0.027, 0.042, 0.054, 0.86), Color(0.24, 0.30, 0.33, 0.85), 0, 6)
 	style.set_border_width_all(1)
 	return style
 
@@ -848,11 +898,20 @@ static func panel_style() -> StyleBoxFlat:
 ## `state` animates the fill; without one the bar shows the raw value.
 func meter(point: Vector2, title: String, value: float, maximum: float, color: Color, state: HudMeter = null, compact := false) -> void:
 	var flash := state.flash / HudMeter.FLASH_TIME if state != null else 0.0
-	text_at(point, title, 14, MUTED)
-	value_at(point + Vector2(250, 0), number(value), 16 if compact else 18, color.lerp(Color.WHITE, flash * 0.6))
+	var lit := color.lerp(Color.WHITE, flash * 0.6)
 	var filled := state.shown if state != null else HudMeter.fraction(value, maximum)
 	var ghost := state.ghost if state != null else filled
-	var bar := Rect2(point + Vector2(56, -8), Vector2(120, 6)) if compact else Rect2(point + Vector2(0, 9), Vector2(250, 6))
+	var bar: Rect2
+	if compact:
+		label_at(point, title, 12)
+		value_at(point + Vector2(250, 0), number(value), 16, lit)
+		bar = Rect2(point + Vector2(56, -8), Vector2(120, 6))
+	else:
+		# The share reads at a glance; the exact value stays beside its label.
+		label_at(point, title, 12)
+		value_at(point + Vector2(118, 0), number(value), 15, Color(INK, 0.78))
+		value_at(point + Vector2(250, 2), percent(value, maximum), 24, lit)
+		bar = Rect2(point + Vector2(0, 8), Vector2(250, 7))
 	segments(bar, filled, ghost, color, flash)
 	if state != null and state.broken > 0.0:
 		# An emptied bar flares once across its length.
@@ -863,7 +922,7 @@ func meter(point: Vector2, title: String, value: float, maximum: float, color: C
 ## Segmented bar: dim track, fading damage ghost, then the live fill with a lit leading edge.
 func segments(bar: Rect2, filled: float, ghost: float, color: Color, flash: float = 0.0) -> void:
 	var step := bar.size.x / SEGMENTS
-	var gap := 1.0 if step < 8 else 2.0
+	var gap := 1.0 if step < 14 else 2.0
 	for index in SEGMENTS:
 		var start := index * step
 		var cell := Rect2(bar.position + Vector2(start, 0), Vector2(step - gap, bar.size.y))
@@ -897,8 +956,8 @@ func draw_objectives() -> void:
 			if sector.active_contracts.has(kind):
 				var contract: Dictionary = sector.active_contracts[kind]
 				panel(rect, AMBER, 0.2)
-				text_at(rect.position + Vector2(16, 25), kind.to_upper() + " HUNT", 16, AMBER)
-				value_at(rect.position + Vector2(264, 25), "%d / %d" % [contract.progress, contract.required], 16, INK)
+				label_at(rect.position + Vector2(18, 25), kind.to_upper() + " HUNT", 13, MUTED)
+				value_at(rect.position + Vector2(264, 26), "%d / %d" % [contract.progress, contract.required], 18, INK)
 		return
 	var story := story_height()
 	card_title(rect, "OPERATIONS" if story > 0.0 else ("HUNTING CONTRACTS" if sector.session.active else "OBJECTIVE"))
@@ -981,6 +1040,7 @@ func draw_controls() -> void:
 		if point.x + key_width + gap + hint[3] > rect.end.x:
 			break
 		draw_style_box(background, Rect2(point - Vector2(0, 18), Vector2(key_width, 26)))
+		draw_line(point + Vector2(3, 7), point + Vector2(key_width - 3, 7), tone(Color(MUTED, 0.45)))
 		text_at(point + Vector2(7 - trim, 0), hint[0], pixels)
 		point.x += key_width + gap
 		text_at(point, hint[2], pixels, MUTED)
@@ -1474,12 +1534,65 @@ func draw_reticle(center: Vector2, idle_dot: bool) -> void:
 		draw_circle(center, 2.0, tone(AMBER))
 		return
 	var engaged := sector.auto_fire and is_instance_valid(sector.target) and sector.target.alive and sector.weapon_status.is_empty()
+	draw_flight_core(center)
 	var reach := 16.0 if engaged else 13.0
 	for direction: Vector2 in CROSS:
-		draw_line(center + direction * 3.0, center + direction * reach, tone(DAMAGE_OUTLINE), 4.0)
-		draw_line(center + direction * 4.0, center + direction * 12.0, tone(Color.WHITE), 2.0)
+		draw_line(center + direction * 4.0, center + direction * reach, tone(DAMAGE_OUTLINE), 4.0)
+		draw_line(center + direction * 5.0, center + direction * 12.0, tone(Color.WHITE), 2.0)
 		if engaged:
 			draw_line(center + direction * 12.0, center + direction * 15.0, tone(AMBER), 2.0)
+	draw_circle(center, 2.4, tone(DAMAGE_OUTLINE))
+	draw_circle(center, 1.3, tone(Color.WHITE))
+	# Two faint guard arcs give the aim point a frame without closing the centre.
+	var guard := Color(AMBER, 0.55) if engaged else Color(INK, 0.32)
+	draw_arc(center, 21.0, PI * 1.08, PI * 1.42, 10, tone(guard), 1.2, true)
+	draw_arc(center, 21.0, PI * 0.08, PI * 0.42, 10, tone(guard), 1.2, true)
+
+
+## Shield and hull arcs flanking the aim point, so the ship's state reads without
+## looking away from the fight. Shield on the left, hull on the right, both filling
+## upward; they fade in during combat or damage and rest out of sight otherwise.
+func draw_flight_core(center: Vector2) -> void:
+	var player := sector.player
+	if core_alpha <= 0.01 or not player.alive:
+		return
+	var critical := player.hull <= player.max_hull * HULL_WARNING
+	var flash := hit_flash / HudMeter.FLASH_TIME
+	var sides := [[-1.0, ship_shield, CYAN, player.shield, player.max_shield], [1.0, ship_hull, RED if critical else GREEN, player.hull, player.max_hull]]
+	for entry: Array in sides:
+		var side: float = entry[0]
+		var state: HudMeter = entry[1]
+		var color: Color = entry[2]
+		# Arc angles run from the bottom end upward on each side.
+		var bottom := PI - CORE_SPAN if side < 0 else CORE_SPAN
+		var direction := 1.0 if side < 0 else -1.0
+		var sweep := 2.0 * CORE_SPAN * direction
+		draw_arc(center, CORE_RADIUS, bottom, bottom + sweep, 24, tone(Color(DAMAGE_OUTLINE, 0.55 * core_alpha)), 6.0, true)
+		draw_arc(center, CORE_RADIUS, bottom, bottom + sweep, 24, tone(Color(LINE, 0.9 * core_alpha)), 3.0, true)
+		if state.ghost > state.shown:
+			draw_arc(center, CORE_RADIUS, bottom, bottom + sweep * state.ghost, 24, tone(Color(1.0, 0.93, 0.85, 0.55 * core_alpha)), 3.0, true)
+		if state.shown > 0.0:
+			var lit := color.lerp(Color.WHITE, flash * 0.5)
+			draw_arc(center, CORE_RADIUS, bottom, bottom + sweep * state.shown, 24, tone(Color(lit, core_alpha)), 3.0, true)
+		for end: float in [bottom, bottom + sweep]:
+			var tick := Vector2.from_angle(end)
+			draw_line(center + tick * (CORE_RADIUS - 5.0), center + tick * (CORE_RADIUS + 5.0), tone(Color(MUTED, 0.8 * core_alpha)), 1.2, true)
+		var figure: String = percent(entry[3], entry[4]).trim_suffix("%")
+		var width := digits.get_string_size(figure, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var at := center + Vector2(side * (CORE_RADIUS + 9.0) - (width if side < 0 else 0.0), 5.0)
+		draw_string_outline(digits, at, figure, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, tone(Color(DAMAGE_OUTLINE, 0.8 * core_alpha)))
+		draw_string(digits, at, figure, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tone(Color(color, core_alpha)))
+
+
+## Whether the flight core should show: in combat, after damage, or while editing.
+func core_wanted() -> bool:
+	var player := sector.player
+	if layout.editing:
+		return true
+	if not player.alive or player.max_hull <= 0.0:
+		return false
+	return combat_focus() or hit_flash > 0.0 or player.hull < player.max_hull * 0.999 \
+		or (player.max_shield > 0.0 and player.shield < player.max_shield * 0.999)
 
 
 ## Red or the hit colour softly washes the screen edges after a hit and while hull is critical.
@@ -1660,14 +1773,23 @@ func draw_ship_panel(warning_visible: bool) -> void:
 			var badge := Rect2(baseline - Vector2(6, 15), Vector2(tag_width - 12, 20))
 			draw_rect(badge, tone(Color(tag_color, 0.5 + 0.5 * blink)))
 			text_at(baseline, tag, 15, DAMAGE_OUTLINE)
-	text_at(rect.position + Vector2(18, header), ShipCatalog.info(player.ship_model)["name"].to_upper(), 18, AMBER, rect.size.x - 36 - tag_width)
+	title_at(rect.position + Vector2(18, header), ShipCatalog.info(player.ship_model)["name"].to_upper(), 15 if compact else 16, INK, rect.size.x - 36 - tag_width)
 	divider(rect, 25 if compact else 40, accent)
 	var origin := rect.position + Vector2(18, 43 if compact else 64)
 	var pitch := Vector2(0, 20 if compact else 43)
 	meter(origin, "SHIELD", player.shield, player.max_shield, CYAN, ship_shield, compact)
 	var hull_color := RED.lerp(Color.WHITE, pulse * 0.2) if critical else GREEN
 	meter(origin + pitch, "HULL", player.hull, player.max_hull, hull_color, ship_hull, compact)
-	meter(origin + pitch * 2, "BOOST", player.energy, 100.0, AMBER, ship_boost, compact)
+	if compact:
+		meter(origin + pitch * 2, "BOOST", player.energy, 100.0, AMBER, ship_boost, compact)
+	else:
+		# Boost is spent, not damaged: a slim inline gauge under the two health bars.
+		var row := origin + pitch * 2 - Vector2(0, 4)
+		label_at(row, "BOOST", 12)
+		value_at(row + Vector2(250, 1), str(ceili(player.energy)), 16, AMBER)
+		var bar := Rect2(row + Vector2(62, -6), Vector2(150, 4))
+		draw_rect(bar, tone(Color(LINE, 0.8)))
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * ship_boost.shown, bar.size.y)), tone(AMBER))
 
 
 static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
@@ -1689,11 +1811,10 @@ func draw_speed() -> void:
 	var origin := rect.position + Vector2(12, 0)
 	var compact := compact_panel("speed")
 	var baseline := 23 if compact else 27
-	value_at(origin + Vector2(62, baseline), str(roundi(player.velocity.length())), 22 if compact else 28, INK)
+	value_at(origin + Vector2(62, baseline), str(roundi(player.velocity.length())), 22 if compact else 30, INK)
 	text_at(origin + Vector2(68, baseline), "m/s", 14, MUTED)
 	var mode := origin + (Vector2(120, 11) if compact else Vector2(0, 33))
-	draw_rect(Rect2(mode, Vector2(3, 12)), tone(AMBER if player.boosting else LINE))
-	text_at(mode + Vector2(9, 11), "BOOST" if player.boosting else "FLIGHT ASSIST", 12, AMBER if player.boosting else MUTED)
+	label_at(mode + Vector2(2, 11), "BOOST" if player.boosting else "FLIGHT ASSIST", 11, AMBER if player.boosting else MUTED)
 	var direction := speed_direction(player.velocity, player.global_basis)
 	var center := rect.position + Vector2(115, 18)
 	if direction.y != 0:
@@ -1710,7 +1831,7 @@ func draw_target_panel() -> void:
 	var rect := target_rect()
 	if rect.size.y == TARGET_PROMPT_HEIGHT:
 		panel(rect, MUTED)
-		text_at(rect.position + Vector2(18, 22), "NO TARGET", 16, MUTED)
+		label_at(rect.position + Vector2(18, 22), "NO TARGET", 13)
 		text_at(rect.position + Vector2(18, 43), bound("%s or %s to lock", "cycle_target", "select_target"), 16, INK, 250)
 		return
 	var enemy := sector.target as Alien
@@ -1718,15 +1839,19 @@ func draw_target_panel() -> void:
 	var glow := 0.5
 	if valid:
 		glow += maxf(target_hull.flash, target_shield.flash) / HudMeter.FLASH_TIME * 1.1 + (1.0 - lock_time / LOCK_TIME) * 1.2
-	var title := "%s %d / %d m" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, sector.player.global_position.distance_to(enemy.global_position)] if valid else "NO TARGET"
+	var title := "%s %d" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1] if valid else "NO TARGET"
 	var compact := rect.size.y == COMPACT_HEIGHT
 	var accent := RED if valid else MUTED
-	if compact:
-		panel(rect, accent, glow)
-		text_at(rect.position + Vector2(18, 19), title, 18, AMBER, rect.size.x - 36)
-		divider(rect, 25, accent)
-	else:
-		card_title(rect, title, accent, glow)
+	panel(rect, accent, glow)
+	var header := 19 if compact else 28
+	var range_width := 0.0
+	if valid:
+		# Range is the number a pilot acts on: give it the header's right side.
+		var distance := "%d m" % sector.player.global_position.distance_to(enemy.global_position)
+		range_width = digits.get_string_size(distance, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 12
+		value_at(Vector2(rect.end.x - 16, rect.position.y + header + 1), distance, 19, AMBER)
+	title_at(rect.position + Vector2(18, header), title, 15 if compact else 16, INK if valid else MUTED, rect.size.x - 36 - range_width)
+	divider(rect, 25 if compact else 40, accent)
 	var origin := rect.position + Vector2(18, 43 if compact else 64)
 	var pitch := Vector2(0, 20 if compact else 43)
 	if not is_instance_valid(sector.target) or not sector.target.alive:
@@ -1742,7 +1867,13 @@ func draw_target_panel() -> void:
 	if compact:
 		text_at(origin + pitch * 2, fire_feedback(), 16, status_color, 250)
 	else:
-		paragraph(origin + Vector2(0, 81), fire_feedback(), 250, 16, status_color)
+		# A status lamp: lit while firing, hollow while idle or blocked.
+		var lamp := origin + Vector2(4, 76)
+		if status_color == AMBER:
+			draw_circle(lamp, 4.0, tone(AMBER))
+		else:
+			draw_arc(lamp, 3.5, 0, TAU, 16, tone(status_color), 1.5, true)
+		paragraph(origin + Vector2(14, 81), fire_feedback(), 236, 15, status_color)
 
 
 func alien_marker(enemy: Alien) -> void:
