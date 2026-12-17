@@ -603,7 +603,8 @@ func run() -> void:
 	check(hud.tutorial_rect().position.y > navigation.guidance_rect().end.y, "Controls tips return below the destination card")
 	# An idle repair robot away from the outpost waits for the station shortcuts.
 	var player := client.player
-	var away := Sector.STATION_POSITION + Vector3(0, 0, Sector.REPAIR_RADIUS + 300)
+	# Stay just outside station range to avoid patrol fire that cancels repairs.
+	var away := Sector.STATION_POSITION + Vector3(0, 0, Sector.REPAIR_RADIUS + 5)
 	ship.position = away
 	check(await wait_until(func(): return player.global_position.distance_to(Sector.STATION_POSITION) > Sector.REPAIR_RADIUS), "The client ship follows the server beyond the repair radius")
 	# Stage repairs on the authority. A snapshot between the two draw frames
