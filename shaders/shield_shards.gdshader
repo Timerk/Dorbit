@@ -13,6 +13,7 @@ uniform float hdr_gain = 1.0;
 
 const vec2 HEX = vec2(1.0, 1.7320508);
 
+instance uniform float peel = 0.0;
 varying float life;
 varying float heat;
 varying float flicker_seed;
@@ -29,16 +30,20 @@ void vertex() {
 	float ring = UV2.y;
 	// Cells nearest the hit tear away first; the break runs outward across the patch.
 	float start = ring * 0.16 + rnd * 0.05;
+	start += peel * (NORMAL.x + 0.8) * 0.055;
 	life = clamp((t - start) / (1.0 - start), 0.0, 1.0);
 	float eased = 1.0 - pow(1.0 - life, 2.2);
 	vec3 center = normalize(NORMAL);
 	vec3 axis = normalize(vec3(rnd - 0.5, fract(rnd * 7.31) - 0.5, fract(rnd * 13.7) - 0.5) + vec3(0.001));
 	vec3 local = VERTEX - center;
 	local = rotate(local, axis, eased * (2.5 + rnd * 5.0) * (rnd > 0.5 ? 1.0 : -1.0));
-	local *= 1.0 - eased * 0.55;
+	local *= 1.0 - eased * (0.55 - peel * 0.48);
 	// Blown outward from the dome and along the shot, faster near the hit.
 	float travel = eased * (0.45 + rnd * 0.55) * (1.3 - ring * 0.5);
 	VERTEX = center * (1.0 + travel) + vec3(0.0, 0.0, travel * 0.35) + local;
+	// The upper and lower banks part and slide off the breach together.
+	float bank = step(0.0, center.y + center.x * 0.26) * 2.0 - 1.0;
+	VERTEX.xy += peel * eased * vec2(-0.78 - rnd * 0.92, bank * 0.74 + 0.38);
 	heat = 1.0 - smoothstep(0.0, 0.45, life);
 	flicker_seed = rnd * 37.0;
 }
@@ -56,7 +61,7 @@ void fragment() {
 	vec3 rim_color = mix(tint.rgb * vec3(0.35, 0.9, 1.0), white, heat * 0.09);
 	float rim = edges * (1.85 + 0.45 * heat) * hdr_gain;
 	float body = (0.15 + 0.08 * heat) * hdr_gain;
-	float gain = mix(0.48, 1.0, smoothstep(25.0, 90.0, -VERTEX.z));
+	float gain = (1.0 + peel * (0.5 + 0.65 * life)) * mix(0.48, 1.0, smoothstep(25.0, 90.0, -VERTEX.z));
 	ALBEDO = (rim_color * rim + tint.rgb * body) * fade * flicker * gain;
 	ALPHA = 1.0;
 }

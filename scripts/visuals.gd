@@ -422,6 +422,10 @@ static func _create_effect_resource(key: String) -> Resource:
 	if key.begins_with("fragment_"):
 		return CombatVfx.hull_fragment(key.trim_prefix("fragment_"))
 	match key:
+		"fracture_material":
+			var fracture := ShaderMaterial.new()
+			fracture.shader = preload("res://shaders/scout_fracture.gdshader")
+			return fracture
 		"spall":
 			return CombatVfx.spall_mesh()
 		"spall_material":

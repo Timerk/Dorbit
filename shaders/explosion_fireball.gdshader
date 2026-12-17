@@ -6,6 +6,7 @@ render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shado
 // a depth fade softens it where it cuts through hulls.
 
 instance uniform float progress = 0.0;
+instance uniform float jet = 0.0;
 instance uniform float seed = 0.0;
 instance uniform float heat = 1.0;
 instance uniform vec3 vent_axis = vec3(0.0); // World-space tear. Rocket puffs stay radial.
@@ -15,6 +16,7 @@ uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 uniform float soft_distance = 2.5; // Metres over which the puff fades into geometry behind it.
 
 varying float spin;
+varying float downstream;
 
 float hash2(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -45,7 +47,11 @@ void vertex() {
 	// its edges. A vent seen end-on smoothly returns to the round profile.
 	vec2 along = vec2(dot(right, vent_axis), dot(up, vent_axis));
 	vec2 across = vec2(-along.y, along.x);
+	downstream = dot(VERTEX.xy, along) + 0.5;
 	vec2 plane = VERTEX.xy - across * dot(across, VERTEX.xy) * 0.31;
+	// A narrow vent punches out first, then spreads as the gas cools.
+	plane += jet * along * dot(along, VERTEX.xy) * (0.82 - 0.6 * progress);
+	plane -= jet * across * dot(across, VERTEX.xy) * (0.05 - 0.31 * progress);
 	vec3 world = center + (right * plane.x + up * plane.y) * length(MODEL_MATRIX[0].xyz);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 	spin = seed * 6.2831853;
@@ -82,10 +88,17 @@ void fragment() {
 	float detail = fbm(p * 6.5 + warp * 2.0 + vec2(seed * 13.0, t * 2.5));
 	float body = (1.0 - smoothstep(edge - 0.35, edge + 0.05, radius)) * round_mask;
 	body *= smoothstep(0.0, 0.35, body + (detail - 0.5) * 0.5);
+	// The outer shear layer cools into broken rolls of soot.
+	if (jet > 0.5) {
+		float eddy = fbm(p * 4.0 + warp * 1.8 - vec2(t * 3.0, seed));
+		body *= smoothstep(0.21, 0.57, eddy + 0.26 * body);
+		radius += 0.20 * (0.50 - eddy) + 0.14 * downstream;
+	}
 	float inner = clamp(1.0 - radius / edge, 0.0, 1.0);
 	// The second half of the burn cools into soot, so no flat orange patches outlive the fire.
 	float burn = t * (1.5 - hull * 0.39);
 	float temperature = clamp(inner * 1.6 * heat * (1.0 - burn) + (turbulence - 0.5) * 0.7 + (detail - 0.5) * 0.9 - t * 0.3 - smoothstep(0.3, 0.75, t) * 0.5 + 0.12, 0.0, 1.0);
+	temperature = mix(temperature, temperature * (0.28 + 0.59 * detail) + 0.08 * (1.0 - t), jet);
 	vec3 soot = vec3(0.05, 0.045, 0.045) * (0.5 + turbulence + detail * 0.5) * soot_gain;
 	vec3 color = mix(vec3(0.3, 0.035, 0.01), vec3(0.95, 0.3, 0.05), smoothstep(0.12, 0.38, temperature));
 	color = mix(color, vec3(1.0, 0.68, 0.22), smoothstep(0.38, 0.62, temperature));

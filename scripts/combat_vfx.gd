@@ -218,6 +218,10 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	effect.beam = beam
 	effect.aim_beam(endpoint)
 	beam.set_instance_shader_parameter("tint", core)
+	if high and parent is Sector and not parent.settings.reduce_motion:
+		beam.set_instance_shader_parameter("fork", 0.43 if hostile else 1.0)
+		beam.set_instance_shader_parameter("plasma", color)
+		beam.extra_cull_margin = 2.0
 	beam.set_instance_shader_parameter("seed", randf())
 	effect.track(beam, "progress", 0.0, 1.0, 0.0, LASER_DURATION)
 	# The near hardpoint occupies more screen space than the distant hit.
@@ -308,6 +312,9 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 	if shield_hit:
 		var pulse := SectorVisuals.effect_mesh(effect, "shell_low" if quality == 1 else "shell_high", "shield_material", Vector3.ZERO, Vector3.ONE * radius * (1.04 if shatter else 1.0))
 		pulse.set_instance_shader_parameter("hit_direction", direction)
+		if quality > 1 and home != null and not home.settings.reduce_motion:
+			pulse.set_instance_shader_parameter("lift", 0.10 if drawn else 0.35)
+			pulse.extra_cull_margin = radius * 0.4
 		pulse.set_instance_shader_parameter("shatter", 1.0 if shatter else 0.0)
 		if ship is SpaceShip and ship.max_shield > 0.0:
 			pulse.set_instance_shader_parameter("charge", clampf(ship.shield / ship.max_shield, 0.0, 1.0))
@@ -365,6 +372,9 @@ static func shield_break(effect: CombatEffect, ship: Node3D, location: Vector3, 
 	shards.name = "ShieldShards"
 	shards.basis = shield_frame(direction).scaled(Vector3.ONE * radius * 1.04)
 	shards.set_instance_shader_parameter("tint", SHIELD_TINT)
+	var home := SectorVisuals.sector_of(ship)
+	if quality > 1 and home != null and not home.settings.reduce_motion and ship is Alien:
+		shards.set_instance_shader_parameter("peel", 1.0)
 	shards.create_tween().tween_method(func(value: float): shards.set_instance_shader_parameter("progress", value), 0.0, 1.0, SHATTER_DURATION)
 	# Keep the flash tight to the breach so the gaps between shards stay visible.
 	var breach := SectorVisuals.glow(effect, direction * radius, Vector2.ONE * radius * BREACH_SIZE, SHIELD_TINT.lerp(Color.WHITE, 0.45), 0.12)
@@ -420,7 +430,7 @@ static func spall_mesh() -> ArrayMesh:
 			tool.set_uv(corner)
 			tool.add_vertex(Vector3(corner.x - 0.5, corner.y, 0.0))
 	var mesh := tool.commit()
-	mesh.custom_aabb = AABB(-Vector3.ONE, Vector3.ONE * 2.0)
+	mesh.custom_aabb = AABB(-Vector3.ONE * 1.6, Vector3.ONE * 3.2)
 	return mesh
 
 
@@ -475,10 +485,50 @@ static func explosion(parent: Node3D, location: Vector3, diameter: float, victim
 	var wreck := breakup_at(parent, location, size, victim)
 	if victim == null:
 		effect.set_meta("pending_breakup", wreck)
+	if victim is Alien and victim.kind == "Scout" and not wreck.rocket and not wreck.reduced and SectorVisuals.effects_quality(parent) > 1:
+		split_scout(effect, victim, wreck, size)
 	blast(effect, parent, location, size, wreck)
 	wreck.paint_plating(victim)
 	if not wreck.reduced:
 		CameraShake.add(parent, clampf(size / 14.0, 0.25, 0.85), location, 90.0 + size * 10.0)
+
+
+## The Scout uses one shared paint atlas. Borrow only its mesh and transform,
+## so a respawn can reuse the original ship while the wreck is still moving.
+static func split_scout(effect: CombatEffect, scout: Alien, wreck: Breakup, size: float) -> void:
+	if not is_instance_valid(scout.model):
+		return
+	var parts := scout.model.find_children("*", "MeshInstance3D", true, false)
+	if parts.is_empty():
+		return
+	var source := parts[0] as MeshInstance3D
+	var surface := source.mesh.surface_get_material(0) as BaseMaterial3D
+	if surface == null or surface.albedo_texture == null:
+		return
+	var shader := SectorVisuals.effect_resource("fracture_material") as ShaderMaterial
+	shader.set_shader_parameter("armor", surface.albedo_texture)
+	var pose := source.global_transform
+	var axis := wreck.frame.x
+	for side: float in [-1.0, 1.0]:
+		var half := MeshInstance3D.new()
+		half.mesh = source.mesh
+		half.material_override = shader
+		half.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		effect.add_child(half)
+		half.global_transform = pose
+		half.set_instance_shader_parameter("side", side)
+		half.set_instance_shader_parameter("cut_axis", (pose.basis.transposed() * axis).normalized())
+		var roll := (wreck.frame.z + wreck.frame.y * side * 0.74).normalized()
+		var tumble := func(t: float):
+			var travel := t * (1.7 - 0.7 * t)
+			var offset := axis * (side * size * travel * 1.22) + wreck.drift * t
+			var turn := Basis(roll, t * side * 2.45) * pose.basis
+			var shrink := 1.0 - smoothstep(0.62, 1.0, t)
+			half.global_transform = Transform3D(turn.scaled(Vector3.ONE * maxf(0.001, shrink)), pose.origin + offset)
+			half.set_instance_shader_parameter("progress", t)
+		var motion := half.create_tween()
+		motion.tween_method(tumble, 0.0, 1.0, 1.0)
+		motion.tween_callback(half.queue_free)
 
 
 ## Detonation for a rocket. It never joins destruction_feedback, so loot timing is unaffected.
@@ -648,20 +698,21 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	var high := SectorVisuals.effects_quality(parent) > 1
 	var destruction := wreck != null
 	var reduced := destruction and wreck.reduced
+	var venting := high and destruction and not reduced and not wreck.rocket
 	var flash_tint: Color = FLASH_TINTS[randi() % FLASH_TINTS.size()]
 	# Keep the ignition inside the separating plates, even on the first frame.
 	var core := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (0.84 if destruction else 1.3), Color(1.0, 0.93, 0.8), 0.09 if destruction else 0.12)
-	core.set_instance_shader_parameter("energy", 2.0 if reduced else 5.0)
+	core.set_instance_shader_parameter("energy", 1.6 if venting else (2.0 if reduced else 5.0))
 	# ACES and HDR glow on Forward+ spread the soft bloom much wider, so it is kept tighter there.
 	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (CINEMATIC_FLASH_SCALE if cinematic() else 3.2), flash_tint, 0.17 if destruction else 0.26)
 	var energy := CINEMATIC_FLASH_ENERGY if cinematic() else 2.5
-	flash.set_instance_shader_parameter("energy", energy * (0.65 if destruction else 1.0))
+	flash.set_instance_shader_parameter("energy", energy * (0.21 if venting else (0.65 if destruction else 1.0)))
 	effect.create_tween().tween_property(flash, "scale", flash.scale * 1.8, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	if high and not cinematic():
 		# Compatibility has no HDR bloom to spread the flash into a warm halo, so draw one.
 		var halo := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 5.5, Color(1.0, 0.62, 0.3, 0.28), 0.5)
 		halo.set_instance_shader_parameter("energy", 0.5)
-		if size >= SHOCKWAVE_MIN_SIZE and not reduced:
+		if size >= SHOCKWAVE_MIN_SIZE and not reduced and not venting:
 			var rim := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * 1.5, Color(1.0, 0.72, 0.45, 0.25), 0.4)
 			rim.set_instance_shader_parameter("ring", true)
 			effect.create_tween().tween_property(rim, "scale", Vector3(size * 4.2, size * 4.2, 1.0), 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -681,7 +732,7 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 		effect.create_tween().tween_property(ring, "scale", Vector3(size * 2.8, size * 2.8, 1.0), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	elif size >= SHOCKWAVE_MIN_SIZE:
 		var wave := SectorVisuals.effect_mesh(effect, "glow", "shockwave_material", Vector3.ZERO, Vector3.ONE * size * lerpf(4.6, 3.0, smoothstep(12.0, 30.0, size)))
-		wave.set_instance_shader_parameter("strength", clampf(size / 10.0, 0.6, 1.0) * (0.34 if destruction else 1.0))
+		wave.set_instance_shader_parameter("strength", clampf(size / 10.0, 0.6, 1.0) * (0.07 if venting else (0.34 if destruction else 1.0)))
 		wave.set_instance_shader_parameter("seed", randf())
 		var waves := wave.create_tween()
 		waves.tween_method(func(value: float): wave.set_instance_shader_parameter("progress", value), 0.0, 1.0, SHOCKWAVE_DURATION)
@@ -689,7 +740,7 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	if high:
 		# Anamorphic streak across the flash.
 		var streak := SectorVisuals.glow(effect, Vector3.ZERO, Vector2(size * 4.0, size * 0.16), Color("ffd598"), 0.2)
-		streak.set_instance_shader_parameter("energy", 2.8 if destruction and not reduced else 1.5)
+		streak.set_instance_shader_parameter("energy", 0.12 if venting else (2.8 if destruction and not reduced else 1.5))
 		var light := SectorVisuals.effect_light(effect, Vector3.ZERO, Color("ffa04a"), maxf(size * 6.0, 20.0), 6.0, 0.98 if destruction else 0.7)
 		if light != null and destruction:
 			# Carry the one shared light through the gas towards the far breach.
@@ -720,11 +771,14 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 	# A rocket tears both sides open together. A laser burns through to the
 	# opposite side later. Even Low keeps the three distinct ignition points.
 	var breach := 0.08 if wreck.rocket else randf_range(0.21, 0.26)
+	# Blow gas through the gap across the tumbling plates on a laser kill.
+	var jets := high and not wreck.reduced and not wreck.rocket
+	var vent := (wreck.frame.y + axis * 0.42).normalized() if jets else axis
 	# Vent along the tear. The core burns out first, then the smaller fires
 	# trail the two departing pieces, leaving the drive clear below the split.
-	fire_puff(effect, Vector3.ZERO, volume, 0.91, 0.0, wreck)
-	fire_puff(effect, (axis * 0.39 + wreck.frame.y * 0.09) * spread, volume * 0.67, 0.8, 0.045, wreck)
-	fire_puff(effect, (-axis * 0.4 + wreck.frame.y * 0.14) * spread, volume * 0.78, 0.89, breach, wreck)
+	fire_puff(effect, Vector3.ZERO, volume * (0.62 if jets else 1.0), 0.91, 0.0, wreck)
+	fire_puff(effect, (vent * 0.39 + wreck.frame.y * 0.09) * spread, volume * (0.85 if jets else 0.67), 0.8, 0.045, wreck, null, jets)
+	fire_puff(effect, (-vent * 0.4 + wreck.frame.y * 0.14) * spread, volume * 0.78, 0.89, breach, wreck, null, jets)
 	if not high:
 		return
 	# Spend two of the secondary puffs on the torn roots. Stagger the
@@ -746,9 +800,12 @@ static func hull_fire(effect: CombatEffect, size: float, wreck: Breakup, high: b
 		fire_puff(effect, offset * spread, volume * randf_range(0.36, 0.53), randf_range(0.6, 0.9), delay, wreck)
 
 
-static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat: float, delay: float, wreck: Breakup = null, section: MeshInstance3D = null) -> void:
+static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat: float, delay: float, wreck: Breakup = null, section: MeshInstance3D = null, jet: bool = false) -> void:
 	var puff := SectorVisuals.effect_mesh(effect, "glow", "fireball_material", offset, Vector3.ONE * scale)
 	puff.set_instance_shader_parameter("seed", randf())
+	if jet:
+		puff.set_instance_shader_parameter("jet", 1.0)
+		puff.extra_cull_margin = scale
 	puff.set_instance_shader_parameter("heat", heat)
 	puff.set_instance_shader_parameter("progress", 0.0)
 	# Every puff ends before the root's lifetime, so spent quads stop shading early.
@@ -766,7 +823,7 @@ static func fire_puff(effect: CombatEffect, offset: Vector3, scale: float, heat:
 	tween.tween_method(func(value: float): puff.set_instance_shader_parameter("progress", value), 0.0, 1.0, lifetime).set_delay(delay)
 	tween.tween_property(puff, "scale", puff.scale * 2.1, lifetime).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	# Read motion at draw time like the fragments, including on Low.
-	var expansion := 0.72 if wreck != null else 1.2
+	var expansion := 1.82 if jet else (0.72 if wreck != null else 1.2)
 	var expand := func(t: float):
 		if section != null:
 			# Follow the inboard edge, including late snapshot drift. Leave
@@ -916,6 +973,7 @@ static func build_warm_probe() -> Node3D:
 		part.set_instance_shader_parameter(parts[surface], Color.TRANSPARENT if parts[surface] == "tint" else (0.0 if parts[surface] != "progress" else 1.0))
 	for shell in ["shell_low", "shell_high"]:
 		SectorVisuals.effect_mesh(probe, shell, "shield_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
+	SectorVisuals.effect_mesh(probe, "fragment_fin", "fracture_material", Vector3.ZERO, Vector3.ONE * 0.02).set_instance_shader_parameter("progress", 1.0)
 	# Spent shards draw black. Debris stays small but not degenerate (see the particles).
 	SectorVisuals.effect_mesh(probe, "spall", "spall_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	SectorVisuals.effect_mesh(probe, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)

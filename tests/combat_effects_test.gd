@@ -608,6 +608,7 @@ func moving_shot_checks(player: Pilot, enemy: Alien) -> void:
 	var destination := enemy.position
 	SectorVisuals.laser(sector, origin - player.basis.z * 3.0, destination, false, "x3", true)
 	var bolt := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	check(bolt.beam.get_instance_shader_parameter("fork") == 1.0, "High local laser has the full discharge fork")
 	var muzzle := bolt.global_position
 	var tip := bolt.contact.global_position
 	player.position += Vector3.RIGHT
@@ -785,7 +786,7 @@ func sector_effect_checks() -> void:
 			drawn[visual.material_override] = true
 		elif visual is GPUParticles3D:
 			drawn[visual.draw_pass_1.surface_get_material(0)] = true
-	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material", "spall_material"]
+	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material", "spall_material", "fracture_material"]
 	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
 	probe.free()
 	# Blasts below the heat-ring size skip it; ship kills get one, and charred fragments fly.
@@ -798,6 +799,18 @@ func sector_effect_checks() -> void:
 				if visual.material_override == SectorVisuals.effect_resource(surface):
 					found.append(visual)
 		return found
+	var scout := sector.aliens[1] as Alien
+	var diameter := SectorVisuals.destruction_size(scout)
+	SectorVisuals.explosion(sector, scout.position, diameter, scout)
+	var halves: Array = effect_meshes.call("fracture_material")
+	check(halves.size() == 2 and halves[0].mesh == halves[1].mesh
+		and halves[0].get_instance_shader_parameter("side") == -halves[1].get_instance_shader_parameter("side"),
+		"Scout ignition cuts the shared hull along opposite sides of one seam")
+	check(effect_meshes.call("fireball_material").filter(func(puff):
+		return puff.get_instance_shader_parameter("jet") == 1.0).size() == 2,
+		"Only two opposed vents punch through the breakup")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
 	SectorVisuals.explosion(sector, enemy.position, CombatVfx.SHOCKWAVE_MIN_SIZE - 1.0)
 	check(effect_meshes.call("shockwave_material").is_empty(), "Small blasts skip the shockwave")
 	SectorVisuals.explosion(sector, enemy.position + Vector3(20, 0, 0), 8.0)
@@ -814,7 +827,11 @@ func sector_effect_checks() -> void:
 	shake.settle()
 	var coasting_before := get_nodes_in_group("coasting_plates").size()
 	sector.settings.reduce_motion = true
-	SectorVisuals.explosion(sector, enemy.position, 10.0)
+	SectorVisuals.explosion(sector, scout.position, diameter, scout)
+	SectorVisuals.laser(sector, player.position, scout.position, false, "x3", true)
+	check(effect_meshes.call("fracture_material").is_empty()
+		and effect_meshes.call("laser_material")[0].get_instance_shader_parameter("fork") != 1.0,
+		"Reduced motion omits the rolling halves and travelling fork")
 	check(effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0 and get_nodes_in_group("coasting_plates").size() == coasting_before and not effect_meshes.call("debris_material").is_empty(),
 		"Reduce motion retains the breakup without distortion or camera shake")
 	sector.settings.reduce_motion = false
