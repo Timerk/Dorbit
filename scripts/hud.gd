@@ -48,6 +48,9 @@ const SEGMENTS := 10
 const DIAL := Vector2(364, 236)
 const DIAL_COMPACT := Vector2(280, 112)
 const DIAL_MARGIN := 22.0
+const HALO := Color(0.0, 0.012, 0.022, 0.72)
+## Lines a target readout's fire status may wrap to; long German messages need three.
+const STATUS_LINES := 3
 ## Speed readout, and how far it reaches right of the dial's left edge.
 const SPEED := Vector2(142, 56)
 const SPEED_REACH := 386.0
@@ -252,8 +255,9 @@ func _ready() -> void:
 		soft.width = 128
 		soft.height = 128
 		var falloff := Gradient.new()
-		falloff.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-		falloff.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.78), Color(1, 1, 1, 0)])
+		# Hold most of the density to the edge so text stays dark-backed over the bright station.
+		falloff.offsets = PackedFloat32Array([0.0, 0.66, 1.0])
+		falloff.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.9), Color(1, 1, 1, 0)])
 		soft.gradient = falloff
 	build_contract_panel()
 	navigation = FlightNavigation.new()
@@ -733,16 +737,24 @@ func update_story_panel(blocker: String) -> void:
 	story_deliver.tooltip_text = contract_status.text
 
 
+## A dark halo under HUD text, invisible on space and keeping pearl text
+## readable where it crosses the bright station.
+func halo(face: Font, point: Vector2, text: String, width: float, size_px: int) -> void:
+	draw_string_outline(face, point, text, HORIZONTAL_ALIGNMENT_LEFT, width, size_px, maxi(3, size_px / 5), tone(HALO))
+
+
 func text_at(point: Vector2, text: String, size_px: int = 16, color: Color = INK, width: float = -1.0) -> void:
 	# Fit long contact names and rebound keys without drawing outside their card.
 	if width > 0:
 		size_px = fit_pixels(text, size_px, width)
+	halo(font, point, text, width, size_px)
 	draw_string(font, point, text, HORIZONTAL_ALIGNMENT_LEFT, width, size_px, tone(color))
 
 
 ## Right-aligned tabular figures ending at `right`.
 func value_at(right: Vector2, text: String, size_px: int, color: Color) -> void:
 	var width := digits.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+	halo(digits, right - Vector2(width, 0), text, -1, size_px)
 	draw_string(digits, right - Vector2(width, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, tone(color))
 
 
@@ -840,7 +852,7 @@ func sweep(center: Vector2, radius: float, arc: Vector2, filled: float, ghost: f
 ## An open mission header: amber insignia, tracked title and a fine underline
 ## that ends in an angled cut. No plate; a soft backing keeps it legible.
 func insignia_title(rect: Rect2, title: String, accent: Color = AMBER, right_text: String = "", right_color: Color = INK) -> void:
-	backing(self, rect.grow_individual(18, 10, 30, 14), 0.5 * fade)
+	backing(self, rect.grow_individual(18, 10, 30, 14), 0.72 * fade)
 	var at := rect.position + Vector2(14, 20)
 	var wing := PackedVector2Array([at + Vector2(-12, -8), at + Vector2(0, -2), at + Vector2(12, -8), at + Vector2(8, 2), at + Vector2(0, 8), at + Vector2(-8, 2)])
 	draw_colored_polygon(wing, tone(Color(accent, 0.9)))
@@ -866,6 +878,7 @@ func divider(rect: Rect2, y: float, accent: Color = AMBER) -> void:
 func title_at(point: Vector2, text: String, size_px: int, color: Color = INK, width: float = -1.0) -> void:
 	if width > 0:
 		size_px = fit_font(title_font, text, size_px, width)
+	halo(title_font, point, text, width, size_px)
 	draw_string(title_font, point, text, HORIZONTAL_ALIGNMENT_LEFT, width, size_px, tone(color))
 
 
@@ -873,6 +886,7 @@ func title_at(point: Vector2, text: String, size_px: int, color: Color = INK, wi
 func label_at(point: Vector2, text: String, size_px: int = 12, color: Color = MUTED, width: float = -1.0) -> float:
 	if width > 0:
 		size_px = fit_font(label_font, text, size_px, width)
+	halo(label_font, point, text, width, size_px)
 	draw_string(label_font, point, text, HORIZONTAL_ALIGNMENT_LEFT, width, size_px, tone(color))
 	return label_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
 
@@ -918,10 +932,17 @@ func wide_inset(id: String) -> float:
 ## The ship dial sits in the lower-left corner, its figures to the right.
 func ship_rect() -> Rect2:
 	var compact := compact_panel("ship")
-	var dimensions := DIAL_COMPACT if compact else DIAL
+	var dimensions := compact_dial() if compact else DIAL
 	# The short layout keeps a hint row below the dial.
 	var bottom := COMPACT_MARGIN if compact else DIAL_MARGIN
 	return Rect2(DIAL_MARGIN + wide_inset("ship"), size.y - bottom - dimensions.y, dimensions.x, dimensions.y)
+
+
+## The short-canvas dial is as tall as the room below the aim lane allows:
+## 112 units at 960 x 600, about 160 at the 130% HUD step on 1080p.
+func compact_dial() -> Vector2:
+	var height := clampf(floorf(size.y * 0.5 - 188.0), DIAL_COMPACT.y, 170.0)
+	return Vector2(DIAL_COMPACT.x + height - DIAL_COMPACT.y, height)
 
 
 ## The docked target readout mirrors the dial in the lower-right corner.
@@ -1108,7 +1129,7 @@ func draw_objectives() -> void:
 		return
 	var story := story_height()
 	insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), "OPERATIONS" if story > 0.0 else ("HUNTING CONTRACTS" if sector.session.active else "OBJECTIVE"))
-	backing(self, rect.grow_individual(16, -36, 24, 14), 0.55 * fade)
+	backing(self, rect.grow_individual(20, -36, 28, 16), 0.8 * fade)
 	if story > 0.0:
 		draw_story(rect)
 		if sector.active_contracts.is_empty():
@@ -1944,12 +1965,14 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	var critical := player.alive and player.hull <= player.max_hull * HULL_WARNING
 	var pulse := 0.5 if sector.settings.reduce_motion else 0.5 + 0.5 * sin(clock * TAU * 1.6)
 	var flash := hit_flash / HudMeter.FLASH_TIME
-	var compact := rect.size.y < DIAL.y
+	# Ring and figures grow with the dial between the compact and full sizes.
+	var grow := clampf((rect.size.y - DIAL_COMPACT.y) / (DIAL.y - DIAL_COMPACT.y), 0.0, 1.0)
+	var compact := grow < 0.5
 	var radius := (rect.size.y - 12.0) * 0.5
 	var center := rect.position + Vector2(radius + 6.0, rect.size.y * 0.5)
-	var ring := radius - (8.0 if compact else 13.0)
-	var width := 6.0 if compact else 12.0
-	backing(self, Rect2(center - Vector2.ONE * radius * 1.3, Vector2.ONE * radius * 2.6), 0.72 * fade)
+	var ring := radius - lerpf(8.0, 13.0, grow)
+	var width := lerpf(6.0, 12.0, grow)
+	backing(self, Rect2(center - Vector2.ONE * radius * 1.3, Vector2.ONE * radius * 2.6), 0.82 * fade)
 	# Quiet dark face, then the ship's own art at its centre.
 	draw_circle(center, ring - width * 0.5 - 3.0, tone(Color(0.016, 0.028, 0.038, 0.78)))
 	var art := StationUi.texture(player.ship_model)
@@ -1999,8 +2022,10 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	# rows. Speed nests below them in the dial's lower-right corner.
 	var column := center.x + radius + (12.0 if compact else 16.0)
 	var room := rect.end.x - column
+	# The figures get their own backing; the dial's round one fades out beside them.
+	backing(self, Rect2(column - 22, rect.position.y - 6, rect.end.x - column + 46, rect.size.y + 12), 0.9 * fade)
 	var tag := "" if warning_visible else ship_tag(critical)
-	var name_y := rect.position.y + (15.0 if compact else 26.0)
+	var name_y := rect.position.y + lerpf(15.0, 26.0, grow)
 	var leader := center + Vector2.from_angle(-PI * 0.28) * radius
 	draw_polyline(PackedVector2Array([leader, Vector2(column - 8, name_y + 7), Vector2(rect.end.x, name_y + 7)]), tone(Color(MUTED, 0.6)), 1.0, true)
 	if tag.is_empty():
@@ -2017,9 +2042,9 @@ func draw_ship_panel(warning_visible: bool) -> void:
 			draw_rect(Rect2(Vector2(column - 4, name_y - tag_size - 1), Vector2(tag_width, tag_size + 6)), tone(Color(tag_color, 0.5 + 0.5 * blink)))
 			text_at(Vector2(column + 3, name_y), tag, tag_size, DAMAGE_OUTLINE, tag_width - 10)
 	var rows := [[CYAN, player.shield, player.max_shield, ship_shield], [hull_color, player.hull, player.max_hull, ship_hull]]
-	var pitch := 24.0 if compact else 38.0
-	var row_y := name_y + (26.0 if compact else 38.0)
-	var figure := 18 if compact else 24
+	var pitch := lerpf(24.0, 38.0, grow)
+	var row_y := name_y + lerpf(26.0, 38.0, grow)
+	var figure := roundi(lerpf(18.0, 24.0, grow))
 	for entry: Array in rows:
 		var color: Color = entry[0]
 		var state: HudMeter = entry[3]
@@ -2029,11 +2054,13 @@ func draw_ship_panel(warning_visible: bool) -> void:
 			shield_glyph(self, glyph_at, 7.0, tone(color), 1.6)
 		else:
 			hull_glyph(self, glyph_at, 7.5, tone(color), 1.5)
+		halo(digits, Vector2(column + 22, row_y), percent(entry[1], entry[2]), -1, figure)
 		draw_string(digits, Vector2(column + 22, row_y), percent(entry[1], entry[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, figure, tone(lit))
 		# The exact value sits at the right edge of each row.
 		value_at(Vector2(rect.end.x, row_y), number(entry[1]), 12, Color(INK, 0.66))
 		row_y += pitch
 	boost_glyph(self, Vector2(column + 7, row_y - figure * 0.36), 7.0, tone(AMBER), 1.8)
+	halo(digits, Vector2(column + 22, row_y), str(ceili(player.energy)), -1, figure)
 	draw_string(digits, Vector2(column + 22, row_y), str(ceili(player.energy)), HORIZONTAL_ALIGNMENT_LEFT, -1, figure, tone(AMBER if player.boosting else Color(INK, 0.92)))
 	var boost_label := label_font.get_string_size("BOOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 	label_at(Vector2(rect.end.x - boost_label, row_y), "BOOST", 11, LABEL)
@@ -2055,13 +2082,15 @@ func draw_speed() -> void:
 	var rect := layout.default_rect("speed")
 	var compact := compact_panel("speed")
 	# An open italic figure on a slanted rule; a soft shade keeps it legible over bright hulls.
-	backing(self, rect.grow_individual(16, 10, 16, 12), 0.6 * fade)
+	backing(self, rect.grow_individual(20, 12, 20, 14), 0.9 * fade)
 	var baseline := 25.0 if compact else 34.0
 	var figure := str(roundi(player.velocity.length()))
 	var pixels := 26 if compact else 38
 	var right := rect.position.x + (64.0 if compact else 80.0)
 	var width := italic_digits.get_string_size(figure, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	halo(italic_digits, Vector2(right - width, rect.position.y + baseline), figure, -1, pixels)
 	draw_string(italic_digits, Vector2(right - width, rect.position.y + baseline), figure, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, tone(INK))
+	halo(italic_digits, Vector2(right + 5, rect.position.y + baseline), "m/s", -1, 14 if compact else 16)
 	draw_string(italic_digits, Vector2(right + 5, rect.position.y + baseline), "m/s", HORIZONTAL_ALIGNMENT_LEFT, -1, 14 if compact else 16, tone(MUTED))
 	var rule := rect.position.y + baseline + (5.0 if compact else 7.0)
 	var accent := AMBER if player.boosting else Color(AMBER, 0.75)
@@ -2155,13 +2184,14 @@ func target_readout(rect: Rect2, enemy: Alien, unit: float, compact: bool) -> vo
 	var text_width := right - (at.x + 30 * unit)
 	var status := fire_feedback()
 	var pixels := roundi(13 * unit)
-	draw_multiline_string(font, Vector2(at.x + 30 * unit, row + 4 * unit), status, HORIZONTAL_ALIGNMENT_LEFT, text_width, pixels, 2, tone(status_color))
+	draw_multiline_string_outline(font, Vector2(at.x + 30 * unit, row + 4 * unit), status, HORIZONTAL_ALIGNMENT_LEFT, text_width, pixels, STATUS_LINES, maxi(3, pixels / 5), tone(HALO))
+	draw_multiline_string(font, Vector2(at.x + 30 * unit, row + 4 * unit), status, HORIZONTAL_ALIGNMENT_LEFT, text_width, pixels, STATUS_LINES, tone(status_color))
 
 
-## Height of a readout's fire status, which wraps to a second line for long messages.
+## Height of a readout's fire status, which wraps for long or translated messages.
 func readout_status_height(width: float, unit: float) -> float:
 	var lines := font.get_multiline_string_size(fire_feedback(), HORIZONTAL_ALIGNMENT_LEFT, width, roundi(13 * unit)).y
-	return minf(lines, 2.0 * font.get_height(roundi(13 * unit)))
+	return minf(lines, STATUS_LINES * font.get_height(roundi(13 * unit)))
 
 
 func alien_marker(enemy: Alien) -> void:
@@ -2247,7 +2277,7 @@ func marker_bounds() -> Rect2:
 	var bottom := BOTTOM_MARGIN + CARD_HEIGHT
 	if compact_panel("ship") and compact_panel("target"):
 		# The edge chevron's halo needs 26 units above the instruments.
-		bottom = DIAL_MARGIN + DIAL_COMPACT.y + 26
+		bottom = DIAL_MARGIN + compact_dial().y + 26
 	return Rect2(38, TOP_MARGIN, size.x - 76, size.y - TOP_MARGIN - bottom)
 
 

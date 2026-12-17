@@ -22,6 +22,7 @@ func run() -> void:
 	check_speed_direction()
 	check_lock_clearance(hud)
 	check_alert_clearance(hud)
+	check_compact_dial(hud)
 	var bounds := Rect2(38, 24, 1364, 630)
 	var operations := Rect2(32, 24, 280, 160)
 	hud.marker_labels.assign([operations])
@@ -301,6 +302,20 @@ func check_shield_recovery(hud: FlightHud) -> void:
 	hud.update_ship_shield(0, 1000, 0.016, true)
 	hud.update_ship_shield(10, 1000, 0.016, false)
 	check(hud.ship_tag(false).is_empty(), "Leaving flight suppresses recovery")
+
+
+## Short canvases use a smaller dial, but a larger HUD step must not shrink it
+## to the 960 x 600 minimum.
+func check_compact_dial(hud: FlightHud) -> void:
+	var original := hud.size
+	hud.size = Vector2(960, 600)
+	check(hud.ship_rect().size == FlightHud.DIAL_COMPACT, "The minimum window keeps the 112-unit dial below the aim lane")
+	hud.size = Vector2(1231, 692)
+	var scaled := hud.ship_rect()
+	check(scaled.size.y >= 150 and scaled.end.y <= hud.size.y - FlightHud.COMPACT_MARGIN, "The 130%% HUD step keeps a large dial: %s" % scaled)
+	hud.size = Vector2(1600, 900)
+	check(hud.ship_rect().size == FlightHud.DIAL, "Full-size canvases use the full dial")
+	hud.size = original
 
 
 func check_lock_clearance(hud: FlightHud) -> void:

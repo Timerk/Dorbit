@@ -37,7 +37,8 @@ In December 2026 the native HUD moved to the "Orbital" art direction, a generate
 concept kept in the art archive at `Flight HUD - trial opus 02/A - Orbital.png`. It
 sets composition only; values, contacts and rules come from the game. The default
 view has no rectangular cards. Open instruments sit on a soft local shade
-(`FlightHud.backing`) that keeps pearl text legible over the bright station.
+(`FlightHud.backing`), and HUD text carries a faint dark halo, so pearl text stays
+legible over the bright station.
 
 - Ship (lower left): a dial with the equipped ship's hangar art, fine radial ticks
   and a slim metal rim. Three separate segmented sweeps show shield (left, cyan),
@@ -49,6 +50,8 @@ view has no rectangular cards. Open instruments sit on a soft local shade
   briefly and then drains; bars flash on hits of at least 0.4% of the bar, at
   most every 0.25 s. A surviving hull never rounds to 0% and a damaged one never
   shows 100%. Boost is spent rather than damaged, so it has no trail or flash.
+  Short canvases use a smaller dial that is as tall as the room below the aim
+  lane allows: 112 units at 960 × 600, about 160 at the 130% HUD step.
 - Speed nests in the dial's lower-right corner: an italic figure with its unit,
   a slanted rule with an amber lead and the assist or boost state below.
 - Mission (upper left): an amber insignia, the tracked title and objective
@@ -66,7 +69,7 @@ view has no rectangular cards. Open instruments sit on a soft local shade
   Captions and the target readout keep clear of them.
 - Target: the readout follows the locked ship on an angled amber leader: name,
   range, shield and hull bars with their glyphs and percentages, and the fire
-  status with its lamp. It searches beside the bracket for a clear spot, nearest
+  status with its lamp, wrapping to three lines for long translations. It searches beside the bracket for a clear spot, nearest
   first, and keeps its side and offset while they stay clear, so it does not flip
   every frame. When the lock is at the screen edge, crowded out or placed by the
   pilot, the same readout docks in the lower right. Enemy hull stays red, apart
