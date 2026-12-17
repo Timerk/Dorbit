@@ -76,7 +76,9 @@ signal sweep_progressed(done: int, total: int)
 ## demand (combat effects, for example). Each Callable takes no arguments and
 ## returns a new Node3D; the pass places it in the camera's view next to the
 ## alien probes and frees it afterwards.
-static var probe_factories: Array[Callable] = []
+# Register built-in probes here. Cross-script static initializers can run
+# before this array exists, silently dropping the first factory.
+static var probe_factories: Array[Callable] = [CombatVfx.build_warm_probe, SectorBackdrop.works_probe]
 
 var sector: Sector
 var state: State = State.IDLE
@@ -311,6 +313,26 @@ func begin() -> void:
 	reveal_next()
 
 
+## The first gate exposes a dust ring and extraction streams together. Use
+## the existing hidden pass without instantiating the destination sector.
+func add_gate_probes(view: Transform3D) -> void:
+	var surfaces: Array[Material] = []
+	for shader: Shader in [preload("res://shaders/planet_rings.gdshader"), preload("res://shaders/mining_stream.gdshader")]:
+		var surface := ShaderMaterial.new()
+		surface.shader = shader
+		surfaces.append(surface)
+	if not CombatVfx.cinematic():
+		# M3's broken drive sees a local light on its triplanar panels.
+		surfaces.append(SectorBackdrop.palette()[0])
+	var quad := QuadMesh.new()
+	for i in surfaces.size():
+		var probe := SectorVisuals.mesh(sector, quad, Vector3.ZERO, surfaces[i])
+		probe.name = "WarmupExtraGate%d" % i
+		probe.global_transform = view.translated_local(PROBE_VIEW + Vector3(i * 2.0, PROBE_SPACING, 0))
+		probe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		probes.append(probe)
+
+
 ## Aliens fly at random, so whether one is in view varies per visit. Draw one
 ## model of each kind on this map instead, which also keeps the page's record of
 ## programs complete (tools/web_shaders.mjs).
@@ -320,6 +342,8 @@ func add_probes() -> void:
 		if not kind in kinds:
 			kinds.append(kind)
 	var view := sector.player.camera.global_transform
+	if not sector.browser:
+		add_gate_probes(view)
 	for i in kinds.size():
 		var probe := Alien.model_scene(kinds[i])
 		# Keep the overrides alive until all child meshes have left the renderer,

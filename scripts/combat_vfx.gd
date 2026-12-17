@@ -829,15 +829,6 @@ static func pickup_sparkle(parent: Node3D, location: Vector3, color: Color) -> v
 	EffectParticles.burst(parent, "shards", location, Vector3.ZERO, 0.45, color.lerp(Color.WHITE, 0.4), 0.4)
 
 
-## Registers the warm-up probe with BrowserWarmup's probe factories, which #178's
-## Cinematic renderer adds, so desktop and browser loading passes draw every effect
-## material once. Builds without that hook skip it.
-static func _static_init() -> void:
-	var factories: Variant = (BrowserWarmup as GDScript).get("probe_factories")
-	if factories is Array and not (factories as Array).has(build_warm_probe):
-		(factories as Array).append(build_warm_probe)
-
-
 ## An invisible probe that draws every combat-effect material and particle shader once,
 ## so the renderer compiles them while loading instead of stalling on the first hit or
 ## kill. Each part renders black, transparent or sub-millimetre. The caller adds it to

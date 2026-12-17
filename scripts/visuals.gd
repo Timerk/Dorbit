@@ -36,6 +36,7 @@ const SHARDS_SHADER := preload("res://shaders/shield_shards.gdshader")
 
 # Effects share unit meshes and materials; nodes scale them and set instance uniforms.
 static var _effect_resources: Dictionary[String, Resource] = {}
+static var _asteroids: Dictionary[int, PackedScene] = {}
 
 
 static func material(color: Color, glow: bool = false) -> StandardMaterial3D:
@@ -256,6 +257,14 @@ static func environment_lighting(parent: Node3D) -> void:
 		FilmPost.attach(parent)
 
 
+## An instance retains its meshes but not the PackedScene. Keep the three
+## templates after Outpost 01 so first visits don't reopen 24 scenes.
+static func asteroid_model(variant: int) -> Node3D:
+	if not _asteroids.has(variant):
+		_asteroids[variant] = load("res://assets/sector/asteroid-%d.glb" % variant)
+	return _asteroids[variant].instantiate() as Node3D
+
+
 ## The near asteroids and their colliders; servers build the colliders only.
 static func environment_rocks(parent: Node3D, render: bool = true) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -272,7 +281,7 @@ static func environment_rocks(parent: Node3D, render: bool = true) -> void:
 		# Consume the same random values on clients and servers to preserve collision geometry.
 		var angles := Vector3(rng.randf(), rng.randf(), rng.randf())
 		if render:
-			var rock := (load("res://assets/sector/asteroid-%d.glb" % (index % 3)) as PackedScene).instantiate() as Node3D
+			var rock := asteroid_model(index % 3)
 			rock.scale = Vector3.ONE * radius
 			rock.rotation = angles
 			apply_surface(rock, rock_surfaces[index % 3])

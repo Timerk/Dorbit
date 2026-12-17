@@ -736,9 +736,8 @@ func sector_effect_checks() -> void:
 		await process_frame
 	check(player.camera.h_offset == 0.0 and player.camera.v_offset == 0.0 and absf(player.camera.rotation.z) < 0.00001 and not shake.is_processing(), "Shake decays to the exact rest pose and stops processing")
 	# Loading passes draw one probe holding every effect material and particle shader.
-	var factories: Variant = (BrowserWarmup as GDScript).get("probe_factories")
-	if factories is Array:
-		check((factories as Array).has(CombatVfx.build_warm_probe), "Combat effects register their warm-up probe with the loading passes")
+	check(BrowserWarmup.probe_factories.count(CombatVfx.build_warm_probe) == 1,
+		"Each loading pass includes exactly one combat effects probe")
 	var probe := CombatVfx.build_warm_probe()
 	var warmed := {}
 	for emitter: GPUParticles3D in probe.find_children("*", "GPUParticles3D", true, false):
