@@ -408,17 +408,20 @@ palette and layout. Panels use shader glass plates with chamfered corners and ac
 Bars are segmented, with damage trails, hit flashes, shield-break and low-hull warnings. The
 locked target has an animated lock, a hit marker and pooled floating damage numbers.
 Off-screen arrows, the radar sweep and staggered entrances on launch, rescue and jumps
-complete the finish; see [its native finish](docs/hud-design/README.md#native-finish).
+complete the finish; see [the current layout](docs/hud-design/README.md#orbital-layout).
 On 2026-12-11 the HUD gained resolution-aware scaling: Auto keeps the HUD the same share of
 the screen height (1.0 at 1080p, 1.33 at 1440p, 2.0 at 2160p), and a Graphics HUD scale
 setting offers 80%, 90%, 115% and 130% steps. Only the flight HUD layer scales.
 Lasers are hit-scan, so there is no lead indicator. Presentation reads authoritative health
 only and changes no tuning, rules or protocol.
 On 2026-12-17 the user requested a visual redesign trial of the flight HUD that keeps the
-layout, information, customization and controls. The refit gives panels an instrument-bezel
-plate with a state spine, ink titles and tracked labels with amber reserved for attention,
-large shield and hull percentages, and a flight core: shield and hull arcs beside the aim point
-during combat and damage. See [the native finish](docs/hud-design/README.md#native-finish).
+information, customization and controls, then approved a second pass toward a generated
+"Orbital" art direction, pending assessment in play. The default view drops the rectangular
+cards for open instruments on soft local shade: a ship dial with shield, hull and boost
+sweeps, a round radar, a mission insignia, an italic speed readout, quickslot keys on a
+shallow arc, glyph-marked shield and hull arcs at the aim point, and a target readout that
+follows the lock on a leader. Saved layouts keep their positions; a covered dial hands
+shield and hull figures to the aim point. See [the Orbital layout](docs/hud-design/README.md#orbital-layout).
 
 The sector overview supports direct clicks on contact markers, names and height lines, with hover feedback. A left click selects on release; holding left mouse and dragging at least six pixels rotates the view horizontally and vertically without selecting. Right-mouse drag also rotates. Mouse wheel zooms around the pointer from 0.6× to 3× without requiring a modifier key, with clipping inside the map panel. Reset view restores the original angle, zoom and center. These controls affect presentation only.
 

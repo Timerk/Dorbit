@@ -115,6 +115,8 @@ var pending_captions: Array[Callable] = []
 var above_last_frame: Dictionary[int, bool] = {}
 var above_this_frame: Dictionary[int, bool] = {}
 var lock_caption_side := 0
+## The lock bracket's area this frame; an arc under it steps back.
+var lock_symbol := Rect2()
 ## Row and gap of the attached readout's last placement, tried first next frame.
 var leader_choice := Vector2i(-1, -1)
 var damage_labels: Array[Rect2] = []
@@ -1557,6 +1559,7 @@ func draw_flight() -> void:
 	marker_labels.clear()
 	marker_symbols.clear()
 	damage_labels.clear()
+	lock_symbol = Rect2()
 	update_contract_panel()
 	if sector.preflight or (is_instance_valid(sector.main_menu) and sector.main_menu.visible) or not is_instance_valid(sector.player):
 		return
@@ -1713,6 +1716,7 @@ func draw_flight_core(center: Vector2) -> void:
 	var critical := player.hull <= player.max_hull * HULL_WARNING
 	var flash := hit_flash / HudMeter.FLASH_TIME
 	var figures := ship_obscured() or not layout.shown("ship")
+	var areas := core_bounds(center)
 	var sides := [[-1.0, ship_shield, CYAN, player.shield, player.max_shield], [1.0, ship_hull, RED if critical else GREEN, player.hull, player.max_hull]]
 	for entry: Array in sides:
 		var side: float = entry[0]
@@ -1722,6 +1726,10 @@ func draw_flight_core(center: Vector2) -> void:
 		var bottom := PI - CORE_SPAN if side < 0 else CORE_SPAN
 		var direction := 1.0 if side < 0 else -1.0
 		var span := 2.0 * CORE_SPAN * direction
+		# Step back where the locked ship crosses the arc, so the target stays clear.
+		var previous := fade
+		if lock_symbol.has_area() and lock_symbol.intersects(areas[0 if side < 0 else 1]):
+			fade *= 0.4
 		draw_arc(center, CORE_RADIUS, bottom, bottom + span, 32, tone(Color(DAMAGE_OUTLINE, 0.5 * core_alpha)), 6.5, true)
 		draw_arc(center, CORE_RADIUS, bottom, bottom + span, 32, tone(Color(LINE, 0.85 * core_alpha)), 3.5, true)
 		if state.ghost > state.shown:
@@ -1745,6 +1753,7 @@ func draw_flight_core(center: Vector2) -> void:
 			var at := glyph + Vector2(-width * 0.5, 24.0)
 			draw_string_outline(digits, at, figure, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, tone(Color(DAMAGE_OUTLINE, 0.8 * core_alpha)))
 			draw_string(digits, at, figure, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tone(Color(color, core_alpha)))
+		fade = previous
 
 
 ## Areas the shield and hull arcs and their glyphs occupy, for caption placement.
@@ -2379,6 +2388,7 @@ func marker(location: Vector3, label: String, color: Color, selected: bool, ship
 		# The orbit extends past the corners, and two health bars sit below.
 		symbol = symbol.merge(lock_bounds(point, radius))
 		side_symbol = symbol
+		lock_symbol = symbol
 	else:
 		# Small brackets behind a HUD card would read as part of that card.
 		if over_card(symbol):
