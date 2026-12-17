@@ -603,6 +603,32 @@ func snapshot_breakup_checks() -> void:
 		"Reset clears the confirmed blast and its detached plates")
 
 
+func moving_shot_checks(player: Pilot, enemy: Alien) -> void:
+	var origin := player.position
+	var destination := enemy.position
+	SectorVisuals.laser(sector, origin - player.basis.z * 3.0, destination, false, "x3", true)
+	var bolt := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	var muzzle := bolt.global_position
+	var tip := bolt.contact.global_position
+	player.position += Vector3.RIGHT
+	enemy.position += Vector3.UP
+	bolt._process(0.02)
+	check(bolt.global_position.is_equal_approx(muzzle + Vector3.RIGHT)
+		and bolt.contact.global_position.is_equal_approx(tip + Vector3.UP),
+		"Local discharge and impact follow separate ships")
+	enemy.hide()
+	player.position += Vector3.RIGHT
+	enemy.position += Vector3.UP
+	bolt._process(0.02)
+	check(bolt.contact.global_position.is_equal_approx(tip + Vector3.UP)
+		and (bolt.beam.global_position * 2.0 - bolt.global_position).is_equal_approx(tip + Vector3.UP),
+		"The tip stays at the wreck while the muzzle travels")
+	enemy.show()
+	player.position = origin
+	enemy.position = destination
+	bolt.free()
+
+
 func sector_effect_checks() -> void:
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
@@ -615,6 +641,7 @@ func sector_effect_checks() -> void:
 	enemy.position = player.position + Vector3(0, 0, -30)
 	enemy.home_position = enemy.position
 	await process_frame
+	moving_shot_checks(player, enemy)
 	# Pooled particles: bursts reuse a fixed set of emitters and allocate nothing once warm.
 	SectorVisuals.laser(sector, player.position, enemy.position, false)
 	enemy.present_impact(false, true)
@@ -622,6 +649,11 @@ func sector_effect_checks() -> void:
 	var pool := sector.get_node_or_null(EffectParticles.POOL_NAME) as EffectParticles
 	check(pool != null, "Rendered sectors create one particle pool on first use")
 	var spray := pool.emitters["sparks"][pool.next_index["sparks"] - 1] as GPUParticles3D
+	var fan := SectorVisuals.effect_resource("spall") as ArrayMesh
+	check(fan.surface_get_array_len(0) == 72 and get_nodes_in_group("transient_feedback").any(
+		func(root_node: Node): return root_node.find_children("*", "MeshInstance3D", true, false).any(
+			func(part: MeshInstance3D): return part.mesh == fan)),
+		"High hull hits add the shared twelve-chip fan")
 	var alignment := spray.global_basis.y.normalized().dot(enemy.position.direction_to(player.position))
 	check(alignment > 0.25 and alignment < 0.7 and spray.amount_ratio < 0.8,
 		"Hull sparks form an oblique fan instead of a full burst aligned with the beam")
@@ -753,7 +785,7 @@ func sector_effect_checks() -> void:
 			drawn[visual.material_override] = true
 		elif visual is GPUParticles3D:
 			drawn[visual.draw_pass_1.surface_get_material(0)] = true
-	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material"]
+	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material", "spall_material"]
 	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
 	probe.free()
 	# Blasts below the heat-ring size skip it; ship kills get one, and charred fragments fly.

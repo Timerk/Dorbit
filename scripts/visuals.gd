@@ -422,6 +422,13 @@ static func _create_effect_resource(key: String) -> Resource:
 	if key.begins_with("fragment_"):
 		return CombatVfx.hull_fragment(key.trim_prefix("fragment_"))
 	match key:
+		"spall":
+			return CombatVfx.spall_mesh()
+		"spall_material":
+			var spall := ShaderMaterial.new()
+			spall.shader = preload("res://shaders/hull_spall.gdshader")
+			spall.render_priority = 1
+			return spall
 		"beam_low", "beam_high":
 			var beam := CylinderMesh.new()
 			beam.top_radius = 0.055

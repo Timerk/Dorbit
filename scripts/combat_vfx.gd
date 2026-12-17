@@ -195,6 +195,15 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 		if not drawn or offset.length_squared() >= start.distance_squared_to(finish):
 			offset = offset.limit_length(start.distance_to(finish) * 0.5)
 	var endpoint := finish + offset
+	# Keep the server ray and hit normal. Only attach the drawn origin to
+	# the banking fuselage, just above the forward deck.
+	var source: Node3D
+	var socket := Vector3.ZERO
+	if local_shot and parent is Sector and is_instance_valid(parent.player) and is_instance_valid(parent.player.model):
+		source = parent.player.model
+		var bounds := SectorVisuals.hull_bounds(source)
+		socket = bounds.get_center() + bounds.size * Vector3(0, 0.21, -0.24)
+		start = source.to_global(socket)
 	# Steady: the beam is drawn through its whole short life even across a frame hitch.
 	var effect := SectorVisuals.feedback_root(parent, start, LASER_DURATION, SectorVisuals.EFFECT_LIMIT, true)
 	if effect == null:
@@ -212,16 +221,31 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	beam.set_instance_shader_parameter("seed", randf())
 	effect.track(beam, "progress", 0.0, 1.0, 0.0, LASER_DURATION)
 	# The near hardpoint occupies more screen space than the distant hit.
-	var muzzle := steady_glow(effect, direction * 0.3, Vector2.ONE * (1.55 if high else 1.2), color, 0.09)
+	var muzzle := steady_glow(effect, Vector3.ZERO, Vector2(1.8, 1.05) if high else Vector2(1.2, 0.85), color, 0.09)
 	muzzle.set_instance_shader_parameter("star", true)
 	muzzle.set_instance_shader_parameter("energy", 2.0)
 	if high:
 		steady_glow(effect, Vector3.ZERO, Vector2.ONE * 2.6, color, 0.06).set_instance_shader_parameter("energy", 0.6)
+		if source != null and not parent.settings.reduce_motion:
+			SectorVisuals.effect_light(effect, Vector3.ZERO, color, 4.0, 1.8, 0.1)
 	# Leave room for the shield lattice or hull sparks at the same contact.
 	var tip: Node3D = effect
 	var point := endpoint - start
 	if drawn:
 		effect.follow_pilot(pilot, offset, pilot.shield <= 0.0)
+	elif source != null or target is Alien:
+		effect.contact = Node3D.new()
+		effect.add_child(effect.contact)
+		effect.contact.global_position = endpoint
+		if target != null:
+			effect.follow = weakref(target)
+			effect.contact_offset = endpoint - target.global_position
+	if source != null:
+		effect.muzzle_model = weakref(source)
+		effect.muzzle_offset = socket
+		# A kill freezes the tip even as the pilot flies past.
+		effect.contact.top_level = true
+	if effect.contact != null:
 		tip = effect.contact
 		point = Vector3.ZERO
 	var splash := steady_glow(effect, point, Vector2.ONE * (1.9 if high else 1.6), color, 0.12, tip)
@@ -319,10 +343,11 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 			breach.set_instance_shader_parameter("energy", 3.0)
 			hull_spray(effect, surface.to_global(contact), normal, drawn))
 	if hull_hit:
-		var flash := SectorVisuals.glow(surface, contact, Vector2.ONE * 3.0, HULL_FLASH, 0.18)
-		flash.set_instance_shader_parameter("energy", 2.4)
+		# Shield leakage still heats the plating, but the cool wave leads.
+		var flash := SectorVisuals.glow(surface, contact, Vector2.ONE * (1.65 if shield_hit else 3.4), HULL_FLASH, 0.18)
+		flash.set_instance_shader_parameter("energy", 1.4 if shield_hit else 2.6)
 		if not shatter: # The breach already sends a delayed spray through to the hull.
-			hull_spray(ship, flash.global_position, normal, drawn)
+			hull_spray(effect, flash.global_position, normal, drawn, shield_hit)
 		# Long-lived world-space fragments quickly separate from the chase ship.
 		if quality > 1 and not drawn:
 			EffectParticles.burst(ship, "hit_debris", location + contact, direction, 0.22, Color.WHITE, 0.3)
@@ -351,10 +376,15 @@ static func shield_break(effect: CombatEffect, ship: Node3D, location: Vector3, 
 
 
 ## Spall fans obliquely off the contact instead of radiating back along the beam.
-static func hull_spray(context: Node, contact: Vector3, normal: Vector3, pilot_hit: bool) -> void:
+static func hull_spray(context: CombatEffect, contact: Vector3, normal: Vector3, pilot_hit: bool, leak: bool = false) -> void:
 	var tangent := shield_frame(normal).x.rotated(normal, randf() * TAU)
 	var jet := normal * randf_range(0.35, 0.85) + tangent
-	hit_sparks(context, contact, jet, randf_range(0.58, 0.84), HULL_FLASH, randf_range(0.48, 0.78), pilot_hit)
+	var size := randf_range(0.58, 0.84)
+	var density := randf_range(0.48, 0.78)
+	hit_sparks(context, contact, jet, size, HULL_FLASH, density * (0.35 if leak else 1.0), pilot_hit)
+	var home := SectorVisuals.sector_of(context)
+	if not pilot_hit and not leak and home != null and home.settings.effects_quality > 1 and not home.settings.reduce_motion:
+		hot_chips(context, contact, jet.normalized(), 1.25)
 
 
 static func hit_sparks(context: Node, point: Vector3, jet: Vector3, size: float, tint: Color, ratio: float, pilot_hit: bool) -> void:
@@ -363,6 +393,35 @@ static func hit_sparks(context: Node, point: Vector3, jet: Vector3, size: float,
 		# Halve the trail of world-space sparks behind a moving pilot.
 		# Always reset the pooled emitter when an alien hit reuses it.
 		sparks.speed_scale = 2.0 if pilot_hit else 1.0
+
+
+## A few long, tapering slivers lead the fine particle spray at combat range.
+static func hot_chips(effect: CombatEffect, contact: Vector3, jet: Vector3, strength: float) -> void:
+	var camera := effect.get_viewport().get_camera_3d()
+	var distance := camera.global_position.distance_to(contact) if camera != null else 0.0
+	var reach := lerpf(3.2, 14.5, smoothstep(15.0, 175.0, distance)) * strength
+	var fan := SectorVisuals.effect_mesh(effect, "spall", "spall_material", effect.to_local(contact), Vector3.ONE)
+	fan.basis = shield_frame(jet).scaled(Vector3.ONE * reach)
+	fan.create_tween().tween_method(func(t: float): fan.set_instance_shader_parameter("progress", t), 0.0, 1.0, 0.32)
+
+
+## One surface for the whole fan. Each quad stores its direction in NORMAL,
+## travel in UV2.x and the corner across/along the sliver in UV.
+static func spall_mesh() -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 289
+	for index in 12:
+		var ray := Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.37, 0.37), 1.0)
+		tool.set_normal(ray.normalized())
+		tool.set_uv2(Vector2(rng.randf_range(0.45, 1.0), 0.0))
+		for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.ZERO, Vector2.ONE, Vector2.DOWN]:
+			tool.set_uv(corner)
+			tool.add_vertex(Vector3(corner.x - 0.5, corner.y, 0.0))
+	var mesh := tool.commit()
+	mesh.custom_aabb = AABB(-Vector3.ONE, Vector3.ONE * 2.0)
+	return mesh
 
 
 ## A molten spot that sticks to the hull and cools. Each ship keeps a few marks and
@@ -622,14 +681,15 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 		effect.create_tween().tween_property(ring, "scale", Vector3(size * 2.8, size * 2.8, 1.0), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	elif size >= SHOCKWAVE_MIN_SIZE:
 		var wave := SectorVisuals.effect_mesh(effect, "glow", "shockwave_material", Vector3.ZERO, Vector3.ONE * size * lerpf(4.6, 3.0, smoothstep(12.0, 30.0, size)))
-		wave.set_instance_shader_parameter("strength", clampf(size / 10.0, 0.6, 1.0))
+		wave.set_instance_shader_parameter("strength", clampf(size / 10.0, 0.6, 1.0) * (0.34 if destruction else 1.0))
 		wave.set_instance_shader_parameter("seed", randf())
 		var waves := wave.create_tween()
 		waves.tween_method(func(value: float): wave.set_instance_shader_parameter("progress", value), 0.0, 1.0, SHOCKWAVE_DURATION)
 		waves.tween_callback(wave.queue_free)
 	if high:
 		# Anamorphic streak across the flash.
-		SectorVisuals.glow(effect, Vector3.ZERO, Vector2(size * 4.0, size * 0.16), Color("ffd598"), 0.2).set_instance_shader_parameter("energy", 1.5)
+		var streak := SectorVisuals.glow(effect, Vector3.ZERO, Vector2(size * 4.0, size * 0.16), Color("ffd598"), 0.2)
+		streak.set_instance_shader_parameter("energy", 2.8 if destruction and not reduced else 1.5)
 		var light := SectorVisuals.effect_light(effect, Vector3.ZERO, Color("ffa04a"), maxf(size * 6.0, 20.0), 6.0, 0.98 if destruction else 0.7)
 		if light != null and destruction:
 			# Carry the one shared light through the gas towards the far breach.
@@ -643,6 +703,8 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	var ember_scale := minf(scale * 2.1, scale * 1.2 + 1.5) if destruction and not reduced else scale * 1.2
 	var jet := wreck.frame.x if destruction else normal
 	EffectParticles.burst(parent, "blast_sparks", location, jet, scale * (0.8 if reduced else 1.65), HULL_FLASH, 0.5 if reduced else 1.0)
+	if high and destruction and not reduced:
+		hot_chips(effect, location, jet, clampf(scale * 1.6, 1.2, 3.0))
 	EffectParticles.burst(parent, "embers", location, Vector3.ZERO, ember_scale, Color.WHITE, 1.0)
 	EffectParticles.burst(parent, "smoke", location, Vector3.ZERO, scale * 1.5, Color.WHITE, 1.0 if destruction else 0.5)
 	if high and not reduced:
@@ -855,6 +917,7 @@ static func build_warm_probe() -> Node3D:
 	for shell in ["shell_low", "shell_high"]:
 		SectorVisuals.effect_mesh(probe, shell, "shield_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	# Spent shards draw black. Debris stays small but not degenerate (see the particles).
+	SectorVisuals.effect_mesh(probe, "spall", "spall_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	SectorVisuals.effect_mesh(probe, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	# All fragments share one vertex format and material. Cache every shape,
 	# but only one has to draw to warm the shader.

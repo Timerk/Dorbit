@@ -15,6 +15,8 @@ var contact: Node3D
 var contact_offset: Vector3
 var on_hull: bool
 var beam: MeshInstance3D
+var muzzle_model: WeakRef
+var muzzle_offset: Vector3
 var steady: bool = false
 var age: float = 0.0
 var lifetime: float = 0.0
@@ -23,7 +25,7 @@ var lifetime: float = 0.0
 var tracks: Array[Array] = []
 
 
-## Keep the muzzle fixed. Only the ribbon and its end effects track the pilot.
+## Rebuild the span from the two rendered endpoints.
 func aim_beam(endpoint: Vector3) -> void:
 	var span := endpoint - global_position
 	var length := span.length()
@@ -67,6 +69,13 @@ func _process(delta: float) -> void:
 			instance.set_instance_shader_parameter(entry[1], lerpf(entry[2], entry[3], amount))
 		if age >= lifetime:
 			queue_free()
+	if muzzle_model != null:
+		var source := muzzle_model.get_ref() as Node3D
+		if is_instance_valid(source) and source.is_visible_in_tree():
+			global_position = source.to_global(muzzle_offset)
+			aim_beam(contact.global_position)
+		else:
+			muzzle_model = null
 	if follow == null:
 		if not steady:
 			set_process(false)
@@ -86,6 +95,9 @@ func _process(delta: float) -> void:
 	if beam == null:
 		global_position = model.global_position if model != null else ship.global_position
 	if is_instance_valid(contact):
-		contact.global_position = model.to_global(contact_offset) if on_hull else model.global_position + contact_offset
+		if model != null:
+			contact.global_position = model.to_global(contact_offset) if on_hull else model.global_position + contact_offset
+		else:
+			contact.global_position = ship.global_position + contact_offset
 		if beam != null:
 			aim_beam(contact.global_position)

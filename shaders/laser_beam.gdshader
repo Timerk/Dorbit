@@ -21,6 +21,7 @@ uniform float core_white = 1.0; // How white the core runs; Compatibility keeps 
 
 varying float along;
 varying float view_depth;
+varying float start_depth;
 
 void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
@@ -30,6 +31,7 @@ void vertex() {
 	vec3 world = center + right * VERTEX.x * length(MODEL_MATRIX[0].xyz) + axis * VERTEX.y * length(MODEL_MATRIX[1].xyz);
 	vec4 view = VIEW_MATRIX * vec4(world, 1.0);
 	view_depth = -view.z;
+	start_depth = -(VIEW_MATRIX * vec4(center - MODEL_MATRIX[1].xyz * 0.5, 1.0)).z;
 	POSITION = PROJECTION_MATRIX * view;
 	along = VERTEX.y + 0.5;
 }
@@ -55,13 +57,15 @@ void fragment() {
 	float core = exp(-x * x * 160.0 * tight);
 	float inner = exp(-x * x * 18.0 * tight) * (0.75 + 0.5 * flow);
 	float halo = pow(max(0.0, 1.0 - x), 2.2) * (0.6 + 0.6 * flow);
-	// The bolt head reaches the target in the first fifth of the lifetime.
-	float head = clamp(t * 5.0, 0.0, 1.0);
-	float drawn = 1.0 - smoothstep(head - 0.02, head + 0.02, along);
-	float lead = (along - head) * beam_length / 1.6;
-	float flare = exp(-lead * lead) * (1.0 - head * 0.6);
-	float ends = smoothstep(0.0, 0.03, along) * smoothstep(0.0, 0.02, 1.0 - along);
-	float fade = pow(1.0 - t, 1.6);
+	// Contact is instantaneous. A pulse races over the connected filament,
+	// then the tail burns away from the muzzle. Grade in projected distance
+	// so a foreshortened bolt doesn't cross the screen in one frame.
+	float projected = 1.0 - (1.0 - along) * max(start_depth, 0.01) / max(view_depth, 0.01);
+	float lead = (projected - t * 1.85) / 0.112;
+	float flare = exp(-lead * lead);
+	float ends = smoothstep(0.0, 0.12, metres) * smoothstep(0.0, 0.12, beam_length - metres);
+	float tail = smoothstep(t * 1.9 - 0.95, t * 1.9 - 0.55, projected);
+	float fade = (1.0 - smoothstep(0.15, 1.0, t)) * mix(0.12, 1.0, tail);
 	vec3 white = vec3(1.0, 0.98, 0.95);
 	vec3 hue = clamp(mix(vec3(dot(tint.rgb, vec3(0.2126, 0.7152, 0.0722))), tint.rgb, tint_saturation), 0.0, 1.0);
 	// Reserve the HDR boost for the filament. Keep the broader layers in
@@ -70,6 +74,6 @@ void fragment() {
 	float body = inner * energy * 0.55 * mix(1.0, hdr_gain, 0.2);
 	color += hue * (body + halo * 0.9 * halo_gain) * mix(0.55, 1.0, distance_fade);
 	color += mix(hue, white, 0.35) * flare * (1.0 + core * 4.0) * exp(-x * x * 10.0) * 1.6;
-	ALBEDO = color * fade * ends * max(drawn, flare) * tint.a;
+	ALBEDO = color * fade * ends * tint.a;
 	ALPHA = 1.0;
 }

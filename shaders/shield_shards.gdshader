@@ -46,16 +46,17 @@ void vertex() {
 void fragment() {
 	vec2 a = abs(UV);
 	float edge_distance = 0.5 - max(dot(a, HEX * 0.5), a.x);
-	float edges = exp(-max(edge_distance, 0.0) * 40.0);
+	float edges = 1.0 - smoothstep(0.0, 0.05 + clamp(fwidth(edge_distance), 0.02, 0.2), edge_distance);
 	float flicker = 0.75 + 0.25 * sin(TIME * 47.0 + flicker_seed);
-	float fade = 1.0 - smoothstep(0.3, 1.0, life);
+	float fade = 1.0 - smoothstep(0.18, 0.86, life);
 	// Glass plates: a faint cyan body the ship shows through, and hot rims that start
 	// white for a moment and cool to the shield's colour. Solid white bodies summed
 	// over the whole patch read as one overexposed ball hiding the ship.
 	vec3 white = vec3(0.85, 0.97, 1.0);
-	vec3 rim_color = mix(tint.rgb, white, heat * 0.6);
-	float rim = edges * (1.1 + 0.8 * heat) * hdr_gain;
-	float body = (0.02 + 0.03 * heat) * hdr_gain;
-	ALBEDO = (rim_color * rim + tint.rgb * body) * fade * flicker;
+	vec3 rim_color = mix(tint.rgb * vec3(0.35, 0.9, 1.0), white, heat * 0.09);
+	float rim = edges * (1.85 + 0.45 * heat) * hdr_gain;
+	float body = (0.15 + 0.08 * heat) * hdr_gain;
+	float gain = mix(0.48, 1.0, smoothstep(25.0, 90.0, -VERTEX.z));
+	ALBEDO = (rim_color * rim + tint.rgb * body) * fade * flicker * gain;
 	ALPHA = 1.0;
 }
