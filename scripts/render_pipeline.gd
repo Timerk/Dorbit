@@ -51,11 +51,11 @@ static func configure_environment(settings: Environment) -> void:
 		settings.glow_normalized = true
 		for level in range(1, 8):
 			settings.set("glow_levels/%d" % level, [0.0, 0.2, 0.6, 1.0, 0.9, 0.6, 0.3][level - 1])
-		settings.ssao_radius = 2.5
-		settings.ssao_intensity = 1.6
+		settings.ssao_radius = 1.25
+		settings.ssao_intensity = 1.8
 		settings.ssao_power = 1.4
-		settings.ssao_detail = 0.6
-		settings.ssao_light_affect = 0.15
+		settings.ssao_detail = 0.85
+		settings.ssao_light_affect = 0.25
 		settings.ssil_radius = 6.0
 		settings.ssil_intensity = 0.9
 		settings.ssil_normal_rejection = 1.0
@@ -84,6 +84,20 @@ static func configure_environment(settings: Environment) -> void:
 		settings.tonemap_exposure = 1.15
 		settings.tonemap_white = 6.0
 	settings.adjustment_enabled = true
+
+
+## Treat the distant planet as an area source at infinity. Update the existing
+## sky radiance once on entry, never when the pilot or camera moves.
+static func configure_planet_light(sector: Node3D, theme: Dictionary) -> void:
+	var world := sector.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world == null:
+		return
+	var sky := world.environment.sky.sky_material as ShaderMaterial
+	var center: Vector3 = theme["planet"]
+	var tint: Color = theme["atmosphere"]
+	sky.set_shader_parameter("planet_axis", center.normalized())
+	sky.set_shader_parameter("planet_radius", theme["radius"] / center.length())
+	sky.set_shader_parameter("planet_tint", tint.lerp(Color.WHITE, 0.32))
 
 
 static func configure_sun(sun: DirectionalLight3D) -> void:
@@ -118,6 +132,10 @@ static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences:
 	sun.shadow_enabled = preferences.shadow_quality > 0
 	if sun.shadow_enabled:
 		var level := preferences.shadow_quality - 1
+		# Reserve the first cascade for nearby hulls and their contact shadows.
+		sun.directional_shadow_split_1 = 0.045 if level == 2 else 0.14
+		sun.shadow_normal_bias = 1.0
+		sun.shadow_bias = 0.05
 		RenderingServer.directional_shadow_atlas_set_size(SHADOW_SIZES[level], true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if preferences.shadow_quality == 3 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.directional_shadow_max_distance = SHADOW_DISTANCES[level]

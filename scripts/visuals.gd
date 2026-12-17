@@ -147,10 +147,11 @@ static func environment_lighting(parent: Node3D) -> void:
 	sky_material.shader = preload("res://shaders/space.gdshader")
 	sky_material.set_shader_parameter("nebula_panorama", preload("res://assets/sector/nebula-panorama.png"))
 	settings.sky.sky_material = sky_material
-	# A dim cool ambient keeps unlit sides readable while the sun shapes hulls and rock.
-	settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	# Mix diffuse sky irradiance with a cool floor on the dark hemisphere.
+	settings.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	settings.ambient_light_sky_contribution = 0.5
 	settings.ambient_light_color = Color("7f97b8")
-	settings.ambient_light_energy = 0.3
+	settings.ambient_light_energy = 0.39
 	# Filmic rolls off sun highlights and effect cores instead of clipping them flat.
 	settings.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	settings.tonemap_exposure = 1.25
@@ -168,7 +169,8 @@ static func environment_lighting(parent: Node3D) -> void:
 	sun.rotation_degrees = OUTPOST_SUN_ROTATION
 	sun.light_color = Color("ffdfbd")
 	sun.light_energy = 2.1
-	sun.light_specular = 0.8
+	# Leave room for the reflected sky on panels facing the sun.
+	sun.light_specular = 0.5
 	RenderPipeline.configure_sun(sun)
 	parent.add_child(sun)
 	sky_material.set_shader_parameter("sun_direction", sun.basis.z)

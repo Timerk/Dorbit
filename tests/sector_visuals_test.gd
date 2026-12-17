@@ -305,7 +305,14 @@ func check_campaign_backdrops() -> void:
 			check(exposure < 0.25 and haze.get_shader_parameter("night_exposure") == exposure,
 				"The colony's night surface and atmospheric shell both suppress ambient light")
 		check(backdrop.get_node_or_null("Atmosphere") != null, "Planet has a separate atmosphere beyond the solid limb")
-		var sky := (flight.get_node("WorldEnvironment") as WorldEnvironment).environment.sky.sky_material as ShaderMaterial
+		var environment := (flight.get_node("WorldEnvironment") as WorldEnvironment).environment
+		var sky := environment.sky.sky_material as ShaderMaterial
+		check(environment.ambient_light_source == Environment.AMBIENT_SOURCE_SKY
+			and environment.ambient_light_sky_contribution > 0.0 and environment.ambient_light_sky_contribution < 1.0,
+			"Diffuse light mixes the sector sky with a shadow floor")
+		check(planet.position.normalized().is_equal_approx(sky.get_shader_parameter("planet_axis"))
+			and is_equal_approx(sphere.radius / planet.position.length(), sky.get_shader_parameter("planet_radius")),
+			"Reflections follow the active planet's direction and angular size relative to the map origin")
 		var sun_direction := (flight.get_node("Sun") as DirectionalLight3D).basis.z
 		check(sun_direction.is_equal_approx(planet_material.get_shader_parameter("sun_direction"))
 			and sun_direction.is_equal_approx(sky.get_shader_parameter("sun_direction")),
