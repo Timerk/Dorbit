@@ -13,7 +13,9 @@ var art: TextureRect
 var amount: Label
 var selected_style: StyleBoxFlat
 var normal_style: StyleBoxFlat
-var last_selected := false
+## Unassigned flight slots recede so the usable ones read first.
+var empty_style: StyleBoxFlat
+var last_look := ""
 var picker := false
 # Values last applied; theme overrides notify even when unchanged, so skip equal states.
 var shown: Array = []
@@ -24,11 +26,17 @@ var font_color := Color.TRANSPARENT
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	toggle_mode = true
-	# Flight tiles share the HUD glass: translucent graphite with a chamfered corner.
-	selected_style = StationUi.chamfer(Color(0.09, 0.17, 0.23, 0.9), FlightHud.AMBER, 0, 6)
-	selected_style.shadow_color = Color(FlightHud.AMBER, 0.25)
-	selected_style.shadow_size = 4
-	normal_style = StationUi.chamfer(Color(0.035, 0.052, 0.066, 0.84), FlightHud.LINE, 0, 6)
+	# Flight keys: individually chamfered dark glass with a slim metal edge.
+	# The active key warms to amber with a lit top edge and a soft glow.
+	selected_style = StationUi.chamfer(Color(0.15, 0.085, 0.03, 0.9), FlightHud.AMBER, 9, 9)
+	selected_style.set_border_width_all(2)
+	selected_style.border_width_top = 3
+	selected_style.shadow_color = Color(FlightHud.AMBER, 0.3)
+	selected_style.shadow_size = 7
+	normal_style = StationUi.chamfer(Color(0.016, 0.028, 0.038, 0.8), Color(0.5, 0.58, 0.63, 0.55), 9, 9)
+	normal_style.set_border_width_all(1)
+	empty_style = StationUi.chamfer(Color(0.016, 0.028, 0.038, 0.36), Color(0.5, 0.58, 0.63, 0.22), 9, 9)
+	empty_style.set_border_width_all(1)
 	if picker:
 		# Picker entries use the station item tiles; the flight bar keeps its HUD style.
 		selected_style = EquipmentTile.tile_style("selected")
@@ -51,8 +59,11 @@ func _ready() -> void:
 	rows.add_child(header)
 	header.add_theme_constant_override("separation", 4)
 	# The key takes only its own width; the title fills the rest and trims with an ellipsis.
-	key_label = StationUi.text(header, "", 12, FlightHud.MUTED)
+	key_label = StationUi.text(header, "", 13, FlightHud.INK)
 	key_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	if not picker and FlightHud.italic_digits != null:
+		# Slanted key numbers, as on the speed figure.
+		key_label.add_theme_font_override("font", FlightHud.italic_digits)
 	title = StationUi.text(header, "", 12)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -125,12 +136,18 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 		amount.add_theme_color_override("font_color", font_color)
 	set_pressed_no_signal(active)
 	disabled = locked
-	if selected != last_selected:
-		last_selected = selected
+	var look := "selected" if selected else ("empty" if empty_slot() else "normal")
+	if look != last_look:
+		last_look = look
+		var style: StyleBoxFlat = {"selected": selected_style, "empty": empty_style, "normal": normal_style}[look]
 		for style_name: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-			add_theme_stylebox_override(style_name, selected_style if selected else normal_style)
+			add_theme_stylebox_override(style_name, style)
 		if picker and not selected:
 			add_theme_stylebox_override("hover", EquipmentTile.tile_style("hover"))
+
+
+func empty_slot() -> bool:
+	return not picker and slot >= 0 and action_id.is_empty() and not bar.slot_editing
 
 
 # Built when Godot shows the tooltip instead of on every refresh.

@@ -26,6 +26,8 @@ var extras: Dictionary = {}
 var extra_ammo: OptionButton
 var extra_ammo_row: HBoxContainer
 var icons: Dictionary[String, Texture2D] = {}
+## Current depth of the keys' arc, for the drawn guide line.
+var arc := 0.0
 
 
 func _ready() -> void:
@@ -269,8 +271,11 @@ func toggle_orientation() -> void:
 	update_geometry()
 
 
-## Leave 16 units beside each status card for the full-width bar.
-const FULL_ROW_INSET := FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH + 16.0
+## The full-width bar clears the ship dial with its speed readout on the left
+## and the docked target readout on the right, by 10 units each.
+const FULL_ROW_INSET := FlightHud.DIAL_MARGIN + FlightHud.SPEED_REACH + 10.0
+## The keys sit on a shallow arc: the middle of a full row sits this much lower.
+const ARC_SAG := 9.0
 ## Until this step teaches rockets and ammunition switching, a new pilot's
 ## untouched bar shows only the slots that can act now. See tutorial_bar().
 const REVEAL_STEP := "heavier_resistance"
@@ -281,11 +286,11 @@ func default_rect() -> Rect2:
 	var hud_size: Vector2 = get_parent().size
 	if config.vertical:
 		return Rect2(Vector2(hud_size.x - 122, 24), Vector2(90, 548))
-	var dimensions := Vector2(745, 80)
+	var dimensions := Vector2(745, 80 + ARC_SAG)
 	var x := (hud_size.x - dimensions.x) * 0.5
 	# Keep the editor's full-size placement. In flight, unplaced bars that
 	# cannot fit at full width use the flexible dock in update_geometry().
-	var lift := 0.0 if x >= FULL_ROW_INSET else FlightHud.CARD_HEIGHT + 8
+	var lift := 0.0 if x >= FULL_ROW_INSET else FlightHud.DIAL.y + 8
 	return Rect2(Vector2(x, hud_size.y - FlightHud.BOTTOM_MARGIN - lift - dimensions.y), dimensions)
 
 
@@ -361,13 +366,16 @@ func update_geometry() -> void:
 			tile_height = 64.0
 		# A raised row can cover the chase hull even when it clears the reticle.
 		# Fit the space between status cards, wrapping in shortcut order.
-		var room := area.x - 2 * (FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH + 8)
+		# Keep at least the former card inset, so the short hint row keeps its room.
+		var room := area.x - 2 * maxf(FlightHud.SIDE_MARGIN + FlightHud.CARD_WIDTH + 8, sector.hud.ship_rect().end.x + 8)
 		if columns > 5 and columns * 53 + 35 > room:
 			columns = ceili(count / 2.0)
 			tile_height = 52.0
 		pitch = minf(pitch, floorf((room - 35) / columns))
 		size = Vector2(columns * pitch + 35, tile_height if count <= columns else tile_height * 2 + 5)
-		position = Vector2(floorf((area.x - size.x) * 0.5), sector.hud.ship_rect().end.y - size.y)
+		# Short layouts sit on the dial's foot; taller ones keep the hint row free.
+		var foot := sector.hud.ship_rect().end.y if sector.hud.compact_panel("ship") else area.y - FlightHud.BOTTOM_MARGIN
+		position = Vector2(floorf((area.x - size.x) * 0.5), foot - size.y)
 		# In the short layout hints and speed occupy the two corners. Give
 		# tall hulls breathing room above the wrapped bar between them.
 		if count > columns and sector.hud.compact_panel("controls"):
@@ -389,10 +397,13 @@ func update_geometry() -> void:
 		var width := count * 71 + 35.0
 		position.x += (size.x - width) * 0.5 * scale.x
 		size.x = width
+	# A single full row bows into a shallow arc; docked and wrapped rows stay level.
+	arc = 0.0 if config.vertical or count > columns or needs_dock(layout.rect_for("ammo")) else ARC_SAG
 	var place := 0
 	for tile in tiles:
 		if tile.visible:
-			tile.position = Vector2(0, place * 51) if config.vertical else Vector2((place % columns) * pitch, (tile_height + 5) if place >= columns else 0)
+			var u := (place + 0.5) / maxf(1.0, columns) * 2.0 - 1.0
+			tile.position = Vector2(0, place * 51) if config.vertical else Vector2((place % columns) * pitch, ((tile_height + 5) if place >= columns else 0.0) + arc * (1.0 - u * u))
 			tile.size = Vector2(90, 48) if config.vertical else Vector2(pitch - 5, tile_height)
 			place += 1
 	toolbar.position = Vector2(0, 510) if config.vertical else Vector2(size.x - 35, 0)
@@ -533,7 +544,38 @@ func refresh_tiles() -> void:
 	orientation_button.text = "Horizontal" if config.vertical else "Vertical"
 
 
+## A fine guide under the arc of keys, and the active laser's name on a short
+## angled leader above its key.
+func _draw() -> void:
+	if config.vertical or tiles.is_empty():
+		return
+	var hud := sector.hud
+	var guide := PackedVector2Array()
+	var active: QuickslotTile
+	for tile in tiles:
+		if not tile.visible:
+			continue
+		guide.append(tile.position + Vector2(tile.size.x * 0.5, tile.size.y + 5))
+		if active == null and tile.action_id.begins_with("ammo:") and Ammunition.TYPES.has(tile.action_id.trim_prefix("ammo:")) and tile.button_pressed:
+			active = tile
+	if guide.size() > 1:
+		guide.insert(0, guide[0] - Vector2(28, 0) + Vector2(0, -arc * 0.4))
+		guide.append(guide[guide.size() - 1] + Vector2(28, -arc * 0.4))
+		draw_polyline(guide, Color(FlightHud.MUTED, 0.4), 1.0, true)
+	if active == null or slot_editing:
+		return
+	var title: String = active.title.text.to_upper()
+	var pixels := 14
+	var width := FlightHud.title_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	var start := active.position + Vector2(10, -2)
+	var elbow := start + Vector2(12, -14)
+	FlightHud.backing(self, Rect2(elbow + Vector2(-6, -26), Vector2(width + 36, 34)), 0.55)
+	draw_polyline(PackedVector2Array([start, elbow, elbow + Vector2(width + 16, 0)]), Color(FlightHud.AMBER, 0.9), 1.4, true)
+	draw_string(FlightHud.title_font, elbow + Vector2(8, -5), title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Color(FlightHud.INK, hud.fade if hud.fade < 1.0 else 1.0))
+
+
 func _process(_delta: float) -> void:
+	queue_redraw()
 	var layout := sector.hud.layout
 	visible = not sector.preflight and (not sector.paused or layout.editing) and sector.player.alive and (not sector.client_only or sector.session.active) and layout.shown("ammo")
 	if not visible:

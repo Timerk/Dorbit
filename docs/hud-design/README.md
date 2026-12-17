@@ -5,7 +5,8 @@
 Use the [shared menu colors, typography and minimal-text rules](../menu-design/README.md#shared-direction).
 This final user-approved concept removes the full-width header and aligns the
 upper panels at a small shared top margin. It illustrates presentation, not
-current game values or validated runtime layout.
+current game values or validated runtime layout. The [Orbital layout](#orbital-layout)
+below replaces its card composition; the requirements that follow still apply.
 
 ## Layout and feedback requirements
 
@@ -28,28 +29,59 @@ current game values or validated runtime layout.
 World details and example progression are illustrative. This concept requests
 no new ship/environment art or gameplay tuning.
 
-## Native finish
+## Orbital layout
 
 ![Flight HUD in combat](flight-hud-combat.webp)
 
-The native HUD keeps this layout and palette and adds a published-game finish
-(December 2026):
+In December 2026 the native HUD moved to the "Orbital" art direction, a generated
+concept kept in the art archive at `Flight HUD - trial opus 02/A - Orbital.png`. It
+sets composition only; values, contacts and rules come from the game. The default
+view has no rectangular cards. Open instruments sit on a soft local shade
+(`FlightHud.backing`), and HUD text carries a faint dark halo, so pearl text stays
+legible over the bright station.
 
-- Panels sit on pooled glass plates drawn by `shaders/hud_panel.gdshader`:
-  translucent graphite with fine scanlines and grain, chamfered top-left and
-  bottom-right corners, an accent edge that warms toward the top-left corner and
-  a soft backdrop dim. Plate geometry is measured in UI units, so plates match
-  their cards at every window size under the canvas_items stretch. Hits, low
-  hull and new notices brighten the accent glow. The small speed readout has
-  its own low plate, so it stays legible over bright station hulls at launch.
-- Cards share an 18 px inset, a 40 px header rule with a short accent lead and
-  Rajdhani Bold tabular figures for changing values.
-- Shield, hull and boost use 20-segment bars. Losses show instantly with a pale
-  damage trail that holds briefly and then drains. Regeneration and repairs fill
-  smoothly. Bars flash on hits of at least 0.4% of the bar, at most every
-  0.25 s, so radiation drain does not strobe. An emptied shield flares and the
-  ship card shows SHIELDS DOWN. Boost is spent rather than damaged, so its bar
-  has no trail or flash. Below 30% hull the card, bar and screen edges pulse red.
+- Ship (lower left): a dial with the equipped ship's hangar art, fine radial ticks
+  and a slim metal rim. Three separate segmented sweeps show shield (left, cyan),
+  hull (right, green, red under 30%) and boost (bottom, amber), each named by a
+  glyph in the gap where it starts. Beside the dial, the ship's name sits on a
+  leader from the rim, then aligned shield and hull percentages with their exact
+  values and the boost figure. SHIELDS DOWN, HULL CRITICAL and SHIELD REGEN take
+  the name's place. Losses show instantly with a pale damage trail that holds
+  briefly and then drains; bars flash on hits of at least 0.4% of the bar, at
+  most every 0.25 s. A surviving hull never rounds to 0% and a damaged one never
+  shows 100%. Boost is spent rather than damaged, so it has no trail or flash.
+  Short canvases use a smaller dial that is as tall as the room below the aim
+  lane allows: 112 units at 960 × 600, about 160 at the 130% HUD step.
+- Speed nests in the dial's lower-right corner: an italic figure with its unit,
+  a slanted rule with an amber lead and the assist or boost state below.
+- Mission (upper left): an amber insignia, the tracked title and objective
+  count on a fine open underline. In combat the card folds to this single line.
+  Long tasks and stacked notices continue below it.
+- Radar (upper right): a freestanding round scope with a calibrated metal rim,
+  amber index tabs and a quiet dark face. Contacts keep their exact projection
+  (`RADAR_ZOOM` only enlarges the drawing) and their icons by type. A quiet
+  column beside it holds the zoom keys, sector code and range, the hostile and
+  ally counts in combat or the legend at rest, and Map.
+- Centre: the aim point is unchanged. Shield (left) and hull (right) arcs flank
+  it, filling upward, each marked by the same glyph as on the dial. They show at
+  full strength in combat, after a hit and under the hull warning, more quietly
+  while damaged in calm flight, and not at all at full health out of combat.
+  Captions and the target readout keep clear of them.
+- Target: the readout follows the locked ship on an angled amber leader: name,
+  range, shield and hull bars with their glyphs and percentages, and the fire
+  status with its lamp, wrapping to four lines for long translations. It searches beside the bracket for a clear spot, nearest
+  first, and keeps its side and offset while they stay clear, so it does not flip
+  every frame. When the lock is at the screen edge, crowded out or placed by the
+  pilot, the same readout docks in the lower right. Enemy hull stays red, apart
+  from the player's green hull.
+- Quickslots: individually chamfered dark keys on a shallow arc with a fine
+  guide line. Slanted key numbers, names, quantities, cooldowns and hit areas
+  are unchanged. The active key warms to amber, and the active laser's name sits
+  on a short leader above its key.
+- Customization: every instrument stays independently movable, resizable and
+  hideable. Saved positions are never rewritten. If a saved layout covers the
+  dial (such as an enlarged ship card over the quickslots), the aim-point arcs
+  stay visible and add their percentages, with boost below them.
 - Locking a target closes rotated brackets onto it, then holds them with a
   slow orbiting ring and compact shield/hull bars. Lasers are hit-scan, so there
   is no lead indicator. Hits on the locked target show a hit marker and floating
@@ -99,8 +131,8 @@ At 2560 x 1440 (above) the HUD draws at 1.6 pixels per unit. Captures that set
 UI units; they look small at 1440p and above but are not what players see.
 
 Captures come from `tests/hud_combat_gallery.gd` in a rendered window. With
-`--hud-stretch` it keeps the 1440 x 900 UI base and checks on screen that the
-target card's plate edge sits on the card edge, for example at 960 x 600,
+`--hud-stretch` it keeps the 1440 x 900 UI base and checks on screen that a
+notice plate's edge sits on its rect edge, for example at 960 x 600,
 2560 x 1440 and 3840 x 2160. `--hud-scale=1.3` applies a HUD scale step.
 Animation state lives in `HudMeter` and `HudFeedback`. Steady flight creates no
 additional engine objects per frame. The HUD editor shows every panel at full

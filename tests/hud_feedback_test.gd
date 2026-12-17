@@ -11,6 +11,7 @@ func run() -> void:
 	check_pool()
 	check_merging()
 	check_hit_threshold()
+	check_percent()
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
 	root.add_child(sector)
@@ -21,6 +22,7 @@ func run() -> void:
 	check_speed_direction()
 	check_lock_clearance(hud)
 	check_alert_clearance(hud)
+	check_compact_dial(hud)
 	var bounds := Rect2(38, 24, 1364, 630)
 	var operations := Rect2(32, 24, 280, 160)
 	hud.marker_labels.assign([operations])
@@ -154,24 +156,27 @@ func run() -> void:
 	hud.layout.editing = false
 	hud.intro_time = FlightHud.INTRO_TIME
 
-	# Plates: one pooled glass plate per card, reused every frame.
+	# Use a fixed destination. The prior alien lock may fold the compass
+	# or use a short plate depending on its projected position.
+	hud.navigation.choose_contact("station")
+	await process_frame
 	await process_frame
 	var plates := hud.plates
 	var drawn := plates.drawn()
-	check(drawn.any(func(rect: Rect2): return rect.is_equal_approx(hud.ship_rect())), "The ship card has a glass plate at its screen rect")
+	# Orbital instruments are open: the ship dial and speed have no plate. Notices
+	# and the destination card keep pooled glass plates.
+	check(not drawn.any(func(rect: Rect2): return rect.intersects(hud.ship_rect().grow(-20))), "The ship dial is open, without a glass plate")
+	var guidance := hud.navigation.guidance_rect()
+	check(hud.navigation.plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(guidance)), "The destination card has a glass plate at its screen rect")
 	var pool := plates.items.size()
 	for frame in range(10):
 		await process_frame
 	check(plates.items.size() == pool and hud.navigation.plates.used >= 1, "Plates are reused across frames on both HUD canvases")
-	hud.layout.entries["ship"] = {"position": Vector2(0.5, 0.5), "scale": 1.5, "visible": true}
+	hud.layout.entries["guidance"] = {"position": Vector2(0.5, 0.5), "scale": 1.5, "visible": true}
 	await process_frame
 	await process_frame
-	check(plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("ship"))), "A moved and scaled card's plate follows its saved layout")
-	check(drawn.any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("speed"))), "The speed readout has a glass plate")
-	hud.layout.entries["speed"] = {"position": Vector2(0.4, 0.3), "scale": 1.25, "visible": true}
-	await process_frame
-	await process_frame
-	check(not hud.layout.rect_for("speed").is_equal_approx(hud.layout.speed_rect()) and plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("speed"))), "The speed plate follows the readout's saved layout")
+	check(hud.navigation.plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.layout.rect_for("guidance"))), "A moved and scaled card's plate follows its saved layout")
+	check(not drawn.any(func(rect: Rect2): return rect.intersects(hud.layout.rect_for("speed").grow(-10))), "The speed readout is open, without a plate")
 	hud.layout.entries.clear()
 	# Under canvas_items stretch the plates stay in UI units, matching their cards.
 	var native := root.size
@@ -180,7 +185,7 @@ func run() -> void:
 	root.size = Vector2i(960, 600)
 	await process_frame
 	await process_frame
-	check(hud.size.is_equal_approx(Vector2(1440, 900)) and plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.ship_rect())), "Stretched to 960 x 600, plates keep the cards' UI rects")
+	check(hud.size.is_equal_approx(Vector2(1440, 900)) and hud.navigation.plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.navigation.guidance_rect())), "Stretched to 960 x 600, plates keep the cards' UI rects")
 	check(HudPlates.material.shader.code.contains("MODEL_MATRIX"), "The plate shader measures its rect in UI units")
 	# Check the default desktop canvas as well as native capture canvases.
 	# The intermediate 115% step used to put the slots over the chase hull.
@@ -209,10 +214,19 @@ func run() -> void:
 				var cards: Array[Rect2] = [hud.objectives_rect(), hud.navigation.radar_rect(), hud.ship_rect(), hud.navigation.guidance_rect(), hud.target_rect(), hud.ammo_bar.get_rect(), hud.layout.rect_for("speed"), hud.layout.rect_for("controls")]
 				var fits := cards.all(func(card: Rect2): return area.encloses(card))
 				var apart := true
+				var clash := ""
 				for first in range(cards.size()):
 					for second in range(first + 1, cards.size()):
-						apart = apart and not cards[first].intersects(cards[second])
-				check(fits and apart, "Flight cards fit without overlap at %s" % label)
+						# Speed nests in the ship dial's lower-right corner, clear of its face and figures.
+						if first == 2 and second == 6:
+							continue
+						if cards[first].intersects(cards[second]):
+							apart = false
+							clash = "%d/%d %s %s" % [first, second, cards[first], cards[second]]
+				var speed_rect := hud.layout.rect_for("speed")
+				var dial_face := Rect2(hud.ship_rect().position, Vector2.ONE * hud.ship_rect().size.y)
+				apart = apart and not speed_rect.intersects(dial_face)
+				check(fits and apart, "Flight cards fit without overlap at %s %s" % [label, clash])
 				# Isolate the default cards from passing contacts and their captions.
 				hud.marker_symbols.clear()
 				hud.marker_labels.assign(cards)
@@ -239,6 +253,7 @@ func run() -> void:
 	check(plates.used == 0 and plates.shown == 0, "Docked pilots see no flight plates")
 	check_shield_recovery(hud)
 	sector.preflight = false
+	await check_flight_core(hud)
 	sector.queue_free()
 	await process_frame
 	print("HUD feedback: %d passed, %d failed" % [checks - failures, failures])
@@ -290,6 +305,20 @@ func check_shield_recovery(hud: FlightHud) -> void:
 	hud.update_ship_shield(0, 1000, 0.016, true)
 	hud.update_ship_shield(10, 1000, 0.016, false)
 	check(hud.ship_tag(false).is_empty(), "Leaving flight suppresses recovery")
+
+
+## Short canvases use a smaller dial, but a larger HUD step must not shrink it
+## to the 960 x 600 minimum.
+func check_compact_dial(hud: FlightHud) -> void:
+	var original := hud.size
+	hud.size = Vector2(960, 600)
+	check(hud.ship_rect().size == FlightHud.DIAL_COMPACT, "The minimum window keeps the 112-unit dial below the aim lane")
+	hud.size = Vector2(1231, 692)
+	var scaled := hud.ship_rect()
+	check(scaled.size.y >= 150 and scaled.end.y <= hud.size.y - FlightHud.COMPACT_MARGIN, "The 130%% HUD step keeps a large dial: %s" % scaled)
+	hud.size = Vector2(1600, 900)
+	check(hud.ship_rect().size == FlightHud.DIAL, "Full-size canvases use the full dial")
+	hud.size = original
 
 
 func check_lock_clearance(hud: FlightHud) -> void:
@@ -434,7 +463,8 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 	hud.marker_labels.assign([hud.layout.rect_for("ship")])
 	hud.cards_reserved = 1
 	hud.combat_contact = other
-	alien.global_position = camera.project_position(hud.size * hud.ui_scale * Vector2(0.8, 0.5), 65)
+	# The enlarged dial spans more than half the window; take a threat clear of it.
+	alien.global_position = camera.project_position(hud.size * hud.ui_scale * Vector2(0.88, 0.5), 65)
 	check(hud.primary_threat() == alien, "A nearer threat behind enlarged Ship Status yields to a visible one")
 	hud.layout.entries.erase("ship")
 	hud.marker_labels.clear()
@@ -1032,3 +1062,45 @@ func check_hit_threshold() -> void:
 	var boost := HudMeter.new(false)
 	boost.update(100, 100, 0.016)
 	check(not boost.update(20, 100, 0.016) and boost.flash == 0.0 and boost.ghost == boost.shown and boost.broken == 0.0, "Spent resources show no damage effects")
+
+
+## Card shares never round a surviving hull to zero or a damaged one to full.
+func check_percent() -> void:
+	check(FlightHud.percent(116000, 116000) == "100%" and FlightHud.percent(115952, 116000) == "99%", "A damaged hull never reads 100%")
+	check(FlightHud.percent(1, 116000) == "<1%" and FlightHud.percent(0, 1000) == "0%", "A surviving hull never reads 0%")
+	check(FlightHud.percent(5, 0) == "0%" and FlightHud.percent(30, 20) == "100%", "Shares stay within 0-100% for empty maxima and overcharge")
+
+
+## The flight core rests out of sight at full health, stays quiet while damaged
+## in calm flight and shows fully in combat.
+func check_flight_core(hud: FlightHud) -> void:
+	var player := sector.player
+	sector.paused = false
+	sector.select_target(null)
+	player.reset_health()
+	hud.combat_remaining = 0.0
+	hud.hit_flash = 0.0
+	sector.settings.reduce_motion = true
+	await process_frame
+	check(hud.core_alpha == 0.0, "The flight core rests out of sight at full health out of combat")
+	player.hull = player.max_hull * 0.6
+	hud.ship_hull.primed = false
+	await process_frame
+	await process_frame
+	check(is_equal_approx(hud.core_alpha, FlightHud.CORE_CALM), "Damage in calm flight leaves a quiet flight core")
+	hud.combat_remaining = 3.0
+	await process_frame
+	check(hud.core_alpha == 1.0, "Combat shows the full flight core")
+	player.hull = player.max_hull * 0.2
+	hud.combat_remaining = 0.0
+	await process_frame
+	check(hud.core_alpha == 1.0, "The hull warning keeps the flight core at full strength")
+	# An older saved layout that puts the dial under the quickslots keeps every ship figure at the aim point.
+	var saved: Dictionary = hud.layout.entries.duplicate(true)
+	var bar := Rect2(hud.ammo_bar.position, hud.ammo_bar.size * hud.ammo_bar.scale)
+	hud.layout.store_rect("ship", Rect2(bar.get_center() - FlightHud.DIAL * 0.5, FlightHud.DIAL))
+	check(hud.ship_obscured() and hud.core_bounds(hud.size * 0.5).size() == 3, "A covered dial reserves shield, hull and boost beside the aim point")
+	hud.layout.entries = saved
+	check(not hud.ship_obscured(), "The default dial is not covered")
+	sector.settings.reduce_motion = false
+	player.reset_health()
