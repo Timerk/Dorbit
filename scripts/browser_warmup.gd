@@ -144,7 +144,7 @@ func docked() -> bool:
 
 
 func wants_docked_pass() -> bool:
-	return not prepared and not CombatVfx.cinematic() and docked()
+	return not prepared and docked()
 
 
 func wants_bay() -> bool:
@@ -175,8 +175,8 @@ func _process(_delta: float) -> void:
 			if requested and first_draw and prelink_settled():
 				begin()
 			elif first_draw and wants_docked_pass():
-				# The connection panel hid the console during setup. Prepare just
-				# the active Compatibility preset after login, even with motion off.
+				# Joining early can hide the console before its first draw.
+				# Prepare just the active preset after login, even with motion off.
 				swept = true
 				begin()
 			elif not requested and dock_drawn and wants_bay():
@@ -361,8 +361,10 @@ func add_probes() -> void:
 		sector.add_child(extra)
 		extra.global_position = view * (PROBE_VIEW + Vector3((i - (probe_factories.size() - 1) * 0.5) * PROBE_SPACING * 0.5, PROBE_SPACING * 0.5, 0.0))
 		probes.append(extra)
-	if not sector.browser and not CombatVfx.cinematic():
-		var cargo := ResourceLoot.box_mesh()
+	# Forward+ can compile the emissive prism as soon as the first drop
+	# enters the tree, even while the explosion hides it.
+	if not sector.browser:
+		var cargo := ResourceLoot.box_mesh(true)
 		cargo.name = "WarmupExtraCargo"
 		sector.add_child(cargo)
 		cargo.global_position = view * (PROBE_VIEW + Vector3(0, -PROBE_SPACING, 0))

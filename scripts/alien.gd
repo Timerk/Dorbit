@@ -23,6 +23,8 @@ const VISUAL_DIAMETERS := {
 	"Bulwark": 12.0,
 	"Siegebreaker": 12.0,
 }
+# The surviving edges of a confirmed wreck keep the contact's flight paint.
+const FLIGHT_RIMS := {"Scout": Color("ff921b"), "Sentinel": Color("ff3024"), "Heavy": Color("c07aff")}
 # Stronger encounters should remain easy to track among cooperating pilots.
 const VISUAL_SCALE := {
 	"Scout": 1.0,
@@ -72,6 +74,8 @@ var alien_id: int = 0
 var kind: String = "Sentinel"
 var _flight_surfaces: Array[BaseMaterial3D] = []
 var _flight_lift := 0.0
+var _scout_hook: MeshInstance3D
+var _bank := 0.0
 var home_position := Vector3(0.0, 8.0, -440.0)
 var patrol_time: float = 0.0
 var engaged: bool = false
@@ -173,19 +177,26 @@ func _ready() -> void:
 		add_child(model)
 		_flight_surfaces = prepare_flight_finish(model, kind)
 		SectorVisuals.configure_texture_filtering(model, SectorVisuals.texture_filtering_enabled(self))
+		if kind == "Scout":
+			# One cold shell over the port shoulder. Keep it outside the
+			# imported mesh bounds used by the HUD and contact ray.
+			_scout_hook = SectorVisuals.effect_mesh(self, "fragment_scout_hook", "debris_material", Vector3.ZERO, Vector3.ONE)
+			_scout_hook.set_instance_shader_parameter("heat", 0.0)
+			_scout_hook.set_instance_shader_parameter("rim_paint", FLIGHT_RIMS[kind])
+			_scout_hook.transform = CombatVfx.scout_mount(0.0)
 	set_process(not _flight_surfaces.is_empty())
 
 
 static func prepare_flight_finish(root: Node3D, alien_kind: String) -> Array[BaseMaterial3D]:
 	var surfaces: Array[BaseMaterial3D] = []
-	if alien_kind not in ["Scout", "Sentinel"]:
+	if not FLIGHT_RIMS.has(alien_kind):
 		return surfaces
 	# Front-on, graphite joins the painted tips to the nose and gunmetal
 	# wraps their outer edges. Keep the underslung hooks a step darker.
 	var accents := {
-		"Graphite armor": Color("637b91"),
+		"Graphite armor": Color("64768d").lerp(FLIGHT_RIMS[alien_kind], 0.48),
 		"Dark mechanical structure": Color("374456"),
-		"Gunmetal": Color("ef962d") if alien_kind == "Scout" else Color("ef4234"),
+		"Gunmetal": FLIGHT_RIMS[alien_kind],
 	}
 	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for index in part.mesh.get_surface_count():
@@ -203,19 +214,37 @@ static func prepare_flight_finish(root: Node3D, alien_kind: String) -> Array[Bas
 	return surfaces
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
-	var lift := smoothstep(60.0, 110.0, global_position.distance_to(camera.global_position))
+	var distance := global_position.distance_to(camera.global_position)
+	if _scout_hook != null:
+		# Lean into the attack, then expose the ventral hook as the
+		# shield fails. Only the artwork banks. AI and aim stay level.
+		var sector := SectorVisuals.sector_of(self)
+		var reduced := sector != null and sector.settings.reduce_motion
+		var lean := 0.0
+		if engaged and not returning:
+			lean = 0.18 if reduced else 0.32 + 0.32 * (1.0 - shield / max_shield)
+		_bank = lerpf(_bank, lean, 1.0 - exp(-delta * 5.2))
+		model.basis = Basis(Vector3.FORWARD, _bank) * Basis(Vector3.RIGHT, -0.32 * _bank)
+		var reach := 0.0 if reduced else smoothstep(36.0, 110.0, distance)
+		_scout_hook.transform = model.transform * CombatVfx.scout_mount(reach)
+	var lift := smoothstep(60.0, 110.0, distance)
 	if is_equal_approx(lift, _flight_lift):
 		return
 	_flight_lift = lift
 	var energy := 0.65 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0
 	for finish in _flight_surfaces:
 		finish.emission_energy_multiplier = lift * energy
+
+
+func scout_hook_pose() -> Transform3D:
+	# Snapshot death can replace the body's rotation immediately after this.
+	return Transform3D(_scout_hook.global_basis, _scout_hook.global_position - global_position)
 
 
 func available() -> bool:
