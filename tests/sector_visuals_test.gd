@@ -268,6 +268,11 @@ func check_campaign_backdrops() -> void:
 		check(backdrop.is_visible_in_tree() and backdrop.position == SectorMaps.origin(map), "Current map backdrop follows its sector origin")
 		check(backdrop.find_children("*", "CollisionObject3D", true, false).is_empty(), "Background landmarks add no collision or targeting bodies")
 		check_asteroid_art(flight, backdrop, map)
+		check(backdrop.has_node("PatrolQuarry") == (map == 1), "Only Outer Patrol runs the bucket wheel")
+		if map == 1:
+			check_quarry(flight, backdrop.get_node("PatrolQuarry"))
+			if DisplayServer.get_name() != "headless":
+				await check_patrol_lighting(backdrop.get_node("PatrolQuarry"))
 		check(backdrop.has_node("SeveredDrive") == (map == 2), "Only Debris Fields has the severed drive")
 		if map == 2:
 			check_freighter_finish(backdrop.get_node("DerelictFreighter"))
@@ -511,6 +516,8 @@ func check_lane_passes(flight: Sector, map: int, layer: SectorBackdrop.GateDebri
 
 
 func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) -> void:
+	check((works.material.shader == preload("res://shaders/patrol_cut.gdshader")) == (map == 1),
+		"Only Outer Patrol masks overlapping cutter parts during fades")
 	var source := SectorBackdrop.BrokenWorks.new()
 	source.populate(map)
 	var pivots := {}
@@ -535,8 +542,13 @@ func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) ->
 	source.free()
 	check(works.get_child_count() == 3 and triangles <= 35000 and clearance > 25.0,
 		"M%d has three static batches with an open gate lane (%d triangles, %.1f m)" % [map + 1, triangles, clearance])
-	check(BrowserWarmup.probe_factories.count(SectorBackdrop.works_probe) == 1,
-		"First arrival uses a material drawn behind the menu")
+	var probe := SectorBackdrop.works_probe()
+	var warm := false
+	for layer: MultiMeshInstance3D in probe.get_children():
+		warm = warm or (layer.material_override as ShaderMaterial).shader == works.material.shader
+	check(warm and BrowserWarmup.probe_factories.count(SectorBackdrop.works_probe) == 1,
+		"M%d warms its actual cutter shader behind the menu" % (map + 1))
+	probe.free()
 	var prior := flight.target
 	flight.target = flight.map_rosters[map].values()[0]
 	works._process(0.0)
@@ -811,6 +823,67 @@ func frontier_screen_point(view: Projection, point: Vector3) -> Vector2:
 	if clip.w <= 0.0:
 		return Vector2(-1, -1)
 	return Vector2(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w)
+
+
+# Exercise the actual wheel and cutter finishes without the HUD, dust or
+# moving geometry. A baked key light can look right in a single screenshot.
+func check_patrol_lighting(quarry: SectorBackdrop.PatrolQuarry) -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(128, 64)
+	view.own_world_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(view)
+	var camera := Camera3D.new()
+	camera.set_orthogonal(64.0, 0.1, 200.0)
+	camera.position.z = 100.0
+	view.add_child(camera)
+	var sun := DirectionalLight3D.new()
+	sun.light_energy = 2.0
+	view.add_child(sun)
+
+	# One world unit per pixel. The quad spans all three UV finish bands.
+	var swatch := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(48, 48)
+	swatch.mesh = quad
+	swatch.material_override = quarry.wheel.material_override
+	swatch.position.x = -32.0
+	view.add_child(swatch)
+	var works := SectorBackdrop.BrokenWorks.new()
+	works.frame.origin.x = 32.0
+	works.part(SectorBackdrop.BrokenWorks.PANEL, Vector3.ZERO, Vector3(32, 32, 2), SectorBackdrop.BrokenWorks.STEEL)
+	works.finish(1)
+	view.add_child(works)
+	await RenderingServer.frame_post_draw
+	var lit := view.get_texture().get_image()
+	sun.visible = false
+	await RenderingServer.frame_post_draw
+	var dark := view.get_texture().get_image()
+	for x in [14, 32, 96]:
+		check(lit.get_pixel(x, 32).get_luminance() > dark.get_pixel(x, 32).get_luminance() + 0.05,
+			"Patrol rock, wheel and cutter follow the scene light at x=%d" % x)
+	check(dark.get_pixel(50, 32).get_luminance() > 0.5, "The haul lamps still glow without the sun")
+	view.free()
+
+
+func check_quarry(flight: Sector, quarry: SectorBackdrop.PatrolQuarry) -> void:
+	var wheel := quarry.wheel
+	var start := wheel.transform
+	var reduced := flight.settings.reduce_motion
+	flight.settings.reduce_motion = false
+	quarry._process(1.0)
+	var moving := wheel.transform
+	check(moving.origin == start.origin and moving.basis.z.is_equal_approx(start.basis.z)
+		and not moving.basis.x.is_equal_approx(start.basis.x), "Buckets turn on the fixed axle")
+	flight.settings.reduce_motion = true
+	quarry._process(1.0)
+	check(wheel.transform == moving, "Reduce motion stops the quarry drive")
+	flight.settings.reduce_motion = reduced
+	wheel.transform = start
+	var radius := 0.0
+	for vertex in wheel.mesh.get_faces():
+		radius = maxf(radius, vertex.length())
+	check(start.origin.length() - radius > Sector.MAP_RADIUS, "The full wheel sweep clears safe space")
 
 
 func check_background_bounds(node: Node, origin: Vector3) -> void:
