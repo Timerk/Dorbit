@@ -911,8 +911,11 @@ func meter(point: Vector2, title: String, value: float, maximum: float, color: C
 	if compact:
 		# Short cards keep the share as the main figure and the exact value beside the bar.
 		label_at(point, title, 12, LABEL)
-		value_at(point + Vector2(206, 0), number(value), 13, Color(INK, 0.78))
-		value_at(point + Vector2(250, 0), percent(value, maximum), 16, lit)
+		var share := percent(value, maximum)
+		# Boost is already a 0-100 figure; show it once.
+		if maximum != 100.0 or title != "BOOST":
+			value_at(point + Vector2(206, 0), number(value), 13, Color(INK, 0.78))
+		value_at(point + Vector2(250, 0), share if title != "BOOST" else str(ceili(value)), 16, lit)
 		bar = Rect2(point + Vector2(56, -8), Vector2(96, 6))
 	else:
 		# The share reads at a glance; the exact value stays beside its label.
@@ -1825,7 +1828,8 @@ func draw_speed() -> void:
 	value_at(origin + Vector2(62, baseline), str(roundi(player.velocity.length())), 22 if compact else 30, INK)
 	text_at(origin + Vector2(68, baseline), "m/s", 14, MUTED)
 	var mode := origin + (Vector2(120, 11) if compact else Vector2(0, 33))
-	label_at(mode + Vector2(2, 11), "BOOST" if player.boosting else "FLIGHT ASSIST", 11, AMBER if player.boosting else MUTED)
+	# Fit the tracked caption inside the plate, including the short readout beside the value.
+	label_at(mode + Vector2(2, 11), "BOOST" if player.boosting else "FLIGHT ASSIST", 11, AMBER if player.boosting else MUTED, rect.end.x - mode.x - 8)
 	var direction := speed_direction(player.velocity, player.global_basis)
 	var center := rect.position + Vector2(115, 18)
 	if direction.y != 0:
