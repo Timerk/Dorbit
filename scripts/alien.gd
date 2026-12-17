@@ -24,7 +24,11 @@ const VISUAL_DIAMETERS := {
 	"Siegebreaker": 12.0,
 }
 # The surviving edges of a confirmed wreck keep the contact's flight paint.
-const FLIGHT_RIMS := {"Scout": Color("ff921b"), "Sentinel": Color("ff3024"), "Heavy": Color("c07aff")}
+const FLIGHT_RIMS := {
+	"Scout": Color("ff921b"), "Sentinel": Color("ff3024"), "Heavy": Color("c07aff"),
+	# Cool edges separate Outer Patrol ships from the amber machinery behind them.
+	"Skirmisher": Color("82ffce"), "Raider": Color("4deaff"),
+}
 # Stronger encounters should remain easy to track among cooperating pilots.
 const VISUAL_SCALE := {
 	"Scout": 1.0,

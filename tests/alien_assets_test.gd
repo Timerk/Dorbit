@@ -131,8 +131,8 @@ func run() -> void:
 
 func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstance3D, camera: Camera3D) -> void:
 	var kind := alien.kind
-	var patrol := kind in ["Scout", "Sentinel", "Heavy"]
-	check(alien.is_processing() == patrol, kind + " only tracks camera distance on the first patrol classes")
+	var patrol := kind in ["Scout", "Sentinel", "Heavy", "Skirmisher", "Raider"]
+	check(alien.is_processing() == patrol, kind + " only tracks camera distance on the M1 and M2 patrol classes")
 	check(alien.model.find_children("*", "Light3D", true, false).is_empty(),
 		kind + " needs no additional lights")
 	var finishes := {}
@@ -154,8 +154,11 @@ func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstan
 	if finishes.size() != 3:
 		return
 	var rim: Color = finishes["Gunmetal"].emission
-	check(rim == Alien.FLIGHT_RIMS[kind], kind + " shares the gunmetal rim with confirmed wreckage")
-	if kind == "Heavy":
+	check(rim == Alien.FLIGHT_RIMS[kind], kind + " uses its flight rim on the gunmetal")
+	if kind in ["Skirmisher", "Raider"]:
+		check(rim.g > 0.85 and rim.b > rim.r and (rim.g > rim.b) == (kind == "Skirmisher"),
+			kind + " keeps its distinct cool silhouette over the quarry")
+	elif kind == "Heavy":
 		check(rim.b > rim.r and rim.r > rim.g, "Heavy keeps violet shoulders in shadow")
 	else:
 		check(rim.r > rim.g and (rim.g > 0.5 if kind == "Scout" else rim.g < 0.35),
