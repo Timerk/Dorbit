@@ -2,6 +2,18 @@
 
 ## Waymark airframe
 
+Waymark has two recessed three-bar emitters flanking a five-blade radiator.
+The copper returns run below the bridge grilles. The ion plumes still use
+the original two catalog positions. The same 52,464-triangle mesh supplies
+the hangar, flight and shop thumbnail.
+
+The editable model, component maps and rebuild instructions are in
+`art/Waymark - trial 01` in the local archive. Use its atlas script for
+Waymark to retain the aligned shoulder stripes and metal finishes. The
+other ships still use the standard roster exporter and atlas.
+
+## Earlier Waymark airframe
+
 [Compare the old hull on the left with the new hull on the right](feedback/waymark-airframe.webp).
 The rows show the hangar, idle flight and thrust. The flight rows are native
 crops from the same 2560 × 1440 Forward+ Ultra chase view on an RX 6800.
@@ -11,9 +23,8 @@ join the fuselage to the twin drives. Louvered intakes replace the circular pods
 and segmented exhaust petals surround the recessed ion emitters. The existing
 plumes meet those emitters without changing the catalog or collision shape.
 The new hull has 56,392 triangles and 14 surfaces. The twelve GLBs total
-83.38 MB. The editable source and maps are in the local archive under
-`art/ship-review/waymark-airframe`. Use its `models/liberator.blend` for
-the Waymark when rebuilding the roster.
+83.38 MB. The earlier source and maps are in the local archive under
+`art/ship-review/waymark-airframe`.
 
 ## Earlier chase view
 
@@ -118,6 +129,9 @@ Its lights never enter the sector. Flight retains the sector's existing lighting
 so its highlights differ.
 
 ## Source and rebuilding
+
+For the current Waymark, follow the archive instructions above. The steps
+below describe the original roster pass.
 
 [ship_surface_atlas.py](../tools/ship_surface_atlas.py) deterministically generates
 three 2048 × 2048 maps per ship from its saved Blender components: albedo, ORM
