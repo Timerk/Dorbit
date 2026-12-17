@@ -28,6 +28,6 @@ void fragment() {
 	METALLIC = 0.68;
 	ROUGHNESS = 0.79;
 	SPECULAR = 0.12;
-	EMISSION = paint * (0.25 + 0.4 * (1.0 - t))
-		+ vec3(4.0, 0.48 + 1.6 * heat, 0.055) * (heat + crack * 0.66 * (1.0 - t));
+	EMISSION = paint * (0.28 + 0.48 * (1.0 - t)) + vec3(0.12, 0.055, 0.02) * (1.0 - t)
+		+ vec3(4.8, 0.36 + 1.6 * heat, 0.055) * (heat + crack * 0.66 * (1.0 - t));
 }

@@ -100,6 +100,9 @@ void fragment() {
 	ALBEDO = mix(vec3(0.001, 0.54, 1.0), white, clamp(whiten, 0.0, 1.0)) * intensity;
 	// A deeper blue return immediately behind the crest keeps the cells
 	// legible when the sunlit face of a planet is behind the target.
-	float shadow = exp(-0.41 * front * front) * local * fade;
-	ALPHA = min(0.96, intensity * 1.5 + (1.0 - shatter) * shadow * 1.65);
+	// Extend a low-value edge beyond the crest to silhouette the wave over clouds.
+	float shadow = exp(-0.27 * front * front) * local * fade;
+	float rim_mask = smoothstep(0.8, 1.8, abs(front)) * lift;
+	ALBEDO *= 1.0 - rim_mask * 1.3;
+	ALPHA = min(0.96, intensity * 1.5 + (1.0 - shatter) * shadow * (1.65 + lift * 3.5));
 }

@@ -22,6 +22,7 @@ uniform float core_white = 1.0; // How white the core runs; Compatibility keeps 
 instance uniform vec4 plasma : source_color = vec4(1.0);
 instance uniform float fork = 0.0;
 varying float spread;
+varying float separation;
 varying float along;
 varying float view_depth;
 varying float start_depth;
@@ -31,6 +32,11 @@ void vertex() {
 	vec3 axis = normalize(MODEL_MATRIX[1].xyz);
 	vec3 sideways = cross(axis, INV_VIEW_MATRIX[3].xyz - center);
 	vec3 right = length(sideways) > 0.001 ? normalize(sideways) : INV_VIEW_MATRIX[0].xyz;
+	// As the ships align, let the fork close before its arcs overlap the hit.
+	vec4 a = PROJECTION_MATRIX * VIEW_MATRIX * vec4(center - MODEL_MATRIX[1].xyz * 0.5, 1.0);
+	vec4 b = PROJECTION_MATRIX * VIEW_MATRIX * vec4(center + MODEL_MATRIX[1].xyz * 0.5, 1.0);
+	vec2 span = (a.xy / max(a.w, 0.01) - b.xy / max(b.w, 0.01)) * VIEWPORT_SIZE;
+	separation = smoothstep(0.10, 0.46, length(span) / VIEWPORT_SIZE.y);
 	vec3 spine = center + MODEL_MATRIX[1].xyz * VERTEX.y;
 	// Reserve space in pixels for the opening hooks even on foreshortened shots.
 	float depth = max(0.0, -(VIEW_MATRIX * vec4(spine, 1.0)).z);
@@ -82,12 +88,10 @@ void fragment() {
 	vec3 hue = clamp(mix(vec3(dot(pigment, vec3(0.2126, 0.7152, 0.0722))), pigment, tint_saturation), 0.0, 1.0);
 	// Reserve the HDR boost for the filament. Keep the broader layers in
 	// cartridge colour, especially where several shots cross near the nose.
-	vec3 color = mix(hue, white, core_white) * core * energy * hdr_gain;
+	vec3 color = mix(mix(hue, tint.rgb, 0.28 * fork), white, core_white) * core * energy * hdr_gain;
 	float body = inner * energy * 0.55 * mix(1.0, hdr_gain, 0.2);
 	color += hue * (body + halo * 0.9 * halo_gain) * mix(0.55, 1.0, distance_fade);
 	color += mix(hue, white, 0.35) * flare * (1.0 + core * 4.0) * exp(-x * x * 10.0) * 1.6;
-	// Roll off the HDR peak where the travelling pulse meets the core.
-	// Preserve hue across the shoulder, especially for incoming red fire.
 	if (fork > 0.0) {
 		// Split the discharge into two curved, tapering jaws. Their tips
 		// narrow as the pressure pulse leaves the muzzle.
@@ -95,7 +99,7 @@ void fragment() {
 		float opening = 0.46 + 0.54 * sin(3.14159 * min(1.0, t * 1.55));
 		float s = clamp(u / (0.18 + 0.17 * opening), 0.0, 1.0);
 		float hook = pow(s, 0.83) * (1.0 - 0.86 * s) * 2.17 * opening;
-		float y = transverse + (flow - 0.25) * 0.045;
+		float y = transverse / mix(0.46, 1.0, separation) + (flow - 0.25) * 0.045;
 		// Avoid flattening the outer contour at the edge of the ribbon.
 		float aa = max(fwidth(y), 0.008);
 		float jaw = abs(y - hook);
@@ -109,8 +113,9 @@ void fragment() {
 		float sheath = (1.0 - smoothstep(0.0, aa + 0.065, gap)) * 1.9 + exp(-gap * 12.0) * 0.85;
 		float window = (1.0 - smoothstep(0.85, 1.0, y)) * smoothstep(0.0, 0.025, u);
 		window *= 1.0 - smoothstep(0.9, 1.0, u);
-		color += (hue + vec3(0.04)) * window * (crown + sheath * smoothstep(0.0, 0.22, ridge));
+		color += (hue + vec3(0.04)) * window * separation * (crown + sheath * smoothstep(0.0, 0.22, ridge));
 	}
+	// Roll off the HDR peak where the travelling pulse meets the core.
 	float peak = max(color.r, max(color.g, color.b));
 	color /= 1.0 + max(peak - 2.0, 0.0) * 0.24;
 	ALBEDO = color * fade * ends * tint.a;

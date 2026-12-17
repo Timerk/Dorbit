@@ -521,9 +521,9 @@ static func split_scout(effect: CombatEffect, scout: Alien, wreck: Breakup, size
 		var roll := (wreck.frame.z + wreck.frame.y * side * 0.74).normalized()
 		var tumble := func(t: float):
 			var travel := t * (1.7 - 0.7 * t)
-			var offset := axis * (side * size * travel * 1.22) + wreck.drift * t
+			var offset := axis * (side * size * travel * 1.52) + wreck.drift * t
 			var turn := Basis(roll, t * side * 2.45) * pose.basis
-			var shrink := 1.0 - smoothstep(0.62, 1.0, t)
+			var shrink := 1.0 - smoothstep(0.74, 1.0, t)
 			half.global_transform = Transform3D(turn.scaled(Vector3.ONE * maxf(0.001, shrink)), pose.origin + offset)
 			half.set_instance_shader_parameter("progress", t)
 		var motion := half.create_tween()
@@ -704,7 +704,10 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 	var core := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (0.84 if destruction else 1.3), Color(1.0, 0.93, 0.8), 0.09 if destruction else 0.12)
 	core.set_instance_shader_parameter("energy", 1.6 if venting else (2.0 if reduced else 5.0))
 	# ACES and HDR glow on Forward+ spread the soft bloom much wider, so it is kept tighter there.
-	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * (CINEMATIC_FLASH_SCALE if cinematic() else 3.2), flash_tint, 0.17 if destruction else 0.26)
+	var flash_scale := CINEMATIC_FLASH_SCALE if cinematic() else 3.2
+	if venting:
+		flash_scale *= 0.52
+	var flash := SectorVisuals.glow(effect, Vector3.ZERO, Vector2.ONE * size * flash_scale, flash_tint, 0.17 if destruction else 0.26)
 	var energy := CINEMATIC_FLASH_ENERGY if cinematic() else 2.5
 	flash.set_instance_shader_parameter("energy", energy * (0.21 if venting else (0.65 if destruction else 1.0)))
 	effect.create_tween().tween_property(flash, "scale", flash.scale * 1.8, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -739,8 +742,9 @@ static func blast(effect: CombatEffect, parent: Node3D, location: Vector3, size:
 		waves.tween_callback(wave.queue_free)
 	if high:
 		# Anamorphic streak across the flash.
-		var streak := SectorVisuals.glow(effect, Vector3.ZERO, Vector2(size * 4.0, size * 0.16), Color("ffd598"), 0.2)
-		streak.set_instance_shader_parameter("energy", 0.12 if venting else (2.8 if destruction and not reduced else 1.5))
+		if not venting:
+			var streak := SectorVisuals.glow(effect, Vector3.ZERO, Vector2(size * 4.0, size * 0.16), Color("ffd598"), 0.2)
+			streak.set_instance_shader_parameter("energy", 2.8 if destruction and not reduced else 1.5)
 		var light := SectorVisuals.effect_light(effect, Vector3.ZERO, Color("ffa04a"), maxf(size * 6.0, 20.0), 6.0, 0.98 if destruction else 0.7)
 		if light != null and destruction:
 			# Carry the one shared light through the gas towards the far breach.
