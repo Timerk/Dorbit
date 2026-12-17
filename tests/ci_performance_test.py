@@ -1,13 +1,16 @@
 """Cache invalidation, test isolation/coverage, and documentation gating checks."""
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import hashlib
 import json
 import os
 import re
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -120,6 +123,81 @@ class CacheTest(unittest.TestCase):
     def test_removed_asset_is_not_restored(self):
         (self.root / 'assets/b.svg').unlink()
         self.assertEqual(self.restored(), ['a.glb'])
+
+    def fresh_project(self, name):
+        project = self.root.parent / name
+        shutil.copytree(self.root, project, ignore=shutil.ignore_patterns('.godot'))
+        return project
+
+    def test_local_concurrent_cold_import_has_one_builder_and_private_copies(self):
+        projects = [self.fresh_project(name) for name in ('one', 'two')]
+        cache = self.root.parent / 'shared'
+        barrier = threading.Barrier(2)
+        cold = []
+
+        def worker(project):
+            def engine():
+                imported = project / '.godot/imported'
+                if not list(imported.glob('*.scn')):
+                    cold.append(project)
+                    for output in (self.root / '.godot/imported').iterdir():
+                        shutil.copyfile(output, imported / output.name)
+            barrier.wait(timeout=10)
+            cache_tool.local_import(project, cache, engine)
+            return sorted((project / '.godot/imported').glob('*.scn'))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(worker, projects)
+        self.assertEqual(len(cold), 1)
+        self.assertEqual(len(first), 2)
+        self.assertEqual(len(second), 2)
+        first[0].write_bytes(b'changed locally')
+        self.assertEqual(second[0].read_bytes(), b'derived')
+        self.assertEqual((cache / 'imported' / first[0].name).read_bytes(), b'derived')
+
+    def test_full_hit_runs_engine_and_preserves_existing_worktrees(self):
+        project = self.fresh_project('warm')
+        calls = []
+
+        def engine():
+            calls.append(sorted((project / '.godot/imported').glob('*.scn')))
+
+        with patch.object(cache_tool, 'capture', side_effect=AssertionError('unexpected publication')):
+            cache_tool.local_import(project, self.cache, engine)
+            self.assertEqual(len(calls[0]), 2)
+            calls[0][0].write_bytes(b'local import')
+            cache_tool.local_import(project, self.cache, engine)
+            self.assertEqual(calls[1][0].read_bytes(), b'local import')
+
+    def test_failed_or_racing_local_import_keeps_previous_cache(self):
+        before = (self.cache / 'manifest.json').read_bytes()
+        for case in ('failure', 'race'):
+            project = self.fresh_project(case)
+            changed = project / 'tools/import.gd'
+            changed.write_text('new import hook')
+
+            def engine():
+                restored = list((project / '.godot/imported').glob('*.scn'))
+                self.assertEqual([p.name.split('-')[0] for p in restored], ['b.svg'])
+                if case == 'failure':
+                    raise SystemExit(1)
+                changed.write_text('edited during import')
+
+            if case == 'failure':
+                with self.assertRaises(SystemExit):
+                    cache_tool.local_import(project, self.cache, engine)
+            else:
+                cache_tool.local_import(project, self.cache, engine)
+            self.assertEqual((self.cache / 'manifest.json').read_bytes(), before)
+            self.assertEqual(self.restored(), ['a.glb', 'b.svg'])
+
+    def test_local_engine_rejects_nonzero_exit_and_errors_on_success(self):
+        for code, output in [(1, b'failed'), (0, b'Parse Error: test'), (0, b'SCRIPT ERROR: test')]:
+            result = subprocess.CompletedProcess([], code, output)
+            with self.subTest(code=code, output=output), patch.object(sys, 'stdout'):
+                with patch.object(cache_tool.subprocess, 'run', return_value=result):
+                    with self.assertRaises(SystemExit):
+                        cache_tool.import_engine(self.root, 'godot')
 
 
 class ValidationTest(unittest.TestCase):
