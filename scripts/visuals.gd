@@ -240,7 +240,8 @@ static func environment_lighting(parent: Node3D) -> void:
 	sun.rotation_degrees = OUTPOST_SUN_ROTATION
 	sun.light_color = Color("ffdfbd")
 	sun.light_energy = 2.1
-	sun.light_specular = 0.8
+	# Leave room for the reflected sky on panels facing the sun.
+	sun.light_specular = 0.5
 	RenderPipeline.configure_sun(sun)
 	parent.add_child(sun)
 	sky_material.set_shader_parameter("sun_direction", sun.basis.z)

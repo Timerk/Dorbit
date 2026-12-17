@@ -89,7 +89,8 @@ void sky() {
 		// Concentrate energy in cloud banks so polished surfaces pick up
 		// moving streaks of light while rough surfaces integrate the whole sky.
 		vec3 banks = mix(nebula_light.rgb, vec3(1.0), 0.28);
-		vec3 nebula = gas * pow(value, 1.4) * 0.58 + banks * pow(value, 2.6) * 2.8;
+		float core = pow(value, 2.6);
+		vec3 nebula = gas * pow(value, 1.4) * 0.58 + banks * (2.8 * core / (1.0 + core));
 		vec3 radiance = (background + nebula * poles * corridor) * reflection_energy
 			+ sun_color.rgb * pow(sun_angle, 32.0) * 0.65;
 		COLOR = planet_radiance(d, sun_axis, radiance);
