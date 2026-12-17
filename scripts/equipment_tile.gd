@@ -14,7 +14,7 @@ var is_target := false
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(72, 56 if compact else 72)
-	add_theme_stylebox_override("focus", tile_style("focus"))
+	StationUi.inspection_cursor(self)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 0)
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -66,7 +66,7 @@ func refresh() -> void:
 		var model: String = item["model"]
 		artwork.show()
 		caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		caption.add_theme_font_size_override("font_size", 14)
+		caption.add_theme_font_size_override("font_size", 16)
 		artwork.modulate = Color.WHITE
 		StationUi.show_art(artwork, model, false)
 		var info: Dictionary = Equipment.MODELS[model]
@@ -104,11 +104,9 @@ func _draw() -> void:
 static func tile_style(state: String) -> StyleBoxFlat:
 	var key := "tile:" + state
 	if not StationUi.cached.has(key):
-		var fill: Color = {"empty": Color(StationUi.DEEP, 0.75), "filled": Color("111a20"), "hover": Color("1f1e1a"), "focus": Color.TRANSPARENT, "selected": Color("2e2216")}[state]
-		var edge: Color = {"empty": Color(StationUi.LINE, 0.7), "filled": StationUi.LINE.lightened(0.12), "focus": FlightHud.INK}.get(state, StationUi.AMBER)
+		var fill: Color = {"empty": Color(StationUi.DEEP, 0.75), "filled": Color("111a20"), "hover": Color("1f1e1a"), "selected": Color("2e2216")}[state]
+		var edge: Color = {"empty": Color(StationUi.LINE, 0.7), "filled": StationUi.LINE.lightened(0.12)}.get(state, StationUi.AMBER)
 		var value := StationUi.chamfer(fill, edge, 0, 8)
-		if state == "focus":
-			value.set_border_width_all(2)
 		if state in ["hover", "selected"]:
 			value.border_width_bottom = 2
 		StationUi.cached[key] = value

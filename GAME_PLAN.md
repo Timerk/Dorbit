@@ -548,9 +548,11 @@ immediately and still reaches the controls. Quiet synthesized interface sounds
 follow the audio settings. Settings > Graphics > Interface > Reduce motion turns
 every animation off. None of this blocks input or delays launch. See the
 [front-end finish rules](docs/menu-design/README.md#front-end-finish).
-An art-direction review on 2026-12-11 grounded the hero hull: Overview and
-Hangar both show the live hull, lit to match the painted hangar, with a contact
-shadow and a faint floor reflection. Shop tiers that share one render get a
+Overview shows the live hull against the painted hangar. Hangar seats the
+inspected hull on a service lift with a contact shadow and floor reflection.
+Browsing another owned hull compares fitted values without temporary boosts
+and shows retained health. Only activation switches the active fitting.
+Shop tiers that share one render get a
 tier glow and rank badge, and the product pane compares the item with what is
 fitted. The docked console holds flight-key hints until launch.
 Equipment tiers now share a consistent colour across the lights, paint
