@@ -16,7 +16,12 @@ const SWEEP_SECONDS := 3.2
 const SWEEP_TRAIL := 1.1
 var sector: Sector
 var range_index: int = 1
-var waypoint_key := "station"
+var pilot_selected_gate := false
+var waypoint_key := "station":
+	set(value):
+		waypoint_key = value
+		# Map transitions and target loss can assign even the same gate again.
+		pilot_selected_gate = false
 var last_target: SpaceShip
 var overview: PanelContainer
 var overview_shared: bool = false
@@ -407,6 +412,7 @@ func choose_contact(key: String) -> void:
 		sector.select_target(contact["ship"] if contact["ship"] is Alien else null)
 		last_target = sector.target
 		waypoint_key = key
+		pilot_selected_gate = key.begins_with("gate")
 		close_overview()
 		return
 
@@ -683,7 +689,23 @@ func draw_instruments() -> void:
 		layout.end_draw(self)
 
 
+# An automatic return gate remains on the map and radar. Avoid issuing
+# turn commands against a hunt until the pilot requests a course.
+func quiet_return_gate(selected: Dictionary) -> bool:
+	if pilot_selected_gate or not selected["key"].begins_with("gate"):
+		return false
+	if sector.autopilot.enabled or sector.hud.layout.editing or GalaxyGates.is_arena(sector.map_id):
+		return false
+	if sector.player.position.distance_to(selected["position"]) <= SectorMaps.JUMP_RADIUS:
+		return false
+	# The offline lesson asks for any local enemy. Session contracts can
+	# require travelling back to M1, so leave their route guidance intact.
+	return not sector.session.active and sector.objective_stage in [1, 2, 4]
+
+
 func fold_guidance(selected: Dictionary) -> bool:
+	if quiet_return_gate(selected):
+		return true
 	var hud := sector.hud
 	if not hud.combat_focus() or hud.layout.entries.has("guidance") or not compact_guidance(selected):
 		return false

@@ -156,7 +156,10 @@ func run() -> void:
 	hud.layout.editing = false
 	hud.intro_time = FlightHud.INTRO_TIME
 
-	# Plates: one pooled glass plate per card, reused every frame.
+	# Use a fixed destination. The prior alien lock may fold the compass
+	# or use a short plate depending on its projected position.
+	hud.navigation.choose_contact("station")
+	await process_frame
 	await process_frame
 	var plates := hud.plates
 	var drawn := plates.drawn()

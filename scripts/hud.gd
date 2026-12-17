@@ -831,22 +831,35 @@ static func boost_glyph(canvas: CanvasItem, at: Vector2, radius: float, color: C
 ## A segmented sweep along a ring: dim track, fading damage ghost, then the
 ## live fill with a lit leading tick. `arc.x` is the start angle and `arc.y`
 ## the signed span; the fill grows from the start.
-func sweep(center: Vector2, radius: float, arc: Vector2, filled: float, ghost: float, color: Color, width: float, flash: float = 0.0, alpha: float = 1.0) -> void:
+func sweep(center: Vector2, radius: float, arc: Vector2, filled: float, ghost: float, color: Color, width: float, flash: float = 0.0) -> void:
+	# At dial scale a cell's chord differs from its arc by less than 0.1 px.
+	# Submit one line list per layer instead of three draw calls per cell.
+	var track := PackedVector2Array()
+	var trail := PackedVector2Array()
+	var fill := PackedVector2Array()
 	var cells := maxi(4, int(absf(arc.y) / (PI / 40.0)))
 	var gap := 0.012 * signf(arc.y)
 	for index in cells:
-		var low := float(index) / cells
-		var high := float(index + 1) / cells
-		var start := arc.x + arc.y * low
-		var end := arc.x + arc.y * high - gap
-		draw_arc(center, radius, start, end, 4, tone(Color(LINE, 0.6 * alpha)), width, true)
-		if ghost > low:
-			draw_arc(center, radius, start, lerpf(start, end, clampf((ghost - low) / (high - low), 0.0, 1.0)), 4, tone(Color(1.0, 0.93, 0.85, 0.5 * alpha)), width, true)
-		if filled > low:
-			draw_arc(center, radius, start, lerpf(start, end, clampf((filled - low) / (high - low), 0.0, 1.0)), 4, tone(Color(color.lerp(Color.WHITE, flash * 0.5), alpha)), width, true)
+		var start := arc.x + arc.y * index / cells
+		var end := start + arc.y / cells - gap
+		var a := center + Vector2.from_angle(start) * radius
+		var b := center + Vector2.from_angle(end) * radius
+		track.append(a)
+		track.append(b)
+		if ghost > filled and ghost * cells > index:
+			trail.append(a)
+			trail.append(a.lerp(b, minf(ghost * cells - index, 1.0)))
+		if filled * cells > index:
+			fill.append(a)
+			fill.append(a.lerp(b, minf(filled * cells - index, 1.0)))
+	draw_multiline(track, tone(Color(LINE, 0.6)), width, true)
+	if not trail.is_empty():
+		draw_multiline(trail, tone(Color(1.0, 0.93, 0.85, 0.5)), width, true)
+	if not fill.is_empty():
+		draw_multiline(fill, tone(color.lerp(Color.WHITE, flash * 0.5)), width, true)
 	if filled > 0.0:
 		var tip := Vector2.from_angle(arc.x + arc.y * filled)
-		draw_line(center + tip * (radius - width * 0.5 - 2.0), center + tip * (radius + width * 0.5 + 2.0), tone(Color(color.lerp(Color.WHITE, 0.6), 0.95 * alpha)), 2.0, true)
+		draw_line(center + tip * (radius - width * 0.5 - 2.0), center + tip * (radius + width * 0.5 + 2.0), tone(Color(color.lerp(Color.WHITE, 0.6), 0.95)), 2.0, true)
 
 
 ## An open mission header: amber insignia, tracked title and a fine underline
@@ -1043,7 +1056,9 @@ func draw_story(rect: Rect2) -> void:
 	draw_rect(Rect2(rect.position + Vector2(18, 39), Vector2(244.0 * (current - 1 + reveal_step) / count, 2)), tone(GOLD))
 	text_at(rect.position + Vector2(18, 66), str(step["title"]).to_upper(), 20, INK, 244)
 	text_at(rect.position + Vector2(18, 90), story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds), 15, INK, 244)
-	paragraph(rect.position + Vector2(18, 112), story_hint, 244, 14, MUTED)
+	var hint_at := rect.position + Vector2(18, 112)
+	draw_multiline_string_outline(font, hint_at, story_hint, HORIZONTAL_ALIGNMENT_LEFT, 244, 14, -1, 3, tone(HALO))
+	paragraph(hint_at, story_hint, 244, 14, INK)
 
 
 func paragraph(point: Vector2, content: String, width: float, pixels: int = 16, color: Color = INK) -> Vector2:
@@ -1585,11 +1600,10 @@ func draw_flight() -> void:
 	if sector.preflight or (is_instance_valid(sector.main_menu) and sector.main_menu.visible) or not is_instance_valid(sector.player):
 		return
 	var player := sector.player
-	if combat_focus():
-		combat_waypoint = navigation.destination()
+	combat_waypoint = navigation.destination()
 	var attached := target_attached()
 	for id: String in CARDS:
-		if id == "guidance" and combat_focus() and navigation.fold_guidance(combat_waypoint):
+		if id == "guidance" and navigation.fold_guidance(combat_waypoint):
 			continue
 		if id == "target" and attached:
 			continue
@@ -1996,10 +2010,16 @@ func draw_ship_panel(warning_visible: bool) -> void:
 		draw_texture_rect(art, Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)), false, tone(tint))
 	# Fine radial ticks just inside the sweeps; longer every 30 degrees.
 	var inner := ring - width * 0.5 - 4.0
+	var ticks := PackedVector2Array()
+	var major := PackedVector2Array()
 	for index in 60:
 		var direction := Vector2.from_angle(index * TAU / 60.0)
 		var long := index % 5 == 0
-		draw_line(center + direction * (inner - (6.0 if long else 3.0)), center + direction * inner, tone(Color(MUTED, 0.5 if long else 0.22)), 1.0, true)
+		var lines := major if long else ticks
+		lines.append(center + direction * (inner - (6.0 if long else 3.0)))
+		lines.append(center + direction * inner)
+	draw_multiline(ticks, tone(Color(MUTED, 0.22)), 1.0, true)
+	draw_multiline(major, tone(Color(MUTED, 0.5)), 1.0, true)
 	# A slim calibrated metal rim with a cool highlight; it takes the hit or warning colour.
 	var rim := Color(0.62, 0.69, 0.74, 0.55)
 	if hit_flash > 0.0:
