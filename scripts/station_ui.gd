@@ -27,6 +27,26 @@ static var cached_page_theme: Theme
 static var cached: Dictionary = {}
 
 
+## A cursor can move without changing what the inspector shows. Inset
+## corners stay visible on top of a selected card and inside ScrollContainers.
+class InspectionCursor extends StyleBox:
+	func _draw(canvas_item: RID, rect: Rect2) -> void:
+		var span := minf(21.0, rect.size.y * 0.22)
+		for x in [-1, 1]:
+			for y in [-1, 1]:
+				var corner := rect.get_center() + (rect.size * 0.5 - Vector2.ONE * 5.0) * Vector2(x, y)
+				var points := PackedVector2Array([
+					corner - Vector2(x * span, 0), corner, corner - Vector2(0, y * span)])
+				RenderingServer.canvas_item_add_polyline(canvas_item, points, PackedColorArray([DEEP]), 6.0)
+				RenderingServer.canvas_item_add_polyline(canvas_item, points, PackedColorArray([Color("84f4ff")]), 3.5)
+
+
+static func inspection_cursor(control: Button) -> void:
+	if not cached.has("inspection_cursor"):
+		cached["inspection_cursor"] = InspectionCursor.new()
+	control.add_theme_stylebox_override("focus", cached["inspection_cursor"])
+
+
 static func _static_init() -> void:
 	# Every UI font is Rajdhani, reached through these shared resources.
 	for font: FontFile in [FONT, BOLD]:

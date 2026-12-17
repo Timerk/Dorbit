@@ -186,6 +186,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 run
 
 Setup is needed only once. To produce `build/windows/Dorbit.exe`, replace `run` with `build`. To run the automated checks, replace it with `check`. Running from source does not need export templates or a separate build. Use `editor` to open Godot, or import `project.godot` into an existing Godot 4.7.2 installation.
 
+### Sharing imports between Windows worktrees
+
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 import` before the first direct Godot invocation in a new worktree. This headless step needs Python and Git. Local `check`, `build`, `web` and the first `background` launch also use it. Existing imports stay in place for Godot's normal incremental scan.
+
+Worktrees of the same Git repository share one snapshot under `%LOCALAPPDATA%\Dorbit\import-cache`. The first cold import populates it. Concurrent starts wait for that import, then copy matching files into their own `.godot/imported` directories. Source, import settings, tracked dependencies, project context and output hashes must match. Godot still runs on every import. To bypass sharing for a session, set `$env:DORBIT_NO_IMPORT_CACHE = '1'`. This leaves existing local imports intact. CI manages its own cache.
+
 ### Playtest bot
 
 To watch another ship move without a second player, run a scripted pilot alongside your own client. The bot joins the server like a real client with its own pilot credential, launches from the station and flies figure eights with boosts and strafes. It stays within 250 m of where it launched, relaunches after a respawn and reconnects if the connection drops. Provision a separate pilot for it (see [Provision the private group](#provision-the-private-group)). Use a checkout of the commit the server runs, so the protocols match, and run `setup` there first:

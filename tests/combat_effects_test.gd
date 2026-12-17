@@ -364,6 +364,8 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 	var effect := CombatEffect.new()
 	alien.add_child(effect)
 	CombatVfx.debris(effect, size, wreck)
+	var connected := alien.kind in ["Scout", "Sentinel"]
+	var mains: int = {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind]
 	var sections := 0
 	var fragments := 0
 	for part: MeshInstance3D in effect.get_children():
@@ -386,12 +388,16 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 				if colors[index].r > 0.9:
 					hot_min = minf(hot_min, vertices[index].x)
 					hot_max = maxf(hot_max, vertices[index].x)
-			check(hot_min < -0.3 and hot_max < -0.14, alien.kind + " only the torn root is hot")
+			if connected and part.get_index() == mains:
+				check(hot_min == INF, alien.kind + " retained blade has no exposed hot root")
+			else:
+				check(hot_min < -0.3 and hot_max < -0.14, alien.kind + " only the torn root is hot")
 	var lead := effect.get_child(0) as MeshInstance3D
 	var lead_mesh := lead.mesh
 	silhouettes[lead_mesh.get_aabb().size] = true
-	check(lead.scale.x > width * 0.28 and sections == {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind],
-		alien.kind + " sheds a readable class-specific number of main sections")
+	var extra_sections: int = {"Scout": 2, "Sentinel": 3, "Heavy": 0}[alien.kind]
+	check(lead.scale.x > width * 0.28 and sections == mains + extra_sections,
+		alien.kind + " keeps its main sections and full-width pieces of the connected wing")
 	check(fragments >= 5 and effect.get_child_count() <= 8, alien.kind + " keeps five or more solid fragments within eight debris draws")
 	effect.free()
 
@@ -399,6 +405,225 @@ func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -
 	var first := anonymous_sections(alien, size)
 	check(first == anonymous_sections(alien, size) and first[0] == lead_mesh,
 		alien.kind + " has repeatable geometry and launch directions before the lethal snapshot")
+	check_wing_breakup(alien, size, width)
+
+
+func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
+	# A 120 m target plus the chase camera's setback.
+	var camera := Camera3D.new()
+	camera.position = Vector3.BACK * 135.0
+	root.add_child(camera)
+	camera.make_current()
+	if alien.kind == "Scout":
+		alien.rotation.y = PI
+		var body := alien.transform
+		alien.engaged = true
+		alien._process(0.5)
+		var armed := alien.scout_hook_pose()
+		alien.shield = 0.0
+		alien._process(0.5)
+		var lifted := alien.scout_hook_pose()
+		check(armed.basis.x.normalized().y > 0.2 and lifted.basis.x.normalized().y > 0.54
+			and alien.transform == body and is_equal_approx((alien.get_child(0) as CollisionShape3D).shape.radius, 2.2),
+			"Only the Scout art banks into the attack and raises the hook as its shield falls")
+		# A lethal sample snaps the body to the latest server attitude.
+		CombatVfx.snapshot_death(alien, alien.global_position, null)
+		alien.rotation.y += 0.17
+	var before := get_processed_tweens()
+	var effect := CombatEffect.new()
+	effect.top_level = true
+	alien.add_child(effect)
+	var wreck := CombatVfx.breakup_at(alien, alien.global_position, size, alien)
+	camera.free()
+	CombatVfx.hull_fire(effect, size, wreck, true)
+	wreck.paint_plating(alien)
+	var pieces: Array[MeshInstance3D] = []
+	var gas: Array[MeshInstance3D] = []
+	for child: MeshInstance3D in effect.get_children():
+		if child.material_override == SectorVisuals.effect_resource("debris_material"):
+			pieces.append(child)
+		elif child.material_override == SectorVisuals.effect_resource("fireball_material"):
+			gas.append(child)
+	var mains: int = {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind]
+	check(pieces.size() >= mains + 3 and pieces.size() <= 8 and gas.size() == mains + 4,
+		alien.kind + " reuses two offcuts for the blades inside the fragment and fire budgets")
+	if pieces.size() < mains + 2 or gas.size() < 5:
+		effect.free()
+		return
+	var cut: Vector3 = gas[0].get_instance_shader_parameter("vent_axis")
+	var cut_axis: Vector3 = {"Scout": Vector3(-0.74, -1.0, 0).normalized(), "Sentinel": Vector3.UP, "Heavy": Vector3.RIGHT}[alien.kind]
+	check(cut.is_equal_approx(wreck.frame * cut_axis) and float(gas[0].get_instance_shader_parameter("compression")) > 0.8,
+		alien.kind + " starts with a narrow cut along its own fracture axis")
+	if alien.kind == "Scout":
+		var seat: Transform3D = alien.get_meta("visual_hook_pose")
+		check(pieces[0].transform.is_equal_approx(seat) and pieces[mains].transform.is_equal_approx(seat)
+			and pieces[mains + 2].transform.is_equal_approx(seat),
+			"The shoulder, hooked blade and spar retain the last visible bank and pivot through a snapshot snap")
+		var shell := SectorVisuals.effect_resource("fragment_scout_hook") as ArrayMesh
+		var joined := pieces[0].mesh.get_faces()
+		joined.append_array(pieces[mains].mesh.get_faces())
+		check(shell.get_faces() == joined, "The live Scout hook consists of the same two metal shells that tear apart")
+	if alien.kind == "Heavy":
+		check(pieces[2].transform == pieces[3].transform
+			and is_equal_approx(pieces[2].mesh.get_aabb().end.z, pieces[3].mesh.get_aabb().position.z)
+			and is_zero_approx(pieces[2].get_instance_shader_parameter("fracture")),
+			"Heavy reactor and cradle meet along a closed rail at ignition")
+	var connected := alien.kind in ["Scout", "Sentinel"]
+	check((pieces[0].mesh != pieces[1].mesh) == connected and (pieces[mains].mesh != pieces[mains + 1].mesh) == connected
+		and pieces[0].basis.x.normalized().dot(pieces[1].basis.x.normalized()) < -0.99
+		and pieces[0].basis.z.normalized().dot(pieces[1].basis.z.normalized()) > 0.9,
+		alien.kind + " preserves handedness with an asymmetric light wreck or mirrored Heavy")
+	var tint: Color = alien.tuning()["color"]
+	for side in 2:
+		var wing := pieces[side]
+		var tip := pieces[mains + side]
+		var shoulder := wing.mesh.get_aabb()
+		var blade := tip.mesh.get_aabb()
+		check(wing.transform == tip.transform and is_equal_approx(shoulder.end.z, blade.position.z)
+			and (blade.end.z - shoulder.position.z) * wing.scale.z > width * 0.31,
+			alien.kind + " shoulder and blade share a joint and restore the vertical profile at impact")
+		check(wing.get_instance_shader_parameter("plating") == tint and tip.get_instance_shader_parameter("plating") == tint,
+			alien.kind + " paints each whole assembly on confirmation")
+	var frame := wreck.frame.inverse()
+	var mount := (frame * pieces[0].position).x / width
+	var initial_span := pieces[0].global_basis.x.normalized()
+	var local_tweens := get_processed_tweens().filter(func(tween: Tween): return not before.has(tween))
+	for tween: Tween in local_tweens:
+		tween.pause()
+		tween.custom_step(0.11)
+	var right := frame * pieces[0].position / width
+	var left := frame * pieces[1].position / width
+	var vent := frame * (gas[1].get_instance_shader_parameter("vent_axis") as Vector3)
+	check(gas[1].visible == (alien.kind != "Heavy") and not gas[2].visible and gas[0].scale.x < size * 1.3
+		and (frame * gas[0].position).z < -size * 0.1 and (frame * gas[1].position).z < -size * 0.1,
+		alien.kind + " confines ignition behind the separating plates before the second vent")
+	match alien.kind:
+		"Scout":
+			check(vent.x < -0.5 and vent.y < -0.7 and right.y > 1.0 and right.x > 0.8 and left.y < 0.0,
+				"The Scout hook clears a full span above the burst as its other side falls away")
+		"Sentinel":
+			check(vent.y > 0.95 and right.x - left.x > 0.78 and absf(right.y - left.y) < 0.1,
+				"Sentinel banks expose a tall central jet before either claw tears off")
+		"Heavy":
+			var fracture: float = pieces[2].get_instance_shader_parameter("fracture")
+			check(vent.x > 0.8 and vent.y < -0.4 and absf(right.x - mount) < 0.01 and absf(left.x + mount) < 0.01
+				and fracture > 0.1 and fracture < 0.5 and pieces[2].transform == pieces[3].transform,
+				"The fracture advances across the connected Heavy before either mount releases")
+	for tween: Tween in local_tweens:
+		tween.custom_step(0.19)
+	var spread := pieces[0].position.distance_to(pieces[1].position)
+	var first_position := wreck.frame.inverse() * pieces[0].position / width
+	var limits: Vector2 = {"Scout": Vector2(3.0, 4.2), "Sentinel": Vector2(0.9, 1.65), "Heavy": Vector2(0.7, 0.95)}[alien.kind]
+	check(spread > width * limits.x and spread < width * limits.y and pieces[0].transform.is_equal_approx(pieces[mains].transform)
+		and pieces[1].transform.is_equal_approx(pieces[mains + 1].transform),
+		alien.kind + " wings stay assembled as they clear the first flash")
+	if alien.kind == "Scout":
+		check(pieces.all(func(piece: MeshInstance3D): return piece.get_instance_shader_parameter("charring") > 0.4),
+			"The Scout's detached enamel darkens while its shoulder, blade and spar still share a pose")
+	if alien.kind == "Heavy":
+		var held := frame * pieces[1].position / width
+		check(first_position.x - mount > 0.19 and absf(held.x + mount) < 0.04 and pieces[2].transform == pieces[3].transform
+			and is_equal_approx(pieces[2].get_instance_shader_parameter("fracture"), 1.0),
+			"The first mantle breaks away before the far mount and reactor separate")
+	check(gas[3].visible and (pieces[0].position - gas[3].position).dot(wreck.frame.z) > 0.0,
+		alien.kind + " vents behind the painted shoulder")
+	check(is_zero_approx(pieces[mains + 1].get_instance_shader_parameter("joint_heat")),
+		alien.kind + " leaves the intact joint cold")
+	for tween: Tween in local_tweens:
+		if tween.is_valid():
+			tween.custom_step(0.48)
+	check(pieces[0].position.distance_to(pieces[1].position) > spread
+		and pieces[1].position.distance_to(pieces[mains + 1].position) > 0.05 * width,
+		alien.kind + " opposite blade tears loose during the second burn")
+	check(float(pieces[mains + 1].get_instance_shader_parameter("joint_heat")) > 0.75,
+		alien.kind + " exposes fresh heat along the departing blade's torn joint")
+	if connected:
+		var shoulder := pieces[0]
+		var blade := pieces[mains]
+		var spar := pieces[mains + 2]
+		var bounds := shoulder.mesh.get_aabb().merge(blade.mesh.get_aabb()).merge(spar.mesh.get_aabb())
+		check(spar.mesh.get_aabb().intersects(shoulder.mesh.get_aabb())
+			and bounds.size.x * shoulder.scale.x > width * 0.6
+			and bounds.size.z * shoulder.scale.z > width * 0.6,
+			alien.kind + " keeps over three fifths of the original span in one connected silhouette")
+		check(spar.get_instance_shader_parameter("rim_paint") == Alien.FLIGHT_RIMS[alien.kind]
+			and shoulder.get_instance_shader_parameter("rim_paint") == Alien.FLIGHT_RIMS[alien.kind]
+			and blade.get_instance_shader_parameter("rim_paint") == Alien.FLIGHT_RIMS[alien.kind],
+			alien.kind + " carries the flight rim across the joint")
+		var tip := blade.mesh.get_aabb()
+		if alien.kind == "Scout":
+			check(tip.position.x < -0.3 and spar.mesh.get_aabb().position.z > -0.4,
+				"Scout has a low spar and inward hook")
+			var high := wreck.frame.inverse() * shoulder.position / width
+			check(first_position.y > 1.9 and high.y > 3.0 and high.x > first_position.x * 1.55,
+				"Scout lifts above the burst and rolls out across it")
+		else:
+			check(tip.position.x > -0.2 and spar.mesh.get_aabb().position.z < -0.7,
+				"Sentinel has a tall inner fin and outward claw")
+			var separation := wreck.frame.inverse() * (shoulder.position - pieces[1].position) / width
+			check(separation.x > 3.0 and absf(separation.y) < 0.5
+				and shoulder.basis.x.normalized().dot(pieces[1].basis.x.normalized()) > -0.4,
+				"Sentinel engines split laterally and tumble at independent rates")
+			check(pieces.size() == 7 and pieces[6].transform.is_equal_approx(pieces[1].transform)
+				and pieces[6].get_instance_shader_parameter("engine_bank") == true,
+				"The secondary Sentinel bank retains its own fork after its claw breaks off")
+		check(projected_pixels([shoulder, blade, spar]) > 155,
+			alien.kind + " retains a broad silhouette clear of the flash at patrol range")
+		for tween: Tween in local_tweens:
+			if tween.is_valid():
+				tween.custom_step(0.23)
+		check(shoulder.global_transform.is_equal_approx(blade.global_transform)
+			and shoulder.global_transform.is_equal_approx(spar.global_transform)
+			and shoulder.global_basis.y.normalized().dot(wreck.frame.z) > 0.9
+			and shoulder.global_basis.x.normalized().dot(initial_span) > 0.86,
+			alien.kind + " exposes a broad, slowly rolling face through the first second")
+		check(projected_pixels([shoulder, blade, spar]) > 155,
+			alien.kind + " keeps its projected area through the first second")
+		if alien.kind == "Sentinel":
+			check(pieces[1].transform.is_equal_approx(pieces[6].transform)
+				and projected_pixels([pieces[1], pieces[6]]) > 100,
+				"Sentinel still shows two substantial independent banks at one second")
+		for tween: Tween in local_tweens:
+			if tween.is_valid():
+				tween.custom_step(0.28)
+		var second := blade if alien.kind == "Scout" else pieces[1]
+		check(shoulder.get_parent() == alien and second.get_parent() == alien
+			and shoulder.global_position.distance_to(second.global_position) > width * 0.16
+			and get_nodes_in_group("coasting_plates").size() == 2,
+			alien.kind + " retains its two major sections in the original two slots after loot appears")
+		shoulder.free()
+		second.free()
+	else:
+		check((frame * (pieces[2].position - pieces[3].position)).y > width * 0.65
+			and pieces[2].basis.x.normalized().dot(pieces[3].basis.x.normalized()) < 0.0,
+			"The reactor lid and cradle tumble independently above and below the failed mounts")
+		check(pieces[0].position.distance_to(pieces[mains].position) > 0.1 * width,
+			"Heavy first blade still tears loose during the second burn")
+		check(projected_pixels([pieces[0]]) > 130 and projected_pixels([pieces[1]]) > 130
+			and (frame * (pieces[0].position - pieces[1].position)).z > width * 0.65,
+			"Both Heavy shoulders retain broad faces as they separate in depth at patrol distance")
+	effect.free()
+
+
+## Count actual triangle coverage at 960 x 600 and 75 degrees, excluding
+## gaps in the outline, overlapping panels, smoke, and the HUD.
+func projected_pixels(shells: Array[MeshInstance3D]) -> int:
+	var covered := {}
+	var focal := 300.0 / tan(deg_to_rad(37.5))
+	for shell in shells:
+		var vertices: PackedVector3Array = shell.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for i in range(0, vertices.size(), 3):
+			var face: Array[Vector2] = []
+			for j in 3:
+				var point := shell.to_global(vertices[i + j])
+				face.append(Vector2(point.x, point.y) * focal / (135.0 - point.z))
+			var bounds := Rect2(face[0], Vector2.ZERO).expand(face[1]).expand(face[2])
+			for x in range(floori(bounds.position.x), ceili(bounds.end.x)):
+				for y in range(floori(bounds.position.y), ceili(bounds.end.y)):
+					var pixel := Vector2(x, y) + Vector2.ONE * 0.5
+					if Geometry2D.point_is_inside_triangle(pixel, face[0], face[1], face[2]):
+						covered[pixel] = true
+	return covered.size()
 
 
 func anonymous_sections(parent: Node3D, size: float) -> Array:
@@ -488,6 +713,12 @@ func destruction_checks() -> void:
 	check(not sector.loot.is_presented(id), "Updating a drop during destruction does not expose its box early")
 	sector.loot.apply_drop(999, {"position": sector.alien.position + Vector3(30, 0, 0), "resources": {"prometium": 1}, "ttl": 180.0})
 	check(sector.loot.is_presented(999), "An explosion does not suppress unrelated nearby loot")
+	var probe := ResourceLoot.box_mesh(true)
+	var drop := sector.loot.meshes[id]
+	check(drop.mesh == probe.mesh and drop.mesh == sector.loot.meshes[999].mesh
+		and drop.material_override != probe.material_override and drop.material_override != sector.loot.meshes[999].material_override,
+		"Cargo reuses the warmed prism with separate material tints for each drop")
+	probe.free()
 	var hud := LootHud.new()
 	hud.sector = sector
 	hud.draw_gate_parts()
@@ -606,6 +837,37 @@ func snapshot_breakup_checks() -> void:
 	await process_frame
 	check(not is_instance_valid(effect) and get_nodes_in_group("coasting_plates").is_empty(),
 		"Reset clears the confirmed blast and its detached plates")
+	# Reverse the message order for a banked Scout. No contact may supply
+	# the hook's actual attitude until its own death confirms the cue.
+	var scout := Alien.new()
+	scout.kind = "Scout"
+	sector.add_child(scout)
+	scout.position = sector.player.position + Vector3.FORWARD * 116.0
+	scout.rotation.y = PI
+	scout.engaged = true
+	scout.shield = 0.0
+	scout._process(0.7)
+	var seat := scout.scout_hook_pose()
+	previous = get_processed_tweens()
+	CombatVfx.explosion(sector, scout.position, SectorVisuals.destruction_size(scout))
+	effect = get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
+	pending = effect.get_meta("pending_breakup") as CombatVfx.Breakup
+	var hook := pending.panels[0].get_ref() as MeshInstance3D
+	var circles := [SectorVisuals.effect_resource("glow_material"), SectorVisuals.effect_resource("shockwave_material")]
+	check(not pending.hook_pose.is_equal_approx(seat)
+		and effect.get_children().all(func(child: Node): return not child is MeshInstance3D or child.material_override not in circles),
+		"An early Scout cue starts from the catalog pose without a circular flash or pressure ring")
+	CombatVfx.snapshot_death(scout, scout.position, null)
+	for tween: Tween in get_processed_tweens():
+		if not previous.has(tween):
+			tween.pause()
+			tween.custom_step(0.02)
+	check(pending.hook_pose.is_equal_approx(seat) and hook.global_basis.x.normalized().dot(seat.basis.x.normalized()) > 0.99
+		and hook.get_instance_shader_parameter("rim_paint") == Alien.FLIGHT_RIMS["Scout"],
+		"Death just after the cue restores the live Scout bank and amber rail before separation")
+	scout.free()
+	CombatVfx.reset(sector)
+	await process_frame
 
 
 func moving_shot_checks(player: Pilot, enemy: Alien) -> void:
@@ -784,9 +1046,8 @@ func sector_effect_checks() -> void:
 		await process_frame
 	check(player.camera.h_offset == 0.0 and player.camera.v_offset == 0.0 and absf(player.camera.rotation.z) < 0.00001 and not shake.is_processing(), "Shake decays to the exact rest pose and stops processing")
 	# Loading passes draw one probe holding every effect material and particle shader.
-	var factories: Variant = (BrowserWarmup as GDScript).get("probe_factories")
-	if factories is Array:
-		check((factories as Array).has(CombatVfx.build_warm_probe), "Combat effects register their warm-up probe with the loading passes")
+	check(BrowserWarmup.probe_factories.count(CombatVfx.build_warm_probe) == 1,
+		"Each loading pass includes exactly one combat effects probe")
 	var probe := CombatVfx.build_warm_probe()
 	var warmed := {}
 	for emitter: GPUParticles3D in probe.find_children("*", "GPUParticles3D", true, false):
@@ -825,15 +1086,32 @@ func sector_effect_checks() -> void:
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	var diameter := SectorVisuals.destruction_size(scout)
+	var before_split := get_processed_tweens()
 	SectorVisuals.explosion(sector, scout.position, diameter, scout)
-	check(effect_meshes.call("wake_material").size() == 3, "Two Scout plates and a transverse chip carry burning trails")
+	var trails: Array = effect_meshes.call("wake_material")
+	var metal: Array = effect_meshes.call("debris_material")
+	check(trails.size() == 3 and metal.size() == 5, "Three Scout trails and five connected pieces fit the debris budget")
 	var halves: Array = effect_meshes.call("fracture_material")
 	check(halves.size() == 2 and halves[0].mesh == halves[1].mesh
 		and halves[0].get_instance_shader_parameter("side") == -halves[1].get_instance_shader_parameter("side"),
 		"Scout ignition cuts the shared hull along opposite sides of one seam")
 	check(effect_meshes.call("fireball_material").filter(func(puff):
 		return puff.get_instance_shader_parameter("jet") == 1.0).size() == 2,
-		"Only two opposed vents punch through the breakup")
+		"Two jets vent through the Scout drive")
+	var split_tweens := get_processed_tweens().filter(func(tween: Tween): return not before_split.has(tween))
+	for tween: Tween in split_tweens:
+		tween.pause()
+		tween.custom_step(0.38)
+	var anchors := halves + metal.filter(func(part): return part.mesh == SectorVisuals.effect_resource("fragment_sweep"))
+	for piece: MeshInstance3D in anchors:
+		check(trails.any(func(trail: MeshInstance3D):
+			return trail.visible and trail.to_global(Vector3.RIGHT * 0.5).distance_to(piece.global_position) < 0.001),
+			"The end of a burning trail follows each Scout hull half and the rising hook")
+	for tween: Tween in split_tweens:
+		if tween.is_valid():
+			tween.custom_step(0.65)
+	check(trails.all(func(trail: MeshInstance3D): return trail.is_queued_for_deletion()),
+		"The trails clear before the coasting plates detach and loot appears")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	SectorVisuals.explosion(sector, enemy.position, CombatVfx.SHOCKWAVE_MIN_SIZE - 1.0)

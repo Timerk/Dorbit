@@ -27,22 +27,41 @@ var idle_hold := 0.0
 const IDLE_SPEED := 0.09
 const IDLE_HOLD := 5.0
 const DEFAULT_YAW := -2.48
-## Over the painted backdrop (hull_only), the hull stands on an invisible deck:
-## lights matched to the painting turn with the view, and a contact shadow,
-## an occlusion pool and a faint reflection tie it to the floor.
+const ServiceBerth := preload("res://scripts/ship_service_berth.gd")
+# Rest yaw/pitch and projected framing in metres at the keel (offset X/Y,
+# half width/height). Includes the full idle arc. An AABB wastes most of the
+# frame on empty space between the forks or above the tapered noses.
+const SHOTS := {
+	"aegis": [Vector2(-1.99, .40), Vector4(.18, -.45, 2.97, 2.44)],
+	"bigboy": [Vector2(-2.29, .48), Vector4(.37, -.18, 2.74, 1.61)],
+	"defcom": [Vector2(-2.70, .45), Vector4(-.25, -.92, 3.04, 1.78)],
+	"goliath": [Vector2(-2.55, .39), Vector4(-.28, -.64, 2.40, 1.65)],
+	"leonov": [Vector2(-2.38, .52), Vector4(0, -.67, 3.01, 1.73)],
+	"liberator": [Vector2(-2.35, .49), Vector4(.19, -.24, 2.87, 1.63)],
+	"nostromo": [Vector2(-2.31, .49), Vector4(.42, -.27, 2.95, 1.68)],
+	"phoenix": [Vector2(-2.19, .47), Vector4(.08, -.17, 1.15, 1.16)],
+	"piranha": [Vector2(-2.44, .55), Vector4(-.02, -.49, 2.73, 1.61)],
+	"spearhead": [Vector2(-1.95, .36), Vector4(.05, -.42, 2.35, 1.82)],
+	"vengeance": [Vector2(-2.28, .39), Vector4(.43, -.20, 2.71, 1.85)],
+	"yamato": [Vector2(-2.24, .39), Vector4(.22, -.21, 2.76, 1.83)],
+}
+const SWEEP := .12
+## Both menu views share a shadow, contact occlusion and a faint reflection.
+## Overview leaves the painted floor visible. Hangar builds a full berth.
 var light_rig: Node3D
 var deck: Node3D
 var contact: MeshInstance3D
 var catcher: MeshInstance3D
 var reflection: Node3D
-## On a plain card there is no painted floor, so a soft light pool stands in.
-var spotlight := false
-var light_pool: MeshInstance3D
+var fitting_bay := false
+var berth: ServiceBerth
+var plating: MeshInstance3D
 var floor_height := -1.0
 
 
 func _ready() -> void:
 	rest_distance = distance
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_SCALE
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -67,6 +86,9 @@ func _ready() -> void:
 	room.add_child(camera)
 	update_camera()
 	resized.connect(update_size)
+	if fitting_bay:
+		# A desktop resize can change the panel's scale without resizing this control.
+		get_viewport().size_changed.connect(update_size, CONNECT_DEFERRED)
 	update_size()
 	visibility_changed.connect(update_visibility)
 	add_to_group("graphics_previews")
@@ -105,6 +127,14 @@ func build_room() -> void:
 	environment.sky.sky_material = sky
 	world.environment = environment
 	room.add_child(world)
+	if hull_only:
+		stage.transparent_bg = not fitting_bay
+		if not fitting_bay:
+			environment.background_mode = Environment.BG_CLEAR_COLOR
+		environment.ambient_light_energy = .22
+		build_stage_lights()
+		build_deck()
+		return
 	var dark := surface(Color("18232f"), .7, .42)
 	var steel := surface(Color("34414d"), .8, .32)
 	var floor_material := ShaderMaterial.new()
@@ -144,18 +174,6 @@ func build_room() -> void:
 	rim.light_energy = 1.8
 	rim.omni_range = 12
 	room.add_child(rim)
-	if hull_only:
-		# Keep the approved menu backdrop behind the live, separately lit hull.
-		stage.transparent_bg = true
-		environment.background_mode = Environment.BG_CLEAR_COLOR
-		for node: MeshInstance3D in room.find_children("*", "MeshInstance3D", true, false):
-			node.hide()
-		for light: Light3D in [key, fill, rim]:
-			room.remove_child(light)
-			light.queue_free()
-		environment.ambient_light_energy = .22
-		build_stage_lights()
-		build_deck()
 
 
 ## Lights placed to match the painted hangar as seen from the default view:
@@ -173,9 +191,26 @@ func build_stage_lights() -> void:
 	window.shadow_enabled = true
 	window.shadow_blur = 2.5
 	window.shadow_opacity = 1.0
-	window.directional_shadow_max_distance = 30
-	stage_light(ahead * 1.0 - right * 0.9 + Vector3.UP * 0.5, Color("ffa64d"), 1.7).name = "AmberRim"
-	stage_light(-ahead - right * 0.5 + Vector3.UP * 0.4, Color("a9c4e6"), 0.35).name = "FrontFill"
+	window.directional_shadow_max_distance = 18 if fitting_bay else 30
+	var rim := stage_light(ahead - right * .9 + Vector3.UP * .5, Color("ffa64d"), 1.7)
+	rim.name = "AmberRim"
+	if fitting_bay:
+		# Rake across the saddles and throw a distinct shadow away from the key.
+		window.basis = Basis.looking_at((-right * 1.25 - ahead * .55 - Vector3.UP * 3).normalized())
+		window.light_energy = 1.48
+		window.shadow_blur = 2.0
+		window.shadow_normal_bias = 2.0
+		window.shadow_bias = .07
+		window.shadow_opacity = .84
+		# A grazing backlight picks out the outer plates without washing
+		# the lift in the same amber as the hull's leading edge.
+		rim.basis = Basis.looking_at((-ahead + right * .72 - Vector3.UP * .25).normalized())
+		rim.light_energy = 1.65
+	var fill := stage_light(-ahead - right * 0.5 + Vector3.UP * 0.4, Color("a9c4e6"), 0.35)
+	fill.name = "FrontFill"
+	if fitting_bay:
+		fill.light_energy = .56
+		fill.light_specular = .32
 	var bounce := OmniLight3D.new()
 	bounce.name = "DeckBounce"
 	bounce.light_color = Color("ff9a4a")
@@ -218,16 +253,30 @@ func build_deck() -> void:
 	pool.shader = preload("res://shaders/hangar_contact.gdshader")
 	contact.material_override = pool
 	contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if spotlight:
-		light_pool = MeshInstance3D.new()
-		light_pool.name = "LightPool"
-		light_pool.mesh = PlaneMesh.new()
-		var light := ShaderMaterial.new()
-		light.shader = preload("res://shaders/hangar_pool.gdshader")
-		light.render_priority = -1
-		light_pool.material_override = light
-		light_pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		deck.add_child(light_pool)
+	if fitting_bay:
+		berth = ServiceBerth.new()
+		deck.add_child(berth)
+		plating = MeshInstance3D.new()
+		plating.name = "LiftSurface"
+		var lift := PlaneMesh.new()
+		lift.size = Vector2(5.68, 6.6)
+		plane.size = lift.size
+		plating.mesh = lift
+		var finish := ShaderMaterial.new()
+		finish.shader = preload("res://shaders/hangar_pool.gdshader")
+		finish.render_priority = -2
+		plating.material_override = finish
+		plating.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		deck.add_child(plating)
+		shade.render_priority = -1
+		# Low work lights beside the lift, below the window and rim.
+		for side: float in [-1.0, 1.0]:
+			var lamp := OmniLight3D.new()
+			lamp.position = Vector3(side * 3.36, .86, side * 1.9)
+			lamp.light_color = Color("7dcaff") if side > 0 else Color("ffb164")
+			lamp.light_energy = .72
+			lamp.omni_range = 3.8
+			berth.add_child(lamp)
 	deck.add_child(contact)
 
 
@@ -236,14 +285,14 @@ func ground_hull() -> void:
 	if not hull_only or not is_instance_valid(deck):
 		return
 	var bounds := hull_bounds()
-	floor_height = bounds.position.y - (0.05 if spotlight else 0.16)
+	floor_height = bounds.position.y - (0.22 if fitting_bay else 0.16)
 	catcher.position = Vector3(bounds.get_center().x, floor_height, bounds.get_center().z)
 	contact.position = catcher.position + Vector3(0, 0.01, 0)
-	(contact.mesh as PlaneMesh).size = Vector2(bounds.size.x, bounds.size.z) * (1.75 if spotlight else 1.45)
-	if is_instance_valid(light_pool):
-		light_pool.position = catcher.position + Vector3(0, 0.005, 0)
-		# Same marked bay for every ship so a small hull still reads as small.
-		(light_pool.mesh as PlaneMesh).size = Vector2(10, 10)
+	(contact.mesh as PlaneMesh).size = Vector2(bounds.size.x, bounds.size.z) * (1.6 if fitting_bay else 1.45)
+	if fitting_bay:
+		berth.position = catcher.position
+		plating.position = catcher.position
+		berth.fit(model_id, bounds.position.y - floor_height)
 	if is_instance_valid(reflection):
 		room.remove_child(reflection)
 		reflection.queue_free()
@@ -256,6 +305,9 @@ func ground_hull() -> void:
 	var sheen := ShaderMaterial.new()
 	sheen.shader = preload("res://shaders/hangar_reflection.gdshader")
 	sheen.set_shader_parameter("floor_height", floor_height)
+	if fitting_bay:
+		sheen.render_priority = 1
+		sheen.set_shader_parameter("fade_depth", 1.65)
 	for node: GeometryInstance3D in reflection.find_children("*", "GeometryInstance3D", true, false):
 		node.material_override = sheen
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -298,6 +350,9 @@ func set_model(value: String) -> void:
 	hull.name = "PreviewHull"
 	room.add_child(hull)
 	ground_hull()
+	if fitting_bay:
+		rest_distance = 4.8 if model_id == "phoenix" else 8.0
+		reset_view()
 	apply_graphics()
 
 
@@ -309,8 +364,22 @@ func apply_graphics() -> void:
 
 
 func update_size() -> void:
-	stage.size = Vector2i(size.clamp(Vector2(240, 160), Vector2(1280, 900)))
-	request_render()
+	var resolution := size
+	if fitting_bay:
+		# The station page fits in logical pixels, then the viewport
+		# stretches the entire canvas. Include both before capping the
+		# offscreen buffer, retaining supersampling on smaller windows.
+		var stretch := get_viewport().get_final_transform().get_scale().x
+		var display_scale := get_global_transform_with_canvas().get_scale().x * stretch
+		resolution *= maxf(1.0, display_scale)
+		if display_scale < 1.0 and stage.msaa_3d != Viewport.MSAA_DISABLED:
+			resolution *= 1.28
+		resolution /= maxf(1, maxf(resolution.x / 1280, resolution.y / 900))
+	stage.size = Vector2i(resolution.clamp(Vector2(240, 160), Vector2(1280, 900)))
+	if fitting_bay and is_instance_valid(hull):
+		update_camera()
+	else:
+		request_render()
 
 
 func update_visibility() -> void:
@@ -319,7 +388,7 @@ func update_visibility() -> void:
 	fast_preview_frames = 0
 	last_preview_msec = 0
 	if is_visible_in_tree():
-		request_render()
+		update_size()
 	else:
 		frames_pending = 0
 		stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -358,9 +427,13 @@ func _process(delta: float) -> void:
 	if idle_orbit and slow_preview_frames < 3 and not dragging and not MenuMotion.reduced and is_visible_in_tree() and is_instance_valid(hull):
 		idle_hold -= delta
 		if idle_hold <= 0.0:
+			if fitting_bay:
+				# Drift about the current inspection angle without losing the profile.
+				yaw += SWEEP * (sin((idle_time + delta) * .46) - sin(idle_time * .46))
+			else:
+				yaw += delta * IDLE_SPEED
 			idle_time += delta
-			yaw += delta * IDLE_SPEED
-			if not spotlight:
+			if not fitting_bay:
 				hull.position.y = sin(idle_time * 0.8) * 0.06
 				hull.rotation.z = sin(idle_time * 0.55) * 0.015
 				sync_reflection()
@@ -375,10 +448,36 @@ func _process(delta: float) -> void:
 				slow_draw_msec, str(slow_preview_frames < 3)], true)
 
 
+func reset_view() -> void:
+	var angles: Vector2 = SHOTS[model_id][0] if fitting_bay and is_instance_valid(hull) else Vector2(DEFAULT_YAW, .55)
+	yaw = angles.x
+	pitch = angles.y
+	distance = rest_distance
+	if fitting_bay:
+		idle_time = 0.0
+	update_camera()
+
+
 func update_camera() -> void:
 	var target := Vector3(0, -.12, 0)
-	camera.position = target + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
-	camera.look_at(target)
+	var direction := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+	if fitting_bay and is_instance_valid(hull):
+		var angles: Vector2 = SHOTS[model_id][0]
+		var shot: Vector4 = SHOTS[model_id][1]
+		var aspect := float(stage.size.x) / stage.size.y
+		var half_height := maxf(shot.z / (.9 * aspect), shot.w / .87)
+		# Ease out of the composed framing when inspecting other angles.
+		# Zoom optically so the camera never passes through a bay wall.
+		var turn := maxf(0, absf(angle_difference(angles.x, yaw)) - SWEEP) + absf(pitch - angles.y)
+		var manual := smoothstep(0, .72, turn)
+		half_height = lerpf(half_height, rest_distance * .49, manual)
+		var zoom := distance / rest_distance
+		camera.fov = rad_to_deg(2 * atan(half_height * zoom / rest_distance))
+		camera.basis = Basis.looking_at(-direction)
+		camera.position = direction * rest_distance + camera.basis * Vector3(shot.x, shot.y, 0) * (1 - manual)
+	else:
+		camera.position = target + direction * distance
+		camera.look_at(target)
 	if is_instance_valid(light_rig):
 		light_rig.rotation.y = yaw - DEFAULT_YAW
 	request_render()
@@ -390,12 +489,13 @@ func _gui_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			dragging = event.pressed
 			if event.double_click:
-				yaw = -2.48
-				pitch = .55
-				distance = rest_distance
-				update_camera()
+				reset_view()
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			distance = clampf(distance + (-.6 if event.button_index == MOUSE_BUTTON_WHEEL_UP else .6), 7.5, 16)
+			var zoom := -1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+			if fitting_bay:
+				distance = clampf(distance + zoom * rest_distance * .08, rest_distance * .6, rest_distance * 1.55)
+			else:
+				distance = clampf(distance + zoom * .6, 7.5, 16)
 			update_camera()
 		accept_event()
 	elif event is InputEventMouseMotion and dragging:

@@ -22,7 +22,7 @@ void fragment() {
 	float billow = noise(q) * 0.68 + noise(q * 2.7 + t) * 0.32;
 	float curl = (noise(vec2(q.x * 0.72, 0.0)) - 0.5) * 0.66;
 	float y = abs(v + curl * (1.0 - u));
-	float width = (0.14 + billow * 1.08) * (1.0 - u * 0.58);
+	float width = (0.18 + billow * 1.04) * (1.0 - u * 0.30);
 	float edge = (1.0 - smoothstep(0.24, 1.0, y / width)) * (1.0 - smoothstep(0.79, 1.0, abs(v)));
 	float plume = smoothstep(0.0, 0.26, u) * (1.0 - smoothstep(0.84, 0.99, u));
 	float opacity = edge * plume * smoothstep(0.025, 0.14, t) * (1.0 - smoothstep(0.63, 1.0, t));
