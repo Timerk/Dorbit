@@ -1070,6 +1070,12 @@ class BrokenWorks extends Node3D:
 			Vector3(-80, -23, -636), Vector3(43, 13, -664),
 			Vector3(-49, -26, -750), Vector3(69, -11, -860),
 		]
+		if map == 1:
+			# Split the near silhouettes from the working wheel and keep the
+			# return gate visible below the long upper splinter on the bank.
+			sites[1] = Vector3(-67, 35, -209)
+			sites[4] = Vector3(-42, 43, -446)
+			sites[6] = Vector3(-80, -38, -636)
 		if map == 2:
 			# The carrier's drive has travelled further downrange than its
 			# broken cooling vanes. Pass beneath the first, above the second.
@@ -1122,7 +1128,9 @@ class BrokenWorks extends Node3D:
 			# A stranded bucket wheel. Empty sockets leave the lower arc open.
 			var axle := Vector3(-22, 6, 11)
 			pipe(axle + Vector3.FORWARD * 23, axle + Vector3.BACK * 4, 3.5, FRAME)
-			pipe(axle, Vector3(4, -9, 2), 2.4, OCHRE)
+			for anchor: Vector3 in [Vector3(4, -9, 2), Vector3(2, 15, 1)]:
+				pipe(axle, anchor, 2.4, OCHRE)
+				pipe(axle.lerp(anchor, 0.46), axle.lerp(anchor, 0.58), 2.95, FRAME)
 			for j in 12:
 				var spoke := Basis(Vector3.BACK, j * TAU / 12)
 				var tip := axle + spoke.x * 17
@@ -1155,6 +1163,14 @@ class BrokenWorks extends Node3D:
 		for foot: Vector3 in [spine, end]:
 			pipe(foot, foot + Vector3(17, 0, -4), 2.4, OCHRE)
 			pipe(foot, foot + Vector3.LEFT * 5, 1.65, STEEL)
+		# Two exposed feed lines return over the cut to a buried manifold.
+		for offset: float in [0.0, 2.0]:
+			var elbow := end + Vector3(2, 4 + offset, 6)
+			var bend := elbow + Vector3(8, 1, 7)
+			pipe(end, elbow, 0.84, FRAME)
+			pipe(elbow, bend, 0.84, FRAME)
+			pipe(bend, bend + Vector3(12, -9, -4), 0.84, FRAME)
+			pipe(elbow.lerp(bend, 0.4), elbow.lerp(bend, 0.55), 1.1, OCHRE)
 		for j in count:
 			var clamp_base := Vector3(-14, -10 + 5 * j, 9 - j * 3)
 			part(PANEL, clamp_base, Vector3(10, 4.3, 9), STEEL if j % 3 else OCHRE)
