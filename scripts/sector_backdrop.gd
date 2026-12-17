@@ -199,8 +199,6 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
 	mineral_grit(root, map, sun_direction)
-	if map == 0 and not BrowserWarmup.probe_factories.has(works_probe):
-		BrowserWarmup.probe_factories.append(works_probe)
 	if map in [1, 2]:
 		gate_debris(root, map, parent.settings if parent is Sector else null)
 		var works := BrokenWorks.new()

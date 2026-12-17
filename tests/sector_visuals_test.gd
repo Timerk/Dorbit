@@ -506,7 +506,7 @@ func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) ->
 	source.free()
 	check(works.get_child_count() == 3 and triangles <= 35000 and clearance > 25.0,
 		"M%d has three static batches with an open gate lane (%d triangles, %.1f m)" % [map + 1, triangles, clearance])
-	check(BrowserWarmup.probe_factories.has(SectorBackdrop.works_probe),
+	check(BrowserWarmup.probe_factories.count(SectorBackdrop.works_probe) == 1,
 		"First arrival uses a material drawn behind the menu")
 	var prior := flight.target
 	flight.target = flight.map_rosters[map].values()[0]

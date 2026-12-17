@@ -76,7 +76,9 @@ signal sweep_progressed(done: int, total: int)
 ## demand (combat effects, for example). Each Callable takes no arguments and
 ## returns a new Node3D; the pass places it in the camera's view next to the
 ## alien probes and frees it afterwards.
-static var probe_factories: Array[Callable] = []
+# Register built-in probes here. Cross-script static initializers can run
+# before this array exists, silently dropping the first factory.
+static var probe_factories: Array[Callable] = [CombatVfx.build_warm_probe, SectorBackdrop.works_probe]
 
 var sector: Sector
 var state: State = State.IDLE
