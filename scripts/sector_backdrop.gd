@@ -19,6 +19,8 @@ const THEMES := [
 const CLOUD_COUNT: int = 40
 const GRIT_SPAN := 384.0
 const GRIT_GROUPS := 192
+# Tilt the repeat cell away from the gate routes and cardinal flight axes.
+const GRIT_TILT := Vector3(0.31, 0.47, -0.23)
 # Compatibility sky tuning; see space.gdshader.
 const COMPATIBILITY_SKY_SOFTNESS: float = 0.45
 const COMPATIBILITY_NEBULA_GAIN: float = 0.84
@@ -26,25 +28,76 @@ const ROCK_TINTS := [
 	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("9395b3"),
 	Color("a28eac"), Color("b4876c"), Color("8caaa8"),
 ]
+# These meshes live in every belt. Reuse them after M1 releases the GLB scenes.
+static var belt_meshes: Dictionary[int, Mesh] = {}
+
+# SurfaceTool.append_from reads a mesh's surface for every placement. Keep
+# these three source shapes on the CPU so a first visit never reads back
+# hundreds of GPU buffers. Only the merged landmark is submitted for drawing.
+class Stamp extends Mesh:
+	var arrays: Array
+	var format := 0
+
+	func _init(source: Array) -> void:
+		arrays = source
+		for slot in arrays.size():
+			if arrays[slot] != null:
+				format |= 1 << slot
+
+	func _get_surface_count() -> int:
+		return 1
+
+	func _surface_get_format(_index: int) -> int:
+		return format
+
+	func _surface_get_array_len(_index: int) -> int:
+		return arrays[Mesh.ARRAY_VERTEX].size()
+
+	func _surface_get_array_index_len(_index: int) -> int:
+		return arrays[Mesh.ARRAY_INDEX].size()
+
+	func _surface_get_arrays(_index: int) -> Array:
+		return arrays
+
+	func _surface_get_primitive_type(_index: int) -> int:
+		return Mesh.PRIMITIVE_TRIANGLES
+
 
 # Merge repeated model parts by material, keeping each landmark to four draw calls.
 class Geometry:
 	extends RefCounted
 	var surfaces: Array[SurfaceTool] = []
-	var cylinder := CylinderMesh.new()
-	var sphere := SphereMesh.new()
-	var panel: ArrayMesh
+	static var cylinder: Stamp
+	static var sphere: Stamp
+	static var panel: Stamp
+	var frame_pipe: Stamp
+	var frame_plate: Stamp
 
-	func _init() -> void:
-		cylinder.top_radius = 1.0
-		cylinder.bottom_radius = 1.0
-		cylinder.height = 1.0
-		cylinder.radial_segments = 10
-		sphere.radius = 1.0
-		sphere.height = 2.0
-		sphere.radial_segments = 12
-		sphere.rings = 6
-		panel = beveled_panel()
+	func _init(light_frame := false) -> void:
+		if panel == null:
+			var pipe := CylinderMesh.new()
+			pipe.top_radius = 1.0
+			pipe.bottom_radius = 1.0
+			pipe.height = 1.0
+			pipe.radial_segments = 10
+			cylinder = Stamp.new(pipe.get_mesh_arrays())
+			var dome := SphereMesh.new()
+			dome.radius = 1.0
+			dome.height = 2.0
+			dome.radial_segments = 12
+			dome.rings = 6
+			sphere = Stamp.new(dome.get_mesh_arrays())
+			panel = Stamp.new(beveled_panel())
+		if light_frame:
+			# Hundreds of narrow ribs on the distant carrier. Keep the end
+			# caps and section widths but omit subpixel bevels and pipe facets.
+			var strut := CylinderMesh.new()
+			strut.top_radius = 1.0
+			strut.bottom_radius = 1.0
+			strut.height = 1.0
+			strut.radial_segments = 6
+			frame_pipe = Stamp.new(strut.get_mesh_arrays())
+			frame_plate = Stamp.new(BoxMesh.new().get_mesh_arrays())
 		for index in range(4):
 			var surface := SurfaceTool.new()
 			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -54,9 +107,10 @@ class Geometry:
 		surfaces[material_index].append_from(shape, 0, transform)
 
 	func box(location: Vector3, size: Vector3, material_index: int, rotation: Vector3 = Vector3.ZERO) -> void:
-		part(panel, Transform3D(Basis.from_euler(rotation).scaled_local(size), location), material_index)
+		var shape := frame_plate if frame_plate and size.y <= 8.0 else panel
+		part(shape, Transform3D(Basis.from_euler(rotation).scaled_local(size), location), material_index)
 
-	func beveled_panel() -> ArrayMesh:
+	func beveled_panel() -> Array:
 		var builder := SurfaceTool.new()
 		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var outline: Array[Vector2] = [Vector2(-0.38,-0.5),Vector2(0.38,-0.5),Vector2(0.5,-0.38),Vector2(0.5,0.38),Vector2(0.38,0.5),Vector2(-0.38,0.5),Vector2(-0.5,0.38),Vector2(-0.5,-0.38)]
@@ -78,7 +132,7 @@ class Geometry:
 		# Pipes and spheres are indexed. Without indices, panels sharing
 		# their surface contribute vertices but no triangles to the draw.
 		builder.index()
-		return builder.commit()
+		return builder.commit_to_arrays()
 
 	func ball(location: Vector3, radius: float, material_index: int) -> void:
 		part(sphere, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*radius), location), material_index)
@@ -88,7 +142,8 @@ class Geometry:
 		if direction.length() < 0.01:
 			return
 		var basis := Basis(Quaternion(Vector3.UP, direction.normalized()))
-		part(cylinder, Transform3D(basis.scaled_local(Vector3(radius, direction.length(), radius)), (start+finish)*0.5), material_index)
+		var shape := frame_pipe if frame_pipe and radius <= 4.0 else cylinder
+		part(shape, Transform3D(basis.scaled_local(Vector3(radius, direction.length(), radius)), (start+finish)*0.5), material_index)
 
 	func finish(parent: Node3D, label: String, location: Vector3, rotation: Vector3, materials: Array[Material]) -> Node3D:
 		var node := Node3D.new()
@@ -144,6 +199,16 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
 	mineral_grit(root, map, sun_direction)
+	if map == 0 and not BrowserWarmup.probe_factories.has(works_probe):
+		BrowserWarmup.probe_factories.append(works_probe)
+	if map in [1, 2]:
+		gate_debris(root, map, parent.settings if parent is Sector else null)
+		var works := BrokenWorks.new()
+		works.name = "BrokenWorks"
+		works.flight = parent as Sector
+		root.add_child(works)
+		works.populate(map)
+		works.finish(map)
 	return root
 
 
@@ -620,12 +685,14 @@ static func asteroid_belt(parent: Node3D, map: int, settings: GameSettings = nul
 			surface.metallic_specular *= 0.70
 		surface.uv1_scale = Vector3.ONE * 0.8
 		surface.vertex_color_use_as_albedo = true
-		var source := (load("res://assets/sector/asteroid-belt-%d.glb" % variant) as PackedScene).instantiate()
-		var shape := (source.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D).mesh
+		if not belt_meshes.has(variant):
+			var source := (load("res://assets/sector/asteroid-belt-%d.glb" % variant) as PackedScene).instantiate()
+			belt_meshes[variant] = (source.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D).mesh
+			source.free()
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
 		instances.use_colors = true
-		instances.mesh = shape
+		instances.mesh = belt_meshes[variant]
 		instances.instance_count = 160
 		for index in range(instances.instance_count):
 			var angle := rng.randf_range(0,TAU)
@@ -655,33 +722,77 @@ static func asteroid_belt(parent: Node3D, map: int, settings: GameSettings = nul
 		belt.material_override = surface
 		belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(belt)
-		source.free()
 
 
-## Sparse pockets between the speed streaks and the distant belt. No simulation
-## or idle animation: only translation through the sector reveals their depth.
+## A split ridge with two unequal fracture faces. The small dust card shares
+## the surface and draws behind the rock. Only the largest pieces use it.
+static func mineral_slab() -> ArrayMesh:
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.set_smooth_group(-1)
+	for corner: Vector2 in [Vector2.ZERO, Vector2.DOWN, Vector2.RIGHT,
+			Vector2.RIGHT, Vector2.DOWN, Vector2.ONE]:
+		mesh.set_uv(corner)
+		mesh.add_vertex(Vector3(corner.x - 0.5, corner.y - 0.5, 0))
+	# Clockwise from the broad end, with a broken tip at the right.
+	var rim := PackedVector3Array([
+		Vector3(-0.49, 0.16, 0.02), Vector3(-0.26, 0.48, 0.05),
+		Vector3(0.32, 0.32, 0.14), Vector3(0.51, 0.04, -0.02),
+		Vector3(0.24, -0.39, 0.03), Vector3(-0.35, -0.43, -0.06),
+	])
+	mesh.set_uv(Vector2(-1, -1))
+	for i in rim.size():
+		var a := rim[i]
+		var b := rim[(i + 1) % rim.size()]
+		var c := a * 0.74 + Vector3(-0.05, 0.05, -0.31)
+		var d := b * 0.74 + Vector3(-0.05, 0.05, -0.31)
+		for point: Vector3 in [a, b, Vector3(-0.14, 0.09, 0.36),
+				a, c, b, b, c, d, d, c, Vector3(0.03, -0.08, -0.46)]:
+			mesh.add_vertex(point)
+	mesh.generate_normals()
+	return mesh.commit()
+
+
+static func mineral_center(map: int, group: int) -> Vector3:
+	# R3 low-discrepancy sequence keeps long traversals clear of large voids.
+	const STEP := Vector3(0.8191725, 0.6710436, 0.5497005)
+	return (STEP * (group + map * GRIT_GROUPS + 0.5) + Vector3.ONE * 0.5).posmod(1.0)
+
+
+## Static map-local debris. Only translation through the sector reveals depth.
 static func mineral_grit(parent: Node3D, map: int, sun_direction: Vector3) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7381 + map * 113
 	var instances := MultiMesh.new()
 	instances.transform_format = MultiMesh.TRANSFORM_3D
 	instances.use_custom_data = true
-	instances.mesh = QuadMesh.new()
+	instances.mesh = mineral_slab()
 	instances.instance_count = GRIT_GROUPS * 3
+	var wrap_basis := Basis.from_euler(GRIT_TILT)
 	for group in GRIT_GROUPS:
-		var center := Vector3(rng.randf(), rng.randf(), rng.randf())
+		var center := mineral_center(map, group)
+		var tilt := Vector3(rng.randf_range(-0.9, 0.9), rng.randf() * TAU, rng.randf_range(-0.8, 0.8))
+		var direction := Basis.from_euler(tilt)
+		var trail := wrap_basis.transposed() * direction
+		var width := rng.randf_range(4.6, 7.8) * (1.0 if map in [1, 2] else 0.74)
 		for member in 3:
-			var offset := Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * (5.0 * member)
+			var spread := Vector3(rng.randf_range(1.3, 2.0), rng.randfn() * 0.44, rng.randfn() * 0.7)
+			var offset := trail * spread * width * member
 			var anchor := (center + offset / GRIT_SPAN).posmod(1.0)
-			var size := rng.randf_range(1.2, 1.8) * pow(0.68, member)
+			var size := width * pow(0.48, member)
+			var axes := direction.rotated(Vector3.UP, rng.randfn() * 0.45 * member)
+			var shape := Vector3(1, rng.randf_range(0.39, 0.78), rng.randf_range(0.32, 0.64))
 			var index := group * 3 + member
-			instances.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * size), Vector3.ZERO))
+			instances.set_instance_transform(index, Transform3D(axes.scaled_local(shape * size), Vector3.ZERO))
 			instances.set_instance_custom_data(index, Color(anchor.x, anchor.y, anchor.z, rng.randf()))
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("res://shaders/mineral_grit.gdshader")
 	surface.set_shader_parameter("span", GRIT_SPAN)
+	surface.set_shader_parameter("wrap_basis", wrap_basis)
+	surface.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
 	surface.set_shader_parameter("sun_direction", sun_direction)
 	surface.set_shader_parameter("mineral", ROCK_TINTS[map])
+	surface.set_shader_parameter("close_chips", map in [1, 2])
 	surface.set_shader_parameter("station_radius", Sector.PROTECTION_RADIUS if map == 0 else 0.0)
 	surface.set_shader_parameter("station_position", Sector.STATION_POSITION)
 	var grit := MultiMeshInstance3D.new()
@@ -692,6 +803,369 @@ static func mineral_grit(parent: Node3D, map: int, sun_direction: Vector3) -> vo
 	var extent := Vector3.ONE * (Sector.MAP_RADIUS + GRIT_SPAN)
 	grit.custom_aabb = AABB(-extent, extent * 2.0)
 	parent.add_child(grit)
+
+
+## Loose material along the traffic lanes. Anchors are fixed in the sector,
+## so closing speed, braking, reverse and sideways passes all come from flight.
+class GateDebris extends MultiMeshInstance3D:
+	var settings: GameSettings
+	var turn := 0.0
+
+	func _process(delta: float) -> void:
+		if is_visible_in_tree() and not (settings and settings.reduce_motion):
+			turn += delta
+			(material_override as ShaderMaterial).set_shader_parameter("turn", turn)
+
+
+static func lane_fragments(map: int, close: bool) -> Array[Transform3D]:
+	var result: Array[Transform3D] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1113 * map + int(close)
+	for gate: Vector3 in SectorMaps.GATES[map].values():
+		var inward := -gate.normalized()
+		var right := inward.cross(Vector3.UP).normalized()
+		var up := right.cross(inward)
+		var along := 40.0 if close else 110.0
+		while along < gate.length() + 60.0:
+			# Stagger the fragments above and below the horizon, keeping
+			# the receiver, torn drive and central gate approach in view.
+			var side := -1.0 if rng.randf() < 0.5 else 1.0
+			var lift := rng.randf_range(0.26, 0.76) * (-1.0 if rng.randf() < 0.5 else 1.0)
+			var offset := rng.randf_range(19, 34) if close else rng.randf_range(62, 107)
+			var point := gate + inward * along + (right * side + up * lift) * offset
+			var size := rng.randf_range(3.0, 5.2) if close else rng.randf_range(9.0, 16.0)
+			var profile := Vector3(1.0, rng.randf_range(0.5, 1.1), rng.randf_range(0.65, 1.4))
+			var tilt := Vector3(rng.randf_range(-1, 1), rng.randf() * TAU, rng.randf() * TAU)
+			result.append(Transform3D(Basis.from_euler(tilt).scaled_local(profile * size), point))
+			along += rng.randf_range(14, 32) if close else rng.randf_range(40, 77)
+	return result
+
+
+## Each piece has a raised spine and a plane of freshly exposed material.
+## UV.y carries the mix of bare metal/mineral and weathered outer skin.
+static func splinter(mesh: SurfaceTool, center: Vector3, size: Vector3, cut: float, color: float) -> void:
+	var rim := PackedVector3Array([
+		Vector3(-0.5, 0.5, 0), Vector3(0.5 - cut, 0.42, 0.1),
+		Vector3(0.5, -0.5, 0), Vector3(-0.5 + cut * 0.4, -0.36, -0.08),
+	])
+	for i in rim.size():
+		var a := rim[i]
+		var b := rim[(i + 1) % rim.size()]
+		mesh.set_uv(Vector2(-1, 1.0 if i == 0 else color))
+		for p: Vector3 in [a, b, Vector3(-0.18, 0.16, 0.5), b, a, Vector3(0.22, -0.11, -0.5)]:
+			mesh.add_vertex(center + p * size)
+
+
+static func broken_cluster(map: int, close: bool) -> ArrayMesh:
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.set_smooth_group(-1)
+	if close:
+		# A dark central crag and the bright stratum flaking away from it.
+		splinter(mesh, Vector3.ZERO, Vector3(1, 0.73, 0.92), 0.23, 0.08)
+		splinter(mesh, Vector3(-0.18, 0.3, 0.14), Vector3(0.68, 0.29, 0.57), 0.31, 0.42)
+		splinter(mesh, Vector3(0.16, -0.46, 0), Vector3(0.77, 0.19, 0.41), 0.18, 0.62)
+		splinter(mesh, Vector3(0.32, -0.62, 0.01), Vector3(0.42, 0.07, 0.18), 0.42, 0.88)
+	elif map == 1:
+		# The desert planet's ring sheds thin, delaminated mineral sheets.
+		splinter(mesh, Vector3(-0.2, 0.22, 0.04), Vector3(0.82, 0.15, 0.48), 0.39, 0.74)
+		splinter(mesh, Vector3.ZERO, Vector3(1.34, 0.22, 0.56), 0.21, 0.52)
+		splinter(mesh, Vector3(-0.06, -0.15, 0.04), Vector3(1.12, 0.11, 0.47), 0.33, 0.13)
+		splinter(mesh, Vector3(-0.15, -0.27, -0.03), Vector3(0.81, 0.19, 0.4), 0.12, 0.61)
+	else:
+		# Two rails protrude from a sheared, ribbed carrier panel.
+		splinter(mesh, Vector3(-0.12, 0, 0), Vector3(0.65, 0.51, 0.15), 0.32, 0.08)
+		splinter(mesh, Vector3(0.08, 0.2, 0), Vector3(1.1, 0.09, 0.14), 0.07, 0.72)
+		splinter(mesh, Vector3(-0.04, -0.19, 0), Vector3(0.95, 0.1, 0.11), 0.02, 0.48)
+		for rib in 3:
+			splinter(mesh, Vector3(-0.33 + rib * 0.13, 0, 0), Vector3(0.065, 0.5, 0.24), 0.15, 0.76)
+	splinter(mesh, Vector3(0.76, -0.32, 0.21), Vector3(0.23, 0.12, 0.16), 0.22, 0.57)
+	splinter(mesh, Vector3(1.07, -0.38, 0.28), Vector3(0.11, 0.14, 0.07), 0.37, 0.38)
+	mesh.generate_normals()
+	return mesh.commit()
+
+
+static func gate_debris(parent: Node3D, map: int, settings: GameSettings) -> void:
+	var grit := parent.get_node("MineralGrit") as MultiMeshInstance3D
+	for close: bool in [true, false]:
+		var parts := lane_fragments(map, close)
+		var instances := MultiMesh.new()
+		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.use_custom_data = true
+		instances.mesh = broken_cluster(map, close)
+		instances.instance_count = parts.size()
+		for i in parts.size():
+			instances.set_instance_transform(i, parts[i])
+			instances.set_instance_custom_data(i, Color(0, 0, 0, fposmod(i * 0.618, 1.0)))
+		var layer := GateDebris.new()
+		layer.settings = settings
+		layer.name = "SplitCrags" if close else "StrippedDebris"
+		layer.multimesh = instances
+		layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Use the grit pipeline already drawn at Outpost 01.
+		var surface := grit.material_override.duplicate() as ShaderMaterial
+		surface.set_shader_parameter("pass_band", Vector4(12, 21, 54, 80) if close else Vector4(38, 66, 157, 241))
+		surface.set_shader_parameter("close_chips", close)
+		layer.material_override = surface
+		layer.extra_cull_margin = 24.0
+		parent.add_child(layer)
+
+
+## Warm the same solid MultiMesh surfaces behind the menu. The probe's
+## pivot is on the sightline so the vertex shader collapses it.
+static func works_probe() -> Node3D:
+	var probe := BrokenWorks.new()
+	probe.part(BrokenWorks.STONE, Vector3.ZERO, Vector3.ONE, BrokenWorks.ORE)
+	probe.part(BrokenWorks.PANEL, Vector3.ZERO, Vector3.ONE, BrokenWorks.ARMOR)
+	probe.pipe(Vector3.DOWN, Vector3.UP, 0.1, BrokenWorks.STEEL)
+	probe.finish(1)
+	return probe
+
+
+## Fixed sites along the cut. Local +X points away from the flight lane,
+## +Y follows the cutting face and +Z leads back towards the gate.
+class BrokenWorks extends Node3D:
+	enum { STONE, PANEL, PIPE }
+	enum { ORE, VEIN, SILICA, FRAME, STEEL, ARMOR, OCHRE, LAMP }
+	var flight: Sector
+	var material := ShaderMaterial.new()
+	var frame := Transform3D.IDENTITY
+	var poses := [[], [], []]
+	var details := [[], [], []]
+	var focus := Vector4.ZERO
+
+	func _process(_delta: float) -> void:
+		if not flight or not is_visible_in_tree():
+			return
+		var aim := Vector4.ZERO
+		if is_instance_valid(flight.target):
+			var p := flight.target.global_position
+			aim = Vector4(p.x, p.y, p.z, 1)
+		if aim != focus:
+			focus = aim
+			material.set_shader_parameter("target", aim)
+
+	func part(shape: int, point: Vector3, size: Vector3, finish_id: int, tilt := Basis.IDENTITY) -> void:
+		var delta := frame.basis * point
+		poses[shape].append(Transform3D(frame.basis * tilt.scaled_local(size), frame.origin + delta))
+		details[shape].append(Color(-delta.x, -delta.y, -delta.z, finish_id))
+
+	func pipe(start: Vector3, end: Vector3, radius: float, finish_id: int) -> void:
+		var axis := end - start
+		part(PIPE, (start + end) * 0.5, Vector3(radius, axis.length(), radius), finish_id,
+			Basis(Quaternion(Vector3.UP, axis.normalized())))
+
+	func finish(map: int) -> void:
+		material.shader = preload("res://shaders/broken_works.gdshader")
+		material.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
+		material.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
+		material.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(map) * PI / 180.0).z)
+		material.set_shader_parameter("mineral", SectorBackdrop.ROCK_TINTS[map])
+		material.set_shader_parameter("running_light", Color("50e2de") if map == 1 else Color("ffa14c"))
+		for shape in 3:
+			var batch := MultiMesh.new()
+			batch.transform_format = MultiMesh.TRANSFORM_3D
+			batch.use_custom_data = true
+			if shape == STONE:
+				batch.mesh = SectorBackdrop.belt_meshes[0]
+			else:
+				var source := Geometry.panel if shape == PANEL else Geometry.cylinder
+				var mesh := ArrayMesh.new()
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, source.arrays)
+				batch.mesh = mesh
+			batch.instance_count = poses[shape].size()
+			for i in batch.instance_count:
+				batch.set_instance_transform(i, poses[shape][i])
+				batch.set_instance_custom_data(i, details[shape][i])
+			var layer := MultiMeshInstance3D.new()
+			layer.name = ["Ore", "Plating", "Conduit"][shape]
+			layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			layer.multimesh = batch
+			layer.material_override = material
+			add_child(layer)
+		poses.clear()
+		details.clear()
+
+	func populate(map: int) -> void:
+		var gate := SectorMaps.gate_point(map, map - 1)
+		var lane := Basis.looking_at(-gate)
+		# The works change banks across the broken seam. Leave sightlines to
+		# the receiver, drive bells and planets between the cuts.
+		var sites := [
+			Vector3(49, -30, -101), Vector3(-78, 35, -209),
+			Vector3(-37, -23, -248), Vector3(61, -12, -363),
+			Vector3(-49, 17, -446), Vector3(40, -26, -502),
+			Vector3(-80, -23, -636), Vector3(43, 13, -664),
+			Vector3(-49, -26, -750), Vector3(69, -11, -860),
+		]
+		if map == 2:
+			# The carrier's drive has travelled further downrange than its
+			# broken cooling vanes. Pass beneath the first, above the second.
+			sites[2] = Vector3(43, 19, -265)
+			sites[4] = Vector3(-56, -13, -464)
+			sites[5] = Vector3(53, 26, -532)
+			sites[6] = Vector3(-73, 21, -613)
+			sites[8] = Vector3(-54, -22, -771)
+		for i in sites.size():
+			var site: Vector3 = sites[i]
+			var roll := atan2(site.y, site.x)
+			var tilt := Basis.from_euler(Vector3(0.42 * sin(i * 2.2), 0.16 * cos(i * 1.7), 0.0))
+			if map == 2 and i in [2, 6, 8]:
+				tilt = Basis.from_euler(Vector3(0.3, 0.5 if i != 6 else -0.64, 0.0))
+			frame = Transform3D(lane * Basis(Vector3.BACK, roll) * tilt, gate + lane * site)
+			if map == 1:
+				quarry(i)
+			else:
+				wreck(i)
+
+	# Basalt ridges split at a lighter seam. Tilt the individual strata,
+	# leaving shelves for the cutter and the teeth biting into the vein.
+	func quarry(i: int) -> void:
+		var tilt := Basis(Vector3.RIGHT, i * 0.73)
+		if i in [1, 4, 7]:
+			# Two split needles, leaning away from an exposed quartz face.
+			var lean := -0.22 if i == 4 else 0.21
+			var ridge := Basis(Vector3.BACK, lean)
+			var height := 20.0 if i == 7 else 34.0
+			part(STONE, Vector3(6, 0, -6), Vector3(10, height, 12), ORE, ridge)
+			part(STONE, Vector3(0, 4, -2), Vector3(3, height * 0.85, 9), SILICA, ridge)
+			part(STONE, Vector3(1, -9, 12), Vector3(7, height * 0.65, 9), VEIN, Basis(Vector3.BACK, -lean))
+			for j in 3:
+				part(STONE, Vector3(3, -18 - 6 * j, 16 + 4 * j), Vector3(6, 3, 4) * (1.0 - j * 0.3), ORE, tilt)
+			return
+		if i in [2, 5, 9]:
+			# Spalled shelves peel back along the seam, edge-on to the lane.
+			for j in 5:
+				var size := Vector3(10 + 3 * sin(j), 3 + j, 26 - j * 3)
+				var shelf := Basis(Vector3.RIGHT, (j - 2) * 0.16 + (0.6 if i == 9 else -0.24))
+				part(STONE, Vector3(j * 2, 12 - j * 7, j * 5), size, SILICA if j == 1 else ORE, shelf)
+			return
+		part(STONE, Vector3(7, 0, -4), Vector3(19, 26 + 7 * cos(i), 22), ORE, tilt)
+		part(STONE, Vector3(-2, -11, 6), Vector3(14, 14, 24), VEIN, Basis(Vector3.UP, -0.22))
+		part(STONE, Vector3(-3, -6, 5), Vector3(15, 3, 25), SILICA, Basis(Vector3.BACK, 0.24))
+		for j in 4:
+			var flake := Vector3(6 * sin(i + j), 16 + j * 6, 12 * cos(j + i))
+			part(STONE, flake, Vector3(10, 9, 15) * (1.0 - j * 0.23), j % 3, tilt)
+		if i == 6:
+			# A stranded bucket wheel. Empty sockets leave the lower arc open.
+			var axle := Vector3(-22, 6, 11)
+			pipe(axle + Vector3.FORWARD * 23, axle + Vector3.BACK * 4, 3.5, FRAME)
+			pipe(axle, Vector3(4, -9, 2), 2.4, OCHRE)
+			for j in 12:
+				var spoke := Basis(Vector3.BACK, j * TAU / 12)
+				var tip := axle + spoke.x * 17
+				pipe(axle, tip, 0.84, STEEL)
+				part(PANEL, tip, Vector3(2, 10, 4), FRAME, spoke)
+				if j < 8:
+					part(PANEL, tip + spoke.x * 3, Vector3(5, 6, 9), ARMOR if j % 3 else OCHRE, spoke)
+			return
+		if i == 8:
+			# Suspended hoppers on the last span of the conveyor.
+			var start := Vector3(-9, -26, 13)
+			var step := Vector3(1, 11, -6)
+			for side: int in [-1, 1]:
+				var rail := start + Vector3(side * 4, 0, 0)
+				pipe(rail, rail + step * 6, 1.1, STEEL)
+			for j in 5:
+				var hook := start + step * j
+				part(PANEL, hook, Vector3(11, 3, 3), OCHRE)
+				if j != 2:
+					pipe(hook, hook + Vector3.LEFT * 7, 0.64, ARMOR)
+					part(PANEL, hook + Vector3.LEFT * 8, Vector3(6, 8, 8), FRAME)
+					part(PANEL, hook + Vector3.LEFT * 11, Vector3(1, 5, 6), STEEL)
+					part(PANEL, hook + Vector3.LEFT * 11.6, Vector3(0.4, 1, 4), LAMP)
+			return
+		var count := 4 + i % 4
+		for j in count:
+			var clamp_base := Vector3(-14, -10 + 5 * j, 9 - j * 3)
+			part(PANEL, clamp_base, Vector3(10, 4.3, 9), STEEL if j % 3 else OCHRE)
+			part(PANEL, clamp_base + Vector3.LEFT * 5, Vector3(1.7, 3.4, 6), FRAME)
+			part(PANEL, clamp_base + Vector3.LEFT * 6, Vector3(0.28, 0.7, 4.8), LAMP)
+			if j > 0:
+				pipe(clamp_base + Vector3(0, -5, 9), clamp_base + Vector3(0, 0, 6), 1.1, ARMOR)
+		if i == 3:
+			# Stripped transfer boom left above the teeth.
+			var foot := Vector3(-14, 5, 4)
+			for side: int in [-1, 1]:
+				var rail := foot + Vector3(0, 0, side * 4)
+				pipe(rail, rail + Vector3(-3, 26, 0), 0.85, OCHRE)
+			for j in 4:
+				var step := Vector3(-0.75, 6.5, 0)
+				var far := Vector3(0, 0, 4 if j % 2 else -4)
+				pipe(foot + step * j + far, foot + step * (j + 1) - far, 0.46, STEEL)
+			part(PANEL, foot + Vector3(-3, 26, 0), Vector3(6, 5, 12), ARMOR)
+
+	# Torn transverse pressure rings and longitudinal sections of the same
+	# hull. Gaps expose the inner conduits against the sky as the eye passes.
+	func wreck(i: int) -> void:
+		if i in [2, 6, 8]:
+			# Folded radiator banks still attached to a twisted coolant line.
+			var reach := 22.0 if i == 2 else 32.0
+			pipe(Vector3.DOWN * reach, Vector3.UP * reach, 1.9, ARMOR)
+			for j in 8:
+				var root := Vector3.UP * reach * (j - 3.5) * 0.25
+				var fold := Basis(Vector3.UP, 0.65 * sin(i + j * 0.51))
+				var span := 10.0 if j == 3 else 23.0 + 5.0 * cos(i + j)
+				var tip := root + fold.z * span
+				part(PANEL, root + fold.z * span * 0.5, Vector3(1.5, reach * 0.21, span), FRAME, fold)
+				pipe(root + Vector3.LEFT, tip + Vector3.LEFT, 0.49, STEEL)
+				part(PANEL, tip, Vector3(2, reach * 0.21, 2), OCHRE if j < 3 else ARMOR, fold)
+				if j == 0 or j == 7:
+					part(PANEL, tip + fold.z, Vector3(1, 3, 0.5), LAMP, fold)
+			return
+		if i in [4, 9]:
+			# The drive throat faces the gate. Flared petals have torn away
+			# on one side, exposing the feed lines and the dark inner liner.
+			var throat := Vector3(2, 0, 5)
+			pipe(throat, throat + Vector3.FORWARD * 27, 8.5, FRAME)
+			pipe(throat, throat + Vector3.BACK * 3, 9.5, OCHRE)
+			pipe(throat, throat + Vector3.BACK * 4, 7.5, FRAME)
+			for j in 12:
+				var radial := Basis(Vector3.BACK, j * TAU / 12 + i)
+				var joint := throat + radial.x * 10
+				pipe(joint, joint + Vector3.FORWARD * (15 + j), 1.25, STEEL)
+				if j < 9:
+					part(PANEL, joint + radial * Vector3(4, 0, 9), Vector3(2, 7, 21),
+						ARMOR if j % 3 else STEEL, radial * Basis(Vector3.UP, 0.38))
+					part(PANEL, joint + radial * Vector3(8, 0, 18), Vector3(3, 8, 2), FRAME, radial)
+			return
+		if i in [1, 3]:
+			var count := 6 + i % 5
+			for j in count:
+				var angle := (j - count * 0.5) * 0.29
+				var bend := Basis(Vector3.BACK, angle)
+				var hub := Vector3.LEFT * 23 + bend.x * 26
+				for side: int in [-1, 1]:
+					var spar := hub + Vector3(0, 0, side * 6)
+					part(PANEL, spar, Vector3(3, 8.6, 3), ARMOR if side == 1 else FRAME, bend)
+				part(PANEL, hub, Vector3(2.5, 1.8, 14), STEEL, bend)
+				if j > count / 2 or j == 0:
+					part(PANEL, hub + bend.x * 4, Vector3(5, 7.7, 19), STEEL, bend)
+					part(PANEL, hub + bend * Vector3(4, 0, 9.6), Vector3(2, 7.4, 1), OCHRE, bend)
+				if j % 3 == 2:
+					part(PANEL, hub + Vector3.BACK * 7.6, Vector3(0.7, 4, 0.3), LAMP, bend)
+			part(STONE, Vector3(16, 23, -13), Vector3(12, 9, 11), ORE, Basis(Vector3.RIGHT, i))
+			return
+		var sections := 3 + i % 4
+		for side: int in [-1, 1]:
+			var foot := Vector3(3, side * 8, 22)
+			pipe(foot, foot + Vector3(0, 0, -50), 2.3, FRAME)
+			for j in sections:
+				var joint := foot + Vector3.FORWARD * j * 8
+				pipe(joint, joint + Vector3.FORWARD * 2.7, 2.8, ARMOR)
+				pipe(joint, joint + Vector3(-10, side * 8, -3), 0.9, STEEL)
+				if j != 1 and (side < 0 or i % 3 == 2):
+					part(PANEL, joint + Vector3(-10, side * 4, -3), Vector3(3, 14, 7.4), STEEL)
+		for j in sections:
+			var keel := Vector3(3, 0, 18 - 8 * j)
+			part(PANEL, keel, Vector3(12, 15, 7.6), FRAME)
+			part(PANEL, keel + Vector3.LEFT * 6, Vector3(2, 10, 6.2), OCHRE if j == 0 else ARMOR)
+			part(PANEL, keel + Vector3.LEFT * 7, Vector3(1, 6, 4), FRAME)
+			for side: int in [-1, 1]:
+				part(PANEL, keel + Vector3(-7.6, side * 1.6, 0), Vector3(0.3, 0.7, 3), LAMP)
+		var end := Vector3(3, 0, -28)
+		pipe(end + Vector3.DOWN * 8, end + Vector3(-8, -16, -11), 1.6, OCHRE)
+		pipe(end + Vector3.UP * 8, end + Vector3(3, 12, -7), 1.4, STEEL)
 
 
 static func nebula_clouds(parent: Node3D, map: int) -> void:
@@ -785,6 +1259,22 @@ static func severed_drive(parent: Node3D) -> void:
 		for offset: int in [45, 70, 95]:
 			var band := bell + Vector3.RIGHT * offset
 			hull.tube(band, band + Vector3.RIGHT * 9, 79, 0)
+		# The upper collar still carries a row of hot segments. The lower
+		# turbine has shed its shroud and hangs from a pair of torn spars.
+		if side > 0:
+			for index in range(3, 10):
+				var a := PI * index / 12
+				var b := a + 0.19
+				var axis := bell + Vector3.RIGHT * 28
+				hull.tube(axis + Vector3(0, cos(a), sin(a)) * 77, axis + Vector3(0, cos(b), sin(b)) * 77, 5, 3)
+		else:
+			var core := bell + Vector3(120, -154, 38)
+			var end := core + Vector3(-181, -77, 18)
+			hull.tube(core, end, 43, 2)
+			for t: float in [0.1, 0.23, 0.36, 0.9]:
+				hull.tube(core.lerp(end, t), core.lerp(end, t + 0.065), 54, 1)
+			for z: float in [-28, 28]:
+				hull.tube(core + Vector3(0, 0, z), mount + Vector3(65, -38, z), 12, 1)
 		hull.box(mount, Vector3(239, 157, 250), 0)
 		hull.box(mount + Vector3(8, 0, 127), Vector3(168, 102, 14), 1)
 		for vent in range(5):
@@ -827,12 +1317,33 @@ static func severed_drive(parent: Node3D) -> void:
 		hull.tube(base, base + basis * Vector3(-159, 21 * side, 0), 9, 1)
 		hull.box(base + basis * Vector3(0, 35, 0), Vector3(122, 8, 23), 1, tilt)
 	var materials := palette()
+	# Keep the existing triplanar pipeline. An emissive texture here flattens
+	# the seams and requires another material variant on the first jump.
+	(materials[0] as StandardMaterial3D).albedo_color = Color("73849d")
+	(materials[1] as StandardMaterial3D).albedo_color = Color("c2b9a2")
 	materials[3] = SectorVisuals.material(Color("ffb454"), true)
-	hull.finish(parent, "SeveredDrive", Vector3(-1690, 440, 690), Vector3(0.22, 1.48, -0.36), materials)
+	# Below the arrival transcript. Keep the drive bells in view as the
+	# pilot travels into M3 and the trusses sweep past the gate.
+	var drive := hull.finish(parent, "SeveredDrive", Vector3(-2190, -135, 350), Vector3(0.22, 1.48, -0.36), materials)
+	# Rake a cool reflection across the broken trusses and turbine, without
+	# tinting the adjacent rocks, gates or flight path.
+	var bounce := OmniLight3D.new()
+	bounce.name = "DriveReflection"
+	bounce.position = drive.transform * Vector3(40, -365, 470)
+	bounce.light_color = Color("85beff")
+	bounce.light_energy = 3.8
+	bounce.light_specular = .45
+	bounce.light_volumetric_fog_energy = 0.0
+	bounce.omni_range = 1230
+	bounce.omni_attenuation = .14
+	bounce.light_cull_mask = 4
+	for part: MeshInstance3D in drive.get_children():
+		part.layers = bounce.light_cull_mask
+	parent.add_child(bounce)
 
 
 static func carrier(parent: Node3D, location: Vector3, rotation: Vector3) -> void:
-	var geometry := Geometry.new()
+	var geometry := Geometry.new(true)
 	# Exposed transverse ribs, interrupted armored decks and torn longitudinal spars.
 	for bay in range(22):
 		var z := float(bay)*52-570
