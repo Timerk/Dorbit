@@ -78,8 +78,12 @@ void sky() {
 	dy.x -= round(dy.x);
 	vec3 painted = textureGrad(nebula_panorama, uv, dx, dy).rgb;
 	float seam = 0.5 * (1.0 - smoothstep(0.0, 0.025, min(uv.x, 1.0 - uv.x)));
+	// Only the narrow seam blends across longitudes. Keep derivatives above
+	// the branch so adjacent fragments always agree on the mip footprint.
 	vec2 mirror = vec2(1.0 - uv.x, uv.y);
-	painted = mix(painted, textureGrad(nebula_panorama, mirror, dx * vec2(-1, 1), dy * vec2(-1, 1)).rgb, seam);
+	if (seam > 0.0) {
+		painted = mix(painted, textureGrad(nebula_panorama, mirror, dx * vec2(-1, 1), dy * vec2(-1, 1)).rgb, seam);
+	}
 	float value = max(painted.r, max(painted.g, painted.b));
 	vec3 gas = mix(nebula_cool.rgb, nebula_warm.rgb, smoothstep(0.02, 0.42, value));
 	gas /= max(gas.r, max(gas.g, gas.b));
@@ -97,11 +101,16 @@ void sky() {
 		COLOR = planet_radiance(d, sun_axis, radiance);
 	} else {
 		if (edge_softness > 0.0) {
-			vec3 soft = mix(textureLod(nebula_panorama, uv, 2.6).rgb, textureLod(nebula_panorama, mirror, 2.6).rgb, seam);
+			vec3 soft = textureLod(nebula_panorama, uv, 2.6).rgb;
+			if (seam > 0.0) {
+				soft = mix(soft, textureLod(nebula_panorama, mirror, 2.6).rgb, seam);
+			}
 			value = mix(value, max(soft.r, max(soft.g, soft.b)), edge_softness);
 		}
 		vec3 diffusion = textureLod(nebula_panorama, uv, 4.8).rgb;
-		diffusion = mix(diffusion, textureLod(nebula_panorama, mirror, 4.8).rgb, seam);
+		if (seam > 0.0) {
+			diffusion = mix(diffusion, textureLod(nebula_panorama, mirror, 4.8).rgb, seam);
+		}
 		float glow = max(diffusion.r, max(diffusion.g, diffusion.b));
 		float swell = celestial_noise(d * 3.6 + cloud_offset);
 		float cloud_light = smoothstep(0.16, 0.64, glow * 0.80 + swell * 0.26);
@@ -128,13 +137,15 @@ void sky() {
 		float disc = smoothstep(0.99961, 0.99974, sun_angle);
 		float corona = pow(sun_angle, 1250.0) * (0.84 + swell * 0.47)
 			+ pow(sun_angle, 112.0) * 0.25 + pow(sun_angle, 13.0) * 0.07;
-		float granules = celestial_noise((d - sun_axis) * 920.0 + cloud_offset);
+		float granules = disc > 0.0 ? celestial_noise((d - sun_axis) * 920.0 + cloud_offset) : 0.0;
 		vec3 sun = sun_color.rgb * (corona + disc * (1.55 + granules * 0.70))
 			+ vec3(1.0, 0.58, 0.25) * disc * (1.0 - smoothstep(0.99976, 0.99997, sun_angle)) * 0.34;
 		vec3 starlight = stars(d, 370.0, 0.63, 0.20) * (0.34 - 0.18 * cloud_light)
 			+ stars(d, 111.0, 0.94, 0.18) * 1.15;
 		float cluster_density = smoothstep(0.59, 0.84, swell);
-		starlight += stars(d + cloud_offset * 0.012, 235.0, 0.72, 0.22) * cluster_density * 1.05;
+		if (cluster_density > 0.0) {
+			starlight += stars(d + cloud_offset * 0.012, 235.0, 0.72, 0.22) * cluster_density * 1.05;
+		}
 		float galaxy_longitude = panorama_rotation * TAU + 1.28;
 		vec3 anchor = normalize(vec3(cos(galaxy_longitude), 0.32, -sin(galaxy_longitude)));
 		vec3 distant = galaxy(d, anchor, 0.64) + galaxy(d, -anchor, -0.91) * 0.65;
