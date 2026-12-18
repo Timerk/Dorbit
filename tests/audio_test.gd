@@ -197,7 +197,7 @@ func check_audio_keyboard() -> void:
 	await tap_key(KEY_RIGHT)
 	check(menu.tabs.current_tab == 1, "Keyboard selects the Audio page")
 	var page := menu.tabs.get_current_tab_control()
-	for control: Control in [menu.master, menu.music, menu.effects, menu.engines, menu.ambience, menu.night_mode, menu.mute]:
+	for control: Control in [menu.master, menu.music, menu.effects, menu.engines, menu.ambience, menu.dialogue, menu.night_mode, menu.mute]:
 		await tap_key(KEY_TAB)
 		check(control.has_focus() and page.get_global_rect().encloses(control.get_global_rect()), "Tab reaches an unclipped audio control")
 		if control is HSlider:

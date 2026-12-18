@@ -28,6 +28,7 @@ const TIPS_LINGER := 1.5
 const LESSON_SECONDS := 12.0
 
 var sector: Sector
+var radio := StoryRadio.new()
 # The current objective: a waypoint gate or scan field, plus a locator beam.
 var site: Node3D
 var gate: MeshInstance3D
@@ -49,7 +50,7 @@ var comm := ""
 # The current transmission as [contact, text] lines for the portrait dialogue box.
 var comm_lines: Array = []
 var comm_time := 0.0
-# Transmissions waiting behind one still on screen or held by a menu, as [text, lines].
+# Transmissions waiting behind a speaker or a menu, as [text, lines, clips].
 var comm_queue: Array = []
 # Whether the transmission arrived behind a menu and has not been on screen yet.
 var comm_unseen := false
@@ -63,6 +64,8 @@ var shown_lessons: Dictionary[String, bool] = {}
 
 
 func _ready() -> void:
+	add_child(radio)
+	radio.setup(sector.audio)
 	site = Node3D.new()
 	add_child(site)
 	gate = effect(GATE_SHADER)
@@ -200,21 +203,26 @@ func burst(location: Vector3, radius: float) -> void:
 
 
 func _process(delta: float) -> void:
+	var held := sector.paused or sector.departure != null or sector.preflight or not sector.player.alive
 	# Hold transmissions while menus cover the HUD, such as a step finished in Skylab.
-	if not sector.paused and sector.departure == null:
+	if not held:
 		comm_time = maxf(0.0, comm_time - delta)
+		if not radio.transmission.is_empty():
+			comm_time = maxf(comm_time, 0.4)
 		comm_unseen = false
 		if comm_time == 0.0 and not comm_queue.is_empty():
 			var queued: Array = comm_queue.pop_front()
-			show_comm(queued[0], queued[1])
+			show_comm(queued[0], queued[1], queued[2])
 			# Protect it from a same-frame story update until it has been drawn.
 			comm_unseen = true
 	var story := sector.story_state()
 	if story.is_empty():
-		seen_step = -1
 		# A session ended; drop transmissions so the next pilot starts clean.
+		if seen_step >= 0:
+			radio.clear()
+		seen_step = -1
 		comm_queue = []
-		show_comm("", [])
+		show_comm("", [], [])
 		scan_seconds = 0.0
 		lesson = ""
 		tips = []
@@ -222,6 +230,10 @@ func _process(delta: float) -> void:
 		hide_sites()
 		return
 	observe(story)
+	radio.observe_journal(Expedition.state(sector.session.combat.inventory))
+	radio.tick(delta, held)
+	if not comm_queue.is_empty() and radio.enabled() and radio.transmission.is_empty():
+		comm_time = minf(comm_time, 0.4)
 	track_tips(Story.current(story), delta)
 	var step := sector.story_site()
 	beacon.visible = sector.map_id == 0
@@ -234,7 +246,15 @@ func _process(delta: float) -> void:
 	var location := Story.site_position(step)
 	var player := sector.player
 	var inside := Story.on_site(step, player)
+	var previous := scan_seconds
 	scan_seconds = scan_seconds + delta if inside and step["type"] == "scan" else 0.0
+	if not held and step["type"] == "scan":
+		if previous == 0.0 and scan_seconds > 0.0:
+			radio.cue("resonance" if step.get("quiet", false) else "scan")
+		elif previous > 0.0 and scan_seconds == 0.0:
+			radio.cue("signal_lost")
+		elif floori(scan_seconds) > floori(previous) and scan_seconds < step["required"] and not step.get("quiet", false):
+			radio.cue("trace", 0.8 + 0.5 * scan_seconds / step["required"])
 	site.position = location
 	var scanning: bool = step["type"] == "scan"
 	var extent := RECORDER_GATE_RADIUS if step["type"] == "recover" else float(step["radius"])
@@ -362,9 +382,11 @@ func set_lesson(id: String) -> void:
 	lesson_time = LESSON_SECONDS
 
 
-func show_comm(text: String, lines: Array) -> void:
+func show_comm(text: String, lines: Array, clips: Array[String]) -> void:
 	comm = text
 	comm_lines = lines
+	if radio.enabled():
+		radio.transmission = clips
 	# Give longer exchanges their full reading time. A short acknowledgement
 	# should release the Operations column as soon as the pilot can read it.
 	comm_time = clampf(2.0 + text.length() / 15.0, OPENING_SECONDS, COMM_SECONDS) if not text.is_empty() else 0.0
@@ -377,30 +399,39 @@ func observe(story: Dictionary) -> void:
 	if step == seen_step:
 		if progress != seen_progress and site.visible and Story.current(story).get("type") == "route":
 			burst(site.position, Story.current(story)["radius"])
+			radio.cue("link", 1.0 + 0.08 * progress)
 		seen_progress = progress
 		return
 	var text := ""
 	var lines: Array = []
+	var clips: Array[String] = []
 	if seen_step >= 0 and step == seen_step + 1:
 		var finished: Dictionary = Story.STEPS[seen_step]
+		clips.append(StoryRadio.line(finished, "done"))
 		text = Story.completion_notice(finished, story)
 		lines = Story.completion_lines(finished, story)
 		if finished["type"] in Story.POSITIONAL and finished["map"] == sector.map_id:
 			burst(site.position, RECORDER_GATE_RADIUS if finished["type"] == "recover" else float(finished["radius"]))
-		SectorVisuals.sound(sector, "purchase", sector.player.position)
+		radio.cue("salvage" if finished["type"] == "recover" else "complete")
 	elif not Story.complete(story):
+		if seen_step >= 0: # A chapter skip supersedes the skipped objectives.
+			radio.clear()
+			comm_queue.clear()
+			comm_unseen = false
 		var next := Story.current(story)
 		text = Story.transmission(next)
 		lines = [[next["contact"], next["briefing"]]]
+	if not Story.complete(story):
+		clips.append(StoryRadio.line(Story.current(story), "briefing"))
 	# Steps finished behind a menu, such as Skylab then Research, wait their turn
 	# instead of replacing a transmission the pilot has not seen yet.
-	if comm_time > 0.0 and not text.is_empty() and (comm_unseen or not comm_queue.is_empty()):
-		comm_queue.append([text, lines])
+	if comm_time > 0.0 and not text.is_empty() and (comm_unseen or not comm_queue.is_empty() or not radio.transmission.is_empty()):
+		comm_queue.append([text, lines, clips])
 	elif text.is_empty() and (comm_unseen or not comm_queue.is_empty()):
 		pass  # Nothing new to say, such as a skip that completes the story; keep unseen ones.
 	else:
 		comm_queue = []
-		show_comm(text, lines)
+		show_comm(text, lines, clips)
 		if step == 0:
 			comm_time = OPENING_SECONDS
 	seen_step = step

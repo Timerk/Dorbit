@@ -46,7 +46,7 @@
     {"name": "hunting_contracts_test", "checks": [["hunting_contracts_test.gd"]]},
     {"name": "economy_test", "checks": [["economy_test.gd"]]},
     {"name": "research_test", "checks": [["research_test.gd"]]},
-    {"name": "story_test", "checks": [["story_test.gd"]]},
+    {"name": "story_test", "checks": [["story_test.gd"], ["story_radio_test.gd", "--", "--mix-audio"]]},
     {"name": "expedition_test", "checks": [["expedition_test.gd"]]},
     {"name": "campaign_test", "checks": [["campaign_test.gd"]]},
     {"name": "engineering_test", "checks": [["engineering_test.gd"]]},
