@@ -203,14 +203,26 @@ static func alien_key(entry: PackedByteArray) -> Vector2i:
 ## A part carries an exact sequence, visit, tick and baseline sequence (zero
 ## for full state). Parts can be applied as they arrive. Only a complete set
 ## can be acknowledged and used as a baseline.
-static func encode_world(sequence: int, visit: int, tick: int, entries: Dictionary, baseline: Dictionary = {}) -> Array[PackedByteArray]:
+## deltas_by_base belongs to one send tick. Within that tick each public key
+## names one packed state and each acknowledged sequence names its prior bytes.
+static func encode_world(sequence: int, visit: int, tick: int, entries: Dictionary, baseline: Dictionary = {}, deltas_by_base: Dictionary = {}) -> Array[PackedByteArray]:
 	var packets: Array[PackedByteArray] = []
 	var packet := PackedByteArray()
 	packet.resize(HEADER_BYTES)
 	var old: Dictionary = baseline.get("entries", {})
+	var shared: Dictionary = {}
+	if not old.is_empty():
+		shared = deltas_by_base.get_or_add(baseline["sequence"], shared)
 	var count := 0
 	for key: Vector2i in entries:
-		var record := encode_record(key.x, entries[key], old.get(key, PackedByteArray()))
+		var record: PackedByteArray
+		if key.x == OWNER_PLAYER or not old.has(key):
+			record = encode_record(key.x, entries[key], old.get(key, PackedByteArray()))
+		elif shared.has(key):
+			record = shared[key]
+		else:
+			record = encode_record(key.x, entries[key], old[key])
+			shared[key] = record
 		if record.size() > MAX_PACKET_BYTES - HEADER_BYTES:
 			push_error("Snapshot entity exceeds the packet budget")
 			return []
