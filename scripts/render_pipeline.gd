@@ -125,9 +125,11 @@ static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences:
 	environment.volumetric_fog_enabled = full and preferences.volumetric_fog
 	environment.adjustment_color_correction = grade_lut(full, preferences.color_grade)
 	if full:
-		# Half-size medium-quality passes at every level. Full-size high quality
-		# made Ultra much slower with no difference visible in the gallery.
-		RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 50.0, 300.0)
+		# Both paths use half-size buffers. Medium spends fewer samples and
+		# one blur pass on crevices. Restore the global quality on every switch.
+		var lite := preferences.lightweight_ssao
+		var quality := RenderingServer.ENV_SSAO_QUALITY_VERY_LOW if lite else RenderingServer.ENV_SSAO_QUALITY_MEDIUM
+		RenderingServer.environment_set_ssao_quality(quality, true, 0.5, 1 if lite else 2, 50.0, 300.0)
 		RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_MEDIUM, true, 0.5, 4, 50.0, 300.0)
 	sun.shadow_enabled = preferences.shadow_quality > 0
 	if sun.shadow_enabled:

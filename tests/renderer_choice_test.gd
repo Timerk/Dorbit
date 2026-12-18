@@ -66,6 +66,18 @@ func run() -> void:
 		loaded.load_from()
 		check(loaded.preset_index() == index and menu.preset.selected == index, "%s preset applies and saves" % GameSettings.PRESET_NAMES[index])
 		check(environment.glow_enabled == loaded.bloom and environment.ssao_enabled == loaded.ssao, "%s preset updates the live environment" % GameSettings.PRESET_NAMES[index])
+		check(loaded.lightweight_ssao == (index == 1), "Only Medium selects lightweight SSAO")
+		check(menu.graphics_toggles.lightweight_ssao.disabled == (not loaded.ssao or not RenderPipeline.cinematic()), "The SSAO mode requires active Cinematic occlusion")
+		if index == 1:
+			var old := ConfigFile.new()
+			old.load(GameSettings.PATH)
+			old.erase_section_key("graphics", "lightweight_ssao")
+			var legacy := GameSettings.new()
+			legacy.load_graphics(old)
+			check(legacy.preset_index() == 1, "Existing Medium profiles still match Medium")
+			menu.graphics_toggles.lightweight_ssao.button_pressed = false
+			loaded.load_from()
+			check(not loaded.lightweight_ssao and loaded.ssao and loaded.preset_index() == -1, "Detailed SSAO can be saved independently of Medium")
 	check(menu.graphics_options.temporal_aa.selected == 1 and menu.graphics_toggles.ssr.button_pressed, "Ultra shows its options in the menu")
 	check(not menu.compile_status.visible, "The compiling notice clears after a preset change")
 	if GameSettings.active_renderer() == "cinematic":

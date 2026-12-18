@@ -22,7 +22,7 @@ const GRAPHICS_LEVELS := {
 	# Off, TAA, FSR 2. Temporal modes need the Cinematic renderer.
 	"temporal_aa": [0, 1, 2],
 }
-const GRAPHICS_BOOLEANS := ["fullscreen", "vsync", "show_performance", "bloom", "ssao",
+const GRAPHICS_BOOLEANS := ["fullscreen", "vsync", "show_performance", "bloom", "ssao", "lightweight_ssao",
 	"ssil", "ssr", "volumetric_fog", "color_grade", "film_effects"]
 ## Quality presets set every image-quality option at once. The Compatibility
 ## renderer ignores the Cinematic-only options (temporal AA, SSIL, SSR and
@@ -31,19 +31,19 @@ const GRAPHICS_BOOLEANS := ["fullscreen", "vsync", "show_performance", "bloom", 
 const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
 const PRESETS := [
 	{"render_scale": 0.75, "msaa_3d": 0, "anisotropic_filtering": 1, "shadow_quality": 0, "effects_quality": 1,
-		"temporal_aa": 0, "bloom": false, "ssao": false, "ssil": false, "ssr": false, "volumetric_fog": false,
+		"temporal_aa": 0, "bloom": false, "ssao": false, "lightweight_ssao": false, "ssil": false, "ssr": false, "volumetric_fog": false,
 		"color_grade": true, "film_effects": false},
 	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 2, "shadow_quality": 1, "effects_quality": 2,
-		"temporal_aa": 0, "bloom": true, "ssao": true, "ssil": false, "ssr": false, "volumetric_fog": false,
+		"temporal_aa": 0, "bloom": true, "ssao": true, "lightweight_ssao": true, "ssil": false, "ssr": false, "volumetric_fog": false,
 		"color_grade": true, "film_effects": true},
 	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 3, "shadow_quality": 2, "effects_quality": 2,
-		"temporal_aa": 1, "bloom": true, "ssao": true, "ssil": true, "ssr": false, "volumetric_fog": false,
+		"temporal_aa": 1, "bloom": true, "ssao": true, "lightweight_ssao": false, "ssil": true, "ssr": false, "volumetric_fog": false,
 		"color_grade": true, "film_effects": true},
 	# Ultra adds what shows on screen (sharper four-split shadows, SSR on hulls,
 	# sunlit dust shafts) to High. FSR 2 at native scale and full-size SSAO/SSIL
 	# cost much more than TAA and half-size passes without a visible difference.
 	{"render_scale": 1.0, "msaa_3d": 1, "anisotropic_filtering": 4, "shadow_quality": 3, "effects_quality": 2,
-		"temporal_aa": 1, "bloom": true, "ssao": true, "ssil": true, "ssr": true, "volumetric_fog": true,
+		"temporal_aa": 1, "bloom": true, "ssao": true, "lightweight_ssao": false, "ssil": true, "ssr": true, "volumetric_fog": true,
 		"color_grade": true, "film_effects": true},
 ]
 const ACTIONS := {
@@ -101,6 +101,7 @@ var render_scale: float = 1.0
 var anisotropic_filtering: int = 0
 var bloom: bool = false
 var ssao: bool = false
+var lightweight_ssao: bool = false
 var shadow_quality: int = 0
 var effects_quality: int = 2
 ## Requested renderer; it takes effect at the next start. RENDERER_PATH is the
@@ -176,6 +177,11 @@ func load_graphics(config: ConfigFile) -> void:
 				render_scale = float(value)
 		elif value is int and value in GRAPHICS_LEVELS[setting]:
 			set(setting, value)
+	# Recognise old Medium profiles without changing custom SSAO choices.
+	if not config.has_section_key("graphics", "lightweight_ssao"):
+		var medium := preset_values(1)
+		medium.erase("lightweight_ssao")
+		lightweight_ssao = matches(medium)
 
 
 ## Reads the requested renderer from the startup override Godot itself uses.

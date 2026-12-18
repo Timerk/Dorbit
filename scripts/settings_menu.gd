@@ -496,6 +496,8 @@ func build_graphics(page_rows: VBoxContainer) -> void:
 	graphics_choice(rows, "temporal_aa", "Temporal antialiasing", ["Off", "TAA", "FSR 2"],
 		"Smooths shimmering edges and highlights over several frames. FSR 2 replaces MSAA and also upscales lower render scales.")
 	cinematic_controls.append(graphics_options.temporal_aa)
+	graphics_toggle(rows, "lightweight_ssao", "Lightweight ambient occlusion",
+		"Uses fewer samples when SSAO is on. Small crevices may look grainier.", true)
 	graphics_toggle(rows, "ssil", "Indirect light (SSIL)",
 		"Lets lit hulls and station plating bounce colour onto nearby surfaces. Medium cost.", true)
 	graphics_toggle(rows, "ssr", "Screen-space reflections",
@@ -625,6 +627,7 @@ func sync_renderer() -> void:
 	renderer_status.add_theme_color_override("font_color", FlightHud.RED if notice.begins_with("Cinematic could not") else (StationUi.AMBER if notice.begins_with("Restart") else FlightHud.MUTED))
 	for control: Control in cinematic_controls:
 		control.set("disabled", active != "cinematic")
+	graphics_toggles.lightweight_ssao.disabled = active != "cinematic" or not sector.settings.ssao
 	var msaa := graphics_options.msaa_3d
 	msaa.disabled = sector.settings.fsr2_active()
 	msaa.tooltip_text = "FSR 2 antialiases instead. Choose TAA or Off under Temporal antialiasing to use MSAA." if msaa.disabled else ""

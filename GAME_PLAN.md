@@ -1565,6 +1565,9 @@ uses Compatibility; the dedicated server stays headless.
   dedicated GPUs and Medium otherwise. Saved profiles keep their settings.
   OpenGL does not report the adapter type, so Compatibility recognises graphics
   cards by name (GeForce, Radeon RX/Pro, Intel Arc, Quadro).
+- Medium selects lightweight ambient occlusion on Cinematic. It uses fewer
+  samples and a single blur pass. The independent toggle under Cinematic
+  Effects restores the denser sampling used by High and Ultra.
 - Ultra is High plus what shows on screen: four-split 4096 shadows, SSR and the
   sunlit dust. It was trimmed rather than made heavier: FSR 2 at native scale and
   full-size high-quality SSAO/SSIL made Ultra cost about 75% more frame time than
