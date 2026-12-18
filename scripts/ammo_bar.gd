@@ -278,7 +278,7 @@ const FULL_ROW_INSET := FlightHud.DIAL_MARGIN + FlightHud.SPEED_REACH + 10.0
 const ARC_SAG := 9.0
 ## Until this step teaches rockets and ammunition switching, a new pilot's
 ## untouched bar shows only the slots that can act now. See tutorial_bar().
-const REVEAL_STEP := "heavier_resistance"
+const REVEAL_STEP := "dead_air"
 static var reveal_step := -1
 
 
@@ -295,7 +295,7 @@ func default_rect() -> Rect2:
 
 
 ## Whether the bar shows only its useful slots, centred where the full bar sits.
-## It applies to a new pilot before Heavier Resistance who has not customized
+## It applies to a pilot in the introductory chapters who has not customized
 ## the quickslots since the last Reset slots, nor moved or resized the bar in
 ## the HUD editor. Quickslot editing (+) and the HUD editor show every slot, as
 ## does a pilot without synchronized story progress.

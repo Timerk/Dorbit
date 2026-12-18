@@ -141,7 +141,7 @@ func run() -> void:
 	# FlightInput packets round trip with quantized values.
 	var inputs: Array = []
 	for seq in range(100, 100 + FlightInput.REDUNDANCY):
-		inputs.append({"seq": seq, "movement": Vector3(0.5, -1.0, 0.25), "boost": seq % 2 == 0, "facing": Vector3(1.2, -2.5, 0)})
+		inputs.append({"seq": seq, "movement": Vector3(0.5, -1.0, 0.25), "boost": seq % 2 == 0, "cruise": seq % 3 == 0, "facing": Vector3(1.2, -2.5, 0)})
 	var packet := FlightInput.encode(7, true, 12, 3, 999, inputs, 4_000_000_000)
 	check(packet.size() == FlightInput.HEADER_SIZE + inputs.size() * FlightInput.INPUT_SIZE and packet.size() <= 106, "Input packets with a snapshot acknowledgement stay compact (%d bytes)" % packet.size())
 	var decoded := FlightInput.decode(packet)
@@ -152,6 +152,7 @@ func run() -> void:
 		var original: Dictionary = inputs[index]
 		var copy: Dictionary = decoded["inputs"][index]
 		exact = exact and copy["seq"] == original["seq"] and copy["boost"] == original["boost"]
+		exact = exact and copy["cruise"] == original["cruise"]
 		exact = exact and copy["movement"] == FlightInput.quantize_movement(original["movement"]) and copy["facing"] == FlightInput.quantize_facing(original["facing"])
 		exact = exact and copy["movement"].distance_to(original["movement"]) < 0.01 and copy["facing"].distance_to(original["facing"]) < 0.0002
 	check(exact, "Decoded inputs equal the client's quantized prediction values exactly")

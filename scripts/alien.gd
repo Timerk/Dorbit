@@ -75,6 +75,8 @@ const TYPES := {
 }
 
 var alien_id: int = 0
+## Interceptors are dispatched by the campaign and never randomly respawn.
+var interceptor := false
 var kind: String = "Sentinel"
 var _flight_surfaces: Array[BaseMaterial3D] = []
 var _flight_lift := 0.0

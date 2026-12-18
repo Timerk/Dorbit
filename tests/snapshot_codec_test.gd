@@ -92,12 +92,15 @@ func run() -> void:
 	ship.resource_boosts = {"lasers": {"resource": "seprom", "remaining": 1_500_000_001}, "shields": {"resource": "promerium", "remaining": 512.25}}
 	var owner := session.player_state(id, true)
 	var extras := session.owner_extras(id)
+	extras["cruise_braking"] = true
+	extras["attack_locked"] = true
 	extras.merge({"ack": 4_000_000_000, "depth": 7, "turn_budget": 0.625, "inputs": {"applied": 9, "duplicates": 40, "late": 1, "lost": 2, "dropped": 3, "starved": 4}}, true)
 	world = round_trip_player(id, owner, extras)
 	decoded = SnapshotCodec.player_state(world["players"][id], SnapshotCodec.player_profile(owner))
 	check(world["tick"] == 4242, "The world header carries the server tick")
 	check(decoded["ack"] == 4_000_000_000 and decoded["input_depth"] == 7 and decoded["turn_budget"] == 0.625 and decoded["inputs"] == extras["inputs"], "Owner entries carry the input acknowledgement, buffer depth, turn budget and input counters")
-	for key: String in ["ack", "input_depth", "turn_budget", "inputs"]:
+	check(decoded["cruise_braking"] and decoded["attack_locked"] and not decoded["cruising"], "Owner prediction receives the drive exit and attack lock")
+	for key: String in ["ack", "input_depth", "turn_budget", "inputs", "cruising", "cruise_braking", "attack_locked"]:
 		decoded.erase(key)
 	check(same(decoded, owner), "Owner player state packs and unpacks with private progress and contracts")
 	var unpacked: Dictionary = world["owner"]
