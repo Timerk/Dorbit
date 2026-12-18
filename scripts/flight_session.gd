@@ -1367,6 +1367,9 @@ func send_snapshot() -> void:
 		map_aliens[map] = packed
 		alien_profiles_by_map[map] = known
 	var now := Time.get_ticks_usec()
+	# All viewers on a map see the same public bytes at a given sequence.
+	# Share only this tick's records, never the per-viewer packet or history.
+	var deltas_by_base := {}
 	for viewer: int in ids:
 		if viewer == 1:
 			continue
@@ -1390,7 +1393,7 @@ func send_snapshot() -> void:
 		frame.merge(map_aliens[map])
 		send_profiles(viewer, visible, alien_profiles_by_map[map])
 		var baseline := history.baseline_for(snapshot_sequence)
-		var packets := SnapshotCodec.encode_world(snapshot_sequence, visit, server_tick, frame, baseline)
+		var packets := SnapshotCodec.encode_world(snapshot_sequence, visit, server_tick, frame, baseline, deltas_by_base)
 		if packets.is_empty():
 			continue
 		var bytes := 0

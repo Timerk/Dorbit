@@ -38,6 +38,7 @@ func run() -> void:
 	host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_PACKETS)
 	var before := payload_counters(server)
 	var moved := 0
+	var send_times: Array[int] = []
 	for index in range(SNAPSHOTS):
 		# Keep every pilot and alien moving so no entity state is repeated.
 		for ship: Pilot in server.session.ships.values():
@@ -45,7 +46,9 @@ func run() -> void:
 			ship.rotation.y = wrapf(ship.rotation.y + 0.05, -PI, PI)
 		for alien: Alien in server.world_aliens.values():
 			alien.position += Vector3(-0.2, 0.05, 0.3)
+		var started := Time.get_ticks_usec()
 		server.session.send_snapshot()
+		send_times.append(Time.get_ticks_usec() - started)
 		moved += 1
 		await process_frame
 		acknowledge(clients)
@@ -53,7 +56,10 @@ func run() -> void:
 	var bytes := host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)
 	var packets := host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_PACKETS)
 	var per_client_snapshot := float(bytes) / moved / clients.size()
+	send_times.sort()
 	var result := {
+		"median_send_us": send_times[SNAPSHOTS / 2],
+		"p95_send_us": send_times[ceili(SNAPSHOTS * 0.95) - 1],
 		"pilots": server.session.ships.size(), "aliens_on_map": on_map, "snapshots": moved,
 		"enet_bytes_per_client_per_snapshot": snappedf(per_client_snapshot, 0.1),
 		"enet_bytes_per_client_per_second_at_20hz": roundi(per_client_snapshot * 20),
@@ -69,7 +75,7 @@ func run() -> void:
 		result["full_fallbacks"] = after["full"] - before["full"]
 		result["delta_share"] = 1.0 - float(result["full_fallbacks"]) / moved / clients.size()
 	print("SNAPSHOT_TRAFFIC=", JSON.stringify(result))
-	finish()
+	await finish()
 
 
 func acknowledge(clients: Array[Sector]) -> void:
