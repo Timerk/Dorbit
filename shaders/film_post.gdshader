@@ -3,7 +3,9 @@ shader_type canvas_item;
 // radial chromatic aberration at the frame edges, a soft vignette and
 // animated luminance-weighted grain.
 
-uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap_anisotropic, repeat_disable;
+// This pass samples the full-resolution screen at pixel scale. Bilinear
+// filtering handles subpixel offsets without generating a mip chain per frame.
+uniform sampler2D screen : hint_screen_texture, filter_linear, repeat_disable;
 uniform float aberration = 0.0005;
 uniform float vignette = 0.28;
 uniform float grain = 0.014;
