@@ -2268,6 +2268,25 @@ After three records the pilot can engineer items beyond +5. The [player
 guide](docs/PLAYING.md#reclamation-and-surveys) covers the journal, travel,
 field assignments and specialization choices.
 
+Campaign dialogue plays during flight without taking control away from the
+pilot. Each client plays local English recordings for the 46 briefings and
+closing messages, interceptor warnings, 16 field logs and four recovered
+memories. Warnings interrupt routine traffic. Automatic messages wait during
+menus and departures. Pilots can replay unlocked dialogue in Quests and the
+Discovery Journal. Text stays available at every voice volume, including zero.
+Radio volume is saved on the device. Scan, route and completion sounds follow
+the effects volume. No online speech service, extra save fields or protocol
+changes are needed.
+
+Vance, Brell, Sato and the garrison pilot use original synthetic voices created
+offline with [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS). Field logs and
+memories retain their [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+narrators. Only the finished Ogg recordings ship. The local art archive holds
+the authoring scripts in `art/audio/story/` and the selected voice references
+in `art/audio/story/qwen/references/`. Each take is keyed to its speaker and text. A changed
+line falls back to subtitles until its take is regenerated. The radio test
+checks the complete recording catalog.
+
 Each connected sector has a local relay pair. A commissioned Aegis increases
 signal range. Other operational hubs supply refined materials for completing
 survey circuits. Every second completed circuit at a facility triggers a

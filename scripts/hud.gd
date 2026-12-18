@@ -157,6 +157,7 @@ var story_seen := -1
 const SectorBanner := preload("res://scripts/sector_banner.gd")
 var story_banner: SectorBanner
 var story_contact: Label
+var story_listen: Button
 var story_briefing: Label
 var story_speaker: HBoxContainer
 var story_portrait: TextureRect
@@ -519,7 +520,12 @@ func build_contract_panel() -> void:
 	transmission.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	transmission.alignment = BoxContainer.ALIGNMENT_CENTER
 	story_speaker.add_child(transmission)
-	story_contact = StationUi.heading(transmission, "", 16, CYAN)
+	var speaker_row := HBoxContainer.new()
+	transmission.add_child(speaker_row)
+	story_contact = StationUi.heading(speaker_row, "", 16, CYAN)
+	story_contact.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	story_contact.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	story_listen = StationUi.button(speaker_row, "Listen", listen_to_story)
 	story_briefing = StationUi.text(transmission, "", 19)
 	story_tip = StationUi.text(right, "", 17, Color("b0c1ce"))
 	right.add_child(HSeparator.new())
@@ -699,6 +705,17 @@ func update_contract_panel() -> void:
 	contract_abandon.tooltip_text = contract_status.text
 
 
+func listen_to_story() -> void:
+	var live := sector.story_state()
+	if live.is_empty() or story_selected < 0 or story_selected > int(live["step"]) or story_selected >= Story.STEPS.size():
+		return
+	var step: Dictionary = Story.STEPS[story_selected]
+	var clips: Array[String] = [StoryRadio.line(step, "briefing")]
+	if story_selected < int(live["step"]):
+		clips.append(StoryRadio.line(step, "done"))
+	sector.story_sites.radio.listen(clips)
+
+
 func update_story_panel(blocker: String) -> void:
 	var live := sector.story_state()
 	var story := Story.empty() if live.is_empty() else live
@@ -753,6 +770,9 @@ func update_story_panel(blocker: String) -> void:
 		contract_objective.text = step["objective"] + "  /  COMPLETE"
 		contract_progress.value = step["required"]
 	story_contact.text = Story.CONTACTS[step["contact"]]["name"].to_upper()
+	story_listen.text = "Stop" if sector.story_sites.radio.replay_id == StoryRadio.line(step, "briefing") else "Listen"
+	story_listen.disabled = live.is_empty() or not sector.story_sites.radio.enabled()
+	story_listen.tooltip_text = "Enable story dialogue in Audio settings" if story_listen.disabled else "Replay this mission's radio messages"
 	story_briefing.text = step["briefing"]
 	story_portrait.texture = StorySites.portrait(step["contact"])
 	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else step["done"]

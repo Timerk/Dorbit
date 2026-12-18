@@ -528,6 +528,18 @@ Existing pilots resume at their saved step. The new chapters require playing eac
 mission. All four sectors are open from the start, including for pilots just
 joining an advanced server.
 
+Vance, Brell and Sato speak over the radio while you fly. Open a menu to
+pause a briefing, then return to flight to hear the rest. An interceptor
+warning can interrupt the speaker. Your controls and mission timers keep
+working during dialogue. Read the transmission for rewards and key bindings.
+
+* **C > Story > Listen** replays the selected briefing. Completed missions
+  include the closing message. Choose **Stop** to end a replay.
+* New field logs and lost memories play when you recover them. Press **N**,
+  select a recovered entry and choose **Listen** to hear it again.
+* **Settings > Audio > Story dialogue** changes the voice volume. Set it to
+  zero for text only. The effects slider controls scan and waypoint sounds.
+
 Watch for a radio warning on approach. At some sites, activating equipment or
 closing on a rescue draws one or two interceptors. You can fight, have a friend
 cover you or push through under fire. Hits alone won't break a scan. Stay in

@@ -15,6 +15,7 @@ var progress: Array[ColorRect] = []
 var headline: Label
 var summary: Label
 var action: Button
+var listen: Button
 var current := Expedition.HUB
 var page := -1
 var displayed: Dictionary
@@ -97,7 +98,12 @@ func build(nav: FlightNavigation) -> void:
 	details.add_child(banner)
 	banner.size_flags_vertical = SIZE_EXPAND_FILL
 	headline = banner.headline
-	report = UI.heading(details, "", 15, FlightHud.CYAN)
+	var report_row := HBoxContainer.new()
+	details.add_child(report_row)
+	report = UI.heading(report_row, "", 15, FlightHud.CYAN)
+	report.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	report.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	listen = UI.button(report_row, "Listen", listen_to_record)
 	summary = UI.text(details, "", 19)
 	summary.custom_minimum_size.y = 90
 	summary.add_theme_constant_override("line_spacing", 2)
@@ -117,15 +123,32 @@ func refresh() -> void:
 		open_sector(navigation.sector.map_id)
 		return
 	var sector := navigation.sector
+	if listen.visible:
+		listen.text = "Stop" if sector.story_sites.radio.replay_id == StoryRadio.record(page, current) else "Listen"
 	if last_bindings != GameSettings.binding_revision or last_map != sector.map_id or last_stage != sector.construction[page] or last_aegis != sector.construction[0] \
 			or displayed != Expedition.state(sector.session.combat.inventory):
 		select(current)
+
+
+func can_listen(data: Dictionary) -> bool:
+	if current == Expedition.SEARCH:
+		return S.recovered(data, page)
+	return current >= 0 and current < S.SLOTS and S.known(data, page, current)
+
+
+func listen_to_record() -> void:
+	var sector := navigation.sector
+	if can_listen(Expedition.state(sector.session.combat.inventory)):
+		sector.story_sites.radio.listen([StoryRadio.record(page, current)])
 
 
 func select(slot: int) -> void:
 	current = slot
 	var sector := navigation.sector
 	displayed = Expedition.state(sector.session.combat.inventory)
+	listen.visible = can_listen(displayed)
+	listen.disabled = not sector.story_sites.radio.enabled()
+	listen.tooltip_text = "Enable story dialogue in Audio settings" if listen.disabled else "Replay this recording"
 	last_stage = sector.construction[page]
 	last_aegis = sector.construction[0]
 	last_map = sector.map_id
