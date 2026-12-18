@@ -34,6 +34,14 @@ func run() -> void:
 	var q := server.session.ships[second_id]
 	var scout := server.aliens[1]
 	var heavy := server.aliens[4]
+	var original := scout.position
+	scout.position = Sector.STATION_POSITION + Vector3.RIGHT * Sector.PROTECTION_RADIUS
+	p.position = scout.position - Vector3.RIGHT
+	q.position = scout.position + Vector3.RIGHT * 20
+	check(combat.choose_target(scout) == q, "A nearer protected pilot cannot hide an eligible target")
+	q.position = scout.position + Vector3.RIGHT * float(scout.tuning()["detection"])
+	check(combat.choose_target(scout) == null, "A pilot exactly at the detection limit stays out of range")
+	scout.position = original
 	p.position = scout.position + Vector3(0, 0, 90)
 	q.position = heavy.position + Vector3(0, 0, 90)
 	await physics_frame
