@@ -354,7 +354,8 @@ func tick(delta: float) -> void:
 	if sector.dedicated_server: trading.tick()
 	boost_save_clock += delta
 	for alien: Alien in sector.world_aliens.values():
-		alien.check_retreat(choose_target(alien))
+		if alien.available():
+			alien.check_retreat(choose_target(alien))
 		if sector.target == alien and not alien.available():
 			if not alien.alive:
 				sector.release_destroyed_target(alien)
@@ -476,17 +477,18 @@ func choose_target(alien: Alien) -> Pilot:
 	var target: Pilot = null
 	var nearest: float = alien.tuning()["detection"]
 	for ship: Pilot in session.ships.values():
-		if ship.map_id != alien.map_id or ship.get_meta("docked", false) or not ship.alive or SectorMaps.protected(ship):
+		if ship.map_id != alien.map_id or not ship.alive:
 			continue
 		var distance := ship.position.distance_to(alien.position)
-		if distance < nearest:
+		# Only a closer candidate needs the dock and gate protection checks.
+		if distance < nearest and not ship.get_meta("docked", false) and not SectorMaps.protected(ship):
 			target = ship
 			nearest = distance
 	# Offline only: the in-process server's AI wingman is a target like a pilot.
 	var wingman := session.sector.wingman
 	if wingman != null and wingman.server() and wingman.targetable():
 		var bot := wingman.ship
-		if bot.map_id == alien.map_id and not SectorMaps.protected(bot) and bot.position.distance_to(alien.position) < nearest:
+		if bot.map_id == alien.map_id and bot.position.distance_to(alien.position) < nearest and not SectorMaps.protected(bot):
 			target = bot
 	return target
 
