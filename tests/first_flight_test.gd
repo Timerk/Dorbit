@@ -554,7 +554,7 @@ func run() -> void:
 	layout.entries.clear()
 	layout.save_layout()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(bar.config.save_path))
-	# Locking a target before First Contact shows the card for that lock.
+	# Exercise both early-lock placements regardless of where the patrol spawns.
 	var alien: Alien = null
 	for candidate: Alien in client.aliens.values():
 		if candidate.alive:
@@ -562,8 +562,19 @@ func run() -> void:
 			break
 	check(alien != null, "The first flight has an alien to lock")
 	if alien != null:
+		# Give the readout room beside the lock without the compact caption fallback.
+		await resize(client, Vector2i(1920, 1080))
+		var camera := client.player.camera
+		var original_view := camera.transform
+		camera.look_at(alien.global_position)
 		client.select_target(alien)
-		check(not layout.shown("target") and await panel_drawn(client, "target"), "Locking a target early shows the target card")
+		var docked_readout := await panel_drawn(client, "target")
+		check(not layout.shown("target") and not docked_readout and hud.lock_symbol.has_area() and hud.leader_choice.x >= 0,
+			"An early on-screen lock draws the readout beside the target")
+		camera.rotate_object_local(Vector3.UP, PI)
+		check(await panel_drawn(client, "target") and hud.lock_at_edge and not layout.shown("target"),
+			"Turning away from the early lock docks the target readout")
+		camera.transform = original_view
 		client.select_target(null)
 		check(not await panel_drawn(client, "target"), "Clearing the early lock hides the target card again")
 	check(not navigation.range_less.visible and not navigation.map_button.visible, "Hidden radar buttons cannot be clicked")
@@ -592,7 +603,8 @@ func run() -> void:
 	check(hud.tutorial_rect().position.y > navigation.guidance_rect().end.y, "Controls tips return below the destination card")
 	# An idle repair robot away from the outpost waits for the station shortcuts.
 	var player := client.player
-	var away := Sector.STATION_POSITION + Vector3(0, 0, Sector.REPAIR_RADIUS + 300)
+	# Stay just outside station range to avoid patrol fire that cancels repairs.
+	var away := Sector.STATION_POSITION + Vector3(0, 0, Sector.REPAIR_RADIUS + 5)
 	ship.position = away
 	check(await wait_until(func(): return player.global_position.distance_to(Sector.STATION_POSITION) > Sector.REPAIR_RADIUS), "The client ship follows the server beyond the repair radius")
 	# Stage repairs on the authority. A snapshot between the two draw frames
