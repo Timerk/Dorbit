@@ -171,12 +171,13 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	var flood_started := Time.get_ticks_msec()
 	for offset in range(500):
 		combat.station_request.rpc_id(1, start + 1 + offset, "buy_ammo", "x1:1", "", "", life)
-	var deadline := Time.get_ticks_msec() + 5000
-	while combat.station_message != RequestBudget.BUSY and Time.get_ticks_msec() < deadline:
-		await settle(0.05)
+	# A slow runner can refill a token while the flood is processed, and that
+	# request's purchase reply then replaces the busy message. Check each frame
+	# that the busy reply arrived, not that it is still the latest message.
+	var busy := await wait_until(func() -> bool: return combat.station_message == RequestBudget.BUSY, 5.0, "", true)
 	await settle(0.3) # Drain the remaining replies.
 	var accepted: int = store.pilots["pilot0"]["equipment"]["revision"] - start
-	check(combat.station_message == RequestBudget.BUSY, "An over-budget pilot receives a busy station reply")
+	check(busy, "An over-budget pilot receives a busy station reply")
 	# The burst, plus at most the tokens refilled while the flood was processed.
 	# Server and client share this process, so the elapsed time bounds the server's
 	# processing window on any runner speed.
@@ -189,7 +190,7 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	for request in range(5):
 		var revision: int = store.pilots["pilot0"]["equipment"]["revision"]
 		combat.request_station("buy_ammo", "x1:1")
-		deadline = Time.get_ticks_msec() + 3000
+		var deadline := Time.get_ticks_msec() + 3000
 		while combat.station_pending and Time.get_ticks_msec() < deadline:
 			await settle(0.05)
 		check(store.pilots["pilot0"]["equipment"]["revision"] == revision + 1 and combat.station_message != RequestBudget.BUSY, "Paced station request %d is accepted after a flood" % request)
