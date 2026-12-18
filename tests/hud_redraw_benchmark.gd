@@ -60,6 +60,7 @@ func run() -> void:
 	for kind: String in HuntingContracts.OFFERS:
 		sector.active_contracts[kind] = HuntingContracts.accept(kind)
 	var navigation := sector.hud.navigation
+	time_calls("quickslot layout", sector.hud.ammo_bar.update_geometry)
 	time_calls("contacts()", func(): navigation.contacts())
 	time_calls("destination()", func(): navigation.destination())
 	time_calls("binding_text()", func(): GameSettings.binding_text("jump_gate"))

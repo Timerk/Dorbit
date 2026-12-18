@@ -12,6 +12,22 @@ func run() -> void:
 	bar.config.save_path = "user://quickslot-refresh-test.cfg"
 	bar.config.reset_slots()
 	bar.set_process(false)
+	var hud := sector.hud
+	var original_size := hud.size
+	hud.size = Vector2(960, 600)
+	bar.update_geometry()
+	var docked := bar.get_rect()
+	var resizes := [0]
+	bar.resized.connect(func(): resizes[0] += 1)
+	for frame in 5:
+		bar.update_geometry()
+	check(docked.size != bar.default_rect().size and resizes[0] == 0,
+		"A steady docked bar never resizes through its full-width layout")
+	hud.size = Vector2(1920, 1080)
+	bar.update_geometry()
+	check(resizes[0] > 0 and bar.get_rect() != docked, "Changing the HUD size still updates the bar")
+	hud.size = original_size
+	bar.update_geometry()
 	var player := sector.player
 	player.ammo["x2"] = 5000
 	bar.refresh_tiles()
