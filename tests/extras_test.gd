@@ -31,6 +31,17 @@ func station(client: Sector, action: String, subject: String, ship: String = "",
 	await station_settled(client)
 
 
+## The pilot builds its robot on the process frame after repair starts, and the
+## robot shows and aims its beams on its own next process frame. A snapshot can
+## land between those frames, so checks wait for both.
+func repair_shown(ship: Pilot) -> bool:
+	return is_instance_valid(ship.repair_visual) and ship.repair_visual.visible and ship.repair_visual.phase > 0.0
+
+
+func repair_hidden(ship: Pilot) -> bool:
+	return not is_instance_valid(ship.repair_visual) or not ship.repair_visual.visible
+
+
 func check_tool_beams(visual: RepairBotVisual) -> void:
 	for index in visual.beams.size():
 		var beam := visual.beams[index]
@@ -224,6 +235,7 @@ func run() -> void:
 	check(remote.hull > hull and remote.repair_requested and remote.velocity.length() > 0.5, "Manual repair continues while moving")
 	await replicate(server)
 	check(client.player.robot_repairing and is_equal_approx(client.player.hull, remote.hull), "Robot status and health replicate")
+	await wait_until(func() -> bool: return repair_shown(client.player) and observer.session.ships.has(id) and repair_shown(observer.session.ships[id]), 3.0, "", true)
 	check(client.player.repair_visual != null and client.player.repair_visual.visible and client.player.repair_visual.beams.size() == 2, "Working robot and repair beams appear on the local ship")
 	check(observer.session.ships.has(id) and observer.session.ships[id].repair_visual.visible, "Working repair bot is visible on a remote pilot")
 	check(client.player.repair_visual.model_id == "rep-1" and observer.session.ships[id].repair_visual.model_id == "rep-1", "Mender I model follows the equipped tier on local and remote pilots")
@@ -242,6 +254,7 @@ func run() -> void:
 	Extras.tick_repair(remote, 1.0, false)
 	check(remote.hull == hull, "Robot cannot resume immediately after firing a rocket")
 	await replicate(server)
+	await wait_until(func() -> bool: return repair_hidden(client.player) and repair_hidden(observer.session.ships[id]), 3.0, "", true)
 	check(not client.player.repair_visual.visible and not observer.session.ships[id].repair_visual.visible, "Repair bot disappears on local and remote ships after interruption")
 	# Automation uses copies; no effect becomes visible until the store commits.
 	var pilot: Dictionary = store.pilots["pilot0"].duplicate(true)
