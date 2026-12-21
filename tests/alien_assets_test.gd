@@ -34,8 +34,11 @@ func run() -> void:
 		check(not ResourceLoader.has_cached("res://assets/aliens/%s.glb" % kind.to_lower()),
 			kind + " server does not load a visual asset")
 		var diameter := SectorVisuals.destruction_size(server_alien)
-		check(diameter > 0 and (not Alien.VISUAL_DIAMETERS.has(kind)
-			or is_equal_approx(diameter, float(Alien.VISUAL_DIAMETERS[kind]) * float(Alien.VISUAL_SCALE[kind]))),
+		if kind in GalaxyGates.info("sylith")["pool"]:
+			var original: float = 7.0 * Alien.TYPES[kind]["scale"].length() / sqrt(3.0)
+			check(is_equal_approx(diameter, original * float(Alien.VISUAL_SCALE[kind])),
+				kind + " preserves the original Sylith explosion diameter")
+		check(diameter > 0 and is_equal_approx(diameter, float(Alien.VISUAL_DIAMETERS[kind]) * float(Alien.VISUAL_SCALE[kind])),
 			kind + " server knows the visual destruction size without a mesh")
 		server_alien.free()
 	var preview := ContractPreview.new()
@@ -44,7 +47,7 @@ func run() -> void:
 	root.add_child(camera)
 	camera.make_current()
 	var sizes: Array[float] = []
-	for kind: String in Alien.VISUAL_DIAMETERS:
+	for kind: String in Alien.TYPES:
 		var alien := Alien.new()
 		alien.kind = kind
 		alien.home_position = Vector3.ZERO
@@ -62,6 +65,9 @@ func run() -> void:
 		var bounds := mesh.get_aabb()
 		var diameter := float(Alien.VISUAL_DIAMETERS[kind])
 		sizes.append(bounds.size.length())
+		var profile := DestructionVfx.wreck_profile(diameter, alien)
+		check(absf(float(profile["width"]) - bounds.size.x / diameter) < 0.001,
+			kind + " wreck fragments use the exported wingspan")
 		check(bounds.get_center().length() < .001 and absf(bounds.size.length() - diameter) < .001,
 			kind + " is centered at its existing size tier")
 		check(instance.transform.is_equal_approx(Transform3D.IDENTITY)
@@ -88,19 +94,10 @@ func run() -> void:
 		check(alien.alive and alien.visible and alien.collision_layer == 2,
 			kind + " respawn restores visibility and collision")
 		alien.free()
-	# Gate aliens without authored art use colored placeholder models.
-	var placeholders: Array = Alien.TYPES.keys().filter(func(kind: String): return not Alien.VISUAL_DIAMETERS.has(kind))
-	check(sizes.size() == Alien.TYPES.size() - placeholders.size() and sizes[0] < sizes[1] and sizes[1] < sizes[2],
-		"Scout, Sentinel and Heavy retain increasing visual size")
-	check(Alien.VISUAL_DIAMETERS.size() == Alien.TYPES.size() - placeholders.size(),
-		"Every authored encounter type has an imported model and a mesh-free server diameter")
-	# Gates with authored art get full model checks; the rest use placeholders.
+	check(sizes.size() == Alien.TYPES.size() and sizes[0] < sizes[1] and sizes[1] < sizes[2],
+		"All aliens use authored hulls and the three starter ships increase in size")
 	for gate_id: String in GalaxyGates.ORDER:
-		var faction: Array = GalaxyGates.info(gate_id)["pool"].keys()
-		if faction.all(func(kind: String): return kind in placeholders):
-			check_placeholders(faction)
-		else:
-			check_gate_models(gate_id)
+		check_gate_models(gate_id)
 	# Gate rosters are their own faction progressions, checked separately.
 	var roster: Array = Alien.TYPES.keys().filter(func(kind: String): return not kind in GalaxyGates.arena_kinds())
 	roster.sort_custom(func(a: String, b: String): return Alien.TYPES[a]["hull"] < Alien.TYPES[b]["hull"])
@@ -190,6 +187,7 @@ func check_finish(kind: String, mesh: ArrayMesh) -> void:
 	var textures := {}
 	var painted := false
 	var luminous := false
+	var reactor := false
 	var forward_optics := false
 	var rear_exhaust := false
 	var lod_count := 0
@@ -233,6 +231,10 @@ func check_finish(kind: String, mesh: ArrayMesh) -> void:
 				kind + " textured armor remains visible without direct light or bloom")
 		elif light_hull and material.resource_name == "Graphite armor":
 			diffuse_graphite = material.metallic < 0.6 and not material.emission_enabled
+		elif material.resource_name.ends_with("reactor lining"):
+			reactor = (material.cull_mode == BaseMaterial3D.CULL_BACK and material.emission_enabled
+				and material.emission_texture == material.albedo_texture
+				and material.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY)
 		elif material.resource_name.ends_with("sensor emission") and material.emission_enabled:
 			luminous = true
 			if light_hull:
@@ -244,11 +246,12 @@ func check_finish(kind: String, mesh: ArrayMesh) -> void:
 				rear_exhaust = rear_exhaust or vertex.z > bounds.end.z - bounds.size.length() * .08
 	if light_hull:
 		check(diffuse_graphite, kind + " graphite catches diffuse light without glowing")
+	check(reactor, kind + " maps heat through its recessed exhaust")
 	check(textures.size() == 3 and painted and luminous, kind + " retains three shared maps, coated armor and emission")
-	# Vashar crystals are deliberately low-poly faceted hulls without forward optics.
-	var vashar := kind in GalaxyGates.arena_kinds()
-	check(vashar or (forward_optics and rear_exhaust), kind + " cannons face -Z and exhausts face +Z")
-	check(lod_count > 0 and triangles > (1500 if vashar else 30000), kind + " retains detailed geometry and generated distance LODs")
+	# Gate silhouettes include radial vessels without a conventional nose or tail.
+	var gate_hull := kind in GalaxyGates.arena_kinds()
+	check(gate_hull or (forward_optics and rear_exhaust), kind + " cannons face -Z and exhausts face +Z")
+	check(lod_count > 0 and triangles > (1500 if gate_hull else 30000), kind + " retains detailed geometry and generated distance LODs")
 	print("ALIEN_GEOMETRY %s triangles=%d lod_levels=%d" % [kind, triangles, lod_count])
 
 
@@ -264,18 +267,4 @@ func check_gate_models(gate_id: String) -> void:
 		check(is_equal_approx(SectorVisuals.destruction_size(alien), float(Alien.VISUAL_DIAMETERS[kind]) * float(Alien.VISUAL_SCALE[kind])), kind + " destruction size matches its exported model")
 		previous = diameter
 		print("ALIEN_SIZE %s diameter=%.2f m" % [kind, diameter])
-		alien.free()
-
-
-func check_placeholders(kinds: Array) -> void:
-	var previous := 0.0
-	for kind: String in kinds:
-		var alien := Alien.new()
-		alien.kind = kind
-		root.add_child(alien)
-		var diameter := SectorVisuals.destruction_size(alien)
-		check(not alien.model.find_children("*", "MeshInstance3D", true, false).is_empty(), kind + " has a placeholder model")
-		check(diameter > previous, kind + " placeholder is larger than the previous tier of its faction")
-		check(is_equal_approx((alien.get_child(0) as CollisionShape3D).shape.radius, float(Alien.TYPES[kind].get("radius", 2.2))), kind + " uses its configured collider")
-		previous = diameter
 		alien.free()

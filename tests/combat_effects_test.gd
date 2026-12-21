@@ -459,6 +459,8 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 		check(pieces[0].transform.is_equal_approx(seat) and pieces[mains].transform.is_equal_approx(seat)
 			and pieces[mains + 2].transform.is_equal_approx(seat),
 			"The shoulder, hooked blade and spar retain the last visible bank and pivot through a snapshot snap")
+		check(is_equal_approx(pieces[0].get_instance_shader_parameter("stow"), 1.0),
+			"The Scout wing stays folded at the instant of separation")
 		var shell := SectorVisuals.effect_resource("fragment_scout_hook") as ArrayMesh
 		var joined := pieces[0].mesh.get_faces()
 		joined.append_array(pieces[mains].mesh.get_faces())
@@ -518,6 +520,8 @@ func check_wing_breakup(alien: Alien, size: float, width: float) -> void:
 		and pieces[1].transform.is_equal_approx(pieces[mains + 1].transform),
 		alien.kind + " wings stay assembled as they clear the first flash")
 	if alien.kind == "Scout":
+		check(is_zero_approx(pieces[0].get_instance_shader_parameter("stow")),
+			"The Scout wing unfolds as the wreck clears the flash")
 		check(pieces.all(func(piece: MeshInstance3D): return piece.get_instance_shader_parameter("charring") > 0.4),
 			"The Scout's detached enamel darkens while its shoulder, blade and spar still share a pose")
 	if alien.kind == "Heavy":

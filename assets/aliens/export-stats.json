@@ -1,224 +1,269 @@
 {
   "Scout": {
-    "triangles": 45920,
-    "materials": 7,
-    "bytes": 12594672,
+    "triangles": 60872,
+    "materials": 8,
+    "bytes": 12470696,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 7.547966,
     "bounds_godot": [
-      4.864836,
-      2.99,
-      4.936098
+      5.357825,
+      2.891503,
+      4.461471
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Sentinel": {
-    "triangles": 48012,
-    "materials": 7,
-    "bytes": 12766040,
+    "triangles": 43952,
+    "materials": 8,
+    "bytes": 10940032,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 9.702295,
     "bounds_godot": [
-      6.378223,
-      3.72,
-      6.293997
+      5.627589,
+      4.204845,
+      6.692089
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Heavy": {
-    "triangles": 48592,
-    "materials": 7,
-    "bytes": 13317112,
+    "triangles": 49752,
+    "materials": 8,
+    "bytes": 11569216,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 13.5157,
     "bounds_godot": [
-      9.295927,
-      2.993719,
-      9.343314
+      10.330962,
+      3.284351,
+      8.072077
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Skirmisher": {
-    "triangles": 42504,
-    "materials": 7,
-    "bytes": 13326464,
+    "triangles": 42968,
+    "materials": 8,
+    "bytes": 11188080,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 9.289846,
     "bounds_godot": [
-      5.034519,
-      0.974663,
-      7.746282
+      6.212735,
+      0.85089,
+      6.854134
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Raider": {
-    "triangles": 38804,
-    "materials": 7,
-    "bytes": 13140672,
+    "triangles": 35960,
+    "materials": 8,
+    "bytes": 10528148,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 10.575819,
     "bounds_godot": [
-      6.513254,
-      1.405534,
-      8.212791
+      7.655603,
+      1.549924,
+      7.130037
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Marauder": {
-    "triangles": 51366,
-    "materials": 7,
-    "bytes": 14191076,
+    "triangles": 38996,
+    "materials": 8,
+    "bytes": 10760740,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 12.480946,
     "bounds_godot": [
-      6.725443,
-      2.247142,
-      10.270967
+      8.645829,
+      4.744709,
+      7.649274
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Warden": {
-    "triangles": 51200,
-    "materials": 7,
-    "bytes": 13796008,
+    "triangles": 57000,
+    "materials": 8,
+    "bytes": 12047204,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 13.199097,
     "bounds_godot": [
-      8.315245,
-      3.48489,
-      9.639938
+      8.907589,
+      3.115818,
+      9.228362
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Ravager": {
-    "triangles": 52082,
-    "materials": 7,
-    "bytes": 13777396,
+    "triangles": 45968,
+    "materials": 8,
+    "bytes": 11384896,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 14.993888,
     "bounds_godot": [
-      7.970282,
-      2.0169,
-      12.538876
+      9.907213,
+      1.177883,
+      11.192694
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Overlord": {
-    "triangles": 63824,
-    "materials": 7,
-    "bytes": 14483368,
+    "triangles": 65032,
+    "materials": 8,
+    "bytes": 12713952,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 17.01371,
     "bounds_godot": [
-      9.810667,
-      4.669402,
-      13.092512
+      13.157018,
+      3.841619,
+      10.079741
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Shardling": {
-    "triangles": 15364,
-    "materials": 6,
-    "bytes": 9778832,
+    "triangles": 34324,
+    "materials": 9,
+    "bytes": 10281672,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 9.5,
     "bounds_godot": [
-      5.46453,
-      4.732422,
-      6.163854
+      7.946738,
+      3.215332,
+      4.094018
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Spireguard": {
-    "triangles": 28316,
-    "materials": 7,
-    "bytes": 10306748,
+    "triangles": 49842,
+    "materials": 9,
+    "bytes": 11518512,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 9.5,
     "bounds_godot": [
-      5.205069,
-      4.104681,
-      6.80506
+      6.615157,
+      4.016208,
+      5.509969
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Mothership": {
-    "triangles": 39930,
-    "materials": 7,
-    "bytes": 11414636,
+    "triangles": 166144,
+    "materials": 9,
+    "bytes": 18833148,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 16.0,
     "bounds_godot": [
-      10.962345,
-      3.956571,
-      10.962322
+      10.972791,
+      5.160646,
+      10.43866
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Husk": {
-    "triangles": 27972,
-    "materials": 6,
-    "bytes": 12785120,
+    "triangles": 34760,
+    "materials": 9,
+    "bytes": 10178284,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 9.5,
     "bounds_godot": [
-      5.479079,
-      1.28553,
-      7.653568
+      6.899127,
+      1.731313,
+      6.29719
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Bulwark": {
-    "triangles": 34452,
-    "materials": 6,
-    "bytes": 13926740,
+    "triangles": 63312,
+    "materials": 9,
+    "bytes": 12412148,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 12.0,
     "bounds_godot": [
-      7.080173,
-      2.547897,
-      9.347694
+      8.176856,
+      3.99622,
+      7.821079
     ],
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
   },
   "Siegebreaker": {
-    "triangles": 62324,
-    "materials": 6,
-    "bytes": 15721328,
+    "triangles": 84748,
+    "materials": 9,
+    "bytes": 14183100,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 12.0,
     "bounds_godot": [
-      7.258338,
-      2.373378,
-      9.256544
+      8.248817,
+      3.093509,
+      8.147834
+    ],
+    "forward": "-Z",
+    "up": "+Y",
+    "atlas_size": 2048
+  },
+  "Wisp": {
+    "triangles": 40672,
+    "materials": 9,
+    "bytes": 9809716,
+    "omitted_degenerate_triangles": 0,
+    "visual_diameter": 6.491533,
+    "bounds_godot": [
+      4.015745,
+      0.694866,
+      5.052817
+    ],
+    "forward": "-Z",
+    "up": "+Y",
+    "atlas_size": 2048
+  },
+  "Veilcaster": {
+    "triangles": 50164,
+    "materials": 9,
+    "bytes": 10147828,
+    "omitted_degenerate_triangles": 0,
+    "visual_diameter": 9.018869,
+    "bounds_godot": [
+      7.498425,
+      4.6731,
+      1.809903
+    ],
+    "forward": "-Z",
+    "up": "+Y",
+    "atlas_size": 2048
+  },
+  "Ascendant": {
+    "triangles": 199024,
+    "materials": 9,
+    "bytes": 17685128,
+    "omitted_degenerate_triangles": 0,
+    "visual_diameter": 9.251306,
+    "bounds_godot": [
+      7.290164,
+      5.292146,
+      2.105551
     ],
     "forward": "-Z",
     "up": "+Y",

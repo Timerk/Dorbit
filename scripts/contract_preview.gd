@@ -2,7 +2,6 @@ class_name ContractPreview
 extends SubViewportContainer
 ## Isolated preview sharing the textured encounter model.
 
-const PLACEHOLDER_DIAMETER := 10.0
 var viewport: SubViewport
 var model: Node3D
 var camera: Camera3D
@@ -17,6 +16,7 @@ func _ready() -> void:
 	viewport = SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
+	viewport.msaa_3d = Viewport.MSAA_4X
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	add_child(viewport)
 	var environment := WorldEnvironment.new()
@@ -35,8 +35,13 @@ func _ready() -> void:
 	camera.look_at(Vector3.ZERO)
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-45, -30, 0)
-	light.light_energy = 1.8
+	light.light_energy = 1.35
 	viewport.add_child(light)
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-18, 147, 0)
+	rim.light_color = Color("acddff")
+	rim.light_energy = 0.62
+	viewport.add_child(rim)
 	show_kind("Scout")
 
 
@@ -44,10 +49,9 @@ func show_kind(kind: String) -> void:
 	if kind == selected_kind:
 		return
 	selected_kind = kind
-	# Placeholder-model aliens have no measured diameter; frame them like a mid-size hull.
-	var measured := float(Alien.VISUAL_DIAMETERS.get(kind, PLACEHOLDER_DIAMETER))
+	var measured := float(Alien.VISUAL_DIAMETERS[kind])
 	var diameter := measured * float(Alien.VISUAL_SCALE[kind])
-	var framing := float({"Scout": 5.5, "Sentinel": 7.0, "Heavy": 10.0}.get(kind, measured * 0.75))
+	var framing := float({"Scout": 5.5, "Sentinel": 7.0, "Heavy": 10.0}.get(kind, measured * 0.83))
 	camera.size = framing * float(Alien.VISUAL_SCALE[kind])
 	camera.position = Vector3(8, 7, -10).normalized() * maxf(15.0, diameter * 1.5)
 	camera.look_at(Vector3.ZERO)

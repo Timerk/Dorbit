@@ -22,6 +22,9 @@ const VISUAL_DIAMETERS := {
 	"Husk": 9.5,
 	"Bulwark": 12.0,
 	"Siegebreaker": 12.0,
+	"Wisp": 6.491533,
+	"Veilcaster": 9.018869,
+	"Ascendant": 9.251306,
 }
 # The surviving edges of a confirmed wreck keep the contact's flight paint.
 const FLIGHT_RIMS := {
@@ -68,7 +71,7 @@ const TYPES := {
 	"Husk": {"hull": 8000.0, "shield": 4000.0, "damage": 4000.0, "interval": 0.8, "range": 230.0, "speed": 34.0, "detection": 2400.0, "leash": 5000.0, "reward": 3000, "respawn": 0.0, "scale": Vector3(0.9, 0.7, 1.2), "color": Color("ff8a3d")},
 	"Bulwark": {"hull": 36000.0, "shield": 18000.0, "damage": 14000.0, "interval": 0.85, "range": 260.0, "speed": 15.0, "detection": 2400.0, "leash": 5000.0, "reward": 15000, "respawn": 0.0, "scale": Vector3(1.4, 1.2, 1.3), "color": Color("d0562a")},
 	"Siegebreaker": {"hull": 500000.0, "shield": 250000.0, "damage": 30000.0, "interval": 0.5, "range": 270.0, "speed": 3.0, "detection": 2400.0, "leash": 5000.0, "reward": 300000, "respawn": 0.0, "scale": Vector3(1.6, 0.8, 1.6), "color": Color("ffb35c"), "radius": 22.0},
-	# Sylith Gate arena only, with placeholder models until authored art exists.
+	# Sylith Gate arena only.
 	"Wisp": {"hull": 14000.0, "shield": 9000.0, "damage": 7000.0, "interval": 0.7, "range": 240.0, "speed": 40.0, "detection": 2400.0, "leash": 5000.0, "reward": 6000, "respawn": 0.0, "scale": Vector3(0.8, 0.5, 1.3), "color": Color("4fe3d2")},
 	"Veilcaster": {"hull": 70000.0, "shield": 40000.0, "damage": 24000.0, "interval": 0.85, "range": 270.0, "speed": 14.0, "detection": 2400.0, "leash": 5000.0, "reward": 30000, "respawn": 0.0, "scale": Vector3(1.1, 1.6, 1.1), "color": Color("2fa8c9")},
 	"Ascendant": {"hull": 1000000.0, "shield": 500000.0, "damage": 50000.0, "interval": 0.5, "range": 270.0, "speed": 2.0, "detection": 2400.0, "leash": 5000.0, "reward": 600000, "respawn": 0.0, "scale": Vector3(1.0, 1.8, 1.0), "color": Color("a6fff2"), "radius": 26.0},
@@ -108,18 +111,11 @@ func tuning() -> Dictionary:
 
 
 static func model_scene(alien_kind: String) -> Node3D:
-	if not VISUAL_DIAMETERS.has(alien_kind):
-		var root := SectorVisuals.ship_model(true)
-		root.scale = TYPES[alien_kind]["scale"] * float(VISUAL_SCALE[alien_kind])
-		var surface := SectorVisuals.material(TYPES[alien_kind]["color"])
-		for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
-			if part.mesh is BoxMesh:
-				part.material_override = surface
-		return root
 	var scene: PackedScene = load("res://assets/aliens/%s.glb" % alien_kind.to_lower())
 	var instance := scene.instantiate() as Node3D
 	instance.scale *= float(VISUAL_SCALE[alien_kind])
 	var korrath: bool = alien_kind in GalaxyGates.info("korrath")["pool"]
+	var sylith: bool = alien_kind in GalaxyGates.info("sylith")["pool"]
 	var light_hull := alien_kind in ["Scout", "Sentinel"]
 	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	# Apply to shared materials at load time so existing imported assets also
@@ -138,6 +134,10 @@ static func model_scene(alien_kind: String) -> Node3D:
 						material.emission_energy_multiplier = 2.0 if compatibility else 3.6
 					else:
 						material.emission_energy_multiplier = 2.5 if compatibility else 4.2
+				elif sylith:
+					material.emission_energy_multiplier = 0.36
+				elif alien_kind == "Shardling":
+					material.emission_energy_multiplier = 0.48
 				elif alien_kind == "Heavy":
 					material.emission_energy_multiplier = 2.0
 				else:
@@ -153,11 +153,27 @@ static func model_scene(alien_kind: String) -> Node3D:
 				# A warmer, brighter pin of light survives averaging at combat distance.
 				material.emission = Color("ffbe52") if alien_kind == "Scout" else Color("ff5742")
 				material.emission_energy_multiplier = 2.0 if compatibility else 4.0
+			elif material.resource_name.ends_with("reactor lining"):
+				# Only the inner wall should face the viewer through the nozzle.
+				material.cull_mode = BaseMaterial3D.CULL_BACK
+				# The atlas maps each exhaust from its cool lip to the hot throat.
+				material.emission_enabled = true
+				material.emission = Color.WHITE
+				material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+				material.emission_texture = material.albedo_texture
+				material.emission_energy_multiplier = 2.8
+			elif sylith and (material.resource_name == "Brushed titanium" or material.resource_name.ends_with(" trim")):
+				material.emission_enabled = true
+				material.emission = Color("bd8643")
+				material.emission_energy_multiplier = 0.42
+			elif alien_kind in ["Shardling", "Mothership"] and material.resource_name == "Dark mechanical structure":
+				material.emission_enabled = true
+				material.emission = Color("311744")
+				material.emission_energy_multiplier = 0.32
 			elif korrath and material.resource_name.ends_with("sensor emission"):
-				# Unlit furnace apertures retain orange instead of picking up white sun specular.
-				material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				material.emission = Color("ff6508")
-				material.emission_energy_multiplier = 0.4
+				material.metallic_specular = 0.1
+				material.emission = Color("ff6c09")
+				material.emission_energy_multiplier = 1.15
 	return instance
 
 
@@ -186,6 +202,7 @@ func _ready() -> void:
 			# imported mesh bounds used by the HUD and contact ray.
 			_scout_hook = SectorVisuals.effect_mesh(self, "fragment_scout_hook", "debris_material", Vector3.ZERO, Vector3.ONE)
 			_scout_hook.set_instance_shader_parameter("heat", 0.0)
+			_scout_hook.set_instance_shader_parameter("stow", 1.0)
 			_scout_hook.set_instance_shader_parameter("rim_paint", FLIGHT_RIMS[kind])
 			_scout_hook.transform = DestructionVfx.scout_mount(0.0)
 	set_process(not _flight_surfaces.is_empty())

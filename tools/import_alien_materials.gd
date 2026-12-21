@@ -1,6 +1,6 @@
 @tool
 extends EditorScenePostImport
-## Share the portable finish atlases across all seven alien material surfaces.
+## Share the portable finish atlases across the material surfaces of each alien.
 
 
 func _post_import(scene: Node) -> Object:

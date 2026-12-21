@@ -451,7 +451,7 @@ static func destruction_size(ship: SpaceShip) -> float:
 
 
 static func alien_diameter(kind: String) -> float:
-	var diameter := float(Alien.VISUAL_DIAMETERS.get(kind, 7.0 * Alien.TYPES[kind]["scale"].length() / sqrt(3.0)))
+	var diameter := float(Alien.VISUAL_DIAMETERS[kind])
 	return diameter * float(Alien.VISUAL_SCALE[kind])
 
 

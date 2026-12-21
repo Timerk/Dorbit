@@ -10,6 +10,7 @@ instance uniform float charring = 0.0;
 instance uniform float seed = 0.0;
 instance uniform vec4 plating : source_color = vec4(0.52, 0.65, 0.8, 1.0);
 instance uniform vec4 rim_paint : source_color = vec4(0.0);
+instance uniform float stow = 0.0;
 instance uniform bool engine_bank = false;
 instance uniform bool reactor = false;
 instance uniform float fracture = 1.0;
@@ -30,6 +31,10 @@ float noise3(vec3 p) {
 
 void vertex() {
 	local_position = VERTEX;
+	// The Scout's overlapping sections telescope out as the wing comes apart.
+	VERTEX.x *= 1.0 - 0.72 * stow;
+	NORMAL.x /= 1.0 - 0.72 * stow;
+	NORMAL = normalize(NORMAL);
 	edge = COLOR.r;
 }
 
@@ -64,7 +69,8 @@ void fragment() {
 		// exposed inboard lip and the outer enamel stay a few pixels
 		// apart at patrol distance, leaving dark metal between them.
 		float u = UV.x + (grain - 0.5) * 0.09;
-		float outer = smoothstep(0.52, 0.72, u);
+		// The intact Scout has an enamel shell over the fracture face.
+		float outer = mix(smoothstep(0.52, 0.72, u), 1.0, stow);
 		float cut = step(1.5, UV.y) * (1.0 - smoothstep(0.08, 0.25, u));
 		float joint = joint_heat * (1.0 - smoothstep(0.04, 0.16, UV.y));
 		float exposed = max(joint, cut * fracture);
@@ -84,6 +90,10 @@ void fragment() {
 		float glint = smoothstep(0.78, 0.98, u);
 		EMISSION = mix(steel, paint * (0.75 + 0.38 * soot + glint * 0.84), outer);
 		EMISSION += bevel * vec3(0.17, 0.27, 0.39);
+		if (stow > 0.0) {
+			float seam_u = abs(u - 0.32 - 0.09 * local_position.z);
+			EMISSION *= mix(1.0, 0.12 + 0.37 * smoothstep(0.006, 0.027, seam_u), stow);
+		}
 		EMISSION *= 1.0 - 0.88 * charred;
 		ALBEDO *= 1.0 - 0.71 * charred;
 		// The spar's red vertex mask spans the entire root. Hot metal

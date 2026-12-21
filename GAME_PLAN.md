@@ -1250,6 +1250,16 @@ friend-group hardware still require user review.
 
 ## Alien model review
 
+The December fleet rework covers all 18 encounters. Each hull uses a single
+Blender mesh in flight and in contract previews. The patrol craft range from
+the Scout's swept crescents to the Overlord's layered shell. Vashar ships carry
+fractured violet spires, Korrath ships use copper-banded furnaces, and Sylith
+ships frame luminous cores with ivory blades. The six front and rear reference
+sheets, Blender sources, builder and in-flight review captures live under
+`fleet/` in the art archive. Runtime exports retain the same destruction
+diameters, presentation scales and collision spheres. The following notes
+describe earlier iterations.
+
 The user approved the generated Scout, Sentinel and Heavy spacecraft concepts
 and requested editable models and renders. The existing amber, crimson and
 violet identities guide fitted armor, machined trim, exposed wing mounts,
@@ -2214,8 +2224,9 @@ Sylith gate cores through the Frontier relay network. The gate leads into the
 - Shared gate rules apply, including the escort reserve in boss waves (pool:
   14 Wisps, 5 Veilcasters). The arena is map 6 with a cold teal nebula backdrop,
   and its portal sits beyond Outpost 01 toward the defense ring wreck. Network
-  schema 23 adds the Sylith arena and aliens. Sylith aliens use colored
-  placeholder models; art is deferred. All values are provisional.
+  schema 23 adds the Sylith arena and aliens. The Wisp, Veilcaster and Ascendant
+  now use dedicated models with visible diagonals of 7.14 m, 23.45 m and
+  101.76 m. All values are provisional.
 
 #### First campaign implementation scope
 

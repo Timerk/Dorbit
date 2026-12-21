@@ -14,25 +14,29 @@ const CINEMATIC_FLASH_SCALE: float = 2.3
 const CINEMATIC_FLASH_ENERGY: float = 1.6
 enum Split { NONE, SCOUT, SENTINEL, HEAVY }
 
+## Width is the baked hull span divided by its visual diameter.
 const WRECK_PROFILES := {
-	"Scout": {"width": 0.645, "parts": ["sweep", "arch"], "split": Split.SCOUT, "tip": "hook", "extent": 0.33,
+	"Scout": {"width": 0.71, "parts": ["sweep", "arch"], "split": Split.SCOUT, "tip": "hook", "extent": 0.33,
 		"spar": "bridge", "blade": "sickle", "open_extent": 0.92, "jet": Vector3(-0.74, -1.0, 0.0)},
-	"Sentinel": {"width": 0.657, "parts": ["tower", "stabilizer", "wedge"], "split": Split.SENTINEL, "tip": "claw", "extent": 0.34,
+	"Sentinel": {"width": 0.58, "parts": ["tower", "stabilizer", "wedge"], "split": Split.SENTINEL, "tip": "claw", "extent": 0.34,
 		"spar": "fork", "second_spar": "intake", "blade": "greave", "open_extent": 0.64, "jet": Vector3(0.18, 1.0, 0.0)},
-	"Heavy": {"width": 0.688, "parts": ["mantle", "mantle", "reactor", "cradle"], "split": Split.HEAVY, "tip": "spur", "extent": 0.35,
+	"Heavy": {"width": 0.764, "parts": ["mantle", "mantle", "reactor", "cradle"], "split": Split.HEAVY, "tip": "spur", "extent": 0.35,
 		"open_extent": 0.57, "jet": Vector3(1.0, -0.52, 0.0)},
-	"Skirmisher": {"width": 0.542, "parts": ["fin", "talon"]},
-	"Raider": {"width": 0.616, "parts": ["talon", "crescent", "fin"]},
-	"Marauder": {"width": 0.539, "parts": ["cowl", "fin", "keel"]},
-	"Warden": {"width": 0.630, "parts": ["shoulder", "crescent", "keel", "cowl"]},
-	"Ravager": {"width": 0.532, "parts": ["fin", "talon", "wedge"]},
-	"Overlord": {"width": 0.577, "parts": ["keel", "shoulder", "talon", "cowl"]},
-	"Shardling": {"width": 0.575, "parts": ["crystal", "fin"]},
-	"Spireguard": {"width": 0.548, "parts": ["crystal", "wedge", "fin"]},
-	"Mothership": {"width": 0.685, "parts": ["wedge", "crystal", "crescent", "fin"]},
-	"Husk": {"width": 0.577, "parts": ["track", "fin"]},
-	"Bulwark": {"width": 0.590, "parts": ["track", "cowl", "shoulder"]},
-	"Siegebreaker": {"width": 0.605, "parts": ["shoulder", "track", "keel", "wedge"]},
+	"Skirmisher": {"width": 0.669, "parts": ["fin", "talon"]},
+	"Raider": {"width": 0.724, "parts": ["talon", "crescent", "fin"]},
+	"Marauder": {"width": 0.693, "parts": ["cowl", "fin", "keel"]},
+	"Warden": {"width": 0.675, "parts": ["shoulder", "crescent", "keel", "cowl"]},
+	"Ravager": {"width": 0.661, "parts": ["fin", "talon", "wedge"]},
+	"Overlord": {"width": 0.773, "parts": ["keel", "shoulder", "talon", "cowl"]},
+	"Shardling": {"width": 0.836, "parts": ["crystal", "fin"]},
+	"Spireguard": {"width": 0.696, "parts": ["crystal", "wedge", "fin"]},
+	"Mothership": {"width": 0.686, "parts": ["wedge", "crystal", "crescent", "fin"]},
+	"Husk": {"width": 0.726, "parts": ["track", "fin"]},
+	"Bulwark": {"width": 0.681, "parts": ["track", "cowl", "shoulder"]},
+	"Siegebreaker": {"width": 0.687, "parts": ["shoulder", "track", "keel", "wedge"]},
+	"Wisp": {"width": 0.619, "parts": ["sweep", "fin"]},
+	"Veilcaster": {"width": 0.831, "parts": ["crescent", "fin", "keel"]},
+	"Ascendant": {"width": 0.788, "parts": ["keel", "tower", "crescent", "fin"]},
 }
 const CHIP_SHAPES := ["fin", "wedge", "keel"]
 const GENERIC_WRECK := {"width": 0.62, "parts": CHIP_SHAPES}
@@ -78,11 +82,11 @@ class Breakup:
 
 
 ## The loft's +Y is the painted face and +Z points down the blade.
-## Mount on the port side, facing out of the Scout's -Z nose.
+## Lie along the port wing with the tip pointing toward the nose.
 static func scout_mount(reach: float) -> Transform3D:
 	var width := float(Alien.VISUAL_DIAMETERS["Scout"]) * float(WRECK_PROFILES["Scout"]["width"])
-	var face := Basis(Vector3.LEFT, Vector3.FORWARD, Vector3.DOWN)
-	return Transform3D(face.scaled(Vector3.ONE * width * lerpf(0.33, 0.46, reach)), Vector3(-0.32, 0.09, -0.23) * width)
+	var face := Basis(Vector3.LEFT, Vector3.UP, Vector3.FORWARD)
+	return Transform3D(face.scaled(Vector3.ONE * width * lerpf(0.31, 0.4, reach)), Vector3(-0.421, -0.032, 0.036) * width)
 
 
 static func explosion(parent: Node3D, location: Vector3, diameter: float, victim: SpaceShip = null) -> void:
@@ -720,6 +724,7 @@ static func launch_assembly(effect: CombatEffect, wreck: Breakup, chunk: MeshIns
 	chunk.basis = initial.scaled(Vector3.ONE * width * closed)
 	if hook:
 		chunk.transform = wreck.hook_pose
+		chunk.set_instance_shader_parameter("stow", 1.0)
 	if split == Split.HEAVY:
 		chunk.set_instance_shader_parameter("fracture", 0.0)
 	chunk.set_instance_shader_parameter("seed", wreck.rng.randf())
@@ -772,7 +777,9 @@ static func launch_assembly(effect: CombatEffect, wreck: Breakup, chunk: MeshIns
 			var seat := wreck.hook_pose
 			point += center + seat.origin
 			scale = lerpf(seat.basis.x.length(), width * float(exposed), opening)
-			basis = Basis(wreck.frame.z, roll) * seat.basis.orthonormalized() * Basis(Vector3.RIGHT, pitch)
+			chunk.set_instance_shader_parameter("stow", 1.0 - opening)
+			# As the wing opens, pitch the exposed enamel toward the camera.
+			basis = Basis(wreck.frame.z, roll) * seat.basis.orthonormalized() * Basis(Vector3.RIGHT, pitch + opening * PI * 0.5)
 		else:
 			point += origin
 		chunk.global_transform = Transform3D(basis.scaled(Vector3.ONE * scale * shrink), point)
