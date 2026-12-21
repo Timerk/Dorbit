@@ -40,7 +40,7 @@ func run() -> void:
 		for page: String in ["hangar", "shop", "cargo", "refining", "research", "quests", "skylab", "gates"]:
 			check(not menu.navigation[page].disabled, "Offline %s can be browsed" % page)
 			await click(client, menu.navigation[page])
-			var panel: Control = client.equipment_menu if page == "hangar" else (client.shop if page in ["shop", "cargo"] else (client.hud.contract_panel if page == "quests" else (client.skylab_menu if page == "skylab" else client.gate_menu)))
+			var panel: Control = client.equipment_menu if page == "hangar" else (client.shop if page in ["shop", "cargo"] else (client.hud.quests if page == "quests" else (client.skylab_menu if page == "skylab" else client.gate_menu)))
 			if page == "refining": panel = client.resource_workshop
 			if page == "research": panel = client.research_menu
 			check(panel.is_visible_in_tree() and not menu.start_button.is_visible_in_tree() and not menu.specifications.is_visible_in_tree(), "Offline %s stays open without Overview footer" % page)
@@ -77,12 +77,12 @@ func run() -> void:
 				check(client.resource_workshop.resource_drag(Vector2.ZERO, "seprom") == null and not client.resource_workshop.can_drop_resource(Vector2.ZERO, {"boost_resource": "seprom", "workshop": client.resource_workshop}, "lasers"), "Offline resource cards cannot start or accept boost drags")
 				client.resource_workshop.select_tab("refining")
 			elif page == "quests":
-				client.hud.select_contract("heavy")
-				check(client.hud.contract_title.text == "Heavy hunt" and client.hud.contract_accept.disabled, "Offline quest selection works while acceptance is disabled")
-				client.hud.act_on_contract("accept")
-				client.hud.filter_contracts(true)
-				check(client.hud.contract_empty.visible, "Offline Active quests tab shows the empty state")
-				client.hud.filter_contracts(false)
+				client.hud.quests.select_contract("heavy")
+				check(client.hud.quests.contract_title.text == "Heavy hunt" and client.hud.quests.contract_accept.disabled, "Offline quest selection works while acceptance is disabled")
+				client.hud.quests.act_on_contract("accept")
+				client.hud.quests.filter_contracts(true)
+				check(client.hud.quests.contract_empty.visible, "Offline Active quests tab shows the empty state")
+				client.hud.quests.filter_contracts(false)
 			check(not client.session.combat.station_pending and client.session.combat.inventory.is_empty() and client.active_contracts.is_empty(), "Offline %s browsing cannot mutate progression or request a transaction" % page)
 			await click(client, menu.navigation["overview"])
 			check(menu.home.visible and client.paused, "Offline %s returns to paused Overview" % page)

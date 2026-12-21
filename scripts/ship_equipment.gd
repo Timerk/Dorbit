@@ -418,7 +418,7 @@ func open() -> void:
 	if sector.main_menu.route_page("hangar"):
 		return
 	sector.shop.hide()
-	sector.hud.contract_panel.hide()
+	sector.hud.quests.hide()
 	sector.session.menu.hide()
 	sector.set_paused(true)
 	fit_window()

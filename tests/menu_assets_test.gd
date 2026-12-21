@@ -57,7 +57,7 @@ func run() -> void:
 			"hangar": panel = sector.equipment_menu
 			"shop", "cargo": panel = sector.shop
 			"refining": panel = sector.resource_workshop
-			"quests": panel = sector.hud.contract_panel
+			"quests": panel = sector.hud.quests
 			"settings": panel = sector.settings_menu.panel
 			"connection": panel = sector.session.menu
 			"skylab": panel = sector.skylab_menu

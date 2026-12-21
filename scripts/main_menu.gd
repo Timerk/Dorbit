@@ -496,7 +496,7 @@ func hide_pages() -> void:
 	sector.equipment_menu.hide()
 	sector.resource_workshop.hide()
 	sector.research_menu.hide()
-	sector.hud.contract_panel.hide()
+	sector.hud.quests.hide()
 	sector.settings_menu.dismiss()
 	sector.gate_menu.hide()
 	sector.skylab_menu.hide()
@@ -558,7 +558,7 @@ func select_page(page: String, focus_rail: bool = true) -> void:
 		"hangar": sector.equipment_menu.open()
 		"refining": sector.resource_workshop.open()
 		"research": sector.research_menu.open()
-		"quests": sector.hud.toggle_contracts()
+		"quests": sector.hud.quests.toggle_contracts()
 		"settings": sector.settings_menu.open()
 		"connection": sector.session.open_menu()
 		"gates": sector.gate_menu.open()
@@ -735,7 +735,7 @@ func _process(delta: float) -> void:
 		selected_page = "research"
 	elif sector.gate_menu.visible:
 		selected_page = "gates"
-	elif sector.hud.contract_panel.visible:
+	elif sector.hud.quests.visible:
 		selected_page = "quests"
 	elif sector.settings_menu.panel.visible:
 		selected_page = "settings"
@@ -801,7 +801,7 @@ func _process(delta: float) -> void:
 		StationUi.set_text(stat_values["damage"], str(int(stats["damage"])))
 		StationUi.set_text(stat_values["speed"], "%d m/s" % stats["speed"])
 		StationUi.set_text(stat_values["cargo"], "%d / %d" % [CargoResources.units(sector.cargo), sector.cargo_capacity])
-	for panel: Control in [sector.gate_menu, sector.shop, sector.equipment_menu, sector.resource_workshop, sector.research_menu, sector.hud.contract_panel]:
+	for panel: Control in [sector.gate_menu, sector.shop, sector.equipment_menu, sector.resource_workshop, sector.research_menu, sector.hud.quests]:
 		if panel.visible:
 			fit_panel(panel, Vector2(1150, 690))
 
@@ -835,7 +835,7 @@ func page_node(page: String) -> Control:
 		"hangar": return sector.equipment_menu
 		"refining": return sector.resource_workshop
 		"research": return sector.research_menu
-		"quests": return sector.hud.contract_panel
+		"quests": return sector.hud.quests
 		"settings": return sector.settings_menu.panel
 		"connection": return sector.session.menu
 		"gates": return sector.gate_menu
