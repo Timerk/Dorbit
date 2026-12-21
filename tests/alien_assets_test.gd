@@ -65,6 +65,10 @@ func run() -> void:
 		var bounds := mesh.get_aabb()
 		var diameter := float(Alien.VISUAL_DIAMETERS[kind])
 		sizes.append(bounds.size.length())
+		var shield := SectorVisuals.shield_radius(alien)
+		var rendered_radius := bounds.size.length() * alien.model.scale.x * 0.5
+		check(shield >= rendered_radius and shield < rendered_radius * 1.05,
+			kind + " impact shell sits just outside the rendered hull")
 		var profile := DestructionVfx.wreck_profile(diameter, alien)
 		check(absf(float(profile["width"]) - bounds.size.x / diameter) < 0.001,
 			kind + " wreck fragments use the exported wingspan")

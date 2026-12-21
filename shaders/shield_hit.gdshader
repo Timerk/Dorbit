@@ -7,6 +7,7 @@ render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_back, shadows_d
 // shards), scattered hexes burn out along the torn edge.
 instance uniform vec3 hit_direction = vec3(0.0, 0.0, 1.0);
 instance uniform float progress = 0.0;
+instance uniform bool alien_hull = false;
 instance uniform float shatter = 0.0;
 instance uniform float charge = 1.0; // Remaining shield fraction; a weak shield shows a fainter dome.
 // Angle from the hit, in radians, of the patch a breaking shield sheds as shards.
@@ -105,4 +106,12 @@ void fragment() {
 	float rim_mask = smoothstep(0.8, 1.8, abs(front)) * lift;
 	ALBEDO *= 1.0 - rim_mask * 1.3;
 	ALPHA = min(0.96, intensity * 1.5 + (1.0 - shatter) * shadow * (1.65 + lift * 3.5));
+	if (alien_hull && shatter < 0.5) {
+		// Keep the incoming spark and the outline clear of the target silhouette.
+		float contour = smoothstep(0.025, 0.34, rim);
+		float contact = smoothstep(0.18, 0.85, flash);
+		float visibility = max(contour, contact);
+		ALBEDO *= mix(0.26, 0.94, visibility);
+		ALPHA *= mix(0.15, 0.82, visibility);
+	}
 }

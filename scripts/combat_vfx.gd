@@ -292,6 +292,7 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 				SectorVisuals.effect_light(effect, direction * radius, Color("409aff"), radius * 2.8, 1.2, 0.17)
 		else:
 			pulse.set_instance_shader_parameter("hit_direction", direction)
+			pulse.set_instance_shader_parameter("alien_hull", ship is Alien)
 		if not crest and quality > 1 and home != null and not home.settings.reduce_motion:
 			pulse.set_instance_shader_parameter("lift", 0.10 if drawn else 0.35)
 			pulse.extra_cull_margin = radius * 0.4

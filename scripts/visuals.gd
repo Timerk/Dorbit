@@ -519,7 +519,8 @@ static func sparks(parent: Node3D, location: Vector3, normal: Vector3, count: in
 
 static func shield_radius(ship: Node3D) -> float:
 	if ship is Alien:
-		return (4.8 if ship.kind == "Heavy" else 3.6) * float(Alien.VISUAL_SCALE[ship.kind])
+		# Enclose the imported hull even when a wing tip turns toward the shot.
+		return alien_diameter(ship.kind) * 0.51
 	return 3.6
 
 

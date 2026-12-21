@@ -60,15 +60,15 @@
     "atlas_size": 2048
   },
   "Raider": {
-    "triangles": 35960,
+    "triangles": 37880,
     "materials": 8,
-    "bytes": 10528148,
+    "bytes": 10684644,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 10.575819,
     "bounds_godot": [
-      7.655603,
-      1.549924,
-      7.130037
+      7.833889,
+      1.611479,
+      6.91963
     ],
     "forward": "-Z",
     "up": "+Y",
@@ -90,15 +90,15 @@
     "atlas_size": 2048
   },
   "Warden": {
-    "triangles": 57000,
+    "triangles": 80400,
     "materials": 8,
-    "bytes": 12047204,
+    "bytes": 13928412,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 13.199097,
     "bounds_godot": [
-      8.907589,
-      3.115818,
-      9.228362
+      8.885272,
+      3.12324,
+      9.24735
     ],
     "forward": "-Z",
     "up": "+Y",
@@ -120,15 +120,15 @@
     "atlas_size": 2048
   },
   "Overlord": {
-    "triangles": 65032,
+    "triangles": 88432,
     "materials": 8,
-    "bytes": 12713952,
+    "bytes": 14595168,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 17.01371,
     "bounds_godot": [
-      13.157018,
-      3.841619,
-      10.079741
+      13.128326,
+      3.833241,
+      10.12026
     ],
     "forward": "-Z",
     "up": "+Y",
@@ -165,9 +165,9 @@
     "atlas_size": 2048
   },
   "Mothership": {
-    "triangles": 166144,
+    "triangles": 175444,
     "materials": 9,
-    "bytes": 18833148,
+    "bytes": 19489108,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 16.0,
     "bounds_godot": [
@@ -210,15 +210,15 @@
     "atlas_size": 2048
   },
   "Siegebreaker": {
-    "triangles": 84748,
+    "triangles": 92948,
     "materials": 9,
-    "bytes": 14183100,
+    "bytes": 14842864,
     "omitted_degenerate_triangles": 0,
     "visual_diameter": 12.0,
     "bounds_godot": [
-      8.248817,
-      3.093509,
-      8.147834
+      8.128623,
+      3.048433,
+      8.284475
     ],
     "forward": "-Z",
     "up": "+Y",

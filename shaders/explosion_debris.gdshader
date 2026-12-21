@@ -32,9 +32,9 @@ float noise3(vec3 p) {
 void vertex() {
 	local_position = VERTEX;
 	// The Scout's overlapping sections telescope out as the wing comes apart.
-	VERTEX.x *= 1.0 - 0.72 * stow;
-	NORMAL.x /= 1.0 - 0.72 * stow;
-	NORMAL = normalize(NORMAL);
+	vec3 extension = mix(vec3(1.0), vec3(0.17, 0.65, 0.57), stow);
+	VERTEX *= extension;
+	NORMAL = normalize(NORMAL / extension);
 	edge = COLOR.r;
 }
 
@@ -92,7 +92,7 @@ void fragment() {
 		EMISSION += bevel * vec3(0.17, 0.27, 0.39);
 		if (stow > 0.0) {
 			float seam_u = abs(u - 0.32 - 0.09 * local_position.z);
-			EMISSION *= mix(1.0, 0.12 + 0.37 * smoothstep(0.006, 0.027, seam_u), stow);
+			EMISSION *= mix(1.0, 0.06 + 0.19 * smoothstep(0.006, 0.027, seam_u), stow);
 		}
 		EMISSION *= 1.0 - 0.88 * charred;
 		ALBEDO *= 1.0 - 0.71 * charred;

@@ -115,6 +115,7 @@ static func model_scene(alien_kind: String) -> Node3D:
 	var instance := scene.instantiate() as Node3D
 	instance.scale *= float(VISUAL_SCALE[alien_kind])
 	var korrath: bool = alien_kind in GalaxyGates.info("korrath")["pool"]
+	var vashar: bool = alien_kind in GalaxyGates.info("vashar")["pool"]
 	var sylith: bool = alien_kind in GalaxyGates.info("sylith")["pool"]
 	var light_hull := alien_kind in ["Scout", "Sentinel"]
 	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
@@ -136,12 +137,17 @@ static func model_scene(alien_kind: String) -> Node3D:
 						material.emission_energy_multiplier = 2.5 if compatibility else 4.2
 				elif sylith:
 					material.emission_energy_multiplier = 0.36
-				elif alien_kind == "Shardling":
-					material.emission_energy_multiplier = 0.48
+				elif vashar:
+					material.emission_energy_multiplier = 1.32 if alien_kind == "Shardling" else 0.64
 				elif alien_kind == "Heavy":
 					material.emission_energy_multiplier = 2.0
 				else:
-					material.emission_energy_multiplier = 0.12 if alien_kind in GalaxyGates.arena_kinds() else 0.35
+					material.emission_energy_multiplier = 0.21 if korrath else 0.46
+				# A grazing reflection picks out the silhouette on backlit approaches.
+				material.rim_enabled = true
+				material.rim = 0.25 if sylith else 0.42
+				material.rim_tint = 0.76
+				material.clearcoat_roughness = 0.26
 				if korrath:
 					# Scorched iron has a broad dull finish under the strong sector sun.
 					material.metallic_specular = 0.2
@@ -166,10 +172,21 @@ static func model_scene(alien_kind: String) -> Node3D:
 				material.emission_enabled = true
 				material.emission = Color("bd8643")
 				material.emission_energy_multiplier = 0.42
-			elif alien_kind in ["Shardling", "Mothership"] and material.resource_name == "Dark mechanical structure":
+			elif vashar and material.resource_name in ["Dark mechanical structure", "Graphite armor"]:
 				material.emission_enabled = true
-				material.emission = Color("311744")
-				material.emission_energy_multiplier = 0.32
+				material.emission = Color("653885") if material.resource_name == "Graphite armor" else Color("4a2866")
+				material.emission_energy_multiplier = 0.46
+				material.rim_enabled = true
+				material.rim = 0.45
+			elif alien_kind in ["Skirmisher", "Raider", "Marauder", "Ravager"] and material.resource_name == "Brushed titanium":
+				# The exposed trusses must stay readable against unlit space.
+				material.emission_enabled = true
+				material.emission = Color("99a4bf").lerp(TYPES[alien_kind]["color"], 0.28)
+				material.emission_energy_multiplier = 0.41
+			elif korrath and material.resource_name.ends_with(" trim"):
+				material.emission_enabled = true
+				material.emission = Color("c27d4e")
+				material.emission_energy_multiplier = 0.18
 			elif korrath and material.resource_name.ends_with("sensor emission"):
 				material.metallic_specular = 0.1
 				material.emission = Color("ff6c09")

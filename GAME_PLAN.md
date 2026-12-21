@@ -1257,8 +1257,10 @@ fractured violet spires, Korrath ships use copper-banded furnaces, and Sylith
 ships frame luminous cores with ivory blades. The six front and rear reference
 sheets, Blender sources, builder and in-flight review captures live under
 `fleet/` in the art archive. Runtime exports retain the same destruction
-diameters, presentation scales and collision spheres. The following notes
-describe earlier iterations.
+diameters, presentation scales and collision spheres. Each alien's shield
+effect now encloses the exported hull. The outer wave and impact point stay
+bright while the centre of a partial hit leaves the target visible. The
+following notes describe earlier iterations.
 
 The user approved the generated Scout, Sentinel and Heavy spacecraft concepts
 and requested editable models and renders. The existing amber, crimson and

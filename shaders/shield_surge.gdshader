@@ -53,13 +53,18 @@ void fragment() {
 		fade = 1.0 - smoothstep(0.48, 1.0, t);
 	}
 	float d = length(p) - radius;
-	float w = 0.064 + shatter * 0.014;
+	float w = mix(0.041, 0.078, shatter);
 	float lip = 1.0 - smoothstep(0.0, w, abs(d));
 	float wake = exp(-abs(d + 0.08) * 12.0);
 	// A dark blue outer rim keeps the leading edge distinct on white cloud.
 	float veil = 1.0 - smoothstep(w + 0.045, w + 0.18, abs(d));
 	vec2 extent = abs(UV * 2.0 - 1.0);
 	float power = span * fade * flakes * (1.0 - smoothstep(0.87, 1.0, max(extent.x, extent.y)));
+	// A partial hit travels clear of the hull before reaching full brightness.
+	if (shatter < 0.5) {
+		power *= mix(0.15, 0.76, smoothstep(0.42, 0.71, length(plane)));
+		veil *= 0.46;
+	}
 	ALBEDO = (vec3(0.35, 2.2, 3.2) * lip + vec3(0.0, 0.14, 1.1) * wake) * power;
 	ALPHA = veil * min(1.0, power * 2.1);
 }
