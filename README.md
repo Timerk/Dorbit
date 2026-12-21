@@ -346,6 +346,41 @@ GitHub Actions runs the Windows checks, exports the Windows client, and tests th
 
 The Scout hunt-and-repair replays follow the selected alien through 3D flight. For a two-client Windows-to-Linux replay, provision two fresh test pilots and run the server on port 24684 with a disposable data directory. Set a different `DORBIT_PILOT_FILE` for each Windows Godot process, then launch with `--path . --script res://tests/dedicated_client_playthrough.gd -- --address=YOUR_WSL_IP --label=a`, using `--label=b` for the other. Start both within ten seconds. Each replays the hunt and repair loop; rendered runs save screenshots under `build/validation`.
 
+### Automated progression playtest
+
+Measure the time from first control at Outpost 01 to fitting a second Tern I.
+With the pinned engine installed, run these commands from the checkout root.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 import
+py -3 tools/progression_playtest.py --runs 3
+```
+
+Omit `--runs 3` for one pilot. Pilots run sequentially by default. Use
+`--workers 3` for concurrent trials on a machine that can sustain 60 physics
+ticks per second for each pilot. Each run has a 45-minute limit (`--seconds
+2700`) and stops after two minutes without flight progress. This longer
+playtest is opt-in. The short economy checks still run in the regular suite.
+
+Each pilot starts with zero credits in a temporary profile on the game's
+private offline server. The bot turns off the wingman, accepts Scout hunts,
+uses autopilot and auto fire against the nearest Scout, and flies to each
+drop. It returns after a contract or as soon as selling the cargo can fund
+the laser. It sells, repairs if another hunt is needed, and buys and fits
+the laser in `laser2`. A rescue counts toward the time and costs. Closing
+and reopening the client and server checks the item, fitting, wallet,
+cargo and contracts against the ledger. Reload time is excluded.
+
+The runner prints the path to `report.json` and each pilot log under
+`build/validation/progression/`. Review each pilot's timestamped events,
+phase times, sales, repairs and recovery fees. The median includes only
+verified fittings. Any failed or timed-out pilot makes the command fail.
+Compare wall time with simulated time to spot a machine falling behind.
+Spawns and loot vary. The recorded spawn seed alone cannot replay a flight.
+The bot knows the station actions and skips menu browsing and tutorials.
+Use human sessions to judge discoverability and the provisional 15–30 minute
+first-upgrade target in [GAME_PLAN.md](GAME_PLAN.md).
+
 ### Feedback validation
 
 Dated implementation results, benchmark measurements, screenshots and assertion
