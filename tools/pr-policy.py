@@ -41,10 +41,13 @@ def is_binary(path):
 def binary_growth(base_tree, head_tree):
     """Bytes of binary blobs that the head adds or changes, largest first.
 
-    Trees map path to (sha, size). Removed or unchanged files cost nothing.
+    Trees map path to (sha, size). Git stores each blob once, so removed,
+    unchanged, moved or copied files whose content the base already has cost
+    nothing.
     """
+    base_blobs = {sha for sha, _ in base_tree.values()}
     grown = [(path, size) for path, (sha, size) in head_tree.items()
-             if is_binary(path) and base_tree.get(path, (None, 0))[0] != sha]
+             if is_binary(path) and sha not in base_blobs]
     grown.sort(key=lambda item: (-item[1], item[0]))
     return sum(size for _, size in grown), grown
 
@@ -134,7 +137,9 @@ def main():
     pull = event['pull_request']
     repository = os.environ['GITHUB_REPOSITORY']
     token = os.environ['GITHUB_TOKEN']
-    labels = {label['name'] for label in pull.get('labels', [])}
+    # Read labels live: a re-run replays the original event, with its old labels.
+    current = api(f"repos/{repository}/pulls/{pull['number']}", token)
+    labels = {label['name'] for label in current.get('labels', [])}
     # Measure from where the branch left main: later main changes are not this PR's.
     compare = api(f"repos/{repository}/compare/{pull['base']['sha']}...{pull['head']['sha']}", token)
     merge_base = compare['merge_base_commit']['sha']

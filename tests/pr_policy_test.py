@@ -30,6 +30,13 @@ class BinaryGrowthTest(unittest.TestCase):
         self.assertEqual(total, 8 * MB)
         self.assertEqual(grown, [('assets/sector/c.GLB', 5 * MB), ('assets/ui/b.png', 3 * MB)])
 
+    def test_moved_and_copied_content_costs_nothing(self):
+        base = {'assets/ships/a.glb': ('s1', 30 * MB), 'assets/ships/b.glb': ('s2', 30 * MB)}
+        head = {'assets/ships/hulls/a.glb': ('s1', 30 * MB),   # moved
+                'assets/ships/b.glb': ('s2', 30 * MB),
+                'assets/ships/b-copy.glb': ('s2', 30 * MB)}    # copied
+        self.assertEqual(policy.binary_growth(base, head), (0, []))
+
     def test_over_budget_fails_unless_approved(self):
         head = {'assets/sector/station.glb': ('new', policy.BINARY_BUDGET_BYTES + 1)}
         failures, _ = policy.review({}, head, [commit('a')], set())
