@@ -7,12 +7,17 @@ extends SceneTree
 ## --bench-pixels renders the 3D view at that resolution inside a smaller window
 ## (3D render scale above 100%), for displays smaller than the target.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 const OUTPUT := "res://build/validation"
 
 var sector: Sector
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 

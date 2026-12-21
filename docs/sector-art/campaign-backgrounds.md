@@ -54,6 +54,7 @@ Run validation sequentially with a disposable profile. This preserves player pre
 ```powershell
 $godot = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe"
 $env:APPDATA = Join-Path $PWD 'build/backdrop-review-profile'
+$env:DORBIT_TEST_PROFILE = 'isolated'
 powershell -ExecutionPolicy Bypass -File tools/dev.ps1 check
 & $godot --path . --script res://tests/sector_art_preview.gd
 powershell -ExecutionPolicy Bypass -File tools/dev.ps1 build
