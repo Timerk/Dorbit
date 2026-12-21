@@ -257,7 +257,7 @@ static func draw_mesh(kind: String) -> Mesh:
 	var surface := ShaderMaterial.new()
 	if kind == "debris":
 		# Real tumbling hull chunks, not glowing streaks that read as laser bolts.
-		var fragments := CombatVfx.fragment_set()
+		var fragments := DestructionVfx.fragment_set()
 		surface.shader = DEBRIS_SHADER
 		CombatVfx.tune_material("debris_look", surface)
 		fragments.surface_set_material(0, surface)

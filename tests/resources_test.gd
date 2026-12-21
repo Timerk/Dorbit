@@ -39,7 +39,7 @@ func run() -> void:
 		check(server.loot.drops[drop_id]["position"] == alien.position and client.loot.drops.has(drop_id), "%s death drops replicated resources at the wreck" % alien.kind)
 		check(not client.loot.is_presented(drop_id), "%s replicated loot is hidden during its explosion" % alien.kind)
 		var explosions := client.get_children().filter(func(node: Node): return node.is_in_group("destruction_feedback") and node.global_position.is_equal_approx(alien.position))
-		check(explosions.size() == 1 and is_equal_approx(float(explosions[0].get_meta("diameter")), SectorVisuals.destruction_size(alien)), "%s death replicates its modeled explosion size" % alien.kind)
+		check(explosions.size() == 1 and is_equal_approx(explosions[0].diameter, SectorVisuals.destruction_size(alien)), "%s death replicates its modeled explosion size" % alien.kind)
 		var count := server.loot.drops.size()
 		alien.take_damage(alien.max_hull + alien.max_shield + 1.0, ship)
 		check(server.loot.drops.size() == count, "Repeated damage cannot duplicate %s loot" % alien.kind)

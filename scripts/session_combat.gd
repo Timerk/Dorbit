@@ -861,7 +861,7 @@ func apply_player(id: int, data: Dictionary, sequence: int = -1) -> bool:
 	var reset: bool = not same_life or ship.alive != data["alive"]
 	var changed_map := ship.map_id != int(data["map"])
 	if ship.render_enabled and same_life and not changed_map and ship.alive and not data["alive"]:
-		CombatVfx.snapshot_death(ship, data["position"], session.remote_buffers.get(id))
+		DestructionVfx.snapshot_death(ship, data["position"], session.remote_buffers.get(id))
 	ship.set_meta("life", data["life"])
 	ship.map_id = int(data["map"])
 	ship.map_visit = int(data["visit"])
@@ -908,7 +908,7 @@ func apply_alien(data: Dictionary, tick: int = 0) -> void:
 		return
 	var reset: bool = alien.life != data["encounter"] or alien.alive != data["alive"]
 	if alien.render_enabled and alien.alive and not data["alive"] and alien.life == data["encounter"]:
-		CombatVfx.snapshot_death(alien, data["position"], alien.snapshot_buffer)
+		DestructionVfx.snapshot_death(alien, data["position"], alien.snapshot_buffer)
 	if session.sector.target == alien:
 		if not data["alive"]:
 			session.sector.release_destroyed_target(alien)
@@ -973,7 +973,7 @@ func show_laser(start: Vector3, finish: Vector3, hostile: bool, ammo_type: Strin
 @rpc("authority", "call_local", "reliable")
 func show_explosion(location: Vector3, diameter: float, visit: int = -1) -> void:
 	if session.active and not session.sector.dedicated_server and session.receives_map(visit):
-		var victim := CombatVfx.snapshot_victim(session.sector, location, diameter)
+		var victim := DestructionVfx.snapshot_victim(session.sector, location, diameter)
 		SectorVisuals.explosion(session.sector, location, diameter, victim)
 
 
