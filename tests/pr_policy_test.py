@@ -37,6 +37,12 @@ class BinaryGrowthTest(unittest.TestCase):
                 'assets/ships/b-copy.glb': ('s2', 30 * MB)}    # copied
         self.assertEqual(policy.binary_growth(base, head), (0, []))
 
+    def test_copies_of_a_new_blob_count_once(self):
+        head = {'assets/c.glb': ('new', 15 * MB), 'assets/b.glb': ('new', 15 * MB),
+                'assets/a.glb': ('new', 15 * MB)}
+        self.assertEqual(policy.binary_growth({}, head), (15 * MB, [('assets/a.glb', 15 * MB)]))
+        self.assertEqual(policy.review({}, head, [commit('a')], set())[0], [])
+
     def test_over_budget_fails_unless_approved(self):
         head = {'assets/sector/station.glb': ('new', policy.BINARY_BUDGET_BYTES + 1)}
         failures, _ = policy.review({}, head, [commit('a')], set())

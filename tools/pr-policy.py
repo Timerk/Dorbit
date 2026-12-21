@@ -41,13 +41,15 @@ def is_binary(path):
 def binary_growth(base_tree, head_tree):
     """Bytes of binary blobs that the head adds or changes, largest first.
 
-    Trees map path to (sha, size). Git stores each blob once, so removed,
-    unchanged, moved or copied files whose content the base already has cost
-    nothing.
+    Trees map path to (sha, size). Git stores each blob once. Report the
+    first binary path alphabetically for each blob absent from the base.
     """
-    base_blobs = {sha for sha, _ in base_tree.values()}
-    grown = [(path, size) for path, (sha, size) in head_tree.items()
-             if is_binary(path) and sha not in base_blobs]
+    seen = {sha for sha, _ in base_tree.values()}
+    grown = []
+    for path, (sha, size) in sorted(head_tree.items()):
+        if sha not in seen and is_binary(path):
+            grown.append((path, size))
+            seen.add(sha)
     grown.sort(key=lambda item: (-item[1], item[0]))
     return sum(size for _, size in grown), grown
 
@@ -86,7 +88,7 @@ def review(base_tree, head_tree, commits, labels):
     """Failure messages and summary lines for one pull request."""
     failures = []
     growth, grown = binary_growth(base_tree, head_tree)
-    summary = [f'Binary growth: {megabytes(growth)} across {len(grown)} files '
+    summary = [f'Binary growth: {megabytes(growth)} across {len(grown)} distinct blobs '
                f'(budget {megabytes(BINARY_BUDGET_BYTES)}).']
     summary += [f'- {path}: {megabytes(size)}' for path, size in grown[:10]]
     if growth > BINARY_BUDGET_BYTES:
