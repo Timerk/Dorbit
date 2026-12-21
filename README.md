@@ -286,6 +286,13 @@ hides its label below the radar at 960 x 600. Both use the same
 [verification workflow](.agents/skills/verify-dorbit/SKILL.md) and
 [feature map](.agents/skills/verify-dorbit/references/flows.md).
 
+Both agents use the same [progression checks](.agents/skills/verify-dorbit/references/progression.md).
+They run three fresh pilots for economy or combat balance changes, one for
+movement, saves or inventory, and skip the flight for purely visual changes.
+For example, ask `$verify-dorbit compare Scout rewards against the baseline`
+or `/verify-dorbit check that the second laser survives a restart`.
+The agents report balance differences for review and leave tuning to you.
+
 To run focused headless checks yourself, list the Windows groups and pass one
 or more names from the first column. Use `tools/dev.ps1 setup` once on a new PC.
 

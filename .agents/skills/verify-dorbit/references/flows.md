@@ -43,11 +43,11 @@ Rendered scripts below live in `res://tests/` and run through `background`.
   contributors, final kill, wallet and cleared hunt. Separate kill shares
   from the contract bonus. Check the next kill, reconnect, restart and stale
   requests. For an offline save use `offline_economy_test`.
-- **First upgrade.** `economy_test` checks earning from zero, selling minimum
-  loot, buying a laser and retaining it after restart. Kills are staged.
-  `balance_test` measures stationary fights. The separate
-  `contracts_playthrough.gd` starts with upgrade funds. None measures time
-  for a fresh pilot to fly, earn, buy and fit the first upgrade.
+- **First upgrade.** Use the [progression checks](progression.md) for a fresh
+  pilot's time to earn and fit a second Tern I and verify it after restart.
+  `economy_test` stages kills and minimum loot, `balance_test` measures
+  stationary fights and `contracts_playthrough.gd` starts with upgrade funds.
+  Keep those results separate from measured progression time.
 - **Missing save or ammunition.** `pilot_persistence_test` includes
   `combat_journal_test.gd`. Compare the wallet, inventory, ammo and boosts
   before a debit, after it and on reload. Check the durable snapshot and

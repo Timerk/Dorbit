@@ -1,6 +1,6 @@
 ---
 name: verify-dorbit
-description: Reproduce Dorbit gameplay bugs and verify Godot client, HUD, multiplayer, save or performance changes with isolated checks, background playthroughs and evidence. Use for player reports, regression checks and validation of a Dorbit change.
+description: Reproduce Dorbit bugs and verify gameplay, progression, economy, combat balance, flight, inventory, saves, HUD, multiplayer or performance changes. Use for player reports, regression checks and first-upgrade playtests with baseline comparisons.
 ---
 
 # Verify Dorbit
@@ -21,6 +21,12 @@ profiles and local test servers. Keep live pilots and deployments out of tests.
 3. For a fix, capture the failure before editing when possible. Rerun the same
    path after the change and check an adjacent case. On an already changed
    checkout, preserve the user's work and say if no baseline was available.
+
+For first-upgrade playtests or changes to rewards, prices, loot, contracts,
+combat balance, ship stats, movement, autopilot, saving or inventory, follow the
+[progression checks](references/progression.md) alongside the focused groups.
+Choose the run count before editing so you can measure a balance baseline.
+Skip the long flight for purely visual, shader or unrelated UI changes.
 
 ## Run the smallest relevant check
 
