@@ -1,11 +1,16 @@
 extends SceneTree
 ## Render real sector views with an isolated profile; capture evidence and frame timings.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var sector: Sector
 var output := "res://build/validation/sector-art"
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 
