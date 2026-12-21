@@ -187,7 +187,7 @@ func _ready() -> void:
 			_scout_hook = SectorVisuals.effect_mesh(self, "fragment_scout_hook", "debris_material", Vector3.ZERO, Vector3.ONE)
 			_scout_hook.set_instance_shader_parameter("heat", 0.0)
 			_scout_hook.set_instance_shader_parameter("rim_paint", FLIGHT_RIMS[kind])
-			_scout_hook.transform = CombatVfx.scout_mount(0.0)
+			_scout_hook.transform = DestructionVfx.scout_mount(0.0)
 	set_process(not _flight_surfaces.is_empty())
 
 
@@ -236,7 +236,7 @@ func _process(delta: float) -> void:
 		_bank = lerpf(_bank, lean, 1.0 - exp(-delta * 5.2))
 		model.basis = Basis(Vector3.FORWARD, _bank) * Basis(Vector3.RIGHT, -0.32 * _bank)
 		var reach := 0.0 if reduced else smoothstep(36.0, 110.0, distance)
-		_scout_hook.transform = model.transform * CombatVfx.scout_mount(reach)
+		_scout_hook.transform = model.transform * DestructionVfx.scout_mount(reach)
 	var lift := smoothstep(60.0, 110.0, distance)
 	if is_equal_approx(lift, _flight_lift):
 		return
