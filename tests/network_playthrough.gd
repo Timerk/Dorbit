@@ -1,11 +1,16 @@
 extends SceneTree
 ## Run two processes with -- host / -- client to exercise real input and rendering.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var sector: Sector
 var failures: int = 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 
