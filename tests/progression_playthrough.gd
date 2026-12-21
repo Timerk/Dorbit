@@ -141,6 +141,7 @@ func fly_trip() -> void:
 	var target: Alien
 	var kills := pilot.kills
 	var balance := pilot.credits
+	var story_step: int = pilot.story_state()["step"]
 	var contract: Dictionary = pilot.active_contracts["scout"]
 	var cargo := CargoResources.units(pilot.cargo)
 	var last_progress := elapsed
@@ -152,11 +153,24 @@ func fly_trip() -> void:
 		if elapsed - last_progress > 120.0:
 			reason = "No flight progress for two minutes"
 			return
+		# A route can cross a story site on the way to a Scout. Attribute only
+		# a confirmed step's published reward, even if a kill shares the tick.
+		var payout := {}
+		var current_step: int = pilot.story_state()["step"]
+		if current_step != story_step:
+			if current_step != story_step + 1 or Story.state(ledger(pilot)["equipment"])["step"] != current_step:
+				reason = "Unexpected story progress"
+				return
+			var step := Story.STEPS[story_step]
+			payout = {"objective": step["id"], "story_cr": step["credits"], "income": step["credits"]}
+			balance += int(step["credits"])
+			story_step = current_step
 		if not pilot.player.alive:
 			Input.action_release("forward")
 			deaths += 1
 			var fee := mini(balance, Sector.RESPAWN_FEE)
-			event("destroyed", {"cost": fee})
+			payout["cost"] = fee
+			event("destroyed", payout)
 			if not await wait_until(func(): return pilot.player.alive):
 				reason = "Rescue failed"
 			elif pilot.credits != balance - fee:
@@ -175,9 +189,16 @@ func fly_trip() -> void:
 			contract = next
 			balance = pilot.credits
 			kills = pilot.kills
-			event("kill", {"scout": target.alien_id, "income": reward, "completed": completed})
+			payout["income"] = reward + int(payout.get("story_cr", 0))
+			payout.merge({"scout": target.alien_id, "completed": completed})
+			event("kill", payout)
 			stage = "pickup"
 			last_progress = elapsed
+		elif not payout.is_empty():
+			if pilot.credits != balance:
+				reason = "Unexpected story reward"
+				return
+			event("story_reward", payout)
 		if stage == "pickup":
 			if CargoResources.units(pilot.cargo) > cargo:
 				cargo = CargoResources.units(pilot.cargo)
@@ -293,6 +314,7 @@ func upgrade() -> void:
 
 func progress() -> Dictionary:
 	return {"credits": pilot.credits, "contracts": pilot.active_contracts, "cargo": pilot.cargo,
+		"story": pilot.story_state(),
 		"ship": pilot.session.combat.inventory["active_ship"],
 		"items": pilot.session.combat.inventory["items"]}.duplicate(true)
 
@@ -301,6 +323,7 @@ func matches_progress(expected: Dictionary) -> bool:
 	var record := ledger(pilot)
 	var ship: String = record["equipment"]["active_ship"]
 	var saved := {"credits": record["credits"], "contracts": record["contracts"],
+		"story": Story.state(record["equipment"]),
 		"cargo": record["cargo"][ship], "ship": ship, "items": record["equipment"]["items"]}
 	var combat := pilot.session.local_authority.server.session.combat
 	var live: Dictionary = combat.records[pilot.multiplayer.get_unique_id()]

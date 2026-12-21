@@ -367,9 +367,11 @@ private offline server. The bot turns off the wingman, accepts Scout hunts,
 uses autopilot and auto fire against the nearest Scout, and flies to each
 drop. It returns after a contract or as soon as selling the cargo can fund
 the laser. It sells, repairs if another hunt is needed, and buys and fits
-the laser in `laser2`. A rescue counts toward the time and costs. Closing
-and reopening the client and server checks the item, fitting, wallet,
-cargo and contracts against the ledger. Reload time is excluded.
+the laser in `laser2`. A rescue counts toward the time and costs. If a
+flight crosses a story objective, the log identifies its reward separately
+from Scout income. Closing and reopening the client and server checks the
+item, fitting, wallet, cargo, contracts and story progress against the ledger.
+Reload time is excluded.
 
 The runner prints the path to `report.json` and each pilot log under
 `build/validation/progression/`. Review each pilot's timestamped events,
