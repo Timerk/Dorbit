@@ -34,6 +34,8 @@ static var _trail_surface: ShaderMaterial
 static var _throat_surface: ShaderMaterial
 
 var ship: Pilot
+## When this exhaust last flashed a boost burst; CombatVfx rate-limits them.
+var boost_burst_msec := -CombatVfx.BOOST_BURST_INTERVAL_MSEC
 var drive: ShipFinish.Drive
 var ion_color: Color
 var lens_color: Color
