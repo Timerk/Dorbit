@@ -15,6 +15,16 @@ func same(a: Variant, b: Variant) -> bool:
 	return typeof(a) == typeof(b) and a == b
 
 
+## The position a viewer decodes. The codec rounds each map-relative axis half
+## away from zero (roundi); Vector3.snapped rounds halves up, so negative exact
+## halves, which small float32 positions often hit, would differ by one step.
+func wire_position(position: Vector3, map: int) -> Vector3:
+	var relative := position - SectorMaps.origin(map)
+	for axis in 3:
+		relative[axis] = roundi(relative[axis] * SnapshotCodec.POSITION_SCALE) / SnapshotCodec.POSITION_SCALE
+	return relative + SectorMaps.origin(map)
+
+
 func round_trip_player(id: int, data: Dictionary, extras: Dictionary = {}) -> Dictionary:
 	var entry := SnapshotCodec.player_entry(id, data, 65535, extras)
 	var packet := SnapshotCodec.encode_world(7, 3, 4242, {SnapshotCodec.player_key(entry): entry})[0]
@@ -116,9 +126,15 @@ func run() -> void:
 	var alien_entry := SnapshotCodec.alien_entry(alien, 9)
 	var alien_packet := SnapshotCodec.encode_world(9, 0, 1, {SnapshotCodec.alien_key(alien_entry): alien_entry})[0]
 	world = SnapshotCodec.decode_world(alien_packet)
-	alien["position"] = alien["position"].snapped(Vector3.ONE / SnapshotCodec.POSITION_SCALE)
+	alien["position"] = wire_position(alien["position"], enemy.map_id)
 	alien["since_hit"] = minf(alien["since_hit"], SnapshotCodec.HIT_TIME_LIMIT)
 	check(world["aliens"][enemy.alien_id]["profile"] == 9 and same(SnapshotCodec.alien_state(world["aliens"][enemy.alien_id], SnapshotCodec.alien_profile(alien)), alien), "Alien state and profile revision pack and unpack")
+	# Negative exact halves round away from zero on the wire.
+	alien["position"] = SectorMaps.origin(enemy.map_id) + Vector3(-4.509765625, 12.0, -0.001953125)
+	var half_entry := SnapshotCodec.alien_entry(alien, 9)
+	var half_world := SnapshotCodec.decode_world(SnapshotCodec.encode_world(9, 0, 1, {SnapshotCodec.alien_key(half_entry): half_entry})[0])
+	var half_position: Vector3 = SnapshotCodec.alien_state(half_world["aliens"][enemy.alien_id], SnapshotCodec.alien_profile(alien))["position"]
+	check(half_position.is_equal_approx(SectorMaps.origin(enemy.map_id) + Vector3(-4.51171875, 12.0, -0.00390625)), "Negative half-step alien positions round away from zero")
 	check(SnapshotCodec.decode_world(alien_packet.slice(0, 8)).is_empty() and SnapshotCodec.decode_world(alien_packet + PackedByteArray([0])).is_empty(), "Short or oversized packets are rejected")
 
 	# Ten pilots and five aliens fit one datagram and shrink at least fivefold.
