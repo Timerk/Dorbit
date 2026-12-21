@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('setup', 'import', 'check', 'build', 'web', 'run', 'background', 'editor', 'bot')]
+    [ValidateSet('setup', 'import', 'check', 'verify', 'build', 'web', 'run', 'background', 'editor', 'bot')]
     [string]$Task = 'run'
 )
 
@@ -159,6 +159,20 @@ function Get-ProtocolFingerprint([string]$Executable, [string]$Label) {
     return $fingerprints[0]
 }
 
+if ($Task -eq 'verify') {
+    if ($args.Count -eq 1 -and $args[0] -eq '--list') {
+        $plan = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'check-suites.json') | ConvertFrom-Json
+        foreach ($group in $plan.windows) {
+            $scripts = $group.checks | ForEach-Object { $_[0] } | Select-Object -Unique
+            Write-Output ("{0}  {1}" -f $group.name, ($scripts -join ', '))
+        }
+        exit 0
+    }
+    if (-not $args.Count -or ($args -match '^-')) {
+        throw 'Usage: tools/dev.ps1 verify --list | verify GROUP [GROUP ...]'
+    }
+}
+
 if ($Task -eq 'setup') {
     if (-not (Test-GodotInstall $engineDir)) { Install-Godot }
     Write-Host "Godot: $engine"
@@ -180,6 +194,11 @@ switch ($Task) {
         Invoke-ProjectImport
         & python (Join-Path $PSScriptRoot 'check-game.py') $engine --suite windows
         if ($LASTEXITCODE -ne 0) { throw 'Game validation failed.' }
+    }
+    'verify' {
+        Invoke-ProjectImport
+        & python (Join-Path $PSScriptRoot 'check-game.py') $engine --suite windows --groups @args
+        if ($LASTEXITCODE -ne 0) { throw 'Focused game validation failed.' }
     }
     'build' {
         Get-ExportTemplates @('windows_release_x86_64.exe', 'windows_debug_x86_64.exe')

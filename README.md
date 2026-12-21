@@ -188,7 +188,7 @@ Setup is needed only once. To produce `build/windows/Dorbit.exe`, replace `run` 
 
 ### Sharing imports between Windows worktrees
 
-Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 import` before the first direct Godot invocation in a new worktree. This headless step needs Python and Git. Local `check`, `build`, `web` and the first `background` launch also use it. Existing imports stay in place for Godot's normal incremental scan.
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 import` before the first direct Godot invocation in a new worktree. This headless step needs Python and Git. Local `check`, `verify`, `build`, `web` and the first `background` launch also use it. Existing imports stay in place for Godot's normal incremental scan.
 
 Worktrees of the same Git repository share one snapshot under `%LOCALAPPDATA%\Dorbit\import-cache`. The first cold import populates it. Concurrent starts wait for that import, then copy matching files into their own `.godot/imported` directories. Source, import settings, tracked dependencies, project context and output hashes must match. Godot still runs on every import. To bypass sharing for a session, set `$env:DORBIT_NO_IMPORT_CACHE = '1'`. This leaves existing local imports intact. CI manages its own cache.
 
@@ -277,6 +277,27 @@ Committed ship, alien and sector assets are included; Blender is only needed to
 regenerate art, not to run or build the game.
 
 ## Validation
+
+### Verify a player report
+
+Use `$verify-dorbit` in Codex or `/verify-dorbit` in Claude Code, followed by
+the behavior to check. For example, ask whether toggling autopilot shows and
+hides its label below the radar at 960 x 600. Both use the same
+[verification workflow](.agents/skills/verify-dorbit/SKILL.md) and
+[feature map](.agents/skills/verify-dorbit/references/flows.md).
+
+To run focused headless checks yourself, list the Windows groups and pass one
+or more names from the first column. Use `tools/dev.ps1 setup` once on a new PC.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 verify --list
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 verify hunting_contracts_test economy_test
+```
+
+Each run imports the project, preserves each group's temporary profile across
+its restart checks and prints a fresh `build/validation/verify-windows-*/checks.json`
+path. Use the background replay below for screenshots. The full `check` command
+still runs every group and writes `build/validation/checks-windows.json`.
 
 ### Existing gameplay checks
 
