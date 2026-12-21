@@ -61,6 +61,7 @@ To reproduce the views, run the gallery with a disposable profile.
 
 ```powershell
 $godot = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe"
+$env:DORBIT_TEST_PROFILE = 'isolated'
 $env:APPDATA = Join-Path $PWD 'build/env-art-profile'
 & $godot --path . --script res://tests/visual_gallery.gd -- --gallery-tag=review --gallery-environment
 $env:APPDATA = Join-Path $PWD 'build/env-art-outpost-gl'

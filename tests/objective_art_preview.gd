@@ -1,12 +1,17 @@
 extends SceneTree
 ## Rendered review of story objective visuals: waypoint gate, scan field, recorder and burst.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var sector: Sector
 var camera: Camera3D
 var output := "res://build/validation/objective-review"
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 

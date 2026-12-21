@@ -46,9 +46,12 @@ class SchemaParityTest(unittest.TestCase):
         """
         root = Path(__file__).resolve().parents[1]
         engine = resolve_engine(root)
-        result = subprocess.run(
-            [engine, "--headless", "--path", str(root), "--script", "res://tests/provisioning_schema.gd"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        # Godot test scripts refuse the real profile, so give this one its own.
+        with tempfile.TemporaryDirectory() as profile:
+            environment = dict(os.environ, APPDATA=profile, XDG_DATA_HOME=profile, DORBIT_TEST_PROFILE="isolated")
+            result = subprocess.run(
+                [engine, "--headless", "--path", str(root), "--script", "res://tests/provisioning_schema.gd"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=environment)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, output)
         self.assertNotIn("ERROR:", output, output)
