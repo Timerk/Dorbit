@@ -142,8 +142,6 @@ func run() -> void:
 
 # A flood of ledger requests reaches the store only within the peer's budget.
 func check_request_budget(server: Sector, client: Sector, id: int) -> void:
-	# The shared network test setup lifts the budget; this check needs it.
-	RequestBudget.enforced = true
 	var budget := RequestBudget.new()
 	var allowed := 0
 	for request in range(25):
@@ -160,6 +158,8 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	ship.time_since_hit = 6
 	store.commit({"pilot0": 10_000_000})
 	server.session.combat.sync_lab_accounts()
+	# make_sector lifts each test server's budget; this check needs it.
+	server.session.combat.budget.enabled = true
 	server.session.combat.budget.forget(id)
 	var writes := [0]
 	store.replacement_trace = func(destination: String, _marks: PackedInt64Array, replaced: bool) -> void:
@@ -196,4 +196,4 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 		check(store.pilots["pilot0"]["equipment"]["revision"] == revision + 1 and combat.station_message != RequestBudget.BUSY, "Paced station request %d is accepted after a flood" % request)
 		await settle(0.1)
 	store.replacement_trace = Callable()
-	RequestBudget.enforced = false
+	server.session.combat.budget.enabled = false

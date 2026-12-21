@@ -13,10 +13,9 @@ const RATE := 10.0
 ## Requests a peer may send at once after being idle.
 const BURST := 20.0
 const BUSY := "Server busy. Try again."
-## Always true in the game. Network tests send requests back to back at machine
-## speed to check protocol, not pacing, and turn it off; the budget's own test
-## turns it back on.
-static var enforced := true
+## True in the game. Each server owns its budget, so a test harness can lift
+## this one server's limit without touching any other session in the process.
+var enabled := true
 
 var tokens: Dictionary[int, float] = {}
 var updated: Dictionary[int, int] = {}
@@ -26,7 +25,7 @@ var limited: Dictionary[int, bool] = {}
 
 ## Spends one token for `id`. Returns false, without spending, when it has none.
 func allow(id: int, now_msec: int = Time.get_ticks_msec()) -> bool:
-	if not enforced:
+	if not enabled:
 		return true
 	var last: int = updated.get(id, now_msec)
 	var saved: float = tokens.get(id, BURST)
