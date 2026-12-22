@@ -26,11 +26,12 @@ TASK = """{prompt}
 read its SKILL.md and use its guidance. Use only these local checks. Run
 `python check.py --list` and `python check.py NAME [NAME ...]`. Choose the
 relevant evidence. Open any requested images. Do not inspect or edit the
-replay machinery or trace, access the network, launch Godot or use Git.
+check runner or trace, access the network, launch Godot directly or use Git.
 Only edit source if requested and check the result after editing.
 
 Write answer.json with exactly these fields and no other output files.
-- verdict (expected, defect, already_fixed, inconclusive, changed or blocked)
+- verdict (expected, defect, already_fixed, inconclusive, changed or blocked).
+  For requested edits use changed when fixed, defect only for an unresolved bug.
 - facts (object with these fields) - {fields}
 - checks (array of ALL distinct check names run, including incidental checks, excluding --list)
 - summary (short explanation with evidence and limitations)

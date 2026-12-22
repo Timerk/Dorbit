@@ -183,6 +183,22 @@ class EvalTest(unittest.TestCase):
         self.assertIn("missing evidence", row["issues"])
         self.assertEqual(row["unexpected_files"], ["trace.jsonl"])
 
+    def test_locked_reply_retries_without_duplicating_results(self):
+        trial = self.prepare("click")
+        original = Path.replace
+        attempts = []
+
+        def temporarily_locked(path, destination):
+            attempts.append(path)
+            if len(attempts) == 1:
+                raise PermissionError("transient sharing violation")
+            return original(path, destination)
+
+        with patch.object(Path, "replace", temporarily_locked):
+            self.answer(trial)
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(self.report(0)["results"][0]["retries"], 0)
+
     def test_independent_assessments(self):
         trial = self.prepare("upgrade")
         folder, answer = self.answer(trial)

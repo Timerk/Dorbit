@@ -40,6 +40,23 @@ def dispatch(trial, names, engine):
     return rows
 
 
+def publish(request, response):
+    pending = request.with_suffix(".writing")
+    with pending.open("x", encoding="utf-8") as file:
+        json.dump(response, file)
+    # Windows readers can briefly hold the file open without delete sharing.
+    # Retry only the rename, never the engine probe or the private trace append.
+    for attempt in range(21):
+        try:
+            pending.replace(request.with_suffix(".reply"))
+            return
+        except PermissionError:
+            if attempt == 20:
+                pending.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05)
+
+
 def service(batch, plan, engine):
     for label, trial in plan["trials"].items():
         folder = Path(trial["folder"])
@@ -51,21 +68,20 @@ def service(batch, plan, engine):
             try:
                 names = json.loads(safe_read(request))
                 rows = dispatch(trial, names, engine)
-                with (batch / (label + ".jsonl")).open("a", encoding="utf-8") as trace:
-                    for row in rows:
-                        trace.write(json.dumps(row) + "\n")
                 output = "\n".join(f"[{r['check']}] {r['observation']}" for r in rows)
                 response = {"output": output}
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                rows = []
                 response = {"error": str(error)}
-            request.unlink(missing_ok=True)
-            pending = request.with_suffix(".writing")
             try:
-                with pending.open("x", encoding="utf-8") as file:
-                    json.dump(response, file)
-                pending.replace(request.with_suffix(".reply"))
-            except OSError:
+                request.unlink(missing_ok=True)
+                publish(request, response)
+            except OSError as error:
+                print(f"Check delivery failed for {label}: {error}", flush=True)
                 continue
+            with (batch / (label + ".jsonl")).open("a", encoding="utf-8") as trace:
+                for row in rows:
+                    trace.write(json.dumps(row) + "\n")
 
 
 def serve(batch, engine, stop=None):
