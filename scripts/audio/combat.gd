@@ -246,7 +246,7 @@ func wreck_detail(kind: String, diameter: float) -> String:
 	# An explosion can precede the death snapshot. A unique catalog size
 	# still lets the sound carry the faction timbre without inferring a kill.
 	if kind.is_empty():
-		kind = CombatVfx.wreck_kind(diameter)
+		kind = DestructionVfx.wreck_kind(diameter)
 	for gate: String in RESONANCES:
 		var info := GalaxyGates.info(gate)
 		if kind == info["boss"]:
