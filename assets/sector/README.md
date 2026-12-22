@@ -7,6 +7,9 @@ Original models and textures generated for Dorbit by
   each with imported LODs. A maximum radius of 0.98 keeps them inside the
   existing spherical collision envelopes.
 - `asteroid-belt-0/1/2.glb`: 320-triangle distant versions of the same families.
+- `patrol/`: the sandstone kit, stranded machinery and collectors of Outer Patrol,
+  which replace the rocks above in M2. See [its sources](patrol/README.md).
+- `patrol-quarry.glb`: M2's bucket wheel, headworks, haul roads and depot.
 - `rock-albedo.png`, `rock-normal.png` and `rock-orm.png`: 512 px triplanar
   bakes shared across all maps. The packed map uses red for cavity occlusion,
   green for perceptual roughness and blue for mineral reflectivity.
