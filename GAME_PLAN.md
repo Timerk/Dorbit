@@ -2303,6 +2303,9 @@ Engineering upgrades individual equipment copies up to +10 with guaranteed
 results, credits and refined Foundry materials. Exploration unlocks advanced
 engineering. Pilots choose specializations, and upgrades stay with an item
 through fitting, storage and player trades. Personal research stays separate.
+Before committing, pilots can compare both paths in the Hangar and preview any
+future rank, including locked ranks. The read-only plan shows fitted ship effects,
+survey requirements and cumulative costs. Each purchase advances one rank.
 The current build has 46 story steps including the original 16. The four
 restoration chapters have two construction milestones each. The finale crosses
 the network. A pilot can encounter 16 discoveries independently of the campaign.

@@ -1,5 +1,5 @@
 extends RefCounted
-## The left Hangar column. Slots and storage stay available to compare copies.
+## The left Hangar column always quotes one step, independently of the rank planner.
 
 const MATERIALS := ["credits", "prometid", "duranium", "promerium", "seprom"]
 const Rules := Equipment.Engineering
@@ -14,6 +14,8 @@ const DESCRIPTIONS := {
 
 var screen: ShipEquipment
 var panel: PanelContainer
+var planner := preload("res://scripts/engineering_planner.gd").new()
+var plan_button: Button
 var title: Label
 var track: Array[ColorRect] = []
 var hint: Label
@@ -29,6 +31,7 @@ var bill_rows: Array[Label] = []
 var held: Array[Label] = []
 var required: Array[Label] = []
 var fee_label: Label
+var next_cost: Label
 var rack: HBoxContainer
 var empty: VBoxContainer
 var level_bar: HBoxContainer
@@ -39,6 +42,8 @@ var current_id := ""
 var path := ""
 var target := ""
 var last_display: Array = []
+var pressed_quote: Array = []
+var last_inventory: Dictionary = {}
 
 
 func build(owner: ShipEquipment, body: Control) -> void:
@@ -52,7 +57,9 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	var heading := HBoxContainer.new()
 	rows.add_child(heading)
 	StationUi.heading(heading, "ENGINEERING", 18, StationUi.AMBER).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rank = StationUi.heading(heading, "", 16, FlightHud.CYAN)
+	plan_button = StationUi.button(heading, "PLAN RANKS", toggle_plan)
+	plan_button.tooltip_text = "Compare specializations and total costs up to +10."
+	plan_button.hide()
 	empty = VBoxContainer.new()
 	empty.alignment = BoxContainer.ALIGNMENT_CENTER
 	empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -80,7 +87,11 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	identity.alignment = BoxContainer.ALIGNMENT_CENTER
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rack.add_child(identity)
-	title = StationUi.text(identity, "", 24)
+	var name_row := HBoxContainer.new()
+	identity.add_child(name_row)
+	title = StationUi.text(name_row, "", 23)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rank = StationUi.heading(name_row, "", 16, FlightHud.CYAN)
 	title.add_theme_font_override("font", StationUi.BOLD)
 	hint = StationUi.text(identity, "", 16, StationUi.MUTED)
 	level_bar = HBoxContainer.new()
@@ -116,8 +127,8 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	rows.add_child(costs)
 	costs.add_child(Control.new())
 	fee_label = StationUi.text(costs, "FOUNDRY", 15, StationUi.MUTED)
-	for heading_text in ["HELD", "COST"]:
-		amount(heading_text, StationUi.MUTED)
+	amount("HELD", StationUi.MUTED)
+	next_cost = amount("", StationUi.MUTED)
 	for key in MATERIALS:
 		var icon := TextureRect.new()
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -135,9 +146,12 @@ func build(owner: ShipEquipment, body: Control) -> void:
 		required.append(amount("", FlightHud.CYAN))
 	notice = StationUi.text(rows, "", 16, StationUi.AMBER)
 	buy = StationUi.button(rows, "", purchase)
+	buy.button_down.connect(func(): pressed_quote = last_display)
 	StationUi.primary(buy)
 	buy.add_theme_font_size_override("font_size", 18)
 	buy.custom_minimum_size.y = 42
+	planner.build(body, select_rank)
+	panel.hidden.connect(reset_selection)
 	panel.hide()
 
 
@@ -160,13 +174,14 @@ func draw_mount() -> void:
 
 func show_costs(bill: Dictionary, credits: int, stock: Dictionary, discount: int) -> void:
 	fee_label.text = "FOUNDRY" if discount == 0 else "FEES  -%d%%" % discount
+	next_cost.text = "+%s COST" % target
 	for i in bill_rows.size():
 		var key: String = MATERIALS[i]
 		var need: int = bill["credits"] if i == 0 else bill["stock"].get(key, 0)
 		var have: int = credits if i == 0 else stock.get(key, 0)
 		for j in costs.columns:
 			costs.get_child((i + 1) * costs.columns + j).visible = need > 0
-		held[i].text = StationShop.credits_text(have)
+		held[i].text = "—" if i > 0 and stock.is_empty() else StationShop.credits_text(have)
 		required[i].text = StationShop.credits_text(need)
 		required[i].add_theme_color_override("font_color", FlightHud.CYAN if have >= need else FlightHud.RED)
 
@@ -191,36 +206,100 @@ func stat_value(item: Dictionary) -> String:
 
 
 func choose(index: int) -> void:
+	if not paths[index].is_visible_in_tree() or current_id != screen.selected_item:
+		return
 	path = paths[index].text
 	paths[index].set_pressed_no_signal(true)
 	refresh()
 
 
 func purchase() -> void:
-	if not buy.disabled and current_id == screen.selected_item:
+	if not buy.is_visible_in_tree() or buy.disabled:
+		return
+	# A reply or a different selection can arrive between press and release.
+	refresh()
+	if not buy.disabled and is_same(pressed_quote, last_display):
 		screen.sector.session.combat.request_station("engineer", current_id, path, target)
+	pressed_quote = []
+
+
+func reset_selection() -> void:
+	if planner.panel.visible:
+		close_plan()
+	last_display = []
+	pressed_quote = []
+	last_inventory = {}
+	current_id = ""
+	path = ""
+	buy.disabled = true
+
+
+func close_plan() -> void:
+	planner.panel.hide()
+	screen.equipment_panels.show()
+	plan_button.text = "PLAN RANKS"
+	plan_button.tooltip_text = "Compare specializations and total costs up to +10."
+
+
+func toggle_plan() -> void:
+	if not plan_button.is_visible_in_tree() or current_id != screen.selected_item:
+		return
+	if planner.panel.visible:
+		close_plan()
+		plan_button.grab_focus()
+		return
+	screen.equipment_panels.hide()
+	screen.clear_proposal()
+	planner.panel.show()
+	plan_button.text = "BACK TO GEAR"
+	plan_button.tooltip_text = "Close the preview and show slots and storage."
+	select_rank(Rules.MAX_LEVEL)
+	if planner.panel.visible:
+		planner.ranks.back().grab_focus()
+
+
+func select_rank(value: int) -> void:
+	if planner.panel.is_visible_in_tree() and current_id == screen.selected_item:
+		planner.rank = value
+		planner.ranks[value - 1].set_pressed_no_signal(true)
+		refresh()
 
 
 func refresh() -> void:
 	var inventory := screen.inventory()
-	var item: Dictionary = inventory["items"].get(screen.selected_item, {})
+	var item: Dictionary = inventory.get("items", {}).get(screen.selected_item, {})
 	var stock: Dictionary = screen.sector.session.combat.lab_snapshot.get("inventory", {})
 	var credits := screen.sector.credits
 	var blocked := StationUi.blocker(screen.sector)
 	var intel := int(inventory.get("expedition", {}).get("intel", 0))
 	var level := int(item.get("level", 0))
 	var discount := ExpeditionSites.discount(Expedition.state(inventory))
-	var display := [screen.selected_item, level, item.get("model"), item.get("specialization"), path, credits, stock, blocked, intel, discount]
-	if display == last_display:
-		return
-	last_display = display
 	var options := Rules.choices(item)
-	if current_id != screen.selected_item or not path in options:
+	var changed := current_id != screen.selected_item
+	if changed or not path in options:
 		path = "" if options.is_empty() else options[0]
 	current_id = screen.selected_item
 	path = item.get("specialization", path)
 	var available := not options.is_empty()
 	var can_advance := available and level < Rules.MAX_LEVEL
+	if planner.panel.visible and (changed or not can_advance):
+		var focus := panel.get_viewport().gui_get_focus_owner()
+		if focus != null and (planner.panel.is_ancestor_of(focus) or panel.is_ancestor_of(focus)):
+			(plan_button if can_advance else screen.engineering_button).grab_focus()
+		close_plan()
+	var boosts := screen.sector.player.resource_boosts
+	var display := [screen.selected_item, level, item.get("model"), item.get("specialization"), item.get("ship"), item.get("slot"),
+		path, credits, stock, blocked, intel, discount, inventory.get("revision"), planner.panel.visible, planner.rank]
+	if planner.panel.visible:
+		display.append(Research.state(inventory))
+		for group: String in ["lasers", "shields", "engines"]:
+			display.append(ResourceBoosts.bonus(boosts, group))
+		display.append(ResourceBoosts.remaining(boosts, "lasers"))
+	if is_same(inventory, last_inventory) and display == last_display:
+		return
+	last_inventory = inventory
+	last_display = display.duplicate(true)
+	plan_button.visible = can_advance
 	for i in track.size():
 		track[i].color = StationUi.AMBER if i < level else (FlightHud.CYAN if i == level else StationUi.LINE)
 	for i in paths.size():
@@ -240,7 +319,7 @@ func refresh() -> void:
 	hint.horizontal_alignment = title.horizontal_alignment
 	for control: Control in [change, costs, notice, buy]:
 		control.visible = can_advance
-	buy.disabled = true
+	buy.disabled = not can_advance
 	if not available:
 		return
 	var model: String = item["model"]
@@ -250,22 +329,27 @@ func refresh() -> void:
 		MenuMotion.fade_in(art, MenuMotion.PAGE_FADE, 0.0, MenuMotion.CARD_ALPHA)
 	title.text = Equipment.MODELS[model]["name"]
 	rank.text = "+%d / %d" % [level, Rules.MAX_LEVEL]
-	hint.text = "Specialization is permanent" if level == 0 else "%s  /  Permanent" % path
+	var location := "Stored" if item["ship"].is_empty() else "Fitted"
+	hint.text = location + "  /  " + ("First choice is permanent" if level == 0 else "%s is permanent" % path)
 	if not can_advance:
 		StationUi.show_art(max_art, model, false)
-		hint.text = "%s  /  Maximum\n%s" % [path, bonus(item)]
+		hint.text = "%s  /  %s  /  Maximum\n%s" % [location, path, bonus(item)]
 		return
 	target = str(level + 1)
 	var proposed := item.duplicate()
 	proposed.merge({"specialization": path, "level": level + 1}, true)
 	show_change(item, proposed)
 	show_costs(Rules.cost(item, inventory), credits, stock, discount)
+	if blocked.is_empty() and stock.is_empty():
+		blocked = "Foundry stock unavailable."
 	if blocked.is_empty():
 		blocked = Rules.blocker(inventory, item, path, credits, stock)
 	notice.text = blocked if not blocked.is_empty() else ("Surveys for +6     %d / 3" % intel if intel < 3 else "Advanced engineering unlocked")
 	notice.add_theme_color_override("font_color", FlightHud.RED if not blocked.is_empty() else StationUi.MUTED)
-	buy.text = "UPGRADE TO +%s  /  %s" % [target, path.to_upper()]
+	buy.text = "UPGRADE TO +%s   /   %s" % [target, path.to_upper()]
 	buy.disabled = not blocked.is_empty()
+	if planner.panel.visible:
+		planner.display(inventory, current_id, boosts, credits, stock)
 
 
 static func number(value: float) -> String:
