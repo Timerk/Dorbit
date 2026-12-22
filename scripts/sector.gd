@@ -522,13 +522,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.navigation.open_overview(event.is_action_pressed("field_journal"))
 		return
 	if event.is_action_pressed("multiplayer_menu") and not browser:
-		hud.contract_panel.hide()
+		hud.quests.hide()
 		shop.hide()
 		equipment_menu.hide()
 		session.open_menu()
 		return
 	if event.is_action_pressed("contracts") and (session.active or StationUi.offline_preview(self)):
-		hud.toggle_contracts()
+		hud.quests.toggle_contracts()
 		return
 	if event.is_action_pressed("station_shop"):
 		if shop.visible:
@@ -546,7 +546,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if preflight:
 			main_menu.show_home()
 			return
-		hud.contract_panel.hide()
+		hud.quests.hide()
 		if equipment_menu.visible:
 			equipment_menu.close()
 			return
