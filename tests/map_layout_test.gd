@@ -32,7 +32,7 @@ func run() -> void:
 		var point := enemy.home_position
 		query.transform = Transform3D(Basis.IDENTITY, point)
 		var clear := server.get_world_3d().direct_space_state.intersect_shape(query).is_empty()
-		clear = clear and point.length() + float(enemy.tuning()["leash"]) < Sector.MAP_RADIUS
+		clear = clear and point.length() + float(enemy.tuning()["leash"]) <= Sector.CORE_RADIUS - 35.0
 		clear = clear and point.distance_to(Sector.STATION_POSITION) > float(enemy.tuning()["detection"]) + Sector.PROTECTION_RADIUS
 		for other: Alien in server.aliens.values():
 			clear = clear and (other == enemy or point.distance_to(other.home_position) >= 180)
@@ -42,6 +42,18 @@ func run() -> void:
 		front = front or point.z < -150
 		back = back or point.z > 150
 	check(above and below and front and back, "Homes fill three dimensions on both sides of the station")
+	var patrol := server.aliens[2]
+	var surveyed := {}
+	for roll in range(20):
+		server.relocate_alien(patrol)
+		var near_site := false
+		for slot in [2, 3]:
+			var center := ExpeditionSites.point(0, slot) + Vector3.BACK * 125
+			if patrol.home_position.distance_to(center) <= 70.0:
+				near_site = true
+				surveyed[slot] = true
+		check(near_site and server.alien_home_clear(patrol.home_position, patrol), "Survey patrol keeps a clear home near a deep site")
+	check(surveyed.size() == 2, "Both deep sites can receive the survey patrol")
 	var home := enemy.home_position
 	ship.position = home + Vector3(0, 0, 50)
 	enemy.take_damage(enemy.max_hull + enemy.max_shield + 1, ship)
@@ -82,7 +94,7 @@ func run() -> void:
 	client.tick_radiation(client.player, 10)
 	check(client.player.hull == local_health, "Client cannot apply radiation damage")
 	ship.reset_health()
-	ship.position = Vector3(0, 1300, 0)
+	ship.position = Vector3(0, Sector.MAP_RADIUS + 100, 0)
 	server.tick_radiation(ship, 1)
 	var after_first := ship.hull + ship.shield
 	server.tick_radiation(ship, 1)
@@ -91,11 +103,11 @@ func run() -> void:
 	ship.reset_health()
 	server.tick_radiation(ship, 2)
 	check(is_equal_approx(combined, ship.hull + ship.shield), "Damage integral is independent of simulation step size")
-	ship.position = Vector3(0, 1190, 0)
+	ship.position = Vector3(0, Sector.MAP_RADIUS - 10, 0)
 	server.tick_radiation(ship, 0.1)
 	check(ship.radiation_exposure == 0, "Re-entry immediately resets exposure")
 	ship.reset_health()
-	ship.position = Vector3(0, 1300, 0)
+	ship.position = Vector3(0, Sector.MAP_RADIUS + 100, 0)
 	server.tick_radiation(ship, 30)
 	check(not ship.alive and server.session.combat.records[id]["respawn"] > 0, "Prolonged exposure enters normal authoritative rescue")
 	server.session.combat.tick(3.1)

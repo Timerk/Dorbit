@@ -9,7 +9,8 @@ const PROTECTION_RADIUS: float = REPAIR_RADIUS
 const RESPAWN_FEE: int = 10
 ## Seconds from destruction to rescue at the outpost.
 const RESPAWN_SECONDS: float = 3.0
-const MAP_RADIUS: float = 1200.0
+const MAP_RADIUS: float = 4000.0
+const CORE_RADIUS: float = 1200.0
 const BOUNDARY_WARNING_DISTANCE: float = 120.0
 const RADIATION_BASE_RATE: float = 0.01
 const RADIATION_RAMP_RATE: float = 0.005
@@ -25,6 +26,7 @@ var player: Pilot
 var aliens: Dictionary[int, Alien] = {}
 var world_aliens: Dictionary[int, Alien] = {}
 var map_id: int = 0
+var construction := PackedByteArray([0, 0, 0, 0])
 ## The gate arena whose Outpost 01 portal is open in this sector, or -1. The
 ## server's gate run sets it; clients take it from the replicated run state.
 var open_rift: int = -1
@@ -311,29 +313,35 @@ func setup_pilot() -> void:
 		player.fired.connect(on_laser.bind(player))
 
 
-## Every map's aliens exist from the start, one map per step.
+## Permanent patrols and arena pools exist from the start, one map per step.
 func setup_aliens(map: int) -> void:
 	map_rosters[map] = {}
 	var kinds: Array = SectorMaps.MAPS[map]["aliens"]
 	for index in kinds.size():
-		var id := map * 100 + index
-		var enemy := Alien.new()
-		enemy.alien_id = id
-		enemy.map_id = map
-		enemy.name = "Alien%d" % id
-		enemy.kind = kinds[index]
-		enemy.home_position = SectorMaps.origin(map)
-		enemy.position = enemy.home_position
-		enemy.render_enabled = not dedicated_server
-		world_aliens[id] = enemy
-		map_rosters[map][id] = enemy
-		add_child(enemy)
+		var enemy := create_alien(map, map * 100 + index, kinds[index])
 		if SectorMaps.MAPS[map].get("instance", false):
 			GateRun.dormant(enemy)
 		elif dedicated_server or not client_only:
 			relocate_alien(enemy)
-		enemy.destroyed.connect(on_destroyed)
-		enemy.fired.connect(on_laser.bind(enemy))
+
+
+func create_alien(map: int, id: int, kind: String) -> Alien:
+	var enemy := Alien.new()
+	enemy.alien_id = id
+	enemy.map_id = map
+	enemy.name = "Alien%d" % id
+	enemy.kind = kind
+	enemy.home_position = SectorMaps.origin(map)
+	enemy.position = enemy.home_position
+	enemy.render_enabled = not dedicated_server
+	world_aliens[id] = enemy
+	map_rosters[map][id] = enemy
+	if map == map_id:
+		aliens[id] = enemy
+	add_child(enemy)
+	enemy.destroyed.connect(on_destroyed)
+	enemy.fired.connect(on_laser.bind(enemy))
+	return enemy
 
 
 func setup_roster() -> void:
@@ -505,13 +513,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_tree().quit()
 		return
 	if hud.navigation.overview.visible:
-		if event.is_action_pressed("pause_game") or event.is_action_pressed("sector_map"):
+		if event.is_action_pressed("pause_game") or event.is_action_pressed("sector_map") or event.is_action_pressed("field_journal"):
 			hud.navigation.close_overview()
 		return
-	if event.is_action_pressed("sector_map") and not preflight:
+	if (event.is_action_pressed("sector_map") or event.is_action_pressed("field_journal")) and not preflight:
 		if main_menu.visible:
 			set_paused(false)
-		hud.navigation.open_overview()
+		hud.navigation.open_overview(event.is_action_pressed("field_journal"))
 		return
 	if event.is_action_pressed("multiplayer_menu") and not browser:
 		hud.contract_panel.hide()
@@ -563,6 +571,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("jump_gate"):
 		session.request_jump()
+		return
+	if event.is_action_pressed("relay_jump"):
+		session.request_relay()
 		return
 	for index in hud.ammo_bar.config.slots.size():
 		if event.is_action_pressed("quickslot_%d" % (index + 1)):
@@ -718,7 +729,9 @@ func _physics_process(delta: float) -> void:
 	validate_target()
 	player.tick_combat(delta)
 	if player.alive:
-		player.fly_command(delta, read_flight_movement(delta), Input.is_action_pressed("boost") and not autopilot.enabled)
+		player.time_since_attack += delta
+		var movement := read_flight_movement(delta)
+		player.fly_command(delta, movement, Input.is_action_pressed("boost") and not autopilot.enabled, read_cruise())
 		tick_radiation(player, delta)
 		if objective_stage == 0 and player.position.distance_to(STATION_POSITION) > PROTECTION_RADIUS:
 			objective_stage = 1
@@ -752,7 +765,7 @@ func _process(_delta: float) -> void:
 func tick_radiation(ship: Pilot, delta: float) -> void:
 	if not ship.simulation_authority:
 		return
-	if not ship.alive or ship.position.distance_to(SectorMaps.origin(ship.map_id)) <= MAP_RADIUS:
+	if not ship.alive or ship.position.distance_to(SectorMaps.origin(ship.map_id)) <= flight_radius(ship.map_id):
 		ship.radiation_exposure = 0.0
 		return
 	# Integrate the increasing rate so damage does not depend on tick frequency.
@@ -760,6 +773,10 @@ func tick_radiation(ship: Pilot, delta: float) -> void:
 	ship.radiation_exposure += delta
 	var fraction := RADIATION_BASE_RATE * delta + RADIATION_RAMP_RATE * (exposure * delta + delta * delta * 0.5)
 	ship.take_damage(ship.max_hull * fraction, null)
+
+
+static func flight_radius(map: int) -> float:
+	return CORE_RADIUS if GalaxyGates.is_arena(map) else MAP_RADIUS
 
 
 ## Keep-out volumes around static colliders for alien homes: spheres as
@@ -788,7 +805,7 @@ func alien_home_clear(point: Vector3, enemy: Alien, obstacles: Variant = null) -
 		if point.distance_to(SectorMaps.gate_position(enemy.map_id, destination)) < float(enemy.tuning()["detection"]) + SectorMaps.PROTECTION_RADIUS + 35.0:
 			return false
 	for other: Alien in world_aliens.values():
-		if other != enemy and other.map_id == enemy.map_id and point.distance_to(other.home_position) < 180.0:
+		if other != enemy and other.map_id == enemy.map_id and (other.alive or not other.interceptor) and point.distance_to(other.home_position) < 180.0:
 			return false
 	for obstacle: Variant in (home_obstacles() if obstacles == null else obstacles):
 		if obstacle is AABB:
@@ -801,10 +818,18 @@ func alien_home_clear(point: Vector3, enemy: Alien, obstacles: Variant = null) -
 
 func relocate_alien(enemy: Alien) -> void:
 	# Fixed identities/types bound population; each life gets a new server-owned home.
-	var radius := MAP_RADIUS - float(enemy.tuning()["leash"]) - 35.0
+	# One scout patrol covers either of the two deep survey sites. Keep the
+	# remaining encounters in the old hunting grounds near the transit gates.
+	var center := SectorMaps.origin(enemy.map_id)
+	var radius := CORE_RADIUS - float(enemy.tuning()["leash"]) - 35.0
+	if enemy.alien_id % 100 == 2 and not GalaxyGates.is_arena(enemy.map_id):
+		center = ExpeditionSites.point(enemy.map_id, spawn_rng.randi_range(2, 3)) + Vector3.BACK * 125
+		radius = 70.0
 	var obstacles := home_obstacles()
 	for attempt in range(256):
-		var point := SectorMaps.origin(enemy.map_id) + Vector3(spawn_rng.randf_range(-radius, radius), spawn_rng.randf_range(-radius, radius), spawn_rng.randf_range(-radius, radius))
+		var point := center + Vector3(spawn_rng.randf_range(-radius, radius), spawn_rng.randf_range(-radius, radius), spawn_rng.randf_range(-radius, radius))
+		if point.distance_squared_to(center) > radius * radius:
+			continue
 		if alien_home_clear(point, enemy, obstacles):
 			enemy.home_position = point
 			enemy.position = point
@@ -984,6 +1009,12 @@ func read_flight_movement(delta: float) -> Vector3:
 	return movement
 
 
+func read_cruise() -> bool:
+	if paused or auto_fire:
+		return false
+	return autopilot.cruise if autopilot.enabled else Input.is_action_pressed("cruise")
+
+
 func repair_blocker(ship: Pilot = null) -> String:
 	if ship == null:
 		ship = player
@@ -1031,6 +1062,16 @@ func story_state() -> Dictionary:
 	return Story.state(inventory) if session.active and not inventory.is_empty() else {}
 
 
+## Predictable orbits need no snapshot buffer delay. Use the smoothed server
+## timeline between packets and sample the same phase for art, HUD and steering.
+func story_site() -> Dictionary:
+	var clock := session.clock
+	var tick := float(session.net_stats.server_tick)
+	if clock.synced:
+		tick = clock.render_tick() + clock.delay * ServerClock.TICK_RATE + Engine.get_physics_interpolation_fraction()
+	return Story.site(story_state(), map_id, tick)
+
+
 func notify(message: String) -> void:
 	if not preflight and not released_hint.is_empty() and toast == released_hint and toast_time > 5.0 and message != released_hint:
 		message += " " + released_hint
@@ -1065,6 +1106,14 @@ func release_flight_hint() -> void:
 func build_maps() -> void:
 	# Physics exists for every map before alien relocation or the first snapshot.
 	for map: int in SectorMaps.MAPS:
+		if not GalaxyGates.is_arena(map):
+			var solids := Node3D.new()
+			solids.name = "ExpeditionTerrain%d" % map
+			add_child(solids)
+			FieldTerrain.build(solids, map, false)
+			ExpeditionLandmarks.build(site_node(solids, "Hub", ExpeditionSites.hub(map)), map, 0, false)
+			for slot in ExpeditionSites.SLOTS:
+				SurveyArt.build(site_node(solids, "Survey%d" % slot, ExpeditionSites.point(map, slot)), map, slot, false)
 		if map != 0:
 			var terrain := Node3D.new()
 			terrain.name = "Map%dTerrain" % (map + 1)
@@ -1088,6 +1137,50 @@ func build_maps() -> void:
 		build_map_visuals(0)
 
 
+func site_node(parent: Node3D, label: String, point: Vector3) -> Node3D:
+	var node := Node3D.new()
+	node.name = label
+	node.position = point
+	parent.add_child(node)
+	return node
+
+
+func set_construction(stages: PackedByteArray) -> void:
+	if construction == stages:
+		return
+	for map in stages.size():
+		if stages[map] == construction[map]:
+			continue
+		construction[map] = stages[map]
+		if map_scenery.has(map):
+			update_hub(map)
+	if is_instance_valid(hud):
+		hud.navigation.contact_cache_map = -1
+	if map_scenery.has(0):
+		var field := get_node("Field0") as Node3D
+		var old := field.get_node_or_null("Retrofit")
+		if old:
+			field.remove_child(old)
+			old.queue_free()
+		StationRetrofit.decorate(site_node(field, "Retrofit", STATION_POSITION), stages)
+
+
+func update_hub(map: int) -> void:
+	# Stage meshes all share the same collision hull, even during a fly-through.
+	var root := get_node("Field%d" % map) as Node3D
+	var old := root.get_node_or_null("Hub")
+	if old:
+		root.remove_child(old)
+		old.queue_free()
+	var hub := site_node(root, "Hub", ExpeditionSites.hub(map))
+	ExpeditionLandmarks.decorate(hub, map, construction[map])
+	FieldActivity.decorate(hub, map, construction[map])
+	preload("res://scripts/facility_detail.gd").decorate(hub, map, construction[map])
+	if construction[map] >= 2:
+		var beacon := site_node(hub, "Beacon", ExpeditionSites.relay(map) - hub.position)
+		SurveyArt.relay(beacon)
+
+
 func build_map_visuals(map: int) -> void:
 	if dedicated_server or (map != 0 and map_scenery.has(map)) or get_node_or_null("Map%dGates" % (map + 1)) != null:
 		return
@@ -1108,6 +1201,14 @@ func build_map_visuals(map: int) -> void:
 			model.rotation = Vector3(index*0.71, index*1.13, index*0.37)
 			SectorVisuals.apply_surface(model, surfaces[index % 3])
 			rocks.add_child(model)
+	if not GalaxyGates.is_arena(map):
+		var field := site_node(self, "Field%d" % map, Vector3.ZERO)
+		map_scenery[map].append(field)
+		FieldTerrain.build(field, map, true)
+		update_hub(map)
+		for slot in ExpeditionSites.SLOTS:
+			var site := site_node(field, "Survey%d" % slot, ExpeditionSites.point(map, slot))
+			SurveyArt.decorate(site, map, slot)
 	var gates := Node3D.new()
 	gates.name = "Map%dGates" % (map + 1)
 	add_child(gates)
@@ -1152,10 +1253,13 @@ func activate_map(map: int) -> void:
 				loot.apply_drop(id, loot.drops[id])
 	if is_instance_valid(hud):
 		hud.navigation.waypoint_key = "station" if map == 0 else "gate%d" % SectorMaps.links(map, open_rift).keys()[0]
+		hud.navigation.manual_waypoint = false
+		hud.navigation.guided_step = -1
 		hud.navigation.reset_view()
 		hud.navigation.close_overview(false)
 	SectorBackdrop.activate(self, map)
 	RenderPipeline.configure_planet_light(self, SectorBackdrop.THEMES[map])
+	player.camera.far = SectorBackdrop.camera_far(map)
 
 
 # Shows an Outpost 01 galaxy gate only while the server reports its run open.

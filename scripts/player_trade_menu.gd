@@ -184,7 +184,7 @@ func clear_rows(list: VBoxContainer) -> void:
 
 
 func item_text(item: Dictionary) -> String:
-	var text: String = Equipment.MODELS[item["model"]]["name"]
+	var text := Equipment.Engineering.label(item)
 	if item.has("enabled"):
 		text += " / " + ("Auto on" if item["enabled"] else "Auto off")
 	if item.has("ammo_type"): text += " / " + Ammunition.TYPES[item["ammo_type"]]["name"]
@@ -228,7 +228,7 @@ func refresh() -> void:
 			check.icon = StationUi.texture(item["model"])
 			check.expand_icon = true
 			check.add_theme_constant_override("icon_max_width", 42)
-			check.tooltip_text = StationUi.bonus(item["model"])
+			check.tooltip_text = ShipEquipment.EngineeringPanel.bonus(item)
 			check.button_pressed = selected.has(id)
 			check.toggled.connect(func(on: bool):
 				if on: selected[id] = true
@@ -244,7 +244,7 @@ func refresh() -> void:
 			StationUi.art(row, item["model"], Vector2(42, 42)).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			var label := StationUi.text(row, item_text(item), 17)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			label.tooltip_text = StationUi.bonus(item["model"])
+			label.tooltip_text = ShipEquipment.EngineeringPanel.bonus(item)
 		if other_items.get_child_count() == 0:
 			StationUi.text(other_items, "No items offered", 16, StationUi.MUTED)
 		other_credits.text = StationShop.credits_text(state.get("other", {}).get("credits", 0)) + " CR"

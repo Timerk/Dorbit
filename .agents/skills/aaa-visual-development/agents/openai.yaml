@@ -1,0 +1,4 @@
+interface:
+  display_name: "AAA Visual Development"
+  short_description: "Build and inspect concept-led 3D game assets"
+  default_prompt: "Use $aaa-visual-development to turn my approved concept into a 3D asset and check it in gameplay."

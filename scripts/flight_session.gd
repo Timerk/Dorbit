@@ -9,7 +9,7 @@ const LAUNCH_CONFIRMATION := "Launched at Outpost 01."
 const INPUT_TIMEOUT_TICKS: int = InputBuffer.TIMEOUT_TICKS
 const CONNECT_TIMEOUT: float = 10.0
 # Bump when packet contents or shared physics change without an RPC signature change.
-const NETWORK_SCHEMA: int = 28
+const NETWORK_SCHEMA: int = 30
 ## ENet packet throttle for every server/client peer: [interval ms,
 ## acceleration, deceleration]. ENet's default deceleration (2) discards
 ## unreliable packets at the sender whenever one round trip exceeds the
@@ -95,6 +95,7 @@ var preview_tools_enabled: bool = false
 var preview_pilots: PackedStringArray = []
 var lab_clock: float = 0.0
 var jump_pending := false
+var prompt_after := 0
 var jump_cover: CanvasLayer
 var jump_until: Dictionary[int, int] = {}
 ## Netcode measurements; see NetStats. Clients feed and the F8 overlay reads them.
@@ -847,6 +848,9 @@ func ready_for_flight(docked: bool = false) -> void:
 		stop_for_save_failure()
 		return
 	combat.publish_inventory(id)
+	if sector.dedicated_server:
+		sector.construction = Expedition.stages(store.pilots)
+		construction_state.rpc_id(id, sector.construction)
 	combat.gate_state.rpc_id(id, combat.gate.state_for(id))
 	combat.loot_state.rpc_id(id, loot_for_map(0), ships[id].map_visit)
 	status = "Server on UDP %d. Players: %d/%d" % [host_port, ships.size(), MAX_PLAYERS]
@@ -1048,19 +1052,17 @@ func flight_launched(id: int, location: Vector3) -> void:
 		sector.main_menu.hide_pages()
 		menu.hide()
 		sector.set_paused(false)
-		sector.notify(launch_notice())
+		sector.notify(LAUNCH_CONFIRMATION)
 		if DisplayServer.get_name() != "headless":
 			BayDeparture.play(sector)
 	elif sector.departure != null:
 		sector.departure.join_launch(ships[id])
 
 
-## The steering reminder, unless an open Controls pop-up already teaches it.
-func launch_notice() -> String:
-	var sites := sector.story_sites
-	if is_instance_valid(sites) and is_instance_valid(sector.hud) and sector.hud.layout.shown("tutorial") and sites.tips.any(func(row: Array) -> bool: return "steer" in row[0]):
-		return LAUNCH_CONFIRMATION
-	return LAUNCH_CONFIRMATION + " Hold %s to steer." % GameSettings.binding_text("steer")
+## This local timer only suppresses premature prompts. The server still
+## decides whether a requested transfer is legal.
+func transit_ready() -> bool:
+	return not jump_pending and sector.player.alive and not sector.preflight and Time.get_ticks_msec() >= prompt_after
 
 
 func peer_left(id: int) -> void:
@@ -1139,7 +1141,7 @@ func tick(delta: float) -> void:
 			benchmark_phases["industry_us"] = Time.get_ticks_usec() - phase_started
 			phase_started = Time.get_ticks_usec()
 		if not sector.dedicated_server and sector.player.alive:
-			sector.player.fly_command(delta, movement, boost)
+			sector.player.fly_command(delta, movement, boost, sector.read_cruise())
 		for id: int in ships:
 			var ship := ships[id]
 			if ship.get_meta("docked", false):
@@ -1267,7 +1269,8 @@ func simulate_pilot(id: int, delta: float) -> void:
 	if not ship.rotation.is_equal_approx(ship.sim_rotation):
 		ship.sim_rotation = ship.rotation
 	# Idle pilots hold their facing and brake.
-	ship.simulate_input(delta, movement, input.get("boost", false), input.get("facing", ship.rotation))
+	var cruise: bool = input.get("cruise", false) and not combat.remote_firing(id)
+	ship.simulate_input(delta, movement, input.get("boost", false), input.get("facing", ship.rotation), cruise)
 	ship.rotation = ship.sim_rotation
 	ship.present_motion(delta, movement)
 
@@ -1283,7 +1286,7 @@ func predict_local(delta: float, movement: Vector3, boost: bool) -> void:
 			send_snapshot_ack()
 		return
 	prediction.reconcile(ship, delta, net_stats)
-	prediction.predict(ship, delta, movement, boost)
+	prediction.predict(ship, delta, movement, boost, sector.read_cruise())
 	net_stats.inputs_sent += 1
 	if prediction.client_tick % FlightPrediction.SEND_INTERVAL_TICKS == 0:
 		var enemy := sector.target as Alien
@@ -1319,6 +1322,9 @@ func send_snapshot_ack() -> void:
 ## ends, so nothing from the previous flight can steer or fire.
 func clear_commands(id: int) -> void:
 	commands.erase(id)
+	if ships.has(id):
+		ships[id].cruising = false
+		ships[id].cruise_braking = false
 	if input_buffers.has(id):
 		input_buffers[id].reset()
 
@@ -1408,6 +1414,9 @@ func send_snapshot() -> void:
 func owner_extras(id: int) -> Dictionary:
 	var ship := ships[id]
 	var extras := {"rounds": combat.ammo_rounds(id), "rockets": ship.rockets.state(), "turn_budget": ship.turn_budget}
+	extras["cruising"] = ship.cruising
+	extras["cruise_braking"] = ship.cruise_braking
+	extras["attack_locked"] = ship.time_since_attack < Pilot.DRIVE_LOCKOUT
 	if input_buffers.has(id):
 		var buffer := input_buffers[id]
 		extras["ack"] = maxi(buffer.last_seq, 0)
@@ -1470,7 +1479,7 @@ func flight_inputs(packet: PackedByteArray) -> void:
 		return
 	var buffer: InputBuffer = input_buffers.get_or_add(id, InputBuffer.new())
 	for input: Dictionary in decoded["inputs"]:
-		buffer.receive(input["seq"], {"movement": input["movement"].limit_length(), "boost": input["boost"], "facing": input["facing"]})
+		buffer.receive(input["seq"], {"movement": input["movement"].limit_length(), "boost": input["boost"], "cruise": input["cruise"], "facing": input["facing"]})
 	var newest: Dictionary = decoded["inputs"][-1]
 	if newest["seq"] >= int(commands.get(id, {}).get("seq", -1)):
 		commands[id] = {
@@ -1581,7 +1590,7 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 		else:
 			var authoritative := {"position": data["position"], "rotation": data["rotation"], "energy": data["energy"],
 				"velocity": data["velocity"] if ship.alive else Vector3.ZERO}
-			for key: String in ["ack", "input_depth", "turn_budget"]:
+			for key: String in ["ack", "input_depth", "turn_budget", "cruising", "cruise_braking", "attack_locked"]:
 				if data.has(key):
 					authoritative[key] = data[key]
 			if reset or not received_snapshot:
@@ -1592,6 +1601,9 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 				ship.energy = data["energy"]
 				ship.sim_rotation = data["rotation"]
 				ship.turn_budget = authoritative.get("turn_budget", ship.turn_budget)
+				ship.cruising = authoritative.get("cruising", false)
+				ship.cruise_braking = authoritative.get("cruise_braking", false)
+				ship.attack_locked = authoritative.get("attack_locked", false)
 				prediction.last_ack = maxi(prediction.last_ack, int(authoritative.get("ack", 0)))
 			else:
 				# Rewind and replay in the next physics tick (FlightPrediction.reconcile).
@@ -1661,6 +1673,7 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 	profile_revisions.clear()
 	jump_pending = false
 	jump_until.clear()
+	prompt_after = 0
 	send_clock = 0.0
 	if sector.dedicated_server:
 		status = message
@@ -1743,6 +1756,33 @@ func map_event(method: String, arguments: Array, map: int) -> void:
 			Callable(combat, "rpc_id").callv([id, method] + args)
 
 
+func refresh_construction() -> void:
+	if not sector.dedicated_server:
+		return
+	var latest := Expedition.stages(store.pilots)
+	if latest == sector.construction:
+		return
+	sector.construction = latest
+	construction_state.rpc(latest)
+
+
+@rpc("authority", "call_remote", "reliable")
+func construction_state(stages: PackedByteArray) -> void:
+	if active:
+		sector.set_construction(stages)
+
+
+func request_relay() -> void:
+	if jump_pending or not active or sector.paused or sector.preflight or not sector.player.alive:
+		return
+	var life := int(sector.player.get_meta("life", 0))
+	if multiplayer.is_server():
+		sector.notify(jump(1, life, sector.map_id))
+	else:
+		jump_pending = true
+		jump_request.rpc_id(1, life, sector.map_id)
+
+
 func request_jump() -> void:
 	if jump_pending or sector.paused or sector.preflight or not sector.player.alive:
 		return
@@ -1754,7 +1794,7 @@ func request_jump() -> void:
 			nearest = distance
 			destination = map
 	if destination < 0:
-		sector.notify("Fly within 50 m of a gate, then press %s to jump." % GameSettings.binding_text("jump_gate"))
+		sector.notify("Fly within 50 m of a gate to jump.")
 		return
 	if not sector.map_scenery.has(destination) and DisplayServer.get_name() != "headless":
 		# Present a frame before synchronous geometry construction on first entry.
@@ -1836,6 +1876,8 @@ func jump(id: int, life: int, destination: int) -> String:
 	var ship := ships[id]
 	if life != combat.records[id]["life"] or not ship.alive or ship.get_meta("docked", false):
 		return "Jump unavailable for this flight."
+	if destination == ship.map_id and not GalaxyGates.is_arena(destination):
+		return relay_jump(id, ship)
 	if not SectorMaps.links(ship.map_id, sector.open_rift).has(destination):
 		return "No gate connects these maps."
 	if ship.position.distance_to(SectorMaps.gate_position(ship.map_id, destination)) > SectorMaps.JUMP_RADIUS:
@@ -1857,13 +1899,35 @@ func jump(id: int, life: int, destination: int) -> String:
 	return ""
 
 
-## Moves a living pilot to another map's arrival point, invalidating the previous visit.
-func transfer(id: int, destination: int) -> void:
+func relay_jump(id: int, ship: Pilot) -> String:
+	var map := ship.map_id
+	if sector.construction[map] == 3:
+		return "Relay jammed. Hold still within 42 m of the local beacon to recalibrate."
+	if sector.construction[map] != 2:
+		return "Restore %s in the campaign to unlock local jumps." % ExpeditionSites.NAMES[map]
+	if Time.get_ticks_msec() < jump_until.get(id, 0) or not ship.drive_available():
+		return "Relay stabilizing. Stay out of combat for five seconds."
+	var hub := ExpeditionSites.hub(map)
+	var beacon := ExpeditionSites.relay(map)
+	var arrival := hub
+	if ship.position.distance_to(hub) <= ExpeditionSites.RELAY_RANGE:
+		arrival = beacon
+	elif ship.position.distance_to(beacon) > ExpeditionSites.RELAY_RANGE:
+		return "Fly within 65 m of %s or the local beacon." % ExpeditionSites.NAMES[map]
+	var slot := int(ship.get_meta("spawn_slot", 0))
+	arrival += Vector3((slot % 5 - 2) * 7.0, floori(slot / 5.0) * 7.0, 0)
+	jump_until[id] = Time.get_ticks_msec() + int(SectorMaps.JUMP_COOLDOWN * 1000)
+	transfer(id, map, arrival)
+	return ""
+
+
+## Gate and local relay transits both invalidate the previous visit.
+func transfer(id: int, destination: int, arrival: Vector3 = Vector3.INF) -> void:
 	var ship := ships[id]
 	var source := ship.map_id
 	ship.map_id = destination
 	ship.map_visit += 1
-	ship.position = SectorMaps.arrival(destination, source, int(ship.get_meta("spawn_slot", 0)))
+	ship.position = SectorMaps.arrival(destination, source, int(ship.get_meta("spawn_slot", 0))) if arrival == Vector3.INF else arrival
 	ship.velocity = Vector3.ZERO
 	ship.rotation = Vector3.ZERO
 	ship.radiation_exposure = 0.0
@@ -1874,17 +1938,17 @@ func transfer(id: int, destination: int) -> void:
 	clear_commands(id)
 	for enemy: Alien in sector.world_aliens.values():
 		enemy.contributors.erase(id)
-	announce_map_change(id)
+	announce_map_change(id, source == destination)
 
 
-func announce_map_change(id: int) -> void:
+func announce_map_change(id: int, local_relay: bool = false) -> void:
 	for peer_id in multiplayer.get_peers():
-		map_changed.rpc_id(peer_id, id, player_state(id, peer_id == id), snapshot_sequence)
-	map_changed(id, player_state(id, id == multiplayer.get_unique_id()), snapshot_sequence)
+		map_changed.rpc_id(peer_id, id, player_state(id, peer_id == id), snapshot_sequence, local_relay)
+	map_changed(id, player_state(id, id == multiplayer.get_unique_id()), snapshot_sequence, local_relay)
 
 
 @rpc("authority", "call_local", "reliable")
-func map_changed(id: int, data: Dictionary, sequence: int) -> void:
+func map_changed(id: int, data: Dictionary, sequence: int, local_relay: bool = false) -> void:
 	if not active or not ships.has(id) or int(data["life"]) < int(ships[id].get_meta("life", 0)):
 		return
 	var ship := ships[id]
@@ -1901,12 +1965,11 @@ func map_changed(id: int, data: Dictionary, sequence: int) -> void:
 	remote_buffers.erase(id)
 	player_sequences[id] = maxi(player_sequences.get(id, -1), sequence)
 	if ship == sector.player:
-		sector.activate_map(ship.map_id)
 		if not multiplayer.is_server():
 			sector.loot.clear()
 		combat.ammo_sequence = maxi(combat.ammo_sequence, sequence)
 		jump_pending = false
-		finish_local_jump()
+		finish_local_jump(local_relay)
 	if multiplayer.is_server() and id != 1:
 		combat.loot_state.rpc_id(id, loot_for_map(ship.map_id), ship.map_visit)
 
@@ -1919,14 +1982,12 @@ func loot_for_map(map: int) -> Dictionary:
 	return result
 
 
-static func arrival_notice(map: int, include_hint := true) -> String:
-	var arrival := "Arrived at %s." % SectorMaps.MAPS[map]["name"]
-	if include_hint:
-		arrival += " Gates are protected; press %s nearby to return." % GameSettings.binding_text("jump_gate")
-	return arrival
+static func arrival_notice(map: int) -> String:
+	return "Arrived at %s." % SectorMaps.MAPS[map]["name"]
 
 
-func finish_local_jump() -> void:
+func finish_local_jump(local_relay: bool = false) -> void:
+	prompt_after = Time.get_ticks_msec() + int(SectorMaps.JUMP_COOLDOWN * 1000)
 	sector.player.velocity = Vector3.ZERO
 	sector.player.pending_look = Vector2.ZERO
 	sector.player.radiation_exposure = 0.0
@@ -1937,8 +1998,10 @@ func finish_local_jump() -> void:
 	sector.set_paused(false)
 	CombatVfx.reset(sector)
 	var arena := GalaxyGates.for_map(sector.map_id)
-	if not arena.is_empty():
-		sector.notify("Entered the %s. The gate behind you returns to M1 between waves (%s)." % [GalaxyGates.info(arena)["arena"], GameSettings.binding_text("jump_gate")])
+	if local_relay:
+		sector.notify("Local transit complete  /  %s" % ExpeditionSites.NAMES[sector.map_id])
+	elif not arena.is_empty():
+		sector.notify("Entered the %s. The exit opens between waves." % GalaxyGates.info(arena)["arena"])
 	else:
 		sector.notify(arrival_notice(sector.map_id))
 	WarpTransit.play(sector)
