@@ -252,6 +252,15 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		# Ships on other maps, docked or destroyed stay hidden but keep processing.
+		# Skip their trail rebuild and start fresh, as after a jump, when shown again.
+		if tracking:
+			tracking = false
+			clear_trail()
+			centerlines.clear()
+			half_widths.clear()
+		return
 	if delta > 0.0 and is_instance_valid(ship):
 		track(delta)
 		present()
