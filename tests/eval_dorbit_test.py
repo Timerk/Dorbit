@@ -2,6 +2,7 @@
 import argparse
 from contextlib import ExitStack, redirect_stdout
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,31 @@ SKILL = ROOT / ".agents/skills/eval-dorbit"
 with patch.object(sys, "path", [str(SKILL / "scripts"), *sys.path]):
     import evaluate as runner
     import coordinator
+
+
+@unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE to exercise Godot")
+class LiveGodotTest(unittest.TestCase):
+    def test_live_godot_matches_grading_keys(self):
+        engine = Path(os.environ["DORBIT_EVAL_ENGINE"]).resolve(strict=True)
+
+        def result(case, state, check):
+            return coordinator.probe(engine, check, runner.variants(case)[state])
+
+        slots = runner.LIVE["slots"]["facts"]
+        self.assertEqual(result("slots", "before", "swap"), slots["broken"])
+        self.assertEqual(result("slots", "after", "swap"), slots["repaired"])
+        self.assertEqual(result("slots", "after", "invalid_index")["unchanged"], slots["invalid_unchanged"])
+        scale = runner.LIVE["scale"]["facts"]
+        self.assertEqual(result("scale", "before", "choices")["accepts_1.25"], scale["accepted_before"])
+        choices = result("scale", "after", "choices")
+        self.assertEqual(choices["accepts_1.25"], scale["accepted_after"])
+        self.assertEqual(choices["labels"][choices["steps"].index(1.25)], scale["label"])
+        self.assertEqual(result("scale", "after", "narrow_window")["960x900_stretch_1_step_1.25"], scale["narrow_scale"])
+        starter = result("ammo", "before", "starter")
+        shop = result("ammo", "before", "shop")
+        self.assertEqual(dict(inventory_valid=starter["valid"], x4_rounds=starter["inventory"]["x4"],
+                              x4_blocked=bool(shop["blocker_x4"]), x3_blocked=bool(shop["blocker_x3"])),
+                         runner.LIVE["ammo"]["facts"])
 
 
 class EvalTest(unittest.TestCase):
