@@ -43,24 +43,41 @@ Each cell shows mean **percentage of starting hull plus shield missing at termin
 | Wisp | 22.2 → 22.7 | 22.7 → 29.4 | 22.7 → 14.0 | 5.1 → 8.9 | 22.7 → 13.2 | 5.1 → 3.7 | 1.71 |
 | Veilcaster | 92.9 → 100.0 (0/32) | 93.2 → 100.0 (0/32) | 93.1 → 100.0 (0/32) | 3.6 → 65.7 | 93.1 → 67.8 (31/32) | 3.6 → 2.6 | 1.48 |
 | Ascendant | 100.0 → 100.0 (0/32) | 100.0 → 100.0 (0/32) | 100.0 → 100.0 (0/32) | 6.0 → 100.0 (0/32) | 99.7 → 99.8 (0/32) | 3.0 → 18.8 (31/32) | 1.00 |
-| Scout + Scout | 3.8 → 4.1 (29/32) | 4.8 → 8.5 | 4.1 → 2.2 | 0.2 → 0.5 | 4.1 → 2.8 | 0.2 → 0.2 | 1.50 |
-| Heavy + Scout + Sentinel | 42.9 → 52.9 | 54.4 → 63.8 | 53.0 → 58.6 | 5.0 → 26.7 | 53.0 → 43.5 | 5.0 → 6.7 | 1.22 |
+| Scout + Scout | 3.8 → 4.2 (29/32) | 4.8 → 9.3 | 4.1 → 2.2 | 0.2 → 0.5 | 4.1 → 2.7 | 0.2 → 0.2 | 1.54 |
+| Heavy + Scout + Sentinel | 42.9 → 52.9 | 54.4 → 63.4 | 53.0 → 58.5 | 5.0 → 25.4 | 53.0 → 43.5 | 5.0 → 6.7 | 1.22 |
 | Spireguard + Shardling + Shardling | 31.8 → 35.6 | 31.8 → 34.8 | 32.9 → 35.8 | 9.8 → 24.1 | 32.9 → 28.2 | 9.8 → 12.9 | 1.27 |
-| Bulwark + Husk + Husk | 31.6 → 40.1 | 33.4 → 41.7 | 33.4 → 38.1 | 15.3 → 19.2 | 33.4 → 24.4 | 15.3 → 10.4 | 1.64 |
-| Veilcaster + Wisp + Wisp | 82.6 → 98.2 (10/32) | 85.1 → 98.6 (22/32) | 85.0 → 91.8 | 46.3 → 62.4 | 85.0 → 59.1 | 46.3 → 30.1 | 1.66 |
+| Bulwark + Husk + Husk | 31.6 → 38.8 | 33.4 → 40.6 | 33.4 → 38.5 | 15.3 → 21.0 | 33.4 → 25.4 | 15.3 → 12.5 | 1.53 |
+| Veilcaster + Wisp + Wisp | 82.6 → 98.6 (8/32) | 85.1 → 98.6 (26/32) | 85.0 → 91.2 | 46.3 → 60.6 | 85.0 → 59.1 | 46.3 → 30.3 | 1.67 |
 
 | Strategy | Wins before → after | Losses before → after | Encounters won in every trial |
 | --- | ---: | ---: | ---: |
-| Hold position | 638 → 583 | 95 → 150 | 19 → 17 |
-| Rush to 35 m | 662 → 598 | 74 → 138 | 20 → 18 |
+| Hold position | 638 → 581 | 95 → 152 | 19 → 17 |
+| Rush to 35 m | 662 → 602 | 74 → 134 | 20 → 18 |
 | Orbit at 155 m | 672 → 640 | 64 → 96 | 21 → 20 |
 | Kite at 285 m | 736 → 672 | 0 → 64 | 23 → 21 |
 | Skilled: orbit and react | 673 → 695 | 63 → 41 | 21 → 20 |
 | Skirmish: kite and react | 736 → 735 | 0 → 1 | 23 → 22 |
 
-The encounter script and seeds are the ones under [Reproduce](#reproduce). All 108 single-opponent rows were identical in three runs, before and after merging `main` at `73431ddc` and before and after the rule for passing pilots below. The [attack checks](../tests/alien_attacks_test.gd) cover the telegraph, the committed direction, dodging, cover, one hit per volley and the burst itself. `tests/attack_warning_playthrough.gd` renders each stage.
+The encounter script and seeds are the ones under [Reproduce](#reproduce). All 108 single-opponent rows were identical in three runs, before and after merging `main` at `73431ddc` and before and after the rule that slows aliens nobody has attacked. The [attack checks](../tests/alien_attacks_test.gd) cover the telegraph, the committed direction, dodging, cover, one hit per volley and the burst itself. `tests/attack_warning_playthrough.gd` renders each stage.
 
-PLACEHOLDER_PROGRESSION
+### First upgrade with a starter ship
+
+The [progression playtest](../tests/progression_playthrough.gd) flies a new Waymark until it can fit a second laser. Its pilot rushes the nearest Scout, never dodges and never uses the burst. Six pilots per build ran at the same time on one PC:
+
+| Build | Fitted | Time to fit | Median | Rescues per pilot |
+| --- | ---: | --- | ---: | --- |
+| `main` at `c4c7561b` | 5 of 6 | 14.8, 15.1, 15.1, 15.3, 28.5 min | 15.1 min | 1, 3, 1, 1, 12; 1 in the failed run |
+| Dodgeable combat | 6 of 6 | 11.9, 12.5, 12.7, 12.9, 13.3, 13.6 min | 12.8 min | 2, 1, 0, 0, 0, 0 |
+
+Every pilot beat its Scouts with the starter ship. Don't read the difference as a speedup. Alien homes are random, and most rescues followed a Scout that happened to patrol beside a Heavy or a Sentinel. Those guards already destroyed starter ships with lasers alone on `main`. An earlier set of three pilots on the tactics build had no rescues and a 13.4-minute median. The failed run on `main` ended when the autopilot reported a blocked route for two minutes.
+
+The first trial of the new attacks also let a guard open with its heaviest shot on anyone flying past, and four rescues followed among three pilots. An alien that nobody has damaged now takes four times as long. A Heavy's bolt still finishes a starter ship that lingers near it: 60,000 damage against 116,000 hull.
+
+The bot's time is at or just under the 15–30 minute target on both builds. It has no menus to read and no story to follow, so a new player should take longer. That needs a human playtest.
+
+### Server cost
+
+`stress` now marks every ship as attacked, so all of them also ready their heavy attack. Three alternating runs of the crowded Sylith arena gave a median `SessionCombat.tick` of 0.587, 0.951 and 0.581 ms before and 0.656, 0.652 and 0.655 ms after, with other work running on the same PC. The ten-client WSL workload below was not repeated.
 
 ## What changed in combat with alien tactics
 

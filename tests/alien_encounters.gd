@@ -103,6 +103,9 @@ func stress() -> void:
 	var samples: Array[int] = []
 	var elapsed := 0
 	for tick in 3900:
+		# Every ship counts as attacked, so all of them also ready their heavy attack.
+		for ship: Alien in arena.map_rosters[map].values():
+			ship.last_attacker = session.ships[2 + ship.alien_id % 10]
 		for id: int in session.ships:
 			var pilot := session.ships[id]
 			var radius := Vector3.RIGHT.rotated(Vector3.UP, TAU * id / 10 + tick * DT * 0.4) * 90.0
