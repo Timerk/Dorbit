@@ -12,7 +12,8 @@ described below. Deploy preview is outside its scope.
   recursively referenced dependencies, project context and cached output hashes.
   It copies only matching derived files into `.godot/imported`; affected resources
   are cold. Unknown project setting changes invalidate all entries. The known
-  runtime-only stdout-flush setting and comments do not invalidate imports.
+  runtime-only stdout flush and Web audio output latency settings and comments
+  do not invalidate imports.
   Successful builds capture a manifest using inputs recorded before Godot rewrites
   import metadata. No tracked source or editor index is restored.
 - Both CI jobs use two test workers after one import. Each test group has a fresh
@@ -32,7 +33,9 @@ described below. Deploy preview is outside its scope.
 - Validation uploads ZIP/TAR.GZ artifacts with outer `compression-level: 0`.
   Inner packages, provenance and release consumers keep their existing format.
 
-Preview retains its existing workflow and legacy exact-input import-cache path.
+Validation and preview allow 50 minutes per platform build. A cold import alone
+took 21–22 minutes on the hosted runners after the audio merge. Preview restores
+trusted main caches read-only. Its deployment job retains a 30-minute limit.
 Its cache migration belongs to the separate preview work.
 
 ## Implementation validation
@@ -309,7 +312,9 @@ while preserving resource references. The package contains the pinned Linux
 release runtime, PCK and existing service/provisioning helpers, without source
 art or an editor/import cache. `tools/server.sh run` starts the exported runtime
 directly; local source runs and older releases retain their existing import path.
-CI compares source/exported protocol, ship data and all 30 obstacle colliders,
-checks clean startup/restart without source assets, and exercises Linux
-shutdown/save safety against the exported executable. No VPS service unit change
+CI compares the protocol, ship data and every static collision shape between
+the source project and exported server. It checks the original asteroids and
+station separately from each sector's field debris, hub and survey sites.
+It also tests startup, restart, shutdown and save safety with the exported
+Linux executable in a clean directory without source assets. No VPS service unit change
 is required. New preview branches must include this export support.

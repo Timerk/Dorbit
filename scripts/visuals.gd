@@ -27,7 +27,7 @@ const SPARK_HOT := Color("ffe2ac")
 const SPARK_COOL := Color(1.0, 0.25, 0.03, 0.0)
 const SUN_ROTATION := Vector3(-30, -35, 0)
 const OUTPOST_SUN_ROTATION := Vector3(-30, -45, 0)
-const FIREBALL_SHADER := preload("res://shaders/explosion_fireball.gdshader")
+const VOLUME_SHADER := preload("res://shaders/blast_volume.gdshader")
 const DEBRIS_SHADER := preload("res://shaders/explosion_debris.gdshader")
 const LASER_SHADER := preload("res://shaders/laser_beam.gdshader")
 const SHOCKWAVE_SHADER := preload("res://shaders/shockwave.gdshader")
@@ -36,6 +36,7 @@ const SHARDS_SHADER := preload("res://shaders/shield_shards.gdshader")
 
 # Effects share unit meshes and materials; nodes scale them and set instance uniforms.
 static var _effect_resources: Dictionary[String, Resource] = {}
+static var _asteroids: Dictionary[int, PackedScene] = {}
 
 
 static func material(color: Color, glow: bool = false) -> StandardMaterial3D:
@@ -102,79 +103,8 @@ static func station(parent: Node3D, location: Vector3, render: bool = true) -> N
 	root.position = location
 	parent.add_child(root)
 	if render:
-		var model := (load("res://assets/sector/outpost-01.glb") as PackedScene).instantiate()
-		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-			for index in part.mesh.get_surface_count():
-				var surface := part.mesh.surface_get_material(index) as BaseMaterial3D
-				# Keep geometric recess shading without suppressing the sun highlights.
-				surface.ao_light_affect = 0.7 if surface.resource_name.begins_with("Bay ") else 0.2
-				if surface.resource_name.begins_with("Amber navigation"):
-					var beacon := surface.duplicate() as BaseMaterial3D
-					part.set_surface_override_material(index, beacon)
-					var blink := root.create_tween().set_loops()
-					blink.tween_property(beacon, "emission_energy_multiplier", 0.65, 0.16)
-					blink.tween_interval(1.7)
-					blink.tween_property(beacon, "emission_energy_multiplier", 3.2, 0.09)
-					blink.tween_interval(0.13)
-		configure_texture_filtering(model)
-		root.add_child(model)
-		root.add_child(StationOperations.new())
-		var approach_light := OmniLight3D.new()
-		approach_light.position = Vector3(0, 7.8, 13.2)
-		approach_light.omni_range = 19.0
-		approach_light.omni_attenuation = 1.0
-		approach_light.light_color = Color("7edaff")
-		approach_light.light_energy = 4.0
-		approach_light.light_specular = 0.15
-		root.add_child(approach_light)
-		var work_light := OmniLight3D.new()
-		work_light.name = "BayHatchWorkLight"
-		work_light.position = Vector3(0, 5.0, -7.5)
-		work_light.omni_range = 16.0
-		work_light.omni_attenuation = 1.0
-		work_light.light_color = Color("ffae62")
-		work_light.light_energy = 10.0
-		work_light.light_specular = 0.2
-		root.add_child(work_light)
-		for side in [-1, 1]:
-			var wall_light := OmniLight3D.new()
-			wall_light.name = "BayGuideSpill"
-			wall_light.position = Vector3(side * 10.4, -1.0, 5.5)
-			wall_light.omni_range = 11.5
-			wall_light.omni_attenuation = 1.1
-			wall_light.light_color = Color("67ddff")
-			wall_light.light_energy = 5.4
-			wall_light.light_specular = 0.1
-			root.add_child(wall_light)
-		var pad_light := SpotLight3D.new()
-		pad_light.name = "BayPadDownlight"
-		pad_light.position = Vector3(0, 7.3, 5.0)
-		pad_light.rotation.x = -PI / 2.0
-		pad_light.spot_range = 24.0
-		pad_light.spot_attenuation = 0.85
-		pad_light.spot_angle = 33.0
-		pad_light.spot_angle_attenuation = 2.1
-		pad_light.light_color = Color("c2d7e3")
-		pad_light.light_energy = 5.0
-		pad_light.light_specular = 0.13
-		root.add_child(pad_light)
-		# Aim work light into the cargo recess so the shutter and container
-		# ribs stay legible in the launch shot, including on Compatibility.
-		var transfer_light := SpotLight3D.new()
-		transfer_light.name = "TransferDeckWorkLight"
-		transfer_light.position = Vector3(-3.0, 34.3, 0.0)
-		transfer_light.rotation.x = deg_to_rad(-37.0)
-		transfer_light.spot_range = 25.0
-		transfer_light.spot_angle = 51.0
-		transfer_light.spot_attenuation = 0.7
-		transfer_light.spot_angle_attenuation = 1.8
-		transfer_light.light_color = Color("ffc19a")
-		transfer_light.light_energy = 24.0
-		transfer_light.light_specular = 0.15
-		transfer_light.light_volumetric_fog_energy = 0.0
-		root.add_child(transfer_light)
-	# Blender exports simple physics envelopes separately from the render mesh.
-	# The same manifest is loaded by clients and servers; hangar throats stay open.
+		StationOperations.install(root)
+	# Rendered and dedicated sectors share the same open deck and tower envelopes.
 	var boxes: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sector/outpost-01-collision.json"))
 	for entry: Dictionary in boxes:
 		var p: Array = entry["position"]
@@ -217,10 +147,11 @@ static func environment_lighting(parent: Node3D) -> void:
 	sky_material.shader = preload("res://shaders/space.gdshader")
 	sky_material.set_shader_parameter("nebula_panorama", preload("res://assets/sector/nebula-panorama.png"))
 	settings.sky.sky_material = sky_material
-	# A dim cool ambient keeps unlit sides readable while the sun shapes hulls and rock.
-	settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	# Mix diffuse sky irradiance with a cool floor on the dark hemisphere.
+	settings.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	settings.ambient_light_sky_contribution = 0.5
 	settings.ambient_light_color = Color("7f97b8")
-	settings.ambient_light_energy = 0.3
+	settings.ambient_light_energy = 0.39
 	# Filmic rolls off sun highlights and effect cores instead of clipping them flat.
 	settings.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	settings.tonemap_exposure = 1.25
@@ -238,7 +169,8 @@ static func environment_lighting(parent: Node3D) -> void:
 	sun.rotation_degrees = OUTPOST_SUN_ROTATION
 	sun.light_color = Color("ffdfbd")
 	sun.light_energy = 2.1
-	sun.light_specular = 0.8
+	# Leave room for the reflected sky on panels facing the sun.
+	sun.light_specular = 0.5
 	RenderPipeline.configure_sun(sun)
 	parent.add_child(sun)
 	sky_material.set_shader_parameter("sun_direction", sun.basis.z)
@@ -254,6 +186,14 @@ static func environment_lighting(parent: Node3D) -> void:
 	SunFlare.attach(parent)
 	if not Sector.browser:
 		FilmPost.attach(parent)
+
+
+## An instance retains its meshes but not the PackedScene. Keep the three
+## templates after Outpost 01 so first visits don't reopen 24 scenes.
+static func asteroid_model(variant: int) -> Node3D:
+	if not _asteroids.has(variant):
+		_asteroids[variant] = load("res://assets/sector/asteroid-%d.glb" % variant)
+	return _asteroids[variant].instantiate() as Node3D
 
 
 ## The near asteroids and their colliders; servers build the colliders only.
@@ -272,7 +212,7 @@ static func environment_rocks(parent: Node3D, render: bool = true) -> void:
 		# Consume the same random values on clients and servers to preserve collision geometry.
 		var angles := Vector3(rng.randf(), rng.randf(), rng.randf())
 		if render:
-			var rock := (load("res://assets/sector/asteroid-%d.glb" % (index % 3)) as PackedScene).instantiate() as Node3D
+			var rock := asteroid_model(index % 3)
 			rock.scale = Vector3.ONE * radius
 			rock.rotation = angles
 			apply_surface(rock, rock_surfaces[index % 3])
@@ -317,6 +257,9 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	var world := parent.get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if world == null:
 		return # Dedicated servers have no environment or presentation settings.
+	var operations := parent.get_node_or_null("Outpost01/StationOperations") as StationOperations
+	if operations:
+		operations.reduce_motion = preferences.reduce_motion
 	# GLES3 ignores runtime Viewport strengths; the saved startup override
 	# sets the maximum. Material samplers still switch filtering on/off live.
 	configure_texture_filtering(parent, preferences.anisotropic_filtering > 0)
@@ -420,8 +363,31 @@ static func effect_resource(key: String) -> Resource:
 
 static func _create_effect_resource(key: String) -> Resource:
 	if key.begins_with("fragment_"):
-		return CombatVfx.hull_fragment(key.trim_prefix("fragment_"))
+		return DestructionVfx.hull_fragment(key.trim_prefix("fragment_"))
 	match key:
+		"pilot_crest_material":
+			var crest := ShaderMaterial.new()
+			crest.shader = preload("res://shaders/pilot_crest.gdshader")
+			crest.render_priority = 1
+			return crest
+		"surge_material":
+			var surge := ShaderMaterial.new()
+			surge.shader = preload("res://shaders/shield_surge.gdshader")
+			surge.render_priority = 1
+			return surge
+		"wreck_material":
+			var wreck := ShaderMaterial.new()
+			wreck.shader = HullFracture.SHADER
+			return wreck
+		"billows":
+			return DestructionVfx.billow_noise()
+		"spall":
+			return CombatVfx.spall_mesh()
+		"spall_material":
+			var spall := ShaderMaterial.new()
+			spall.shader = preload("res://shaders/hull_spall.gdshader")
+			spall.render_priority = 1
+			return spall
 		"beam_low", "beam_high":
 			var beam := CylinderMesh.new()
 			beam.top_radius = 0.055
@@ -450,10 +416,12 @@ static func _create_effect_resource(key: String) -> Resource:
 		"shield_shards":
 			return CombatVfx.shield_shards()
 	var surface := ShaderMaterial.new()
-	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "fireball_material": FIREBALL_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER, "shards_material": SHARDS_SHADER}[key]
+	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "volume_material": VOLUME_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER, "shards_material": SHARDS_SHADER}[key]
 	# Additive light draws after fire and smoke, so flashes and sparks are never buried in them.
 	if key in ["glow_material", "laser_material", "streak_material", "shield_material", "scorch_material", "shards_material"]:
 		surface.render_priority = 1
+	if key == "volume_material":
+		surface.set_shader_parameter("billows", effect_resource("billows"))
 	CombatVfx.tune_material(key, surface)
 	return surface
 
@@ -465,12 +433,12 @@ static func effect_mesh(parent: Node3D, shape: String, surface: String, location
 	return instance
 
 
-static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String = "x1") -> void:
-	CombatVfx.laser(parent, start, finish, hostile, ammo_type)
+static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool, ammo_type: String = "x1", local_shot: bool = false) -> void:
+	CombatVfx.laser(parent, start, finish, hostile, ammo_type, local_shot)
 
 
 static func explosion(parent: Node3D, location: Vector3, diameter: float = 9.7, victim: SpaceShip = null) -> void:
-	CombatVfx.explosion(parent, location, diameter, victim)
+	DestructionVfx.explosion(parent, location, diameter, victim)
 
 
 static func destruction_size(ship: SpaceShip) -> float:
@@ -488,16 +456,30 @@ static func alien_diameter(kind: String) -> float:
 
 
 static func explosion_active(parent: Node3D, location: Vector3) -> bool:
+	return explosion_at(explosion_points(parent), location)
+
+
+## Where `parent`'s destruction effects are now. Callers checking many locations
+## in one frame gather these once and test each with explosion_at().
+static func explosion_points(parent: Node3D) -> PackedVector3Array:
+	var points := PackedVector3Array()
 	for effect: Node3D in parent.get_tree().get_nodes_in_group("destruction_feedback"):
-		if effect.get_parent() == parent and effect.global_position.distance_squared_to(location) < 0.01:
+		if effect.get_parent() == parent:
+			points.append(effect.global_position)
+	return points
+
+
+static func explosion_at(points: PackedVector3Array, location: Vector3) -> bool:
+	for point in points:
+		if point.distance_squared_to(location) < 0.01:
 			return true
 	return false
 
 
-static func sound(parent: Node, cue: String, location: Vector3) -> void:
-	var audio := parent.get_tree().get_first_node_in_group("feedback_audio") as FeedbackAudio
-	if audio != null:
-		audio.play(cue, location)
+static func sound(parent: Node, cue: String, location: Vector3, context: Dictionary = {}) -> void:
+	var sector := sector_of(parent)
+	if sector != null and sector.audio != null:
+		sector.audio.play(cue, location, context)
 
 
 static func impact(parent: Node3D, location: Vector3, shield_hit: bool, hull_hit: bool, shield_broke: bool = false) -> void:

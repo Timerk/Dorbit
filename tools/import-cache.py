@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Reuse only imports whose source, settings, dependencies and context match."""
 import argparse
+from contextlib import contextmanager
+import errno
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import struct
+import subprocess
 import sys
+import time
 from urllib.parse import unquote
 
 VERSION = 2
@@ -19,10 +24,29 @@ def digest(data: bytes) -> str:
 
 
 def context(project: Path) -> str:
-    # Only discard a known runtime-only setting; unknown settings invalidate.
-    settings = '\n'.join(line.strip() for line in (project / 'project.godot').read_text().splitlines()
-                         if line.strip() and not line.lstrip().startswith(';')
-                         and not line.strip().startswith('run/flush_stdout_on_print='))
+    # Web playback latency affects the worklet queue, not imported audio.
+    # Defer the header so a latency-only section matches pre-audio manifests.
+    lines = []
+    section = ''
+    pending_audio = False
+    for raw in (project / 'project.godot').read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith(';'):
+            continue
+        if line.startswith('['):
+            section = line
+            pending_audio = section == '[audio]'
+            if pending_audio:
+                continue
+        if section == '[application]' and line.startswith('run/flush_stdout_on_print='):
+            continue
+        if section == '[audio]' and line.startswith('driver/output_latency.web='):
+            continue
+        if pending_audio:
+            lines.append('[audio]')
+            pending_audio = False
+        lines.append(line)
+    settings = '\n'.join(lines)
     return digest(f'{VERSION}\n{sys.platform}\nGodot-4.7.2\n{settings}'.encode())
 
 
@@ -90,17 +114,16 @@ def safe_output(name: str) -> bool:
     return isinstance(name, str) and bool(name) and Path(name).name == name and '/' not in name and '\\' not in name and name not in {'.', '..'}
 
 
-def prepare(project: Path, cache: Path) -> dict:
-    current = inputs(project)
-    old = read_manifest(cache)
+def import_directory(project: Path) -> Path:
     imported = project / '.godot/imported'
-    imported.mkdir(parents=True, exist_ok=True)
-    # This derived directory is the only deletion target; never touch sources.
     if imported.is_symlink() or imported.resolve() != project / '.godot/imported':
         raise ValueError('Imported resources must be inside the project')
-    for path in imported.iterdir():
-        if path.is_file() or path.is_symlink():
-            path.unlink()
+    imported.mkdir(parents=True, exist_ok=True)
+    return imported
+
+
+def restore(imported: Path, cache: Path, current: dict) -> int:
+    old = read_manifest(cache)
     reused = 0
     entries = old.get('entries', {}) if old.get('context') == current['context'] else {}
     for source, fingerprint in current['resources'].items():
@@ -118,13 +141,25 @@ def prepare(project: Path, cache: Path) -> dict:
         for name in outputs:
             shutil.copyfile(cache / 'imported' / name, imported / name)
         reused += 1
-    (project / '.godot/ci-import-inputs.json').write_text(json.dumps(current), encoding='utf-8')
     print(f'IMPORT CACHE: reused {reused}/{len(current["resources"])} resources', flush=True)
+    return reused
+
+
+def prepare(project: Path, cache: Path) -> dict:
+    current = inputs(project)
+    imported = import_directory(project)
+    # Only CI resets existing outputs. Local worktrees never call prepare.
+    for path in imported.iterdir():
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+    restore(imported, cache, current)
+    (project / '.godot/ci-import-inputs.json').write_text(json.dumps(current), encoding='utf-8')
     return current
 
 
-def capture(project: Path, cache: Path) -> dict:
-    snapshot = json.loads((project / '.godot/ci-import-inputs.json').read_text())
+def capture(project: Path, cache: Path, snapshot=None) -> dict:
+    if snapshot is None:
+        snapshot = json.loads((project / '.godot/ci-import-inputs.json').read_text())
     target = cache / 'imported'
     target.mkdir(parents=True, exist_ok=True)
     if target.is_symlink() or target.resolve() != cache / 'imported':
@@ -133,15 +168,20 @@ def capture(project: Path, cache: Path) -> dict:
     for path in target.iterdir():
         if path.is_file() or path.is_symlink():
             path.unlink()
+    # Index once. A glob per resource repeatedly enumerates the same directory.
+    by_prefix = {}
+    for path in (project / '.godot/imported').iterdir():
+        match = re.match(r'^(.+-[a-f0-9]{32}\.)', path.name)
+        if match and not path.is_symlink() and path.is_file():
+            by_prefix.setdefault(match[1], []).append(path)
     entries = {}
     for source, fingerprint in snapshot['resources'].items():
         resource = 'res://' + source
         prefix = Path(source).name + '-' + hashlib.md5(resource.encode()).hexdigest() + '.'
         outputs = {}
-        for path in (project / '.godot/imported').glob(prefix + '*'):
-            if path.is_file() and not path.is_symlink():
-                shutil.copyfile(path, target / path.name)
-                outputs[path.name] = digest(path.read_bytes())
+        for path in by_prefix.get(prefix, []):
+            shutil.copyfile(path, target / path.name)
+            outputs[path.name] = digest(path.read_bytes())
         if outputs:
             entries[source] = {'fingerprint': fingerprint, 'outputs': outputs}
     result = {'version': VERSION, 'context': snapshot['context'], 'entries': entries}
@@ -151,14 +191,82 @@ def capture(project: Path, cache: Path) -> dict:
     return result
 
 
+@contextmanager
+def cache_lock(cache: Path):
+    """The OS releases the lock even if the worker exits during a cold import."""
+    cache.mkdir(parents=True, exist_ok=True)
+    with (cache / 'import.lock').open('a+b') as handle:
+        if sys.platform == 'win32':
+            import msvcrt
+            handle.seek(0)
+            waiting = False
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as error:
+                    if error.errno != errno.EACCES:
+                        raise
+                    if not waiting:
+                        print('IMPORT CACHE: waiting for another worktree', flush=True)
+                        waiting = True
+                    time.sleep(0.25)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def local_import(project: Path, cache: Path, run_import):
+    """Share one cold build. Each worktree keeps private, writable engine files."""
+    imported = import_directory(project)
+    if any(imported.iterdir()):
+        return run_import()
+    with cache_lock(cache):
+        if any(imported.iterdir()):
+            raise RuntimeError('Another import started in this worktree')
+        # A cold builder can take minutes. Hash after waiting so edits made in
+        # the queue cannot restore an older version of an import hook.
+        snapshot = inputs(project)
+        if restore(imported, cache, snapshot) < len(snapshot['resources']):
+            run_import()
+            if inputs(project) == snapshot:
+                capture(project, cache, snapshot)
+            else:
+                print('IMPORT CACHE: inputs changed during import, skipping publication')
+            return
+    # No writer needed. Other worktrees can restore while Godot finishes scanning.
+    run_import()
+
+
+def import_engine(project: Path, engine: str):
+    result = subprocess.run([engine, '--headless', '--path', str(project), '--editor', '--import'],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    sys.stdout.buffer.write(result.stdout)
+    sys.stdout.buffer.flush()
+    if result.returncode or b'ERROR:' in result.stdout.upper():
+        raise SystemExit(result.returncode or 1)
+
+
+def local_cache(project: Path) -> Path:
+    common = subprocess.check_output(['git', 'rev-parse', '--git-common-dir'], cwd=project, text=True)
+    repo = os.path.normcase(str((project / common.strip()).resolve()))
+    return Path(os.environ['LOCALAPPDATA']) / 'Dorbit' / 'import-cache' / digest(repo.encode())[:16]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('task', choices=['prepare', 'capture', 'key'])
+    parser.add_argument('task', choices=['prepare', 'capture', 'key', 'local'])
+    parser.add_argument('--engine')
     parser.add_argument('--project', type=Path, default=Path.cwd())
     parser.add_argument('--cache', type=Path, default=Path('.ci/import-cache'))
     args = parser.parse_args()
     project, cache = args.project.resolve(), args.cache.resolve()
-    if args.task == 'key':
+    if args.task == 'local':
+        if not args.engine:
+            parser.error('local requires --engine')
+        local_import(project, local_cache(project), lambda: import_engine(project, args.engine))
+    elif args.task == 'key':
         print(digest(json.dumps(inputs(project), sort_keys=True).encode()))
     else:
         globals()[args.task](project, cache)

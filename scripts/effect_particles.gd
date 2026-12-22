@@ -21,8 +21,11 @@ const KINDS := {
 	"embers": {"look": "embers", "emitters": 6, "amount": 40, "lifetime": 2.2},
 	"debris": {"look": "debris", "emitters": 6, "amount": 18, "lifetime": 2.6},
 	"smoke": {"look": "smoke", "emitters": 6, "amount": 20, "lifetime": 3.4},
+	# Burning trails of wreck sections. These run until halt(), see stream().
+	"wake": {"look": "wake", "emitters": 10, "amount": 44, "lifetime": 1.5},
 }
 const LOW_RATIO: float = 0.4
+const STREAMING: int = 1 << 60 # Start time of a running stream: never finished.
 
 static var _process_materials: Dictionary[String, ParticleProcessMaterial] = {}
 static var _draw_meshes: Dictionary[String, Mesh] = {}
@@ -84,10 +87,40 @@ func emit(kind: String, location: Vector3, direction: Vector3, size: float, tint
 	emitter.global_transform = Transform3D(basis, location)
 	emitter.amount_ratio = clampf(ratio, 0.05, 1.0)
 	emitter.set_instance_shader_parameter("tint", tint)
-	if KINDS[kind]["look"] != "smoke":
+	if not KINDS[kind]["look"] in ["smoke", "wake"]:
 		emitter.set_instance_shader_parameter("size_scale", maxf(size, 0.05))
 	emitter.restart()
 	return emitter
+
+
+## Starts a continuous emitter that the caller moves along. Null when all are in use:
+## a missing trail is less visible than one cut off halfway.
+static func stream(context: Node, kind: String, location: Vector3, size: float) -> GPUParticles3D:
+	var particles := pool(context)
+	if particles == null:
+		return null
+	var index := particles.slot(kind)
+	if particles.started[kind][index] > Time.get_ticks_msec() - int(float(KINDS[kind]["lifetime"]) * 1000.0):
+		return null
+	particles.next_index[kind] = (index + 1) % int(KINDS[kind]["emitters"])
+	particles.started[kind][index] = STREAMING
+	var emitter := particles.emitters[kind][index] as GPUParticles3D
+	emitter.global_transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * size), location)
+	emitter.one_shot = false
+	emitter.set_meta("slot", index)
+	emitter.set_meta("kind", kind)
+	emitter.restart()
+	return emitter
+
+
+## Stops a stream; its last particles finish before the slot is used again.
+static func halt(emitter: GPUParticles3D) -> void:
+	if not is_instance_valid(emitter) or not emitter.has_meta("slot"):
+		return
+	emitter.emitting = false
+	var particles := emitter.get_parent() as EffectParticles
+	if particles != null:
+		particles.started[emitter.get_meta("kind")][emitter.get_meta("slot")] = Time.get_ticks_msec()
 
 
 ## A finished slot when one exists (searching from the oldest), otherwise the oldest.
@@ -124,7 +157,7 @@ static func configured(kind: String) -> GPUParticles3D:
 	emitter.one_shot = true
 	emitter.emitting = false
 	var look: String = KINDS[kind]["look"]
-	emitter.explosiveness = 0.92 if look != "smoke" else 0.75
+	emitter.explosiveness = 0.0 if look == "wake" else (0.75 if look == "smoke" else 0.92)
 	emitter.randomness = 0.6
 	emitter.local_coords = false
 	# A fixed step: with a variable step, Compatibility (and so the browser build) drops
@@ -241,6 +274,28 @@ static func process_material(kind: String) -> ParticleProcessMaterial:
 			scale.add_point(Vector2(0, 0.7))
 			scale.add_point(Vector2(0.25, 1.45))
 			scale.add_point(Vector2(1, 2.1))
+		"wake":
+			# Fire at the torn edge, then smoke left hanging along the flight path.
+			process.emission_sphere_radius = 0.35
+			process.spread = 180.0
+			process.initial_velocity_min = 0.1
+			process.initial_velocity_max = 0.9
+			process.damping_min = 0.3
+			process.damping_max = 0.8
+			process.scale_min = 0.5
+			process.scale_max = 0.9
+			process.angle_min = -180.0
+			process.angle_max = 180.0
+			process.angular_velocity_min = -30.0
+			process.angular_velocity_max = 30.0
+			ramp.set_color(0, Color(1.0, 0.0, 0.0, 0.0))
+			ramp.add_point(0.04, Color(1.0, 0.0, 0.0, 0.85))
+			ramp.add_point(0.16, Color(0.75, 0.0, 0.0, 0.75))
+			ramp.add_point(0.34, Color(0.0, 0.0, 0.0, 0.5))
+			ramp.set_color(ramp.get_point_count() - 1, Color(0.0, 0.0, 0.0, 0.0))
+			scale.add_point(Vector2(0, 0.45))
+			scale.add_point(Vector2(0.3, 1.0))
+			scale.add_point(Vector2(1, 1.9))
 	var ramp_texture := GradientTexture1D.new()
 	ramp_texture.gradient = ramp
 	process.color_ramp = ramp_texture
@@ -254,10 +309,12 @@ static func process_material(kind: String) -> ParticleProcessMaterial:
 static func draw_mesh(kind: String) -> Mesh:
 	if _draw_meshes.has(kind):
 		return _draw_meshes[kind]
+	if kind == "wake":
+		return draw_mesh("smoke")
 	var surface := ShaderMaterial.new()
 	if kind == "debris":
 		# Real tumbling hull chunks, not glowing streaks that read as laser bolts.
-		var fragments := CombatVfx.fragment_set()
+		var fragments := DestructionVfx.fragment_set()
 		surface.shader = DEBRIS_SHADER
 		CombatVfx.tune_material("debris_look", surface)
 		fragments.surface_set_material(0, surface)

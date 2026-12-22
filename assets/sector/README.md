@@ -23,6 +23,14 @@ Original models and textures generated for Dorbit by
   reach 1,024 px. Source textures are packed in the `.blend`.
 - `outpost-01_occlusion.png`: geometry-derived ambient occlusion in a separate
   UV set, baked by Blender for readable recesses even with runtime shadows off.
+- `tidal/docks.scn`: the Twin Tidal Docks, with reflectance, lamp power, finish
+  and baked spill stored per vertex. `tidal/dust.webp` is its filtered sky.
+- `tidal/mirror.png`: two orthographic exposures of the lit docks, the workshop
+  front below and the towers above. The apron traces its reflections against
+  them in both renderers. Re-bake it with `bake_mirror.gd` from
+  `Station surfaces 01` in the art archive after changing the docks' look.
+- `surfaces/`: the [structure surface kit](surfaces/README.md), reusable plates,
+  weathering and markings.
 - `station-panels.png`, `outpost-01_station-panels.png`: legacy ring-station maps,
   retained for existing references; the new station does not use them.
 - `derelict.glb`: damaged freighter with exposed ribs, detached hull fragments
@@ -50,12 +58,16 @@ original fixed random sequence for asteroids and the shared station box manifest
 The [sky shader](../../shaders/space.gdshader) shades the panorama at screen
 resolution with dust lanes, stars, galaxies and a solar corona. The reflection
 cubemap keeps a lower-frequency lighting pass. The [planet shader](../../shaders/planet.gdshader)
-adds ocean glint, layered clouds, settlement lights, volcanic fissures and a
+adds ocean glint, layered clouds, settlement lights and a
 terminator to the existing surface maps. A thin atmosphere shell extends beyond
 the solid limb. See the [original texture sources](campaign-textures.md).
 
 The [campaign backdrop builder](../../scripts/sector_backdrop.gd) composes all
-seven maps and arenas from procedural geometry and the Blender meshes.
+seven maps and arenas from procedural geometry and the Blender meshes. The
+three gate arenas get their landmarks from [arena_scenery.gd](../../scripts/arena_scenery.gd);
+see [gate arena landmarks](../../docs/sector-art/gate-arenas.md). Only
+`broken-world.glb` is a stored mesh. `python tools/build_broken_world.py`
+(Python with NumPy, no Blender) rebuilds it.
 Beveled human modules, broken defense rings,
 segmented alien collectors, salvage arms and relay pylons merge by material
 instead of creating a draw call for each component. Distant belts use three

@@ -3,7 +3,7 @@ extends "res://tests/encounter_test.gd"
 ## build/validation/hud. Requires a rendered window.
 ## godot --path . --script res://tests/hud_combat_gallery.gd -- [--hud-size=1920x1080] [--hud-stretch]
 ## --hud-stretch keeps the 1440 x 900 UI base, as players see at other window sizes,
-## and checks that glass plates line up with their cards on screen.
+## and checks that glass plates line up with their notices on screen.
 ## --hud-scale=1.3 applies a HUD scale step (HudScale.STEPS).
 ## --gallery-preset=low|medium|high|ultra matches the flight gallery and adds a filename suffix.
 
@@ -145,15 +145,20 @@ func run() -> void:
 	quit(0 if failures == 0 else 1)
 
 
-## The plate must end at the target card's screen edge at any stretch. Walks one
-## row outward from the card's uniform glass fill and reports the first pixel
-## that differs from it: the rim, which must sit on the card edge.
+## A notice plate must end at its rect's screen edge at any stretch. Walks one
+## row outward from the plate's uniform glass fill and reports the first pixel
+## that differs from it: the rim, which must sit on the rect edge. The Orbital
+## instruments are open, so the combat notice carries the check.
 func check_plate_edge(hud: FlightHud) -> void:
 	var image := root.get_texture().get_image()
 	var to_screen := root.get_final_transform() * (hud.get_parent() as CanvasLayer).transform
-	var card := hud.target_rect()
-	# Just below the header rule, clear of text and bars.
-	var expected := to_screen * Vector2(card.end.x, card.position.y + 47.0)
+	var plates := hud.plates.drawn()
+	check(not plates.is_empty(), "The combat notice has a glass plate")
+	if plates.is_empty():
+		return
+	var card := plates[0]
+	# Halfway down the notice, right of its text.
+	var expected := to_screen * Vector2(card.end.x, card.position.y + card.size.y * 0.5)
 	var row := int(expected.y)
 	var scale := to_screen.get_scale().x
 	var fill := image.get_pixel(int(expected.x - 12.0 * scale), row)
@@ -166,4 +171,4 @@ func check_plate_edge(hud: FlightHud) -> void:
 	print("Plate edge at x=%d, card edge at x=%.1f (scale %.2f)" % [edge, expected.x, scale])
 	# The detector lands on the rim's inner, antialiased side, about 1.3 UI units in:
 	# allow 2 units (at least 2.5 px). A misplaced plate is off by (scale - 1) * 14 px.
-	check(edge >= 0 and absf(edge - expected.x) <= maxf(2.5, 2.0 * scale), "The glass plate edge lines up with the card edge on screen")
+	check(edge >= 0 and absf(edge - expected.x) <= maxf(2.5, 2.0 * scale), "The glass plate edge lines up with the notice edge on screen")

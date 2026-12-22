@@ -34,6 +34,8 @@ static var _trail_surface: ShaderMaterial
 static var _throat_surface: ShaderMaterial
 
 var ship: Pilot
+## When this exhaust last flashed a boost burst; CombatVfx rate-limits them.
+var boost_burst_msec := -CombatVfx.BOOST_BURST_INTERVAL_MSEC
 var drive: ShipFinish.Drive
 var ion_color: Color
 var lens_color: Color
@@ -250,6 +252,15 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		# Ships on other maps, docked or destroyed stay hidden but keep processing.
+		# Skip their trail rebuild and start fresh, as after a jump, when shown again.
+		if tracking:
+			tracking = false
+			clear_trail()
+			centerlines.clear()
+			half_widths.clear()
+		return
 	if delta > 0.0 and is_instance_valid(ship):
 		track(delta)
 		present()

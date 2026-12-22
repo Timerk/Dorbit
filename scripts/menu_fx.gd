@@ -324,7 +324,7 @@ func watch_launch() -> void:
 
 
 func play_launch() -> void:
-	audio_cue("ui_launch")
+	sector.audio.travel("departure" if sector.departure != null else "release")
 	launch_tween = MenuMotion.stop(launch_tween)
 	launch = 1.0
 	launch_tween = MenuMotion.tween(self)

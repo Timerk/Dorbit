@@ -1,13 +1,16 @@
 """Cache invalidation, test isolation/coverage, and documentation gating checks."""
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import hashlib
 import json
 import os
 import re
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -59,6 +62,21 @@ class CacheTest(unittest.TestCase):
         (self.root / 'game.gd').write_text('Changed runtime script')
         self.assertEqual(self.restored(), ['a.glb', 'b.svg'])
 
+    def test_web_output_latency_keeps_pre_audio_cache(self):
+        project = self.root / 'project.godot'
+        original = project.read_text()
+        for latency in (85, 42):
+            audio = f'[audio]\n; Web worklet queue\ndriver/output_latency.web={latency}\n\n'
+            project.write_text(original.replace('[rendering]', audio + '[rendering]'))
+            self.assertEqual(self.restored(), ['a.glb', 'b.svg'])
+        project.write_text(project.read_text().replace('[audio]', '[audio]\nnew_import_setting=true'))
+        self.assertEqual(self.restored(), [])
+
+    def test_output_latency_in_another_section_still_invalidates(self):
+        project = self.root / 'project.godot'
+        project.write_text(project.read_text() + 'driver/output_latency.web=85\n')
+        self.assertEqual(self.restored(), [])
+
     def test_source_and_settings_invalidate_only_affected_asset(self):
         for filename in ('b.svg', 'b.svg.import'):
             with self.subTest(filename=filename):
@@ -105,6 +123,81 @@ class CacheTest(unittest.TestCase):
     def test_removed_asset_is_not_restored(self):
         (self.root / 'assets/b.svg').unlink()
         self.assertEqual(self.restored(), ['a.glb'])
+
+    def fresh_project(self, name):
+        project = self.root.parent / name
+        shutil.copytree(self.root, project, ignore=shutil.ignore_patterns('.godot'))
+        return project
+
+    def test_local_concurrent_cold_import_has_one_builder_and_private_copies(self):
+        projects = [self.fresh_project(name) for name in ('one', 'two')]
+        cache = self.root.parent / 'shared'
+        barrier = threading.Barrier(2)
+        cold = []
+
+        def worker(project):
+            def engine():
+                imported = project / '.godot/imported'
+                if not list(imported.glob('*.scn')):
+                    cold.append(project)
+                    for output in (self.root / '.godot/imported').iterdir():
+                        shutil.copyfile(output, imported / output.name)
+            barrier.wait(timeout=10)
+            cache_tool.local_import(project, cache, engine)
+            return sorted((project / '.godot/imported').glob('*.scn'))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(worker, projects)
+        self.assertEqual(len(cold), 1)
+        self.assertEqual(len(first), 2)
+        self.assertEqual(len(second), 2)
+        first[0].write_bytes(b'changed locally')
+        self.assertEqual(second[0].read_bytes(), b'derived')
+        self.assertEqual((cache / 'imported' / first[0].name).read_bytes(), b'derived')
+
+    def test_full_hit_runs_engine_and_preserves_existing_worktrees(self):
+        project = self.fresh_project('warm')
+        calls = []
+
+        def engine():
+            calls.append(sorted((project / '.godot/imported').glob('*.scn')))
+
+        with patch.object(cache_tool, 'capture', side_effect=AssertionError('unexpected publication')):
+            cache_tool.local_import(project, self.cache, engine)
+            self.assertEqual(len(calls[0]), 2)
+            calls[0][0].write_bytes(b'local import')
+            cache_tool.local_import(project, self.cache, engine)
+            self.assertEqual(calls[1][0].read_bytes(), b'local import')
+
+    def test_failed_or_racing_local_import_keeps_previous_cache(self):
+        before = (self.cache / 'manifest.json').read_bytes()
+        for case in ('failure', 'race'):
+            project = self.fresh_project(case)
+            changed = project / 'tools/import.gd'
+            changed.write_text('new import hook')
+
+            def engine():
+                restored = list((project / '.godot/imported').glob('*.scn'))
+                self.assertEqual([p.name.split('-')[0] for p in restored], ['b.svg'])
+                if case == 'failure':
+                    raise SystemExit(1)
+                changed.write_text('edited during import')
+
+            if case == 'failure':
+                with self.assertRaises(SystemExit):
+                    cache_tool.local_import(project, self.cache, engine)
+            else:
+                cache_tool.local_import(project, self.cache, engine)
+            self.assertEqual((self.cache / 'manifest.json').read_bytes(), before)
+            self.assertEqual(self.restored(), ['a.glb', 'b.svg'])
+
+    def test_local_engine_rejects_nonzero_exit_and_errors_on_success(self):
+        for code, output in [(1, b'failed'), (0, b'Parse Error: test'), (0, b'SCRIPT ERROR: test')]:
+            result = subprocess.CompletedProcess([], code, output)
+            with self.subTest(code=code, output=output), patch.object(sys, 'stdout'):
+                with patch.object(cache_tool.subprocess, 'run', return_value=result):
+                    with self.assertRaises(SystemExit):
+                        cache_tool.import_engine(self.root, 'godot')
 
 
 class ValidationTest(unittest.TestCase):
@@ -217,6 +310,54 @@ class ValidationTest(unittest.TestCase):
             self.assertTrue(results[0]['failed'])
             self.assertIn(str(root / 'profile'), results[0]['output'])
             self.assertIn('1500', results[0]['output'])
+
+    def test_focused_checks_keep_restart_state_ports_and_separate_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / 'tools'
+            tools.mkdir()
+            script = tools / 'check-game.py'
+            shutil.copyfile(runner.__file__, script)
+            groups = [
+                {'name': 'other', 'checks': [['unselected.py']]},
+                {'name': 'settings', 'checks': [['probe.py'], ['probe.py', '--restart']]},
+            ]
+            (tools / 'check-suites.json').write_text(json.dumps({'windows': groups}))
+            (root / 'probe.py').write_text(
+                'import os, pathlib, sys\n'
+                'state = pathlib.Path(os.environ["APPDATA"]) / "state"\n'
+                'assert state.exists() == ("--restart" in sys.argv)\n'
+                'assert "DORBIT_PILOT_FILE" not in os.environ and "DORBIT_DATA_DIR" not in os.environ\n'
+                'state.touch()\n'
+                'print(os.environ["DORBIT_TEST_PORT_OFFSET"])\n'
+            )
+            target = root / 'build/validation'
+            target.mkdir(parents=True)
+            full = target / 'checks-windows.json'
+            full.write_text('prior full run')
+            env = dict(os.environ, DORBIT_PILOT_FILE='private', DORBIT_DATA_DIR='private',
+                       GITHUB_STEP_SUMMARY='', DORBIT_TEST_WORKERS='1')
+            command = [sys.executable, script, 'unused', '--suite', 'windows', '--groups', 'settings']
+            invalid = subprocess.run([*command, 'typo'], env=env, capture_output=True, text=True)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertIn('typo', invalid.stderr)
+            self.assertEqual(list(target.iterdir()), [full])
+
+            first = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
+            report, = target.glob('verify-windows-*/checks.json')
+            self.assertIn(str(report), first.stdout)
+            results = json.loads(report.read_text())['results']
+            self.assertEqual([item['group'] for item in results], ['settings', 'settings'])
+            self.assertEqual([item['output'].strip() for item in results], [str(runner.port_offset(1))] * 2)
+
+            (root / 'probe.py').write_text('print("SCRIPT ERROR: fixture")\n')
+            failed = subprocess.run(command, env=env, capture_output=True, text=True)
+            self.assertEqual(failed.returncode, 1)
+            second, = set(target.glob('verify-windows-*/checks.json')) - {report}
+            failure, = json.loads(second.read_text())['results']
+            self.assertTrue(failure['failed'])
+            self.assertEqual(json.loads(report.read_text())['results'], results)
+            self.assertEqual(full.read_text(), 'prior full run')
 
     def test_group_ports_stay_disjoint_below_ephemeral_ranges(self):
         # Client sockets take ephemeral ports (Linux 32768+, Windows 49152+), which

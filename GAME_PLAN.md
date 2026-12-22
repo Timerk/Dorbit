@@ -1,6 +1,6 @@
 # Dorbit game requirements and development plan
 
-Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 27. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
+Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 30. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
 
 This document records the planning discussion. Proposed values and open questions are marked separately so they can be adjusted through playtesting.
 
@@ -19,7 +19,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | Engine | Godot |
 | Initial platform | Native Windows application |
 | Movement | Full 3D flight from the beginning |
-| Camera | Third-person camera behind the ship |
+| Camera | Third-person camera behind the ship, 65° vertical field of view, widening to 73° on boost and cruise |
 | Combat | Target selection and automatic weapon tracking |
 | Multiplayer | Approximately 10 concurrent players |
 | Enemies | Aliens controlled by the game server |
@@ -69,7 +69,7 @@ guidance takes priority until safe re-entry, then restores the chosen destinatio
 If no clear route exists, it cancels with feedback. Arrival distances, turn speed
 and clearance remain playtesting settings.
 
-Settings are available from the connection menu and the Esc flight menu. Players can adjust mouse sensitivity, master/effects volume and mute, and rebind flight and combat actions to a single key or mouse button. Assigning an occupied binding swaps the actions; default controls can be restored. Fullscreen, window resolution, VSync, a typed frame rate limit, antialiasing and the performance overlay live on the Graphics tab. The frame rate limit accepts whole numbers from 1 to 1000 FPS, with 0 for unlimited by default. Enter, leaving the field or closing settings applies and saves the limit on the device. Invalid input retains the previous limit. Dedicated servers do not apply device frame rate limits. VSync is disabled by default and can be enabled to synchronize rendering with the screen's refresh rate; it may limit FPS further. Changes apply immediately and persist on the device, except anisotropic strength changes that require restarting the Compatibility renderer. Menu shortcuts remain fixed so settings and navigation stay accessible. In multiplayer, menus stop the local pilot's input and fire while the server continues running.
+Settings are available from the connection menu and the Esc flight menu. Players can adjust mouse sensitivity, music, effects, engine and ambience levels, master volume and mute, and rebind flight and combat actions to a single key or mouse button. Assigning an occupied binding swaps the actions; default controls can be restored. Fullscreen, window resolution, VSync, a typed frame rate limit, antialiasing and the performance overlay live on the Graphics tab. The frame rate limit accepts whole numbers from 1 to 1000 FPS, with 0 for unlimited by default. Enter, leaving the field or closing settings applies and saves the limit on the device. Invalid input retains the previous limit. Dedicated servers do not apply device frame rate limits. VSync is disabled by default and can be enabled to synchronize rendering with the screen's refresh rate; it may limit FPS further. Changes apply immediately and persist on the device, except anisotropic strength changes that require restarting the Compatibility renderer. Menu shortcuts remain fixed so settings and navigation stay accessible. In multiplayer, menus stop the local pilot's input and fire while the server continues running.
 
 Original flight tuning before the ship roster: 36 m/s cruise, 78 m/s boost, 40 m/s² acceleration, 60 m/s² braking, 80 m/s² counter-thrust, and a 65 ms mouse-steering response time constant. From cruise, release stops the ship in about 0.6 seconds; mouse steering completes about 95% of a turn command within 0.2 seconds. These values remain tuning decisions.
 
@@ -249,7 +249,7 @@ Implemented for Scout, Sentinel and Heavy encounters during Milestone 3:
 - Automatic fire distinguishes no target, disabled fire, active fire, out of range, outside the firing arc and blocked line of sight. Feedback consumes the existing `SpaceShip.firing_blocker` result used by shot validation. A client's interpolated geometry can briefly differ from the server under latency; the server still decides whether a shot fires.
 - Lasers are layered bolts in the cartridge colour (orange-red for aliens): a white-hot core, coloured falloff, scrolling energy noise and a bright bolt head, with a star-shaped muzzle flash and an impact splash with sparks. Shield hits light a hexagonal energy lattice around the hit point and ride an expanding ripple; the hit that empties a shield breaks only the cells around it, and a shield at zero shows no dome. Hull hits add a hot flash, a spark burst, small glowing debris and a molten spot that sticks to the hull and cools. Destruction is a multi-stage blast (see Realistic in-flight lighting and effects). Shield effects follow moving ships and remain at the final position on death. Clients observe authoritative health decreases without replaying damage. The existing reward message reports the local pilot's actual awarded share.
 - Outpost 01 retains its distance marker, with a labeled edge arrow when outside the view. Station and target captions take priority over friendly captions.
-- Original procedural laser, shield, hull, destruction and confirmed station-service sounds use a six-voice pool, distance attenuation and repetition limits. Settings > Audio contains master/effects sliders and mute, saved locally in `user://audio.cfg`. Dedicated servers create no audio node and no impact meshes. Presentation never changes damage, prices or rewards.
+- The client plays original spatial combat audio even with visual effects off. A 14-voice pool prioritizes the pilot, incoming attacks, the selected target and large wrecks. Distance, direction and overlapping volleys affect the mix. Each laser cartridge, rocket ignition, shield break and hull strike has a distinct sound. Wrecks layer pressure, debris and a tail shaped by size and alien faction. Dedicated servers create no audio node or impact meshes. Presentation never changes damage, prices or rewards.
 
 Alien feedback integration retains the per-alien reward-share calculation and has passed a rendered ten-client run with all five aliens fighting and dying. Equipment purchase sounds use the server-confirmed transaction revision: failed and duplicate requests do not trigger a cue, and wallet snapshots never infer purchases. Ship models are not a dependency.
 
@@ -258,6 +258,39 @@ The October combat visual rework uses procedural additive shaders in the existin
 Following playtesting, the user requested larger destruction effects that scale to the destroyed ship and reveal loot afterward. Blasts now last 1.2 seconds and scale flash, expansion, flare and debris to the modeled bounding diameter. Scouts are smaller than Sentinels and Heavies; player hulls use their catalog visual diameter (3.5 m for Pinhole, 7 m by default). The server sends the visual diameter in the reliable destruction cue, without creating meshes. Matching updated client/server builds are required by the compatibility handshake. The glowing loot box remains hidden until all local explosion effects at that wreck have expired. Resource boxes have no HUD marker or caption. Loot state, expiry, collection and rewards remain authoritative and are not delayed.
 
 The rendered replay covers click/Tab selection, fire-state reasons using real collision geometry, shield/hull hits, rewards and return/repair. Two processes verify 38/37-credit cooperative shares. A ten-pilot presentation fixture checks bounded effects and crowded labels; it is not a multi-alien or network capacity benchmark. See [README.md](README.md#feedback-validation) for evidence and limits.
+
+#### Client sound and music
+
+Each of the twelve player hulls has its own synthesized engine, maneuver jets
+and boost sounds. Acceleration, braking, steering and strafe shape the local
+drive. Repeated impacts shorten to reveal sustained laser fire and nearby
+rockets. First contact, shield breaks and critical hits retain full tails.
+The departure
+tracks the pad release, exterior cut and chase camera. Skipping fades the flyby.
+Short launches, confirmed docking and successful jumps have separate cues.
+Collected cargo and gate parts give the collecting pilot a short two-note
+confirmation after the pickup succeeds. Expired boxes stay silent.
+Under the shared score, M2 uses soft patrol pulses, M3 has passing dust
+clouds and M4 has slow swells.
+Station traffic, each sector's background, nearby gates and visible aliens change
+with the listener's location. Each region has a second independently timed
+layer, intermittent activity and four contact calls. Distance and closing
+speed influence calls, which follow their source while it remains alive and visible.
+
+*Night Meridian* is an original five-movement, 224-bar score at 96 BPM. Its
+exploration, combat and danger arrangements share a cycle lasting 9 minutes and
+20 seconds. Exploration has a second orchestration on alternate cycles and
+rests that let the sector come forward. Combat alternates percussion with quieter passages. Critical hull
+during combat and radiation bring in the danger part. Confirmed kills can add
+one of three short replies tuned to the current bar. Each gate has two victory cadences.
+Changes follow existing client state and require no extra network messages.
+
+Settings > Audio saves master, effects, music, engines and ambience, night mode
+and mute in `user://audio.cfg`. Effects also controls engines and ambience. Their
+separate sliders let pilots reduce continuous sounds while retaining impacts and
+alerts. Night mode narrows the dynamic range. Existing volume and mute choices
+survive the update. A limiter protects the combined mix. Balance and long-session
+comfort remain subject to listening tests on player hardware.
 
 ### Huntable sector and initial enemy variety
 
@@ -287,7 +320,7 @@ The historical implementation order was alien variety first, hunting contracts s
 
 ### Sector size, radiation and 3D navigation
 
-The user requested a substantially larger map, random alien positions, radiation instead of invisible walls, and a navigation display for full 3D flight. The safe sector is a sphere with a provisional 1,200 m radius (2.4 km diameter), up from 700 m. This increases safe volume about fivefold. The outpost, service/protection radii and physical asteroid cluster retain their positions. Decorative derelicts and the distant belt move outward beyond the enlarged safe sphere.
+The user requested a substantially larger map, random alien positions, radiation instead of invisible walls, and a navigation display for full 3D flight. The initial safe sector used a 1,200 m radius (2.4 km diameter), up from 700 m. Reclamation expands each connected sector to a 4,000 m radius and retains the original arena radius. This increases safe volume about fivefold. The outpost, service/protection radii and physical asteroid cluster retain their positions. Decorative derelicts and the distant belt move outward beyond the enlarged safe sphere.
 
 Crossing the diameter should be on the order of 20–45 seconds for representative fitted ships, with meaningful differences between hulls and engine/shield choices. These are tuning targets, not hard limits. [PR 34's merged ship roster](https://github.com/Timerk/Dorbit/pull/34) supplies 26–38 m/s base cruise; Ion engines add 8 m/s each. At steady cruise, a Waymark with three engines (57 m/s) takes 42.1 s; a Breakline with six engines (86 m/s) takes 27.9 s; a Longspan with eleven engines (118 m/s) takes 20.3 s. Acceleration adds time, boost temporarily reduces it, and shorter routes take less time. Empty/low-engine hulls can exceed 45 s and extreme engine fittings can cross in under 20 s. Travel feel and the five-alien density need human playtesting.
 
@@ -348,25 +381,26 @@ its reading time. Vance's opening line lasts eight seconds. During that
 briefing Operations keeps steering and thrust visible, then the default
 Controls card adds the remaining bindings. Custom layouts keep their choices.
 
-The December 4 request also covered teaching HUD customization. Ring Scan,
-where the pilot holds still for the scan, carries the lesson: its hint and
-Controls pop-up name the Ctrl + Alt chord through `GameSettings.binding_text`,
-and the row ticks when the pilot opens the editor. This adds no story step, so
-step indices, save schema 8 and the network protocol are unchanged. A separate
-"open the HUD editor" step remains possible; it would need a save migration that
-shifts stored step indices and a client-reported completion event.
+The December 15 playtest prompted a second pass on tutorial timing. Opening
+lessons teach steering, the survey map and a plotted course, then vertical
+flight and the HUD editor (Ctrl + Alt) at Ring Scan. Autopilot guidance waits
+for selection of the Survey point. Short transmissions scale with reading
+length. Control cards time out after 12 seconds of visible flight or close
+after use. A lesson appears at most once in the current pilot session.
 
-On 2026-12-08 the user approved three further first-flight reductions. The
-target card waits for First Contact (step 4), the first step that targets an
-alien; a target the pilot locks earlier shows the card as feedback for that
-lock, unless the card was hidden in the HUD editor. The control-hints row
-waits for Survey Run (step 2), so during Comms Check steering is taught by the
-Operations hint and the Controls pop-up, and the launch notice drops its
-"Hold RMB to steer" reminder while an open Controls pop-up teaches steering.
-Until Heavier Resistance (step 5) teaches rockets and ammunition switching, the
-quickslot bar shows only the slots that can act: laser and rocket ammunition the
-ship holds or has selected, single-rocket fire, the equipped launcher, its
-selected ammunition and unload only with a launcher fitted, and usable extras.
+The compass suggests the current objective or the next gate on the way there,
+leaving manual destinations and flight control to the pilot. At First Contact
+the target panel teaches locking and firing. A single rocket prompt waits for
+a valid target in Heavier Resistance. The launcher lesson needs a fitted and
+supplied rack and a target it can engage during a hunt or interception.
+Groundwork uses objective directions and the station's own controls. Dead Air
+introduces cruise and Thread the Eye points out the Discovery Journal. Off-map
+hunts such as Ore Tax guide pilots to the correct gate. Show the jump binding
+within 50 m of an available gate and suppress it during transit and cooldown.
+
+The two introductory chapters keep the quickslot bar limited to the slots
+the pilot can use. Show selected or stocked ammunition, single-rocket fire,
+the equipped launcher and its unload action, and usable extras.
 For a starter ship that is Pulse I, Kite I and rocket fire. The kept slots pack
 together, centred where the full bar sits, and keep their own key labels.
 Loading or firing the launcher never adds or removes a tile, so Load and Fire
@@ -395,16 +429,24 @@ palette and layout. Panels use shader glass plates with chamfered corners and ac
 Bars are segmented, with damage trails, hit flashes, shield-break and low-hull warnings. The
 locked target has an animated lock, a hit marker and pooled floating damage numbers.
 Off-screen arrows, the radar sweep and staggered entrances on launch, rescue and jumps
-complete the finish; see [its native finish](docs/hud-design/README.md#native-finish).
+complete the finish; see [the current layout](docs/hud-design/README.md#orbital-layout).
 On 2026-12-11 the HUD gained resolution-aware scaling: Auto keeps the HUD the same share of
 the screen height (1.0 at 1080p, 1.33 at 1440p, 2.0 at 2160p), and a Graphics HUD scale
 setting offers 80%, 90%, 115% and 130% steps. Only the flight HUD layer scales.
 Lasers are hit-scan, so there is no lead indicator. Presentation reads authoritative health
 only and changes no tuning, rules or protocol.
+On 2026-12-17 the user requested a visual redesign trial of the flight HUD that keeps the
+information, customization and controls, then approved a second pass toward a generated
+"Orbital" art direction, pending assessment in play. The default view drops the rectangular
+cards for open instruments on soft local shade: a ship dial with shield, hull and boost
+sweeps, a round radar, a mission insignia, an italic speed readout, quickslot keys on a
+shallow arc, glyph-marked shield and hull arcs at the aim point, and a target readout that
+follows the lock on a leader. Saved layouts keep their positions; a covered dial hands
+shield and hull figures to the aim point. See [the Orbital layout](docs/hud-design/README.md#orbital-layout).
 
 The sector overview supports direct clicks on contact markers, names and height lines, with hover feedback. A left click selects on release; holding left mouse and dragging at least six pixels rotates the view horizontally and vertically without selecting. Right-mouse drag also rotates. Mouse wheel zooms around the pointer from 0.6× to 3× without requiring a modifier key, with clipping inside the map panel. Reset view restores the original angle, zoom and center. These controls affect presentation only.
 
-M opens a larger sector overview with a rotatable height projection and contact list. Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 19).
+M opens a larger sector overview with a rotatable height projection and contact list. Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 30).
 
 ### Death and recovery
 
@@ -497,7 +539,7 @@ unavailable until the ship is alive. Start can then launch the prepared ship aga
 
 The console fits 960 x 600 through 1440 x 900 and larger windows; station panels
 scale inside the content area to leave the top bar and left navigation accessible. Client and
-server builds must match (docked state and launch RPCs were introduced in network schema 7; current is 19).
+server builds must match (docked state and launch RPCs were introduced in network schema 7; current is 30).
 
 ### Menu visual direction
 
@@ -527,17 +569,19 @@ changes count up; cards use a shared glass material; the hangar backdrop drifts
 under a vignette; and the Overview hull orbits slowly. Desktop windows open on a
 boot screen with real start-up progress and tips, and Start plays a short
 launch transition over the live flight view. After the server confirms Start,
-the desktop camera tracks the selected hull rising through the service bay,
-then cuts outside for the turn into chase view. This is local presentation.
+the desktop camera tracks the selected hull rising from the apron,
+then follows the starboard turn into chase view. This is local presentation.
 The authoritative pilot remains at the assigned spawn until the pilot flies.
 The briefing and instruments wait for the chase view. Flight input cuts to it
 immediately and still reaches the controls. Quiet synthesized interface sounds
 follow the audio settings. Settings > Graphics > Interface > Reduce motion turns
 every animation off. None of this blocks input or delays launch. See the
 [front-end finish rules](docs/menu-design/README.md#front-end-finish).
-An art-direction review on 2026-12-11 grounded the hero hull: Overview and
-Hangar both show the live hull, lit to match the painted hangar, with a contact
-shadow and a faint floor reflection. Shop tiers that share one render get a
+Overview shows the live hull against the painted hangar. Hangar seats the
+inspected hull on a service lift with a contact shadow and floor reflection.
+Browsing another owned hull compares fitted values without temporary boosts
+and shows retained health. Only activation switches the active fitting.
+Shop tiers that share one render get a
 tier glow and rank badge, and the product pane compares the item with what is
 fitted. The docked console holds flight-key hints until launch.
 Equipment tiers now share a consistent colour across the lights, paint
@@ -566,7 +610,7 @@ The first Milestone 3 equipment slice added fittings for the Waymark starter. It
 - Current and proposed damage, shield capacity, absorption, cruise and boost speeds remain visible. Unavailable purchases and fitting actions explain why. B, I and C switch station screens; Esc returns to flight. Generated item art and a temporary ship preview do not depend on the final ship models.
 - Fitting changes never repair hull, refill shields or boost energy, or reset weapon cooldowns. Added shield capacity starts empty and recovers through the normal shield regeneration rules. Removing capacity discards excess charge.
 - The server commits a purchase's credit deduction, new item and request sequence together. Successful requests cannot run again, even after restart. A new intentional purchase uses the next sequence. Inventory and fittings survive death, reconnects and server restarts.
-- Equipment purchases have an editable quantity with minus/plus buttons that change it by one, defaulting to one when selecting another model. The shop shows the batch total and remaining balance. Each request buys 1–999 items into storage as one saved transaction; insufficient funds reject the entire batch. Ships remain limited to one owned hull per model. Batch purchases were introduced in network schema 10 (current is 19), requiring matching clients and servers; save schema 5 introduced resource boosts (current is 8).
+- Equipment purchases have an editable quantity with minus/plus buttons that change it by one, defaulting to one when selecting another model. The shop shows the batch total and remaining balance. Each request buys 1–999 items into storage as one saved transaction; insufficient funds reject the entire batch. Ships remain limited to one owned hull per model. Batch purchases were introduced in network schema 10 (current is 30), requiring matching clients and servers; save schema 5 introduced resource boosts (current is 8).
 - Direct player trading is described below. Equipment selling to the station, rarity, equipment leveling, loot acquisition and assembly remain outside this slice. Resource cargo and sales are described below.
 
 ### Direct player trading
@@ -1013,9 +1057,9 @@ or network schema is required. Laser/timed reserve behavior is unchanged.
 
 The user chose a dedicated Linux server at the start of Milestone 3. Everyone connects to the same server; playing alone means being the only connected pilot. The server runs independently of any player's game client and controls movement, alien behavior, damage, rewards and action validation. The normal client has a connection menu and does not fall back to a playable offline world.
 
-Clients predict their own facing and send it with each flight command. The server does not adopt it directly. It turns each remote ship toward the requested angles at no more than 720°/s, plus one 50 ms command interval of allowance for network jitter. Firing arcs, rocket launch points and snapshots use this server-limited facing. That rate lets a 180° mouse flick complete in the 0.2 seconds normal steering already takes, so local steering and prediction are unchanged; a modified client can no longer snap onto a target behind it. The rate remains a playtesting setting, and the limit is required before any PvP work. This facing limit did not change the then-current network schema 15 (current is 19).
+Clients predict their own facing and send it with each flight command. The server does not adopt it directly. It turns each remote ship toward the requested angles at no more than 720°/s, plus one 50 ms command interval of allowance for network jitter. Firing arcs, rocket launch points and snapshots use this server-limited facing. That rate lets a 180° mouse flick complete in the 0.2 seconds normal steering already takes, so local steering and prediction are unchanged; a modified client can no longer snap onto a target behind it. The rate remains a playtesting setting, and the limit is required before any PvP work. This facing limit did not change the then-current network schema 15 (current is 30).
 
-World snapshots (introduced in network schema 18; current is 19) send each viewer one batched, unreliable binary packet per 20 Hz tick, containing every pilot and alien on its map. Each entity is packed once per tick. Owner-only velocity, progress, ammunition, rocket and boost state ride in the owner's own entry. Model, stats, fitting, contracts, alien kind and home position travel reliably only when they change, and are resent when a viewer starts a new map visit. Each entry names the profile revision it was packed with, and clients skip an entity until that revision arrives, so fresh state is never combined with an outdated model or fitting. With ten pilots and five aliens on one map this cut measured traffic from about 6.9 KB and 16 datagrams to 0.9 KB and one datagram per client per tick. Interpolation, reconciliation, per-entity sequence checks and map-visit rejection are unchanged.
+World snapshots (introduced in network schema 18; current is 30) send each viewer one batched, unreliable binary packet per 20 Hz tick, containing every pilot and alien on its map. Each entity is packed once per tick. Owner-only velocity, progress, ammunition, rocket and boost state ride in the owner's own entry. Model, stats, fitting, contracts, alien kind and home position travel reliably only when they change, and are resent when a viewer starts a new map visit. Each entry names the profile revision it was packed with, and clients skip an entity until that revision arrives, so fresh state is never combined with an outdated model or fitting. With ten pilots and five aliens on one map this cut measured traffic from about 6.9 KB and 16 datagrams to 0.9 KB and one datagram per client per tick. Interpolation, reconciliation, per-entity sequence checks and map-visit rejection are unchanged.
 
 Client requests that can save the ledger (station, Foundry, player trade, contract and repair requests) share a per-pilot server budget of 20 requests at once, refilling at 10 per second (`RequestBudget`). Each accepted request can rewrite the whole ledger on the server's main thread (about 2–5 ms p95, see PERFORMANCE.md), so without a limit one modified or faulty client could stall combat for everyone. Normal play never reaches it: the UI keeps one station or trade request in flight and refreshes the Foundry every 15 seconds. Over budget, the server saves nothing and replies "Server busy. Try again." through the normal station, trade or message reply, so the client's waiting state clears; the request consumes no sequence number, the pilot stays connected and the server logs the first rejection of each burst. The budget is forgotten when the pilot disconnects. Flight inputs, rocket, ammunition, docking, launch, jump and wingman requests are not budgeted because they do not save the ledger. Offline mode runs the same server rules, budget included.
 
@@ -1335,53 +1379,41 @@ colony's broken defenses form a debris belt with scattered deck sections and
 smaller fragments. The supply gantry uses weathered enamel, marked loading
 bays and recessed work lights.
 
-### Larger Outpost 01 station
+### Twin Tidal Docks at Outpost 01
 
-The user approved building the generated station concept as an editable Blender
-model and integrating its GLB into the existing sector. The design has a tall
-cobalt armored spine, six recessed hangars, exposed structural trusses, long side
-buttresses, a sloping command crown and four broad cyan-tipped docking blades.
-The rear and underside follow the same design in the single source model. See
-station study and Godot review views (`art/station-review/README.md` in the art archive).
+The approved fourth study defines the Home landmark. Two unequal towers frame
+an open amber U beyond a long working apron. A stepped workshop and hovering
+freight line the deck, with an inhabited crossbeam and a hanging keel below.
+The flight model spans about 459 m across, 387 m deep and 234 m high. The
+scale and the service point near the apron keep the docks legible from a
+normal chase approach without a special field of view or zoom.
 
-The provisional model is approximately 294 m tall and 170 m across. Its origin
-is the lowest main hangar's service point. The station location, launch/rescue
-spawn retain their current values. The user requested doubling the service radius
-to 120 m and matching protection to that same 120 m radius;
-protection is around the service point, not the entire station. The larger upper
-hangars and outer docking arms do not extend station services or protection.
-Clients and dedicated servers load the same collision boxes. Autopilot chooses
-a clear service approach when the tower or reactor occupies its usual radial
-stopping point. The larger station layout was introduced in network schema
-16 and revised in schema 27. Matching builds are required. The layout changes
-preserve saves.
-Final visual acceptance, scale, approach comfort and group performance remain
-playtesting decisions within Milestone 3.
+Outpost 01 retains its name, progression, console, rescue and services. Service
+and protection extend 120 m from the marked point. The tower gap is optional.
+Autopilot aims to stop 50 m from the marker and can choose a clear alternative
+when the radial endpoint is inside the structure. Clients and servers share
+the same station collision manifest. The authority assigns launch and rescue
+positions above the crossbeam and checks for returning pilots before release.
+Twin Tidal Docks introduced network schema 28. Campaign builds use schema 30 to distinguish the new docks from the earlier campaign preview. Saves are unchanged.
 
-Following model review, the user requested shinier metallic materials and
-brighter reflections. Blue armor now has smoother metallic paint and a polished
-coat, titanium trim is smoother, and machinery retains its rougher finish.
-The static sky radiance uses a brighter reflection exposure while the visible
-background compensates for that exposure; this affects other reflective sector
-materials as well. These material settings remain open to visual playtesting.
+The selected ship lifts off the deck and banks right into open space.
+The desktop shot hands over to the live chase camera. Flight input skips it
+immediately. Ten hover carriers shuttle freight between loading stops along
+the shoulders while twelve stay parked. The center lane stays open. This
+traffic runs locally without collision or network updates. Pausing freezes
+the carriers. Reduced motion also freezes them and skips the departure shot.
+The renderer batches fittings by size and location, keeps the structural frame
+visible at range and instances hover freight. Home uses the blue dust sky
+from the same study. Other sectors keep their existing skies.
 
-The hero art pass gives Outpost 01 four occupied decks, offset pressure tanks,
-a canted communications dish, and four wings carrying radiator and solar banks.
-The lowest hangar retains its +Z approach, with recessed cyan lane lights and a
-striped sill. The visual mesh fits the original 53-box collision manifest with
-clearance for thin trim and light fixtures.
-
-The secondary detail pass adds service conduits, docking gear, cargo fixtures,
-maintenance rails and antenna clusters. Hull weathering follows the scale of
-the assemblies, and raised equipment and recessed panels define the larger
-surface breaks. The service deck has worn landing marks, lift covers and
-approach lights. The detail shares the station mesh and its distance LODs.
-
-The massing pass closes the upper frame stack with a solid aft pressure spine,
-offset machinery shoulders and a broad octagonal habitat drum. Two rows of
-warm observation windows read along the drum even on its shadow side. The
-lower launch and transfer bays retain their existing entrances and physics.
-The updated upper hull and existing lower structure use 47 box colliders.
+The docks wear a reusable [surface kit](assets/sector/surfaces/README.md) of
+armour slabs, hull plates and deck panels sized in metres, with joints, hatches,
+run-off stains and worn edges. Painted tower numbers, registry text, berth rings
+and hazard stripes carry the station's identity. The wet-looking deck reflects
+the workshop, towers and amber guide from a stored exposure, so both renderers
+show it without a reflection probe. Floods climb the towers and inspection
+lights pool under the hull. The browser build uses half-size plates.
+Silhouette, collision and flight lanes are unchanged.
 
 ### Realistic in-flight lighting and effects
 
@@ -1419,27 +1451,37 @@ without changing combat timing, damage, networking or server behaviour:
 - Bright cores are HDR (above 1.0), so the Forward+ cinematic path's bloom picks
   them up, while filmic tonemapping keeps them from clipping in Compatibility.
   Additive light draws after fire and smoke so flashes are never buried in them.
-- Explosions run in stages: a white-hot flash with an anamorphic streak, domain-warped
-  fireballs that cool from white through orange to soot, a short heat ring (about
-  0.3 seconds, ending near 1.4 times the fireball's radius) that is thick, noise-broken
-  and faded, only adds light and bends the scene (a soft ring on Low; blasts under
-  4.5 m skip it), charred hull fragments, tumbling hull chunks,
-  embers and smoke that lingers for about three seconds. Puff count, offsets, flash
-  tint and fragment count are randomized, and hulls larger than 8 m break up in one
-  or two delayed secondary blasts. The 1.2-second root and loot timing are unchanged;
-  particles outlive the root without delaying loot.
+- Every ship breaks up as itself. `HullFracture` reads the meshes, textures and paint of
+  the live model at the moment of death, so a new model or finish needs no work here, and
+  `ShipWreck` moves the sections. Each section draws the ship's own mesh and discards the
+  rest of it along ragged cuts that fall between wings, noses and engine blocks. Torn
+  edges glow, cool to dull red and leave scorched paint. Sections keep the ship's motion
+  and the push of the last shot, tumble slower the bigger they are, trail burning smoke
+  and may cook off and split again. Break lines are prepared while loading.
+- The blast scales with the hull. Under 16 m a ship is gone within a few frames. Up to
+  62 m, detonations walk through the hull for 0.3 to 1.1 seconds before it lets go. The
+  Mothership, Siegebreaker and Ascendant take about 11 seconds: explosions run the length
+  of the ship, the core fails after 2.5 to 3 seconds and large sections drift apart while
+  fires still find fuel. Cuts, timing and direction differ with every kill.
+- Loot timing is unchanged: the 1.2-second blast root still reveals the drop, and the
+  wreck beside it may outlive it. At most six wrecks burn at once (three on Low); an
+  extra kill retires the oldest of the smallest. In network play a cue that arrives
+  before the death is fire alone until the victim's hull is confirmed.
 - Shield hits keep the hex lattice local to the impact; the rest of the dome stays a
   faint rim of about 25% that falls off towards the edges and fades further as the
   shield runs low.
-- Kill debris is irregular charred hull plates and shards (three flat-shaded mesh
-  variants, every kill mixing all three) with varied size and spin. Torn edges glow
+- On High with full motion the local pilot sees a continuous blue crest sweep
+  from the contact across the banked field. At depletion two jagged edges peel
+  apart over the ship. The hull and drives stay visible through the opening.
+- Loose scraps are irregular charred hull plates and shards (three flat-shaded mesh
+  variants) with varied size and spin. Torn edges glow
   orange and cool through dull red to black within about a second. The pooled debris
   particles draw the same fragment meshes, lit, each tumbling about its own axis, so
   no debris draws as a glowing streak that could read as a laser bolt.
-- Fireballs are round, noise-eroded sprites with no visible quad edges. They use
-  premultiplied alpha, so burning gas adds HDR light while cooled soot occludes. Over
-  the second half of each puff's burn the flame cools into soot, so no flat orange
-  patches outlive the fire.
+- Fire is a ray-marched ball of billowing gas (`blast_volume.gdshader`, 14 steps at most):
+  the folds burn longest, then the outside cools into sunlit smoke that opens up and thins
+  out. Hull sections fly out of it with correct depth. Small distant ships get up to 2.3
+  times the fire, so a fighter's death reads across weapon range.
   Smoke puffs are lit by the sun and effect lights through a rounded, noise-bumped
   normal, so each puff has a lit and a shadowed side, plus a floor of scattered light
   so smoke seen against the sun still reads. Fresh smoke glows from the fire for about
@@ -1471,13 +1513,15 @@ without changing combat timing, damage, networking or server behaviour:
   full on High, half on Low, none on Off. Amplitude is capped (0.22 m, 0.7 degrees).
 - Sparks, embers, debris, shards and smoke come from one pooled set of GPUParticles3D
   emitters per rendered sector, reused round-robin, so steady fighting allocates no
-  particle nodes, buffers or materials. Low emits 40% of the particles and drops
-  dynamic lights, distortion and fragments. Hulls keep at most three molten spots.
+  particle nodes, buffers or materials. Low emits 40% of the particles, cuts
+  hulls into fewer sections and drops dynamic lights, distortion and burning trails.
+  Hulls keep at most three molten spots.
+  Reduced motion slows the tumbling and drops distortion, trails and shake.
   Hit bursts and long-lived destruction bursts use separate emitter slots, so rapid
   fire never cuts off a kill's embers or smoke. Dedicated servers create no roots,
   pools, shake or transit effects.
 - Changing the effects level, jumping, disconnecting or starting a session clears
-  every effect root, pooled particle, detached rocket trail, molten mark and camera
+  every effect root, wreck, pooled particle, detached rocket trail, molten mark and camera
   shake, tunnel and field-of-view kick; rescues and respawns clear that ship's marks.
   Replicated health updates pass the incoming shield, so a shield emptied by a
   snapshot shatters just as it does on the authority.
@@ -1521,7 +1565,8 @@ without changing combat timing, damage, networking or server behaviour:
 
 `tests/combat_vfx_gallery.gd` renders fixed shield, hull, hostile-fire and explosion
 review shots (including the shield break and a boosting turn) on either renderer to
-`build/validation/combat-vfx`; `docs/combat-vfx/` keeps before/after
+`build/validation/combat-vfx`. `--kills=Heavy,Mothership` films real deaths of any ships
+instead, at a chosen `--kill-range`. `docs/combat-vfx/` keeps before/after
 comparisons. Shake strength, particle counts and blast timing remain playtesting
 settings.
 
@@ -1537,8 +1582,9 @@ uses Compatibility; the dedicated server stays headless.
 - Cinematic uses ACES tonemapping (AgX was compared and lifted space's blacks),
   energy-conserving mix bloom on HDR emissive cores, SSAO, SSIL, screen-space
   reflections on polished hulls and station armour, faint volumetric nebula dust
-  that scatters sunlight into shafts, soft PCSS-style sun shadows that widen with
-  distance, TAA or FSR 2 with sharpening, and FSR upscaling below 100% render scale.
+  that scatters sunlight into shafts, TAA or FSR 2 with sharpening, and FSR
+  upscaling below 100% render scale. Low sun shadows use a single filtered map
+  out to 180 m. Medium and High shadows use cascades and soften with distance.
 - Cinematic adds a small contrast/saturation adjustment and an optional generated
   3D colour-grade LUT (cool shadows, warm highlights). Compatibility, which the
   browser also uses, keeps the same ACES exposure and always applies a parity LUT
@@ -1702,15 +1748,15 @@ The order within this stage should follow playtesting feedback. A large universe
 ### First connected-map expansion
 
 The user chose one shared four-map network: the existing home map at Outpost 01
-plus three additional maps reached through gates placed in the sectors. The
-reclamation campaign below revises the original simultaneous-access direction:
-maps can become available over time through campaign progress and content releases.
+plus three additional maps reached through gates placed in the sectors. All four are open to every pilot. Future maps may open through shared campaign progress and content releases.
 Available maps have no individual level or equipment-upgrade requirements.
 
 The foreground rocks and distant belts use seven mineral palettes across the
-connected maps and gate arenas. Their planets share the surface shader with
-map-specific cloud cover and tint. The Outer Patrol and Sylith Hollow have
-dust rings, and Korrath Bastion shows lava fissures along the night side.
+connected maps and gate arenas. The connected maps' planets share the surface
+shader with map-specific cloud cover and tint, and the Outer Patrol has a dust
+ring. Each galaxy gate opens onto its own landmark instead of a planet (see the
+gate sections below). These landmarks lie outside the flight volume, have no
+colliders and stand still under reduced motion.
 
 Dorbit currently has no factions. This expansion adds no faction selection or
 separate faction territories. Reconsider factions only if a larger player
@@ -1796,7 +1842,7 @@ snapshots, effects, loot collection, targeting and damage are scoped to map
 membership; owner ammunition and inventory remain private. Player snapshots give
 other pilots only public ship state (movement, health, fitting stats, effects and
 repair state); credits, kills, objective stage, rescue countdown and contracts go
-only to their owner (introduced in network schema 16; current is 19). Each transfer
+only to their owner (introduced in network schema 16; current is 30). Each transfer
 increments the flight life and map-visit epoch, so delayed commands, world state
 and effects cannot revive an earlier visit, including returning to the same map.
 Map transfers were introduced in network schema 16; current schema 21 requires matching client/server builds. Save schema 8 is unchanged
@@ -1818,16 +1864,12 @@ and fell during an alien invasion. Humanity is now returning to reclaim them.
 Pilots establish a foothold, investigate the occupying aliens, restore abandoned
 infrastructure, develop countermeasures and secure routes for reinforcements from
 home. Outpost 01 is the large forward base brought into the area to support further
-operations. This is future Milestone 4 expansion work, following the connected-map
-foundation; it does not expand the implemented
-Milestone 3 hunting-contract slice or claim that these systems already exist.
+operations. The original Milestone 4 design below describes the longer-term direction. The implemented scope is recorded under Reclamation expansion.
 The four-map connection layout remains the starting network, while shared campaign
 milestones and future content releases can open further sectors over time. This
 replaces the earlier blanket unrestricted-access commitment. Individual pilot
 levels, equipment upgrades and research purchases are not map-access gates;
-factions remain deferred. The unlock order and conditions for the first four maps,
-and the relationship between release availability and campaign milestones, remain
-to be specified before implementation.
+factions remain deferred. The first four maps remain open from the start.
 
 The campaign loop is reconnoiter an occupied sector, clear enough resistance to
 establish a foothold, rebuild defenses and supply links, bring in reinforcements,
@@ -1918,9 +1960,8 @@ kills, pickups and active contracts. It saves each step together with its reward
 delivery and skipping are station transactions that use the existing request
 sequence. Clients present briefings and the contact's closing lines from the
 synchronized step, alongside a flight-card objective, a gold marker and a map
-contact. On 2026-10-20 the user asked for each prologue step to also teach its
-controls: a small HUD pop-up lists that step's key bindings, ticks each one as
-the pilot presses it and closes once all have been tried. Sites, timings,
+contact. The flight HUD introduces each control in context as
+described in the December 15 tutorial revision above. Sites, timings,
 quantities, rewards and dialogue remain provisional
 until playtested. Later chapters and
 shared construction stages are still to be designed.
@@ -2086,7 +2127,9 @@ gate*. The parts are consumed and the Vashar Gate opens near the station. Any pi
 can fly through it while it is open. One run exists on the server at a time.
 
 **The run.** The arena (*Vashar Rift*) is a separate map outside the connected
-network, with a protected return gate to M1. Seven waves follow:
+network, with a protected return gate to M1. It opens onto a black hole that
+bends the starlight around it, with Vashar crystal siphons turned towards it.
+Seven waves follow:
 
 | Wave | Base enemies |
 | --- | --- |
@@ -2152,7 +2195,8 @@ adds the Korrath arena and aliens.
 
 The **Korrath** are siege engineers. The occupying aliens drag Korrath gate
 segments through the deeper sectors; the gate leads into the *Korrath Bastion*,
-where a Siegebreaker battlestation is being readied against Outpost 01.
+where a Siegebreaker battlestation is being readied against Outpost 01. Siege
+lances have already broken open the world beyond it, down to its molten core.
 
 - **Parts:** 24. *Siege Manifest* (Chief Engineer Brell) guarantees a part for
   each contributed M3 kill; 10 parts complete it for +5 parts, 25,000 CR and 3 RP.
@@ -2187,7 +2231,9 @@ geometry. All values remain provisional until playtested.
 The third gate continues the hidden alien relay thread in M4. The **Sylith** are
 a phase-shifting choir that speaks through alien relays; the occupiers route
 Sylith gate cores through the Frontier relay network. The gate leads into the
-*Sylith Hollow*, where the Ascendant, a relay-ark, gathers the choir.
+*Sylith Hollow*, where the Ascendant, a relay-ark, gathers the choir around a
+pulsar. Its two beams sweep a ring of ice, which glows after each pass, and the
+choir's tuning-fork pylons answer them.
 
 - **Parts:** 28. *Relay Intercept* (Commander Vance) guarantees a part for each
   contributed M4 kill; 12 parts complete it for +6 parts, 50,000 CR and 4 RP.
@@ -2229,6 +2275,97 @@ friend-group performance checks are required before accepting wave density and
 effects budgets. Quest quantities, research balance, event cadence, difficulty,
 rewards, boss design and station defenses remain provisional until playtested.
 
+## Reclamation expansion · approved 2026-12-13
+
+Develop all four connected sectors in depth before adding more. Keep these
+routes open to everyone. Future sectors can require shared campaign milestones.
+The three Galaxy Gate arenas keep their challenge rules and flight boundaries.
+Start with an 8 km playable diameter for the connected sectors, a fast cruise
+drive outside combat and local jumps unlocked through rebuilding infrastructure.
+Retain normal combat speeds and close-range handling.
+
+The four regions center on the remains of the colony's orbital defenses,
+Kepler's occupied mines, Ashfall's naval shipyards and the captured Meridian
+relay. Use physically approachable structures, changes in elevation, secondary
+sites and signals a pilot can investigate without a quest. Continue the
+defense-ring mystery from Foothold in serious science fiction with moments of
+hope, morally difficult discoveries and unanswered questions. Give the player
+a journal, intelligence rewards, optional investigations and repeatable field work.
+
+Story, discoveries, research and reward eligibility belong to each pilot.
+Construction is visible to the whole server. Completed structures provide useful
+services. Temporary disruptions can create repair work and suspend services
+without destroying construction or taking progress away from late joiners.
+Offline pilots use the same rules in their own world.
+
+Engineering upgrades individual equipment copies up to +10 with guaranteed
+results, credits and refined Foundry materials. Exploration unlocks advanced
+engineering. Pilots choose specializations, and upgrades stay with an item
+through fitting, storage and player trades. Personal research stays separate.
+The current build has 46 story steps including the original 16. The four
+restoration chapters have two construction milestones each. The finale crosses
+the network. A pilot can encounter 16 discoveries independently of the campaign.
+Two local records reveal a rough fix for one of four lost memories. These
+hidden flight pickups tell a second story, Return Address. Recovering a memory
+reduces personal Engineering credit fees by 5%, up to 20%.
+After three records the pilot can engineer items beyond +5. The [player
+guide](docs/PLAYING.md#reclamation-and-surveys) covers the journal, travel,
+field assignments and specialization choices.
+
+Campaign dialogue plays during flight without taking control away from the
+pilot. Each client plays local English recordings for the 46 briefings and
+closing messages, interceptor warnings, 16 field logs and four recovered
+memories. Warnings interrupt routine traffic. Automatic messages wait during
+menus and departures. Pilots can replay unlocked dialogue in Quests and the
+Discovery Journal. Text stays available at every voice volume, including zero.
+Radio volume is saved on the device. Scan, route and completion sounds follow
+the effects volume. No online speech service, extra save fields or protocol
+changes are needed.
+
+Vance, Brell, Sato and the garrison pilot use original synthetic voices created
+offline with [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS). Field logs and
+memories retain their [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+narrators. Only the finished Ogg recordings ship. The local art archive holds
+the authoring scripts in `art/audio/story/` and the selected voice references
+in `art/audio/story/qwen/references/`. Each take is keyed to its speaker and text. A changed
+line falls back to subtitles until its take is regenerated. The radio test
+checks the complete recording catalog.
+
+Each connected sector has a local relay pair. A commissioned Aegis increases
+signal range. Other operational hubs supply refined materials for completing
+survey circuits. Every second completed circuit at a facility triggers a
+recoverable outage. The server derives construction levels from the furthest
+saved chapter milestone and outages from completed circuits and repairs.
+These fields are optional in schema 8. Older pilots start with factory equipment
+and an empty field log. Use matching schema 30 clients and servers and back up
+the complete ledger before upgrading. Restoring an older ledger also restores
+the corresponding shared world state.
+
+Following the December 15 playthrough, 13 existing missions in chapters 2–6
+draw an alien response on approach. A radio warning gives the pilot time to
+choose between clearing the approach and pressing on under fire. The server
+can dispatch up to two additional ships per connected sector. Pilots on the
+same objective share the fight. Each pilot can trigger a given encounter once
+per server session. Interceptors withdraw on losing contact, use normal damage
+and reward rules, and leave the original objective and save progression intact.
+Silent reconnaissance remains quiet. Moving objectives follow the server orbit
+continuously between snapshots on the client.
+
+The December 15 follow-up brings Scouts to pilots during First Contact and
+Field Test. Outside protection in M1, dispatch one at a time about 195 m away
+with a clear line of sight. Favor the pilot's forward view, allow four seconds
+before the first shot and pause three seconds between ships. Use the existing
+shared Scout reinforcement slot. Ordinary patrol kills still count. A retreat
+allows a fresh approach, while a paid encounter consumes that dispatch for
+the current pilot and kill count.
+
+Light the Beacon restores a navigation relay with a segmented reflector,
+a suspended receiver and two solar wings. Its amber lights change to a
+sweeping green signal after installation. Keep the centre of the 30 m
+installation field clear and retain the original personal progress flag.
+
+All quantities, timings and balance values are provisional until playtested.
+
 ## Open decisions
 
 The following remain tuning, acceptance or future-design work:
@@ -2242,7 +2379,7 @@ The following remain tuning, acceptance or future-design work:
 
 The dedicated VPS and operator PCs use Tailscale, and repository-owned encrypted off-machine backup and restore-rehearsal tooling is implemented. Restricted friend-group grants, the backup destination, RPO, alert delivery and production schedule installation remain hosting work; see [dedicated server direction](#dedicated-server-direction) and [periodic recovery](docs/periodic-recovery.md).
 
-Local and LAN dedicated-server play and initial two-client internet testing on the VPS have passed manual testing. Purchases, hunting contracts, Foundry industry, research and connected maps are implemented. Milestone 3 acceptance still requires repeat-session progression and representative friend-group playtesting, including ten-player performance, group rewards, death penalties and provisional combat/economy balance. The future reclamation campaign remains separate expansion work.
+Local and LAN dedicated-server play and initial two-client internet testing on the VPS have passed manual testing. Purchases, hunting contracts, Foundry industry, research and connected maps are implemented. Milestone 3 acceptance still requires repeat-session progression and representative friend-group playtesting, including ten-player performance, group rewards, death penalties and provisional combat/economy balance. The reclamation campaign adds five chapters after Groundwork and shares construction progress across the server.
 
 Current save schema 8 pairs the full pilot snapshot with the combat journal,
 preserving schema 7's combined laser/rocket ammunition inventory, per-ship

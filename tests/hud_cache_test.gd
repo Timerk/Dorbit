@@ -63,6 +63,7 @@ func run() -> void:
 	check(sector.hud.control_hints.any(func(hint: Array): return hint[0] == "W" and hint[2] == "Fire"), "Control hints rebuild after a rebind")
 	sector.settings.reset_controls()
 	check(GameSettings.binding_text("fire") == original and GameSettings.binding_text("forward") == "W", "Restoring defaults refreshes cached labels")
+	check_return_gate(navigation)
 	sector.queue_free()
 	await process_frame
 	quit(0 if failures == 0 else 1)
@@ -90,3 +91,37 @@ func check_friend_labels(navigation: FlightNavigation) -> void:
 		session.ships.erase(id)
 	session.active = was_active
 	navigation.sync_waypoint()
+
+
+func check_return_gate(navigation: FlightNavigation) -> void:
+	sector.player.map_id = 1
+	sector.activate_map(1)
+	sector.player.position = SectorMaps.origin(1)
+	sector.objective_stage = 1
+	navigation.sync_waypoint()
+	var gate := navigation.destination()
+	check(gate.key == "gate0" and navigation.fold_guidance(gate), "A default return gate does not interrupt the hunt")
+	sector.session.active = true
+	check(not navigation.fold_guidance(gate), "Session contracts may need the return gate")
+	sector.session.active = false
+	sector.hud.layout.editing = true
+	check(not navigation.fold_guidance(gate), "The layout editor keeps the course card visible")
+	sector.hud.layout.editing = false
+	sector.player.position = gate.position
+	check(not navigation.fold_guidance(gate), "Jump instructions remain available at the gate")
+	sector.player.position = SectorMaps.origin(1)
+	sector.autopilot.enabled = true
+	check(not navigation.fold_guidance(gate), "Autopilot keeps its course visible")
+	sector.autopilot.cancel()
+	sector.objective_stage = 3
+	check(not navigation.fold_guidance(gate), "Returning for repairs keeps the way home")
+	sector.objective_stage = 1
+	navigation.choose_contact(gate.key)
+	check(not navigation.fold_guidance(gate), "Explicitly choosing the same gate restores turn commands")
+	sector.select_target(sector.alien)
+	navigation.sync_waypoint()
+	sector.select_target(null)
+	navigation.sync_waypoint()
+	check(navigation.fold_guidance(navigation.destination()), "Losing a target restores the automatic gate")
+	sector.player.position += Vector3.UP * (Sector.MAP_RADIUS + 20)
+	check(not navigation.fold_guidance(navigation.destination()), "Radiation guidance overrides a hunt")

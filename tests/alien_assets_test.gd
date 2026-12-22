@@ -1,11 +1,16 @@
 extends SceneTree
 ## Source and exported-client checks for the shared textured encounter models.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var checks := 0
 var failures := 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 
@@ -131,8 +136,8 @@ func run() -> void:
 
 func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstance3D, camera: Camera3D) -> void:
 	var kind := alien.kind
-	var light_hull := kind in ["Scout", "Sentinel"]
-	check(alien.is_processing() == light_hull, kind + " only tracks camera distance for light hulls")
+	var patrol := kind in ["Scout", "Sentinel", "Heavy", "Skirmisher", "Raider"]
+	check(alien.is_processing() == patrol, kind + " only tracks camera distance on the M1 and M2 patrol classes")
 	check(alien.model.find_children("*", "Light3D", true, false).is_empty(),
 		kind + " needs no additional lights")
 	var finishes := {}
@@ -140,7 +145,7 @@ func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstan
 		var source := part.mesh.surface_get_material(index) as BaseMaterial3D
 		var finish := part.get_surface_override_material(index) as BaseMaterial3D
 		check(preview.get_active_material(index) == source, kind + " preview keeps the imported finish")
-		if not light_hull or source.resource_name not in ["Graphite armor", "Dark mechanical structure", "Gunmetal"]:
+		if not patrol or source.resource_name not in ["Graphite armor", "Dark mechanical structure", "Gunmetal"]:
 			check(part.get_active_material(index) == source, kind + " keeps unaffected surfaces")
 			continue
 		if finish != null:
@@ -148,19 +153,38 @@ func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstan
 			check(finish != source and not source.emission_enabled and finish.emission_enabled
 				and finish.albedo_texture == source.albedo_texture and finish.next_pass == null,
 				kind + " lifts existing surfaces in one pass without changing shared maps")
-	if not light_hull:
+	if not patrol:
 		return
 	check(finishes.size() == 3, kind + " defines the span, hooks and rim")
 	if finishes.size() != 3:
 		return
 	var rim: Color = finishes["Gunmetal"].emission
-	check(rim.r > rim.g and (rim.g > 0.5 if kind == "Scout" else rim.g < 0.35),
-		kind + " carries its amber or red paint to the wing edges")
+	check(rim == Alien.FLIGHT_RIMS[kind], kind + " uses its flight rim on the gunmetal")
+	if kind in ["Skirmisher", "Raider"]:
+		check(rim.g > 0.85 and rim.b > rim.r and (rim.g > rim.b) == (kind == "Skirmisher"),
+			kind + " keeps its distinct cool silhouette over the quarry")
+	elif kind == "Heavy":
+		check(rim.b > rim.r and rim.r > rim.g, "Heavy keeps violet shoulders in shadow")
+	else:
+		check(rim.r > rim.g and (rim.g > 0.5 if kind == "Scout" else rim.g < 0.35),
+			kind + " carries its amber or red paint to the wing edges")
 	check(finishes["Graphite armor"].emission.get_luminance() > finishes["Dark mechanical structure"].emission.get_luminance(),
 		kind + " keeps the hooks darker than the wing")
+	var body := alien.transform
 	for distance in [110.0, 125.0, 145.0, 85.0, 30.0]:
 		camera.position = alien.global_position + Vector3.FORWARD * distance
 		alien._process(0.0)
+		if kind == "Skirmisher":
+			check(alien.transform == body, "The wing presentation leaves the Skirmisher's aim and collision alone")
+			var pitch := alien.model.rotation.x
+			if distance >= 110.0:
+				var bounds := part.get_aabb()
+				check(pitch < 0.0 and (alien.model.transform * bounds).size.y > bounds.size.y * 2.0,
+					"The distant Skirmisher shows its upper wings head-on")
+			elif distance == 85.0:
+				check(pitch < 0.0 and pitch > deg_to_rad(-10.0), "Skirmisher levels out during the approach")
+			else:
+				check(alien.model.basis.is_equal_approx(Basis.IDENTITY), "Close Skirmisher restores its original pose")
 		for finish: BaseMaterial3D in finishes.values():
 			var energy := finish.emission_energy_multiplier
 			if distance >= 110.0:

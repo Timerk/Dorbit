@@ -139,6 +139,10 @@ func run() -> void:
 	check(hangar.ship_art.model_id == "aegis" and hangar.ship_title.text == "HAVENFRAME" and hangar.ship_choice.has_focus(), "Browsing previews Havenframe without stealing selector focus")
 	check(hangar.hull_readout.text.contains("104,000 / 375,000") and hangar.hull_readout.text.contains("27%") and hangar.hull_readout.text.contains("CRITICAL"), "Havenframe matches the critical flight readout before activation")
 	check(hangar.current_slot_model == "liberator" and client.session.combat.inventory["active_ship"] == "starter" and remote.hull == 104000, "Browsing keeps the Waymark fitting and health")
+	check(hangar.fitting_title.text == "WAYMARK  /  ACTIVE" and hangar.stats_title.text == "WAYMARK  TO  HAVENFRAME",
+		"Browsing names the active fitting and both sides of the comparison")
+	check(hangar.comparisons["hull"].visible and hangar.comparisons["hull"].text == "116,000 to 375,000"
+		and hangar.ship_stats.text.contains("without temporary boosts"), "Compare fitted capacity separately from retained hull")
 	check(hangar.status.visible and hangar.status.text == "Waymark active", "Switch confirmation still identifies the actual fitting while browsing another ship")
 	check(hangar.ship_art.get_global_rect().is_equal_approx(stored_bounds), "Critical preview keeps the deck in place (%s to %s)" % [stored_bounds, hangar.ship_art.get_global_rect()])
 	check(hangar.hull_readout.get_minimum_size().x <= hangar.hull_readout.size.x, "The complete critical readout fits the card")
@@ -154,6 +158,8 @@ func run() -> void:
 	check(hangar.hull_readout.text.contains("104,000 / 104,000") and hangar.hull_readout.text.contains("100%"), "A smaller hull caps retained HP at its maximum")
 	hangar.ship_choice.select(hangar.owned_ships.find("starter"))
 	await settle()
+	check(not hangar.comparisons["hull"].visible and hangar.stats_title.text == "ACTIVE SHIP SPECIFICATIONS",
+		"Reselecting the active hull leaves comparison mode")
 	check(hangar.ship_art.model_id == "liberator" and hangar.activate_button.disabled, "Reselecting the active hull restores the preview")
 	hangar.close()
 	# Validate transaction replay and station restrictions on ship actions.

@@ -3,6 +3,9 @@ extends SceneTree
 ## matches the Pages deployment, the browser build offers no networking, the
 ## export reducer shrinks model data once, and the page compiles shaders up front.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 const Reducer := preload("res://tools/web_export/web_export_reducer.gd")
 
 var failures: int = 0
@@ -10,6 +13,8 @@ var checks: int = 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 
@@ -58,6 +63,17 @@ func check_preset() -> void:
 	var starter := "assets/ships/%s.glb" % ShipCatalog.canonical(Equipment.starter()["ships"]["starter"])
 	check(FileAccess.file_exists("res://" + starter), "The offline starter hull exists")
 	check(not starter in excluded, "The offline starter hull stays in the web pack")
+	for sheet: String in SurfaceKit.PLATES.values():
+		check(SurfaceKit.FOLDER.trim_prefix("res://") + sheet in excluded and FileAccess.file_exists(SurfaceKit.FOLDER + "web/" + sheet),
+			"The browser ships only the half-size " + sheet)
+		for other in presets.get_sections():
+			if presets.get_value(other, "dedicated_server", false):
+				check((presets.get_value(other, "customized_files", {}) as Dictionary).get(SurfaceKit.FOLDER + sheet) == "remove",
+					"Servers ship no " + sheet)
+	var sample := ShaderMaterial.new()
+	SurfaceKit.apply(sample, true)
+	var plates := sample.get_shader_parameter("kit_normals") as TextureLayered
+	check(plates != null and plates.get_layers() == 3 and plates.get_width() == 1024, "The browser's surface kit has three half-size plate sheets")
 	for pattern in excluded:
 		if pattern.begins_with("assets/"):
 			check(FileAccess.file_exists("res://" + pattern), "Excluded web asset still exists: " + pattern)
@@ -356,7 +372,9 @@ func check_browser_passes(sector: Sector) -> void:
 	for kind: String in SectorMaps.MAPS[sector.map_id]["aliens"]:
 		kinds[kind] = true
 	# Other systems may register extra probes (WarmupExtra*); count only the alien models.
-	var aliens := warmup.probes.filter(func(probe: Node3D): return not probe.name.begins_with("WarmupExtra"))
+	var aliens := warmup.probes.filter(func(probe: Node3D): return probe.name.begins_with("WarmupProbe"))
+	var wrecks := warmup.probes.filter(func(probe: Node3D): return probe.name.begins_with("WarmupWreck"))
+	check(wrecks.size() == kinds.size() + 1, "The wreck of each alien kind and the player's ship is drawn during the warm-up")
 	check(aliens.size() == kinds.size(), "Each alien kind of the map is drawn during the warm-up")
 	for i in aliens.size():
 		var kind: String = kinds.keys()[i]

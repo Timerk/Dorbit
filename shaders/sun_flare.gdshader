@@ -26,5 +26,8 @@ void fragment() {
 	light += vec3(0.5, 1.0, 0.7) * disc(p, sun_position + axis * 1.6, 0.02, 0.5) * 0.12;
 	float halo = disc(p, sun_position + axis * 2.0, 0.16, 0.12) - disc(p, sun_position + axis * 2.0, 0.145, 0.2);
 	light += vec3(0.6, 0.55, 1.0) * max(halo, 0.0) * 0.07;
-	COLOR = vec4(light * intensity, 1.0);
+	// Glare is added after tonemapping. Roll off the combined peak so a
+	// backlit target retains its silhouette where the streak crosses the core.
+	float peak = max(light.r, max(light.g, light.b));
+	COLOR = vec4(light * (intensity / (1.0 + 2.0 * peak)), 1.0);
 }

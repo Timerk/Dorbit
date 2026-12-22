@@ -27,6 +27,8 @@ func run() -> void:
 	await check_flight_hints()
 	var client := make_sector("PolishPilot")
 	client.get_viewport().size = Vector2i(1440, 900)
+	if DisplayServer.get_name() != "headless":
+		client.get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var menu := client.main_menu
 	await settle(0.6)
 	check(client.preflight and menu.home.visible, "Offline start opens the docked console")
@@ -39,9 +41,25 @@ func run() -> void:
 	menu.select_page("hangar")
 	await settle(0.6)
 	var hangar := client.equipment_menu
-	check(hangar.ship_art.is_visible_in_tree() and hangar.ship_art.model_id == menu.ship_art.model_id and hangar.ship_art.spotlight and is_instance_valid(hangar.ship_art.light_pool), "Hangar shows the live hull standing in a light pool")
+	check(hangar.ship_choice.get_theme_stylebox("focus") is StationUi.InspectionCursor,
+		"The Hangar selector uses the same corner cursor as the fitting cards")
+	await capture(client, "hangar-service-lift")
+	var art := hangar.ship_art
+	check(art.is_visible_in_tree() and art.model_id == menu.ship_art.model_id and art.fitting_bay and is_instance_valid(art.berth.multimesh), "Hangar seats the selected live hull in its service berth")
+	check(not art.stage.transparent_bg and art.plating.position.is_equal_approx(art.catcher.position) and art.berth.position.is_equal_approx(art.plating.position), "Lift, shadow and supports share a floor in the enclosed Hangar")
+	var pads: Array = ShipHangarPreview.ServiceBerth.SADDLES[art.model_id]
+	var contact := art.contact.material_override as ShaderMaterial
+	check(contact.get_shader_parameter("saddles") == Vector4(pads[0].x, pads[0].z, pads[1].x, pads[1].z),
+		"Contact shadows follow both pairs of shoes on the selected hull")
+	check(menu.ship_art.stage.transparent_bg and menu.ship_art.berth == null, "Overview keeps the painted hangar behind its hull")
 	check_hero(hangar.ship_art, "Hangar")
 	check(hangar.browse_shop.is_visible_in_tree(), "The empty hangar links directly to the shop")
+	check(art.size.x > hangar.size.x * .60 and art.size.y > hangar.size.y * .54,
+		"The lift takes most of the empty-inventory page (%s in %s)" % [art.size, hangar.size])
+	check(hangar.storage_panel.get_global_rect().position.y > hangar.slots["extra2"].get_global_rect().end.y
+		and hangar.drop_strip.is_visible_in_tree(), "Empty storage accepts drops under the active fitting")
+	check(is_equal_approx(hangar.retained_fraction, 1.0) and hangar.hull_meter.is_visible_in_tree(),
+		"The condition bar shows the starter's full retained hull")
 	var launcher: Label = hangar.slot_headers["launcher"]
 	var lasers: Label = hangar.slot_headers["laser"]
 	check(launcher.is_visible_in_tree() and launcher.text.split(" ", false) == PackedStringArray(["LAUNCHERS", "0", "/", "1"]),
@@ -132,11 +150,40 @@ func check_caption(menu: MainMenu) -> void:
 		check(contrast(menu.start_caption.get_theme_color("font_color"), style.bg_color) >= 4.5, "Launch status is legible when %s" % state)
 
 
+func press_key(view: Viewport, code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		view.push_input(event)
+		await process_frame
+
+
 func check_shop(client: Sector) -> void:
 	var menu := client.main_menu
 	var shop := client.shop
 	menu.select_page("shop")
 	await settle(0.8)
+	var view := client.get_viewport()
+	check(menu.navigation["shop"].has_focus() and shop.selected_model == "laser",
+		"Shop opens on its sidebar entry with Tern I selected")
+	var cursor: StyleBox = menu.navigation["shop"].get_theme_stylebox("focus")
+	check(cursor is StationUi.InspectionCursor and cursor == shop.cards["mp-1"].get_theme_stylebox("focus")
+		and cursor != menu.navigation["shop"].get_theme_stylebox("pressed"),
+		"The keyboard cursor is distinct from the active page and follows focus into the catalog")
+	await press_key(view, KEY_RIGHT)
+	check(shop.cards["mp-1"].has_focus() and shop.selected_model == "laser",
+		"Right from the sidebar browses Tern II without changing the comparison")
+	await capture(client, "shop-keyboard-focus")
+	await press_key(view, KEY_ENTER)
+	check(shop.cards["mp-1"].has_focus() and shop.selected_model == "mp-1",
+		"Enter compares Tern II without moving the cursor")
+	await press_key(view, KEY_LEFT)
+	check(shop.cards["laser"].has_focus() and shop.selected_model == "mp-1",
+		"Left browses back to Tern I without switching the inspector")
+	await press_key(view, KEY_LEFT)
+	check(menu.navigation["shop"].has_focus(), "Left at the catalog edge returns to Shop")
 	# Tabs: two even rows with real padding, no label squeezed.
 	var tabs := shop.categories["all"].get_parent() as GridContainer
 	check(tabs != null and tabs.columns == 4, "Shop categories sit in two rows of four")
@@ -188,6 +235,11 @@ func check_shop(client: Sector) -> void:
 
 	# One shortfall line, and a disabled BUY that stays legible.
 	shop.select_model("laser")
+	var next_card := shop.cards["lf-2"]
+	next_card.grab_focus()
+	check(next_card.has_focus() and next_card.get_theme_stylebox("focus") is StationUi.InspectionCursor
+		and shop.cards["laser"].button_pressed and not next_card.button_pressed and shop.selected_model == "laser",
+		"Browsing Tern II keeps Tern I selected with a distinct keyboard cursor")
 	await set_balance(client, 4000)
 	await settle(0.2)
 	check(shop.availability.visible and shop.availability.text == "Need 6,000 more CR" and not shop.balance.visible, "A shortfall is stated once (%s / %s)" % [shop.availability.text, shop.balance.text])

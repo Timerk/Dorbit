@@ -1,6 +1,8 @@
 # Dorbit
 
-An original space shooter built with Godot 4. Windows clients connect to a dedicated Linux server that runs combat and saves pilot progression as players hunt aliens together.
+An original space shooter built with Godot 4. Explore four occupied sectors, trace the fate of a missing fleet and restore the infrastructure around Outpost 01. Fly solo offline or join other pilots on a dedicated Linux server.
+
+[Reclamation and surveys](docs/PLAYING.md#reclamation-and-surveys) · [Equipment Engineering](docs/PLAYING.md#engineering) · [Flight controls](docs/PLAYING.md#navigation-and-radiation)
 
 [**Play in browser**](https://timerk.github.io/Dorbit/) (single-player; your browser keeps your progress; about 55 MB; desktop browser with keyboard and mouse) · Gameplay video coming soon
 
@@ -49,16 +51,17 @@ for offline or multiplayer play. See the [player guide](docs/PLAYING.md) to get 
 
 ### Current compatibility
 
-The current network schema is **27** (`FlightSession.NETWORK_SCHEMA`), including
-four-map membership, transfers, the shared collision layout, owner-only pilot
-progress and batched binary world snapshots. Clients and servers must use
+The current network schema is **30** (`FlightSession.NETWORK_SCHEMA`), including
+four-map membership, transfers, Twin Tidal Docks collision and launch positions,
+local relays, shared construction, cruise prediction, campaign interceptors,
+owner-only pilot progress and batched binary world snapshots. Clients and servers must use
 matching builds and protocol fingerprints; the connection handshake rejects
 incompatible builds before gameplay. **Save schema 8** governs the pilot snapshot
 and combat journal. Update the provisioning tool alongside the server and back up
 the entire data directory before upgrading. See [Saves, backups and recovery](#saves-backups-and-recovery)
 for migration and rollback instructions.
 
-The server supports **ten client pilots**, with no host player. It controls movement, boost, all twenty aliens across four maps, gates, damage, repairs, rewards, destruction and respawning. It keeps running when the last player leaves.
+The server supports **ten client pilots**, with no host player. It controls movement, boost, twenty roaming aliens across four maps, up to two campaign interceptors per map, gates, damage, repairs, rewards, destruction and respawning. It keeps running when the last player leaves.
 
 See the [deployment guide](DEPLOYMENT.md) for VPS setup, releases and preview servers.
 The [player guide](docs/PLAYING.md#connections-and-multiplayer) covers joining and reconnecting.
@@ -186,6 +189,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 run
 
 Setup is needed only once. To produce `build/windows/Dorbit.exe`, replace `run` with `build`. To run the automated checks, replace it with `check`. Running from source does not need export templates or a separate build. Use `editor` to open Godot, or import `project.godot` into an existing Godot 4.7.2 installation.
 
+### Sharing imports between Windows worktrees
+
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 import` before the first direct Godot invocation in a new worktree. This headless step needs Python and Git. Local `check`, `verify`, `build`, `web` and the first `background` launch also use it. Existing imports stay in place for Godot's normal incremental scan.
+
+Worktrees of the same Git repository share one snapshot under `%LOCALAPPDATA%\Dorbit\import-cache`. The first cold import populates it. Concurrent starts wait for that import, then copy matching files into their own `.godot/imported` directories. Source, import settings, tracked dependencies, project context and output hashes must match. Godot still runs on every import. To bypass sharing for a session, set `$env:DORBIT_NO_IMPORT_CACHE = '1'`. This leaves existing local imports intact. CI manages its own cache.
+
+### Visual development
+
+Use `$aaa-visual-development` in Codex or `/aaa-visual-development` in [Claude Code](.claude/skills/aaa-visual-development/SKILL.md).
+Both use the [shared workflow](.agents/skills/aaa-visual-development/SKILL.md) for concept art, prototyping and independent review in gameplay.
+For example, ask for a review of the starter ship from below, through a sunlit bank and in the chase camera.
+
+The [review helper](.agents/skills/aaa-visual-development/references/ledger.md) runs with Python 3.9+.
+Art sources and past inspection runs stay outside Git. You can start a new review without those archives.
+
 ### Playtest bot
 
 To watch another ship move without a second player, run a scripted pilot alongside your own client. The bot joins the server like a real client with its own pilot credential, launches from the station and flies figure eights with boosts and strafes. It stays within 250 m of where it launched, relaunches after a respawn and reconnects if the connection drops. Provision a separate pilot for it (see [Provision the private group](#provision-the-private-group)). Use a checkout of the commit the server runs, so the protocols match, and run `setup` there first:
@@ -272,6 +290,34 @@ regenerate art, not to run or build the game.
 
 ## Validation
 
+### Verify a player report
+
+Use `$verify-dorbit` in Codex or `/verify-dorbit` in Claude Code, followed by
+the behavior to check. For example, ask whether toggling autopilot shows and
+hides its label below the radar at 960 x 600. Both use the same
+[verification workflow](.agents/skills/verify-dorbit/SKILL.md) and
+[feature map](.agents/skills/verify-dorbit/references/flows.md).
+
+Both agents use the same [progression checks](.agents/skills/verify-dorbit/references/progression.md).
+They run three fresh pilots for economy or combat balance changes, one for
+movement, saves or inventory, and skip the flight for purely visual changes.
+For example, ask `$verify-dorbit compare Scout rewards against the baseline`
+or `/verify-dorbit check that the second laser survives a restart`.
+The agents report balance differences for review and leave tuning to you.
+
+To run focused headless checks yourself, list the Windows groups and pass one
+or more names from the first column. Use `tools/dev.ps1 setup` once on a new PC.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 verify --list
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 verify hunting_contracts_test economy_test
+```
+
+Each run imports the project, preserves each group's temporary profile across
+its restart checks and prints a fresh `build/validation/verify-windows-*/checks.json`
+path. Use the background replay below for screenshots. The full `check` command
+still runs every group and writes `build/validation/checks-windows.json`.
+
 ### Existing gameplay checks
 
 Tests save settings, HUD layouts and pilot files under `user://`, so they refuse
@@ -300,7 +346,31 @@ For a repeatable ten-client Linux server workload, CPU/memory measurements and t
 
 Settings checks also cover rebinding, conflicts, cancellation, default restoration, sensitivity, volume, graphics and persistence across processes. Run `res://tests/display_test.gd` with a renderer and an isolated `APPDATA` directory to capture all three settings tabs at 960 x 600, 1440 x 900 and 1920 x 1080, and check fullscreen/resolution changes. Run it again with `-- --restart` to check saved values and restore the test profile's defaults. The test changes local preferences, so do not run it against your normal player profile.
 
-Settings review captures at the minimum window size: [Controls](docs/feedback/settings-controls.png), [Audio](docs/feedback/settings-audio.png), [Graphics](docs/feedback/settings-graphics.png).
+Earlier settings captures at the minimum window size include [Controls](docs/feedback/settings-controls.png), [Audio](docs/feedback/settings-audio.png) and [Graphics](docs/feedback/settings-graphics.png). Audio now also has separate Music, Engines and Environment sliders and a Night mode switch. Effects controls everything except music.
+
+To record a silent audio test after importing the project, run this in a fresh PowerShell process. The script prints the stereo WAV path and timestamps. Use a fresh profile for each take. The console replay includes a purchase on its temporary offline pilot.
+
+```powershell
+$godot = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe"
+$env:APPDATA = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
+$env:XDG_DATA_HOME = $env:APPDATA
+$env:DORBIT_TEST_PROFILE = 'isolated'
+& $godot --headless --audio-driver Dummy --path $PWD --script res://tests/audio_playthrough.gd -- --mix-audio --take=hunt
+```
+
+`hunt` follows a live fight. `console` covers the station, launch, skip and docking.
+`cargo` collects two boxes together and a third separately through the offline server.
+`combat` stages isolated attacks and wrecks followed by a full-volume stress test.
+`space` mutes music for a gate and sector tour. `score` mutes effects and stages
+combat, danger and victory. `crossfire` overlaps returning fire, shield breaks,
+rockets and three capital wrecks. `exchange` repeats the same impact sequence
+for all four laser cartridges. `regions` tours seven sectors between alien calls.
+`cruise` follows a moving contact during
+Watchpost flight. `sweep` covers rapid hover and overlapping responses.
+`interrupt` covers skips on either side of the exterior cut, a lethal presentation
+frame and a disconnect. The Dummy driver skips playback by default. Pass
+`--mix-audio` after the separator to enable the same mixer as a hardware client.
 
 For a rendered hunt-and-return replay on a private Windows desktop:
 
@@ -316,6 +386,43 @@ GitHub Actions runs the Windows checks, exports the Windows client, and tests th
 
 The Scout hunt-and-repair replays follow the selected alien through 3D flight. For a two-client Windows-to-Linux replay, provision two fresh test pilots and run the server on port 24684 with a disposable data directory. Set a different `DORBIT_PILOT_FILE` for each Windows Godot process, then launch with `--path . --script res://tests/dedicated_client_playthrough.gd -- --address=YOUR_WSL_IP --label=a`, using `--label=b` for the other. Start both within ten seconds. Each replays the hunt and repair loop; rendered runs save screenshots under `build/validation`.
 
+### Automated progression playtest
+
+Measure the time from first control at Outpost 01 to fitting a second Tern I.
+With the pinned engine installed, run these commands from the checkout root.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 import
+py -3 tools/progression_playtest.py --runs 3
+```
+
+Omit `--runs 3` for one pilot. Pilots run sequentially by default. Use
+`--workers 3` for concurrent trials on a machine that can sustain 60 physics
+ticks per second for each pilot. Each run has a 45-minute limit (`--seconds
+2700`) and stops after two minutes without flight progress. This longer
+playtest is opt-in. The short economy checks still run in the regular suite.
+
+Each pilot starts with zero credits in a temporary profile on the game's
+private offline server. The bot turns off the wingman, accepts Scout hunts,
+uses autopilot and auto fire against the nearest Scout, and flies to each
+drop. It returns after a contract or as soon as selling the cargo can fund
+the laser. It sells, repairs if another hunt is needed, and buys and fits
+the laser in `laser2`. A rescue counts toward the time and costs. If a
+flight crosses a story objective, the log identifies its reward separately
+from Scout income. Closing and reopening the client and server checks the
+item, fitting, wallet, cargo, contracts and story progress against the ledger.
+Reload time is excluded.
+
+The runner prints the path to `report.json` and each pilot log under
+`build/validation/progression/`. Review each pilot's timestamped events,
+phase times, sales, repairs and recovery fees. The median includes only
+verified fittings. Any failed or timed-out pilot makes the command fail.
+Compare wall time with simulated time to spot a machine falling behind.
+Spawns and loot vary. The recorded spawn seed alone cannot replay a flight.
+The bot knows the station actions and skips menu browsing and tutorials.
+Use human sessions to judge discoverability and the provisional 15–30 minute
+first-upgrade target in [GAME_PLAN.md](GAME_PLAN.md).
+
 ### Feedback validation
 
 Dated implementation results, benchmark measurements, screenshots and assertion
@@ -323,6 +430,14 @@ counts are preserved in [Historical implementation and validation notes](docs/im
 They describe the builds tested at the time, including older reward values and
 schemas; they are not current play instructions or guarantees about today's build.
 Use the [player guide](docs/PLAYING.md) and the check commands in [Validation](#validation).
+
+### Agent evaluation
+
+Use `$eval-dorbit` in Codex or `/eval-dorbit` in Claude Code to prepare and
+score six offline tasks covering rewards, targeting, progression, performance
+and a small UI edit. The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
+can pair each task with a copy of `verify-dorbit` from a local Git revision.
+Candidates run in separate sessions. CI tests the grader without calling models.
 
 ### CI performance
 

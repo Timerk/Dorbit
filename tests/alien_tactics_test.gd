@@ -25,12 +25,15 @@ func spawn(kind: String, id: int) -> Alien:
 
 func run() -> void:
 	root.add_child(arena)
+	session.sector = arena
+	combat.session = session
 	pilot.render_enabled = false
 	arena.add_child(pilot)
 	pilot.max_hull = 10000000
 	pilot.reset_health()
 	arena.map_rosters[0] = {}
 	await physics_frame
+	interceptor()
 	scouts()
 	perimeter()
 	cover()
@@ -65,6 +68,32 @@ func scouts() -> void:
 	check(second.tactics.lane == 0, "Survivor takes the lead")
 	second.fly(DT, null, Vector3.ZERO)
 	check(second.tactics.focus == 0 and second.tactics.clock == 0.0, "Retreat forgets the formation")
+
+
+# Campaign dispatches keep their grace period, attack alone and withdraw.
+func interceptor() -> void:
+	var scout := spawn("Scout", 5)
+	scout.interceptor = true
+	pilot.position = scout.position + Vector3.FORWARD * 195
+	combat.intercepts.deploy(scout, scout.position, "first_contact/0", 4.0)
+	var life := scout.life
+	for tick in 234:
+		scout.tick_combat(DT)
+		scout.fly(DT, pilot, Vector3.ZERO)
+	check(pilot.hull == pilot.max_hull and scout.engaged and scout.tactics.lane == 0, "A tutorial Scout approaches alone and holds fire for four seconds")
+	for tick in 60:
+		scout.tick_combat(DT)
+		scout.fly(DT, pilot, Vector3.ZERO)
+	check(pilot.hull < pilot.max_hull and scout.available() and scout.life == life, "Then it attacks without leaving its dispatch point")
+	pilot.position = scout.position + Vector3.FORWARD * 900
+	session.ships[1] = pilot
+	scout.fly(DT, combat.choose_target(scout), Vector3.ZERO)
+	session.ships.clear()
+	check(scout.returning, "A Scout that loses its pilot withdraws")
+	combat.intercepts.assignments.clear()
+	arena.map_rosters[pilot.map_id].erase(5)
+	scout.free()
+	pilot.reset_health()
 
 
 func perimeter() -> void:

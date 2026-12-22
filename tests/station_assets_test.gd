@@ -1,8 +1,37 @@
 extends SceneTree
-## Source/pack smoke check for the portable station finish and shared physics data.
+## Source and packed client must both carry the real geometry and portable shader.
+
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
+# One point on each exposed eave in source coordinates. The first is the
+# ray through the reported flickering pixel. Both wall and skin used to hit.
+const EAVES := [
+	Vector3(-88.87, 21, 480.946), Vector3(-98, 17, 418.1),
+	Vector3(-136, 11, 360.1), Vector3(-118, 14, 272.1),
+	Vector3(-134, 11, 209.1), Vector3(-164, 6, 128.1), Vector3(-131, 9, 58.1),
+	# Partition heads below the adjoining high workshop roofs.
+	Vector3(-45.72, 48, 688.36), Vector3(-55, 48.96, 648.18), Vector3(-64, 48.96, 588.18),
+]
+
+# Probe inside the covers on either side of the handoff and across the
+# tower floor. The old plinth was only 0.025 units below the metal strips.
+const DECK := [
+	Vector3(-34.8, 0.11, 754.3), Vector3(35.4, 0.11, 776.5),
+	Vector3(-7.3, 0.025, -46.1), Vector3(12.4, 0.025, 2.2), Vector3(4.5, 0.025, 43.8),
+]
+
+# Source-space probes on the three workshop steps and three suspended
+# module faces. A flush wall here would hide the service equipment.
+const SERVICE_FACES := [
+	Vector3(-78.5, 23, 589), Vector3(-69.5, 32, 654), Vector3(-60.5, 21, 702),
+	Vector3(-134.5, -34, 431), Vector3(-118, -64, 451), Vector3(-103, -89, 480),
+]
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 
@@ -10,350 +39,164 @@ func run() -> void:
 	var room := Node3D.new()
 	root.add_child(room)
 	var station := SectorVisuals.station(room, Vector3.ZERO)
-	var parts := station.find_children("*", "MeshInstance3D", true, false)
-	if parts.size() != 1:
-		fail("Station must export one mesh without a Blender studio.")
+	var docks := station.get_node_or_null("TidalDocks") as Node3D
+	if docks == null or not docks.position.is_equal_approx(Vector3(0, -6, -282)) \
+			or not docks.scale.is_equal_approx(Vector3.ONE * 0.4):
+		fail("Dock coordinates must match the metre-scale collision manifest.")
 		return
-	var shape := (parts[0] as MeshInstance3D).mesh
-	var bounds := shape.get_aabb()
-	if shape.get_surface_count() != 15 or not bounds.size.is_equal_approx(Vector3(172.09, 285.13, 172.09)):
-		fail("Station must preserve its visual extents and fifteen material surfaces.")
+	if not check_surfaces(station, docks):
 		return
-	var triangles := 0
-	var textured_surfaces := 0
-	var fixture_surfaces := 0
-	var bay_surfaces := 0
-	var has_stencil := false
-	var has_frame := false
-	var has_enamel := false
-	var has_glazing := false
-	var drum_half_width := 0.0
-	var supported_corners := {}
-	var approach_light_ends := {}
-	for surface in shape.get_surface_count():
-		var mat := shape.surface_get_material(surface) as BaseMaterial3D
-		if mat == null or not has_mipmaps(mat.ao_texture):
-			fail("Station surface is missing its material or mipmapped portable occlusion map.")
+	var totals := [0, 0, 0, 0, 0]
+	var sleds := 0
+	var left := 0.0
+	var right := 0.0
+	var guides := {}
+	var bounds := AABB()
+	var backs := {}
+	var hits := PackedInt32Array()
+	hits.resize(EAVES.size() + DECK.size())
+	for part: GeometryInstance3D in docks.get_children():
+		var material := part.material_override as ShaderMaterial
+		if not material or not material.shader:
+			fail("Dock batch lost its portable finish.")
 			return
-		var arrays := shape.surface_get_arrays(surface)
-		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-		triangles += indices.size() / 3
+		if part is MultiMeshInstance3D:
+			sleds += part.multimesh.instance_count
+			for i in part.multimesh.instance_count:
+				var p: Vector3 = part.multimesh.get_instance_transform(i).origin
+				# The dummy renderer does not retain instance buffers.
+				if DisplayServer.get_name() != "headless" and (p.z < 60 or p.z > 730 or (p.x > -32 and p.x < -19)):
+					fail("Cargo sled outside the apron or on the departure lane.")
+					return
+			continue
+		var mesh: Mesh = part.mesh
+		var band: int = part.get_meta("band")
+		if mesh.get_surface_count() != 1 or part.visibility_range_end != StationOperations.DISTANCES[band]:
+			fail("Each group must draw once and keep its culling range.")
+			return
+		var arrays := mesh.surface_get_arrays(0)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var finish := mat.resource_name.get_slice(".", 0)
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		totals[band] += indices.size() / 3
+		if vertices.size() != colors.size() or vertices.size() != arrays[Mesh.ARRAY_TEX_UV].size() \
+				or vertices.size() != arrays[Mesh.ARRAY_TEX_UV2].size():
+			fail("A fitting lost reflectance, emission or metal response.")
+			return
+		if not check_skins(vertices, indices, arrays[Mesh.ARRAY_TEX_UV], band, hits):
+			return
+		if band != 0:
+			continue
+		bounds = bounds.merge(docks.transform * mesh.get_aabb())
+		for i in vertices.size():
+			var p := vertices[i]
+			if p.z < 60:
+				if p.x < 0:
+					left = maxf(left, p.y)
+				else:
+					right = maxf(right, p.y)
+			if absf(absf(p.x) - 36) < 4 and p.y > 55 and colors[i].a > 0.6 and colors[i].r > 0.9:
+				guides[signf(p.x)] = true
+		# Check triangles, including plates whose vertices lie outside the gap.
 		for i in range(0, indices.size(), 3):
 			var a := vertices[indices[i]]
 			var b := vertices[indices[i+1]]
 			var c := vertices[indices[i+2]]
 			var lo := a.min(b).min(c)
 			var hi := a.max(b).max(c)
-			# Test triangle bounds so even a span with both ends on solid
-			# hulls cannot bridge a flyable slot in the exported mesh.
-			if lo.y < 17.65 and hi.y > 11.35 and lo.x < 15.5 and hi.x > -15.5:
-				fail("Station mesh obstructs the passage above the launch bay.")
+			if hi.x == lo.x and hi.y - lo.y > 20 and lo.z >= 414 and hi.z <= 747:
+				for p: Vector3 in SERVICE_FACES:
+					var depth := lo.x - p.x
+					if depth < 0 or depth >= 8 or p.z <= lo.z or p.z >= hi.z or p.y <= lo.y or p.y >= hi.y:
+						continue
+					if depth < 3 or arrays[Mesh.ARRAY_TEX_UV][indices[i]].x < 4.0:
+						fail("Service backing is flush or missing its finish at %s" % p)
+						return
+					backs[p] = true
+			if lo.z < 65 and hi.y > 15 and hi.x > -25 and lo.x < 25:
+				fail("Distant structure crosses the amber approach.")
 				return
-			if lo.y < 35.7 and hi.y > 20.3 and lo.x < 12.7 and hi.x > -12.7 and hi.z > -10.7:
-				fail("Freight fittings must keep the upper bay open to the rear shutter.")
-				return
-			# The shelf and lift share a right-angle recess above the opening.
-			if hi.z > 15.8 and lo.x < 2.5 and hi.y > 42.9 and ( \
-					(hi.x > -14.4 and lo.y < 54.4) or (hi.x > -4.3 and lo.y < 114.3)):
-				fail("The station skin intersects the loading rack or hoist at %s to %s." % [lo, hi])
-				return
-			if lo.y < 37.5 and hi.y > -10.7 and ((lo.x < 20.0 and hi.x > 15.6)
-					or (lo.x < -15.6 and hi.x > -20.0)):
-				fail("Station mesh obstructs a passage beside the launch bay.")
-				return
-			if lo.y < -12.0 and hi.y > -12.0 and lo.x < 15.5 and hi.x > -15.5:
-				if lo.x < -15.24 or hi.x > 15.24 or lo.z < -14.24 or hi.z > 14.24:
-					fail("Cradle extends outside the protected overlap of the hub and deck.")
-					return
-				# Ties deep under the deck disappear behind the sill on departure.
-				var center := (lo + hi) * 0.5
-				if lo.y < -12.7 and hi.y > -11.3 and absf(center.x) > 6 and absf(center.z) > 12.5:
-					supported_corners[Vector2(signf(center.x), signf(center.z))] = true
-		# Godot can remap AO to UV1 on plain/emissive surfaces with no other map.
-		var ao_uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2 if mat.ao_on_uv2 else Mesh.ARRAY_TEX_UV]
-		if ao_uv.size() != vertices.size():
-			fail("Station surface %s is missing occlusion data (map=%s, uv2=%s, coordinates=%d/%d)." % [mat.resource_name, mat.ao_texture, mat.ao_on_uv2, ao_uv.size(), vertices.size()])
+	if backs.size() != SERVICE_FACES.size():
+		fail("Missing a permanent backing behind the service equipment.")
+		return
+	var samples := EAVES + DECK
+	for i in samples.size():
+		if hits[i] != 1:
+			fail("Expected one permanent skin at %s, got %d" % [samples[i], hits[i]])
 			return
-		for vertex in vertices:
-			if not vertex.is_finite():
-				fail("Station has invalid vertex coordinates.")
-				return
-			if vertex.y >= 125.0 and vertex.y <= 151.0:
-				drum_half_width = maxf(drum_half_width, absf(vertex.x))
-			if (finish == "Amber navigation" and mat.emission_enabled and vertex.z > 14.5
-					and absf(vertex.x) >= 13 and absf(vertex.x) <= 15 and 2 < absf(vertex.y) and absf(vertex.y) < 5):
-				approach_light_ends[Vector2(signf(vertex.x), signf(vertex.y))] = true
-		if finish == "Habitat windows":
-			has_glazing = mat.emission_enabled and has_mipmaps(mat.emission_texture) and mat.emission_texture == mat.albedo_texture
-			continue
-		if finish in ["Cyan guidance", "Warm diffuser"]:
-			fixture_surfaces += 1
-			if not mat.emission_enabled or not has_mipmaps(mat.emission_texture):
-				fail("Station light fixtures need a mipmapped emissive lens.")
-				return
-		if finish == "Hull stencil":
-			has_stencil = true
-			continue
-		if finish == "Bay frame enamel":
-			var enamel := mat.albedo_texture
-			has_frame = has_mipmaps(enamel) and enamel.get_size() == Vector2(512, 1024)
-			continue
-		if not mat.emission_enabled or finish == "Bay cladding":
-			has_enamel = has_enamel or finish == "Cobalt enamel"
-			textured_surfaces += 1
-			var bay := finish in ["Bay cladding", "Bay deck"]
-			if bay:
-				bay_surfaces += 1
-				if not mat.ao_on_uv2:
-					fail("Bay finishes need separate room-scale mapping and baked recess AO.")
-					return
-			var limit := 1024 if bay else 512
-			for texture: Texture2D in [mat.albedo_texture, mat.normal_texture,
-					mat.roughness_texture, mat.metallic_texture]:
-				if not has_mipmaps(texture) or texture.get_width() > limit or texture.get_height() > limit:
-					fail("Station surface %s is missing a budgeted, mipmapped PBR texture." % mat.resource_name)
-					return
-	if fixture_surfaces != 2 or not has_stencil or not has_frame:
-		fail("Station is missing its guide lenses, work lights, painted glyphs or mipmapped jamb enamel.")
+	if bounds.size.x < 450 or bounds.size.z < 380 or bounds.position.y > -78 \
+			or left < 200 or right < left + 100 or guides.size() != 2:
+		fail("Lost tower, guide, apron or keel at distance: %s %s %s %s" % [bounds, left, right, guides])
 		return
-	if not has_glazing:
-		fail("Habitat and dispatch windows need the shared mipmapped emissive glazing atlas.")
-		return
-	if supported_corners.size() != 4:
-		fail("All four launch deck corners need ties to the power hub.")
-		return
-	if approach_light_ends.size() != 4:
-		fail("The numbered service bay needs an amber approach light on each jamb.")
-		return
-	if not has_enamel or textured_surfaces != 9 or bay_surfaces != 2 or triangles > 150000:
-		fail("Station material or triangle budget changed (%d opaque surfaces, %d triangles)." %
-			[textured_surfaces, triangles])
-		return
-	if drum_half_width < 45.9 or station.find_children("*", "CollisionShape3D", true, false).size() != 47:
-		fail("The wide habitat drum and its collision layout must survive export.")
-		return
-	if not check_service_traffic(station):
+	if sleds != 22 or docks.get_child_count() > 56 or totals[0] > 125000 or totals.min() <= 0:
+		fail("Unexpected station traffic or geometry budget: %s, %s" % [sleds, totals])
 		return
 	room.free()
-	print("Station assets: %d triangles, fifteen portable finishes, mipmapped lenses and 47 collision boxes." % triangles)
+	print("Twin Tidal Docks triangles by detail band: ", totals, ", hover transports: ", sleds)
 	quit()
 
 
-func check_service_traffic(station: Node3D) -> bool:
-	var ops := station.get_node("StationOperations") as StationOperations
-	var top := StationOperations.lift_height(6.0)
-	var bottom := StationOperations.lift_height(16.0)
-	if top - bottom < 55.0 or top != StationOperations.lift_height(6.8) \
-			or bottom != StationOperations.lift_height(15.2) \
-			or StationOperations.lift_height(0.0) != StationOperations.lift_height(20.0):
-		fail("The freight lift must dwell at both landings and loop without jumping.")
+## The surface kit, the floor's reflection and the painted identity.
+func check_surfaces(station: Node3D, docks: Node3D) -> bool:
+	for part: GeometryInstance3D in docks.get_children():
+		var finish := part.material_override as ShaderMaterial
+		for parameter in ["kit_normals", "kit_masks", "kit_weather", "dust", "mirror"]:
+			if finish == null or not finish.get_shader_parameter(parameter) is Texture:
+				fail("Dock finish is missing its %s texture." % parameter)
+				return false
+		if (finish.get_shader_parameter("structural") == true) != (part.get_meta("band") == 0):
+			fail("Only the structural frame takes joints on untagged faces.")
+			return false
+	# This also runs against the exported client, which leaves out the browser's plates.
+	var sample := ShaderMaterial.new()
+	SurfaceKit.apply(sample, false)
+	var plates := sample.get_shader_parameter("kit_normals") as TextureLayered
+	if plates == null or plates.get_layers() != 3 or plates.get_width() != 2048:
+		fail("The kit needs three full-size plate sheets.")
 		return false
-	var inner := StationOperations.sled_position(0.0)
-	var outer := StationOperations.sled_position(5.0)
-	if outer - inner < 15.0 or ops.parts[ops.starboard].basis.x.length() < 3.9:
-		fail("The radiator sled must cross the cooling bank and the wide pod must face the launch turn.")
+	var paint := station.get_node_or_null("StationFittings/Markings") as MeshInstance3D
+	if paint == null or not (paint.get_parent() as Node3D).transform.is_equal_approx(docks.transform):
+		fail("Painted markings must share the docks' coordinates.")
 		return false
-	var staged := StationOperations.transfer_position(6.0)
-	var feeding := StationOperations.transfer_position(9.0)
-	var locked := StationOperations.transfer_position(16.0)
-	if not check_freight_exchange(ops):
+	if paint.mesh.get_surface_count() != 1 or paint.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
+			or not paint.find_children("*", "CollisionObject3D", true, false).is_empty():
+		fail("Markings are one shadowless draw without collision.")
 		return false
-	if ops.cross_slide - ops.feeder < 2 or ops.sled - ops.cross_slide < 2:
-		fail("The side feed and rear traverse each need a load and a locking shoe.")
-		return false
-	if staged.y - locked.y < 17.0 or locked.x - staged.x < 5.9 \
-			or feeding.y > staged.y - 3.0 or feeding.x != staged.x \
-			or locked != StationOperations.transfer_position(15.3) \
-			or locked != StationOperations.transfer_position(16.7) \
-			or StationOperations.transfer_position(0.0) != StationOperations.transfer_position(20.0):
-		fail("Feed the upper bay before traversing, lock at the low stop and loop with the hoist.")
-		return false
+	var sheet := Rect2(Vector2.ZERO, StationMarkings.SHEET.get_size())
+	for mark: Array in StationMarkings.MARKS:
+		if not sheet.encloses(StationMarkings.REGIONS[mark[0]]) or not (mark[2] as Vector3).is_normalized():
+			fail("Marking %s leaves its sheet or its face." % mark[0])
+			return false
+	return true
 
-	# Check the entire swept box of each moving part against one existing
-	# collider, with the same trim allowance as build_station.py.
-	var boxes: Array[AABB] = []
-	for collider: CollisionShape3D in station.find_children("*", "CollisionShape3D", true, false):
-		var size := (collider.shape as BoxShape3D).size
-		boxes.append(AABB(collider.global_position - size * 0.5, size).grow(0.28))
-	if not check_pumps(ops, boxes) or not check_tender(ops):
-		return false
-	var control_decks := 0
-	for i in ops.lift:
-		if ops.finishes[i].a != StationOperations.CONTROL_ROOM:
+
+func check_skins(vertices: PackedVector3Array, indices: PackedInt32Array,
+		finish: PackedVector2Array, band: int, hits: PackedInt32Array) -> bool:
+	for i in range(0, indices.size(), 3):
+		var a := vertices[indices[i]]
+		var deck := a.y > -0.3 and a.y < 0.2 and (a.z < 65 or a.z > 740)
+		if not deck and (a.x > -40 or a.y < 5 or a.y > 49 or a.z > 750):
 			continue
-		var glass := ops.parts[i] * ops.multimesh.mesh.get_aabb()
-		if glass.position.y < 36.0 or glass.size.y < 1.5 or glass.size.x < 7.0:
-			fail("A control deck must stay within the freight roof or hoist housing.")
-			return false
-		control_decks += 1
-	if control_decks != 3:
-		fail("The freight roof and the two hoist decks need their watch windows.")
-		return false
-	for i in range(ops.facade_end, ops.shoes):
-		var start := Vector3.ZERO
-		var finish := Vector3.ZERO
-		if i >= ops.starboard:
-			start = Vector3.UP * StationOperations.inspection_height(0.0)
-			finish = Vector3.UP * StationOperations.inspection_height(5.0)
-		elif i >= ops.tender:
-			var axis := 1 if i >= ops.consignment else 0
-			start = Vector3.UP * StationOperations.tender_position(17.0)[axis]
-			finish = Vector3.UP * StationOperations.tender_position(7.0)[axis]
-		elif i >= ops.sled:
-			start = Vector3.RIGHT * inner
-			finish = Vector3.RIGHT * outer
-		elif i >= ops.cross_slide:
-			start = Vector3.RIGHT * staged.x
-			finish = Vector3.RIGHT * locked.x
-		elif i >= ops.feeder:
-			start = Vector3.BACK * staged.y
-			finish = Vector3.BACK * locked.y
-		elif i >= ops.freight:
-			start = StationOperations.freight_offset(16.0)
-			finish = StationOperations.freight_offset(6.0)
-		elif i >= ops.lift:
-			start = Vector3.UP * bottom
-			finish = Vector3.UP * top
-		var mesh_bounds := ops.multimesh.mesh.get_aabb()
-		var first := ops.parts[i].translated(start) * mesh_bounds
-		var last := ops.parts[i].translated(finish) * mesh_bounds
-		var swept := first.merge(last)
-		if not ops.multimesh.custom_aabb.encloses(swept) or not boxes.any(func(box: AABB): return box.encloses(swept)):
-			fail("Station hardware %d travels outside its collision or rendering envelope." % i)
-			return false
-		if i >= ops.feeder and i < ops.sled:
-			if swept.end.x > -12.7 and swept.end.z > -10.7:
-				fail("A transfer carrier enters the flyable upper bay.")
-				return false
-			# One fixed rail must support the whole stroke, including both stops.
-			var supported := false
-			for j in range(ops.facade_end, ops.lift):
-				var rail := ops.parts[j] * mesh_bounds
-				if rail.intersects(first) and rail.intersects(last):
-					supported = true
-					break
-			if not supported:
-				fail("A transfer carrier runs off its rail.")
-				return false
+		var b := vertices[indices[i + 1]]
+		var c := vertices[indices[i + 2]]
+		if absf(b.y - a.y) > 0.001 or absf(c.y - a.y) > 0.001:
+			continue
+		var samples := DECK if deck else EAVES
+		for j in samples.size():
+			var p: Vector3 = samples[j]
+			var clearance := 0.25 if deck and p.z < 65 else 0.001
+			if absf(p.y - a.y) < clearance and Geometry2D.point_is_inside_triangle(
+					Vector2(p.x, p.z), Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)):
+				var tag := 10.0 if deck and p.z > 740 else 4.0
+				var surface := finish[indices[i]]
+				if deck and p.z < 65 and surface.y < 0.6:
+					fail("Tower floor at %s lost its satin finish." % p)
+					return false
+				if band != 0 or surface.x < tag or absf(p.y - a.y) > 0.001:
+					fail("Missing finish or competing surface at %s (height %s)" % [p, a.y])
+					return false
+				hits[j + (EAVES.size() if deck else 0)] += 1
 	return true
-
-
-func check_tender(ops: StationOperations) -> bool:
-	var arm := StationOperations.tender_position(17.0)
-	var pier := StationOperations.tender_position(7.0)
-	if pier.x - arm.x < 40.0 or arm.x - arm.y < 5.0 or pier.y - pier.x < 5.0 \
-			or arm != StationOperations.tender_position(17.4) or pier != StationOperations.tender_position(7.4):
-		fail("The tender must dwell with its cargo extended at the wing and the pier.")
-		return false
-	var mesh_bounds := ops.multimesh.mesh.get_aabb()
-	var load_box := ops.parts[ops.consignment] * mesh_bounds
-	if load_box.size.x < 3.0 or load_box.size.y < 5.0 or load_box.size.z < 1.5:
-		fail("The tender needs a full cargo module between its bogies.")
-		return false
-	for i in range(ops.tender, ops.consignment):
-		var part := ops.parts[i] * mesh_bounds
-		var supported := false
-		for j in range(ops.tender_track, ops.shelf):
-			var rail := ops.parts[j] * mesh_bounds
-			if rail.size.y > 55.0 and rail.position.x < part.get_center().x \
-					and rail.end.x > part.get_center().x and rail.position.y <= arm.x + part.position.y \
-					and rail.end.y >= pier.x + part.end.y:
-				supported = true
-				break
-		if not supported or part.intersects(load_box):
-			fail("The tender must straddle the load and stay on its track through both stops.")
-			return false
-	var last := StationOperations.tender_position(0.0)
-	for tick in range(1, 1201):
-		var pose := StationOperations.tender_position(tick / 60.0)
-		if pose.x < arm.x or pose.x > pier.x or pose.y < arm.y or pose.y > pier.y \
-				or (pose.x != pose.y and pose.x != arm.x and pose.x != pier.x) \
-				or pose.distance_to(last) > 0.27:
-			fail("The tender must stop before unloading and reverse without a jump.")
-			return false
-		last = pose
-	if not last.is_equal_approx(StationOperations.tender_position(0.0)):
-		fail("The service run must loop with the hoist.")
-		return false
-	return true
-
-
-func check_pumps(ops: StationOperations, boxes: Array[AABB]) -> bool:
-	if ops.wheels.size() != StationOperations.PUMP_TURNS.size():
-		fail("Each pump needs a drive ratio.")
-		return false
-	var mesh_bounds := ops.multimesh.mesh.get_aabb()
-	for index in ops.wheels.size():
-		var first := ops.wheels[index]
-		var mount := ops.parts[first]
-		var axis := mount.basis.z.normalized()
-		var hub := ops.parts[first + 4] * mesh_bounds
-		var cycle := StationOperations.pump_angle(index, StationOperations.HOIST_PERIOD)
-		if not hub.intersects(mount * mesh_bounds) or absf(cycle) < 6.0 \
-				or not Basis(axis, cycle).is_equal_approx(Basis.IDENTITY):
-			fail("The pump needs a seated hub and a whole number of turns per cycle.")
-			return false
-		for i in range(first + 1, first + 4):
-			var blade := ops.parts[i]
-			# The half diagonal sweeps a circle in the plane of the bearing.
-			var diameter := (blade.basis.x + blade.basis.y).length()
-			var size := (Vector3.ONE - axis.abs()) * diameter + blade.basis.z.abs()
-			var swept := AABB(blade.origin - size * 0.5, size)
-			if not hub.has_point(blade.origin) or diameter >= mount.basis.x.length() \
-					or not ops.multimesh.custom_aabb.encloses(swept) \
-					or not boxes.any(func(box: AABB): return box.encloses(swept)):
-				fail("A pump vane leaves its hub, bearing or collision envelope.")
-				return false
-	return true
-
-
-func check_freight_exchange(ops: StationOperations) -> bool:
-	var dock := StationOperations.freight_offset(16.0)
-	var lifted := StationOperations.freight_offset(6.0)
-	var shell := ops.parts[ops.freight] * ops.multimesh.mesh.get_aabb()
-	if shell.size.z < 2.5 or shell.size.x < 5.0 or shell.size.y < 7.5 \
-			or lifted.x - dock.x < 9.0 or lifted.y - dock.y < 55.0:
-		fail("Carry a full-depth freight module from the loading rack up the station.")
-		return false
-	var module := shell
-	for i in range(ops.freight + 1, ops.feeder):
-		module = module.merge(ops.parts[i] * ops.multimesh.mesh.get_aabb())
-	var platform := ops.parts[ops.lift + 1] * ops.multimesh.mesh.get_aabb()
-	var shelf := ops.parts[ops.shelf] * ops.multimesh.mesh.get_aabb()
-	var jaw := ops.parts[ops.clamp_jaw] * ops.multimesh.mesh.get_aabb()
-	if not is_equal_approx(module.position.y, platform.end.y) \
-			or not is_equal_approx(shelf.end.x, platform.position.x) \
-			or not is_equal_approx(shelf.end.y, dock.y + platform.end.y) \
-			or dock.x + module.position.x < shelf.position.x \
-			or lifted.x + module.end.x > platform.end.x \
-			or not is_equal_approx(module.end.y, jaw.position.y) \
-			or StationOperations.jaw_lift(16.0) < 0.6:
-		fail("The container needs a supporting deck, a closing jaw and clearance during loading.")
-		return false
-	var last := dock
-	for tick in range(1, 1201):
-		var time := 16.0 + tick / 60.0
-		var offset := StationOperations.freight_offset(time)
-		var height := StationOperations.lift_height(time)
-		var opening := StationOperations.jaw_lift(time)
-		if (height > dock.y and opening > 0.0) or (offset.x < lifted.x and opening < 0.6):
-			fail("Clamps must clear the load before traversing and close before the carriage moves.")
-			return false
-		if absf(offset.y - height) > 0.001 or offset.distance_to(last) > 0.25 \
-				or (height > dock.y and offset.x != lifted.x):
-			fail("The load must lock into the cradle before lifting and stay attached through reversal.")
-			return false
-		last = offset
-	if not last.is_equal_approx(dock):
-		fail("The cargo handoff must close without a visible reset.")
-		return false
-	return true
-
-
-func has_mipmaps(texture: Texture2D) -> bool:
-	return texture != null and texture.get_image().has_mipmaps()
 
 
 func fail(message: String) -> void:

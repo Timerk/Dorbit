@@ -76,7 +76,9 @@ signal sweep_progressed(done: int, total: int)
 ## demand (combat effects, for example). Each Callable takes no arguments and
 ## returns a new Node3D; the pass places it in the camera's view next to the
 ## alien probes and frees it afterwards.
-static var probe_factories: Array[Callable] = []
+# Register built-in probes here. Cross-script static initializers can run
+# before this array exists, silently dropping the first factory.
+static var probe_factories: Array[Callable] = [CombatVfx.build_warm_probe, SectorBackdrop.works_probe]
 
 var sector: Sector
 var state: State = State.IDLE
@@ -142,7 +144,7 @@ func docked() -> bool:
 
 
 func wants_docked_pass() -> bool:
-	return not prepared and not CombatVfx.cinematic() and docked()
+	return not prepared and docked()
 
 
 func wants_bay() -> bool:
@@ -173,8 +175,8 @@ func _process(_delta: float) -> void:
 			if requested and first_draw and prelink_settled():
 				begin()
 			elif first_draw and wants_docked_pass():
-				# The connection panel hid the console during setup. Prepare just
-				# the active Compatibility preset after login, even with motion off.
+				# Joining early can hide the console before its first draw.
+				# Prepare just the active preset after login, even with motion off.
 				swept = true
 				begin()
 			elif not requested and dock_drawn and wants_bay():
@@ -311,6 +313,26 @@ func begin() -> void:
 	reveal_next()
 
 
+## The first gate exposes a dust ring and extraction streams together. Use
+## the existing hidden pass without instantiating the destination sector.
+func add_gate_probes(view: Transform3D) -> void:
+	var surfaces: Array[Material] = []
+	for shader: Shader in [preload("res://shaders/planet_rings.gdshader"), preload("res://shaders/mining_stream.gdshader")]:
+		var surface := ShaderMaterial.new()
+		surface.shader = shader
+		surfaces.append(surface)
+	if not CombatVfx.cinematic():
+		# M3's broken drive sees a local light on its triplanar panels.
+		surfaces.append(SectorBackdrop.palette()[0])
+	var quad := QuadMesh.new()
+	for i in surfaces.size():
+		var probe := SectorVisuals.mesh(sector, quad, Vector3.ZERO, surfaces[i])
+		probe.name = "WarmupExtraGate%d" % i
+		probe.global_transform = view.translated_local(PROBE_VIEW + Vector3(i * 2.0, PROBE_SPACING, 0))
+		probe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		probes.append(probe)
+
+
 ## Aliens fly at random, so whether one is in view varies per visit. Draw one
 ## model of each kind on this map instead, which also keeps the page's record of
 ## programs complete (tools/web_shaders.mjs).
@@ -320,6 +342,8 @@ func add_probes() -> void:
 		if not kind in kinds:
 			kinds.append(kind)
 	var view := sector.player.camera.global_transform
+	if not sector.browser:
+		add_gate_probes(view)
 	for i in kinds.size():
 		var probe := Alien.model_scene(kinds[i])
 		# Keep the overrides alive until all child meshes have left the renderer,
@@ -329,6 +353,8 @@ func add_probes() -> void:
 		sector.add_child(probe)
 		probe.global_position = view * (PROBE_VIEW + Vector3((i - (kinds.size() - 1) * 0.5) * PROBE_SPACING, 0.0, 0.0))
 		probes.append(probe)
+		add_wreck_probe(probe, probe.global_position)
+	add_wreck_probe(sector.player.model, view * PROBE_VIEW)
 	for i in probe_factories.size():
 		var extra := probe_factories[i].call() as Node3D
 		if extra == null:
@@ -337,12 +363,25 @@ func add_probes() -> void:
 		sector.add_child(extra)
 		extra.global_position = view * (PROBE_VIEW + Vector3((i - (probe_factories.size() - 1) * 0.5) * PROBE_SPACING * 0.5, PROBE_SPACING * 0.5, 0.0))
 		probes.append(extra)
-	if not sector.browser and not CombatVfx.cinematic():
-		var cargo := ResourceLoot.box_mesh()
+	# Forward+ can compile the emissive prism as soon as the first drop
+	# enters the tree, even while the explosion hides it.
+	if not sector.browser:
+		var cargo := ResourceLoot.box_mesh(true)
 		cargo.name = "WarmupExtraCargo"
 		sector.add_child(cargo)
 		cargo.global_position = view * (PROBE_VIEW + Vector3(0, -PROBE_SPACING, 0))
 		probes.append(cargo)
+
+
+## Finds the break lines of a hull and draws it in the wreck shader, so its first kill
+## needs neither a mesh readback nor a pipeline.
+func add_wreck_probe(model: Node3D, location: Vector3) -> void:
+	HullFracture.prepare(model)
+	var wreck := HullFracture.rehearsal(model)
+	wreck.name = "WarmupWreck%d" % probes.size()
+	sector.add_child(wreck)
+	wreck.global_position = location
+	probes.append(wreck)
 
 
 ## Compatibility links different shaders for the first hit and for the

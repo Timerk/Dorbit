@@ -16,10 +16,15 @@ func run() -> void:
 		check(sector.settings.bindings.fire == KEY_G and sector.settings.bindings.forward == KEY_S, "Bindings survive a new process")
 		check(sector.low_quality and sector.show_performance, "Graphics preferences survive a new process")
 		check(is_equal_approx(sector.audio.master, 0.35) and is_equal_approx(sector.audio.effects, 0.45) and sector.audio.muted, "Audio preferences survive a new process")
+		check(is_equal_approx(sector.audio.music, 0.51) and is_equal_approx(sector.audio.ambience, 0.29) and is_equal_approx(sector.audio.engines, 0.14) and sector.audio.night_mode, "Music, environment, engines and night mode survive a new process")
 		sector.settings = GameSettings.new()
 		sector.settings.save()
 		sector.audio.master = 0.7
 		sector.audio.effects = 0.7
+		sector.audio.music = 0.56
+		sector.audio.ambience = 0.9
+		sector.audio.engines = 0.9
+		sector.audio.night_mode = false
 		sector.audio.muted = false
 		sector.audio.save_preferences()
 		finish()
@@ -111,7 +116,7 @@ func run() -> void:
 	check(menu.pending_action == "fire" and sector.settings.bindings.fire == KEY_SPACE, "Reserved shortcuts cannot be rebound or quit during capture")
 	for shortcut in [KEY_B, KEY_I, KEY_C]:
 		await tap_key(shortcut)
-		check(menu.pending_action == "fire" and sector.settings.bindings.fire == KEY_SPACE and not sector.shop.visible and not sector.equipment_menu.visible and not sector.hud.contract_panel.visible, "Station shortcut %s stays reserved during binding capture" % OS.get_keycode_string(shortcut))
+		check(menu.pending_action == "fire" and sector.settings.bindings.fire == KEY_SPACE and not sector.shop.visible and not sector.equipment_menu.visible and not sector.hud.quests.visible, "Station shortcut %s stays reserved during binding capture" % OS.get_keycode_string(shortcut))
 	await tap_key(KEY_ESCAPE)
 	check(menu.pending_action.is_empty() and menu.panel.visible, "Escape cancels capture without leaving settings")
 	menu.begin_binding("fire")
@@ -133,6 +138,10 @@ func run() -> void:
 	check(sector.settings.bindings.steer == -MOUSE_BUTTON_MIDDLE and not player.steering, "Mouse binding capture does not capture flight cursor")
 	menu.master.value = 35
 	menu.effects.value = 45
+	menu.music.value = 51
+	menu.ambience.value = 29
+	menu.engines.value = 14
+	menu.night_mode.button_pressed = true
 	menu.mute.button_pressed = true
 	menu.quality.select(0)
 	menu.quality.item_selected.emit(0)
@@ -243,6 +252,7 @@ func finish() -> void:
 		await create_timer(1.0).timeout
 	sector.queue_free()
 	await process_frame
+	await TestProfile.drain_audio(self)
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		await process_frame

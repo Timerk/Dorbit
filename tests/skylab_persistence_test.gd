@@ -142,8 +142,6 @@ func run() -> void:
 
 # A flood of ledger requests reaches the store only within the peer's budget.
 func check_request_budget(server: Sector, client: Sector, id: int) -> void:
-	# The shared network test setup lifts the budget; this check needs it.
-	RequestBudget.enforced = true
 	var budget := RequestBudget.new()
 	var allowed := 0
 	for request in range(25):
@@ -160,6 +158,8 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	ship.time_since_hit = 6
 	store.commit({"pilot0": 10_000_000})
 	server.session.combat.sync_lab_accounts()
+	# make_sector lifts each test server's budget; this check needs it.
+	server.session.combat.budget.enabled = true
 	server.session.combat.budget.forget(id)
 	var writes := [0]
 	store.replacement_trace = func(destination: String, _marks: PackedInt64Array, replaced: bool) -> void:
@@ -168,15 +168,24 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	var ammo: int = store.pilots["pilot0"]["ammo"]["x1"]
 	var life := int(client.player.get_meta("life", 0))
 	combat.station_message = ""
+	# Rejection clears the pending UI without invalidating the cached fitting or
+	# rewinding the Foundry's last received snapshot.
+	var fitting := combat.inventory
+	var stock := combat.lab_snapshot
+	combat.station_pending = true
+	combat.station_busy()
+	check(not combat.station_pending and combat.station_message == RequestBudget.BUSY and is_same(fitting, combat.inventory) and is_same(stock, combat.lab_snapshot), "A busy reply retains the owner's existing state")
+	combat.station_message = ""
 	var flood_started := Time.get_ticks_msec()
 	for offset in range(500):
 		combat.station_request.rpc_id(1, start + 1 + offset, "buy_ammo", "x1:1", "", "", life)
-	var deadline := Time.get_ticks_msec() + 5000
-	while combat.station_message != RequestBudget.BUSY and Time.get_ticks_msec() < deadline:
-		await settle(0.05)
+	# A slow runner can refill a token while the flood is processed, and that
+	# request's purchase reply then replaces the busy message. Check each frame
+	# that the busy reply arrived, not that it is still the latest message.
+	var busy := await wait_until(func() -> bool: return combat.station_message == RequestBudget.BUSY, 5.0, "", true)
 	await settle(0.3) # Drain the remaining replies.
 	var accepted: int = store.pilots["pilot0"]["equipment"]["revision"] - start
-	check(combat.station_message == RequestBudget.BUSY, "An over-budget pilot receives a busy station reply")
+	check(busy, "An over-budget pilot receives a busy station reply")
 	# The burst, plus at most the tokens refilled while the flood was processed.
 	# Server and client share this process, so the elapsed time bounds the server's
 	# processing window on any runner speed.
@@ -189,10 +198,10 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	for request in range(5):
 		var revision: int = store.pilots["pilot0"]["equipment"]["revision"]
 		combat.request_station("buy_ammo", "x1:1")
-		deadline = Time.get_ticks_msec() + 3000
+		var deadline := Time.get_ticks_msec() + 3000
 		while combat.station_pending and Time.get_ticks_msec() < deadline:
 			await settle(0.05)
 		check(store.pilots["pilot0"]["equipment"]["revision"] == revision + 1 and combat.station_message != RequestBudget.BUSY, "Paced station request %d is accepted after a flood" % request)
 		await settle(0.1)
 	store.replacement_trace = Callable()
-	RequestBudget.enforced = false
+	server.session.combat.budget.enabled = false

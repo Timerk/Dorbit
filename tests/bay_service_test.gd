@@ -1,35 +1,61 @@
 extends "res://tests/encounter_test.gd"
-## Use the joint poses directly because headless MultiMesh has no GPU readback.
+## Check the live camera rig against every hull without advancing simulation.
 
 
 func run() -> void:
-	var service := BayService.new()
-	root.add_child(service)
-	check(service.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		and not service.wash.shadow_enabled, "Pad equipment and reflected light cast no shadows")
-	var tip := Vector3.UP * BayService.BOOM_LENGTH
-	for side: float in [-1.0, 1.0]:
-		var start := BayService.arm_pose(side, 0.0) * tip
-		var clear := BayService.arm_pose(side, 0.58) * tip
-		var stowed := BayService.arm_pose(side, 1.12) * tip
-		check(start.x * side > 3.5 and absf(start.y - BayDeparture.PAD.y) < 0.3,
-			"Service head starts beside the hull")
-		check(clear.x * side > 7.0 and clear.y < start.y,
-			"Both arms clear the rail before forward acceleration")
-		check(stowed.y + 0.5 < -8.97, "Arms retract below the deck before the cut")
-
-	var ion := Color("30baff")
-	service.present(0.0, 0.0, BayDeparture.PAD, ion)
-	var idle := service.wash.light_energy
-	service.present(0.85, 1.0, Vector3(0, -4, 2.4), ion)
-	check(service.wash.light_energy > idle and service.wash.position.y < -7.0
-		and service.wash.light_color.is_equal_approx(ion), "Spool lights the deck in drive color")
-	service.present(1.35, 1.0, Vector3(0, -2, 12), ion)
-	check(service.wash.position.x < 0 and service.wash.light_color.is_equal_approx(StationOperations.WORK),
-		"Runout picks up warm work light on the visible flank")
-	service.present(BayDeparture.CUT, 1.0, BayDeparture.EXIT, ion)
-	check(is_zero_approx(service.wash.light_energy), "Bounce fades before the exterior shot")
-	service.present(0.0, 0.0, BayDeparture.PAD, ion)
-	check(is_equal_approx(service.wash.light_energy, idle), "Warmup can seek directly back to idle")
-	service.free()
+	sector = Sector.new()
+	var pilot := Pilot.new()
+	sector.player = pilot
+	pilot.position = FlightSession.station_berth(1)
+	root.add_child(pilot)
+	for id: String in ShipCatalog.MODELS:
+		pilot.set_ship_model(id)
+		var camera := BayDeparture.new()
+		camera.sector = sector
+		root.add_child(camera)
+		var bounds := SectorVisuals.hull_bounds(camera.hull)
+		var bottom := camera.hull.global_position.y + bounds.position.y
+		var deck := Sector.STATION_POSITION.y + BayDeparture.PAD.y
+		check(bottom > deck and bottom < deck + 0.3, "%s hovers just over the launch deck" % id)
+		var idle := camera.service.light_energy
+		camera.elapsed = 0.85
+		camera.frame(0.0)
+		check(camera.service.light_energy > idle and camera.service.light_color.is_equal_approx(camera.drive.ion_color)
+			and not camera.service.shadow_enabled, "%s spool lights the deck in drive colour" % id)
+		var clear := true
+		for step in 41:
+			camera.elapsed = step * BayDeparture.CUT / 40.0
+			camera.frame(0.0)
+			var box := camera.hull.global_transform * bounds
+			clear = clear and box.position.y > deck and camera.is_position_in_frustum(box.get_center())
+		check(clear, "%s stays in frame and clears the working deck through release" % id)
+		check(not camera.service.visible, "Drive reflection fades before the exterior shot")
+		camera.elapsed = 0.0
+		camera.frame(0.0)
+		check(camera.service.visible and is_equal_approx(camera.service.light_energy, idle), "Warmup can seek directly back to idle")
+		if id == "liberator":
+			check_berth_clearance(camera)
+		camera.free()
+	pilot.free()
+	sector.free()
 	quit(0 if failures == 0 else 1)
+
+
+func check_berth_clearance(camera: BayDeparture) -> void:
+	var berths: Array[Vector3] = []
+	for index in FlightSession.MAX_PLAYERS:
+		berths.append(FlightSession.station_berth(index + 1))
+		berths.append(FlightSession.alternate_berth(index))
+	for destination in berths:
+		camera.destination = destination
+		camera.turn_radius = BayDeparture.outer_turn_radius(destination)
+		sector.player.position = destination
+		var closest := INF
+		for step in 81:
+			camera.elapsed = lerpf(BayDeparture.CUT, BayDeparture.DURATION, step / 80.0)
+			camera.fly_to_berth()
+			for other in berths:
+				if other != destination:
+					closest = minf(closest, camera.hull.global_position.distance_to(other))
+		check(closest > 5.9 and camera.hull.global_transform.is_equal_approx(sector.player.global_transform),
+			"Return arc clears neighboring berths and reaches %s" % destination)

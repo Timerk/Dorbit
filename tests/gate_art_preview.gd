@@ -1,11 +1,16 @@
 extends SceneTree
 ## Real Compatibility-renderer model views, followed by clean sector thumbnails.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var sector: Sector
 var camera: Camera3D
 var output := "res://build/validation/gate-review"
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 func frames(count: int = 24) -> void:
@@ -39,7 +44,7 @@ func run() -> void:
 		label.hide()
 	camera = Camera3D.new()
 	camera.fov = 46
-	camera.far = 8500
+	camera.far = SectorBackdrop.camera_far(0)
 	sector.add_child(camera)
 	camera.current = true
 	await frames(60)
@@ -77,7 +82,7 @@ func run() -> void:
 		sector.hud.hide()
 		sector.player.model.hide()
 		camera.current = true
-		camera.fov = 75
+		camera.fov = Pilot.CHASE_FOV
 		for map: int in SectorMaps.MAPS:
 			sector.player.map_id = map
 			sector.activate_map(map)

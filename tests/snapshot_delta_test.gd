@@ -1,12 +1,18 @@
 extends SceneTree
 ## Schema 26 wire bounds and baseline behavior without sockets or frame timing.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var failures := 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	test_quantization()
 	test_baselines()
+	test_shared_deltas()
 	test_mtu()
 	quit(failures)
 
@@ -105,6 +111,31 @@ func test_baselines() -> void:
 	sent.acknowledge(43)
 	sent.set_scope(5, 0)
 	check(sent.baseline_for(44).is_empty(), "Changing map resets scope even with a matching visit value")
+
+
+func test_shared_deltas() -> void:
+	var data := player()
+	var key := Vector2i(SnapshotCodec.PUBLIC_PLAYER, 9)
+	var owner := Vector2i(SnapshotCodec.OWNER_PLAYER, 10)
+	var old := SnapshotCodec.player_entry(9, data, 1)
+	data["position"] += Vector3.RIGHT
+	var current := SnapshotCodec.player_entry(9, data, 1)
+	data.merge({"credits": 7, "kills": 1, "stage": 1, "respawn": 0.0, "velocity": Vector3.ZERO})
+	var private_entry := SnapshotCodec.player_entry(10, data, 1)
+	var frame := {owner: private_entry, key: current}
+	var shared := {}
+	for sequence: int in [5, 6, 5]:
+		var previous := old if sequence == 5 else current
+		var base := {"sequence": sequence, "visit": sequence, "entries": {key: previous, owner: private_entry}}
+		var packet := SnapshotCodec.encode_world(7, sequence, 21, frame, base, shared)
+		check(packet == SnapshotCodec.encode_world(7, sequence, 21, frame, base),
+			"Shared records preserve the exact bytes for each viewer's acknowledged snapshot")
+	check(shared.size() == 2 and shared[5].keys() == [key] and shared[6].keys() == [key],
+		"Each baseline shares only public records")
+	var missing := {"sequence": 5, "visit": 8, "entries": {owner: private_entry}}
+	var full := SnapshotCodec.encode_world(7, 8, 21, frame, missing, shared)[0]
+	check(SnapshotCodec.decode_world(full, missing).get("entries") == frame,
+		"A viewer without the entity in its baseline still receives the full record")
 
 
 func test_mtu() -> void:

@@ -259,9 +259,9 @@ func rail_style(state: String) -> StyleBox:
 	else:
 		var flat := StyleBoxFlat.new()
 		flat.bg_color = Color(1, 1, 1, 0.04) if state == "hover" else Color.TRANSPARENT
-		flat.border_color = {"hover": Color(AMBER, 0.45), "focus": Color(AMBER, 0.8)}.get(state, Color("172229"))
-		flat.border_width_left = 3 if state in ["hover", "focus"] else 0
-		flat.border_width_bottom = 0 if state == "focus" else 1
+		flat.border_color = Color(AMBER, 0.45) if state == "hover" else Color("172229")
+		flat.border_width_left = 3 if state == "hover" else 0
+		flat.border_width_bottom = 1
 		value = flat
 	value.content_margin_left = 34
 	StationUi.cached[key] = value
@@ -291,7 +291,8 @@ func rail_button(text: String, icon_name: String, action: Callable) -> Button:
 	for state: String in ["normal", "disabled"]:
 		button.add_theme_stylebox_override(state, rail_style("normal"))
 	button.add_theme_stylebox_override("hover", rail_style("hover"))
-	button.add_theme_stylebox_override("focus", rail_style("focus"))
+	# Follow the same cursor from the active page into the equipment grid.
+	StationUi.inspection_cursor(button)
 	for state: String in ["pressed", "hover_pressed"]:
 		button.add_theme_stylebox_override(state, rail_style("pressed"))
 	button.pressed.connect(action)
@@ -495,7 +496,7 @@ func hide_pages() -> void:
 	sector.equipment_menu.hide()
 	sector.resource_workshop.hide()
 	sector.research_menu.hide()
-	sector.hud.contract_panel.hide()
+	sector.hud.quests.hide()
 	sector.settings_menu.dismiss()
 	sector.gate_menu.hide()
 	sector.skylab_menu.hide()
@@ -557,7 +558,7 @@ func select_page(page: String, focus_rail: bool = true) -> void:
 		"hangar": sector.equipment_menu.open()
 		"refining": sector.resource_workshop.open()
 		"research": sector.research_menu.open()
-		"quests": sector.hud.toggle_contracts()
+		"quests": sector.hud.quests.toggle_contracts()
 		"settings": sector.settings_menu.open()
 		"connection": sector.session.open_menu()
 		"gates": sector.gate_menu.open()
@@ -586,9 +587,12 @@ func fit_panel(panel: Control, _preferred: Vector2) -> void:
 	var scale_factor := minf(factor, minf(area.size.x / minimum.x, area.size.y / minimum.y))
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	panel.size = (area.size / scale_factor).max(minimum)
-	panel.scale = Vector2.ONE * scale_factor
+	# Quests lives on the flight HUD layer. Its user scale must not magnify
+	# the console's page rectangle a second time.
+	var to_panel := get_canvas_transform().get_scale() / panel.get_canvas_transform().get_scale()
+	panel.scale = to_panel * scale_factor
 	# Entering pages slide in from the right; modulation carries the fade.
-	panel.position = area.position + Vector2(page_slide * factor, 0)
+	panel.position = to_panel * (area.position + Vector2(page_slide * factor, 0))
 
 
 func build_wingman_toggle() -> void:
@@ -734,7 +738,7 @@ func _process(delta: float) -> void:
 		selected_page = "research"
 	elif sector.gate_menu.visible:
 		selected_page = "gates"
-	elif sector.hud.contract_panel.visible:
+	elif sector.hud.quests.visible:
 		selected_page = "quests"
 	elif sector.settings_menu.panel.visible:
 		selected_page = "settings"
@@ -797,10 +801,10 @@ func _process(delta: float) -> void:
 		var stats := ResourceBoosts.stats(fitting_stats.get_stats(data), sector.player.resource_boosts)
 		StationUi.set_text(stat_values["hull"], StationShop.credits_text(int(sector.player.hull)))
 		StationUi.set_text(stat_values["shield"], StationShop.credits_text(int(stats["shield"])))
-		StationUi.set_text(stat_values["damage"], str(int(stats["damage"])))
-		StationUi.set_text(stat_values["speed"], "%d m/s" % stats["speed"])
+		StationUi.set_text(stat_values["damage"], preload("res://scripts/engineering_panel.gd").number(stats["damage"]))
+		StationUi.set_text(stat_values["speed"], "%s m/s" % preload("res://scripts/engineering_panel.gd").number(stats["speed"]))
 		StationUi.set_text(stat_values["cargo"], "%d / %d" % [CargoResources.units(sector.cargo), sector.cargo_capacity])
-	for panel: Control in [sector.gate_menu, sector.shop, sector.equipment_menu, sector.resource_workshop, sector.research_menu, sector.hud.contract_panel]:
+	for panel: Control in [sector.gate_menu, sector.shop, sector.equipment_menu, sector.resource_workshop, sector.research_menu, sector.hud.quests]:
 		if panel.visible:
 			fit_panel(panel, Vector2(1150, 690))
 
@@ -834,7 +838,7 @@ func page_node(page: String) -> Control:
 		"hangar": return sector.equipment_menu
 		"refining": return sector.resource_workshop
 		"research": return sector.research_menu
-		"quests": return sector.hud.contract_panel
+		"quests": return sector.hud.quests
 		"settings": return sector.settings_menu.panel
 		"connection": return sector.session.menu
 		"gates": return sector.gate_menu
@@ -952,16 +956,14 @@ func pulse_chip(color: Color) -> void:
 	chip_tween.tween_property(wallet_chip, "self_modulate", Color.WHITE, 0.7)
 
 
-## A station reply that changed the pilot's saved state chimes. The reply
-## carries only a message, not a success flag, so the console never guesses
-## a refusal from it; the error cue is kept for refusals the client knows.
+## Only the authority's purchase message plays a receipt. A wallet change
+## during a pending request can come from an unrelated reward.
 func watch_station() -> void:
 	var combat := sector.session.combat
 	var pending := combat.station_pending
 	if pending and not was_pending:
 		pending_state = station_state()
 	elif was_pending and not pending and station_state() != pending_state:
-		fx.audio_cue("ui_confirm")
 		fx.pulse(1.2)
 	was_pending = pending
 

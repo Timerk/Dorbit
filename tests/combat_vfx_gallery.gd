@@ -1,8 +1,15 @@
 extends SceneTree
-## Rendered combat-effect review shots; writes PNGs to build/validation/combat-vfx.
+## Diagnostic poses without HUD. Use --fixed-fps 60 for repeatable phases.
+## For a continuous HUD encounter see combat_effects_playthrough.gd --encounter.
 ## Usage: godot --path . [--rendering-method forward_plus|gl_compatibility] --script res://tests/combat_vfx_gallery.gd
 ##   -- [--gallery-tag=name] [--effects=0|1|2] [--preset=0-3] [--gallery-size=2560x1440]
+##   [--kills=Scout,Heavy,Mothership,liberator] [--kill-range=120|2x]
+## --kills films real deaths instead of the poses: each listed alien kind or pilot ship
+## is shot down at that range in metres, or in hull lengths with an x.
 ## --preset applies a graphics preset (0 Low ... 3 Ultra) on builds that have them.
+
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
 
 const OUTPUT := "res://build/validation/combat-vfx"
 
@@ -11,10 +18,14 @@ var tag := "current"
 var effects := 2
 var preset := -1
 var size := Vector2i(1600, 900)
+var kills: PackedStringArray = []
+var kill_range := "2x"
 var shots: Dictionary[String, Image] = {}
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--gallery-tag="):
 			tag = argument.get_slice("=", 1)
@@ -22,6 +33,10 @@ func _initialize() -> void:
 			effects = int(argument.get_slice("=", 1))
 		elif argument.begins_with("--preset="):
 			preset = int(argument.get_slice("=", 1))
+		elif argument.begins_with("--kills="):
+			kills = argument.get_slice("=", 1).split(",", false)
+		elif argument.begins_with("--kill-range="):
+			kill_range = argument.get_slice("=", 1)
 		elif argument.begins_with("--gallery-size="):
 			var parts := argument.get_slice("=", 1).split("x")
 			size = Vector2i(int(parts[0]), int(parts[1]))
@@ -110,18 +125,29 @@ func run() -> void:
 	SectorVisuals.impact(enemy, enemy.position, true, true)
 	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -20), 4.0)
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.3).timeout
-	clear_effects()
+	CombatVfx.reset(sector)
 	seed(1234)
+	if not kills.is_empty():
+		enemy.hide()
+		for kind in kills:
+			await film_kill(kind)
+		sector.queue_free()
+		await process_frame
+		quit(0)
+		return
 	var muzzle := player.position + player.global_basis * Vector3(0.9, -0.4, -2.5)
 	var muzzle_b := player.position + player.global_basis * Vector3(-0.9, -0.4, -2.5)
-	# Shield hit from a short volley.
+	# Separate the connected shot, expanding front and repeated contact.
 	enemy.reset_health()
 	SectorVisuals.laser(sector, muzzle_b, enemy.position, false)
 	enemy.present_impact(true, false)
-	await create_timer(0.07).timeout
+	await frames(2)
+	await capture("01a-discharge", true)
+	await frames(8)
+	await capture("01b-crest", true)
 	SectorVisuals.laser(sector, muzzle, enemy.position, false)
-	enemy.present_impact(true, false)
-	await create_timer(0.03).timeout
+	enemy.present_impact(true, true)
+	await frames(3)
 	await capture("01-shield")
 	await create_timer(0.6).timeout
 	clear_effects()
@@ -140,10 +166,10 @@ func run() -> void:
 	await capture("03-hostile")
 	await create_timer(0.4).timeout
 	clear_effects()
-	# Destruction sequence.
-	var size := SectorVisuals.destruction_size(enemy)
-	enemy.hide()
-	SectorVisuals.explosion(sector, enemy.position, size)
+	# Destruction sequence, through the same path as any kill in the game.
+	var drops := sector.loot.next_id
+	SectorVisuals.laser(sector, muzzle, enemy.position, false)
+	enemy.take_damage(enemy.hull + enemy.shield / maxf(enemy.shield_absorption, 0.01) + 1.0, player)
 	await create_timer(0.08).timeout
 	await capture("04-explosion-flash")
 	await create_timer(0.22).timeout
@@ -154,7 +180,9 @@ func run() -> void:
 	await create_timer(1.2).timeout
 	await capture("06b-explosion-linger")
 	await create_timer(0.3).timeout
-	clear_effects()
+	CombatVfx.reset(sector)
+	if sector.loot.next_id != drops:
+		sector.loot.apply_drop(sector.loot.next_id, {})
 	# The hit that empties a shield breaks it locally; a shield at zero shows no dome.
 	enemy.reset_health()
 	enemy.show()
@@ -185,6 +213,51 @@ func run() -> void:
 	sector.queue_free()
 	await process_frame
 	quit(0)
+
+
+## Shoots down a live ship and follows its wreck until the last piece is gone.
+func film_kill(kind: String) -> void:
+	var player := sector.player
+	var victim: SpaceShip
+	if Alien.TYPES.has(kind):
+		victim = Alien.new()
+		(victim as Alien).kind = kind
+	else:
+		victim = Pilot.new()
+		(victim as Pilot).ship_model = kind
+	sector.add_child(victim)
+	victim.set_physics_process(false)
+	victim.map_id = sector.map_id
+	player.camera.make_current()
+	var span := SectorVisuals.destruction_size(victim)
+	var distance := float(kill_range.trim_suffix("x")) * (span if kill_range.ends_with("x") else 1.0)
+	victim.position = player.position + Vector3.FORWARD * distance
+	if victim is Alien:
+		# Beyond its leash an alien ignores damage.
+		(victim as Alien).home_position = victim.position
+	player.look_at(victim.position - Vector3.UP * distance * 0.02)
+	victim.look_at(player.position)
+	victim.rotate_y(0.7)
+	victim.destroyed.connect(func(ship: SpaceShip, _attacker: SpaceShip) -> void:
+		SectorVisuals.explosion(sector, ship.position, SectorVisuals.destruction_size(ship), ship))
+	await frames(20)
+	await capture("kill-%s-0.00" % kind)
+	victim.velocity = -victim.global_basis.z * 30.0
+	victim.shield = 0.0
+	SectorVisuals.laser(sector, player.position, victim.position, false)
+	victim.take_damage(1e9, null)
+	var frame := 0
+	# Sample the parts of the choreography: ignition, break, fire, smoke, drift.
+	var wreck := get_nodes_in_group(ShipWreck.GROUP)[-1] as ShipWreck
+	for time: float in [0.02, wreck.break_time * 0.5, wreck.break_time + 0.05, wreck.break_time + 0.3,
+			wreck.break_time + 0.8, wreck.break_time + 1.5, lerpf(wreck.break_time, wreck.end_time, 0.7)]:
+		while frame < roundi(time * 60.0):
+			await process_frame
+			frame += 1
+		await capture("kill-%s-%.2f" % [kind, time])
+	victim.queue_free()
+	CombatVfx.reset(sector)
+	await frames(3)
 
 
 ## Flies the player forward at boost speed for `seconds`, turning at `yaw` and `pitch`

@@ -2,6 +2,9 @@ extends SceneTree
 ## The boot scene keeps frames running while the sector and alien models load
 ## on worker threads, then swaps in the sector.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var checks := 0
 var failures := 0
 
@@ -14,19 +17,21 @@ func check(condition: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 
 func run() -> void:
 	check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/boot.tscn", "The game starts in the boot scene")
 	var paths := GameBoot.preload_paths()
-	check(paths.has("res://assets/aliens/scout.glb") and paths.has("res://assets/sector/outpost-01.glb") and paths.has("res://assets/ui/menu/hangar-background.png"), "The boot scene loads the alien, station and console art ahead (%d files)" % paths.size())
+	check(paths.has("res://assets/aliens/scout.glb") and paths.has("res://assets/sector/tidal/docks.scn") and paths.has("res://assets/ui/menu/hangar-background.png"), "The boot scene loads the alien, station and console art ahead (%d files)" % paths.size())
 	check(not paths.has("res://assets/ui/README.md") and paths.size() == Array(paths).filter(func(p: String): return ResourceLoader.exists(p)).size(), "Only loadable resources are requested")
 	var pilot := Pilot.new()
 	check(paths.has("res://assets/ships/%s.glb" % ShipCatalog.canonical(pilot.ship_model)), "The boot scene loads the starter ship ahead")
 	pilot.free()
 	var compatibility := GameBoot.preload_paths(true)
-	check(compatibility.has("res://assets/aliens/scout.glb") and not compatibility.has("res://assets/sector/outpost-01.glb") and not compatibility.has("res://assets/sector/mineral-surface.png"), "Compatibility loads the sector art on the main thread, where its textures upload without a stall")
+	check(compatibility.has("res://assets/aliens/scout.glb") and not compatibility.has("res://assets/sector/tidal/docks.scn") and not compatibility.has("res://assets/sector/mineral-surface.png"), "Compatibility loads the sector art on the main thread, where its textures upload without a stall")
 	# The boot frame is MenuBoot's screen with its reveal finished, so the
 	# hand-over keeps the layout, the tip and the bar.
 	var menu_boot := MenuBoot.new()

@@ -16,15 +16,17 @@ func instantiate_sector() -> Sector:
 	return sector
 
 
-func step_flight(sector: Sector, frames: int = 1200) -> float:
+func step_flight(sector: Sector, frames: int = 1200, ticks_per_frame: int = 1) -> float:
 	var distance := 0.0
 	for frame in range(frames):
 		var before := sector.player.position
-		sector.player.fly_command(1.0 / 60.0, sector.read_flight_movement(1.0 / 60.0), false)
+		var movement := sector.read_flight_movement(1.0 / 60.0)
+		sector.player.fly_command(1.0 / 60.0, movement, false, sector.read_cruise())
 		distance += before.distance_to(sector.player.position)
 		if not sector.autopilot.enabled and sector.player.velocity.length() < 1:
 			break
-		await physics_frame
+		if frame % ticks_per_frame == 0:
+			await physics_frame
 	return distance
 
 
@@ -80,7 +82,7 @@ func planning_checks(sector: Sector) -> void:
 	var rock := sector.get_node("Asteroid0") as Node3D
 	var cases: Array[Array] = [
 		[rock.position + Vector3(0, 0, 80), rock.position - Vector3(0, 0, 80)],
-		[Sector.STATION_POSITION + Vector3(0, 270, 0), Sector.STATION_POSITION + Vector3(0, 0, 50)],
+		[Sector.STATION_POSITION + Vector3(-40, 50, -370), Sector.STATION_POSITION + Vector3(-40, 50, -220)],
 	]
 	planner.planning = planner.begin_plan(cases[0][0], cases[0][1])
 	planner.collect_obstacles()
@@ -136,6 +138,76 @@ func planning_checks(sector: Sector) -> void:
 			break
 
 
+func expedition_routes(sector: Sector) -> void:
+	var planner := FlightAutopilot.new()
+	planner.sector = sector
+	var original_map := sector.map_id
+	for map in SectorMaps.network_maps():
+		sector.map_id = map
+		planner.collect_obstacles()
+		var start := ExpeditionSites.relay(map)
+		var search := Expedition.location(map, Expedition.SEARCH)
+		var memory := ExpeditionSites.memory(map)
+		check(memory.distance_to(SectorMaps.origin(map)) < Sector.MAP_RADIUS and planner.segment_clear(search, memory), "The M%d memory has a safe final approach" % (map + 1))
+		check(not complete_plan(planner, start, search).result.is_empty(), "The M%d search area is reachable from the relay" % (map + 1))
+		for slot in [Expedition.HUB, 0, 1, 2, 3, Expedition.HUB]:
+			var finish := Expedition.location(map, slot)
+			var job := complete_plan(planner, start, finish)
+			var clear := not job.result.is_empty()
+			for waypoint in job.result:
+				clear = clear and planner.segment_clear(start, waypoint)
+				start = waypoint
+			check(clear and start.is_equal_approx(finish), "Clear approach to M%d field contact %d" % [map + 1, slot])
+			start = finish
+	sector.map_id = original_map
+
+
+# Fly each approach using the real movement and collision code. Several
+# fixed steps share a physics frame to keep the long inter-site legs affordable.
+func fly_expeditions(sector: Sector) -> void:
+	var session := sector.session
+	session.active = true
+	session.combat.inventory = Equipment.starter()
+	var chart := Expedition.BLANK.duplicate(true)
+	chart.merge({"archive": 65535, "signals": 65535, "intel": 16}, true)
+	session.combat.inventory["expedition"] = chart
+	var nav := sector.hud.navigation
+	var ship := sector.player
+	for map in SectorMaps.network_maps():
+		ship.map_id = map
+		sector.activate_map(map)
+		place(sector, ExpeditionSites.relay(map))
+		await physics_frame
+		for slot in [Expedition.HUB, 0, 1, 2, 3]:
+			nav.choose_contact("field%d" % slot)
+			sector.autopilot.toggle()
+			await step_flight(sector, 3200, 20)
+			var remaining := ship.position.distance_to(Expedition.location(map, slot))
+			check(remaining < ExpeditionSites.SAMPLE_RANGE and ship.velocity.length() < 1, "M%d / %s brakes inside the field" % [map + 1, Expedition.name_for(map, slot)])
+		for index in Story.STEPS.size():
+			var step := Story.STEPS[index]
+			if not step.get("drift", false) or step["map"] != map:
+				continue
+			place(sector, ExpeditionSites.hub(map))
+			var story := {"step": index, "progress": 0}
+			session.combat.inventory["story"] = story
+			nav.choose_contact("story_" + step["id"])
+			sector.autopilot.toggle()
+			var required := int(step["required"]) * 60
+			var held := 0
+			for tick in 2000:
+				session.net_stats.server_tick = tick
+				var movement := sector.read_flight_movement(1.0 / 60.0)
+				ship.fly_command(1.0 / 60.0, movement, false, sector.read_cruise())
+				held = held + 1 if Story.on_site(Story.site(story, map, tick), ship) else 0
+				if held >= required:
+					break
+				if tick % 20 == 0:
+					await physics_frame
+			check(held >= required, "Continuous tracking through " + step["title"])
+	session.active = false
+
+
 func settle_planning(sector: Sector) -> void:
 	for frame in range(1000):
 		sector.read_flight_movement(1.0 / 60.0)
@@ -146,6 +218,10 @@ func settle_planning(sector: Sector) -> void:
 
 
 func run() -> void:
+	if "--field-flight" in OS.get_cmdline_user_args():
+		await fly_expeditions(make_sector("ExpeditionFlight"))
+		await finish()
+		return
 	if "--hud-only" in OS.get_cmdline_user_args():
 		await rendered_checks(make_sector("AutopilotHud"))
 		await finish()
@@ -156,6 +232,7 @@ func run() -> void:
 		return
 	var sector := make_sector("Autopilot")
 	planning_checks(sector)
+	expedition_routes(sector)
 	if "--planning-only" in OS.get_cmdline_user_args():
 		await finish()
 		return
@@ -172,6 +249,43 @@ func run() -> void:
 	check(sector.autopilot.status == "ARRIVED" and sector.player.position.distance_to(enemy.position) <= 21.1, "Direct travel brakes at 20 m and turns autopilot off")
 	check(traveled <= initial - 20 + 1 and sector.player.velocity.length() < 1, "Clear travel follows the shortest straight route and stops")
 	check(sector.target == enemy and not sector.auto_fire and sector.player.energy == 100, "Autopilot preserves target without enabling fire or boost")
+
+	place(sector, Vector3(0, 550, 1500))
+	enemy.position = Vector3(0, 550, -1500)
+	sector.autopilot.toggle()
+	traveled = await step_flight(sector, 1100)
+	check(sector.autopilot.status == "ARRIVED" and absf(traveled - 2980.0) < 1.1 and sector.player.velocity.length() < 1.0, "Cruise covers three kilometres in under 19 seconds and brakes without overshooting")
+	check(not sector.player.cruising and sector.player.energy == 100, "Arrival leaves boost reserves intact and cruise off")
+
+	var pilot := sector.player
+	place(sector, Vector3(0, 550, 0))
+	Input.action_press("cruise")
+	check(sector.read_cruise(), "Holding the cruise binding requests the drive")
+	sector.auto_fire = true
+	check(not sector.read_cruise(), "Automatic fire suppresses manual cruise")
+	sector.auto_fire = false
+	Input.action_release("cruise")
+	for tick in 160:
+		pilot.fly_command(1.0 / 60.0, Vector3.FORWARD, false, true)
+		if tick == 0:
+			check(pilot.velocity.length() < 2.0, "Manual cruise accelerates gradually")
+	check(pilot.cruising and is_equal_approx(pilot.velocity.length(), pilot.drive_speed()), "Manual drive reaches fitted travel speed")
+	check(pilot.firing_blocker(sector.alien) == "DISENGAGE CRUISE" and pilot.rockets.target_blocker(sector.alien, pilot.rockets.single_type) == "DISENGAGE CRUISE", "No attacks under drive thrust")
+	pilot.time_since_hit = 0.0
+	pilot.fly_command(1.0 / 60.0, Vector3.FORWARD, false, true)
+	check(not pilot.cruising and pilot.cruise_braking and is_equal_approx(pilot.velocity.length(), pilot.drive_speed() - Pilot.DRIVE_BRAKING / 60.0), "Damage forces controlled deceleration despite held cruise")
+	check(pilot.firing_blocker(sector.alien) == "DISENGAGE CRUISE" and pilot.rockets.target_blocker(sector.alien, pilot.rockets.launcher_type) == "DISENGAGE CRUISE", "No attacks while shedding drive speed")
+	for tick in 70:
+		pilot.fly_command(1.0 / 60.0, Vector3.FORWARD, false, true)
+	check(not pilot.cruising and is_equal_approx(pilot.velocity.length(), pilot.cruise_speed), "Combat restores ordinary flight")
+	pilot.time_since_hit = 10.0
+	pilot.time_since_attack = 0.0
+	check(not pilot.drive_available(), "Recent attacks inhibit cruise")
+	pilot.time_since_attack = Pilot.DRIVE_LOCKOUT
+	check(pilot.drive_available(), "Drive unlocks after combat")
+	pilot.map_id = GalaxyGates.GATES["vashar"]["map"]
+	check(not pilot.drive_available(), "Gate arenas disable the drive")
+	pilot.map_id = 0
 
 	for vertical in [Vector3.UP, Vector3.DOWN]:
 		place(sector, Vector3(400, 200, 0))
@@ -283,7 +397,7 @@ func run() -> void:
 	sector.autopilot.toggle()
 	await step_flight(sector)
 	check(sector.autopilot.status == "ARRIVED" and sector.repair_blocker().is_empty(), "Outpost approach stops clear of station colliders in service range")
-	for approach in [Vector3(0, 270, 0), Vector3(0, -140, 0)]:
+	for approach in [Vector3(0, 270, 0), Vector3(0, -140, 0), Vector3(0, 0, -550), Vector3(0, -95, 300)]:
 		place(sector, Sector.STATION_POSITION + approach)
 		nav.choose_contact("station")
 		sector.autopilot.toggle()
@@ -293,8 +407,11 @@ func run() -> void:
 		for point in sector.autopilot.route:
 			approach_clear = approach_clear and sector.autopilot.segment_clear(previous, point)
 			previous = point
-		check(approach_clear and sector.autopilot.goal.distance_to(Sector.STATION_POSITION) < Sector.REPAIR_RADIUS, "Vertical station approach plans around the tower/reactor to a clear service point")
-	place(sector, Vector3(0, 1300, 0))
+		check(approach_clear and is_equal_approx(sector.autopilot.goal.distance_to(Sector.STATION_POSITION), 50.0),
+			"Return from %s clears the towers and keel and reaches the service sphere" % approach)
+		if approach.z < 0:
+			check(sector.autopilot.route.size() == 1, "A nearby service point permits a direct return between the towers")
+	place(sector, Vector3(0, Sector.MAP_RADIUS + 100, 0))
 	sector.autopilot.toggle()
 	sector.read_flight_movement(0.1)
 	check(sector.autopilot.destination_key == "safe" and sector.autopilot.goal.length() < Sector.MAP_RADIUS, "Radiation guidance prioritizes re-entry before the selected destination")
@@ -327,6 +444,9 @@ func network_checks() -> void:
 		ship.position = Vector3(400, 250, 0)
 		server.aliens[1].position = Vector3(400, 250, -120)
 		server.aliens[1].home_position = server.aliens[1].position
+		# Keep this target selectable without incoming fire locking the drive.
+		for enemy: Alien in server.aliens.values():
+			enemy.shot_cooldown = 30.0
 		await replicate(server)
 		# Replication fills alien interpolation buffers, not their visible positions.
 		# Start planning only after drawing the fixture's freshly relocated target.
@@ -343,6 +463,17 @@ func network_checks() -> void:
 		client.hud.navigation.choose_contact("station")
 		client.autopilot.toggle()
 		check(client.autopilot.enabled and client.target == null, "A station route can run without a combat target")
+		for frame in range(90):
+			client.session.tick(1.0 / 60.0)
+			await physics_frame
+			server.session.tick(1.0 / 60.0)
+		check(ship.cruising and client.player.cruising and ship.velocity.length() > ship.cruise_speed, "Server and prediction engage cruise on a long route")
+		ship.time_since_attack = 0.0
+		for frame in range(12):
+			client.session.tick(1.0 / 60.0)
+			await physics_frame
+			server.session.tick(1.0 / 60.0)
+		check(not ship.cruising and not client.player.cruising and client.player.attack_locked, "Server attack lock cancels predicted cruise")
 		client.session.quit_to_menu()
 		await replicate(server)
 		check(client.preflight and not client.autopilot.enabled, "Returning directly to the docked main menu cancels autopilot")
@@ -370,7 +501,7 @@ func network_checks() -> void:
 		client.autopilot.toggle()
 		client.read_flight_movement(0.1)
 		check(client.autopilot.enabled and client.autopilot.destination_key == "friend%d" % friend_id and client.target == null, "A selected friendly contact supplies the flight destination without a combat target (status=%s, paused=%s, waypoint=%s, pilot=%s, friend=%s)" % [client.autopilot.status, client.paused, client.hud.navigation.waypoint_key, client.player.position, client.session.ships[friend_id].position])
-		client.player.position = Vector3(0, 1300, 0)
+		client.player.position = Vector3(0, Sector.MAP_RADIUS + 100, 0)
 		client.read_flight_movement(0.1)
 		check(client.autopilot.destination_key == "safe", "Friendly destinations retain safe re-entry guidance")
 		friend.session.disconnect_session("Friendly destination disappears")
@@ -422,6 +553,24 @@ func rendered_checks(sector: Sector) -> void:
 	sector.autopilot.cancel()
 	sector.settings.configure_input()
 	sector.settings.rebind("autopilot", KEY_P)
+	sector.settings.rebind("cruise", KEY_H)
+	key.physical_keycode = KEY_H
+	key.pressed = true
+	Input.parse_input_event(key)
+	await process_frame
+	Input.action_press("forward")
+	var movement := sector.read_flight_movement(1.0 / 60.0)
+	sector.player.fly_command(1.0 / 60.0, movement, false, sector.read_cruise())
+	check(sector.player.cruising, "Rebound cruise key engages the drive with thrust")
+	await RenderingServer.frame_post_draw
+	key = key.duplicate()
+	key.pressed = false
+	Input.parse_input_event(key)
+	Input.action_release("forward")
+	await process_frame
+	check(not sector.read_cruise(), "Releasing the rebound key ends manual cruise")
+	sector.settings.rebind("cruise", KEY_V)
+	place(sector, Vector3(0, 200, 0))
 	for pixels in [Vector2i(960, 600), Vector2i(1440, 900)]:
 		root.content_scale_size = pixels
 		root.size = pixels

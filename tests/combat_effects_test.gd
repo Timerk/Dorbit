@@ -61,7 +61,7 @@ func run() -> void:
 	check(not bolt.is_queued_for_deletion() and bolt_progress > 0.0 and bolt_progress < 0.5, "A frame hitch advances a laser by one bounded step, so the beam is still drawn")
 	bolt.free()
 	SectorVisuals.laser(world, start, ship.global_position, false)
-	check(ship.get_meta("visual_hit_direction") == Vector3.BACK, "Confirmed shot records the incoming surface direction")
+	check(ship.vfx.hit_direction == Vector3.BACK, "Confirmed shot records the incoming surface direction")
 	var beam := get_nodes_in_group("transient_feedback")[0] as CombatEffect
 	check(beam.global_position.is_equal_approx(start) and beam.global_basis.is_equal_approx(Basis.IDENTITY), "Beam uses world-space endpoints under a transformed parent")
 	SectorVisuals.impact(ship, ship.global_position, true, true)
@@ -102,10 +102,11 @@ func run() -> void:
 	check(get_nodes_in_group("transient_feedback").size() == SectorVisuals.DESTRUCTION_LIMIT, "Destruction has a bounded reserve when ordinary effects are saturated")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
 	check(get_nodes_in_group("transient_feedback").is_empty(), "Saturated effects and destruction expire without leaked nodes")
-	check(get_nodes_in_group("coasting_plates").size() == CombatVfx.COASTING_LIMIT, "Only the reserved plates outlive a saturated blast")
+	var burning := get_nodes_in_group(ShipWreck.GROUP).size()
+	check(burning > 0 and burning <= ShipWreck.LIMIT, "Only a bounded number of wrecks outlive a saturated blast")
 	CombatVfx.reset(world)
 	await process_frame
-	check(get_nodes_in_group("coasting_plates").is_empty(), "Effect reset clears detached plates")
+	check(get_nodes_in_group(ShipWreck.GROUP).is_empty(), "Effect reset clears the wrecks")
 	await breakup_checks(world, ship)
 	pilot_contact_checks(world)
 	ship.render_enabled = false
@@ -259,6 +260,26 @@ func shared_resource_checks() -> void:
 	check(Performance.get_monitor(Performance.OBJECT_COUNT) == objects, "Capped effect requests allocate no nodes or resources")
 
 
+## The wreck of the latest kill, stepped by hand instead of by the frame rate.
+func latest_wreck() -> ShipWreck:
+	var wreck := get_nodes_in_group(ShipWreck.GROUP)[-1] as ShipWreck
+	wreck.set_process(false)
+	return wreck
+
+
+func step(wreck: ShipWreck, until: float) -> void:
+	while wreck.age < until:
+		wreck.advance(minf(1.0 / 30.0, until - wreck.age + 0.0001))
+
+
+func clear_kills(context: Node) -> void:
+	CombatVfx.reset(context)
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	for wreck in get_nodes_in_group(ShipWreck.GROUP):
+		wreck.free()
+
+
 func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 	ship.reset_health()
 	ship.shield = 0.0
@@ -267,78 +288,22 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 	var size := SectorVisuals.destruction_size(ship)
 	SectorVisuals.laser(world, point + Vector3.BACK * 50.0, point, false)
 	ship.take_damage(ship.hull + 1.0, null)
-	var wreck := CombatVfx.breakup_at(world, point, size, ship)
+	SectorVisuals.explosion(world, point, size, ship)
+	var wreck := latest_wreck()
 	check(ship.velocity.is_zero_approx() and wreck.drift.x > 0.0 and wreck.drift.z < 0.0,
 		"Destruction retains pre-death motion and the laser impulse after the hidden body stops")
-	check(CombatVfx.breakup_at(world, point + Vector3.UP * 30, size).drift.is_zero_approx(),
-		"An unmatched destruction cue cannot inherit a nearby fight's momentum")
-	SectorVisuals.explosion(world, point, size, ship)
 	var blast := get_nodes_in_group("destruction_feedback")[0] as CombatEffect
-	var pieces: Array[MeshInstance3D] = []
-	var gas: Array[MeshInstance3D] = []
-	for child in blast.get_children():
-		if child is MeshInstance3D:
-			if child.material_override == SectorVisuals.effect_resource("debris_material"):
-				pieces.append(child)
-			elif child.material_override == SectorVisuals.effect_resource("fireball_material"):
-				gas.append(child)
-	check(gas.size() >= 6 and gas.size() <= 10 and gas[0].visible and gas.filter(func(puff): return puff.visible).size() == 1,
-		"Only the core ignites immediately and both plate fires fit the High puff budget")
-	check(pieces.size() >= 5 and pieces.size() <= 8, "Breakup stays inside the fragment budget")
-	if pieces.size() >= 3 and gas.size() >= 5:
-		var wing := pieces[0]
-		var wedge := pieces[1]
-		var keel := pieces[2]
-		var start := wing.basis
-		var tear: Vector3 = gas[0].get_instance_shader_parameter("vent_axis")
-		check(tear.is_normalized() and tear.dot(wing.position.normalized()) > 0.8 and tear.dot(wedge.position.normalized()) < -0.7,
-			"The core vents along the split between the two wings")
-		check(wing.basis.x.dot(wing.position) > 0.0 and wedge.basis.x.dot(wedge.position) > 0.0,
-			"Both torn roots face inward as the wings detach")
-		check(wing.position.dot(wedge.position) < 0.0 and keel.scale.x < minf(wing.scale.x, wedge.scale.x),
-			"Two opposing main panels separate from a smaller central section")
-		check(wedge.mesh.get_aabb().size.z > wing.mesh.get_aabb().size.z and keel.mesh.get_aabb().size.y > wedge.mesh.get_aabb().size.y,
-			"The narrow fin, broad wedge and deep keel have distinct silhouettes")
-		await create_timer(0.35).timeout
-		check(gas[1].visible and gas[2].visible and wing.position.distance_to(wedge.position) > size * 1.5,
-			"Secondary fires ignite as the two sides separate beyond the original hull")
-		var center := wreck.drift * 0.35
-		check(wing.position.distance_to(center) > wedge.position.distance_to(center) * 1.4
-			and wedge.position.distance_to(center) > keel.position.distance_to(center),
-			"The torn wing clears the slower burning plate and central keel")
-		check(gas[3].visible and gas[3].position.distance_to(wing.position) < size * 0.35,
-			"The first fire trails the moving wing")
-		check(not wing.basis.is_equal_approx(start) and blast.global_position.is_equal_approx(point),
-			"Sections tumble while the destruction root stays anchored to the loot")
-		# No active camera in this world, so the launch sight line is +Z.
-		# Local Y is the face normal of the XZ fragment outlines.
-		for part: MeshInstance3D in [wing, wedge, keel]:
-			var facing := absf(part.basis.y.normalized().dot(Vector3.BACK))
-			var span := part.mesh.get_aabb().size.x * part.basis.x.slide(Vector3.BACK).length()
-			check(facing > 0.75 and span > size * (0.11 if part == keel else 0.16) and span < size * 0.24,
-				"Tumbling sections show broad faces at a fraction of the hull span after the flash")
-		var separation := wing.position.distance_to(wedge.position)
-		await create_timer(0.3).timeout
-		check(not is_instance_valid(gas[0]) and wing.position.distance_to(wedge.position) > separation,
-			"The core clears while the separated hull is still coasting")
-		check(gas[4].visible and gas[4].position.distance_to(wedge.position) < size * 0.35
-			and float(gas[4].get_instance_shader_parameter("progress")) < 0.65,
-			"The opposite plate carries a fresh fire after the central blast clears")
-		check(float(wing.get_instance_shader_parameter("heat")) > 0.4 and wing.scale.is_equal_approx(start.get_scale()),
-			"Main sections keep their original mass and a hot fracture through the second burn")
-		var pose := wing.global_basis
-		await create_timer(0.8).timeout
-		check(not is_instance_valid(blast) and get_nodes_in_group("destruction_feedback").is_empty(),
-			"The loot cue expires independently of the cooling plates")
-		check(is_instance_valid(wing) and wing.get_parent() == world and not wing.global_basis.is_equal_approx(pose)
-			and wing.global_position.distance_to(point) > size and wing.global_basis.get_scale().is_equal_approx(start.get_scale())
-			and float(wing.get_instance_shader_parameter("heat")) > 0.1,
-			"A hot plate keeps tumbling in world space after loot appears")
-		await create_timer(1.4).timeout
-		check(not is_instance_valid(wing) and get_nodes_in_group("coasting_plates").is_empty(),
-			"The last plates cool and expire without a second effect root")
-	for effect in get_nodes_in_group("transient_feedback"):
-		effect.free()
+	check(blast.global_position.is_equal_approx(point) and wreck.get_parent() == world and not blast.is_ancestor_of(wreck),
+		"The wreck lives beside the root that times the loot")
+	SectorVisuals.explosion(world, point + Vector3.UP * 30, size)
+	var stray := latest_wreck()
+	step(stray, stray.break_time + 0.02)
+	check(stray != wreck and stray.drift.is_zero_approx() and stray.hull == null and not stray.gases.is_empty(),
+		"An unmatched destruction cue burns without a hull or a nearby fight's momentum")
+	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
+	check(not is_instance_valid(blast) and is_instance_valid(wreck) and get_nodes_in_group("destruction_feedback").is_empty(),
+		"The loot cue expires while the wreck is still tumbling")
+	clear_kills(world)
 	ship.reset_health()
 	CombatVfx.rocket_blast(world, point, true)
 	check(not CombatVfx.recent_contact(ship) and get_nodes_in_group("destruction_feedback").is_empty(),
@@ -346,67 +311,117 @@ func breakup_checks(world: Node3D, ship: SpaceShip) -> void:
 	CombatVfx.record_contact(ship, Vector3.RIGHT, true)
 	ship.take_damage(1.0, null)
 	ship.take_damage(ship.hull + ship.shield + 1.0, null)
-	wreck = CombatVfx.breakup_at(world, point, size, ship)
+	SectorVisuals.explosion(world, point, size, ship)
+	wreck = latest_wreck()
 	check(not wreck.rocket and wreck.drift.is_zero_approx(), "An earlier nonlethal rocket cannot supply the killing impulse")
 	ship.reset_health()
 	CombatVfx.record_contact(ship, Vector3.RIGHT, true)
 	ship.take_damage(ship.hull + ship.shield + 1.0, null)
-	wreck = CombatVfx.breakup_at(world, point, size, ship)
+	SectorVisuals.explosion(world, point, size, ship)
+	wreck = latest_wreck()
 	check(wreck.rocket and wreck.drift.x < 0.0, "A direct lethal rocket retains its faster breakup and impulse")
-	for effect in get_nodes_in_group("transient_feedback"):
-		effect.free()
+	clear_kills(world)
 
 
-## Compare against the actual head-on span of the scaled model.
-func check_wreck_sections(alien: Alien, width: float, silhouettes: Dictionary) -> void:
-	var size := SectorVisuals.destruction_size(alien)
-	var wreck := CombatVfx.breakup_at(alien, alien.global_position, size, alien)
-	var effect := CombatEffect.new()
-	alien.add_child(effect)
-	CombatVfx.debris(effect, size, wreck)
-	var sections := 0
-	for part: MeshInstance3D in effect.get_children():
-		var bounds := part.mesh.get_aabb().size * part.scale
-		check(bounds.length() < width * 0.48, alien.kind + " fragments stay under half the wingspan at any angle")
-		if bounds.x > width * 0.19:
-			sections += 1
-			check(bounds.z > bounds.x * 0.38 and bounds.y > bounds.x * 0.17,
-				alien.kind + " sections retain broad faces and visible thickness")
-			var arrays := part.mesh.surface_get_arrays(0)
-			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-			var hot_min := INF
-			var hot_max := -INF
-			for index in vertices.size():
-				if colors[index].r > 0.9:
-					hot_min = minf(hot_min, vertices[index].x)
-					hot_max = maxf(hot_max, vertices[index].x)
-			check(hot_min < -0.3 and hot_max < -0.14, alien.kind + " only the torn root is hot")
-	var lead := effect.get_child(0) as MeshInstance3D
-	var lead_mesh := lead.mesh
-	silhouettes[lead_mesh.get_aabb().size] = true
-	check(lead.scale.x > width * 0.28 and sections == {"Scout": 2, "Sentinel": 3, "Heavy": 4}[alien.kind],
-		alien.kind + " sheds a readable class-specific number of main sections")
-	check(effect.get_child_count() >= 5 and effect.get_child_count() <= 8, alien.kind + " stays inside the draw budget")
-	effect.free()
-
-	# Record both geometry and launch transforms to catch accidental global RNG use.
-	var first := anonymous_sections(alien, size)
-	check(first == anonymous_sections(alien, size) and first[0] == lead_mesh,
-		alien.kind + " has repeatable geometry and launch directions before the lethal snapshot")
+## Every alien and every pilot hull breaks up as itself, whatever model it uses.
+func fleet_wreck_checks() -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	var roster: Array[String] = []
+	roster.assign(Alien.TYPES.keys() + ShipCatalog.MODELS.keys())
+	for kind in roster:
+		var ship: SpaceShip
+		if Alien.TYPES.has(kind):
+			ship = Alien.new()
+			(ship as Alien).kind = kind
+		else:
+			ship = Pilot.new()
+			(ship as Pilot).ship_model = kind
+		world.add_child(ship)
+		ship.set_physics_process(false)
+		if kind in ["Scout", "Overlord", "liberator"]:
+			HullFracture.prepare(ship.model)
+			check(HullFracture._layouts.has(HullFracture.from_model(ship.model).key), kind + " breaks along lines prepared while loading")
+			var rehearsal := HullFracture.rehearsal(ship.model)
+			var stand_in := rehearsal.get_child(0) as MeshInstance3D
+			check(stand_in.mesh == HullFracture.from_model(ship.model).parts[0].mesh and stand_in.material_override == SectorVisuals.effect_resource("wreck_material"),
+				kind + " is drawn in the wreck shader before its first kill")
+			rehearsal.free()
+		check_wreck(world, ship, kind)
+		clear_kills(world)
+	world.free()
 
 
-func anonymous_sections(parent: Node3D, size: float) -> Array:
-	var effect := CombatEffect.new()
-	parent.add_child(effect)
-	var wreck := CombatVfx.breakup_at(parent, parent.global_position, size)
-	CombatVfx.debris(effect, size, wreck)
-	var result := []
-	for part: MeshInstance3D in effect.get_children():
-		result.append(part.mesh)
-		result.append(part.transform)
-	effect.free()
-	return result
+func check_wreck(world: Node3D, ship: SpaceShip, kind: String) -> void:
+	var size := SectorVisuals.destruction_size(ship)
+	var forward := -ship.global_basis.z
+	var hull := HullFracture.of(ship)
+	var visuals := {}
+	for visual: MeshInstance3D in ship.find_children("*", "MeshInstance3D", true, false):
+		visuals[visual.mesh] = visual
+	ship.velocity = forward * 20.0
+	ship.vfx.capture_drift(ship.velocity)
+	ship.alive = false
+	SectorVisuals.explosion(world, ship.global_position, size, ship)
+	var wreck := latest_wreck()
+	var whole := (1 << wreck.cells.size()) - 1
+	check(wreck.sections.size() == 1 and wreck.sections[0].cells == whole and wreck.sections[0].nodes.size() == hull.parts.size(),
+		kind + " keeps its whole hull until the blast lets go")
+	var own := true
+	var finish := true
+	for index in wreck.sections[0].nodes.size():
+		var node := wreck.sections[0].nodes[index]
+		var part := wreck.sections[0].parts[index]
+		own = own and visuals.has(node.mesh)
+		if visuals.has(node.mesh):
+			own = own and node.global_transform.is_equal_approx((visuals[node.mesh] as MeshInstance3D).global_transform) \
+				or hull.parts.size() > 1
+		for surface in node.mesh.get_surface_count():
+			var worn := node.get_surface_override_material(surface) as ShaderMaterial
+			finish = finish and worn != null and worn.shader == HullFracture.SHADER
+			var live := part.finishes[surface] as BaseMaterial3D
+			if live != null and worn != null:
+				finish = finish and worn.get_shader_parameter("paint") == live.albedo_color \
+					and worn.get_shader_parameter("paint_map") == live.albedo_texture
+	check(own, kind + " wreckage is the ship's own mesh, exactly where it died")
+	check(finish, kind + " wreckage wears the finish the ship died in")
+	# The original ship may respawn or leave at any point from here on.
+	ship.free()
+	var boss := size >= ShipWreck.BOSS_SIZE
+	if boss:
+		check(wreck.break_time > 2.0 and wreck.end_time > 9.0 and wreck.events.size() >= 20, kind + " dies as a staged set piece")
+	elif size >= 16.0:
+		check(wreck.break_time > 0.25 and wreck.break_time < 1.2, kind + " detonates inside before its hull lets go")
+	else:
+		check(wreck.break_time < 0.1 and wreck.end_time < 3.5, kind + " dies fast and sharp")
+	var start := wreck.origin
+	step(wreck, wreck.break_time + 0.02)
+	var seen := 0
+	var apart := true
+	for section in wreck.sections:
+		apart = apart and section.freed and seen & section.cells == 0 and not section.nodes.is_empty()
+		seen |= section.cells
+	check(wreck.broken and wreck.sections.size() >= 3 and apart and seen == whole,
+		kind + " splits into sections that share out the whole hull")
+	var before := wreck.sections[0].basis
+	step(wreck, wreck.break_time + 0.8)
+	var momentum := Vector3.ZERO
+	var turning := true
+	for section in wreck.sections:
+		momentum += section.velocity * section.share
+		turning = turning and not section.spin.is_zero_approx()
+	check(turning and not wreck.sections[0].basis.is_equal_approx(before) and (wreck.origin - start).dot(forward) >= 0.0
+		and momentum.dot(forward) > 0.0, kind + " pieces tumble on along the ship's course")
+	check(wreck.gases.size() <= ShipWreck.GAS_LIMIT and wreck.lights.size() <= ShipWreck.LIGHT_BUDGET,
+		kind + " stays inside the gas and light budgets")
+	step(wreck, wreck.end_time)
+	for gas in wreck.gases:
+		if is_instance_valid(gas.node):
+			gas.node.free()
+	wreck.advance(0.01)
+	check(wreck.is_queued_for_deletion() and wreck.sections.all(func(section: ShipWreck.Section) -> bool:
+		return section.nodes.all(func(node: MeshInstance3D) -> bool: return not node.visible)),
+		kind + " burns away completely")
 
 
 func destruction_checks() -> void:
@@ -417,10 +432,8 @@ func destruction_checks() -> void:
 	pilot.ship_model = "liberator"
 	check(is_equal_approx(SectorVisuals.destruction_size(pilot), 7.0), "Other player hulls retain the default exported diameter")
 	pilot.free()
-	check(CombatVfx.wreck_profile(7.0, null) == CombatVfx.GENERIC_WRECK and CombatVfx.wreck_profile(8.0, null) == CombatVfx.GENERIC_WRECK,
-		"Pilot and unknown diameters use neutral fragments")
+	await fleet_wreck_checks()
 	var sizes: Array[float] = []
-	var silhouettes := {}
 	for kind in ["Scout", "Sentinel", "Heavy"]:
 		var alien := Alien.new()
 		alien.kind = kind
@@ -436,9 +449,7 @@ func destruction_checks() -> void:
 		var diameter := SectorVisuals.destruction_size(alien)
 		sizes.append(diameter)
 		check(absf(diameter - bounds.size.length()) < 0.001, kind + " explosion size matches its actual scaled visual bounds")
-		check_wreck_sections(alien, bounds.size.x, silhouettes)
 		alien.free()
-	check(silhouettes.size() == 3, "Scout, Sentinel and Heavy have different leading shapes before scaling or paint")
 	check(sizes[0] < sizes[1] and sizes[1] < sizes[2], "Scout, Sentinel and Heavy destruction sizes increase with the modeled ship")
 	var overlord := Alien.new()
 	overlord.kind = "Overlord"
@@ -483,12 +494,18 @@ func destruction_checks() -> void:
 	check(not sector.loot.is_presented(id), "Updating a drop during destruction does not expose its box early")
 	sector.loot.apply_drop(999, {"position": sector.alien.position + Vector3(30, 0, 0), "resources": {"prometium": 1}, "ttl": 180.0})
 	check(sector.loot.is_presented(999), "An explosion does not suppress unrelated nearby loot")
+	var probe := ResourceLoot.box_mesh(true)
+	var drop := sector.loot.meshes[id]
+	check(drop.mesh == probe.mesh and drop.mesh == sector.loot.meshes[999].mesh
+		and drop.material_override != probe.material_override and drop.material_override != sector.loot.meshes[999].material_override,
+		"Cargo reuses the warmed prism with separate material tints for each drop")
+	probe.free()
 	var hud := LootHud.new()
 	hud.sector = sector
 	hud.draw_gate_parts()
 	check(hud.captions.is_empty(), "Neither ordinary loot nor an unrevealed gate part gets a marker")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
-	check(sector.loot.is_presented(id) and not SectorVisuals.explosion_active(sector, sector.alien.position), "Loot becomes visible when the blast ends even while plates coast")
+	check(sector.loot.is_presented(id) and not SectorVisuals.explosion_active(sector, sector.alien.position), "Loot becomes visible when the blast ends even while the wreck tumbles on")
 	hud.draw_gate_parts()
 	check(hud.captions == ["3 GATE PARTS"] and hud.tints == [GalaxyGates.info("korrath")["glow"]], "Mixed gate parts share one marker tinted to match the box")
 	update["parts"] = {"vashar": 1}
@@ -544,16 +561,18 @@ func snapshot_breakup_checks() -> void:
 	var dead := live.duplicate()
 	dead.merge({"alive": false, "hull": 0.0, "position": point + Vector3.RIGHT * 0.002}, true)
 	combat.apply_alien(dead, 12)
-	var victim := CombatVfx.snapshot_victim(sector, point, size)
-	var wreck := CombatVfx.breakup_at(sector, point, size, victim)
+	var victim := DestructionVfx.snapshot_victim(sector, point, size)
+	DestructionVfx.explosion(sector, point, size, victim)
+	var wreck := latest_wreck()
 	check(victim == enemy and enemy.snapshot_buffer.samples.size() == 1 and wreck.drift.is_equal_approx(Vector3.RIGHT * 2.75),
 		"The dead snapshot preserves the last live slope even with a closer same-size survivor")
-	check(not wreck.rocket, "A delayed or lost laser cue cannot turn an earlier rocket into a replicated killing blow")
+	check(not wreck.rocket and wreck.hull != null, "A delayed or lost laser cue cannot turn an earlier rocket into a replicated killing blow")
+	clear_kills(sector)
 	neighbour.alive = false
-	check(CombatVfx.snapshot_victim(sector, point, size) == null, "Two possible victims leave the breakup neutral")
+	check(DestructionVfx.snapshot_victim(sector, point, size) == null, "Two possible victims leave the breakup neutral")
 	neighbour.alive = true
 	combat.apply_alien(live, 15)
-	check(not enemy.has_meta("visual_drift"), "Respawn discards wreck motion")
+	check(not enemy.vfx.has_drift and enemy.vfx.hull == null, "Respawn discards wreck motion and hull")
 	live = live.duplicate()
 	live["position"] = point + Vector3.UP * 0.25
 	combat.apply_alien(live, 18)
@@ -561,46 +580,94 @@ func snapshot_breakup_checks() -> void:
 	combat.show_explosion(point, size)
 	sector.session.active = false
 	var effect := get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
-	var pending := effect.get_meta("pending_breakup") as CombatVfx.Breakup
+	var pending := effect.pending_breakup
+	pending.set_process(false)
 	check(pending.drift.is_zero_approx() and effect.global_position == point, "A cue before death never borrows a live ship's motion")
-	var panels: Array[MeshInstance3D] = []
-	for child in effect.get_children():
-		if child is MeshInstance3D and child.material_override == SectorVisuals.effect_resource("debris_material"):
-			panels.append(child)
-	var tint: Color = enemy.tuning()["color"]
-	check(not panels.is_empty() and panels.all(func(panel: MeshInstance3D): return panel.get_instance_shader_parameter("plating") != tint),
-		"Unconfirmed wreckage does not borrow a live alien's paint")
+	check(pending.hull == null and pending.sections.is_empty(),
+		"Until death is confirmed the blast is fire alone, around the ship still drawn")
 	combat.apply_alien(dead, 21)
-	check(pending.drift.is_equal_approx(Vector3.UP * 2.75) and not effect.has_meta("pending_breakup"),
+	check(pending.drift.is_equal_approx(Vector3.UP * 2.75) and effect.pending_breakup == null,
 		"The later lethal snapshot supplies motion to the existing breakup")
-	check(panels.all(func(panel: MeshInstance3D): return panel.get_instance_shader_parameter("plating") == tint),
-		"The confirmed hull colours the existing pieces without replacing them")
+	check(pending.hull != null and pending.sections.size() == 1, "The confirmed hull joins the blast already burning")
 
-	# Repeat after the plates detach but before the root expires. Step only
-	# this cue's tweens so the narrow confirmation window is frame-rate independent.
+	# Repeat with the confirmation after the blast has let go.
 	combat.apply_alien(live, 24)
-	var previous := get_processed_tweens()
 	sector.session.active = true
 	combat.show_explosion(point, size)
 	sector.session.active = false
 	effect = get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
-	pending = effect.get_meta("pending_breakup") as CombatVfx.Breakup
-	var plates := effect.get_children().filter(func(child: Node): return child.is_in_group("coasting_plates"))
-	for tween: Tween in get_processed_tweens():
-		if not previous.has(tween):
-			tween.pause()
-			tween.custom_step(1.15)
-	await process_frame # Let expired offcuts leave the tree.
-	check(plates.size() == 2 and plates.all(func(plate: Node): return plate.get_parent() == sector),
-		"Both plates have left the pending blast before the death snapshot")
+	pending = effect.pending_breakup
+	pending.set_process(false)
+	step(pending, pending.break_time + 0.2)
+	check(pending.broken and pending.sections.is_empty(), "A blast without a hull still runs its course")
 	combat.apply_alien(dead, 27)
-	check(not effect.has_meta("pending_breakup") and pending.panels.is_empty()
-		and plates.all(func(plate: MeshInstance3D): return plate.get_instance_shader_parameter("plating") == tint),
-		"Late confirmation paints detached plates and releases the panel references")
+	check(effect.pending_breakup == null and pending.sections.size() >= 3 and pending.sections.all(
+		func(section: ShipWreck.Section) -> bool: return section.freed),
+		"Late confirmation throws the real sections out of the running blast")
 	CombatVfx.reset(sector)
 	await process_frame
-	check(not is_instance_valid(effect) and get_nodes_in_group("coasting_plates").is_empty(),
-		"Reset clears the confirmed blast and its detached plates")
+	check(not is_instance_valid(effect) and get_nodes_in_group(ShipWreck.GROUP).is_empty(),
+		"Reset clears the confirmed blast and its wreck")
+	# Reverse the message order for a banked Scout. Only its own death may supply the
+	# attitude and the raised hook.
+	var scout := Alien.new()
+	scout.kind = "Scout"
+	sector.add_child(scout)
+	scout.position = sector.player.position + Vector3.FORWARD * 116.0
+	scout.rotation.y = PI
+	scout.engaged = true
+	scout.shield = 0.0
+	scout._process(0.7)
+	var hook := SectorVisuals.effect_resource("fragment_scout_hook")
+	var seat := scout.scout_hook_pose()
+	DestructionVfx.explosion(sector, scout.position, SectorVisuals.destruction_size(scout))
+	effect = get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
+	pending = effect.pending_breakup
+	pending.set_process(false)
+	DestructionVfx.snapshot_death(scout, scout.position, null)
+	var raised := pending.sections[0].nodes.filter(func(node: MeshInstance3D) -> bool: return node.mesh == hook)
+	check(raised.size() == 1 and raised[0].global_basis.is_equal_approx(seat.basis),
+		"Death just after the cue keeps the Scout's bank and raised hook")
+	scout.free()
+	CombatVfx.reset(sector)
+	await process_frame
+
+
+func moving_shot_checks(player: Pilot, enemy: Alien) -> void:
+	var origin := player.position
+	var destination := enemy.position
+	SectorVisuals.laser(sector, origin - player.basis.z * 3.0, destination, false, "x3", true)
+	var bolt := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	check(bolt.beam.get_instance_shader_parameter("fork") == 1.0, "High local laser has the full discharge fork")
+	SectorVisuals.laser(sector, destination + Vector3.UP * 30.0, origin, true)
+	var remote := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	check(bolt.beam.get_instance_shader_parameter("crossfire") != true, "Shots from another direction keep the full pulse")
+	remote.free()
+	SectorVisuals.laser(sector, destination, origin, true)
+	var reply := get_nodes_in_group("transient_feedback")[-1] as CombatEffect
+	check(bolt.beam.get_instance_shader_parameter("crossfire") == true
+		and reply.beam.get_instance_shader_parameter("crossfire") == true
+		and reply.beam.sorting_offset > bolt.beam.sorting_offset, "Opposed shots share a narrower profile with red drawn last")
+	reply.free()
+	var muzzle := bolt.global_position
+	var tip := bolt.contact.global_position
+	player.position += Vector3.RIGHT
+	enemy.position += Vector3.UP
+	bolt._process(0.02)
+	check(bolt.global_position.is_equal_approx(muzzle + Vector3.RIGHT)
+		and bolt.contact.global_position.is_equal_approx(tip + Vector3.UP),
+		"Local discharge and impact follow separate ships")
+	enemy.hide()
+	player.position += Vector3.RIGHT
+	enemy.position += Vector3.UP
+	bolt._process(0.02)
+	check(bolt.contact.global_position.is_equal_approx(tip + Vector3.UP)
+		and (bolt.beam.global_position * 2.0 - bolt.global_position).is_equal_approx(tip + Vector3.UP),
+		"The tip stays at the wreck while the muzzle travels")
+	enemy.show()
+	player.position = origin
+	enemy.position = destination
+	bolt.free()
 
 
 func sector_effect_checks() -> void:
@@ -615,6 +682,7 @@ func sector_effect_checks() -> void:
 	enemy.position = player.position + Vector3(0, 0, -30)
 	enemy.home_position = enemy.position
 	await process_frame
+	moving_shot_checks(player, enemy)
 	# Pooled particles: bursts reuse a fixed set of emitters and allocate nothing once warm.
 	SectorVisuals.laser(sector, player.position, enemy.position, false)
 	enemy.present_impact(false, true)
@@ -622,6 +690,11 @@ func sector_effect_checks() -> void:
 	var pool := sector.get_node_or_null(EffectParticles.POOL_NAME) as EffectParticles
 	check(pool != null, "Rendered sectors create one particle pool on first use")
 	var spray := pool.emitters["sparks"][pool.next_index["sparks"] - 1] as GPUParticles3D
+	var fan := SectorVisuals.effect_resource("spall") as ArrayMesh
+	check(fan.surface_get_array_len(0) == 72 and get_nodes_in_group("transient_feedback").any(
+		func(root_node: Node): return root_node.find_children("*", "MeshInstance3D", true, false).any(
+			func(part: MeshInstance3D): return part.mesh == fan)),
+		"High hull hits add the shared twelve-chip fan")
 	var alignment := spray.global_basis.y.normalized().dot(enemy.position.direction_to(player.position))
 	check(alignment > 0.25 and alignment < 0.7 and spray.amount_ratio < 0.8,
 		"Hull sparks form an oblique fan instead of a full burst aligned with the beam")
@@ -639,8 +712,8 @@ func sector_effect_checks() -> void:
 	check(pool.get_children().all(func(emitter: GPUParticles3D) -> bool: return emitter.fixed_fps > 0 and emitter.interpolate), "Pooled particles step at a fixed rate, so long bursts survive on Compatibility")
 	var compatibility := not CombatVfx.cinematic()
 	var shield_look := SectorVisuals.effect_resource("shield_material") as ShaderMaterial
-	var fire_look := SectorVisuals.effect_resource("fireball_material") as ShaderMaterial
-	check(is_equal_approx(float(shield_look.get_shader_parameter("dome_gain")), CombatVfx.COMPATIBILITY_DOME_GAIN if compatibility else 1.0) and is_equal_approx(float(fire_look.get_shader_parameter("highlight_rolloff")), 1.0 if compatibility else 0.0), "Only Compatibility lifts the shield dome and whitens flame highlights, standing in for HDR glow")
+	var fire_look := SectorVisuals.effect_resource("volume_material") as ShaderMaterial
+	check(is_equal_approx(float(shield_look.get_shader_parameter("dome_gain")), CombatVfx.COMPATIBILITY_DOME_GAIN if compatibility else 1.0) and is_equal_approx(float(fire_look.get_shader_parameter("white_spill")), 1.0 if compatibility else 0.0), "Only Compatibility lifts the shield dome and whitens flame highlights, standing in for HDR glow")
 	await create_timer(SectorVisuals.EXPLOSION_DURATION + 0.1).timeout
 	var objects := Performance.get_monitor(Performance.OBJECT_COUNT)
 	for index in range(200):
@@ -650,7 +723,7 @@ func sector_effect_checks() -> void:
 	# Hull hits leave a bounded set of molten marks that are reused.
 	for index in range(10):
 		enemy.present_impact(false, true)
-	var marks: Array = enemy.get_meta("scorch_marks", [])
+	var marks := enemy.vfx.scorch_marks
 	check(marks.size() == CombatVfx.SCORCH_MARKS and enemy.find_children("Scorch*", "MeshInstance3D", false, false).size() == CombatVfx.SCORCH_MARKS, "Hull scorch marks are capped and recycled per ship")
 	# Replicated snapshots present before assigning health; a 10 -> 0 shield update must still shatter.
 	var combat := sector.session.combat
@@ -700,6 +773,7 @@ func sector_effect_checks() -> void:
 		effect.free()
 	# A kill's lingering embers survive any number of later hull hits.
 	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -15), 10.0)
+	step(latest_wreck(), 0.1)
 	var blast_starts := pool.started["embers"].duplicate()
 	var blast_smoke := pool.started["smoke"].duplicate()
 	for index in range(40):
@@ -707,6 +781,7 @@ func sector_effect_checks() -> void:
 		SectorVisuals.laser(sector, player.position, enemy.position, false)
 	check(pool.started["embers"] == blast_starts and pool.started["smoke"] == blast_smoke, "Hull hits and lasers never restart a kill's embers or smoke")
 	SectorVisuals.explosion(sector, enemy.position + Vector3(0, 0, -15), 10.0)
+	step(latest_wreck(), 0.1)
 	var reused := 0
 	for index in range(blast_starts.size()):
 		if pool.started["embers"][index] != blast_starts[index]:
@@ -720,7 +795,6 @@ func sector_effect_checks() -> void:
 		SectorVisuals.explosion(sector, enemy.position + Vector3(index * 3, 0, 0), 8.0)
 		SectorVisuals.laser(sector, player.position, enemy.position, false)
 	check(get_nodes_in_group("effect_lights").size() == SectorVisuals.EFFECT_LIGHT_LIMIT, "Laser and blast lights fill, but never exceed, the 12-light cap")
-	check(get_nodes_in_group("coasting_plates").size() == CombatVfx.COASTING_LIMIT, "Simultaneous kills reserve a bounded number of lingering plates")
 	for effect in get_nodes_in_group("transient_feedback"):
 		effect.free()
 	# Camera shake follows hits on the local pilot and settles back to the rest pose.
@@ -736,15 +810,14 @@ func sector_effect_checks() -> void:
 		await process_frame
 	check(player.camera.h_offset == 0.0 and player.camera.v_offset == 0.0 and absf(player.camera.rotation.z) < 0.00001 and not shake.is_processing(), "Shake decays to the exact rest pose and stops processing")
 	# Loading passes draw one probe holding every effect material and particle shader.
-	var factories: Variant = (BrowserWarmup as GDScript).get("probe_factories")
-	if factories is Array:
-		check((factories as Array).has(CombatVfx.build_warm_probe), "Combat effects register their warm-up probe with the loading passes")
+	check(BrowserWarmup.probe_factories.count(CombatVfx.build_warm_probe) == 1,
+		"Each loading pass includes exactly one combat effects probe")
 	var probe := CombatVfx.build_warm_probe()
 	var warmed := {}
 	for emitter: GPUParticles3D in probe.find_children("*", "GPUParticles3D", true, false):
 		if emitter.emitting and not emitter.local_coords:
 			warmed[emitter.draw_pass_1] = true
-	for look: String in ["sparks", "embers", "debris", "shards", "smoke"]:
+	for look: String in ["sparks", "embers", "debris", "shards", "smoke", "wake"]:
 		check(warmed.has(EffectParticles.draw_mesh(look)), "Warm-up draws the live world-space %s variant" % look)
 	check(probe.has_node("EffectLightWarmup") == (not CombatVfx.cinematic()), "Only Compatibility needs a light to warm lit variants")
 	var drawn := {}
@@ -753,7 +826,7 @@ func sector_effect_checks() -> void:
 			drawn[visual.material_override] = true
 		elif visual is GPUParticles3D:
 			drawn[visual.draw_pass_1.surface_get_material(0)] = true
-	var effect_keys := ["glow_material", "laser_material", "fireball_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material"]
+	var effect_keys := ["glow_material", "laser_material", "volume_material", "shockwave_material", "scorch_material", "streak_material", "shield_material", "debris_material", "shards_material", "spall_material", "wreck_material", "surge_material", "pilot_crest_material"]
 	check(effect_keys.all(func(key: String) -> bool: return drawn.has(SectorVisuals.effect_resource(key))) and drawn.size() >= effect_keys.size() + 3, "The warm-up probe draws every effect material and the particle looks")
 	probe.free()
 	# Blasts below the heat-ring size skip it; ship kills get one, and charred fragments fly.
@@ -761,33 +834,99 @@ func sector_effect_checks() -> void:
 		effect.free()
 	var effect_meshes := func(surface: String) -> Array:
 		var found := []
-		for effect: Node in get_nodes_in_group("transient_feedback"):
+		for effect: Node in get_nodes_in_group("transient_feedback") + get_nodes_in_group(ShipWreck.GROUP):
 			for visual: MeshInstance3D in effect.find_children("*", "MeshInstance3D", true, false):
 				if visual.material_override == SectorVisuals.effect_resource(surface):
 					found.append(visual)
 		return found
+	var scout := sector.aliens[1] as Alien
+	var bank := player.model.global_basis
+	player.model.global_basis = bank.rotated(Vector3.FORWARD, 0.62)
+	var up := player.model.global_basis.y.normalized()
+	for ray: Vector3 in [Vector3.FORWARD, Vector3(1, 0.2, 0.4).normalized(), up]:
+		CombatVfx.record_contact(player, ray, false)
+		SectorVisuals.impact(player, player.position, true, true, false)
+		CombatVfx.record_contact(player, ray, false)
+		SectorVisuals.impact(player, player.position, true, true, true)
+		var crests: Array = effect_meshes.call("pilot_crest_material")
+		check(crests.size() == 2 and crests[0].get_instance_shader_parameter("shatter") == 0.0
+			and crests[1].get_instance_shader_parameter("shatter") == 1.0,
+			"Only depletion tears the pilot's crest, even when both hits damage the hull")
+		var splinters: Array = effect_meshes.call("shards_material")
+		if crests.size() == 2:
+			var frame: Basis = crests[0].global_basis.orthonormalized()
+			check(frame.z.is_equal_approx(ray) and (ray == up or frame.y.is_equal_approx(up.slide(ray).normalized())),
+				"The crest starts at the incoming ray and banks with the ship, including polar hits")
+			check(splinters.size() == 1 and splinters[0].get_instance_shader_parameter("splinters") == true
+				and splinters[0].global_basis.is_equal_approx(crests[1].global_basis),
+				"One batch of ice flecks follows the torn lips only on overload")
+		for effect in get_nodes_in_group("transient_feedback"):
+			effect.free()
+	player.model.global_basis = bank
+	SectorVisuals.impact(scout, scout.position, true, true)
+	SectorVisuals.impact(scout, scout.position, true, true, true)
+	SectorVisuals.impact(scout, scout.position, false, true)
+	var fronts: Array = effect_meshes.call("surge_material")
+	check(fronts.size() == 2 and fronts[0].get_instance_shader_parameter("shatter") == 0.0
+		and fronts[1].get_instance_shader_parameter("shatter") == 1.0,
+		"Only a depleted shield releases the wave, leakage keeps it intact and exposed armor skips it")
+	for effect in get_nodes_in_group("transient_feedback"):
+		effect.free()
+	clear_kills(sector)
 	SectorVisuals.explosion(sector, enemy.position, CombatVfx.SHOCKWAVE_MIN_SIZE - 1.0)
+	step(latest_wreck(), 0.2)
 	check(effect_meshes.call("shockwave_material").is_empty(), "Small blasts skip the shockwave")
 	SectorVisuals.explosion(sector, enemy.position + Vector3(20, 0, 0), 8.0)
+	step(latest_wreck(), 0.06)
 	var waves: Array = effect_meshes.call("shockwave_material")
-	check(waves.size() == 1 and (waves[0] as MeshInstance3D).scale.x >= 8.0 * 4.0
-		and (waves[0] as MeshInstance3D).scale.x <= 8.0 * 4.6 + 0.01, "One expanding vapor front clears the fireball at combat distance")
-	var fragments: Array = effect_meshes.call("debris_material")
-	var shapes := {}
-	for fragment: MeshInstance3D in fragments:
-		shapes[fragment.mesh] = true
-	check(fragments.size() >= 5 and fragments.all(func(fragment: MeshInstance3D) -> bool: return fragment.mesh is ArrayMesh) and shapes.size() == 3, "Kill debris uses varied, irregular hull fragments rather than boxes")
-	for effect in get_nodes_in_group("transient_feedback"):
-		effect.free()
+	check(waves.size() == 1 and (waves[0] as MeshInstance3D).scale.x > 8.0 * 4.0, "One expanding vapor front clears the fireball at combat distance")
+	check(effect_meshes.call("volume_material").size() >= 4, "A High blast is one body of fire with lobes bursting out of it")
+	clear_kills(sector)
+	# Overlapping kills stay bounded, and a boss keeps its finale while fighters make room.
+	var boss := Alien.new()
+	boss.kind = "Mothership"
+	sector.add_child(boss)
+	boss.position = enemy.position + Vector3(0, 0, -200)
+	boss.alive = false
+	SectorVisuals.explosion(sector, boss.position, SectorVisuals.destruction_size(boss), boss)
+	var finale := latest_wreck()
+	boss.free()
+	for index in 10:
+		SectorVisuals.explosion(sector, enemy.position + Vector3(index * 12.0, 0, 0), 8.0)
+	check(get_nodes_in_group(ShipWreck.GROUP).size() == ShipWreck.LIMIT and finale.is_in_group(ShipWreck.GROUP) and finale.end_time > 9.0,
+		"Simultaneous kills retire the oldest small wrecks first")
+	finale.hurry()
+	check(finale.broken and finale.sections.size() >= 3 and finale.end_time <= finale.age + 0.5, "A retired wreck breaks before it burns out")
+	clear_kills(sector)
 	shake.settle()
-	var coasting_before := get_nodes_in_group("coasting_plates").size()
+	# Low keeps the ship's own hull with fewer cuts and no lights, lobes or trails.
+	var diameter := SectorVisuals.destruction_size(scout)
+	var trails := pool.started["wake"].duplicate()
+	sector.settings.effects_quality = 1
+	SectorVisuals.explosion(sector, scout.position, diameter, scout)
+	var modest := latest_wreck()
+	step(modest, 0.12)
+	check(modest.sections.size() >= 3 and modest.cells.size() == 4 and modest.gases.size() == 2 and modest.lights.is_empty()
+		and pool.started["wake"] == trails and effect_meshes.call("shockwave_material").is_empty(),
+		"Low breaks the real hull with two fireballs, no light, trail or distortion")
+	sector.settings.effects_quality = 2
+	clear_kills(sector)
+	shake.settle()
 	sector.settings.reduce_motion = true
-	SectorVisuals.explosion(sector, enemy.position, 10.0)
-	check(effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0 and get_nodes_in_group("coasting_plates").size() == coasting_before and not effect_meshes.call("debris_material").is_empty(),
-		"Reduce motion retains the breakup without distortion or camera shake")
+	SectorVisuals.impact(player, player.position, true, true, true)
+	SectorVisuals.explosion(sector, scout.position, diameter, scout)
+	var calm := latest_wreck()
+	step(calm, 0.12)
+	check(effect_meshes.call("pilot_crest_material").is_empty(), "Reduced motion skips the pilot crest")
+	SectorVisuals.laser(sector, player.position, scout.position, false, "x3", true)
+	SectorVisuals.impact(scout, scout.position, true, true, true)
+	check(effect_meshes.call("surge_material").is_empty() and effect_meshes.call("laser_material")[0].get_instance_shader_parameter("fork") != 1.0,
+		"High with reduced motion omits the shield sweep and travelling fork")
+	check(calm.sections.size() >= 3 and calm.sections.all(func(section: ShipWreck.Section) -> bool: return section.spin.length() < 1.5 and section.wake == null)
+		and effect_meshes.call("shockwave_material").is_empty() and shake.trauma == 0.0,
+		"Reduce motion retains a slow breakup without distortion, trails or camera shake")
 	sector.settings.reduce_motion = false
-	for effect in get_nodes_in_group("transient_feedback"):
-		effect.free()
+	clear_kills(sector)
 	# Pooled debris tumbles as real hull chunks, never as glowing streaks that read as lasers.
 	var debris_mesh := EffectParticles.draw_mesh("debris")
 	var debris_shapes := {}
@@ -802,7 +941,7 @@ func sector_effect_checks() -> void:
 	WarpTransit.play(sector)
 	WarpTransit.play(sector)
 	check(player.camera.find_children("*", "WarpTransit", false, false).size() == 1, "Repeated gate transits reuse one tunnel")
-	check(player.camera.fov > 80.0, "Gate transit kicks the field of view")
+	check(player.camera.fov > Pilot.BOOST_FOV, "Gate transit kicks the field of view")
 	# Boost engagement flashes the nozzles once.
 	var exhaust := player.model.find_child("Exhaust", true, false) as ShipExhaust
 	if exhaust != null:
@@ -825,8 +964,8 @@ func sector_effect_checks() -> void:
 	await process_frame
 	check(get_nodes_in_group("transient_feedback").is_empty() and get_nodes_in_group("rocket_trails").is_empty(), "Effect-level changes free effect roots and detached rocket trails")
 	check(sector.get_node_or_null(EffectParticles.POOL_NAME) == null, "Effect-level changes drop live pooled particles")
-	check(enemy.get_meta("scorch_marks", []).all(func(mark: MeshInstance3D): return not mark.visible), "Effect-level changes hide molten hull marks")
-	check(shake.trauma == 0.0 and player.camera.h_offset == 0.0 and not transit.visible and player.camera.fov <= 83.0, "Effect-level changes settle shake, transit and the field-of-view kick")
+	check(enemy.vfx.scorch_marks.all(func(mark: MeshInstance3D): return not mark.visible), "Effect-level changes hide molten hull marks")
+	check(shake.trauma == 0.0 and player.camera.h_offset == 0.0 and not transit.visible and player.camera.fov <= Pilot.BOOST_FOV, "Effect-level changes settle shake, transit and the field-of-view kick")
 	# Off creates no roots, particles or shake.
 	sector.settings.effects_quality = 0
 	for effect in get_nodes_in_group("transient_feedback"):

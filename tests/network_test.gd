@@ -13,9 +13,6 @@ func _initialize() -> void:
 	if not TestProfile.guard(self):
 		return
 	OS.unset_environment("DORBIT_PILOT_FILE")
-	# Condition waits send requests faster than any pilot can; only
-	# skylab_persistence_test checks the per-pilot request budget.
-	RequestBudget.enforced = false
 	run.call_deferred()
 
 
@@ -49,6 +46,9 @@ func make_sector(label: String, dedicated: bool = false, port: int = 24683) -> S
 	sector.client_only = false
 	viewport.add_child(sector)
 	sector.set_physics_process(false)
+	# Condition waits send requests faster than any pilot can; only
+	# skylab_persistence_test turns its server's request budget back on.
+	sector.session.combat.budget.enabled = false
 	return sector
 
 
@@ -273,4 +273,5 @@ func finish() -> void:
 	for viewport in worlds:
 		viewport.queue_free()
 	await process_frame
+	await TestProfile.drain_audio(self)
 	quit(0 if failures == 0 else 1)

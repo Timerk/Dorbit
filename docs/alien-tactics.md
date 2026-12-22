@@ -49,7 +49,7 @@ Each cell shows mean **percentage of starting hull plus shield missing at termin
 | Orbit at 155 m | 640 → 672 | 96 → 64 | 0 → 0 |
 | Kite at 285 m | 736 → 736 | 0 → 0 | 0 → 0 |
 
-All six timeouts were stationary pilots facing two Scouts. An outlying second target can stay beyond laser and detection range. The pilot never advances to finish the fight. A second full run on the tactics build reproduced all 92 summary rows exactly.
+All six timeouts were stationary pilots facing two Scouts. An outlying second target can stay beyond laser and detection range. The pilot never advances to finish the fight. A second full run on the tactics build reproduced all 92 summary rows exactly. So did a rerun on 22 December after merging `main` at `2ac687ef`, which added campaign interceptors, larger sectors and cruise.
 
 ### Reproduce
 

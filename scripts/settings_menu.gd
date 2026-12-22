@@ -10,8 +10,10 @@ var sensitivity: HSlider
 var sensitivity_label: Label
 var master: HSlider
 var effects: HSlider
-var master_label: Label
-var effects_label: Label
+var music: HSlider
+var ambience: HSlider
+var engines: HSlider
+var night_mode: CheckButton
 var mute: CheckButton
 var fullscreen: CheckButton
 var vsync: CheckButton
@@ -56,6 +58,7 @@ var recover_lock_armed_msec: int = -1
 var pending_action: String = ""
 var from_connection: bool = false
 var reduce_motion: CheckButton
+var dialogue: HSlider
 
 
 func _ready() -> void:
@@ -284,6 +287,25 @@ func checkbox(parent: Node, title: String, action: Callable) -> CheckButton:
 	return result
 
 
+func build_dialogue(rows: VBoxContainer) -> void:
+	var radio := sector.story_sites.radio
+	var row := HBoxContainer.new()
+	rows.add_child(row)
+	var caption := label(row, "Story dialogue  /  %d%%" % roundi(radio.level * 100))
+	caption.custom_minimum_size.x = 300
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dialogue = volume_slider(row)
+	dialogue.accessibility_name = "Story dialogue"
+	dialogue.tooltip_text = "Mission radio, field logs and memories. Set to zero for text only."
+	dialogue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dialogue.value = radio.level * 100.0
+	dialogue.value_changed.connect(func(value: float):
+		radio.set_level(value / 100.0)
+		caption.text = "Story dialogue  /  %d%%" % value
+		if radio.save_failed:
+			caption.text += "  (unsaved)")
+
+
 func build_controls(rows: VBoxContainer) -> void:
 	var response := HBoxContainer.new()
 	section(rows, "MOUSE").add_child(response)
@@ -351,32 +373,41 @@ func add_binding(group: Container, action: String) -> void:
 
 func build_audio(page_rows: VBoxContainer) -> void:
 	var rows := section(page_rows, "VOLUME")
-	var master_row := HBoxContainer.new()
-	rows.add_child(master_row)
-	master_label = label(master_row, "Master volume")
-	master_label.custom_minimum_size.x = 300
-	master_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	master = volume_slider(master_row)
-	master.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var effects_row := HBoxContainer.new()
-	rows.add_child(effects_row)
-	effects_label = label(effects_row, "Effects volume")
-	effects_label.custom_minimum_size.x = 300
-	effects_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	effects = volume_slider(effects_row)
-	effects.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	master.value_changed.connect(func(value: float):
-		sector.audio.master = value / 100.0
-		sector.audio.save_preferences())
-	effects.value_changed.connect(func(value: float):
-		sector.audio.effects = value / 100.0
-		sector.audio.save_preferences())
+	master = audio_fader(rows, "Master volume", "master")
+	music = audio_fader(rows, "Music", "music")
+	effects = audio_fader(rows, "Effects volume", "effects")
+	engines = audio_fader(rows, "Engines", "engines")
+	engines.tooltip_text = "Adjust your drive, steering jets and boost within the effects mix."
+	ambience = audio_fader(rows, "Environment", "ambience")
+	ambience.tooltip_text = "Adjust station, sector, gate and alien ambience within the effects mix."
+	build_dialogue(rows)
 	rows.add_child(HSeparator.new())
+	night_mode = checkbox(rows, "Night mode", func(value: bool):
+		sector.audio.night_mode = value
+		sector.audio.save_preferences())
+	night_mode.tooltip_text = "Reduce the difference between quiet passages and loud combat."
 	mute = checkbox(rows, "Mute", func(value: bool):
 		sector.audio.muted = value
 		sector.audio.save_preferences())
-	var test_sound := button(rows, "Test sound", func(): sector.audio.play("purchase", sector.player.camera.global_position))
+	var test_sound := button(rows, "Test sound", func(): sector.audio.play_ui("ui_confirm"))
 	test_sound.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+
+
+func audio_fader(rows: VBoxContainer, title: String, key: String) -> HSlider:
+	var row := HBoxContainer.new()
+	rows.add_child(row)
+	var caption := label(row, title)
+	caption.custom_minimum_size.x = 300
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var slider := volume_slider(row)
+	slider.accessibility_name = title
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.visibility_changed.connect(func(): caption.text = "%s  /  %d%%" % [title, slider.value])
+	slider.value_changed.connect(func(value: float):
+		caption.text = "%s  /  %d%%" % [title, value]
+		sector.audio.set(key, value / 100.0)
+		sector.audio.save_preferences())
+	return slider
 
 
 func build_graphics(page_rows: VBoxContainer) -> void:
@@ -476,7 +507,7 @@ func build_graphics(page_rows: VBoxContainer) -> void:
 		save_graphics())
 	label(rows, "Shades corners and crevices on ships and structures. Low to medium cost.", 14)
 	graphics_choice(rows, "shadow_quality", "Shadows", ["Off", "Low", "Medium", "High"],
-		"Sunlight casts shadows on nearby objects. Cinematic softens their edges with distance. Medium to high cost.")
+		"Low uses simpler shadows. On Cinematic, Medium and High soften shadow edges with distance.")
 	graphics_choice(rows, "effects_quality", "Combat effects", ["Off", "Low", "High"],
 		"Controls laser, impact and explosion visuals. Lower levels help in busy fights.")
 	graphics_toggle(rows, "color_grade", "Cinematic colour grade",
@@ -649,7 +680,7 @@ func open(connection: bool = false) -> void:
 	sector.set_paused(true)
 	sector.shop.hide()
 	sector.equipment_menu.hide()
-	sector.hud.contract_panel.hide()
+	sector.hud.quests.hide()
 	sector.session.menu.hide()
 	pause_panel.hide()
 	back_button.visible = not sector.main_menu.visible or from_connection
@@ -696,6 +727,10 @@ func sync_controls() -> void:
 		binding_buttons[action].add_theme_stylebox_override("normal", keycap())
 	master.set_value_no_signal(sector.audio.master * 100.0)
 	effects.set_value_no_signal(sector.audio.effects * 100.0)
+	music.set_value_no_signal(sector.audio.music * 100.0)
+	ambience.set_value_no_signal(sector.audio.ambience * 100.0)
+	engines.set_value_no_signal(sector.audio.engines * 100.0)
+	night_mode.set_pressed_no_signal(sector.audio.night_mode)
 	mute.set_pressed_no_signal(sector.audio.muted)
 	sync_fullscreen()
 	vsync.set_pressed_no_signal(sector.settings.vsync)
@@ -777,15 +812,13 @@ func _input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	main_menu_button.visible = sector.session.active or sector.session.offline_main_menu()
 	main_menu_button.tooltip_text = "Stops the development host and disconnects its pilots." if sector.session.active and multiplayer.is_server() else ""
-	var show_pause := sector.paused and not sector.hud.layout.editing and not sector.preflight and not sector.main_menu.visible and not sector.session.menu.visible and not panel.visible and not sector.shop.visible and not sector.equipment_menu.visible and not sector.hud.contract_panel.visible and not sector.hud.navigation.overview.visible
+	var show_pause := sector.paused and not sector.hud.layout.editing and not sector.preflight and not sector.main_menu.visible and not sector.session.menu.visible and not panel.visible and not sector.shop.visible and not sector.equipment_menu.visible and not sector.hud.quests.visible and not sector.hud.navigation.overview.visible
 	if show_pause and not pause_panel.visible:
 		pause_panel.show()
 		resume_button.grab_focus()
 	pause_panel.visible = show_pause
 	if panel.visible:
 		layout()
-		master_label.text = "Master volume  /  %d%%" % master.value
-		effects_label.text = "Effects volume  /  %d%%" % effects.value
 		save_status.text = "Could not save settings. Changes will last for this session." if sector.settings.save_failed or sector.audio.save_failed else "Saved on this device"
 		save_status.visible = sector.settings.save_failed or sector.audio.save_failed
 		reset_progress_button.visible = sector.offline

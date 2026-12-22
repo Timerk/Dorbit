@@ -1,10 +1,15 @@
 extends SceneTree
 ## Loaded from outside the pack; compare exported simulation data with the source.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var failures: int = 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 
@@ -35,7 +40,15 @@ func run() -> void:
 			var shape := collider.shape
 			colliders.append([str(collider.global_transform), shape.get_class(),
 				shape.radius if shape is SphereShape3D else str(shape.size)])
-	check(colliders.size() == 215, "All 168 asteroids across four maps and three gate arenas, and 47 station colliders, survive export")
+	# Count the added terrain separately so it cannot hide a missing base collider.
+	var expedition_shapes := 0
+	var expected_by_map := [59, 72, 37, 29] # Field debris, hub and four survey sites.
+	for map in expected_by_map.size():
+		var terrain := sector.get_node_or_null("ExpeditionTerrain%d" % map)
+		var count := terrain.find_children("*", "CollisionShape3D", true, false).size() if terrain != null else 0
+		check(count == expected_by_map[map], "M%d expedition exported %d of %d colliders" % [map + 1, count, expected_by_map[map]])
+		expedition_shapes += count
+	check(colliders.size() - expedition_shapes == 251, "All 168 asteroids across four maps and three gate arenas, and 83 station colliders, survive export")
 	var arena_slots := 0
 	for gate_id: String in GalaxyGates.ORDER:
 		arena_slots += GalaxyGates.pool_kinds(gate_id).size()
@@ -54,8 +67,8 @@ func run() -> void:
 	await physics_frame
 	var space := sector.get_world_3d().direct_space_state
 	var center := Sector.STATION_POSITION
-	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, 0, 45), center, 1)).is_empty(), "Station service hangar remains open")
-	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(14, 0, 20), center + Vector3(14, 0, -20), 1)).is_empty(), "Station structure still blocks weapons and ships")
+	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(0, 0, 45), center, 1)).is_empty(), "Station service approach remains open")
+	check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3(14, 0, 30), center + Vector3(14, -20, 30), 1)).is_empty(), "Crossbeam still blocks weapons and ships")
 	print("DORBIT_SERVER_EXPORT=" + JSON.stringify({"protocol": sector.session.protocol_fingerprint(),
 		"colliders": colliders, "catalog": ShipCatalog.MODELS, "skylab_balance": skylab_balance,
 		"maps": SectorMaps.MAPS, "gates": SectorMaps.GATES, "aliens": Alien.TYPES}))

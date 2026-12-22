@@ -12,6 +12,9 @@ const ALIVE := 2
 const DOCKED := 4
 const REPAIRING := 8
 const BOOSTS := 16
+const CRUISING := 32
+const CRUISE_BRAKING := 64
+const ATTACK_LOCKED := 128
 const RETURNING := 4
 const ENGAGED := 8
 const MAX_PACKET_BYTES := 1200
@@ -49,6 +52,10 @@ static func player_entry(id: int, data: Dictionary, revision: int, extras: Dicti
 	var flags := (OWNER if owner else 0) | (ALIVE if data["alive"] else 0) | (DOCKED if data["docked"] else 0) | (REPAIRING if systems[2] > 0.0 else 0)
 	if owner and extras.has("boosts"):
 		flags |= BOOSTS
+	if owner:
+		if extras.get("cruising", false): flags |= CRUISING
+		if extras.get("cruise_braking", false): flags |= CRUISE_BRAKING
+		if extras.get("attack_locked", false): flags |= ATTACK_LOCKED
 	var buffer := StreamPeerBuffer.new()
 	buffer.put_u32(id)
 	buffer.put_u8(flags)
@@ -203,14 +210,26 @@ static func alien_key(entry: PackedByteArray) -> Vector2i:
 ## A part carries an exact sequence, visit, tick and baseline sequence (zero
 ## for full state). Parts can be applied as they arrive. Only a complete set
 ## can be acknowledged and used as a baseline.
-static func encode_world(sequence: int, visit: int, tick: int, entries: Dictionary, baseline: Dictionary = {}) -> Array[PackedByteArray]:
+## deltas_by_base belongs to one send tick. Within that tick each public key
+## names one packed state and each acknowledged sequence names its prior bytes.
+static func encode_world(sequence: int, visit: int, tick: int, entries: Dictionary, baseline: Dictionary = {}, deltas_by_base: Dictionary = {}) -> Array[PackedByteArray]:
 	var packets: Array[PackedByteArray] = []
 	var packet := PackedByteArray()
 	packet.resize(HEADER_BYTES)
 	var old: Dictionary = baseline.get("entries", {})
+	var shared: Dictionary = {}
+	if not old.is_empty():
+		shared = deltas_by_base.get_or_add(baseline["sequence"], shared)
 	var count := 0
 	for key: Vector2i in entries:
-		var record := encode_record(key.x, entries[key], old.get(key, PackedByteArray()))
+		var record: PackedByteArray
+		if key.x == OWNER_PLAYER or not old.has(key):
+			record = encode_record(key.x, entries[key], old.get(key, PackedByteArray()))
+		elif shared.has(key):
+			record = shared[key]
+		else:
+			record = encode_record(key.x, entries[key], old[key])
+			shared[key] = record
 		if record.size() > MAX_PACKET_BYTES - HEADER_BYTES:
 			push_error("Snapshot entity exceeds the packet budget")
 			return []
@@ -387,6 +406,9 @@ static func decode_entry(key: Vector2i, entry: PackedByteArray, result: Dictiona
 			data["ack"] = buffer.get_u32()
 			data["input_depth"] = buffer.get_u8()
 			data["turn_budget"] = buffer.get_float()
+			data["cruising"] = flags & CRUISING != 0
+			data["cruise_braking"] = flags & CRUISE_BRAKING != 0
+			data["attack_locked"] = flags & ATTACK_LOCKED != 0
 			var inputs := {}
 			for counter: String in INPUT_COUNTERS:
 				inputs[counter] = buffer.get_u32()

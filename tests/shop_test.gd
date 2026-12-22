@@ -138,7 +138,7 @@ func check_flight_pages(client: Sector, prefix: String) -> void:
 		await press(client, KEY_I)
 		check(menu.visible and client.equipment_menu.visible and menu.selected_page == "hangar", "%s I opens the shared Hangar" % prefix)
 		await press(client, KEY_C)
-		check(menu.visible and client.hud.contract_panel.visible and menu.selected_page == "quests", "%s C opens the shared Quests" % prefix)
+		check(menu.visible and client.hud.quests.visible and menu.selected_page == "quests", "%s C opens the shared Quests" % prefix)
 		await press(client, KEY_F7)
 		check(client.session.menu.visible and menu.visible, "%s F7 opens Connection inside the shared shell" % prefix)
 		for page: String in menu.navigation:
@@ -150,13 +150,16 @@ func check_flight_pages(client: Sector, prefix: String) -> void:
 				"shop", "cargo": panel = client.shop
 				"refining": panel = client.resource_workshop
 				"research": panel = client.research_menu
-				"quests": panel = client.hud.contract_panel
+				"quests": panel = client.hud.quests
 				"settings": panel = client.settings_menu.panel
 				"connection": panel = client.session.menu
 				"skylab": panel = client.skylab_menu
 				_: panel = client.gate_menu
 			check(panel.is_visible_in_tree() and menu.selected_page == page and menu.resume_button.is_visible_in_tree(), "%s flight %s remains reachable at %s" % [prefix, page, dimensions])
-			check(menu.content_rect().grow(1).encloses(panel.get_global_rect()), "%s flight %s fits beside the navigation at %s" % [prefix, page, dimensions])
+			# Quests and the station rail can live on different CanvasLayers.
+			var content := menu.get_global_transform_with_canvas() * menu.content_rect()
+			var page_rect := panel.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, panel.size)
+			check(content.grow(1).encloses(page_rect), "%s flight %s fits beside the navigation at %s" % [prefix, page, dimensions])
 			check(not client.preflight and client.paused and not client.settings_menu.pause_panel.visible and not menu.start_button.is_visible_in_tree(), "%s flight %s does not dock, launch or overlay the pause menu" % [prefix, page])
 			if StationUi.offline_preview(client):
 				if page == "hangar":
@@ -166,7 +169,7 @@ func check_flight_pages(client: Sector, prefix: String) -> void:
 				elif page == "cargo":
 					check(client.shop.sell_all.disabled and client.shop.sells.values().all(func(button: Button): return button.disabled), "Offline flight cannot sell cargo")
 				elif page == "quests":
-					check(client.hud.contract_accept.disabled, "Offline flight cannot accept hunts")
+					check(client.hud.quests.contract_accept.disabled, "Offline flight cannot accept hunts")
 				elif page == "refining":
 					check(client.resource_workshop.refine_button.disabled and client.resource_workshop.upgrade_button.disabled, "Offline flight cannot refine or apply resource boosts")
 			if page in ["hangar", "cargo"]:
@@ -301,9 +304,9 @@ func run() -> void:
 	check(shop.buys["laser"].disabled, "Leaving station range disables purchases")
 	client.player.position = Sector.SPAWN_POSITION
 	await press(client, KEY_C)
-	check(client.hud.contract_panel.visible and not shop.visible and client.paused, "C switches to contracts without overlapping screens")
+	check(client.hud.quests.visible and not shop.visible and client.paused, "C switches to contracts without overlapping screens")
 	await press(client, KEY_B)
-	check(shop.visible and not client.hud.contract_panel.visible and client.paused, "B switches back to the shop")
+	check(shop.visible and not client.hud.quests.visible and client.paused, "B switches back to the shop")
 	await press(client, KEY_ESCAPE)
 	check(not shop.visible and not client.paused, "Esc resumes flight")
 	await press(client, KEY_B)

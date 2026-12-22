@@ -94,7 +94,7 @@ func run() -> void:
 	camera = Camera3D.new()
 	root.add_child(camera)
 	camera.fov = 60
-	camera.far = 16000
+	camera.far = SectorBackdrop.camera_far(0)
 	camera.current = true
 	await frames(90)
 	await capture("station-near", Sector.STATION_POSITION + Vector3(150, 110, 230), Sector.STATION_POSITION + Vector3(0, 100, 0))

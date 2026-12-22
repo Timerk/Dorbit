@@ -42,7 +42,14 @@ func run() -> void:
 			check(viewport.encloses(card), "Flight cards stay inside the %d viewport" % pixels.x)
 		for first in range(cards.size()):
 			for second in range(first + 1, cards.size()):
+				# Speed nests in the ship dial's lower-right corner, as in the Orbital layout.
+				if first == 2 and second == 6:
+					continue
 				check(not cards[first].intersects(cards[second]), "Flight cards do not overlap at %d: %s / %s" % [pixels.x, cards[first], cards[second]])
+		var dial_face := Rect2(hud.ship_rect().position, Vector2.ONE * hud.ship_rect().size.y)
+		var speed := hud.layout.rect_for("speed")
+		check(not speed.intersects(dial_face) and (not speed.intersects(hud.ship_rect()) or speed.position.y >= hud.ship_rect().position.y + hud.ship_rect().size.y * 0.66),
+			"Speed clears the dial face and its figures at %d" % pixels.x)
 		check(hud.objectives_rect().position.y == navigation.radar_rect().position.y and navigation.radar_rect().position.y <= 24, "Contracts and radar share a small top margin")
 		check(is_equal_approx(hud.ship_rect().end.y, hud.target_rect().end.y), "Ship and target retain their bottom edge")
 		# Wrapped slots can use the space between the hints and speed readout.
@@ -51,7 +58,7 @@ func run() -> void:
 		if pixels == Vector2i(960, 600):
 			check(bar.end.y == hud.size.y - 16 and not bar.intersects(hud.layout.rect_for("controls")), "Wrapped slots clear the compact hint row")
 		elif pixels.x >= 1440:
-			check(is_equal_approx(bar.end.y, hud.ship_rect().end.y) and bar.end.y <= hud.layout.rect_for("controls").position.y - 8, "The quickslot bar sits on the bottom edge above the control hints at %d" % pixels.x)
+			check(bar.end.y <= hud.ship_rect().end.y and bar.end.y <= hud.layout.rect_for("controls").position.y - 8, "The quickslot bar sits above the control hints at %d" % pixels.x)
 		else:
 			check(bar.end.y <= hud.ship_rect().position.y - 8, "The quickslot bar stacks above the status cards at %d" % pixels.x)
 		var hud_size := hud.size
@@ -118,7 +125,7 @@ func run() -> void:
 	for stage in range(5):
 		sector.objective_stage = stage
 		await capture("hud-solo-%d-960" % stage)
-	player.position = Vector3(0, 300, 1200)
+	player.position = Vector3(0, 300, Sector.MAP_RADIUS)
 	player.radiation_exposure = 5
 	await capture("hud-radiation-960")
 	check(navigation.destination()["key"] == "safe", "Radiation still takes navigation priority")

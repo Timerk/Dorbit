@@ -3,8 +3,8 @@
 - [Launch and controls](#launch-and-controls)
 - [Connections and multiplayer](#connections-and-multiplayer), [offline mode](#offline-mode) and [browser controls](#browser-controls)
 - [Flight HUD](#flight-hud), [sector environment](#sector-environment) and [navigation](#navigation-and-radiation)
-- [Story prologue](#story-prologue-operation-foothold), [story chapter 1](#story-chapter-1-operation-groundwork) and [hunting contracts](#hunting-contracts)
-- [Station equipment](#station-equipment), [quickslots](#quickslots), [extras](#extras), [laser ammunition](#laser-ammunition) and [rockets](#manual-rockets-and-launchers)
+- [Story prologue](#story-prologue-operation-foothold), [story chapter 1](#story-chapter-1-operation-groundwork), [reclamation and surveys](#reclamation-and-surveys) and [hunting contracts](#hunting-contracts)
+- [Station equipment](#station-equipment), [Engineering](#engineering), [quickslots](#quickslots), [extras](#extras), [laser ammunition](#laser-ammunition) and [rockets](#manual-rockets-and-launchers)
 - [Player trading](#player-trading), [cargo](#resource-cargo-and-selling), [refining](#refining-and-resource-upgrades), [research](#research-skill-tree) and [credit income](#credit-income)
 - [Preview test credits](#preview-test-credits)
 
@@ -76,7 +76,7 @@ Shields split each hit between shield and hull: starter generators absorb 40%, a
 
 Esc opens the flight menu and releases the mouse. Choose **Settings** there or in the connection menu. The Controls tab adjusts mouse sensitivity from 0.1x to 3x and rebinds movement, steering, targeting, fire, boost and repair. Select an action, then press a key or mouse button. Occupied bindings swap actions; Esc cancels capture. Restore default controls resets bindings and sensitivity. HUD prompts follow your bindings.
 
-The Audio tab has master/effects volume, mute and a test sound. The Graphics tab contains fullscreen, VSync, a typed frame rate limit, antialiasing, the performance overlay and window resolution. Enter a whole-number FPS limit from 1 to 1000, or 0 for unlimited, then press Enter or leave the field to apply and save it. The default is unlimited. VSync is off by default; enable it to synchronize rendering with your screen's refresh rate and reduce tearing. VSync may limit FPS below the entered cap. Resolution choices fit the current screen with room for borders and the taskbar. Selecting one switches to windowed mode; fullscreen uses the desktop resolution. You can also resize the window manually. Mouse steering uses unscaled screen motion so viewport scaling does not change sensitivity.
+The Audio tab has separate Master, Music, Effects, Engines and Environment volume controls, plus Night mode, mute and a test sound. Night mode narrows the difference between quiet and loud sounds. The Graphics tab contains fullscreen, VSync, a typed frame rate limit, antialiasing, the performance overlay and window resolution. Enter a whole-number FPS limit from 1 to 1000, or 0 for unlimited, then press Enter or leave the field to apply and save it. The default is unlimited. VSync is off by default; enable it to synchronize rendering with your screen's refresh rate and reduce tearing. VSync may limit FPS below the entered cap. Resolution choices fit the current screen with room for borders and the taskbar. Selecting one switches to windowed mode; fullscreen uses the desktop resolution. You can also resize the window manually. Mouse steering uses unscaled screen motion so viewport scaling does not change sensitivity.
 
 Changes apply immediately except anisotropic strength changes, which require restarting the game. Controls and graphics persist in `user://settings.cfg`, and existing audio preferences remain in `user://audio.cfg`. Esc returns to the previous menu. Fixed shortcuts remain available outside settings: F11 toggles fullscreen, F3 shows performance, F8 shows the netcode overlay, F4 toggles antialiasing, and F5/F6 cycle resolutions while paused. F10 quits from a menu. The server keeps running while menus are open; losing focus releases your controls, but incoming damage can continue.
 
@@ -224,6 +224,10 @@ directory, ledger lock and combat journal.
 
 The browser build requires WebGL 2 and is designed for a desktop browser with a keyboard and mouse. Progress stays in the browser between visits. Private windows or a browser set to clear site data keep it only until the page closes.
 
+Play starts the sound. If it stays silent after switching tabs, click inside the game or press a key, then check Volume and the browser's site audio permission.
+
+The browser draws the game and mixes audio on the same thread. During slow flight frames it prepares more sound ahead, so effects may respond later. For choppy or delayed sound, try Settings > Graphics > Quality preset > Low. This reduces 3D render scale to 75% and turns off shadows. If already on Low, try 50% under Advanced graphics > 3D render scale. Use hardware acceleration and close busy tabs. Software rendering can still cause long pauses even at 50%. If that continues, try the Windows client.
+
 Once the game has loaded, the page waits for a click on **Play fullscreen** or
 **Play in window**, because browsers enter fullscreen only from a click or key
 press. While playing in a window, a small button at the middle of the right
@@ -273,21 +277,30 @@ waypoint beyond the outpost, and the station shortcuts card (shop, equipment,
 repair and contracts) appears at **Beacon Parts**, the first step that sends you
 back to dock. Until the destination card appears, the Controls pop-up takes its
 place at the top centre. The repair robot's status still shows while it is
-repairing away from the outpost. The control-hints row also returns at Survey
-Run; during Comms Check the Operations card and Controls pop-up teach steering,
-and the launch notice leaves the steering reminder to an open Controls pop-up.
-The target card appears at **First Contact**, the first step that targets an
-alien, or as soon as you lock a target. Until **Heavier Resistance** teaches
-rockets and ammunition switching, the quickslot bar shows only the slots that
-can act (on a starter ship Pulse I, Kite I and rocket fire), packed and centred; a
-hidden slot's key does nothing. Open **+** or the HUD editor to see all ten
+repairing away from the outpost. The compass follows the active objective by
+default. Picking a destination on the map overrides that suggestion, and
+autopilot always waits for you to engage it.
+
+Short control cards introduce a skill once per session and close after use
+or 12 seconds of flight. In **Survey Run**, open the map and select the gold
+Survey point to see the autopilot shortcut. **Ring Scan** introduces vertical
+movement and the HUD editor. The target panel teaches locking and firing in
+**First Contact**. In **Heavier Resistance**, lock an enemy in range to see
+the single rocket shortcut. A launcher needs a fitted rack and ammunition
+before its lesson can appear during a fight.
+
+The two introductory chapters show a compact quickslot bar. A starter ship
+shows Pulse I, Kite I and rocket fire. A hidden slot's key does nothing.
+Open **+** or the HUD editor to see all ten
 slots. Changing an assignment or the orientation keeps all ten until **Reset
 slots**, and moving the bar in the HUD editor keeps all ten until **Reset
-layout**; assignments never change. Pilots past those steps, or who skip the prologue, see the
-full HUD. A panel you show, hide or move in the HUD editor keeps that choice
+layout**. Assignments never change. The full bar appears in **Dead Air**,
+including after skipping both introductory chapters. A panel you show,
+hide or move in the HUD editor keeps that choice
 whatever the tutorial step, and **Reset layout** returns to these defaults.
-The **Ring Scan** step teaches the editor: its hint and Controls pop-up name
-Ctrl + Alt, and the row ticks when you open the editor.
+**Dead Air** introduces cruise, and **Thread the Eye** points out the Discovery
+Journal. For the trip to Kepler in **Ore Tax**, follow the compass to the M2
+gate. The jump key appears within 50 m of a ready gate.
 
 Press **Ctrl + Alt** together during flight to customize the HUD. Drag a panel
 or its title bar to move it, drag the lower-right corner to resize it, and use
@@ -351,8 +364,9 @@ check runners include its headless checks.
 The environment takes composition cues from classic planet and nebula maps,
 adapted to full 3D flight. Original Blender assets replace the smooth placeholder
 rocks and station. Distant freighter wrecks and an asteroid belt provide parallax
-beyond the safe sector; they have no services, loot or collision. Physical
-asteroids and the station retain their existing layout; aliens have random homes.
+beyond the safe sector; they have no services, loot or collision. Inside each sector, the industrial sites, wrecks and asteroid
+clusters have solid surfaces. Fly down the central axis of a facility to pass
+through it. Watch for patrols near remote signals as well as the gates.
 
 See [sector assets and regeneration](../assets/sector/README.md) and
 [environment validation](sector-art/README.md) for screenshots and checks.
@@ -380,11 +394,12 @@ Review captures: [connections at 960 × 600](feedback/connected-map-network.png)
 [local gate contacts](feedback/connected-map-local.png),
 [home travel gate](feedback/connected-map-gate.png).
 
-The safe sector is a **2.4 km diameter sphere**, with free movement past its edge.
+Each connected sector has an **8 km safe diameter**. Galaxy Gate arenas
+retain their 2.4 km safe diameter. You can fly beyond the boundary at your own risk.
 The upper-right radar follows your ship: forward is up, left/right match your
 steering, and small arrows show contacts above or below. Green marks Outpost 01,
 cyan marks other pilots, and aliens use their type colors. An amber ring identifies
-your destination on the local radar. Use **− / +** to change range from 250 m to 2.4 km.
+your destination on the local radar. Use **− / +** to change range from 250 m to 8 km.
 Press **M** or click Map for a larger sector overview. Click a contact or its row
 to select a destination. Markers, names and height lines are clickable directly
 on the map and highlight under the pointer. Hold left mouse and drag to rotate
@@ -395,13 +410,17 @@ Choosing an alien also selects it for combat. Choosing the outpost or another
 pilot clears the combat target. M or Esc returns to flight. Multiplayer keeps
 running while the overview is open.
 
-Press **P** to fly to the selected alien, friendly pilot or outpost. A small
+Hold **V** with thrust to engage the cruise drive. Release it to brake.
+Cruise is unavailable in gate arenas, during automatic fire and for five seconds
+after combat. Let the ship slow back to normal speed before firing.
+
+Press **P** to fly to the selected contact, including signals and mission sites. A small
 **Autopilot enabled** label below the top-right radar appears while active.
 P can be rebound in Settings. Clear
 travel follows the shortest straight 3D route; obstacles use the shortest route
 through sampled detour points, an approximation around the actual colliders.
-Autopilot uses cruise speed and brakes to stop 20 m from ships or 50 m from the
-outpost, within service range. It follows moving contacts without enabling
+Autopilot engages cruise on long clear legs. It aims for 20 m from ships and
+survey sites, 5 m from story objectives and 50 m from the outpost, within service range. It follows moving contacts without enabling
 automatic fire or boost. Press P again, move or steer manually, change targets,
 or open a menu to cancel. Target loss, rescue and disconnect also cancel it.
 Radiation guidance takes priority until re-entry. A blocked route stops autopilot
@@ -465,7 +484,12 @@ radiation tuning remain pending; Linux execution is left to PR CI.
 
 ## Story prologue: Operation Foothold
 
-Every pilot, including existing ones, starts a personal ten-step prologue that teaches the game through Outpost 01's first operations. Commander Vance, Chief Engineer Brell and Dr. Sato brief each step in an incoming-transmission box below the flight card, with each speaker's portrait beside their lines, which shows the current step, objective and a hint using your bindings. Positional steps show a holographic objective in space: waypoints and the recorder use a camera-facing gate that fades as you fly through it, scans use a gridded field that fills as the scan progresses, and every site has a tall locator beam. A short burst marks each completed site. Each step also opens a **Controls** pop-up below the destination card with two or three key caps for that step, such as steering and thrust, map and autopilot, targeting and lasers, rockets, the station shortcuts or, at Ring Scan, the Ctrl + Alt HUD editor. Rows tick off as you press them, and the pop-up closes shortly after you have tried each one. Move or hide it like any other panel in the HUD editor (Ctrl + Alt). Each site is also a selectable contact on the sector map, so **M** and **P** fly you there.
+Every pilot, including existing ones, starts a personal ten-step prologue that teaches the game through Outpost 01's first operations. Commander Vance, Chief Engineer Brell and Dr. Sato brief each step in an incoming-transmission box below the flight card, with each speaker's portrait beside their lines, which shows the current step, objective and a hint using your bindings. Positional steps show a holographic objective in space: waypoints and the recorder use a camera-facing gate that fades as you fly through it, scans use a gridded field that fills as the scan progresses, and a tall beam marks distant sites after the launch rendezvous. A short burst marks each completed site. Short **Controls** cards introduce new actions as they become available. Each card closes after use or 12 seconds of flight. Move or hide it like any other panel in the HUD editor (Ctrl + Alt). Each site is also a selectable contact on the sector map, so **M** and **P** fly you there.
+
+In **First Contact** and **Field Test**, Scouts approach one at a time in M1.
+Leave station protection and drop out of cruise to engage them. Watch ahead
+for the first contact and use the radar if it approaches from the side.
+Regular patrol kills count too.
 
 | Step | Objective | Reward |
 | --- | --- | --- |
@@ -475,10 +499,10 @@ Every pilot, including existing ones, starts a personal ten-step prologue that t
 | Black Box | Fly into the garrison flight recorder | 1,500 CR + 1 RP |
 | Field Salvage | Collect 10 resource units from fresh loot | 1,500 CR |
 | Beacon Parts | Deliver 5 Cinderite at the Quests board | 2,000 CR |
-| Light the Beacon | Stay at the approach beacon for 6 s | 2,000 CR |
+| Light the Beacon | Hold near the relay dish for 6 s until its lights turn green | 2,000 CR |
 | Standing Orders | Hold any hunting contract | 5,000 CR + 3 RP |
 
-Press **C** and choose **Story** to read briefings, review completed steps, deliver cargo or skip the current chapter. Skipping asks for a second press and pays that chapter's remaining step rewards. Kills count with the hunting-contract contribution rules; scans restart when you leave the field; the recorder and the lit beacon are personal. Delivery and skipping use station service rules. The server saves each step and its reward together in the equipment record, using save schema 8. Use matching client and server builds. Run `res://tests/story_test.gd` for the full authenticated playthrough, and run it with a renderer to capture `build/validation/story-*.png`. Review the [flight card and transmission](feedback/story-flight.png), the [waypoint gate](feedback/story-objective-gate.png), the [scan field](feedback/story-objective-field.png), the [controls pop-up](feedback/story-controls.png) and the [Story tab](feedback/story-board.png). Run `res://tests/objective_art_preview.gd` with a renderer to capture every objective visual under `build/validation/objective-review`. Sites, quantities and rewards need playtesting.
+Press **C** and choose **Story** to read briefings, review completed steps, deliver cargo or skip either introductory chapter. Skipping asks for a second press and pays that chapter's remaining step rewards. Kills count with the hunting-contract contribution rules; scans restart when you leave the field; the recorder and the lit beacon are personal. Delivery and skipping use station service rules. The server saves each step and its reward together in the equipment record, using save schema 8. Use matching client and server builds. Run `res://tests/story_test.gd` for the full authenticated playthrough, and run it with a renderer to capture `build/validation/story-*.png`. Review the [flight card and transmission](feedback/story-flight.png), the [waypoint gate](feedback/story-objective-gate.png), the [scan field](feedback/story-objective-field.png), the [controls pop-up](feedback/story-controls.png) and the [Story tab](feedback/story-board.png). Run `res://tests/objective_art_preview.gd` with a renderer to capture every objective visual under `build/validation/objective-review`. Sites, quantities and rewards need playtesting.
 
 ## Story chapter 1: Operation Groundwork
 
@@ -488,12 +512,90 @@ The prologue hands over to a six-step chapter that explains Foundry and research
 | --- | --- | --- |
 | Industry Online | Start a Basic module upgrade in Foundry (**Esc > Foundry**) | 1,000 CR + Emberglass x50, Jadesteel x50 in Foundry |
 | Countermeasures | Learn any research level at Outpost 01 (**Esc > Research**) | 2,000 CR + 1 RP |
-| Field Test | Destroy 3 Scouts | 2,500 CR |
+| Field Test | Destroy 3 Scouts outside station protection in M1 | 2,500 CR |
 | Raw Supply | Start an ore collector upgrade once Basic allows it | 1,500 CR |
 | Supply Line | Send a Foundry shipment to your ship from Transport | 1,500 CR |
 | Shield Samples | Destroy a Sentinel | 3,000 CR + 2 RP |
 
-The granted stock covers a first research level, which also costs one of the prologue's research points. Foundry and research steps complete with the command that satisfies them, and the Foundry or Research confirmation names the finished step. Contact transmissions wait while a menu is open. The Story tab lists each chapter under its own heading and skips one chapter at a time. Rewards and dialogue need playtesting.
+The granted stock covers a first research level, which also costs one of the prologue's research points. Foundry and research steps complete with the command that satisfies them, and the Foundry or Research confirmation names the finished step. Contact transmissions wait while a menu is open. The Story tab lists each chapter under its own heading and offers the skip option through Groundwork. Rewards and dialogue need playtesting.
+
+## Reclamation and surveys
+
+**C > Story** continues from Groundwork with 30 missions across five chapters.
+The [briefing board](sector-art/mission-briefing.jpg) opens at your current
+mission. Select a completed row to reread the transmission and its closing line.
+Existing pilots resume at their saved step. The new chapters require playing each
+mission. All four sectors are open from the start, including for pilots just
+joining an advanced server.
+
+Vance, Brell and Sato speak over the radio while you fly. Open a menu to
+pause a briefing, then return to flight to hear the rest. An interceptor
+warning can interrupt the speaker. Your controls and mission timers keep
+working during dialogue. Read the transmission for rewards and key bindings.
+
+* **C > Story > Listen** replays the selected briefing. Completed missions
+  include the closing message. Choose **Stop** to end a replay.
+* New field logs and lost memories play when you recover them. Press **N**,
+  select a recovered entry and choose **Listen** to hear it again.
+* **Settings > Audio > Story dialogue** changes the voice volume. Set it to
+  zero for text only. The effects slider controls scan and waypoint sounds.
+
+Watch for a radio warning on approach. At some sites, activating equipment or
+closing on a rescue draws one or two interceptors. You can fight, have a friend
+cover you or push through under fire. Hits alone won't break a scan. Stay in
+range and keep your nose on AIM when required. For a rescue, keep moving with
+the capsule. If you break off to fight, return to restart the transfer.
+Interceptors share normal bounties and loot rules. They withdraw when they
+lose contact. Silent listening missions don't call in reinforcements.
+
+| Chapter | Destination | What to look for |
+| --- | --- | --- |
+| 2 · Silent Frequencies | M1 · Aegis Array | A severed defense ring still receiving a colony broadcast |
+| 3 · The Harvest | M2 · Kepler Excavation | Mining machinery working a seam the human crews avoided |
+| 4 · Ghost Fleet | M3 · Ashfall Shipyards | An empty berth and a disputed launch record |
+| 5 · The Choir | M4 · Meridian Relay | A human signal inside an alien transmission |
+| 6 · The Counterattack | Across the network | The cost of answering the signal |
+
+On approach, look for the open ring of [Aegis Array](sector-art/aegis-array.webp),
+the twin rock clamps of [Kepler Excavation](sector-art/kepler-excavation.webp),
+the cranes below the flight path at [Ashfall Shipyards](sector-art/ashfall-shipyards.webp)
+and the paired violet cores of [Meridian Relay](sector-art/meridian-relay.webp).
+These flight views show all four facilities after restoration.
+
+Fly through route markers in order. When a rescue pod drifts, match its movement
+to stay in the scan field. For alignment, turn the nose toward **AIM**. For silent
+reconnaissance, stop firing and slow to 3 m/s or less. Leaving the field or losing
+alignment interrupts a scan.
+
+**N** opens the [discovery journal](sector-art/discovery-journal.webp) in flight. Choose the first unidentified signal,
+set a waypoint and press **P**. Hold inside the violet field for three seconds
+within 42 m. The journal and flight prompt tell you whether to brake to 15 m/s,
+aim at the source or drift quietly. Each of the 16 personal records pays credits
+and 1 RP, with a second RP for the last record in each sector. One record can
+point to the next. You can also find signals out of order by passing within
+680 m, or 1,050 m when Aegis is operational.
+
+**Return Address** is an optional investigation. After two records in a
+sector, choose **Trace a lost memory**. Autopilot takes you to the search
+area. Check the clue, watch the distance readout and fly through the spinning
+gold fragments within 20 m. You can also stumble on them before you have
+a clue. Each of the four memories grants credits, 2 RP and a permanent
+5% reduction in Engineering credit fees, up to 20%. The discount belongs to
+the pilot and leaves material costs unchanged.
+
+**Rebuilding is shared.** Chapters 2 through 5 each start construction and then restore
+a facility. Watch its machinery and the matching hardware on Outpost 01 change.
+When online, press **L** within 65 m of the facility or local beacon to jump
+between them out of combat. Use **J** for the separate gates between sectors.
+Each pilot keeps their own story, discoveries and rewards.
+
+After all four local discoveries and commissioning, select the facility in the
+journal to plot a repeatable assignment. Sample two sites and return to the hub.
+A full circuit pays 1 RP and 12,000 to 48,000 CR. Kepler, Ashfall and Meridian also
+send refined stock to the Foundry up to available capacity. Every second circuit
+completed across the server jams that facility. Any pilot can restore service
+and earn a reward by holding within 42 m of its local beacon at 15 m/s or less
+for three seconds. Construction and personal progress survive interruptions.
 
 ## Hunting contracts
 
@@ -545,6 +647,27 @@ HUD layout reset does not clear assignments. Empty or unavailable actions remain
 disabled; Extras is empty until usable extras are implemented. See
 [quickslot controls, integration and validation](quickslots.md) for details
 and current screenshots.
+
+## Engineering
+
+At Outpost 01, open **Hangar > Engineering** and select an installed or stored
+laser, shield or engine. The [upgrade preview](sector-art/engineering.jpg)
+compares the current stat with the next level. **Held** shows your credit
+balance and Foundry stock. **Cost** shows what this upgrade consumes. The
+first upgrade permanently specializes that copy. Other copies of the same model
+can follow a different path.
+
+| Equipment | First choice | Second choice |
+| --- | --- | --- |
+| Laser | Power increases general damage | Hunter adds damage against aliens |
+| Shield | Capacity stores more charge | Recovery improves regeneration |
+| Engine | Cruise improves normal and boost speeds | Sprint adds more speed during boost |
+
+Every purchase guarantees one level up to +10. Pay with credits, Prometid and
+Duranium from Foundry storage. Promerium joins the cost at +4 and Seprom at +6.
+Archive three different survey sites to unlock purchases from +6 onward.
+The level and specialization follow the item through refitting, storage and
+trading. Trading for an upgraded copy does not transfer its owner's discoveries.
 
 ## Extras
 

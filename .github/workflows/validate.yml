@@ -25,16 +25,28 @@ jobs:
           # Network-fixture checks read the suite scripts and their parents.
           sparse-checkout: |
             *.md
+            /.agents/skills/verify-dorbit/scripts/
+            /tests/verify_progression_test.py
             /scripts/flight_session.gd
+            /.agents/skills/eval-dorbit/scripts/
+            /docs/feedback/eval-dorbit/
+            /tests/eval_dorbit_test.py
             /tools/
             /tests/ci_performance_test.py
             /tests/docs_consistency_test.py
+            /tests/progression_playtest_test.py
             /tests/*.gd
           sparse-checkout-cone-mode: false
+      - name: Test progression report comparisons
+        run: python3 -m unittest discover -s tests -p 'verify_progression_test.py' -v
       - name: Test CI helpers
         run: python3 -m unittest discover -s tests -p 'ci_performance_test.py' -v
+      - name: Test progression runner
+        run: python3 -m unittest discover -s tests -p 'progression_playtest_test.py' -v
       - name: Check documentation consistency
         run: python3 -m unittest discover -s tests -p 'docs_consistency_test.py' -v
+      - name: Test offline agent evaluations
+        run: python3 -m unittest discover -s tests -p 'eval_dorbit_test.py' -v
       - id: changes
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -46,7 +58,7 @@ jobs:
       DORBIT_TEST_WORKERS: 2
     runs-on: ubuntu-latest
     # Validate the exact release copy once, including a cold import on cache misses.
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Test repository hygiene
@@ -102,7 +114,7 @@ jobs:
     env:
       DORBIT_TEST_WORKERS: 2
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - name: Documentation-only validation
         if: needs.changes.outputs.build != 'true'

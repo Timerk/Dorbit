@@ -26,6 +26,8 @@ var model: Node3D:
 		hull_visuals.clear()
 ## Model meshes used for cosmetic hull contact; found on the first hull hit of each model.
 var hull_visuals: Array[MeshInstance3D] = []
+## Contact, wreck and scorch memory for CombatVfx.
+var vfx := ShipVfxState.new()
 var simulation_authority: bool = true
 var render_enabled: bool = true
 var npc_laser_damage: float = 0.0

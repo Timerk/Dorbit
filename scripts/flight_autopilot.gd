@@ -134,6 +134,7 @@ class PlanningJob extends RefCounted:
 
 var sector: Sector
 var enabled := false
+var cruise := false
 var status := "OFF"
 var route: Array[Vector3] = []
 var obstacles: Array[Dictionary] = []
@@ -145,6 +146,7 @@ var planning: PlanningJob
 
 func cancel(reason: String = "OFF") -> void:
 	enabled = false
+	cruise = false
 	status = reason
 	route.clear()
 	goal = Vector3.INF
@@ -275,7 +277,32 @@ func obstacle_points(obstacle: Dictionary, start: Vector3, finish: Vector3) -> A
 	return points
 
 
+## A straight return can graze an arm or hit a tower even when the radial
+## stopping point is clear. Try nearby points on the same service sphere
+## before routing around the structure. Keep the chosen point for the trip.
+func station_approach(start: Vector3, center: Vector3, radius: float) -> Vector3:
+	var radial := (start - center).normalized()
+	var endpoint := center + radial * radius
+	if segment_clear(start, endpoint):
+		return endpoint
+	var nearest := start.distance_to(endpoint) if segment_clear(endpoint, endpoint) else INF
+	var side := radial.cross(Vector3.UP if absf(radial.y) < 0.9 else Vector3.RIGHT).normalized()
+	var up := side.cross(radial)
+	for tilt in [0.25, 0.65, 1.5]:
+		for tangent in [up, -up, side, -side]:
+			var direction: Vector3 = radial + tangent * tilt
+			var candidate := center + direction.normalized() * radius
+			var distance := start.distance_to(candidate)
+			if distance < nearest and segment_clear(candidate, candidate):
+				endpoint = candidate
+				nearest = distance
+			if segment_clear(start, candidate):
+				return candidate
+	return endpoint
+
+
 func command(delta: float) -> Vector3:
+	cruise = false
 	var pilot := sector.player
 	if sector.paused or not pilot.alive or (sector.client_only and not sector.session.active):
 		cancel()
@@ -299,18 +326,10 @@ func command(delta: float) -> Vector3:
 		return Vector3.ZERO
 	var endpoint := location - offset.normalized() * arrival_radius
 	if selected["key"] == "station":
-		# The taller station can occupy the radial stopping point above/below
-		# the service origin. Keep a chosen clear approach stable during detours.
 		if destination_key == "station" and goal != Vector3.INF:
 			endpoint = goal
-		elif not segment_clear(endpoint, endpoint):
-			var nearest := INF
-			for direction in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
-				var candidate: Vector3 = location + direction * arrival_radius
-				var distance_to_pilot := candidate.distance_squared_to(pilot.position)
-				if distance_to_pilot < nearest and segment_clear(candidate, candidate):
-					endpoint = candidate
-					nearest = distance_to_pilot
+		else:
+			endpoint = station_approach(pilot.position, location, arrival_radius)
 	if goal == Vector3.INF or goal.distance_to(endpoint) > 8.0 or destination_key != selected["key"]:
 		goal = endpoint
 		destination_key = selected["key"]
@@ -351,7 +370,18 @@ func command(delta: float) -> Vector3:
 	var distance := pilot.position.distance_to(route[0])
 	var speed := minf(pilot.cruise_speed, minf(sqrt(2.0 * pilot.braking * maxf(distance - 0.5, 0.0)) * 0.65, distance * 2.0))
 	var lateral := pilot.velocity - direction * pilot.velocity.dot(direction)
-	var desired := (direction * speed - lateral * 2.0).limit_length(pilot.cruise_speed)
+	# Reserve the full drive stopping distance, a quarter second for delayed
+	# inputs, and the normal approach. A fixed cutoff prevents re-engaging
+	# as speed falls. Each detour corner gets its own braking zone.
+	var top := pilot.drive_speed()
+	var approach := pilot.cruise_speed ** 2 / (2.0 * pilot.braking * pilot.thrust_multiplier())
+	var cutoff := top * top / (2.0 * Pilot.DRIVE_BRAKING) + top * 0.25 + approach + 20.0
+	if not pilot.cruising:
+		cutoff += 150.0 # Skip short bursts and leave room to accelerate.
+	cruise = distance > cutoff and pilot.drive_available() and not sector.auto_fire and lateral.length() < 5.0 and pilot.velocity.dot(direction) >= -1.0
+	# Scale lateral correction in world units even at drive speed.
+	var limit := top if cruise else pilot.cruise_speed
+	var desired := (direction * (top if cruise else speed) - lateral * 2.0).limit_length(limit)
 	# Face the route while applying world-space thrust, including destinations directly above/below.
 	pilot.pending_look = Vector2.ZERO
 	var yaw := atan2(-direction.x, -direction.z)
@@ -359,4 +389,4 @@ func command(delta: float) -> Vector3:
 	pilot.rotation.y += clampf(angle_difference(pilot.rotation.y, yaw), -delta * 1.8, delta * 1.8)
 	pilot.rotation.x = move_toward(pilot.rotation.x, pitch, delta * 1.8)
 	status = "DETOUR" if route.size() > 1 else "FLYING"
-	return pilot.global_basis.inverse() * desired / pilot.cruise_speed
+	return pilot.global_basis.inverse() * desired / limit

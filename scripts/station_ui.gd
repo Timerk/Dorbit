@@ -27,6 +27,26 @@ static var cached_page_theme: Theme
 static var cached: Dictionary = {}
 
 
+## A cursor can move without changing what the inspector shows. Inset
+## corners stay visible on top of a selected card and inside ScrollContainers.
+class InspectionCursor extends StyleBox:
+	func _draw(canvas_item: RID, rect: Rect2) -> void:
+		var span := minf(21.0, rect.size.y * 0.22)
+		for x in [-1, 1]:
+			for y in [-1, 1]:
+				var corner := rect.get_center() + (rect.size * 0.5 - Vector2.ONE * 5.0) * Vector2(x, y)
+				var points := PackedVector2Array([
+					corner - Vector2(x * span, 0), corner, corner - Vector2(0, y * span)])
+				RenderingServer.canvas_item_add_polyline(canvas_item, points, PackedColorArray([DEEP]), 6.0)
+				RenderingServer.canvas_item_add_polyline(canvas_item, points, PackedColorArray([Color("84f4ff")]), 3.5)
+
+
+static func inspection_cursor(control: Button) -> void:
+	if not cached.has("inspection_cursor"):
+		cached["inspection_cursor"] = InspectionCursor.new()
+	control.add_theme_stylebox_override("focus", cached["inspection_cursor"])
+
+
 static func _static_init() -> void:
 	# Every UI font is Rajdhani, reached through these shared resources.
 	for font: FontFile in [FONT, BOLD]:
@@ -384,6 +404,18 @@ static func list_entry(button: Button, secondary: bool = false, font_size: int =
 		button.add_theme_color_override(state, Color.WHITE)
 
 
+## Keep keyboard focus distinct from the filled selection when browsing a log.
+static func record_entry(button: Button) -> void:
+	list_entry(button, false, 18)
+	button.add_theme_font_override("font", FONT)
+	button.add_theme_color_override("font_disabled_color", Color("8699aa"))
+	var focus := chamfer(Color.TRANSPARENT, Color("d0ecff"), 0, 4)
+	focus.set_border_width_all(1)
+	button.add_theme_stylebox_override("focus", focus)
+	button.add_theme_stylebox_override("disabled", button.get_theme_stylebox("normal"))
+	button.toggle_mode = true
+
+
 static func header_row(title: Label) -> HBoxContainer:
 	# Pages may place summaries to the right of their header title.
 	return title.get_parent().get_parent() as HBoxContainer
@@ -410,7 +442,8 @@ static func frame(panel: Control, dimensions: Vector2) -> void:
 static func centered(panel: Control, preferred: Vector2) -> void:
 	set_panel_style(panel, window_style())
 	var dimensions := preferred.max(panel.get_combined_minimum_size())
-	var viewport_size := panel.get_viewport_rect().size
+	# A flight-owned window must fit inside the scaled HUD's logical area.
+	var viewport_size := panel.get_viewport_rect().size / panel.get_canvas_transform().get_scale()
 	var area := viewport_size - Vector2(32, 32)
 	var factor := minf(1.0, minf(area.x / dimensions.x, area.y / dimensions.y))
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)

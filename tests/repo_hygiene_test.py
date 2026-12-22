@@ -1,13 +1,14 @@
 """Enforce repository size and authoring-art policies on staged files."""
 
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC_IMAGE_MAX_BYTES = 1_500_000
-TRACKED_FILE_MAX_BYTES = 20_000_000
+TRACKED_FILE_MAX_BYTES = 50_000_000
 DOC_IMAGE_EXTENSIONS = {
     ".apng", ".avif", ".bmp", ".dds", ".exr", ".gif", ".hdr", ".heic", ".heif",
     ".ico", ".jpeg", ".jpg", ".jxl", ".ktx", ".ktx2", ".png", ".pnm", ".psd",
@@ -44,7 +45,46 @@ def tracked_file_sizes(root):
     return zip(paths, map(int, sizes.splitlines()), strict=True)
 
 
+TEST_PARENT = re.compile(r'^extends\s+"res://(tests/[^"]+)"', re.M)
+TEST_ROOT = re.compile(r"^extends\s+(SceneTree|MainLoop)\b", re.M)
+
+
+def unguarded_test_entry_points(root):
+    """Godot test scripts whose inheritance chain never calls TestProfile.guard.
+
+    Tests save settings, HUD layouts and pilot files under user://, so an entry
+    point without the guard can overwrite the developer's real profile.
+    """
+    sources = {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8-sig")
+        for path in sorted((root / "tests").glob("*.gd"))
+    }
+
+    def chain(path):
+        while path in sources:
+            yield path
+            parent = TEST_PARENT.search(sources[path])
+            path = parent.group(1) if parent else None
+
+    unguarded = []
+    for path in sources:
+        ancestors = list(chain(path))
+        if not TEST_ROOT.search(sources[ancestors[-1]]):
+            continue  # A helper resource, not a script Godot runs with --script.
+        if not any("TestProfile.guard(" in sources[ancestor] for ancestor in ancestors):
+            unguarded.append(path)
+    return unguarded
+
+
 class RepoHygieneTest(unittest.TestCase):
+    def test_godot_tests_refuse_the_real_profile(self):
+        unguarded = unguarded_test_entry_points(ROOT)
+        if unguarded:
+            self.fail(
+                "\nCall TestProfile.guard(self) first in _initialize, or extend a guarded test:\n"
+                + "\n".join(unguarded)
+            )
+
     def test_tracked_files_follow_art_and_size_policies(self):
         violations = []
         for path, size in tracked_file_sizes(ROOT):

@@ -1,6 +1,7 @@
 extends SceneTree
 ## Paired combat experiment. Run in a physics frame so move_and_slide uses
 ## exactly the server step even when thousands of ticks run without drawing.
+const TestProfile := preload("res://tests/test_profile.gd")
 const DT := 1.0 / 60.0
 const STRATEGIES := ["hold", "rush", "orbit", "kite"]
 const GROUPS := [
@@ -24,7 +25,7 @@ var combat := SessionCombat.new()
 
 
 func _initialize() -> void:
-	if preload("res://tests/test_profile.gd").guard(self):
+	if TestProfile.guard(self):
 		run.call_deferred()
 
 

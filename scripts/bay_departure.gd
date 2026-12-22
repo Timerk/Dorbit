@@ -4,11 +4,15 @@ extends Camera3D
 ## the pilot at the normal spawn. Only a visual hull travels from the pad to
 ## that position, so the first control input can go straight to the pilot.
 
-const PAD := Vector3(0, -6.3, 1.0)
-const EXIT := Vector3(0, -1.5, 23)
-const CUT := 1.65
-const DURATION := 3.65
+# Station-local points. PAD is on the deck, EXIT off its open starboard edge.
+const PAD := Vector3(-12.0, -6.0, 0.8)
+const EXIT := Vector3(9.0, -3.0, -16.0)
+const CUT := 2.1
+const DURATION := 4.25
+const RELEASE := Vector3(15, 4, -10)
 
+var pad_height: float
+var turn_radius: float
 var sector: Sector
 var hull: Node3D
 var drive: ShipExhaust
@@ -35,20 +39,21 @@ static func play(client: Sector) -> void:
 func _ready() -> void:
 	var pilot := sector.player
 	destination = pilot.global_position
+	turn_radius = outer_turn_radius(destination)
 	far = pilot.camera.far
 	process_priority = 10
 	hull = ShipCatalog.model_scene(pilot.ship_model)
 	hull.top_level = true
 	add_child(hull)
 	SectorVisuals.configure_texture_filtering(hull, SectorVisuals.texture_filtering_enabled(sector))
+	pad_height = 0.18 - SectorVisuals.hull_bounds(hull).position.y
 	drive = ShipExhaust.attach(hull, pilot)
 	drive.set_process(false)
 	drive.tracking = true
 	service = BayService.new()
 	service.top_level = true
 	add_child(service)
-	service.global_position = Sector.STATION_POSITION
-	# Raking light from the bay mouth carries the hull detail through the turn.
+	# Raking light keeps the dorsal panels readable through the turn.
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(-2.8, 3.6, -2.0)
 	fill.omni_range = 9.0
@@ -79,56 +84,99 @@ func _process(delta: float) -> void:
 	frame(delta)
 
 
+## Enter the turn beyond the last reserved berth in our row, so the
+## visual hull does not fly through a pilot already parked next door.
+static func outer_turn_radius(berth: Vector3) -> float:
+	var radius := 8.0
+	for index in FlightSession.MAX_PLAYERS:
+		for other: Vector3 in [FlightSession.station_berth(index + 1), FlightSession.alternate_berth(index)]:
+			if is_equal_approx(other.y, berth.y):
+				radius = maxf(radius, (other.x + 8.0 - berth.x) * 0.5)
+	return radius
+
+
 func frame(delta: float) -> void:
+	var spool := smoothstep(0.12, 0.85, elapsed)
+	if elapsed < CUT:
+		lift_off()
+	else:
+		fly_to_berth()
 	if is_instance_valid(escort):
 		present_escort(delta)
-	var origin := Sector.STATION_POSITION
-	var spool := smoothstep(0.12, 0.85, elapsed)
-	var rise := smoothstep(0.1, CUT, elapsed)
-	var run := clampf((elapsed - 0.58) / (CUT - 0.58), 0.0, 1.0)
-	if elapsed < CUT:
-		# Lift off the lit pad, accelerating straight through the clear aperture.
-		var point := origin + Vector3(0, lerpf(PAD.y, EXIT.y, rise), lerpf(PAD.z, EXIT.z, run * run))
-		# The nose lifts as the drives take the load, then levels out
-		# before the exterior pass. The pad and exit poses stay fixed.
-		var trim := smoothstep(0.18, 0.79, elapsed) * (1.0 - smoothstep(0.79, CUT, elapsed))
-		hull.global_transform = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, 0.095 * trim), point)
-		# Track toward the side wall as the ship accelerates. Establish its
-		# rightward screen direction before cutting to the exterior broadside.
-		var crane := smoothstep(0.0, 1.0, run)
-		global_position = point + Vector3(1.6 - 12.0 * crane, 1.9 + 3.0 * crane, -8.8 - 0.6 * crane)
-		look_at(point + Vector3(0, 0.55, 1.0 + 0.65 * crane))
-		fov = lerpf(63.0, 54.0, crane)
-	else:
-		# Cut on motion to the exterior. Leave along +Z and return along -Z,
-		# matching the real ship and chase camera at the end of the turn.
-		var t := (elapsed - CUT) / (DURATION - CUT)
-		var u := t * (2.0 - t)
-		var start := origin + EXIT
-		var a := start + Vector3.BACK * 15.0
-		var b := destination + Vector3.BACK * 15.0
-		var point := start.bezier_interpolate(a, b, destination, u)
-		var tangent := start.bezier_derivative(a, b, destination, u).normalized()
-		var bank := sin(PI * u)
-		hull.global_transform = Transform3D(Basis.looking_at(tangent).rotated(tangent, -0.32 * bank), point)
-		var chase := sector.player.camera
-		# Open broadside to keep the bay sill and arm clear of the hull.
-		# Crane over the outside wing, then settle into this pilot's chase offset.
-		# Ease the pan separately so it settles into chase without an abrupt swing.
-		var pan := t * (1.5 - 0.5 * t * t)
-		var offset := Vector3(-17, 8, 0).bezier_interpolate(
-			Vector3(-16, 8, -4), Vector3(-12, 6, 3), chase.global_position - destination, pan)
-		global_position = point + offset
-		var settle := smoothstep(0.4, 1.0, t)
-		look_at(point + tangent * 0.95 + Vector3.UP * 0.65)
-		global_basis = global_basis.slerp(chase.global_basis, settle)
-		fov = lerpf(45.0, chase.fov, smoothstep(0.12, 1.0, t))
-	service.visible = elapsed < CUT
-	if service.visible:
-		service.present(elapsed, spool, hull.global_position - origin, drive.ion_color)
+	service.present(spool, hull.global_position - Sector.STATION_POSITION, drive.ion_color)
 	drive.throttle = lerpf(ShipExhaust.IDLE_THROTTLE, 0.92, spool * (1.0 - smoothstep(CUT, DURATION, elapsed)))
 	drive.record_trail(delta)
 	drive.present()
+
+
+func lift_off() -> void:
+	var origin := Sector.STATION_POSITION
+	var rise := smoothstep(0.1, 1.2, elapsed)
+	var run := clampf((elapsed - 0.45) / (CUT - 0.45), 0.0, 1.0)
+	var point := PAD.lerp(EXIT, run * run)
+	point.y = lerpf(PAD.y + pad_height, EXIT.y, rise)
+	# Crest over the sightline to the amber guide as we clear the rail.
+	point.y += 1.75 * smoothstep(0.78, 1.25, elapsed) * (1.0 - smoothstep(1.48, CUT, elapsed))
+	# Roll right after the wings clear the shoulder traffic.
+	var bank := smoothstep(0.57, CUT, elapsed)
+	var pitch := asin(RELEASE.normalized().y) * rise
+	var yaw := atan2(-RELEASE.x, -RELEASE.z) * bank
+	hull.global_transform = Transform3D(Basis.from_euler(Vector3(pitch, yaw, -0.32 * bank)), origin + point)
+
+	# An off-axis lens slides from the workshop to open space while keeping
+	# the two towers upright. Raise the opening eye for taller hulls.
+	var crane := run * run
+	global_basis = Basis.IDENTITY
+	global_position = origin + Vector3(-8.8, -4.18, 8.6).lerp(Vector3(0, -4.65, -1.2), crane)
+	global_position.x -= 8.8 * crane * (1.0 - run)
+	global_position.y += (pad_height - 0.7) * (1.0 - rise)
+	global_position.z += maxf(0.0, pad_height - 0.7) * 3.2 * (1.0 - rise)
+	var pan := smoothstep(0.0, 1.0, run)
+	var width := 36.0 * 0.1 / lerpf(22.2, 17.0, pan)
+	var shift := Vector2(-0.177, 0.063).lerp(Vector2(0.05, -0.01), pan)
+	# Keep both pilots in frame on narrower windows and the full height
+	# of the taller tower on ultrawide displays.
+	var aspect := get_viewport().get_visible_rect().size.aspect()
+	set_frustum(width * maxf(9.0 / 16.0, 1.0 / aspect), shift * width, 0.1, far)
+
+
+func fly_to_berth() -> void:
+	# Round the end of the apron, then make a level half turn above
+	# the crossbeam. Both arcs meet heading +Z at the same speed.
+	var t := (elapsed - CUT) / (DURATION - CUT)
+	var point: Vector3
+	var tangent: Vector3
+	var radius := turn_radius
+	var turn := destination + Vector3.RIGHT * radius
+	var start := Sector.STATION_POSITION + EXIT
+	var entry := turn + Vector3.RIGHT * radius
+	var leg := 1.3
+	if elapsed < CUT + leg:
+		var u := (elapsed - CUT) / leg
+		var a := start + RELEASE
+		var b := entry + Vector3.FORWARD * 21.0
+		point = start.bezier_interpolate(a, b, entry, u)
+		tangent = start.bezier_derivative(a, b, entry, u).normalized()
+	else:
+		var u := (elapsed - CUT - leg) / (DURATION - CUT - leg)
+		# Match the incoming Bezier speed, then coast to rest at the
+		# authoritative spawn, facing down the flight axis.
+		var speed := 3.0 * 21.0 / leg
+		var arc := PI * smoothstep(0.0, 1.0, u) + speed / radius * (DURATION - CUT - leg) * u * (1.0 - u) * (1.0 - u)
+		point = turn + radius * Vector3(cos(arc), 0, sin(arc))
+		tangent = Vector3(-sin(arc), 0.0, cos(arc))
+	var bank := lerpf(-0.32, 0.4, smoothstep(0.16, 0.72, t)) * (1.0 - smoothstep(0.75, 1.0, t))
+	hull.global_transform = Transform3D(Basis.looking_at(tangent) * Basis(Vector3.BACK, bank), point)
+
+	var chase := sector.player.camera
+	var pan := smoothstep(0.0, 1.0, t)
+	# Frame the turn with the workshop and guide still in view. Ease the
+	# lateral pan ahead of the ship to clear the starboard habitat.
+	var offset := Vector3(2, 4.5, 17).lerp(chase.global_position - destination, pan)
+	global_position = point + offset
+	look_at(point + tangent * 0.95 + Vector3.UP * 0.65)
+	global_basis = global_basis.slerp(chase.global_basis, smoothstep(0.5, 1.0, t))
+	set_perspective(lerpf(55.0, chase.fov, pan), chase.near, chase.far)
 
 
 ## Only stage a newly launched neighbor in the outside lane. Established
@@ -161,22 +209,12 @@ func present_escort(delta: float) -> void:
 	# frees the placeholder model when its equipped hull arrives.
 	if escort.model != escort_model:
 		stage_escort_model()
-	if elapsed < CUT:
-		return
-	# The second hull emerges behind and above the first, climbing over
-	# its turn. The final tangent meets the resting pilot's forward axis.
-	var t := clampf((elapsed - CUT) / (DURATION - CUT), 0.0, 1.0)
-	var u := t * (2.0 - t)
-	var start := Sector.STATION_POSITION + Vector3(5, 0.5, 9)
-	var end := escort_spawn.origin
-	var a := start + Vector3.BACK * 21
-	var b := end + Vector3.BACK * 21
-	var arch := u * (1.0 - u)
-	var point := start.bezier_interpolate(a, b, end, u) + Vector3.UP * 45.0 * arch * arch
-	var tangent := start.bezier_derivative(a, b, end, u) + Vector3.UP * 90.0 * arch * (1.0 - 2.0 * u)
-	var direction := tangent.normalized()
-	var turn := Basis.looking_at(direction).rotated(direction, -0.26 * sin(PI * u))
-	escort_model.global_transform = Transform3D(turn, point) * escort_rest
+	# The second pilot enters above and ahead on the open side. Preserve
+	# at least the berth separation while both hulls bank toward chase.
+	var t := smoothstep(CUT, DURATION, elapsed)
+	var spread := lerpf(15.0, 7.0, smoothstep(0.45, CUT, elapsed))
+	var offset := Vector3(spread, 3.0, -5.0).lerp(escort_spawn.origin - destination, t)
+	escort_model.global_transform = Transform3D(hull.global_basis, hull.global_position + offset) * escort_rest
 	escort_model.show()
 	escort_drive.throttle = lerpf(0.78, ShipExhaust.IDLE_THROTTLE, smoothstep(0.12, 0.94, t))
 	escort_drive.record_trail(delta)
