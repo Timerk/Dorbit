@@ -404,6 +404,18 @@ static func list_entry(button: Button, secondary: bool = false, font_size: int =
 		button.add_theme_color_override(state, Color.WHITE)
 
 
+## Keep keyboard focus distinct from the filled selection when browsing a log.
+static func record_entry(button: Button) -> void:
+	list_entry(button, false, 18)
+	button.add_theme_font_override("font", FONT)
+	button.add_theme_color_override("font_disabled_color", Color("8699aa"))
+	var focus := chamfer(Color.TRANSPARENT, Color("d0ecff"), 0, 4)
+	focus.set_border_width_all(1)
+	button.add_theme_stylebox_override("focus", focus)
+	button.add_theme_stylebox_override("disabled", button.get_theme_stylebox("normal"))
+	button.toggle_mode = true
+
+
 static func header_row(title: Label) -> HBoxContainer:
 	# Pages may place summaries to the right of their header title.
 	return title.get_parent().get_parent() as HBoxContainer
@@ -430,7 +442,8 @@ static func frame(panel: Control, dimensions: Vector2) -> void:
 static func centered(panel: Control, preferred: Vector2) -> void:
 	set_panel_style(panel, window_style())
 	var dimensions := preferred.max(panel.get_combined_minimum_size())
-	var viewport_size := panel.get_viewport_rect().size
+	# A flight-owned window must fit inside the scaled HUD's logical area.
+	var viewport_size := panel.get_viewport_rect().size / panel.get_canvas_transform().get_scale()
 	var area := viewport_size - Vector2(32, 32)
 	var factor := minf(1.0, minf(area.x / dimensions.x, area.y / dimensions.y))
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)

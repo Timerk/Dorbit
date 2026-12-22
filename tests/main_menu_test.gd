@@ -54,7 +54,7 @@ func check_cached_readouts(client: Sector) -> void:
 	var saved_boosts := client.player.resource_boosts
 	client.player.resource_boosts = {"shields": {"resource": "seprom", "remaining": 1.0}, "engines": {"resource": "promerium", "remaining": 1.0}}
 	await settle()
-	check(menu.stat_values["shield"].text == "1,400" and fitting.stat_values["shield"].text == "1,400" and fitting.stat_values["speed"].text == "49 m/s", "Both menus immediately display live boosts without inventory changes")
+	check(menu.stat_values["shield"].text == "1,400" and fitting.stat_values["shield"].text == "1,400" and menu.stat_values["speed"].text == "49.2 m/s" and fitting.stat_values["speed"].text == "49.2 m/s", "Both menus immediately display live boosts without inventory changes")
 	await capture(client, "cached-hangar-boosted")
 	client.player.resource_boosts["shields"]["remaining"] = 0
 	client.player.resource_boosts["engines"]["remaining"] = 0
