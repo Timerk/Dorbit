@@ -1,6 +1,6 @@
 ---
 name: eval-dorbit
-description: Evaluate how Codex or Claude Code handles Dorbit engineering tasks using blinded offline replays. Use for agent benchmarks, comparing verify-dorbit against a control, preparing trials, or grading a saved batch.
+description: Evaluate Codex or Claude Code on Dorbit engineering tasks using blinded replays or headless Godot probes. Use for agent benchmarks, comparing verify-dorbit against a control, preparing trials, or grading a saved batch.
 ---
 
 Read and follow the [shared evaluation workflow](../../../.agents/skills/eval-dorbit/SKILL.md)

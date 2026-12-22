@@ -1,4 +1,14 @@
-# Replay sources
+# Evaluation sources
+
+The live suite loads standalone copies of `scripts/quickslots.gd`,
+`scripts/hud_scale.gd` and `scripts/ammunition.gd` from the checkout.
+It injects a duplicate assignment in the swap fixture, requests a 125%
+display option in the HUD fixture and exercises the starter and shop rules
+in the unmodified ammunition script. These cases measure focused debugging
+and exact edits. They do not measure free-form implementation or rendering.
+The host runs predeclared source only after matching the submitted text.
+
+## Recorded cases
 
 Coordinator only. The recorded checks are condensed observations and the
 button task uses a small editable excerpt. They stay fixed when gameplay

@@ -434,8 +434,8 @@ Use the [player guide](docs/PLAYING.md) and the check commands in [Validation](#
 ### Agent evaluation
 
 Use `$eval-dorbit` in Codex or `/eval-dorbit` in Claude Code to prepare and
-score six offline tasks covering rewards, targeting, progression, performance
-and a small UI edit. The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
+score six recorded tasks or three headless Godot tasks covering shortcut
+swaps, HUD scaling and ammunition. The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
 can pair each task with a copy of `verify-dorbit` from a local Git revision.
 Candidates run in separate sessions. CI tests the grader without calling models.
 

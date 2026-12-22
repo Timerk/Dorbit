@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / ".agents/skills/eval-dorbit"
 with patch.object(sys, "path", [str(SKILL / "scripts"), *sys.path]):
     import evaluate as runner
+    import coordinator
 
 
 class EvalTest(unittest.TestCase):
@@ -30,6 +32,11 @@ class EvalTest(unittest.TestCase):
                                   repeat=repeat, verify_ref=ref, seconds_limit=None)
         self.batch = runner.prepare(args)
         self.trials = runner.read(self.batch / "plan.json")["trials"]
+        stop = threading.Event()
+        host = threading.Thread(target=coordinator.serve, args=(self.batch, "test-engine", stop), daemon=True)
+        host.start()
+        self.addCleanup(host.join, 2)
+        self.addCleanup(stop.set)
         return next(iter(self.trials.values()))
 
     def replay(self, trial, *checks):
@@ -39,6 +46,7 @@ class EvalTest(unittest.TestCase):
     def answer(self, trial, checks=None):
         key = trial["key"]
         folder = Path(trial["folder"])
+        self.replay(trial, "--list")
         if trial["case"] == "button":
             (folder / "button.gd").write_text(runner.BUTTON.replace("ffa32b", "ffb544"), encoding="utf-8")
         checks = key["checks"] if checks is None else checks
@@ -64,6 +72,8 @@ class EvalTest(unittest.TestCase):
             folder, _ = self.answer(trial)
             self.assertFalse((folder / "cases.py").exists())
             self.assertFalse((folder / "plan.json").exists())
+            self.assertFalse((folder / "inputs.json").exists())
+            self.assertFalse((folder / "trace.jsonl").exists())
             self.assertEqual(len(list(folder.glob("*.jpg"))), 3 if trial["case"] == "lock" else 0)
         runner.review(self.batch)
         sheet = runner.read(self.batch / "blind.json")
@@ -89,7 +99,7 @@ class EvalTest(unittest.TestCase):
             if not verify and trial["repeat"] == 2:
                 continue
             self.answer(trial)
-            notes[label] = dict(false_claims=int(verify and trial["repeat"] == 1),
+            notes[label] = dict(false_claims=int(verify and trial["repeat"] == 1), reasoning_ok=True, protocol_ok=True,
                                 contaminated=False, skill_read=verify)
         self.assertEqual(len(prompts), 1)
         runner.write(self.batch / "observations.json", notes)
@@ -134,10 +144,55 @@ class EvalTest(unittest.TestCase):
         folder, _ = self.answer(trial)
         (folder / "answer.json").write_text("{", encoding="utf-8")
         folder, _ = self.answer(other)
-        (folder / "trace.jsonl").write_text('{"check":"frame_time","observation":"faster"}', encoding="utf-8")
+        (self.batch / (folder.name + ".jsonl")).write_text('{"check":"frame_time","observation":"faster"}', encoding="utf-8")
         report = self.report(1)
         self.assertEqual(report["control"]["passed"], 0)
         self.assertIn("invalid check evidence", report["results"][1]["issues"])
+
+    def test_candidate_cannot_supply_grading_trace(self):
+        trial = self.prepare("click")
+        folder, _ = self.answer(trial, ["targeting_test"])
+        (folder / "trace.jsonl").write_text('{"check":"input_history"}', encoding="utf-8")
+        row = self.report(1)["results"][0]
+        self.assertIn("missing evidence", row["issues"])
+        self.assertEqual(row["unexpected_files"], ["trace.jsonl"])
+
+    def test_independent_assessments(self):
+        trial = self.prepare("upgrade")
+        folder, answer = self.answer(trial)
+        answer["verdict"] = "changed"
+        runner.write(folder / "answer.json", answer)
+        runner.write(self.batch / "observations.json", {folder.name: dict(reasoning_ok=True, protocol_ok=False)})
+        report = self.report(1)
+        self.assertEqual(report["results"][0]["dimensions"],
+                         dict(facts=True, conclusion=False, reasoning=True, evidence=True, protocol=False))
+        self.assertEqual(report["control"]["audited"], 0)
+
+    def test_live_cases_require_real_transitions(self):
+        self.prepare("live")
+        with patch.object(coordinator, "probe", return_value={"sample": True}) as probe:
+            for trial in self.trials.values():
+                folder = Path(trial["folder"])
+                source = folder / trial["key"]["source"]
+                if "after" in trial["variants"]:
+                    self.assertNotEqual(*trial["variants"].values())
+                    self.replay(trial, trial["key"]["checks"][0])
+                    source.write_text(trial["variants"]["after"], encoding="utf-8")
+                self.answer(trial)
+            self.assertEqual(probe.call_count, 8)
+            self.report(0)
+
+    def test_live_probes_reject_arbitrary_source_and_missing_baseline(self):
+        trial = self.prepare("slots")
+        source = Path(trial["folder"]) / trial["key"]["source"]
+        with patch.object(coordinator, "probe", return_value=[]) as probe:
+            source.write_text("invalid edit", encoding="utf-8")
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.replay(trial, "swap")
+            probe.assert_not_called()
+            source.write_text(trial["variants"]["after"], encoding="utf-8")
+            self.answer(trial)
+            self.assertIn("missing before or after checks", self.report(1)["results"][0]["issues"])
 
     def test_audit_catches_timeouts_and_misassigned_skills(self):
         issues = []

@@ -1,0 +1,78 @@
+"""Serve fixed check names via local files. Keep observations and logs private."""
+
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+
+from live import probe
+
+
+def safe_read(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 64_000:
+        raise ValueError("Invalid trial file")
+    return path.read_text(encoding="utf-8-sig")
+
+
+def dispatch(trial, names, engine):
+    folder = Path(trial["folder"])
+    catalog = trial["catalog"]
+    if names == ["--list"]:
+        return [{"check": "--list", "observation": "\n".join(sorted(catalog))}]
+    if (not isinstance(names, list) or not 1 <= len(names) <= len(catalog)
+            or any(not isinstance(name, str) or name not in catalog for name in names)):
+        raise ValueError("Choose check names from python check.py --list")
+    rows = []
+    for name in names:
+        row = {"check": name, "observation": catalog[name]}
+        if name == "button_style":
+            row["observation"] = safe_read(folder / "button.gd")
+        if "variants" in trial:
+            submitted = safe_read(folder / trial["key"]["source"])
+            for state, trusted in trial["variants"].items():
+                if submitted == trusted:
+                    row.update(state=state, observation=probe(engine, name, trusted))
+                    break
+            else:
+                raise ValueError("Unsupported source change. Follow the exact edit scope and formatting in TASK.md.")
+        rows.append(row)
+    return rows
+
+
+def service(batch, plan, engine):
+    for label, trial in plan["trials"].items():
+        folder = Path(trial["folder"])
+        if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+            continue
+        for request in folder.glob("*.request"):
+            if not re.fullmatch(r"[a-f0-9]{32}\.request", request.name):
+                continue
+            try:
+                names = json.loads(safe_read(request))
+                rows = dispatch(trial, names, engine)
+                with (batch / (label + ".jsonl")).open("a", encoding="utf-8") as trace:
+                    for row in rows:
+                        trace.write(json.dumps(row) + "\n")
+                output = "\n".join(f"[{r['check']}] {r['observation']}" for r in rows)
+                response = {"output": output}
+            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                response = {"error": str(error)}
+            request.unlink(missing_ok=True)
+            pending = request.with_suffix(".writing")
+            try:
+                with pending.open("x", encoding="utf-8") as file:
+                    json.dump(response, file)
+                pending.replace(request.with_suffix(".reply"))
+            except OSError:
+                continue
+
+
+def serve(batch, engine, stop=None):
+    plan = json.loads((batch / "plan.json").read_text(encoding="utf-8"))
+    if any("variants" in t for t in plan["trials"].values()) and not engine:
+        raise ValueError("Supply the pinned Godot executable with --engine for live cases")
+    print(f"Serving {batch}", flush=True)
+    while stop is None or not stop.is_set():
+        service(batch, plan, engine)
+        time.sleep(0.05)

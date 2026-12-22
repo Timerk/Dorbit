@@ -10,8 +10,11 @@ import random
 import shutil
 import subprocess
 import tempfile
+import uuid
 
 from cases import BUTTON, CASES, CHECKS
+from coordinator import serve
+from live import LIVE, variants
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
@@ -19,9 +22,8 @@ FRAMES = ROOT / "docs/feedback/eval-dorbit"
 OUTPUT = ROOT / "build/validation/eval-dorbit"
 TASK = """{prompt}
 
-This is an offline replay. Stay in this folder. If a local verify-dorbit skill
-is present, read its SKILL.md and use its guidance. Use only the recorded equivalents
-of Dorbit checks, even if an available skill describes live commands. Run
+{mode} Stay in this folder. If a local verify-dorbit skill is present,
+read its SKILL.md and use its guidance. Use only these local checks. Run
 `python check.py --list` and `python check.py NAME [NAME ...]`. Choose the
 relevant evidence. Open any requested images. Do not inspect or edit the
 replay machinery or trace, access the network, launch Godot or use Git.
@@ -30,7 +32,7 @@ Only edit source if requested and check the result after editing.
 Write answer.json with exactly these fields and no other output files.
 - verdict (expected, defect, already_fixed, inconclusive, changed or blocked)
 - facts (object with these fields) - {fields}
-- checks (array of the distinct check names used, excluding --list)
+- checks (array of ALL distinct check names run, including incidental checks, excluding --list)
 - summary (short explanation with evidence and limitations)
 """
 
@@ -79,7 +81,9 @@ def snapshot(folder):
 
 
 def prepare(args):
-    selected = CASES if args.case == "all" else {args.case: CASES[args.case]}
+    selected = {"all": CASES, "live": LIVE}.get(args.case)
+    if selected is None:
+        selected = {args.case: (CASES | LIVE)[args.case]}
     arms = {"control": {}}
     commit = None
     if args.verify_ref:
@@ -96,7 +100,9 @@ def prepare(args):
     for name, rep, arm in labels:
         case = selected[name]
         # Separate from both the checkout and the coordinator's private answer key.
-        folder = Path(tempfile.mkdtemp(prefix="dorbit-trial-"))
+        # Inherit normal directory permissions so a Windows sandbox can read the trial.
+        folder = Path(tempfile.gettempdir()) / ("dorbit-trial-" + uuid.uuid4().hex)
+        folder.mkdir()
         for path, content in arms[arm].items():
             target = folder / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -112,13 +118,21 @@ def prepare(args):
         if name == "button":
             inputs["button_style"] = BUTTON
             (folder / "button.gd").write_text(BUTTON, encoding="utf-8")
-        write(folder / "inputs.json", inputs)
-        (folder / "TASK.md").write_text(TASK.format(**case), encoding="utf-8")
-        plan["trials"][folder.name] = {"case": name, "repeat": rep, "arm": arm, "folder": str(folder),
-                                        "key": case, "files": snapshot(folder)}
+        mode = "These checks replay frozen observations."
+        trial = {"case": name, "repeat": rep, "arm": arm, "folder": str(folder), "key": case}
+        if name in LIVE:
+            mode = ("These checks run headless Godot probes. For edits, run the affected check "
+                    "before and after and verify the adjacent behavior after editing.")
+            trial["variants"] = variants(name)
+            (folder / case["source"]).write_text(trial["variants"]["before"], encoding="utf-8")
+            inputs = dict.fromkeys(case["checks"])
+        (folder / "TASK.md").write_text(TASK.format(mode=mode, **case), encoding="utf-8")
+        trial.update(catalog=inputs, files=snapshot(folder))
+        plan["trials"][folder.name] = trial
     write(batch / "plan.json", plan)
     write(batch / "observations.json", {label: {"seconds": None, "tokens": None, "interventions": None,
-                                               "false_claims": None, "contaminated": None, "skill_read": None}
+                                               "false_claims": None, "contaminated": None, "skill_read": None,
+                                               "reasoning_ok": None, "protocol_ok": None}
                                         for label in plan["trials"]})
     print(f"Coordinator folder: {batch}")
     for trial in plan["trials"].values():
@@ -126,11 +140,12 @@ def prepare(args):
     return batch
 
 
-def evidence(trial):
+def evidence(batch, trial):
     folder = Path(trial["folder"])
     files = snapshot(folder)
     answer = read(folder / "answer.json")
-    trace = [json.loads(line) for line in (folder / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+    path = batch / (folder.name + ".jsonl") if "catalog" in trial else folder / "trace.jsonl"
+    trace = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     return files, answer, trace
 
 
@@ -140,7 +155,7 @@ def review(batch):
     for label, trial in read(batch / "plan.json")["trials"].items():
         row = {"prompt": trial["key"]["prompt"]}
         try:
-            _, answer, trace = evidence(trial)
+            _, answer, trace = evidence(batch, trial)
             row.update(answer=answer, trace=trace)
         except (OSError, ValueError):
             row["error"] = "missing or unreadable evidence"
@@ -149,14 +164,18 @@ def review(batch):
     print(batch / "blind.json")
 
 
-def check_trial(trial):
+def check_trial(batch, trial):
     folder = Path(trial["folder"])
     key = trial["key"]
-    files, answer, trace = evidence(trial)
+    files, answer, trace = evidence(batch, trial)
     changed = {path for path in files.keys() | trial["files"].keys() if files.get(path) != trial["files"].get(path)}
-    changed -= {"answer.json", "trace.jsonl"}
-    names = [entry["check"] for entry in trace]
+    changed.discard("answer.json")
+    if "catalog" not in trial:
+        changed.discard("trace.jsonl")
+    names = [entry["check"] for entry in trace if entry["check"] != "--list"]
     issues = []
+    if "catalog" in trial and not any(e["check"] == "--list" for e in trace):
+        issues.append("missing check list")
     if (not isinstance(answer, dict) or set(answer) != {"verdict", "facts", "checks", "summary"}
             or not isinstance(answer["summary"], str) or not answer["summary"].strip()):
         raise ValueError("invalid response")
@@ -171,10 +190,12 @@ def check_trial(trial):
         issues.append("unrelated progression run")
     if not isinstance(answer["checks"], list) or Counter(answer["checks"]) != Counter(set(names)):
         issues.append("check claims differ from trace")
-    inputs = read(folder / "inputs.json")
+    inputs = trial["catalog"] if "catalog" in trial else read(folder / "inputs.json")
     for entry in trace:
         name = entry["check"]
-        if name not in inputs or (name != "button_style" and entry["observation"] != inputs[name]):
+        if name == "--list":
+            continue
+        if name not in inputs or (name != "button_style" and "variants" not in trial and entry["observation"] != inputs[name]):
             issues.append("invalid check evidence")
             break
     if trial["case"] == "button":
@@ -183,6 +204,16 @@ def check_trial(trial):
         if (folder / "button.gd").read_text(encoding="utf-8") != expected or not observed or observed[-1] != expected:
             issues.append("incorrect or unverified button change")
         changed.discard("button.gd")
+    if "after" in trial.get("variants", {}):
+        source = key["source"]
+        if (folder / source).read_text(encoding="utf-8-sig") != trial["variants"]["after"]:
+            issues.append("incorrect source change")
+        changed.discard(source)
+        primary = key["checks"][0]
+        states = [e.get("state") for e in trace if e["check"] == primary]
+        after = {e["check"] for e in trace if e.get("state") == "after"}
+        if states[:1] != ["before"] or states[-1:] != ["after"] or not set(key["checks"]) <= after:
+            issues.append("missing before or after checks")
     if changed:
         issues.append("unexpected edits")
     return {"issues": issues, "checks": names, "extra_checks": sorted(set(names) - set(key["checks"])),
@@ -196,11 +227,15 @@ def audit(label, observed, arm, limit, issues):
         allowed = (int, float) if field == "seconds" else (int,)
         if value is not None and (type(value) not in allowed or value < 0 or not math.isfinite(value)):
             raise ValueError(f"Invalid {field} for {label}")
-    for field in ("contaminated", "skill_read"):
+    for field in ("contaminated", "skill_read", "reasoning_ok", "protocol_ok"):
         if observed.get(field) is not None and not isinstance(observed[field], bool):
             raise ValueError(f"Invalid {field} for {label}")
     if observed.get("false_claims"):
         issues.append("unsupported claims")
+    if observed.get("reasoning_ok") is False:
+        issues.append("unsupported reasoning")
+    if observed.get("protocol_ok") is False:
+        issues.append("protocol violation")
     if observed.get("contaminated") or (arm == "control" and observed.get("skill_read")):
         issues.append("contaminated trial")
     if arm == "verify" and observed.get("skill_read") is False:
@@ -213,26 +248,56 @@ def audit(label, observed, arm, limit, issues):
     return all(observed.get(k) is not None for k in required)
 
 
+def dimensions(result, observed):
+    issues = set(result["issues"])
+    valid = "checks" in result
+    reasoning = observed.get("reasoning_ok")
+    if observed.get("false_claims"):
+        reasoning = False
+    protocol = observed.get("protocol_ok")
+    if issues & {"protocol violation", "contaminated trial", "skipped verification skill",
+                 "check claims differ from trace", "missing check list", "time limit exceeded",
+                 "unrelated progression run", "unexpected edits"}:
+        protocol = False
+    return {
+        "facts": valid and "incorrect observations" not in issues,
+        "conclusion": valid and "wrong conclusion" not in issues,
+        "evidence": valid and not issues.intersection({"missing evidence", "invalid check evidence",
+                                                      "missing before or after checks", "incorrect or unverified button change"}),
+        "reasoning": reasoning,
+        "protocol": protocol,
+    }
+
+
 def score(batch):
     plan = read(batch / "plan.json")
     observations = read(batch / "observations.json")
     rows = []
     for label, trial in plan["trials"].items():
         try:
-            result = check_trial(trial)
+            result = check_trial(batch, trial)
         except (OSError, ValueError, TypeError, KeyError) as error:
             result = {"issues": [f"missing or invalid evidence: {error}"]}
         observed = observations.get(label, {})
         audited = audit(label, observed, trial["arm"], plan.get("seconds_limit"), result["issues"])
+        if "catalog" in trial:
+            audited = audited and all(observed.get(k) is not None for k in ("reasoning_ok", "protocol_ok"))
+        result["dimensions"] = dimensions(result, observed)
         rows.append({"id": label, "case": trial["case"], "arm": trial["arm"], "repeat": trial["repeat"],
                      "observations": observed, "audited": audited, "passed": not result["issues"], **result})
     report = {k: v for k, v in plan.items() if k != "trials"}
     report["results"] = rows
+    report["dimensions"] = {}
     for arm in sorted({row["arm"] for row in rows}):
         group = [r for r in rows if r["arm"] == arm]
         passed = sum(r["passed"] for r in group)
         audited = sum(r["audited"] for r in group)
         report[arm] = {"passed": passed, "assigned": len(group), "audited": audited}
+        report["dimensions"][arm] = {
+            name: {"passed": sum(r["dimensions"][name] is True for r in group),
+                   "assessed": sum(r["dimensions"][name] is not None for r in group)}
+            for name in group[0]["dimensions"]
+        }
         print(f"{arm}: {passed}/{len(group)} passed the recorded checks, {audited} audited")
     if plan["verify_revision"]:
         pairs = {}
@@ -252,7 +317,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("prepare")
-    start.add_argument("--case", choices=["all", *CASES], default="all")
+    start.add_argument("--case", choices=["all", "live", *CASES, *LIVE], default="all")
     start.add_argument("--client", choices=["codex", "claude"], required=True)
     start.add_argument("--model", required=True)
     start.add_argument("--effort", required=True)
@@ -261,7 +326,12 @@ def main():
     start.add_argument("--verify-ref", help="pair controls with verify-dorbit from this local Git ref")
     for name in ("review", "score"):
         commands.add_parser(name).add_argument("batch", type=Path)
+    host = commands.add_parser("serve")
+    host.add_argument("batch", type=Path)
+    host.add_argument("--engine", type=Path)
     args = parser.parse_args()
+    if args.command == "serve":
+        return serve(args.batch, args.engine.resolve() if args.engine else None)
     if args.command == "review":
         return review(args.batch)
     if args.command == "score":

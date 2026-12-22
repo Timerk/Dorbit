@@ -29,6 +29,9 @@ jobs:
             /tests/verify_progression_test.py
             /scripts/flight_session.gd
             /.agents/skills/eval-dorbit/scripts/
+            /scripts/ammunition.gd
+            /scripts/quickslots.gd
+            /scripts/hud_scale.gd
             /docs/feedback/eval-dorbit/
             /tests/eval_dorbit_test.py
             /tools/
