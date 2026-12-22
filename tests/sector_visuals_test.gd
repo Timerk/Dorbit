@@ -929,7 +929,9 @@ func check_patrol_lighting(quarry: SectorBackdrop.PatrolQuarry) -> void:
 	view.add_child(swatch)
 	var plate := MeshInstance3D.new()
 	plate.mesh = quad
-	plate.material_override = OuterPatrol.machine("cutter", 0.3).material_override
+	var cutter := OuterPatrol.machine("cutter", 0.3)
+	plate.material_override = cutter.material_override
+	cutter.free()
 	plate.position.x = 32.0
 	view.add_child(plate)
 	await RenderingServer.frame_post_draw
