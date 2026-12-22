@@ -711,11 +711,22 @@ and current screenshots.
 ## Engineering
 
 At Outpost 01, open **Hangar > Engineering** and select an installed or stored
-laser, shield or engine. The [upgrade preview](sector-art/engineering.jpg)
-compares the current stat with the next level. **Held** shows your credit
-balance and Foundry stock. **Cost** shows what this upgrade consumes. The
-first upgrade permanently specializes that copy. Other copies of the same model
-can follow a different path.
+laser, shield or engine. Choose **Plan ranks** and select any future rank
+through +10, including locked ranks. Compare what each path adds to the item.
+**Total cost** covers every step from your current rank. **Missing** shows
+how many credits and materials you still need.
+
+Open **Details** for exact stats, holdings and Foundry recipes. Fitted copies
+show their effect on the whole ship. Stored copies affect only the item until
+you fit it. **Summary** returns to the same rank. **Back to gear** returns to
+the slots and inventory.
+
+Run the matching refineries in Foundry and leave the materials in storage.
+Each lost memory cuts credit fees by 5% up to 20%, with rounding at each step.
+
+The left card always quotes **one level**. Choose the path there and check the
+rank and specialization on **Upgrade**. The first purchase permanently sets
+that copy's path. Planning spends nothing and never changes the choice.
 
 | Equipment | First choice | Second choice |
 | --- | --- | --- |
@@ -723,8 +734,8 @@ can follow a different path.
 | Shield | Capacity stores more charge | Recovery improves regeneration |
 | Engine | Cruise improves normal and boost speeds | Sprint adds more speed during boost |
 
-Every purchase guarantees one level up to +10. Pay with credits, Prometid and
-Duranium from Foundry storage. Promerium joins the cost at +4 and Seprom at +6.
+Every purchase guarantees one level up to +10. Pay with credits, Emberglass and
+Jadesteel from Foundry storage. Sunsteel joins the cost at +4 and Violetite at +6.
 Archive three different survey sites to unlock purchases from +6 onward.
 The level and specialization follow the item through refitting, storage and
 trading. Trading for an upgraded copy does not transfer its owner's discoveries.
