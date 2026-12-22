@@ -22,6 +22,13 @@ uniform vec4 glow : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform sampler2D glow_map : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float glow_energy = 0.0;
 uniform bool glow_adds = false; // BaseMaterial3D's additive emission operator.
+// Baked surfaces of the authored aliens; see alien_hull.gdshader for the channels.
+uniform bool baked = false;
+uniform sampler2D surface_map : hint_default_white, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float paint_gain = 1.0;
+uniform float wear = 1.0;
+uniform vec4 bare_metal : source_color = vec4(0.62, 0.61, 0.59, 1.0);
+uniform vec4 vein_glow : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform vec3 uv_scale = vec3(1.0);
 uniform vec3 uv_offset = vec3(0.0);
 
@@ -135,20 +142,36 @@ void fragment() {
 	float h = clamp(heat, 0.0, 1.0);
 	float near = edge / span;
 	vec4 base = texture(paint_map, UV) * paint;
+	float shine = dot(texture(rough_map, UV), rough_channel) * roughness;
+	float metal = dot(texture(metal_map, UV), metal_channel) * metallic;
+	float shade = dot(texture(ao_map, UV), ao_channel);
+	vec3 veins = vec3(0.0);
+	if (baked) {
+		vec4 finish = texture(surface_map, UV2);
+		float tone = finish.a;
+		if (vein_glow.r + vein_glow.b > 0.0) {
+			veins = vein_glow.rgb * tone * tone * 1.6;
+			tone = 0.62;
+		}
+		float bare = finish.g * wear;
+		base.rgb = mix(base.rgb * paint_gain * (0.32 + 1.1 * tone), bare_metal.rgb * (0.55 + 0.5 * tone), bare);
+		shine = clamp(mix(roughness + (0.62 - tone) * 0.45, 0.36, bare * 0.8), 0.06, 1.0);
+		metal = mix(metallic, 0.62, bare);
+		shade = finish.r;
+	}
 	// Soot spreads from the break in patches and never quite covers the paint.
 	float soot = clamp(charring * 1.5 - (0.35 + 0.9 * coarse) * smoothstep(0.0, 0.22, near) - grain * 0.12, 0.0, 1.0);
 	float scorched = max(soot, (1.0 - smoothstep(0.0, 0.05 + 0.03 * coarse, near)) * min(1.0, charring * 6.0));
 	vec3 surface = mix(base.rgb, vec3(0.018, 0.016, 0.015) + base.rgb * 0.07, scorched * 0.93);
-	float shine = dot(texture(rough_map, UV), rough_channel) * roughness;
-	METALLIC = dot(texture(metal_map, UV), metal_channel) * metallic * (1.0 - 0.6 * scorched);
+	METALLIC = metal * (1.0 - 0.6 * scorched);
 	ROUGHNESS = mix(shine, 0.9, scorched);
 	SPECULAR = mix(specular, 0.25, scorched);
-	AO = dot(texture(ao_map, UV), ao_channel);
+	AO = shade;
 	NORMAL_MAP = texture(normal_map, UV).rgb;
 	NORMAL_MAP_DEPTH = normal_strength;
 	vec3 lamp = texture(glow_map, UV).rgb;
 	lamp = (glow_adds ? lamp + glow.rgb : lamp * glow.rgb) * glow_energy;
-	vec3 shining = lamp * power * (1.0 - scorched);
+	vec3 shining = (lamp + veins) * power * (1.0 - scorched);
 	// Hot metal: a bright lip, a wider dull band and a few cracks running inboard.
 	float band = fine * (0.0035 + 0.014 * h * h * (0.3 + 1.1 * coarse));
 	float lip = exp(-near / band);

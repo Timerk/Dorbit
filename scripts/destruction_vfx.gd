@@ -9,15 +9,6 @@ const WRECK_TOLERANCE: float = 0.01
 const SHOCKWAVE_DURATION: float = 0.58
 const FLASH_TINTS: Array[Color] = [Color("ffc46e"), Color("ffd59a"), Color("ffb35a")]
 const CHIP_SHAPES := ["fin", "wedge", "keel"]
-const HOOK_WIDTH := 0.645 # The Scout's wingspan as a share of its diagonal.
-
-
-## The loft's +Y is the painted face and +Z points down the blade.
-## Mount on the port side, facing out of the Scout's -Z nose.
-static func scout_mount(reach: float) -> Transform3D:
-	var width := float(Alien.VISUAL_DIAMETERS["Scout"]) * HOOK_WIDTH
-	var face := Basis(Vector3.LEFT, Vector3.FORWARD, Vector3.DOWN)
-	return Transform3D(face.scaled(Vector3.ONE * width * lerpf(0.33, 0.46, reach)), Vector3(-0.32, 0.09, -0.23) * width)
 
 
 static func explosion(parent: Node3D, location: Vector3, diameter: float, victim: SpaceShip = null) -> void:
@@ -359,84 +350,13 @@ const FRAGMENTS := {
 }
 
 
-## Front profiles of the runtime GLBs. Each row gives the distance down
-## the wing, inboard X and outboard X. Each pair shares its last/first
-## row, so the blade and shoulder mate before separating. The scout
-## curls back inward, the sentinel has a high fin and the heavy a
-## low, armoured shoulder. Loft both faces for the roll past the flash.
-const WING_SECTIONS := {
-	"sweep": {"depth": 0.14, "rows": [
-		Vector3(-0.57, -0.39, -0.18), Vector3(-0.49, -0.34, 0.09),
-		Vector3(-0.36, -0.47, 0.28), Vector3(-0.24, -0.51, 0.38),
-		Vector3(-0.06, -0.51, 0.46), Vector3(0.06, -0.42, 0.49),
-		Vector3(0.14, -0.09, 0.48), Vector3(0.36, 0.05, 0.51)]},
-	"sickle": {"depth": 0.14, "rows": [
-		Vector3(0.36, 0.05, 0.51), Vector3(0.53, 0.04, 0.48),
-		Vector3(0.73, -0.03, 0.40), Vector3(0.91, -0.23, 0.27),
-		Vector3(1.03, -0.42, 0.12), Vector3(1.14, -0.44, -0.15),
-		Vector3(1.27, -0.57, -0.49)]},
-}
-
-
 static func hull_fragment(shape: String) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	tool.set_smooth_group(-1)
-	if shape == "scout_hook":
-		append_wing(tool, WING_SECTIONS["sweep"])
-		append_wing(tool, WING_SECTIONS["sickle"])
-	else:
-		append_fragment(tool, shape)
+	append_fragment(tool, shape)
 	tool.generate_normals()
 	return tool.commit()
-
-
-## Loft a closed metal shell with individual raised enamel panels on
-## both faces. Vertex alpha tags the shell for the painted debris shader.
-static func append_wing(tool: SurfaceTool, section: Dictionary) -> void:
-	var rows: Array = section["rows"]
-	var depth: float = section["depth"]
-	# W runs from the torn edge to the painted rail on both sides.
-	# Leave mating surfaces cold until the joint actually fails.
-	var previous: Array[Vector4] = []
-	# V measures distance from the joint.
-	var top: float = rows[0].x
-	for row: Vector3 in rows:
-		var rail: Array[Vector4] = [
-			Vector4(row.y, depth, row.x, 0), Vector4(row.z, depth, row.x, 1),
-			Vector4(row.z, -depth, row.x, 1), Vector4(row.y, -depth, row.x, 0)]
-		if previous.is_empty():
-			wing_quad(tool, rail[3], rail[2], rail[1], rail[0], Color.BLUE, top)
-		else:
-			for index in 4:
-				var next := (index + 1) % 4
-				var a := previous[index]
-				var b := previous[next]
-				var c := rail[next]
-				var d := rail[index]
-				if index % 2 == 1:
-					wing_quad(tool, a, b, c, d, Color.BLACK, top)
-					continue
-				var center := (a + b + c + d) * 0.25
-				center.y += signf(a.y) * 0.12
-				var inner := [a.lerp(center, 0.18), b.lerp(center, 0.18), c.lerp(center, 0.18), d.lerp(center, 0.18)]
-				wing_quad(tool, a, b, inner[1], inner[0], Color.BLUE, top)
-				wing_quad(tool, b, c, inner[2], inner[1], Color.BLACK, top)
-				wing_quad(tool, c, d, inner[3], inner[2], Color.BLACK, top)
-				wing_quad(tool, d, a, inner[0], inner[3], Color.BLUE, top)
-				wing_quad(tool, inner[0], inner[1], inner[2], inner[3], Color.GREEN, top)
-		previous = rail
-	wing_quad(tool, previous[0], previous[1], previous[2], previous[3], Color.BLACK, top)
-
-
-static func wing_quad(tool: SurfaceTool, a: Vector4, b: Vector4, c: Vector4, d: Vector4, finish: Color, top: float) -> void:
-	for point: Vector4 in [a, b, c, a, c, d]:
-		# The Scout hook turns back across the root's X without sharing the cut.
-		var dye := Color.RED if point.x < -0.35 and point.z < 0.3 else finish
-		dye.a = 0.0
-		tool.set_color(dye)
-		tool.set_uv(Vector2(point.w, point.z - top))
-		tool.add_vertex(Vector3(point.x, point.y, point.z))
 
 
 ## RGB marks hot fractures, painted armour and bare bevels respectively.

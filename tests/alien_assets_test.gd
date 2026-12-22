@@ -30,8 +30,9 @@ func run() -> void:
 		root.add_child(server_alien)
 		check(server_alien.model == null and server_alien.get_child_count() == 1,
 			kind + " server creates only the gameplay collider")
-		check(not server_alien.is_processing(), kind + " server skips camera-dependent finish")
-		check(not ResourceLoader.has_cached("res://assets/aliens/%s.glb" % kind.to_lower()),
+		check(not server_alien.is_processing(), kind + " server skips presentation")
+		check(not ResourceLoader.has_cached("res://assets/aliens/%s.glb" % kind.to_lower())
+			and not ResourceLoader.has_cached("res://assets/aliens/%s-surface.png" % kind.to_lower()),
 			kind + " server does not load a visual asset")
 		var diameter := SectorVisuals.destruction_size(server_alien)
 		check(diameter > 0 and (not Alien.VISUAL_DIAMETERS.has(kind)
@@ -40,9 +41,6 @@ func run() -> void:
 		server_alien.free()
 	var preview := ContractPreview.new()
 	root.add_child(preview)
-	var camera := Camera3D.new()
-	root.add_child(camera)
-	camera.make_current()
 	var sizes: Array[float] = []
 	for kind: String in Alien.VISUAL_DIAMETERS:
 		var alien := Alien.new()
@@ -76,7 +74,8 @@ func run() -> void:
 		preview.show_kind(kind)
 		var preview_mesh := preview.model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 		check(preview_mesh.mesh == mesh, kind + " preview shares the actual encounter mesh")
-		check_flight_finish(alien, instance, preview_mesh, camera)
+		check_hull_finish(alien, instance, preview_mesh)
+		check_drive(alien, mesh)
 		check(preview.model.scale == alien.model.scale and preview.camera.size >= diameter * float(Alien.VISUAL_SCALE[kind]) * 0.7,
 			kind + " preview frames the same enlarged model")
 		check(preview.camera.position.length() > diameter * float(Alien.VISUAL_SCALE[kind]),
@@ -129,76 +128,73 @@ func run() -> void:
 		print("ALIEN_SIZE %s diameter=%.2f m" % [kind, diameter])
 		alien.free()
 	preview.free()
-	camera.free()
 	print("Alien asset checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
 
 
-func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstance3D, camera: Camera3D) -> void:
+## Flight and preview hulls draw the same shared surfaces over the untouched import.
+func check_hull_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstance3D) -> void:
 	var kind := alien.kind
-	var patrol := kind in ["Scout", "Sentinel", "Heavy", "Skirmisher", "Raider"]
-	check(alien.is_processing() == patrol, kind + " only tracks camera distance on the M1 and M2 patrol classes")
-	check(alien.model.find_children("*", "Light3D", true, false).is_empty(),
-		kind + " needs no additional lights")
-	var finishes := {}
+	check(alien.model.find_children("*", "Light3D", true, false).is_empty(), kind + " needs no additional lights")
+	var paint: ShaderMaterial
+	var maps := {}
 	for index in part.mesh.get_surface_count():
 		var source := part.mesh.surface_get_material(index) as BaseMaterial3D
-		var finish := part.get_surface_override_material(index) as BaseMaterial3D
-		check(preview.get_active_material(index) == source, kind + " preview keeps the imported finish")
-		if not patrol or source.resource_name not in ["Graphite armor", "Dark mechanical structure", "Gunmetal"]:
-			check(part.get_active_material(index) == source, kind + " keeps unaffected surfaces")
+		var finish := part.get_active_material(index)
+		check(preview.get_active_material(index) == finish, kind + " preview shares the flight finish")
+		if source.emission_enabled:
+			check(finish == source, kind + " keeps its imported optics")
 			continue
-		if finish != null:
-			finishes[source.resource_name] = finish
-			check(finish != source and not source.emission_enabled and finish.emission_enabled
-				and finish.albedo_texture == source.albedo_texture and finish.next_pass == null,
-				kind + " lifts existing surfaces in one pass without changing shared maps")
-	if not patrol:
+		var hull := finish as ShaderMaterial
+		check(hull != null and hull.shader == AlienFinish.SHADER, kind + " lights " + source.resource_name + " with the hull shader")
+		if hull == null:
+			continue
+		check(hull.get_shader_parameter("albedo_map") == source.albedo_texture, kind + " keeps its authored colours")
+		maps[hull.get_shader_parameter("surface_map")] = true
+		if source.resource_name.ends_with("coated armor"):
+			paint = hull
+	check(maps.size() == 1 and maps.keys()[0] is Texture2D, kind + " shares one baked surface map")
+	check(paint != null, kind + " has painted plates")
+	if paint == null:
 		return
-	check(finishes.size() == 3, kind + " defines the span, hooks and rim")
-	if finishes.size() != 3:
+	# The old finish multiplied paint by up to 4.2 as flat emission.
+	check(float(paint.get_shader_parameter("fill_near")) < 0.3 and float(paint.get_shader_parameter("rim_near")) < 0.3, kind + " lets the sector sun shade its paint up close")
+	var rim: Color = paint.get_shader_parameter("type_color")
+	var color: Color = Alien.TYPES[kind]["color"]
+	check(absf(rim.h - color.h) < 0.02 or absf(rim.h - color.h) > 0.98, kind + " keeps its identifying hue on the rim")
+	var arrays := part.mesh.surface_get_arrays(0)
+	check((arrays[Mesh.ARRAY_TEX_UV2] as PackedVector2Array).size() == (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size(),
+		kind + " has the second UV set its surface map needs")
+
+
+## Nozzle data has to match the modelled engines: every port sits over an aft emitter.
+func check_drive(alien: Alien, mesh: ArrayMesh) -> void:
+	var kind := alien.kind
+	var drive := alien.model.get_node_or_null("Drive") as AlienDrive
+	check(drive != null, kind + " has working drives")
+	if drive == null:
 		return
-	var rim: Color = finishes["Gunmetal"].emission
-	check(rim == Alien.FLIGHT_RIMS[kind], kind + " uses its flight rim on the gunmetal")
-	if kind in ["Skirmisher", "Raider"]:
-		check(rim.g > 0.85 and rim.b > rim.r and (rim.g > rim.b) == (kind == "Skirmisher"),
-			kind + " keeps its distinct cool silhouette over the quarry")
-	elif kind == "Heavy":
-		check(rim.b > rim.r and rim.r > rim.g, "Heavy keeps violet shoulders in shadow")
-	else:
-		check(rim.r > rim.g and (rim.g > 0.5 if kind == "Scout" else rim.g < 0.35),
-			kind + " carries its amber or red paint to the wing edges")
-	check(finishes["Graphite armor"].emission.get_luminance() > finishes["Dark mechanical structure"].emission.get_luminance(),
-		kind + " keeps the hooks darker than the wing")
-	var body := alien.transform
-	for distance in [110.0, 125.0, 145.0, 85.0, 30.0]:
-		camera.position = alien.global_position + Vector3.FORWARD * distance
-		alien._process(0.0)
-		if kind == "Skirmisher":
-			check(alien.transform == body, "The wing presentation leaves the Skirmisher's aim and collision alone")
-			var pitch := alien.model.rotation.x
-			if distance >= 110.0:
-				var bounds := part.get_aabb()
-				check(pitch < 0.0 and (alien.model.transform * bounds).size.y > bounds.size.y * 2.0,
-					"The distant Skirmisher shows its upper wings head-on")
-			elif distance == 85.0:
-				check(pitch < 0.0 and pitch > deg_to_rad(-10.0), "Skirmisher levels out during the approach")
-			else:
-				check(alien.model.basis.is_equal_approx(Basis.IDENTITY), "Close Skirmisher restores its original pose")
-		for finish: BaseMaterial3D in finishes.values():
-			var energy := finish.emission_energy_multiplier
-			if distance >= 110.0:
-				check(energy >= 0.6 and energy <= 1.0, kind + " uses bounded combat fill")
-			elif distance == 85.0:
-				check(energy > 0.0 and energy < 0.6, kind + " fades the fill on approach")
-			else:
-				check(is_zero_approx(energy), kind + " restores close-up shading")
+	var ports: Array = AlienDrive.NOZZLES[kind]["ports"]
+	check(drive.multimesh == AlienDrive.layout(kind) and drive.multimesh.instance_count == ports.size(),
+		kind + " draws all its nozzles at once from a shared layout")
+	var bounds := mesh.get_aabb()
+	var lights := PackedVector3Array()
+	for index in mesh.get_surface_count():
+		if mesh.surface_get_material(index).resource_name.ends_with("emission"):
+			lights.append_array(mesh.surface_get_arrays(index)[Mesh.ARRAY_VERTEX])
+	for port: Array in ports:
+		var place := Vector3(port[0], port[1], port[2])
+		var radius: float = port[3]
+		var seated := false
+		for light in lights:
+			if Vector2(light.x - place.x, light.y - place.y).length() < radius * 1.3 and light.z < place.z and light.z > place.z - radius * 2.5:
+				seated = true
+				break
+		check(seated, kind + " plume leaves a modelled emitter")
+		check(place.z > bounds.end.z - bounds.size.z * 0.18 and place.z < bounds.end.z + radius, kind + " plume starts at the stern")
 
 
 func check_finish(kind: String, mesh: ArrayMesh) -> void:
-	var light_hull := kind in ["Scout", "Sentinel"]
-	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
-	var diffuse_graphite := false
 	var textures := {}
 	var painted := false
 	var luminous := false
@@ -232,30 +228,12 @@ func check_finish(kind: String, mesh: ArrayMesh) -> void:
 			kind + " shares metallic and roughness maps")
 		if material.resource_name.ends_with("coated armor"):
 			painted = material.clearcoat_enabled
-			# Vashar armor keeps a low lift so near-black crystal contrasts with its violet seams.
-			var minimum_lift := 2.0 if kind in ["Scout", "Sentinel", "Heavy"] else (0.1 if kind in GalaxyGates.arena_kinds() else 0.3)
-			if light_hull:
-				minimum_lift = 2.0 if compatibility else 3.5
-				check(material.emission_energy_multiplier <= (2.5 if compatibility else 4.5),
-					kind + " limits plate brightness to preserve paint detail")
-			check(material.emission_enabled and material.emission == Color.WHITE
-				and material.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY
-				and material.emission_energy_multiplier >= minimum_lift
-				and material.emission_texture == material.albedo_texture,
-				kind + " textured armor remains visible without direct light or bloom")
-		elif light_hull and material.resource_name == "Graphite armor":
-			diffuse_graphite = material.metallic < 0.6 and not material.emission_enabled
+			check(not material.emission_enabled, kind + " paint does not glow by itself")
 		elif material.resource_name.ends_with("sensor emission") and material.emission_enabled:
 			luminous = true
-			if light_hull:
-				check(material.emission_energy_multiplier >= (2.0 if compatibility else 3.5)
-					and material.emission.r > material.emission.g and material.emission.g > material.emission.b,
-					kind + " keeps warm, bright optics and exhausts")
 			for vertex in vertices:
 				forward_optics = forward_optics or vertex.z < bounds.position.z + .04
 				rear_exhaust = rear_exhaust or vertex.z > bounds.end.z - bounds.size.length() * .08
-	if light_hull:
-		check(diffuse_graphite, kind + " graphite catches diffuse light without glowing")
 	check(textures.size() == 3 and painted and luminous, kind + " retains three shared maps, coated armor and emission")
 	# Vashar crystals are deliberately low-poly faceted hulls without forward optics.
 	var vashar := kind in GalaxyGates.arena_kinds()
