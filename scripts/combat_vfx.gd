@@ -306,9 +306,11 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 			pulse.extra_cull_margin = radius
 			if not shatter:
 				SectorVisuals.effect_light(effect, direction * radius, Color("409aff"), radius * 2.8, 1.2, 0.17)
-		elif ship is Alien and Alien.SHIELD_RADII.has(ship.kind):
+		elif ship is Alien:
 			# Stretch the shell over the hull and express the contact on the unit sphere.
-			pulse.basis = ship.global_basis * Basis.from_scale(Alien.SHIELD_RADII[ship.kind] * Alien.VISUAL_SCALE[ship.kind] * (1.04 if shatter else 1.0))
+			effect.shells.append(pulse)
+			effect.shell_scale = 1.04 if shatter else 1.0
+			pulse.basis = SectorVisuals.shield_basis(ship) * Basis.from_scale(Vector3.ONE * effect.shell_scale)
 			pulse.set_instance_shader_parameter("hit_direction", (pulse.basis.inverse() * direction).normalized())
 		else:
 			pulse.set_instance_shader_parameter("hit_direction", direction)
@@ -316,7 +318,9 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 			pulse.set_instance_shader_parameter("lift", 0.10 if drawn else 0.35)
 			pulse.extra_cull_margin = radius * 0.4
 			if ship is Alien:
-				var surge := SectorVisuals.effect_mesh(effect, "glow", "surge_material", Vector3.ZERO, Vector3.ONE * radius)
+				var surge := SectorVisuals.effect_mesh(effect, "glow", "surge_material", Vector3.ZERO, Vector3.ONE)
+				effect.shells.append(surge)
+				surge.basis = pulse.basis
 				surge.extra_cull_margin = radius * (6.0 if shatter else 2.5)
 				surge.set_instance_shader_parameter("hit_direction", direction)
 				surge.set_instance_shader_parameter("shatter", 1.0 if shatter else 0.0)
@@ -376,7 +380,12 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 static func shield_break(effect: CombatEffect, ship: Node3D, location: Vector3, direction: Vector3, radius: float, quality: int, crest: MeshInstance3D = null) -> void:
 	var shards := SectorVisuals.effect_mesh(effect, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE)
 	shards.name = "ShieldShards"
-	shards.basis = shield_frame(direction).scaled(Vector3.ONE * radius * 1.04)
+	if ship is Alien:
+		# The shards leave the same stretched surface the shell was drawn on.
+		var shape := SectorVisuals.shield_basis(ship)
+		shards.basis = shape * shield_frame((shape.inverse() * direction).normalized()) * Basis.from_scale(Vector3.ONE * 1.04)
+	else:
+		shards.basis = shield_frame(direction).scaled(Vector3.ONE * radius * 1.04)
 	if crest != null:
 		shards.basis = crest.basis
 		shards.extra_cull_margin = radius

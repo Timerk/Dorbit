@@ -22,6 +22,9 @@ var age: float = 0.0
 var lifetime: float = 0.0
 ## A laser beam, as opposed to the other transient feedback.
 var laser := false
+## An alien's fitted shield and the wave around it, which turn and lean with the hull.
+var shells: Array[MeshInstance3D] = []
+var shell_scale := 1.0
 ## Destruction blasts: the blast size, and the wreck a later death
 ## snapshot may still confirm with the ship's hull and motion.
 var diameter := 0.0
@@ -100,6 +103,8 @@ func _process(delta: float) -> void:
 		return
 	if beam == null:
 		global_position = model.global_position if model != null else ship.global_position
+	for shell in shells:
+		shell.basis = SectorVisuals.shield_basis(ship as Alien) * Basis.from_scale(Vector3.ONE * shell_scale)
 	if is_instance_valid(contact):
 		if model != null:
 			contact.global_position = model.to_global(contact_offset) if on_hull else model.global_position + contact_offset
