@@ -884,7 +884,8 @@ raw collectors, four refineries and Catalyst. Exact recipes are 20 Cinderite +
 virtual throughput, consumed before real Chalksalt. Virtual support never becomes
 stock, cargo or saleable ore. Lower Catalyst limits throughput rather than upgrades.
 
-The approved read-only Foundry forecast projects production, consumption, stock
+The read-only Foundry forecast opens with stock trends and supply warnings.
+Its detail view shows production, consumption, stock
 and storage limits over 24 hours from the latest snapshot. Pilots can trace
 recipes in both directions and inspect bottlenecks and suggested upgrades.
 Estimates have no effect on authoritative industry or orders.

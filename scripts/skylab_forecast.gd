@@ -116,7 +116,7 @@ func _step() -> void:
 	if boundary >= _event: _refresh_conditions()
 
 
-func _limit(ore: String) -> String:
+func limit(ore: String) -> String:
 	var row: Dictionary = rows[ore]
 	var limits: Dictionary = row["limits"]
 	if limits.is_empty() or row["potential"] - row["made"] < 1.0: return ""
@@ -144,12 +144,13 @@ func _action(ore: String) -> String:
 		var fix := _upgrade("solar") if solar["enabled"] else "Switch on Solar."
 		return "%s needs %d more power. %s" % [Skylab.MODULES[id], _missing_power[id], fix]
 	if module["upgrade"] != null: return _upgrade(id)
-	var limit := _limit(ore)
-	if limit == "storage": return "Ship out %s. %s" % [CargoResources.TYPES[ore]["name"], _upgrade("storage")]
-	if not limit.is_empty(): return _action(limit)
+	var cause := limit(ore)
+	if cause == "storage": return "Ship out %s. %s" % [CargoResources.TYPES[ore]["name"], _upgrade("storage")]
+	if not cause.is_empty(): return _action(cause)
 	return _upgrade(id)
 
 
+## Lead with the action. A second line gives context when needed.
 func advice(ore: String) -> String:
 	var row: Dictionary = rows[ore]
 	var module: Dictionary = source["modules"][row["plant"]]
@@ -159,9 +160,9 @@ func advice(ore: String) -> String:
 		return "Short %d power now. Scheduled upgrades restore power." % module["missing_power"]
 	if ore == CHALK:
 		return "Only stored Chalksalt can ship. Catalyst supplies virtual units first."
-	var limit := _limit(ore)
-	if limit == "storage": return "Output space limits production. " + _action(ore)
-	if not limit.is_empty():
+	var cause := limit(ore)
+	if cause == "storage": return _action(ore) + "\nStorage limits production."
+	if not cause.is_empty():
 		# A tie between stopped suppliers needs more than the first remedy.
 		var stopped := PackedStringArray()
 		for input: String in row["inputs"]:
@@ -171,13 +172,13 @@ func advice(ore: String) -> String:
 			if supplier["level"] > 0 and not supplier["enabled"]:
 				stopped.append(Skylab.MODULES[id])
 		if stopped.size() > 1:
-			return "Inputs run short. Switch on %s and %s." % [", ".join(stopped.slice(0, -1)), stopped[-1]]
-		var name: String = CargoResources.TYPES[limit]["name"]
-		if limit == CHALK: name = "Catalyst or Chalksalt"
-		if rows[limit]["low"] > 0 and limit != CHALK:
-			return "%s falls below %d in %s. %s" % [name, row["inputs"][limit], SkylabMenu.duration(rows[limit]["low"]), _action(limit)]
-		return "Short of %s (%d per batch). %s" % [name, row["inputs"][limit], _action(limit)]
+			return "Switch on %s and %s." % [", ".join(stopped.slice(0, -1)), stopped[-1]]
+		var name: String = CargoResources.TYPES[cause]["name"]
+		if cause == CHALK: name = "Catalyst or Chalksalt"
+		if rows[cause]["low"] > 0 and cause != CHALK:
+			return "%s\n%s falls below %d in %s." % [_action(cause), name, row["inputs"][cause], SkylabMenu.duration(rows[cause]["low"])]
+		return "%s\nShort of %s (%d per batch)." % [_action(cause), name, row["inputs"][cause]]
 	for product: String in rows:
-		if _limit(product) == ore:
-			return "%s needs more %s. %s" % [CargoResources.TYPES[product]["name"], CargoResources.TYPES[ore]["name"], _action(ore)]
-	return "No sustained production constraint expected."
+		if limit(product) == ore:
+			return "%s\n%s needs more %s." % [_action(ore), CargoResources.TYPES[product]["name"], CargoResources.TYPES[ore]["name"]]
+	return "No lasting shortage expected."

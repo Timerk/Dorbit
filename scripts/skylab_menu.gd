@@ -17,6 +17,7 @@ var canvas: Control
 var ore_strip: HBoxContainer
 var ore_labels: Dictionary = {}
 var buttons: Dictionary = {}
+var stock_bars: Dictionary = {}
 var detail: PanelContainer
 var tabs: TabContainer
 var selected := "basic"
@@ -77,13 +78,24 @@ func _ready() -> void:
 		var cell := StationUi.card(ore_strip)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var content := StationUi.rows(cell, 7)
+		content.add_theme_constant_override("separation", 3)
 		var header := HBoxContainer.new()
 		content.add_child(header)
 		mineral(header, resource, Vector2(25, 27))
-		var name_label := StationUi.text(header, CargoResources.TYPES[resource]["name"], 15)
+		var name_label := StationUi.text(header, CargoResources.TYPES[resource]["name"], 16)
+		name_label.add_theme_font_override("font", StationUi.BOLD)
 		name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		ore_labels[resource] = StationUi.text(content, "", 15, StationUi.MUTED)
 		ore_labels[resource].autowrap_mode = TextServer.AUTOWRAP_OFF
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.custom_minimum_size.y = 4
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = CargoResources.TYPES[resource]["color"]
+		bar.add_theme_stylebox_override("fill", fill)
+		content.add_child(bar)
+		stock_bars[resource] = bar
 	canvas = Control.new()
 	canvas.custom_minimum_size = Vector2(1100, 625)
 	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -98,6 +110,7 @@ func _ready() -> void:
 	for id: String in Skylab.MODULES:
 		var button := Button.new()
 		button.toggle_mode = true
+		StationUi.inspection_cursor(button)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.add_theme_font_size_override("font_size", 16)
 		button.custom_minimum_size = Vector2(174, 42)
@@ -117,6 +130,7 @@ func _ready() -> void:
 	status = StationUi.text(footer, "", 15, StationUi.MUTED)
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	forecast_button = StationUi.button(footer, "24h forecast", show_forecast)
+	forecast_button.custom_minimum_size.x = 178
 	forecast_button.disabled = true
 	StationUi.primary(forecast_button)
 	preview_max = StationUi.button(footer, "Preview: Max Foundry", func(): sector.session.combat.request_lab("test_skylab_max"))
@@ -147,6 +161,7 @@ func _ready() -> void:
 func mineral(parent: Node, resource: String, dimensions := Vector2(28, 28)) -> void:
 	var image := TextureRect.new()
 	image.texture = load("res://assets/ui/resources/%s.png" % resource)
+	image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	image.custom_minimum_size = dimensions
@@ -188,6 +203,7 @@ func build_detail() -> void:
 	var heading := HBoxContainer.new()
 	rows.add_child(heading)
 	detail_title = StationUi.text(heading, "", 25, StationUi.AMBER)
+	detail_title.add_theme_font_override("font", StationUi.BOLD)
 	detail_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	StationUi.button(heading, "Close", func(): detail.hide())
 	tabs = TabContainer.new()
@@ -341,6 +357,7 @@ func show_forecast() -> void:
 	forecast.show()
 	var fallback := SkylabForecast.CHALK if selected == "xeno" else SkylabForecast.SUN
 	forecast.select_resource(Skylab.OUTPUT.get(selected, Skylab.COLLECTORS.get(selected, fallback)))
+	MenuMotion.fade_in(forecast, MenuMotion.PAGE_FADE, 0, MenuMotion.CARD_ALPHA)
 	forecast.refresh(snapshot)
 
 
@@ -450,6 +467,7 @@ func flow_card(parent: Node, resource: String, role: String) -> void:
 	var rows := StationUi.rows(card, 6)
 	mineral(rows, resource, Vector2(48, 48))
 	var name_label := StationUi.text(rows, CargoResources.TYPES[resource]["name"], 20, CargoResources.TYPES[resource]["color"])
+	name_label.add_theme_font_override("font", StationUi.BOLD)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var value := StationUi.text(rows, "", 16)
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -494,6 +512,8 @@ func _process(delta: float) -> void:
 	if forecast.visible: return
 	for resource: String in Skylab.RESOURCES:
 		ore_labels[resource].text = "%s / %s" % [StationShop.credits_text(int(snapshot["inventory"][resource])), StationShop.credits_text(int(snapshot["capacities"][resource]))]
+		stock_bars[resource].max_value = snapshot["capacities"][resource]
+		stock_bars[resource].value = snapshot["inventory"][resource]
 		ore_labels[resource].tooltip_text = "Separate capacity · Last-minute net: %+.1f / hour" % snapshot["net_per_hour"][resource]
 	for id: String in buttons:
 		var module: Dictionary = snapshot["modules"][id]
@@ -521,8 +541,8 @@ func update_detail() -> void:
 	var wallet := int(snapshot["credits"])
 	detail_title.text = Skylab.MODULES[selected]
 	var reasons := PackedStringArray(module["blockers"])
-	var state := ", ".join(reasons).replace("blocked-", "").replace("-", " ") if not reasons.is_empty() else "Running"
-	info.text = state.capitalize()
+	var state := ", ".join(reasons) if not reasons.is_empty() else "Running"
+	info.text = state.replace("blocked-input", "waiting for materials").replace("blocked-no-power", "insufficient power").replace("blocked-output-full", "storage full").capitalize()
 	info.add_theme_color_override("font_color", StationUi.MUTED if reasons.is_empty() else StationUi.AMBER)
 	module_level.text = "Lv %d" % module["level"]
 	if module["upgrade"] != null: module_level.text += " → %d" % module["upgrade"]["targetLevel"]

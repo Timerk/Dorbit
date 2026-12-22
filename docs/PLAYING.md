@@ -774,12 +774,17 @@ Review captures show the [full cargo panel](feedback/resources-full-hold.png), [
 
 ## Foundry production forecast
 
-Open **Foundry > 24h forecast** to compare production, consumption, net change
-and remaining stock. **First full** includes hitting capacity before refining
+Open **Foundry > 24h forecast** to compare current stock, net change and
+projected stock. Each trend shows hourly stock relative to its own peak.
+**Low** means there will be too little for a batch. **Empty** means zero.
+Select any part of a row to see the suggested action and follow the recipe.
+
+Open **Details** for production, consumption and exact forecast times.
+**First full** includes hitting capacity before refining
 in the same minute. **First empty** uses stock after refining. **Now** means
 the bin already meets that condition and a dash means no crossing in 24 hours.
 
-Select an ore to see hourly stock and advice. Follow **Inputs** or **Feeds**
+Follow **Inputs** or **Feeds**
 by click or Tab and Enter. Quantities are per unit of output. Sunsteel uses
 virtual Catalyst first, then stored Chalksalt. **Back to modules** returns to
 the same controls. Planning never places an order.

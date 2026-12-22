@@ -111,6 +111,22 @@ func run() -> void:
 		await settle()
 		await capture(client, "skylab-%s-upgrade-960" % module_id)
 	menu.detail.hide()
+	# Check the widest stock counts on the narrowest screen using a private copy.
+	var max_pilot := delivered.duplicate(true)
+	Skylab.preview_max(max_pilot["skylab"])
+	menu.snapshot = Skylab.snapshot(max_pilot, Skylab.now())
+	menu.refresh_clock = 0
+	await settle()
+	check(menu.stock_bars["prometium"].ratio == 1.0, "Full storage fills the matching meter")
+	await click(client, menu.forecast_button)
+	await wait_until(func(): return menu.forecast.result != null, 5, "Max Foundry forecast loads")
+	await click(client, menu.forecast.details_button)
+	for ore: String in Skylab.RESOURCES:
+		var row: Button = menu.forecast.buttons[ore]
+		for cell: Label in menu.forecast.cells[ore]:
+			check(row.get_global_rect().grow(1).encloses(cell.get_global_rect()), "Large stock counts fit the %s row" % ore)
+	await capture(client, "foundry-full-960")
+	await click(client, menu.forecast.back_button)
 	menu.snapshot = Skylab.screenshot_snapshot(Skylab.now())
 	menu.received_at = Time.get_ticks_msec()
 	menu.refresh_clock = 0
@@ -145,9 +161,21 @@ func check_forecast(client: Sector, width: int) -> void:
 	if not await wait_until(func(): return view.result != null, 5, "Forecast loads from the live snapshot"): return
 	await settle()
 	check(view.selected == "prometid" and not menu.detail.is_visible_in_tree(), "Planning starts with the open refinery and hides its actions")
+	check(view.outlooks["prometid"].is_visible_in_tree() and not view.cells["prometid"][1].is_visible_in_tree(), "Forecast opens on the stock outlook")
 	if width == 960:
 		check(view.result.advice("prometid").contains("Switch on Frostspar Collector"), "Planner responds to disabling a shared input")
+		# A settlement before the toggle can leave less than a batch in the bin.
+		var warning := "Empty in" if view.result.rows["endurium"]["stock"] == 0 else "Low in"
+		check(view.outlooks["endurium"].text.begins_with(warning) and view.outlooks["prometid"].text == "Needs Frostspar", "Rows distinguish a depleted bin from a partial batch")
+		check(view._advice.text == "Switch on Frostspar Collector." and view._reason.text.contains("below 10"), "The remedy leads the shortage explanation")
 		await capture(client, "foundry-shortage-960")
+	await click(client, view.details_button)
+	check(view.cells["prometid"][1].is_visible_in_tree() and not view.outlooks["prometid"].visible and view.selected == "prometid", "Details retain the active selection and show production")
+	await capture(client, "foundry-details-%d" % width)
+	await click(client, view.details_button)
+	await click(client, view.cells["prometium"][4])
+	check(view.selected == "prometium" and view.buttons["prometium"].has_focus(), "The whole forecast row is a target")
+	await click(client, view.buttons["prometid"])
 	await click(client, view.links["endurium"])
 	check(view.selected == "endurium" and view.links.has("prometid") and view.links.has("duranium"), "Shared Frostspar leads to both consumers")
 	await click(client, view.links["duranium"])
@@ -166,11 +194,12 @@ func check_forecast(client: Sector, width: int) -> void:
 		check(view.get_global_rect().encloses(link.get_global_rect()), "All chain links stay accessible")
 	await capture(client, "foundry-forecast-%d" % width)
 	await click(client, view.links["xenomit"])
+	await click(client, view.details_button)
 	check(view.selected == "xenomit" and view.cells["xenomit"][1].text == "0", "Virtual support never fills physical stock")
 	var prior := view.result
 	client.session.combat.request_lab()
 	await wait_until(func(): return view.result != prior, 5, "Server updates refresh estimates")
-	check(view.selected == "xenomit" and menu.snapshot["revision"] == revision, "Refresh keeps selection without an economy command")
+	check(view.selected == "xenomit" and view.details_button.button_pressed and menu.snapshot["revision"] == revision, "Refresh keeps the view and selection without an economy command")
 	await click(client, view.back_button)
 	check(menu.detail.is_visible_in_tree() and menu.selected == "prometidRefinery" and menu.forecast_button.has_focus(), "Back restores the original module and safe focus")
 	menu.detail.hide()
