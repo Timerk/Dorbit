@@ -537,6 +537,18 @@ static func shield_radius(ship: Node3D) -> float:
 	return 3.6
 
 
+## Distance from the ship's centre to its drawn shield along a world direction.
+static func shield_reach(ship: Node3D, direction: Vector3) -> float:
+	if ship is Alien and Alien.SHIELD_RADII.has(ship.kind):
+		return ellipsoid_reach(ship, Alien.SHIELD_RADII[ship.kind], direction)
+	return shield_radius(ship)
+
+
+static func ellipsoid_reach(ship: Alien, radii: Vector3, direction: Vector3) -> float:
+	var ray := ship.global_basis.inverse() * direction / radii
+	return float(Alien.VISUAL_SCALE[ship.kind]) / maxf(ray.length(), 0.001)
+
+
 ## Cache the imported hull only. Runtime trails and impact marks must not
 ## move HUD brackets or change the next cosmetic point of contact.
 static func hull_bounds(model: Node3D) -> AABB:
@@ -566,6 +578,8 @@ static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
 			var radii := box.size * 0.1
 			var ray := model.global_basis.inverse() * direction
 			return pilot_hit_center(ship) + direction * (1.0 / (ray / radii).length() + HULL_FLASH_OFFSET)
+	if ship is Alien and Alien.HULL_RADII.has(ship.kind) and not direction.is_zero_approx():
+		return direction * (ellipsoid_reach(ship, Alien.HULL_RADII[ship.kind], direction) + HULL_FLASH_OFFSET)
 	# Visual mesh bounds approximate the surface, so sparks are not buried in long noses.
 	# This ray never touches the physics world or participates in damage validation.
 	var distance := 0.0
