@@ -37,7 +37,7 @@ func run() -> void:
 	for argument in OS.get_cmdline_user_args():
 		var name := argument.trim_prefix("--").get_slice("=", 0)
 		if options.has(name):
-			options[name] = int(argument.get_slice("=", 1))
+			options[name] = int(argument.get_slice("=", 1)) if "=" in argument else 1
 	OfflineAuthority.discard_save()
 	client = instantiate_sector()
 	client.offline = true

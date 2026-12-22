@@ -20,7 +20,7 @@ func check(ok: bool, message: String) -> void:
 
 func inspect(directory: String) -> void:
 	for filename in DirAccess.get_files_at(directory):
-		if not filename.ends_with(".png"):
+		if not (filename.ends_with(".png") or filename.ends_with(".webp") and "/sector/lane" in directory):
 			continue
 		var path := directory.path_join(filename)
 		var config := ConfigFile.new()
