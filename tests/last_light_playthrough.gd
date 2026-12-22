@@ -82,6 +82,7 @@ func run() -> void:
 	await create_timer(1.0).timeout
 	check(not is_instance_valid(client.story_sites.spores), "The sample ends the contaminated wake")
 	await capture("sample")
+	await create_timer(3.0).timeout
 	client.queue_free()
 	await process_frame
 	finish()
@@ -100,6 +101,10 @@ func follow_float(mission: int) -> void:
 	var previous := Story.site_position(client.story_site())
 	var actions := ["strafe_right", "strafe_left", "move_up", "move_down", "backward", "forward"]
 	var sampling := false
+	var test_reentry := "--reacquire" in OS.get_cmdline_user_args()
+	var break_lock := false
+	var left_field := false
+	var nav := client.hud.navigation
 	var steering := InputEventAction.new()
 	steering.action = "steer"
 	steering.pressed = true
@@ -122,7 +127,15 @@ func follow_float(mission: int) -> void:
 		pilot.handle_mouse(motion)
 		var drift := (target - previous) * Engine.physics_ticks_per_second
 		previous = target
-		var desired := (drift + facing * (offset.length() - 24.0)).limit_length(pilot.cruise_speed)
+		if test_reentry and not left_field and client.story_sites.scan_seconds >= 0.65:
+			break_lock = true
+		if break_lock and offset.length() >= 48.0:
+			break_lock = false
+			left_field = true
+			check(not nav.objective_hint(site, offset).contains("MATCH DRIFT"), "Leaving the field restores the bearing")
+			print("Lost lock / frame ", Engine.get_frames_drawn())
+		var gap := 85.0 if break_lock else 24.0
+		var desired := (drift + facing * (offset.length() - gap)).limit_length(pilot.cruise_speed)
 		var thrust := pilot.basis.inverse() * desired / pilot.cruise_speed
 		for i in actions.size():
 			var strength := thrust[i / 2] * (1 if i % 2 == 0 else -1)
@@ -134,8 +147,13 @@ func follow_float(mission: int) -> void:
 			print("Float / frame ", Engine.get_frames_drawn(), " / range ", offset.length(), " / scan ", client.story_sites.scan_seconds, " / hull ", pilot.hull)
 		if not sampling and client.story_sites.scan_seconds > 2.0:
 			sampling = true
+			check(nav.objective_hint(site, offset).begins_with("MATCH DRIFT  2/7"), "Compass shows the sampling timer during contact")
+			for contact in nav.contacts():
+				if contact["ship"] is Alien:
+					check(contact["color"] == FlightHud.RED, "Hostile contacts match the radar key")
 			await capture("float")
 		await physics_frame
+	check(sampling and (not test_reentry or left_field), "Sampling acquired after the approach")
 	steering.pressed = false
 	pilot.handle_mouse(steering)
 	for action in actions:

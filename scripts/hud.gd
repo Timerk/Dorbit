@@ -2336,7 +2336,7 @@ func readout_status_height(width: float, unit: float) -> float:
 
 
 func alien_marker(enemy: Alien) -> void:
-	marker(enemy.global_position, "HOSTILE %s %d%s" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, " / RETURNING" if enemy.returning else ""], AMBER if sector.target == enemy else enemy.tuning()["color"], sector.target == enemy, enemy, sector.target == enemy)
+	marker(enemy.global_position, "HOSTILE %s %d%s" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, " / RETURNING" if enemy.returning else ""], AMBER if sector.target == enemy else RED, sector.target == enemy, enemy, sector.target == enemy)
 
 
 func boundary_remaining() -> float:

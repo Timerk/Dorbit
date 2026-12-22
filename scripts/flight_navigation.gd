@@ -387,7 +387,7 @@ func build_contacts() -> Array[Dictionary]:
 		result.append({"key": "story_" + site["id"], "name": "Objective: " + site["site"], "position": Story.site_position(site), "color": StorySites.GOLD, "ship": null})
 	for enemy: Alien in sector.aliens.values():
 		if enemy.alive and enemy.visible:
-			result.append({"key": "alien%d" % enemy.alien_id, "name": "%s %d" % [enemy.kind, enemy.alien_id % 100 + 1], "position": enemy.position, "color": enemy.tuning()["color"], "ship": enemy})
+			result.append({"key": "alien%d" % enemy.alien_id, "name": "%s %d" % [enemy.kind, enemy.alien_id % 100 + 1], "position": enemy.position, "color": FlightHud.RED, "ship": enemy})
 	if sector.session.active:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
@@ -1152,6 +1152,19 @@ func compact_guidance(selected: Dictionary) -> bool:
 	return not hud.update_lock_edge(hud.project(target.global_position), behind)
 
 
+## Crossing a hoop and holding a moving sample require different inputs,
+## even when both targets are centered on the compass.
+func objective_hint(site: Dictionary, local: Vector3) -> String:
+	if site.get("drift", false) and local.length() <= site["radius"]:
+		var seconds := mini(floori(sector.story_sites.scan_seconds), int(site["required"]))
+		return "MATCH DRIFT  %d/%d S" % [seconds, site["required"]]
+	# Off-centre approaches can still clear a speed gate. A last-metre
+	# correction can steer a pilot out of an otherwise valid pass.
+	if site.has("speed") and local.z <= 0.0 and Vector2(local.x, local.y).length() < float(site["radius"]) * 0.85:
+		return "HOLD COURSE" if sector.player.velocity.length() >= float(site["speed"]) else "REACH %d M/S" % site["speed"]
+	return turn_hint(local)
+
+
 func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	var hud := sector.hud
 	var rect := guidance_rect()
@@ -1187,12 +1200,8 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		draw_circle(dot, 6, hud.tone(Color(color, 0.2)))
 		draw_circle(dot, 3.5, hud.tone(color))
 	var hint := turn_hint(local)
-	if selected["key"].begins_with("story_") and local.z <= 0.0:
-		var site := sector.story_site()
-		# An off-centre approach can still clear the hoop. Calling for a turn
-		# in the last few metres risks steering a pilot out of a valid pass.
-		if site.has("speed") and Vector2(local.x, local.y).length() < float(site["radius"]) * 0.85:
-			hint = "HOLD COURSE" if sector.player.velocity.length() >= float(site["speed"]) else "REACH %d M/S" % site["speed"]
+	if selected["key"].begins_with("story_"):
+		hint = objective_hint(sector.story_site(), local)
 	elif selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
 		hint = "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
