@@ -70,14 +70,15 @@ func run() -> void:
 			kind + " keeps its configured collision sphere")
 		check(alien.hull == Alien.TYPES[kind]["hull"] and alien.shield == Alien.TYPES[kind]["shield"]
 			and alien.laser_damage == Alien.TYPES[kind]["damage"], kind + " keeps combat tuning")
-		if Alien.NOZZLES.has(kind):
+		if Alien.MUZZLES.has(kind):
 			check_sylith(alien, instance)
 		else:
 			check_finish(kind, mesh)
 		preview.show_kind(kind)
 		var preview_mesh := preview.model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 		check(preview_mesh.mesh == mesh, kind + " preview shares the actual encounter mesh")
-		check_hull_finish(alien, instance, preview_mesh)
+		if not Alien.MUZZLES.has(kind):
+			check_hull_finish(alien, instance, preview_mesh)
 		check_drive(alien, mesh)
 		check(preview.model.scale == alien.model.scale and preview.camera.size >= diameter * float(Alien.VISUAL_SCALE[kind]) * 0.7,
 			kind + " preview frames the same enlarged model")
@@ -183,7 +184,7 @@ func check_drive(alien: Alien, mesh: ArrayMesh) -> void:
 	var bounds := mesh.get_aabb()
 	var lights := PackedVector3Array()
 	for index in mesh.get_surface_count():
-		if mesh.surface_get_material(index).resource_name.ends_with("emission"):
+		if mesh.surface_get_material(index).resource_name.ends_with("emission") or mesh.surface_get_material(index).resource_name == "Resonance light":
 			lights.append_array(mesh.surface_get_arrays(index)[Mesh.ARRAY_VERTEX])
 	for port: Array in ports:
 		var place := Vector3(port[0], port[1], port[2])
@@ -194,7 +195,9 @@ func check_drive(alien: Alien, mesh: ArrayMesh) -> void:
 				seated = true
 				break
 		check(seated, kind + " plume leaves a modelled emitter")
-		check(place.z > bounds.end.z - bounds.size.z * 0.18 and place.z < bounds.end.z + radius, kind + " plume starts at the stern")
+		# The Ascendant's drives sit on its spindle, inside the depth of the hoop.
+		var stern := 0.5 if kind == "Ascendant" else 0.18
+		check(place.z > bounds.end.z - bounds.size.z * stern and place.z < bounds.end.z + radius, kind + " plume starts at the stern")
 
 
 func check_finish(kind: String, mesh: ArrayMesh) -> void:
@@ -255,7 +258,7 @@ func check_sylith(alien: Alien, instance: MeshInstance3D) -> void:
 	var triangles := 0
 	var farthest := 0
 	var drive_light: Array[int] = []
-	var ports: Array = Alien.NOZZLES[kind]["ports"]
+	var ports: Array = AlienDrive.NOZZLES[kind]["ports"]
 	drive_light.resize(ports.size())
 	var muzzle_light: Array[int] = []
 	muzzle_light.resize(Alien.MUZZLES[kind].size())

@@ -54,13 +54,6 @@ const MUZZLES := {
 	"Veilcaster": [Vector3(-1.2698, 0.1008, -1.4864), Vector3(1.2698, 0.1008, -1.4864)],
 	"Ascendant": [Vector3(0, 0.1926, -1.0925)],
 }
-# Sylith drives, in the units above and the format of the engine plumes: gas colour, jet
-# length in nozzle radii, and [x, y, z of the opening, radius] per nozzle.
-const NOZZLES := {
-	"Wisp": {"color": Color("3ee6ff"), "reach": 18.0, "ports": [[0.0, 0.0, 3.8619, 0.5435]]},
-	"Veilcaster": {"color": Color("3ee6ff"), "reach": 11.0, "ports": [[0.0, 0.1008, 1.9652, 0.4888]]},
-	"Ascendant": {"color": Color("3ee6ff"), "reach": 9.0, "ports": [[0.0, 0.2171, 0.9314, 0.3607], [0.0, -0.8824, 0.9314, 0.3607]]},
-}
 # Open hoops and tall blades leave most of a bounding box empty. These ellipsoids, in the
 # same units, place hull sparks on the solid body and stretch the shield over the tips.
 const HULL_RADII := {
@@ -144,7 +137,9 @@ static func model_scene(alien_kind: String) -> Node3D:
 	var scene: PackedScene = load("res://assets/aliens/%s.glb" % alien_kind.to_lower())
 	var instance := scene.instantiate() as Node3D
 	instance.scale *= float(VISUAL_SCALE[alien_kind])
-	AlienFinish.apply(instance, alien_kind)
+	# The Sylith hulls carry their own baked finish.
+	if not MUZZLES.has(alien_kind):
+		AlienFinish.apply(instance, alien_kind)
 	AlienDrive.attach(instance, alien_kind)
 	return instance
 

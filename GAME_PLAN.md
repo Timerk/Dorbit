@@ -2240,7 +2240,7 @@ concept sheets: ivory nacre scales over dark petrol titanium, champagne hoops, w
 gun bores and cyan drives. Their visible diagonals are 11.55 m, 29.9 m and 132 m.
 Combat statistics, colliders and waves are unchanged. The Wisp has a 2K atlas; the
 other two have 4K atlases. The GLBs carry a detail level per part, which
-`tools/import_sylith_ships.gd` turns into distance LODs. `Alien.NOZZLES` and
+`tools/import_sylith_ships.gd` turns into distance LODs. `AlienDrive.NOZZLES` and
 `Alien.MUZZLES` list the modelled drives and guns; the drives use the engine plumes'
 format. Enemy beams start at those guns,
 and the shield and hull sparks fit the tall silhouettes; neither affects hit
