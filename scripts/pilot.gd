@@ -4,6 +4,9 @@ extends SpaceShip
 const INERTIA_REFERENCE_SPEED: float = 41.0 # Starter Waymark with its Ion engine.
 const INERTIA_FALLOFF_SPEED: float = 40.0
 const MIN_INERTIA_RATIO: float = 0.3
+const DRIVE_ACCELERATION := 115.0
+const DRIVE_BRAKING := 300.0
+const DRIVE_LOCKOUT := 5.0
 # Servers turn remote ships toward commanded angles no faster than this. Mouse
 # easing completes ~95% of a turn in 0.2 s; 720°/s plus the allowance covers a
 # 180° flick in that time, so honest steering is not visibly delayed.
@@ -23,6 +26,9 @@ const ARM_POSITION := Vector3(-2.2, 3.2, 0.0)
 
 var energy: float = 100.0
 var boosting: bool = false
+var cruising := false
+var cruise_braking := false
+var attack_locked := false # Owner snapshot of the server's outbound combat timer.
 var steering: bool = false
 var camera: Camera3D
 var arm: SpringArm3D
@@ -57,6 +63,8 @@ var visual_offset: Vector3 = Vector3.ZERO
 
 
 func firing_blocker(target: SpaceShip) -> String:
+	if cruising or cruise_braking:
+		return "DISENGAGE CRUISE"
 	var reason := super.firing_blocker(target)
 	if reason.is_empty() and int(ammo.get(ammo_type, 0)) < laser_count:
 		return "OUT OF AMMO / NEED %d ROUNDS / SELECT ANOTHER TYPE" % laser_count
@@ -130,7 +138,7 @@ func _ready() -> void:
 	add_child(arm)
 	camera = Camera3D.new()
 	camera.fov = 75.0
-	camera.far = 8500.0 # Distant campaign landmarks remain visible across the sector.
+	camera.far = SectorBackdrop.camera_far(map_id)
 	# Only the local hull owns the chase view. A remote pilot or wingman
 	# entering the tree must leave the active camera (including launch) alone.
 	var sector := get_parent() as Sector
@@ -267,6 +275,9 @@ func chase_position() -> Vector3:
 
 func reset_health() -> void:
 	super.reset_health()
+	cruising = false
+	cruise_braking = false
+	attack_locked = false
 	repair_requested = false
 	robot_repairing = false
 	time_since_attack = 100.0
@@ -330,9 +341,17 @@ func bounded_turn(from: Vector3, angles: Vector3, delta: float) -> Vector3:
 	return Vector3(clampf(from.x + step.y, -1.48, 1.48), wrapf(from.y + step.x, -PI, PI), 0.0)
 
 
-func fly_command(delta: float, movement: Vector3, boost: bool) -> void:
+func drive_speed() -> float:
+	return 240.0 + cruise_speed
+
+
+func drive_available() -> bool:
+	return alive and not GalaxyGates.is_arena(map_id) and not attack_locked and time_since_hit >= DRIVE_LOCKOUT and time_since_attack >= DRIVE_LOCKOUT
+
+
+func fly_command(delta: float, movement: Vector3, boost: bool, cruise: bool = false) -> void:
 	apply_look(delta)
-	thrust(delta, movement, boost, global_basis)
+	thrust(delta, movement, boost, global_basis, cruise)
 	present_motion(delta, movement)
 
 
@@ -350,22 +369,32 @@ func apply_look(delta: float) -> void:
 ## moves with the simulation facing, so collision contacts match on both
 ## sides; the node's previous `rotation` is restored afterwards, so the
 ## owner's view can lead the turn-limited simulation facing during flicks.
-func simulate_input(delta: float, movement: Vector3, boost: bool, facing: Vector3) -> void:
+func simulate_input(delta: float, movement: Vector3, boost: bool, facing: Vector3, cruise: bool = false) -> void:
 	sim_rotation = bounded_turn(sim_rotation, facing, delta)
 	var view := rotation
 	rotation = sim_rotation
-	thrust(delta, movement, boost, Basis.from_euler(sim_rotation))
+	thrust(delta, movement, boost, Basis.from_euler(sim_rotation), cruise)
 	rotation = view
 
 
-func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis) -> void:
+func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis, cruise: bool = false) -> void:
 	movement = movement.limit_length()
-	boosting = boost and movement.length() > 0.1 and energy > 1.0
+	var was_driving := cruising or cruise_braking
+	cruising = cruise and not boost and movement.length() > 0.1 and drive_available()
+	cruise_braking = was_driving and not cruising and velocity.length() > cruise_speed + 0.01
+	boosting = boost and not cruise_braking and movement.length() > 0.1 and energy > 1.0
 	if boosting:
 		energy = maxf(0.0, energy - 28.0 * delta)
 	else:
 		energy = minf(100.0, energy + 18.0 * delta)
 	var speed := boost_speed if boosting else cruise_speed
+	if cruising or cruise_braking:
+		# Shed excess drive speed before handing control back to normal flight.
+		var target := facing * movement * (drive_speed() if cruising else cruise_speed)
+		var rate := DRIVE_ACCELERATION if cruising else DRIVE_BRAKING
+		velocity = velocity.move_toward(target, rate * delta)
+		move_and_slide()
+		return
 	var desired_velocity := facing * movement * speed
 	var thrust_rate := acceleration
 	# Keep world-space momentum through turns, with stronger assistance when stopping or reversing.
@@ -384,7 +413,7 @@ func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis) -> void
 func present_motion(delta: float, movement: Vector3) -> void:
 	if render_enabled:
 		model.rotation.z = lerp_angle(model.rotation.z, -movement.limit_length().x * 0.23, delta * 5.0)
-		camera.fov = lerpf(camera.fov, 83.0 if boosting else 75.0, delta * 3.0)
+		camera.fov = lerpf(camera.fov, 83.0 if boosting or cruising else 75.0, delta * 3.0)
 
 
 ## Draws the model and camera `offset` (world space) away from the simulated

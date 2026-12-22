@@ -57,6 +57,8 @@ func select(kind: String) -> bool:
 
 
 func target_blocker(target: SpaceShip, kind: String) -> String:
+	if ship.cruising or ship.cruise_braking:
+		return "DISENGAGE CRUISE"
 	if not ship.alive or ship.get_meta("docked", false) or not is_instance_valid(target) or not target.alive:
 		return "INVALID TARGET"
 	# The current sector is cooperative: only available aliens are attackable.

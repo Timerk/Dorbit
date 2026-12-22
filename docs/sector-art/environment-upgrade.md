@@ -13,9 +13,8 @@ Broken deck sections and smaller fragments form a loose belt around the colony.
 
 The planet shader retains the existing bombardment and extraction landmarks,
 then adds offset cloud shadows, ocean glint, surviving settlement lights
-and a brighter scattering rim with a warm terminator. Korrath Bastion
-has volcanic fissures. The Outer Patrol and Sylith Hollow have planetary dust
-rings. The sky uses the existing panorama for broad gas shapes and isolates fine
+and a brighter scattering rim with a warm terminator. The Outer Patrol has a
+planetary dust ring. The gate arenas now have [their own landmarks](gate-arenas.md). The sky uses the existing panorama for broad gas shapes and isolates fine
 detail near emission fronts and dust lanes. Clustered stars and distant galaxies
 preserve the open space between clouds.
 

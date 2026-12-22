@@ -45,7 +45,7 @@ func run() -> void:
 	SectorVisuals.station(room, Vector3.ZERO)
 	camera = Camera3D.new()
 	camera.fov = 46
-	camera.far = 10000
+	camera.far = SectorBackdrop.camera_far(0)
 	room.add_child(camera)
 	camera.current = true
 	update_camera()
