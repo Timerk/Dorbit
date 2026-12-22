@@ -63,6 +63,13 @@ func check_preset() -> void:
 	var starter := "assets/ships/%s.glb" % ShipCatalog.canonical(Equipment.starter()["ships"]["starter"])
 	check(FileAccess.file_exists("res://" + starter), "The offline starter hull exists")
 	check(not starter in excluded, "The offline starter hull stays in the web pack")
+	for sheet: String in SurfaceKit.PLATES.values():
+		check(SurfaceKit.FOLDER.trim_prefix("res://") + sheet in excluded and FileAccess.file_exists(SurfaceKit.FOLDER + "web/" + sheet),
+			"The browser ships only the half-size " + sheet)
+		for other in presets.get_sections():
+			if presets.get_value(other, "dedicated_server", false):
+				check((presets.get_value(other, "customized_files", {}) as Dictionary).get(SurfaceKit.FOLDER + sheet) == "remove",
+					"Servers ship no " + sheet)
 	for pattern in excluded:
 		if pattern.begins_with("assets/"):
 			check(FileAccess.file_exists("res://" + pattern), "Excluded web asset still exists: " + pattern)

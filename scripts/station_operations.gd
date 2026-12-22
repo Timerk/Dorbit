@@ -103,14 +103,18 @@ static func install(parent: Node3D) -> void:
 	operations.sector = parent.get_parent() as Sector
 	var hull := ShaderMaterial.new()
 	hull.shader = preload("res://shaders/station_operations.gdshader")
+	SurfaceKit.apply(hull)
 	hull.set_shader_parameter("dust", preload("res://assets/sector/tidal/dust.webp"))
+	hull.set_shader_parameter("mirror", preload("res://assets/sector/tidal/mirror.png"))
 	hull.set_shader_parameter("sun_axis", Basis.from_euler(SectorVisuals.OUTPOST_SUN_ROTATION * (PI / 180.0)).z)
 	var planet: Vector3 = SectorBackdrop.THEMES[0]["planet"]
 	hull.set_shader_parameter("planet_axis", (planet - parent.position).normalized())
+	var frame := hull.duplicate() as ShaderMaterial
+	frame.set_shader_parameter("structural", true)
 	for part: GeometryInstance3D in docks.get_children():
 		var band: int = part.get_meta("band")
 		var moving := part is MultiMeshInstance3D
-		part.material_override = hull
+		part.material_override = frame if band == 0 else hull
 		if moving:
 			operations.dispatch(part)
 		part.visibility_range_end = FREIGHT_RANGE if moving else DISTANCES[band]
@@ -120,6 +124,11 @@ static func install(parent: Node3D) -> void:
 		if band >= 2 and not moving:
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(docks)
+	var fittings := Node3D.new()
+	fittings.name = "StationFittings"
+	fittings.transform = docks.transform
+	fittings.add_child(StationMarkings.build())
+	parent.add_child(fittings)
 	parent.add_child(operations)
 	# Cool pad spill, tungsten work bays and reflected light at the drop-off.
 	work_light(parent, Vector3(-28, 9, 701), Color("abdfff"), 2.8, 11)

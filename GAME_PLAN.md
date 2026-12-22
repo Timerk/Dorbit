@@ -1386,6 +1386,14 @@ The renderer batches fittings by size and location, keeps the structural frame
 visible at range and instances hover freight. Home uses the blue dust sky
 from the same study. Other sectors keep their existing skies.
 
+The docks wear a reusable [surface kit](assets/sector/surfaces/README.md) of
+armour slabs, hull plates and deck panels sized in metres, with joints, hatches,
+run-off stains and worn edges. Painted tower numbers, registry text, berth rings
+and hazard stripes carry the station's identity. The wet-looking deck reflects
+the workshop, towers and amber guide from a stored exposure, so both renderers
+show it without a reflection probe. The browser build uses half-size plates.
+Silhouette, collision and flight lanes are unchanged.
+
 ### Realistic in-flight lighting and effects
 
 The user requested a more realistic in-flight look, leaving menus unchanged. This
