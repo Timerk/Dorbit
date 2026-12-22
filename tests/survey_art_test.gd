@@ -1,11 +1,15 @@
 extends SceneTree
 ## On a graphical run, pass a PNG path after -- to save a contact sheet.
 
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 const Art := preload("res://scripts/survey_art.gd")
 var failures := 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	_run.call_deferred()
 
 

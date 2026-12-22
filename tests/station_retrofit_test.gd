@@ -1,10 +1,14 @@
 extends SceneTree
 ## Check each sector independently against the actual Outpost 01 physics boxes.
 
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var envelope: Array[AABB] = []
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	var room := Node3D.new()
 	var station := SectorVisuals.station(room, Vector3.ZERO, false)
 	for body: StaticBody3D in station.get_children():

@@ -1,11 +1,15 @@
 extends SceneTree
 ## Pass an output directory after -- on a graphical run to render the refit gallery.
 
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 const Landmarks := preload("res://scripts/expedition_landmarks.gd")
 var failures := 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	_run.call_deferred()
 
 

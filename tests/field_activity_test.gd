@@ -1,12 +1,16 @@
 extends SceneTree
 ## On a graphical run pass an output directory after -- for the activity gallery.
 
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 const Activity := preload("res://scripts/field_activity.gd")
 const Kit := preload("res://scripts/expedition_landmarks.gd")
 var failures := 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	_run.call_deferred()
 
 
