@@ -110,6 +110,13 @@ func run() -> void:
 				check(sun.shadow_enabled == (index > 0), "Shadow choice enables or disables the sun's shadows")
 				if index > 0:
 					check(sun.directional_shadow_max_distance == [180.0, 300.0, 500.0][index - 1], "Shadow choice applies its distance budget")
+					var single := index == 1 and RenderPipeline.cinematic()
+					var mode := DirectionalLight3D.SHADOW_ORTHOGONAL if single else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+					if index == 3:
+						mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+					check(sun.directional_shadow_mode == mode, "Shadow choice applies its cascade count")
+					if RenderPipeline.cinematic():
+						check((sun.light_angular_distance > 0.0) == (index >= 2), "Higher levels restore contact softening after Low")
 			menu.sync_controls()
 			check(choice.selected == index, "Reopening controls preserves %s choice" % setting)
 	for enabled in [true, false]:
@@ -163,7 +170,7 @@ func run() -> void:
 	SectorVisuals.explosion(sector, Vector3.ZERO, 14.0)
 	var low_blast := get_nodes_in_group("destruction_feedback")[0] as CombatEffect
 	# Core, flash, three fire puffs and a shockwave ring; particles live in the shared pool.
-	check(low_blast.get_meta("diameter") == 14.0 and low_blast.find_children("*", "MeshInstance3D", true, false).size() == 6, "Low preserves ship-sized blasts with three fire puffs and a ring")
+	check(low_blast.diameter == 14.0 and low_blast.find_children("*", "MeshInstance3D", true, false).size() == 6, "Low preserves ship-sized blasts with three fire puffs and a ring")
 	check(low_blast.find_children("*", "OmniLight3D", true, false).is_empty(), "Low blasts add no dynamic light")
 	await create_timer(0.4).timeout
 	check(SectorVisuals.explosion_active(sector, Vector3.ZERO), "Low retains the destruction lifetime used to delay loot")

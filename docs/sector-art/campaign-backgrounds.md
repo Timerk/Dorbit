@@ -2,6 +2,7 @@
 
 The later [Blender environment pass](environment-upgrade.md) covers the four
 campaign maps and three gate arenas with new materials and celestial shading.
+The arenas have since gained [their own landmarks](gate-arenas.md).
 
 The four maps implement the approved campaign concepts (`art/map-background-concepts/README.md` in the art archive) as 3D scenery. This quality pass replaces the first implementation's coarse planetary noise and soft nebula with dedicated surface textures, larger planetary compositions, layered metal structures and denser debris belts. M1 shows the aftermath of the invasion and returning human supply staging. The outer sectors show alien resource extraction and salvage among former human infrastructure. Planets, moons, ruined rings, collectors, receivers, wrecks and belts have real spatial depth; the nebula surrounds the pilot in every direction.
 
@@ -54,6 +55,7 @@ Run validation sequentially with a disposable profile. This preserves player pre
 ```powershell
 $godot = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe"
 $env:APPDATA = Join-Path $PWD 'build/backdrop-review-profile'
+$env:DORBIT_TEST_PROFILE = 'isolated'
 powershell -ExecutionPolicy Bypass -File tools/dev.ps1 check
 & $godot --path . --script res://tests/sector_art_preview.gd
 powershell -ExecutionPolicy Bypass -File tools/dev.ps1 build

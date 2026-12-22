@@ -2,6 +2,9 @@ extends SceneTree
 ## The boot scene keeps frames running while the sector and alien models load
 ## on worker threads, then swaps in the sector.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var checks := 0
 var failures := 0
 
@@ -14,6 +17,8 @@ func check(condition: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 

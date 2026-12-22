@@ -6,6 +6,7 @@ var screen: ShipEquipment
 var item_id: String = ""
 var slot: String = ""
 var compact: bool = false
+var rank_badge: Label
 var caption: Label
 var artwork: TextureRect
 var last_display: Array = []
@@ -36,6 +37,13 @@ func _ready() -> void:
 	caption.autowrap_mode = TextServer.AUTOWRAP_OFF
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_badge = StationUi.text(self, "", 15, StationUi.AMBER)
+	rank_badge.add_theme_font_override("font", StationUi.BOLD)
+	rank_badge.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rank_badge.add_theme_color_override("font_outline_color", Color.BLACK)
+	rank_badge.add_theme_constant_override("outline_size", 5)
+	rank_badge.position = Vector2(4, 2)
+	rank_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pressed.connect(func(): screen.choose(self))
 	mouse_entered.connect(func(): screen.inspect_tile(self))
 	focus_entered.connect(func(): screen.inspect_tile(self))
@@ -46,11 +54,12 @@ func _ready() -> void:
 
 func refresh() -> void:
 	var item: Dictionary = screen.inventory().get("items", {}).get(item_id, {})
-	var display := [item_id, item.get("model", ""), slot, screen.current_slot_model, not item_id.is_empty() and item_id == screen.selected_item]
+	var display := [item_id, item.get("level"), item.get("specialization"), item.get("model", ""), slot, screen.current_slot_model, not item_id.is_empty() and item_id == screen.selected_item]
 	if display == last_display:
 		return
 	last_display = display
 	queue_redraw()
+	rank_badge.text = "+%d" % item["level"] if item.has("level") else ""
 	if item.is_empty():
 		var kind: String = screen.slots_kind(slot)
 		artwork.texture = null
@@ -71,7 +80,7 @@ func refresh() -> void:
 		StationUi.show_art(artwork, model, false)
 		var info: Dictionary = Equipment.MODELS[model]
 		caption.text = info.get("short_name", info["name"])
-		tooltip_text = "%s\n%s\n%s" % [info["name"], StationUi.bonus(model), "In inventory / Shift-click to equip" if slot.is_empty() else slot.capitalize()]
+		tooltip_text = "%s\n%s\n%s" % [Equipment.Engineering.label(item), ShipEquipment.EngineeringPanel.bonus(item), "In inventory / Shift-click to equip" if slot.is_empty() else slot.capitalize()]
 		if info.has("description"):
 			tooltip_text += "\n" + info["description"]
 		add_theme_stylebox_override("normal", tile_style("filled"))
@@ -97,7 +106,8 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2(2, 2), size - Vector2(5, 6)), Color(FlightHud.CYAN, 0.09))
 		for x: float in [5.0, size.x - 7.0]:
 			draw_rect(Rect2(x, size.y / 2 - 7, 2, 14), FlightHud.CYAN)
-	elif not item_id.is_empty() and item_id == screen.selected_item:
+	elif not item_id.is_empty() and item_id == screen.selected_item and rank_badge.text.is_empty():
+		# An upgraded item's rank already occupies this corner.
 		draw_colored_polygon(PackedVector2Array([Vector2(2, 2), Vector2(14, 2), Vector2(2, 14)]), StationUi.AMBER)
 
 

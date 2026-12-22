@@ -1,10 +1,15 @@
 extends SceneTree
 ## Catch import regressions using the actual generated textures, not source sizes.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var failures := 0
 var count := 0
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 func check(ok: bool, message: String) -> void:

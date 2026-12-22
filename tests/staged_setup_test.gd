@@ -3,6 +3,9 @@ extends SceneTree
 ## frame and ends in the same sector as the one-frame setup that servers, the
 ## browser and tests use. Nothing below the sector runs until its last step.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var checks := 0
 var failures := 0
 
@@ -15,6 +18,8 @@ func check(condition: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 

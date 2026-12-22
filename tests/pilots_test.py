@@ -4,6 +4,7 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,11 @@ def resolve_engine(root):
 class SchemaParityTest(unittest.TestCase):
     maxDiff = None
 
+    def test_story_requirements_match_runtime(self):
+        source = (Path(__file__).resolve().parents[1] / "scripts/story.gd").read_text(encoding="utf-8")
+        steps = source.split("const STEPS:", 1)[1].split("\n]", 1)[0]
+        self.assertEqual(pilots.STORY_REQUIRED, tuple(map(int, re.findall(r'"required":\s*(\d+)', steps))))
+
     def test_windows_engine_selection(self):
         root = Path("worktree")
         console = "Godot_v4.7.2-stable_win64_console.exe"
@@ -46,9 +52,12 @@ class SchemaParityTest(unittest.TestCase):
         """
         root = Path(__file__).resolve().parents[1]
         engine = resolve_engine(root)
-        result = subprocess.run(
-            [engine, "--headless", "--path", str(root), "--script", "res://tests/provisioning_schema.gd"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        # Godot test scripts refuse the real profile, so give this one its own.
+        with tempfile.TemporaryDirectory() as profile:
+            environment = dict(os.environ, APPDATA=profile, XDG_DATA_HOME=profile, DORBIT_TEST_PROFILE="isolated")
+            result = subprocess.run(
+                [engine, "--headless", "--path", str(root), "--script", "res://tests/provisioning_schema.gd"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=environment)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, output)
         self.assertNotIn("ERROR:", output, output)
@@ -92,7 +101,16 @@ class ProvisioningTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path, journal, ammo, boosts = self.journal_fixture(root)
-            expected = json.loads(path.read_text())["pilots"]["test"] | {"ammo": ammo, "boosts": boosts}
+            data = json.loads(path.read_text())
+            equipment = data["pilots"]["test"]["equipment"]
+            equipment["story"] = {"step": 45, "progress": 2}
+            equipment["expedition"] = {"signals": 65535, "archive": 0xF00F, "intel": 8,
+                                       "routes": [2, 0, 0, 4], "repairs": [0, 1, 0, 3]}
+            equipment["items"]["starter-engine"].update(level=10, specialization="Sprint")
+            equipment["items"]["spare"] = {"model": "fs-01", "ship": "", "slot": "",
+                                            "level": 1, "specialization": "Recovery"}
+            path.write_text(json.dumps(data))
+            expected = data["pilots"]["test"] | {"ammo": ammo, "boosts": boosts}
             for pilot, args in [("test", ["--rotate", "--premium", "on"]), ("new", [])]:
                 result = subprocess.run([sys.executable, pilots.__file__, str(root), pilot,
                                          str(root / f"{pilot}.json"), *args], capture_output=True)
@@ -104,9 +122,54 @@ class ProvisioningTest(unittest.TestCase):
                 self.assertEqual(journal.read_text().count("\n"), 1)
                 self.assertEqual(json.loads(journal.read_text()), saved["combat_journal"])
                 backup = json.loads((root / "pilots.json.bak").read_text())
+                self.assertEqual(backup["pilots"]["test"]["equipment"], equipment)
                 self.assertEqual(backup["pilots"]["test"]["ammo"], ammo)
                 self.assertEqual(backup["pilots"]["test"]["boosts"], boosts)
             self.assertTrue(pilots.valid_skylab(saved["pilots"]["new"]["skylab"], saved["pilots"]["new"]["equipment"]))
+
+    def test_story_progress(self):
+        for step, required in enumerate(pilots.STORY_REQUIRED):
+            with self.subTest(step=step):
+                self.assertTrue(pilots.valid_story({"step": step, "progress": required - 1}))
+                self.assertFalse(pilots.valid_story({"step": step, "progress": required}))
+        self.assertTrue(pilots.valid_story({"step": 46.0, "progress": 0.0}))
+        for step, progress in [(46, 1), (47, 0), (-1, 0), (False, 0), (3.5, 0), (3, True), (3, 0.5)]:
+            self.assertFalse(pilots.valid_story({"step": step, "progress": progress}))
+
+    def test_expedition(self):
+        state = {"signals": 255.0, "archive": 241.0, "intel": 5.0,
+                 "routes": [0, 2_000_000_000, 0, 0], "repairs": [1.0, 0, 0, 0]}
+        equipment = pilots.starter_equipment()
+        equipment["expedition"] = state
+        self.assertTrue(pilots.valid_equipment(equipment))
+        equipment["expedition"] = state | {"memories": 15}
+        self.assertTrue(pilots.valid_equipment(equipment))
+        for change in ({"memories": 16}, {"memories": True}, {"signals": 65536}, {"signals": 240}, {"archive": -1}, {"intel": 6},
+                       {"routes": [1, 0, 0, 0]}, {"routes": [0, 0, 0]}, {"repairs": [0, 0, 0, True]},
+                       {"repairs": [0, 0, 0, 2_000_000_001]}, {"repairs": None}, {"extra": 0}):
+            with self.subTest(change=change):
+                equipment["expedition"] = state | change
+                self.assertFalse(pilots.valid_equipment(equipment))
+
+    def test_engineering(self):
+        equipment = pilots.starter_equipment()
+        for model, paths in [("lf-4", ("Power", "Hunter")), ("shield", ("Capacity", "Recovery")),
+                             ("g3n-1010", ("Cruise", "Sprint")), ("hst-1", ()), ("ammo-cpu", ())]:
+            item = {"model": model, "ship": "", "slot": "", "level": 10.0}
+            equipment["items"]["spare"] = item
+            for path in ("Power", "Hunter", "Capacity", "Recovery", "Cruise", "Sprint", None, []):
+                item["specialization"] = path
+                self.assertEqual(pilots.valid_equipment(equipment), path in paths, (model, path))
+        item = equipment["items"]["starter-laser"]
+        del equipment["items"]["spare"]
+        item["level"] = 1
+        self.assertFalse(pilots.valid_equipment(equipment))
+        del item["level"]
+        item["specialization"] = "Power"
+        self.assertFalse(pilots.valid_equipment(equipment))
+        for level in (0, 11, 1.5, True, "2"):
+            item["level"] = level
+            self.assertFalse(pilots.valid_equipment(equipment))
 
     def test_gate_save_edits(self):
         flat = {"parts": 23, "signal": "active", "progress": 7}
@@ -400,11 +463,11 @@ class ProvisioningTest(unittest.TestCase):
         self.assertFalse(pilots.valid_equipment(equipment))
         del equipment["research"]
         # Story progress is optional and bounded to the sixteen chapter steps.
-        equipment["story"] = {"step": 4, "progress": 1}
+        equipment["story"] = {"step": 3, "progress": 1}
         self.assertTrue(pilots.valid_equipment(equipment))
         equipment["story"] = {"step": 16, "progress": 0}
         self.assertTrue(pilots.valid_equipment(equipment))
-        equipment["story"] = {"step": 17, "progress": 0}
+        equipment["story"] = {"step": 47, "progress": 0}
         self.assertFalse(pilots.valid_equipment(equipment))
         del equipment["story"]
         # Galaxy gate parts are optional; signal progress exists only while active.
