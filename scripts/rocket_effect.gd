@@ -14,6 +14,26 @@ var engine: MeshInstance3D
 var smoke: GPUParticles3D
 
 static var _smoke_process: ParticleProcessMaterial
+# Every rocket shares its body and nose; a launcher salvo used to build new
+# meshes and materials for each one.
+static var _body_mesh: BoxMesh
+static var _body_surface: StandardMaterial3D
+static var _nose_mesh: CylinderMesh
+static var _nose_surface: StandardMaterial3D
+
+
+static func shared_parts() -> void:
+	if _body_mesh != null:
+		return
+	_body_mesh = BoxMesh.new()
+	_body_mesh.size = Vector3(0.28, 0.28, 1.5)
+	_body_surface = SectorVisuals.material(Color("d9dee5"))
+	_nose_mesh = CylinderMesh.new()
+	_nose_mesh.top_radius = 0.0
+	_nose_mesh.bottom_radius = 0.20
+	_nose_mesh.height = 0.65
+	_nose_mesh.radial_segments = 6
+	_nose_surface = SectorVisuals.material(Color("f4c778"))
 
 
 static func spawn(parent: Sector, event: Dictionary) -> void:
@@ -45,13 +65,9 @@ static func spawn(parent: Sector, event: Dictionary) -> void:
 	effect.face_target(enemy.global_position + effect.bend)
 	effect.add_to_group("transient_feedback")
 	effect.add_to_group("rocket_feedback")
-	SectorVisuals.box(effect, Vector3.ZERO, Vector3(0.28, 0.28, 1.5), SectorVisuals.material(Color("d9dee5")))
-	var nose := CylinderMesh.new()
-	nose.top_radius = 0.0
-	nose.bottom_radius = 0.20
-	nose.height = 0.65
-	nose.radial_segments = 6
-	SectorVisuals.mesh(effect, nose, Vector3(0, 0, -1.0), SectorVisuals.material(Color("f4c778"))).rotation.x = -PI / 2
+	shared_parts()
+	SectorVisuals.mesh(effect, _body_mesh, Vector3.ZERO, _body_surface)
+	SectorVisuals.mesh(effect, _nose_mesh, Vector3(0, 0, -1.0), _nose_surface).rotation.x = -PI / 2
 	# Bright engine, a hot ion streak and a smoke trail left in world space.
 	effect.engine = SectorVisuals.effect_mesh(effect, "glow", "glow_material", Vector3(0, 0, 0.95), Vector3(2.2, 2.2, 1.0))
 	effect.engine.set_instance_shader_parameter("tint", Color("ffb36a"))
