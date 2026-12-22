@@ -431,6 +431,14 @@ They describe the builds tested at the time, including older reward values and
 schemas; they are not current play instructions or guarantees about today's build.
 Use the [player guide](docs/PLAYING.md) and the check commands in [Validation](#validation).
 
+### Agent evaluation
+
+Use `$eval-dorbit` in Codex or `/eval-dorbit` in Claude Code to prepare and
+score six offline tasks covering rewards, targeting, progression, performance
+and a small UI edit. The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
+can pair each task with a copy of `verify-dorbit` from a local Git revision.
+Candidates run in separate sessions. CI tests the grader without calling models.
+
 ### CI performance
 
 See the [CI performance investigation](docs/ci-performance.md) for measured cache
