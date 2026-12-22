@@ -182,12 +182,17 @@ func show_story() -> void:
 # positions settle before revealing the new selection, including late hunts.
 func reveal_selection() -> void:
 	await get_tree().process_frame
+	# Recompute the scroll limit after the list shrinks from chapters to hunts.
+	story_scroll.queue_sort()
 	await get_tree().process_frame
 	if not visible:
 		return
 	if story_view:
-		story_scroll.scroll_vertical = int(story_headers[Story.chapter(story_selected)].position.y)
-		story_scroll.ensure_control_visible(story_choices[story_selected])
+		# Use one scroll change. Until the next layout, ensure_control_visible
+		# would calculate its correction from the previous chapter's offset.
+		var heading := story_headers[Story.chapter(story_selected)]
+		var mission := story_choices[story_selected]
+		story_scroll.scroll_vertical = ceili(maxf(heading.position.y, mission.get_rect().end.y - story_scroll.size.y))
 	elif contract_choices.has(contract_selected):
 		var focus := get_viewport().gui_get_focus_owner()
 		var row := focus if focus != null and story_scroll.is_ancestor_of(focus) else contract_choices[contract_selected]
@@ -249,6 +254,10 @@ func toggle_contracts() -> void:
 	update_contract_panel()
 
 
+func hunt_reward(terms: Dictionary) -> String:
+	return "%s CR   +   %d RP" % [StationShop.credits_text(terms["reward"]), HuntingContracts.research_reward(terms)]
+
+
 func update_contract_panel() -> void:
 	if not visible:
 		return
@@ -290,7 +299,7 @@ func update_contract_panel() -> void:
 		var state := "Available"
 		if not current.is_empty():
 			state = "Reward pending" if HuntingContracts.ready(current) else "Active / %d of %d" % [current["progress"], current["required"]]
-		button.text = "%s  /  %s\n%d CR   +   %d RP\n%s" % [HuntingContracts.sector_code(offer), offer.capitalize(), listed_terms["reward"], HuntingContracts.research_reward(listed_terms), state]
+		button.text = "%s  /  %s\n%s\n%s" % [HuntingContracts.sector_code(offer), offer.capitalize(), hunt_reward(listed_terms), state]
 	if not visible_offers.has(contract_selected):
 		contract_selected = visible_offers[0] if not visible_offers.is_empty() else ""
 	for offer: String in contract_choices:
@@ -303,7 +312,7 @@ func update_contract_panel() -> void:
 		contract_abandon.hide()
 		contract_title.text = "No active contracts"
 		contract_objective.text = "No hunt selected."
-		contract_reward.text = "Credits / --"
+		contract_reward.text = "Reward / --"
 		return
 	var current: Dictionary = sector.active_contracts.get(contract_selected, {})
 	var terms: Dictionary = current if not current.is_empty() else HuntingContracts.OFFERS[contract_selected]
@@ -312,7 +321,9 @@ func update_contract_panel() -> void:
 	contract_objective.text = "Destroy %s%s    /    %d / %d" % [contract_selected.capitalize(), "s" if terms["required"] > 1 else "", terms.get("progress", 0), terms["required"]]
 	contract_progress.max_value = terms["required"]
 	contract_progress.value = terms.get("progress", 0)
-	contract_reward.text = "Credits    %d%s" % [terms["reward"], " / reward pending: wallet full" if HuntingContracts.ready(current) else ""]
+	contract_reward.text = "Reward    " + hunt_reward(terms)
+	if HuntingContracts.ready(current):
+		contract_reward.text += "\nReward pending: wallet full"
 	contract_accept.visible = current.is_empty()
 	contract_abandon.visible = not current.is_empty()
 	if current.is_empty() and blocker.is_empty() and sector.active_contracts.size() >= HuntingContracts.MAX_ACTIVE:

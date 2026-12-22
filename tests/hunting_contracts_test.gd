@@ -168,8 +168,10 @@ func run() -> void:
 		server.session.transfer(id, destination)
 		await replicate(server)
 	before = pilot.credits
+	var points := int(Research.state(pilot.session.combat.inventory)["points"])
 	await kill(server, "Custodian", [pilot])
 	check(not pilot.active_contracts.has("custodian") and pilot.credits == before + 120000 + 100000, "Custodian pays the kill and hunt together on M5")
+	check(Research.state(pilot.session.combat.inventory)["points"] == points + 6, "Custodian hunt pays the six advertised research points")
 	var paid_balance := pilot.credits
 	var remaining := pilot.active_contracts.duplicate(true)
 	server.session.disconnect_session("Restart")
@@ -178,6 +180,7 @@ func run() -> void:
 	await connect_pilot(pilot, 0)
 	await replicate(server)
 	check(pilot.credits == paid_balance and pilot.active_contracts == remaining, "Restart retains payout, cleared run and other hunts atomically")
+	check(Research.state(pilot.session.combat.inventory)["points"] == points + 6, "Restart preserves the research payout exactly once")
 	id = pilot.multiplayer.get_unique_id()
 	station(server, pilot)
 	await action(server, pilot, "accept", "scout")

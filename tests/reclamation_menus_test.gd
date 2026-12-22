@@ -27,6 +27,16 @@ func layout_frames() -> void:
 		await process_frame
 
 
+func check_glow(button: Button, message: String) -> void:
+	await settle(MenuFx.GLIDE + 0.1)
+	var fx := client.main_menu.fx
+	var row := button.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, button.size)
+	var glow := fx.glow.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, fx.glow.size)
+	# The scroller clips fractional edges when a row ends at the viewport boundary.
+	var outline := glow.grow(-1.0)
+	check(fx.target == button and row.grow(1.0).encloses(outline) and outline.grow(1.0).encloses(row), message)
+
+
 func activate(button: Button) -> void:
 	button.grab_focus()
 	for down in [true, false]:
@@ -131,8 +141,16 @@ func run() -> void:
 		check(not quests.story_banner.visible and quests.contract_title.visible, "Hunting tab restores its own title")
 		await activate(quests.contract_choices["custodian"])
 		await layout_frames()
-		check(quests.contract_title.text == "M5  /  Custodian hunt" and quests.contract_choices["custodian"].text.contains("100000 CR   +   6 RP"), "Last Light hunt lists sector and rewards")
+		check(quests.contract_title.text == "M5  /  Custodian hunt" and quests.contract_choices["custodian"].text.contains("100,000 CR   +   6 RP"), "Last Light hunt lists sector and rewards")
+		check(quests.contract_reward.text == "Reward    100,000 CR   +   6 RP", "Selected hunt confirms both rewards before acceptance")
+		fits(quests, quests.contract_reward, "Hunt payout")
 		fits(quests.story_scroll, quests.contract_choices["custodian"], "Final hunt reachable by keyboard")
+		fits(quests.story_scroll, quests.contract_choices["grafter"], "Story scroll range does not hide neighboring hunts")
+		await check_glow(quests.contract_choices["custodian"], "Glow aligns with the selected hunt")
+		await activate(quests.contract_choices["grafter"])
+		await check_glow(quests.contract_choices["grafter"], "Glow follows keyboard focus up the hunt list")
+		await activate(quests.contract_choices["custodian"])
+		await check_glow(quests.contract_choices["custodian"], "Glow returns to the last hunt")
 		await capture("custodian-hunt")
 		quests.show_story()
 		await layout_frames()
@@ -159,6 +177,8 @@ func run() -> void:
 			await layout_frames()
 			fits(nav.overview, log.rows.back(), "Memory lead")
 			fits(nav.overview, log.action, "Hub action")
+			if map == SectorMaps.LAST_LIGHT:
+				await check_glow(log.rows[Expedition.HUB], "Glow aligns with the Orchard in the journal")
 			await capture("hub-%d" % map)
 			log.rows[3].grab_focus()
 			log.rows[3].pressed.emit()
