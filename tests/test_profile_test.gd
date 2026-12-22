@@ -13,6 +13,8 @@ func check(condition: bool, description: String) -> void:
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	# Windows reports TEMP with backslashes.
 	var temp: Array[String] = ["C:/Users/pilot/AppData/Local/Temp".replace("/", char(92))]
 	var real := "C:/Users/pilot/AppData/Roaming/Godot/app_userdata/Dorbit"

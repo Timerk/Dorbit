@@ -1,6 +1,9 @@
 extends SceneTree
 ## Run against source or the exported main pack to catch missing ship finishes.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 const PAINT := ["Blue grey armor", "Muted green grey armor", "Cobalt enamel",
 	"Aegis green enamel", "Defcom green enamel", "Phoenix red enamel"]
 const DRIVE_LENSES := ["Ion blue", "Green reactor lens"]
@@ -12,6 +15,8 @@ const ATLAS_CHANNELS := [
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	if ShipCatalog.MODELS.size() != 12:
 		fail("Exported ship catalog must contain twelve hulls.")
 		return

@@ -221,7 +221,7 @@ func check_network_beam(client: Sector, kind: String) -> void:
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
 		for effect: Node in get_nodes_in_group("transient_feedback"):
-			if effect.get_parent() != client or not effect.get_meta("laser", false):
+			if effect.get_parent() != client or not (effect is CombatEffect and effect.laser):
 				continue
 			var mesh := effect.get_child(0) as MeshInstance3D
 			var tint: Color = mesh.get_instance_shader_parameter("tint")

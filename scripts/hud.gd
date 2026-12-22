@@ -28,7 +28,7 @@ const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 const DIAMOND_TIPS := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 const CROSS := [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
-const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["repair", "Repair"], ["sector_map", "Map"], ["pause_game", "Menu"]]
+const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["cruise", "Cruise"], ["sector_map", "Map"], ["pause_game", "Menu"]]
 const NO_FIT := []
 ## Seconds of the lock-on bracket animation and of the whole instrument entrance.
 const LOCK_TIME := 0.4
@@ -137,7 +137,8 @@ var story_gate := -1
 var story_hint_height := 0.0
 # Key-cap labels and widths for the controls pop-up, rebuilt after rebinding.
 var tip_keys: Array[Array] = []
-var tip_keys_key := Vector2i(-1, -1)
+var tip_keys_lesson: Array = []
+var tip_keys_revision := -1
 var flight_hint_width := 0.0
 var side_tutorial := Rect2()
 var navigation: FlightNavigation
@@ -680,18 +681,16 @@ func update_story_card(story: Dictionary, map: int) -> void:
 	var step := Story.current(story)
 	story_route = ""
 	story_gate = -1
-	if step["type"] in Story.POSITIONAL and step["map"] != map:
+	story_hint = Story.hint(step, map)
+	if step.has("map") and step["map"] != map:
 		var destination: int = step["map"]
-		var site := "%s (%s)" % [step["site"], SectorMaps.code(destination)]
+		var site := "%s (%s)" % [step.get("site", step.get("kind", step["title"])), SectorMaps.code(destination)]
 		story_gate = SectorMaps.first_hop(map, destination)
 		if story_gate < 0:
 			story_route = "No route / " + site
 			story_hint = "No gate route from this sector."
 		else:
 			story_route = "Gate to %s / %s" % [SectorMaps.code(story_gate), site]
-			story_hint = "Fly to the gate and press %s to jump." % GameSettings.binding_text("jump_gate")
-	else:
-		story_hint = Story.hint(step)
 	story_hint_height = font.get_multiline_string_size(story_hint, HORIZONTAL_ALIGNMENT_LEFT, 244, 14).y
 
 
@@ -844,15 +843,18 @@ func draw_objectives() -> void:
 
 
 func refresh_control_hints(pixels: int) -> void:
-	var state := Vector3i(GameSettings.binding_revision, int(sector.map_id == 0), pixels)
+	var story := sector.story_state()
+	var step := int(story.get("step", Story.STEPS.size()))
+	var state := Vector3i(GameSettings.binding_revision, step, pixels)
 	if state == control_hints_state:
 		return
-	# Keys and widths change only with bindings, the home map or text size.
 	control_hints_state = state
 	control_hints.clear()
 	for entry: Array in CONTROL_HINTS:
-		if entry[0] == "repair" and sector.map_id != 0:
-			entry = ["jump_gate", "Jump"]
+		if entry[0] in ["cycle_target", "fire"] and step < Story.index("first_contact"):
+			continue
+		if entry[0] == "cruise" and step < Story.chapter_start(2):
+			continue
 		var key := GameSettings.binding_text(entry[0])
 		control_hints.append([key, font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 14, entry[1], font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x])
 
@@ -919,13 +921,24 @@ func context_width() -> float:
 	return objectives_rect().size.x
 
 
-func context_toast(protected_jump: bool) -> String:
-	# Only the exact arrival notice duplicates the live gate prompt. A released
-	# flight hint can be appended to it and must survive the jump.
-	if protected_jump and not layout.editing and not layout.placed("context") \
-			and sector.toast == FlightSession.arrival_notice(sector.map_id):
-		return FlightSession.arrival_notice(sector.map_id, false)
-	return sector.toast
+## Only the nearby, available gate gets a key prompt. The selected gate's
+## guidance card can take over if the pilot hides context notifications.
+func gate_prompt(destination: int, compact := false) -> String:
+	if not sector.session.transit_ready():
+		return ""
+	if sector.player.position.distance_to(SectorMaps.gate_position(sector.map_id, destination)) > SectorMaps.JUMP_RADIUS:
+		return ""
+	var in_arena := GalaxyGates.is_arena(sector.map_id)
+	var run := sector.session.combat.gate_summary
+	if in_arena and run.get("phase", "") == "fighting":
+		return "EXIT SEALED" if compact else "ARENA EXIT SEALED / CLEAR THE WAVE TO LEAVE"
+	var arena := GalaxyGates.for_map(destination)
+	if not arena.is_empty() and (not run.get("open", false) or run.get("lives", 0) <= 0):
+		return ""
+	if compact:
+		return GameSettings.binding_text("jump_gate") + " / JUMP"
+	var place: String = "THE " + GalaxyGates.info(arena)["arena"].to_upper() if not arena.is_empty() else SectorMaps.code(destination)
+	return "%s / JUMP TO %s%s" % [GameSettings.binding_text("jump_gate"), place, "" if in_arena else " / GATE PROTECTED"]
 
 
 func notice_origin(point: Vector2, extent: Vector2) -> Vector2:
@@ -1017,19 +1030,15 @@ func draw_context() -> void:
 	# A stable id per notice keeps its animation while its text changes, such as
 	# the wave countdown or a changing connection status.
 	var ids: Array[String] = []
-	var protected_jump := false
+
+	if not navigation.survey_notice.is_empty():
+		messages.append(navigation.survey_notice)
+		ids.append("survey")
 	for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
-		if sector.player.position.distance_to(SectorMaps.gate_position(sector.map_id, destination)) <= SectorMaps.JUMP_RADIUS:
-			var target_gate := GalaxyGates.for_map(destination)
-			var place: String = "THE " + GalaxyGates.info(target_gate)["arena"].to_upper() if not target_gate.is_empty() else SectorMaps.code(destination)
-			var in_arena := GalaxyGates.is_arena(sector.map_id)
-			if in_arena and sector.session.combat.gate_summary.get("phase", "") == "fighting":
-				messages.append("ARENA EXIT SEALED / CLEAR THE WAVE TO LEAVE")
-				ids.append("exit_sealed")
-			else:
-				messages.append("%s / JUMP TO %s%s" % [GameSettings.binding_text("jump_gate"), place, "" if in_arena else " / GATE PROTECTED"])
-				ids.append("jump%d" % destination)
-				protected_jump = not in_arena
+		var prompt := gate_prompt(destination)
+		if not prompt.is_empty():
+			messages.append(prompt)
+			ids.append("jump%d" % destination)
 	var run := gate_status()
 	if not run.is_empty():
 		messages.append(run)
@@ -1038,7 +1047,7 @@ func draw_context() -> void:
 		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
 		ids.append("cargo_full")
 	if show_toast():
-		messages.append(context_toast(protected_jump))
+		messages.append(sector.toast)
 		ids.append("toast")
 		# Each toast is a new notification: a restarted timer or new text replays the entrance.
 		if sector.toast_time > toast_seen + 0.05 or sector.toast != toast_text:
@@ -1117,7 +1126,10 @@ func tutorial_rect() -> Rect2:
 	var top := navigation.guidance_rect().end.y + 12 if layout.shown("guidance") else TOP_MARGIN
 	if fold_flight_tips():
 		return Rect2((size.x - 300) * 0.5, top, 300, 38)
-	return Rect2((size.x - 300) * 0.5, top, 300, 92 if compact_panel("tutorial") else 130)
+	var rows := 3
+	if not layout.editing and not layout.placed("tutorial") and is_instance_valid(sector.story_sites) and not sector.story_sites.tips.is_empty():
+		rows = sector.story_sites.tips.size()
+	return Rect2((size.x - 300) * 0.5, top, 300, (14 if compact_panel("tutorial") else 52) + rows * 26)
 
 
 func fold_flight_tips() -> bool:
@@ -1147,9 +1159,9 @@ func draw_tutorial() -> void:
 		return
 	# The editor previews the first step's rows when no pop-up is open.
 	var tips: Array = sites.tips if live else Story.CONTROLS["comms_check"]
-	var key := Vector2i(sites.seen_step if live else -1, GameSettings.binding_revision)
-	if key != tip_keys_key:
-		tip_keys_key = key
+	if not is_same(tip_keys_lesson, tips) or tip_keys_revision != GameSettings.binding_revision:
+		tip_keys_lesson = tips
+		tip_keys_revision = GameSettings.binding_revision
 		tip_keys.clear()
 		for row: Array in tips:
 			var labels: PackedStringArray = []
@@ -1321,13 +1333,23 @@ func draw_flight() -> void:
 		alien_marker(sector.target as Alien)
 	draw_gate_parts()
 	var story := sector.story_state()
-	var site := Story.site(story, sector.map_id)
+	var site := sector.story_site()
 	if not site.is_empty():
-		draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
+		if site.get("align", false) and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
+			draw_objective_marker(ExpeditionSites.hub(sector.map_id), "AIM")
+		else:
+			draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
 	# Keep the distant gate label off the rendezvous. Restore navigation on
 	# leaving the starting area, even if the pilot ignores the tutorial.
 	var rendezvous := focus_rendezvous(site)
 	tower_bounds = projected_tower() if sector.map_id == 0 and not rendezvous else Rect2()
+	var destination_contact := navigation.destination()
+	if is_instance_valid(sector.story_sites) and sector.story_sites.memory.visible and player.position.distance_to(sector.story_sites.memory.position) < 135.0:
+		draw_objective_marker(sector.story_sites.memory.position, "MEMORY")
+	elif navigation.survey_key.z in [1, 3] and navigation.survey_key.y == sector.map_id and not navigation.survey_notice.is_empty():
+		draw_objective_marker(ExpeditionSites.point(sector.map_id, navigation.survey_key.z) + ExpeditionSites.ART_OFFSET, "AIM")
+	elif str(destination_contact["key"]).begins_with("field"):
+		marker(destination_contact["position"], str(destination_contact["name"]).to_upper(), destination_contact["color"], false)
 	if not rendezvous:
 		if sector.map_id == 0:
 			marker(Sector.STATION_POSITION, "OUTPOST 01", GREEN, false)
@@ -1772,6 +1794,21 @@ static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
 func draw_speed() -> void:
 	var player := sector.player
 	var rect := layout.default_rect("speed")
+	var mode := "FLIGHT ASSIST"
+	if player.cruising:
+		mode = "CRUISE"
+	elif player.cruise_braking:
+		mode = "BRAKING"
+	elif player.boosting:
+		mode = "BOOST"
+	elif Input.is_action_pressed("cruise") and not sector.autopilot.enabled:
+		if GalaxyGates.is_arena(player.map_id):
+			mode = "ARENA LOCK"
+		elif sector.auto_fire or not player.drive_available():
+			mode = "COMBAT LOCK"
+		else:
+			mode = "ADD THRUST"
+	var active := mode != "FLIGHT ASSIST"
 	var compact := compact_panel("speed")
 	# An open italic figure on a slanted rule; a soft shade keeps it legible over bright hulls.
 	backing(self, rect.grow_individual(20, 12, 20, 14), 0.9 * fade)
@@ -1785,13 +1822,13 @@ func draw_speed() -> void:
 	halo(italic_digits, Vector2(right + 5, rect.position.y + baseline), "m/s", -1, 14 if compact else 16)
 	draw_string(italic_digits, Vector2(right + 5, rect.position.y + baseline), "m/s", HORIZONTAL_ALIGNMENT_LEFT, -1, 14 if compact else 16, tone(MUTED))
 	var rule := rect.position.y + baseline + (5.0 if compact else 7.0)
-	var accent := AMBER if player.boosting else Color(AMBER, 0.75)
+	var accent := AMBER if active else Color(AMBER, 0.75)
 	draw_line(Vector2(rect.position.x + 4, rule), Vector2(rect.end.x - 12, rule), tone(Color(MUTED, 0.5)), 1.0)
 	draw_line(Vector2(rect.end.x - 12, rule), Vector2(rect.end.x - 2, rule - 8), tone(Color(MUTED, 0.5)), 1.0, true)
 	draw_line(Vector2(rect.position.x + 4, rule), Vector2(rect.position.x + (44.0 if compact else 58.0), rule), tone(accent), 2.0)
-	var mode := Vector2(rect.position.x + 118, rect.position.y + 17) if compact else Vector2(rect.position.x + 6, rule + 13)
+	var mode_origin := Vector2(rect.position.x + 118, rect.position.y + 17) if compact else Vector2(rect.position.x + 6, rule + 13)
 	# Fit the tracked caption inside the readout, including the short figure beside it.
-	label_at(mode, "BOOST" if player.boosting else "FLIGHT ASSIST", 11, AMBER if player.boosting else LABEL, rect.end.x - mode.x - 8)
+	label_at(mode_origin, mode, 11, AMBER if active else LABEL, rect.end.x - mode_origin.x - 8)
 	var direction := speed_direction(player.velocity, player.global_basis)
 	var center := rect.position + (Vector2(104, 14) if compact else Vector2(rect.size.x - 14, 16))
 	if direction.y != 0:
@@ -1894,7 +1931,7 @@ func boundary_remaining() -> float:
 	var player := sector.player
 	if not player.alive or (sector.client_only and not sector.session.active):
 		return INF
-	var remaining := Sector.MAP_RADIUS - player.position.distance_to(SectorMaps.origin(sector.map_id))
+	var remaining := Sector.flight_radius(sector.map_id) - player.position.distance_to(SectorMaps.origin(sector.map_id))
 	return remaining if remaining <= Sector.BOUNDARY_WARNING_DISTANCE or layout.editing else INF
 
 
@@ -1928,7 +1965,7 @@ func draw_boundary_warning(remaining: float) -> void:
 		layout.end_draw(self)
 	if outside:
 		var local := player.position - SectorMaps.origin(sector.map_id)
-		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.MAP_RADIUS - 50.0)
+		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.flight_radius(sector.map_id) - 50.0)
 		marker(safe_point, "RETURN TO SAFE SPACE", RED, false)
 		# This second pass has no ship captions. Keep their row history intact.
 		draw_priority_captions()

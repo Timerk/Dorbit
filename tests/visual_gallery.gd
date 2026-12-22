@@ -4,6 +4,9 @@ extends SceneTree
 ##   -- [--gallery-tag=name] [--gallery-max] [--gallery-preset=low|medium|high|ultra]
 ##   [--gallery-environment | --gallery-station] [--gallery-size=2560x1440 | --gallery-outpost | --gallery-outpost-4k]
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 const OUTPUT := "res://build/validation/gallery"
 
 var sector: Sector
@@ -16,6 +19,8 @@ var station_review := false
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	var args := OS.get_cmdline_user_args()
 	for argument in args:
 		if argument.begins_with("--gallery-size="):

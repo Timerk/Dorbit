@@ -24,19 +24,20 @@ func check(condition: bool, message: String) -> void:
 
 
 func click_button(button: Button) -> void:
-	var point := button.get_global_rect().get_center()
+	# Send viewport coordinates, including the HUD layer's scale.
+	var point := button.get_global_transform_with_canvas() * (button.size * 0.5)
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
-	root.push_input(motion)
+	root.push_input(motion, true)
 	var event := InputEventMouseButton.new()
 	event.position = point
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.pressed = true
-	root.push_input(event)
+	root.push_input(event, true)
 	await process_frame
 	event = event.duplicate()
 	event.pressed = false
-	root.push_input(event)
+	root.push_input(event, true)
 	await process_frame
 
 
@@ -62,8 +63,10 @@ func _process(delta: float) -> bool:
 
 
 func run() -> void:
-	# Inspect native pixel sizes, including the minimum supported window.
-	root.content_scale_size = Vector2i.ZERO
+	# Only rendered captures need native pixels. Keep the project's logical
+	# canvas on the small headless display so flight markers have room.
+	if rendered:
+		root.content_scale_size = Vector2i.ZERO
 	OS.unset_environment("DORBIT_PILOT_FILE")
 	var directory := ProjectSettings.globalize_path("user://contract-replay-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)

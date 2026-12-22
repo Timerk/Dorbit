@@ -213,7 +213,11 @@ func check_campaign_backdrops() -> void:
 	root.add_child(authority)
 	authority.set_physics_process(false)
 	var client_obstacles := static_obstacles(flight)
-	check(client_obstacles == static_obstacles(authority) and client_obstacles.size() == 251, "All four rendered maps and three gate arenas retain identical server obstacles")
+	var additions := [0, 0, 0, 0, 0, 0, 0]
+	for map in SectorMaps.network_maps():
+		additions[map] = static_obstacles(flight.get_node("ExpeditionTerrain%d" % map)).size()
+		check(additions[map] > ExpeditionLandmarks.boxes(map).size(), "Playable discovery sites and field terrain have physics")
+	check(client_obstacles == static_obstacles(authority) and client_obstacles.size() == 251 + additions.reduce(func(a, b): return a + b), "All four rendered maps and three gate arenas retain identical server obstacles")
 	check(render_nodes(authority) == 0, "Four-map server creates no campaign planets, machines or sky")
 	check(flight.map_scenery.keys() == [0], "Startup builds only the current map's scenery")
 	check(authority.map_scenery.is_empty(), "Dedicated startup has no visual map cache")
@@ -223,7 +227,7 @@ func check_campaign_backdrops() -> void:
 			check(flight.map_terrain[map].get_child_count() == 24 and render_nodes(flight.map_terrain[map]) == 0, "Unvisited terrain contains all 24 physical obstacles without meshes")
 		flight.map_id = map
 		flight.autopilot.collect_obstacles()
-		check(flight.autopilot.obstacles.size() == (107 if map == 0 else 24), "Autopilot sees every map's obstacles before its scenery exists")
+		check(flight.autopilot.obstacles.size() == (107 if map == 0 else 24) + additions[map], "Autopilot sees every map's obstacles before its scenery exists")
 		var enemy: Alien = authority.map_rosters[map].values()[0]
 		if SectorMaps.MAPS[map].get("instance", false):
 			check(not enemy.alive and not enemy.visible, "Gate arena aliens stay dormant until a run spawns them")
@@ -279,7 +283,15 @@ func check_campaign_backdrops() -> void:
 			check_salvage_approach(backdrop)
 		var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
 		var sphere := planet.mesh as SphereMesh
-		check(planet.position.length() - sphere.radius > Sector.MAP_RADIUS, "Colony planet is outside the entire flight volume")
+		var radius := Sector.flight_radius(map)
+		var scale_factor := radius / 1200.0
+		var center: Vector3 = SectorBackdrop.THEMES[map]["planet"]
+		var authored_radius: float = SectorBackdrop.THEMES[map]["radius"]
+		check((planet.global_position - SectorMaps.origin(map)).is_equal_approx(center * scale_factor)
+			and is_equal_approx(sphere.radius, authored_radius * scale_factor),
+			"Planet preserves its center view and shader distance in planet radii")
+		check(is_equal_approx(flight.player.camera.far, 8500.0 * scale_factor),
+			"Map changes restore the appropriate flight camera range")
 		check(is_equal_approx(sphere.height, 2.0 * sphere.radius) and planet.global_basis.get_scale().is_equal_approx(Vector3.ONE),
 			"Planet geometry and its world transform preserve a sphere")
 		var planet_material := planet.material_override as ShaderMaterial
@@ -311,7 +323,7 @@ func check_campaign_backdrops() -> void:
 			and environment.ambient_light_sky_contribution > 0.0 and environment.ambient_light_sky_contribution < 1.0,
 			"Diffuse light mixes the sector sky with a shadow floor")
 		check(planet.position.normalized().is_equal_approx(sky.get_shader_parameter("planet_axis"))
-			and is_equal_approx(sphere.radius / planet.position.length(), sky.get_shader_parameter("planet_radius")),
+			and is_equal_approx(sphere.radius / planet.global_position.distance_to(backdrop.global_position), sky.get_shader_parameter("planet_radius")),
 			"Reflections follow the active planet's direction and angular size relative to the map origin")
 		var sun_direction := (flight.get_node("Sun") as DirectionalLight3D).basis.z
 		check(sun_direction.is_equal_approx(planet_material.get_shader_parameter("sun_direction"))
@@ -333,7 +345,7 @@ func check_campaign_backdrops() -> void:
 		for key: int in flight.map_scenery:
 			for node: Node3D in flight.map_scenery[key]:
 				check(node.visible == (key == map), "Map transfer hides all other maps' scenery")
-		check_background_bounds(backdrop, SectorMaps.origin(map))
+		check_background_bounds(backdrop, SectorMaps.origin(map), radius, flight.player.camera.far)
 		# Enter and leave each map twice so a prior visit cannot leave a visible backdrop.
 		flight.activate_map(0)
 		flight.activate_map(map)
@@ -362,6 +374,8 @@ func check_salvage_approach(backdrop: Node3D) -> void:
 	var right_edge := -INF
 	var surfaces := 0
 	var reflection := backdrop.get_node("DriveReflection") as OmniLight3D
+	check(is_equal_approx(reflection.omni_range, 1230.0 * backdrop.scale.x),
+		"Drive reflection reaches the scaled wreck")
 	check(not reflection.shadow_enabled and reflection.light_cull_mask == 4
 		and is_zero_approx(reflection.light_volumetric_fog_energy), "Only the torn drive catches the reflected light")
 	for part: MeshInstance3D in drive.get_children():
@@ -413,11 +427,15 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		and backdrop.has_node("BrokenWorks") == (map in [1, 2]),
 		"Only the occupied mineral fields have loose debris along gate lanes")
 	if map in [1, 2]:
+		for layer: Node3D in [backdrop.get_node("SplitCrags"), backdrop.get_node("StrippedDebris"), backdrop.get_node("BrokenWorks")]:
+			check(layer.global_transform.is_equal_approx(Transform3D(Basis.IDENTITY, SectorMaps.origin(map))),
+				"%s stays aligned with the gate lane in flight metres" % layer.name)
 		check_mineral_passes(map, grit_surface.get_shader_parameter("wrap_basis"))
 		check_lane_passes(flight, map, backdrop.get_node("SplitCrags"), true)
 		check_lane_passes(flight, map, backdrop.get_node("StrippedDebris"), false)
 		check_works(flight, map, backdrop.get_node("BrokenWorks"))
 	check(grit.global_position == SectorMaps.origin(map)
+		and grit.global_basis.is_equal_approx(Basis.IDENTITY)
 		and grit.custom_aabb.has_point(Vector3.RIGHT * Sector.MAP_RADIUS)
 		and grit_surface.get_shader_parameter("span") == SectorBackdrop.GRIT_SPAN,
 		"Fragment field follows its sector and stays in view at the flight boundary")
@@ -709,12 +727,14 @@ func static_obstacles(node: Node) -> Array:
 func check_collector_clearance(backdrop: Node3D, map: int) -> void:
 	var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
 	var orbit := backdrop.get_node("FrontierOrbit") as Node3D if map == 3 else backdrop
-	var foreground := orbit.to_local(planet.global_position).z + (planet.mesh as SphereMesh).radius
+	# Measure the clearances in orbit-local metres. Only the planet bakes
+	# the sector scale into its mesh instead of inheriting the backdrop scale.
+	var foreground := orbit.to_local(planet.global_position).z + (planet.mesh as SphereMesh).radius * planet.scale.x
 	var ring := backdrop.get_node_or_null("PlanetDustRing") as MeshInstance3D
 	if ring != null:
 		# Project the tilted disc onto the approach axis, excluding its transparent corners.
 		var radius := (ring.mesh as PlaneMesh).size.x * 0.5
-		var near_edge := ring.position.z + radius * Vector2(ring.global_basis.x.z, ring.global_basis.z.z).length()
+		var near_edge := ring.position.z + radius * Vector2(ring.basis.x.z, ring.basis.z.z).length()
 		foreground = maxf(foreground, near_edge)
 	var collectors: Dictionary[Node3D, float] = {}
 	for child: Node in orbit.get_children():
@@ -726,12 +746,12 @@ func check_collector_clearance(backdrop: Node3D, map: int) -> void:
 			var bounds: AABB = machine.transform * part.transform * part.get_aabb()
 			check(bounds.position.z > foreground, "Collector clears planet and dust on map %d" % map)
 			# Bound actual vertices so rotated panels don't inflate the clearance envelope.
-			var transform := part.global_transform
-			transform.origin -= machine.global_position
+			var transform := machine.transform * part.transform
+			transform.origin -= machine.position
 			for vertex: Vector3 in part.mesh.get_faces():
 				reach = maxf(reach, (transform * vertex).length())
 		for other: Node3D in collectors:
-			check(machine.global_position.distance_to(other.global_position) > reach + collectors[other],
+			check(machine.position.distance_to(other.position) > reach + collectors[other],
 				"Collector claws have independent clearance on map %d" % map)
 		collectors[machine] = reach
 	if map == 1:
@@ -765,16 +785,16 @@ func check_captured_ring(ring: Node3D, planet: MeshInstance3D, collectors: Dicti
 		var bounds: AABB = orbit.global_transform.affine_inverse() * part.global_transform * part.get_aabb()
 		front = maxf(front, bounds.end.z)
 		for vertex: Vector3 in part.mesh.get_faces():
-			var point := part.global_transform * vertex
-			var radius := point.distance_to(planet.global_position)
+			var point := orbit.to_local(part.global_transform * vertex)
+			var radius := point.distance_to(orbit.to_local(planet.global_position))
 			nearest = minf(nearest, radius)
 			if part.get_parent() == ring:
-				left = minf(left, orbit.to_local(point).x)
-				right = maxf(right, orbit.to_local(point).x)
-				mount_distance = minf(mount_distance, point.distance_to(clamp_node.global_position))
+				left = minf(left, point.x)
+				right = maxf(right, point.x)
+				mount_distance = minf(mount_distance, point.distance_to(orbit.to_local(clamp_node.global_position)))
 				inner = minf(inner, radius)
 				outer = maxf(outer, radius)
-	var planet_radius := (planet.mesh as SphereMesh).radius
+	var planet_radius := (planet.mesh as SphereMesh).radius * planet.scale.x
 	check(left < -planet_radius and right < planet_radius, "The arc frames the left limb and leaves the extractor side open")
 	check(nearest > planet_radius + 100.0, "Ring and clamp clear the planetary limb")
 	check(outer - inner >= 120.0 and mount_distance < 100.0, "A broad human deck runs under the alien clamp")
@@ -889,21 +909,26 @@ func check_quarry(flight: Sector, quarry: SectorBackdrop.PatrolQuarry) -> void:
 	wheel.transform = start
 	var radius := 0.0
 	for vertex in wheel.mesh.get_faces():
-		radius = maxf(radius, vertex.length())
-	check(start.origin.length() - radius > Sector.MAP_RADIUS, "The full wheel sweep clears safe space")
+		radius = maxf(radius, (wheel.global_basis * vertex).length())
+	check(wheel.global_position.distance_to(quarry.global_position) - radius > Sector.MAP_RADIUS, "The full wheel sweep clears safe space")
 
 
-func check_background_bounds(node: Node, origin: Vector3) -> void:
+func check_background_bounds(node: Node, origin: Vector3, flight_radius: float, camera_far: float) -> void:
 	if node is MeshInstance3D and node.name == "PlanetDustRing":
 		# The ring shader discards the corners of its plane. Bound the visible disc.
-		var radius := (node.mesh as PlaneMesh).size.x * 0.5
-		check(node.global_position.distance_to(origin) - radius > Sector.MAP_RADIUS,
+		var radius: float = (node.mesh as PlaneMesh).size.x * 0.5 * node.global_basis.get_scale().x
+		check(node.global_position.distance_to(origin) - radius > flight_radius,
 			"Planet dust ring stays outside safe space")
+		check(node.global_position.distance_to(origin) + radius + flight_radius < camera_far,
+			"Planet dust ring stays in camera range from the opposite boundary")
 	elif node is MeshInstance3D:
 		var bounds: AABB = node.global_transform * node.get_aabb()
 		var nearest := Vector3(clampf(origin.x,bounds.position.x,bounds.end.x),clampf(origin.y,bounds.position.y,bounds.end.y),clampf(origin.z,bounds.position.z,bounds.end.z))
-		check(nearest.distance_to(origin) > Sector.MAP_RADIUS,
+		check(nearest.distance_to(origin) > flight_radius,
 			"Decorative landmark %s stays outside safe space" % node.get_path())
+		var farthest := (bounds.get_center() - origin).abs() + bounds.size * 0.5
+		check(farthest.length() + flight_radius < camera_far,
+			"Decorative landmark %s stays in camera range across the sector" % node.get_path())
 	# The dummy headless rendering server does not retain MultiMesh GPU transforms.
 	if node is MultiMeshInstance3D and str(node.name).begins_with("AsteroidBelt") and DisplayServer.get_name() != "headless":
 		var elongated := 0
@@ -914,10 +939,10 @@ func check_background_bounds(node: Node, origin: Vector3) -> void:
 				elongated += 1
 			var bounds: AABB = node.multimesh.mesh.get_aabb()
 			var radius := ((bounds.get_center().abs() + bounds.size * 0.5) * axes).length()
-			check(transform.origin.distance_to(origin)-radius > Sector.MAP_RADIUS, "Instanced belt rock remains outside safe space")
+			check(transform.origin.distance_to(origin)-radius > flight_radius, "Instanced belt rock remains outside safe space")
 		check(elongated > 0 and elongated < node.multimesh.instance_count, "Each belt mixes compact and elongated rocks")
 	for child: Node in node.get_children():
-		check_background_bounds(child, origin)
+		check_background_bounds(child, origin, flight_radius, camera_far)
 
 
 func collision_manifest(node: Node) -> Array:
