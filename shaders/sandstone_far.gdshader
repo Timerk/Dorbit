@@ -11,6 +11,8 @@ uniform float vanish = 400.0;
 
 // Metres over which the relief sample gives way to the plain facets.
 uniform vec2 relief_range = vec2(320.0, 760.0);
+// How strongly the coloured beds show. Far boulders turn to wood grain at 1.
+uniform float bedding = 1.0;
 
 varying flat float shade;
 
@@ -43,7 +45,7 @@ void fragment() {
 		lean = normalize(axes[0]) * lean.x + normalize(axes[1]) * lean.y + normalize(axes[2]) * lean.z;
 		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * lean * 1.25);
 	}
-	vec3 paint = beds(grain_point) * (0.14 + mottle(grain) * 2.7) * (0.62 + 0.66 * shade) * cut;
+	vec3 paint = mix(vec3(0.190, 0.112, 0.066), beds(grain_point), bedding) * (0.14 + mottle(grain) * 2.7) * (0.62 + 0.66 * shade) * cut;
 	ALBEDO = encoded(paint);
 	ROUGHNESS = 0.90;
 	SPECULAR = 0.35;

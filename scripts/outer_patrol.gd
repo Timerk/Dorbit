@@ -199,7 +199,8 @@ static func rubble(horizon: bool) -> ShaderMaterial:
 		if horizon:
 			finish.set_shader_parameter("haze_range", Vector2(1800.0, 9500.0))
 			finish.set_shader_parameter("grain_size", 190.0)
-			finish.set_shader_parameter("bed_size", 150.0)
+			finish.set_shader_parameter("bed_size", 210.0)
+			finish.set_shader_parameter("bedding", 0.55)
 			finish.set_shader_parameter("relief_range", Vector2(7000.0, 15000.0))
 			finish.set_shader_parameter("vanish", 1100.0)
 		_surfaces[key] = finish
