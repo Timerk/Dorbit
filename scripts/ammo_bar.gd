@@ -233,6 +233,7 @@ func begin_editing() -> void:
 	slot_editing = true
 	selected_slot = -1
 	picker.show()
+	update_geometry()
 	refresh_tiles()
 
 
@@ -278,7 +279,7 @@ const FULL_ROW_INSET := FlightHud.DIAL_MARGIN + FlightHud.SPEED_REACH + 10.0
 const ARC_SAG := 9.0
 ## Until this step teaches rockets and ammunition switching, a new pilot's
 ## untouched bar shows only the slots that can act now. See tutorial_bar().
-const REVEAL_STEP := "heavier_resistance"
+const REVEAL_STEP := "dead_air"
 static var reveal_step := -1
 
 
@@ -295,7 +296,7 @@ func default_rect() -> Rect2:
 
 
 ## Whether the bar shows only its useful slots, centred where the full bar sits.
-## It applies to a new pilot before Heavier Resistance who has not customized
+## It applies to a pilot in the introductory chapters who has not customized
 ## the quickslots since the last Reset slots, nor moved or resized the bar in
 ## the HUD editor. Quickslot editing (+) and the HUD editor show every slot, as
 ## does a pilot without synchronized story progress.
@@ -347,9 +348,10 @@ func update_geometry() -> void:
 		return
 	var layout := sector.hud.layout
 	var rect := layout.rect_for("ammo")
-	size = default_rect().size
-	position = rect.position
-	scale = Vector2.ONE * (rect.size.x / size.x)
+	# Resolve the final local bounds before touching the Control. Resetting to
+	# full width first would resize a docked or tutorial bar twice every frame.
+	var bounds := Rect2(rect.position, default_rect().size)
+	var factor := rect.size.x / bounds.size.x
 	var compact := not config.vertical and tutorial_bar()
 	var count := 0
 	for index in tiles.size():
@@ -361,7 +363,8 @@ func update_geometry() -> void:
 	var columns := maxi(1, count)
 	var pitch := 71.0
 	var tile_height := 80.0
-	if needs_dock(rect):
+	var docked := needs_dock(rect)
+	if docked:
 		if sector.hud.compact_panel("ammo"):
 			tile_height = 64.0
 		# A raised row can cover the chase hull even when it clears the reticle.
@@ -372,33 +375,36 @@ func update_geometry() -> void:
 			columns = ceili(count / 2.0)
 			tile_height = 52.0
 		pitch = minf(pitch, floorf((room - 35) / columns))
-		size = Vector2(columns * pitch + 35, tile_height if count <= columns else tile_height * 2 + 5)
+		bounds.size = Vector2(columns * pitch + 35, tile_height if count <= columns else tile_height * 2 + 5)
 		# Short layouts sit on the dial's foot; taller ones keep the hint row free.
 		var foot := sector.hud.ship_rect().end.y if sector.hud.compact_panel("ship") else area.y - FlightHud.BOTTOM_MARGIN
-		position = Vector2(floorf((area.x - size.x) * 0.5), foot - size.y)
+		bounds.position = Vector2(floorf((area.x - bounds.size.x) * 0.5), foot - bounds.size.y)
 		# In the short layout hints and speed occupy the two corners. Give
 		# tall hulls breathing room above the wrapped bar between them.
 		if count > columns and sector.hud.compact_panel("controls"):
-			position.y = area.y - size.y - 16
+			bounds.position.y = area.y - bounds.size.y - 16
 		if layout.placed("speed") and layout.shown("speed"):
 			var speed := layout.rect_for("speed").grow(6)
-			if get_rect().intersects(speed):
-				var above_speed := speed.position.y - size.y
-				var vacant := Rect2(Vector2(area.x - FlightHud.SIDE_MARGIN - size.x, position.y), size)
+			if bounds.intersects(speed):
+				var above_speed := speed.position.y - bounds.size.y
+				var vacant := Rect2(Vector2(area.x - FlightHud.SIDE_MARGIN - bounds.size.x, bounds.position.y), bounds.size)
 				if not layout.shown("target") and not vacant.intersects(speed):
-					position = vacant.position
+					bounds.position = vacant.position
 				elif above_speed >= area.y * 0.5 + 24:
-					position.y = above_speed
-				elif speed.end.y + size.y <= area.y - 46:
-					position.y = speed.end.y
-		rect = get_rect()
+					bounds.position.y = above_speed
+				elif speed.end.y + bounds.size.y <= area.y - 46:
+					bounds.position.y = speed.end.y
+		rect = bounds
 	elif compact:
 		# Shrink to the kept slots and the + button, centred on the full bar.
 		var width := count * 71 + 35.0
-		position.x += (size.x - width) * 0.5 * scale.x
-		size.x = width
+		bounds.position.x += (bounds.size.x - width) * 0.5 * factor
+		bounds.size.x = width
+	size = bounds.size
+	position = bounds.position
+	scale = Vector2.ONE * factor
 	# A single full row bows into a shallow arc; docked and wrapped rows stay level.
-	arc = 0.0 if config.vertical or count > columns or needs_dock(layout.rect_for("ammo")) else ARC_SAG
+	arc = 0.0 if config.vertical or count > columns or docked else ARC_SAG
 	var place := 0
 	for tile in tiles:
 		if tile.visible:
@@ -408,6 +414,8 @@ func update_geometry() -> void:
 			place += 1
 	toolbar.position = Vector2(0, 510) if config.vertical else Vector2(size.x - 35, 0)
 	toolbar.size = Vector2(90, 38) if config.vertical else Vector2(35, size.y)
+	if not picker.visible:
+		return
 	var above := rect.position.y - 24
 	var below := area.y - rect.end.y - 24
 	var minimum_height := 300.0 if tabs.current_tab == 3 else 210.0

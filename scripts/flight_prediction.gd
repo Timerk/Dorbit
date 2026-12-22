@@ -29,7 +29,7 @@ const SNAP_DISTANCE := 10.0
 ## Sequence of the next sampled input. Sequences rise for the whole connection.
 var next_seq: int = 1
 var client_tick: int = 0
-## Unacknowledged inputs, oldest first: {seq, tick, movement, boost, facing}.
+## Unacknowledged inputs, oldest first: {seq, tick, movement, boost, cruise, facing}.
 var pending: Array[Dictionary] = []
 ## Newest owner state awaiting reconciliation, or {}.
 var authoritative: Dictionary = {}
@@ -42,23 +42,26 @@ var last_ack: int = 0
 func reset(ship: Pilot) -> void:
 	pending.clear()
 	authoritative = {}
+	ship.cruising = false
+	ship.cruise_braking = false
+	ship.attack_locked = false
 	ship.sim_rotation = ship.rotation
 	ship.turn_budget = Pilot.MAX_TURN_RATE * (1.0 / Engine.physics_ticks_per_second + Pilot.TURN_LATENCY_ALLOWANCE)
 	ship.set_visual_offset(Vector3.ZERO)
 
 
 ## Samples this tick's input and predicts it.
-func predict(ship: Pilot, delta: float, movement: Vector3, boost: bool) -> void:
+func predict(ship: Pilot, delta: float, movement: Vector3, boost: bool, cruise: bool = false) -> void:
 	ship.apply_look(delta)
 	# Predict with exactly the facing the server will decode.
 	var facing := FlightInput.quantize_facing(ship.rotation)
 	ship.rotation = facing
-	var input := {"seq": next_seq, "tick": client_tick, "movement": FlightInput.quantize_movement(movement), "boost": boost, "facing": facing}
+	var input := {"seq": next_seq, "tick": client_tick, "movement": FlightInput.quantize_movement(movement), "boost": boost, "cruise": cruise, "facing": facing}
 	next_seq += 1
 	pending.append(input)
 	if pending.size() > MAX_PENDING:
 		pending.pop_front()
-	ship.simulate_input(delta, input["movement"], boost, facing)
+	ship.simulate_input(delta, input["movement"], boost, facing, cruise)
 	ship.present_motion(delta, input["movement"])
 
 
@@ -87,8 +90,11 @@ func reconcile(ship: Pilot, delta: float, stats: NetStats) -> void:
 	ship.energy = state["energy"]
 	ship.sim_rotation = state["rotation"]
 	ship.turn_budget = state.get("turn_budget", ship.turn_budget)
+	ship.cruising = state.get("cruising", false)
+	ship.cruise_braking = state.get("cruise_braking", false)
+	ship.attack_locked = state.get("attack_locked", false)
 	for input: Dictionary in pending:
-		ship.simulate_input(delta, input["movement"], input["boost"], input["facing"])
+		ship.simulate_input(delta, input["movement"], input["boost"], input["facing"], input.get("cruise", false))
 	var error := predicted.distance_to(ship.position)
 	var offset := ship.visual_offset + predicted - ship.position
 	ship.set_visual_offset(Vector3.ZERO if offset.length() > SNAP_DISTANCE else offset)

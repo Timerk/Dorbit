@@ -52,6 +52,14 @@ textures/default_filters/anisotropic_filtering_level=4
 anti_aliasing/quality/msaa_3d=2
 environment/defaults/default_clear_color=Color(0.008, 0.012, 0.028, 1)
 
+[shader_globals]
+; Seconds the gate arena in view has been moving. A sky that reads TIME would
+; redraw its reflections every frame. See ArenaScenery.Drift.
+sky_clock={
+"type": "float",
+"value": 0.0
+}
+
 [physics]
 common/physics_ticks_per_second=60
 

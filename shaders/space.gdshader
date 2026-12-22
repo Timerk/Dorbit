@@ -1,5 +1,8 @@
 shader_type sky;
 #include "res://shaders/celestial_noise.gdshaderinc"
+#include "res://shaders/singularity.gdshaderinc"
+
+global uniform float sky_clock;
 
 uniform float reflection_energy : hint_range(1.0, 4.0) = 3.0;
 uniform vec3 planet_axis = vec3(0.0, 0.0, -1.0);
@@ -14,6 +17,8 @@ uniform bool tidal_dust = false;
 uniform float panorama_rotation = 0.0;
 uniform vec3 sun_direction = vec3(-0.49, 0.5, 0.71);
 uniform vec4 sun_color : source_color = vec4(1.0, 0.87, 0.74, 1.0);
+// Zero where the sector's light comes from something other than a star.
+uniform float sun_disc = 1.0;
 // Compatibility has no HDR bloom, TAA or volumetric haze to soften the painting's dust
 // lanes, so they read as hard cut-outs and the gas reads brighter: it blends in a blurred
 // mip for the gas structure and trims the gas brightness (RenderPipeline sets both).
@@ -67,6 +72,12 @@ vec3 planet_radiance(vec3 d, vec3 sun_axis, vec3 sky_light) {
 
 void sky() {
 	vec3 d = normalize(EYEDIR);
+	// Light from the black hole, and in alpha the sky it leaves visible. The
+	// rest of the sky is then painted along the bent direction.
+	vec4 hole = vec4(0.0, 0.0, 0.0, 1.0);
+	if (hole_scale > 0.0) {
+		hole = singularity(d, sky_clock);
+	}
 	vec3 sun_axis = normalize(sun_direction);
 	float sun_angle = max(dot(d, sun_axis), 0.0);
 	vec2 uv = vec2(fract(atan(d.x, -d.z) / TAU + 0.5 + panorama_rotation),
@@ -78,8 +89,12 @@ void sky() {
 	dy.x -= round(dy.x);
 	vec3 painted = textureGrad(nebula_panorama, uv, dx, dy).rgb;
 	float seam = 0.5 * (1.0 - smoothstep(0.0, 0.025, min(uv.x, 1.0 - uv.x)));
+	// Only the narrow seam blends across longitudes. Keep derivatives above
+	// the branch so adjacent fragments always agree on the mip footprint.
 	vec2 mirror = vec2(1.0 - uv.x, uv.y);
-	painted = mix(painted, textureGrad(nebula_panorama, mirror, dx * vec2(-1, 1), dy * vec2(-1, 1)).rgb, seam);
+	if (seam > 0.0) {
+		painted = mix(painted, textureGrad(nebula_panorama, mirror, dx * vec2(-1, 1), dy * vec2(-1, 1)).rgb, seam);
+	}
 	float value = max(painted.r, max(painted.g, painted.b));
 	vec3 gas = mix(nebula_cool.rgb, nebula_warm.rgb, smoothstep(0.02, 0.42, value));
 	gas /= max(gas.r, max(gas.g, gas.b));
@@ -94,14 +109,19 @@ void sky() {
 		vec3 nebula = gas * pow(value, 1.4) * 0.58 + banks * (2.8 * core / (1.0 + core));
 		vec3 radiance = (background + nebula * poles * corridor) * reflection_energy
 			+ sun_color.rgb * pow(sun_angle, 32.0) * 0.65;
-		COLOR = planet_radiance(d, sun_axis, radiance);
+		COLOR = planet_radiance(d, sun_axis, radiance) * hole.a + hole.rgb * 0.30;
 	} else {
 		if (edge_softness > 0.0) {
-			vec3 soft = mix(textureLod(nebula_panorama, uv, 2.6).rgb, textureLod(nebula_panorama, mirror, 2.6).rgb, seam);
+			vec3 soft = textureLod(nebula_panorama, uv, 2.6).rgb;
+			if (seam > 0.0) {
+				soft = mix(soft, textureLod(nebula_panorama, mirror, 2.6).rgb, seam);
+			}
 			value = mix(value, max(soft.r, max(soft.g, soft.b)), edge_softness);
 		}
 		vec3 diffusion = textureLod(nebula_panorama, uv, 4.8).rgb;
-		diffusion = mix(diffusion, textureLod(nebula_panorama, mirror, 4.8).rgb, seam);
+		if (seam > 0.0) {
+			diffusion = mix(diffusion, textureLod(nebula_panorama, mirror, 4.8).rgb, seam);
+		}
 		float glow = max(diffusion.r, max(diffusion.g, diffusion.b));
 		float swell = celestial_noise(d * 3.6 + cloud_offset);
 		float cloud_light = smoothstep(0.16, 0.64, glow * 0.80 + swell * 0.26);
@@ -128,16 +148,25 @@ void sky() {
 		float disc = smoothstep(0.99961, 0.99974, sun_angle);
 		float corona = pow(sun_angle, 1250.0) * (0.84 + swell * 0.47)
 			+ pow(sun_angle, 112.0) * 0.25 + pow(sun_angle, 13.0) * 0.07;
-		float granules = celestial_noise((d - sun_axis) * 920.0 + cloud_offset);
+		corona *= sun_disc;
+		disc *= sun_disc;
+		float granules = disc > 0.0 ? celestial_noise((d - sun_axis) * 920.0 + cloud_offset) : 0.0;
 		vec3 sun = sun_color.rgb * (corona + disc * (1.55 + granules * 0.70))
 			+ vec3(1.0, 0.58, 0.25) * disc * (1.0 - smoothstep(0.99976, 0.99997, sun_angle)) * 0.34;
 		vec3 starlight = stars(d, 370.0, 0.63, 0.20) * (0.34 - 0.18 * cloud_light)
 			+ stars(d, 111.0, 0.94, 0.18) * 1.15;
 		float cluster_density = smoothstep(0.59, 0.84, swell);
-		starlight += stars(d + cloud_offset * 0.012, 235.0, 0.72, 0.22) * cluster_density * 1.05;
+		if (cluster_density > 0.0) {
+			starlight += stars(d + cloud_offset * 0.012, 235.0, 0.72, 0.22) * cluster_density * 1.05;
+		}
+		if (hole_scale > 0.0) {
+			// Stars directly behind the hole smear into a ring too thin to draw cleanly.
+			starlight *= smoothstep(0.01, 0.09, length(cross(d, hole_axis)));
+		}
 		float galaxy_longitude = panorama_rotation * TAU + 1.28;
 		vec3 anchor = normalize(vec3(cos(galaxy_longitude), 0.32, -sin(galaxy_longitude)));
 		vec3 distant = galaxy(d, anchor, 0.64) + galaxy(d, -anchor, -0.91) * 0.65;
-		COLOR = background * (1.0 - min(corona, 0.65)) + sun + starlight + distant;
+		background = background * (1.0 - min(corona, 0.65)) + sun + starlight + distant;
+		COLOR = background * hole.a + hole.rgb;
 	}
 }

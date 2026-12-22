@@ -125,7 +125,7 @@ func run() -> void:
 	for stage in range(5):
 		sector.objective_stage = stage
 		await capture("hud-solo-%d-960" % stage)
-	player.position = Vector3(0, 300, 1200)
+	player.position = Vector3(0, 300, Sector.MAP_RADIUS)
 	player.radiation_exposure = 5
 	await capture("hud-radiation-960")
 	check(navigation.destination()["key"] == "safe", "Radiation still takes navigation priority")

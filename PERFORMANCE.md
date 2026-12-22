@@ -305,9 +305,11 @@ Compatibility frame comes later, in the warm-up pass revealing the planets (`mai
 had 838 and 911 ms frames there too, after its 1,196 ms setup frame). The time to
 the console is unchanged: the steps add about 20 frames.
 
-Reproduce (one rendered process at a time; isolated `APPDATA` recommended):
+Reproduce one rendered process at a time. Test scripts refuse to run against the
+real profile, so point it at a disposable one first:
 
 ```
+export APPDATA="$(mktemp -d)" XDG_DATA_HOME="$APPDATA" DORBIT_TEST_PROFILE=isolated
 godot --path . --rendering-method forward_plus --script res://tests/render_benchmark.gd
 godot --path . --rendering-method forward_plus --script res://tests/render_benchmark.gd -- --bench-pixels=2560x1440
 godot --path . --rendering-method gl_compatibility --script res://tests/render_benchmark.gd

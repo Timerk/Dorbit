@@ -142,8 +142,6 @@ func run() -> void:
 
 # A flood of ledger requests reaches the store only within the peer's budget.
 func check_request_budget(server: Sector, client: Sector, id: int) -> void:
-	# The shared network test setup lifts the budget; this check needs it.
-	RequestBudget.enforced = true
 	var budget := RequestBudget.new()
 	var allowed := 0
 	for request in range(25):
@@ -160,6 +158,8 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	ship.time_since_hit = 6
 	store.commit({"pilot0": 10_000_000})
 	server.session.combat.sync_lab_accounts()
+	# make_sector lifts each test server's budget; this check needs it.
+	server.session.combat.budget.enabled = true
 	server.session.combat.budget.forget(id)
 	var writes := [0]
 	store.replacement_trace = func(destination: String, _marks: PackedInt64Array, replaced: bool) -> void:
@@ -167,6 +167,14 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 	var start: int = store.pilots["pilot0"]["equipment"]["revision"]
 	var ammo: int = store.pilots["pilot0"]["ammo"]["x1"]
 	var life := int(client.player.get_meta("life", 0))
+	combat.station_message = ""
+	# Rejection clears the pending UI without invalidating the cached fitting or
+	# rewinding the Foundry's last received snapshot.
+	var fitting := combat.inventory
+	var stock := combat.lab_snapshot
+	combat.station_pending = true
+	combat.station_busy()
+	check(not combat.station_pending and combat.station_message == RequestBudget.BUSY and is_same(fitting, combat.inventory) and is_same(stock, combat.lab_snapshot), "A busy reply retains the owner's existing state")
 	combat.station_message = ""
 	var flood_started := Time.get_ticks_msec()
 	for offset in range(500):
@@ -196,4 +204,4 @@ func check_request_budget(server: Sector, client: Sector, id: int) -> void:
 		check(store.pilots["pilot0"]["equipment"]["revision"] == revision + 1 and combat.station_message != RequestBudget.BUSY, "Paced station request %d is accepted after a flood" % request)
 		await settle(0.1)
 	store.replacement_trace = Callable()
-	RequestBudget.enforced = false
+	server.session.combat.budget.enabled = false

@@ -156,7 +156,10 @@ func check_flight_pages(client: Sector, prefix: String) -> void:
 				"skylab": panel = client.skylab_menu
 				_: panel = client.gate_menu
 			check(panel.is_visible_in_tree() and menu.selected_page == page and menu.resume_button.is_visible_in_tree(), "%s flight %s remains reachable at %s" % [prefix, page, dimensions])
-			check(menu.content_rect().grow(1).encloses(panel.get_global_rect()), "%s flight %s fits beside the navigation at %s" % [prefix, page, dimensions])
+			# Quests and the station rail can live on different CanvasLayers.
+			var content := menu.get_global_transform_with_canvas() * menu.content_rect()
+			var page_rect := panel.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, panel.size)
+			check(content.grow(1).encloses(page_rect), "%s flight %s fits beside the navigation at %s" % [prefix, page, dimensions])
 			check(not client.preflight and client.paused and not client.settings_menu.pause_panel.visible and not menu.start_button.is_visible_in_tree(), "%s flight %s does not dock, launch or overlay the pause menu" % [prefix, page])
 			if StationUi.offline_preview(client):
 				if page == "hangar":

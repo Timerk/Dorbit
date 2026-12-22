@@ -58,6 +58,7 @@ not overwrite player graphics preferences:
 ```powershell
 $godot = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win64_console.exe"
 $env:APPDATA = Join-Path $PWD 'build/sector-art-profile'
+$env:DORBIT_TEST_PROFILE = 'isolated'
 & $godot --path . --script res://tests/sector_art_preview.gd
 & $godot --path . --script res://tests/flight_playthrough.gd
 ```

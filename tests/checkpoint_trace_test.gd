@@ -1,10 +1,15 @@
 extends SceneTree
 ## Exercise real replacement I/O with and without the optional observer.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var failures := 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	var directory := ProjectSettings.globalize_path("user://checkpoint-trace-%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(directory)
 	for traced in [false, true]:

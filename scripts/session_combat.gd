@@ -22,6 +22,7 @@ var lab_snapshot: Dictionary = {}
 
 # Server-side Vashar Gate run; clients keep the latest published summary.
 var gate := GateRun.new(self)
+var intercepts := preload("res://scripts/story_intercepts.gd").new()
 var gate_summary: Dictionary = {"active": false}
 var part_rng := RandomNumberGenerator.new()
 
@@ -351,10 +352,12 @@ func record_damage(ship: SpaceShip, attacker: SpaceShip) -> void:
 
 func tick(delta: float) -> void:
 	var sector := session.sector
+	intercepts.scout_delay = maxf(0.0, intercepts.scout_delay - delta)
 	if sector.dedicated_server: trading.tick()
 	boost_save_clock += delta
 	for alien: Alien in sector.world_aliens.values():
-		alien.check_retreat(choose_target(alien))
+		if alien.available():
+			alien.check_retreat(choose_target(alien))
 		if sector.target == alien and not alien.available():
 			if not alien.alive:
 				sector.release_destroyed_target(alien)
@@ -421,7 +424,7 @@ func tick(delta: float) -> void:
 		return
 	if sector.dedicated_server:
 		for id: int in combatants:
-			if not tick_story(id, delta):
+			if not tick_story(id, delta) or not Expedition.tick(session, id, delta):
 				return
 	for id: int in firing_targets:
 		var ship := session.ships[id]
@@ -437,6 +440,11 @@ func tick(delta: float) -> void:
 		phase_started = Time.get_ticks_usec()
 	for alien: Alien in sector.world_aliens.values():
 		alien.tick_combat(delta)
+		if alien.interceptor and (not alien.alive or alien.returning):
+			if alien.alive:
+				intercepts.scout_lost(alien, false)
+				GateRun.dormant(alien)
+			continue
 		if alien.alive:
 			alien.fly(delta, choose_target(alien), Sector.STATION_POSITION)
 		elif not GalaxyGates.is_arena(alien.map_id): # The gate run owns arena spawns.
@@ -476,17 +484,18 @@ func choose_target(alien: Alien) -> Pilot:
 	var target: Pilot = null
 	var nearest: float = alien.tuning()["detection"]
 	for ship: Pilot in session.ships.values():
-		if ship.map_id != alien.map_id or ship.get_meta("docked", false) or not ship.alive or SectorMaps.protected(ship):
+		if ship.map_id != alien.map_id or not ship.alive:
 			continue
 		var distance := ship.position.distance_to(alien.position)
-		if distance < nearest:
+		# Only a closer candidate needs the dock and gate protection checks.
+		if distance < nearest and not ship.get_meta("docked", false) and not SectorMaps.protected(ship):
 			target = ship
 			nearest = distance
 	# Offline only: the in-process server's AI wingman is a target like a pilot.
 	var wingman := session.sector.wingman
 	if wingman != null and wingman.server() and wingman.targetable():
 		var bot := wingman.ship
-		if bot.map_id == alien.map_id and not SectorMaps.protected(bot) and bot.position.distance_to(alien.position) < nearest:
+		if bot.map_id == alien.map_id and bot.position.distance_to(alien.position) < nearest and not SectorMaps.protected(bot):
 			target = bot
 	return target
 
@@ -509,6 +518,7 @@ func destroyed(ship: SpaceShip, attacker: SpaceShip = null) -> void:
 		# damaged the alien, in full when that is the offline pilot alone, and an
 		# alien it destroys alone pays and drops nothing.
 		var by_wingman := wingman != null and attacker == wingman.ship
+		intercepts.scout_lost(alien, not contributors.is_empty())
 		if by_wingman and contributors.is_empty():
 			if wingman.leader_id != 0:
 				message(wingman.leader_id, "Your AI wingman destroyed an alien alone. Damage aliens yourself to earn their credits and loot.")
@@ -602,15 +612,22 @@ func request_repair() -> bool:
 
 
 func tick_story(id: int, delta: float) -> bool:
-	var step := Story.current(Story.state(session.store.pilots[session.pilot_ids[id]]["equipment"]))
+	var story := Story.state(session.store.pilots[session.pilot_ids[id]]["equipment"])
+	var step := Story.current(story)
 	if step.is_empty():
 		return true
 	if step["type"] == "contract":
 		return records[id]["contracts"].is_empty() or advance_story(id, "contract")
+	if step["type"] == "kill" and step["kind"] == "Scout":
+		intercepts.hunt(session, id, step, story["progress"])
+		return true
 	if not step["type"] in Story.POSITIONAL:
 		return true
 	var ship := session.ships[id]
-	if ship.map_id != step["map"] or ship.position.distance_to(Story.site_position(step)) > step["radius"]:
+	var site := Story.site(story, ship.map_id, session.server_tick)
+	if site.has("intercept"):
+		intercepts.approach(session, id, site)
+	if site.is_empty() or not Story.on_site(site, ship):
 		records[id]["scan"] = 0.0
 		return true
 	if step["type"] != "scan":
@@ -636,6 +653,7 @@ func advance_story(id: int, type: String, amount: int = 1) -> bool:
 func announce_story(id: int) -> void:
 	records[id]["scan"] = 0.0
 	publish_inventory(id)
+	session.refresh_construction()
 
 
 func pay_pending_contracts(id: int) -> void:
@@ -859,7 +877,7 @@ func apply_player(id: int, data: Dictionary, sequence: int = -1) -> bool:
 	var reset: bool = not same_life or ship.alive != data["alive"]
 	var changed_map := ship.map_id != int(data["map"])
 	if ship.render_enabled and same_life and not changed_map and ship.alive and not data["alive"]:
-		CombatVfx.snapshot_death(ship, data["position"], session.remote_buffers.get(id))
+		DestructionVfx.snapshot_death(ship, data["position"], session.remote_buffers.get(id))
 	ship.set_meta("life", data["life"])
 	ship.map_id = int(data["map"])
 	ship.map_visit = int(data["visit"])
@@ -902,11 +920,13 @@ func update_local(data: Dictionary, sequence: int = -1) -> void:
 ## respawn or the end of a return home) snaps to it and starts a new buffer.
 func apply_alien(data: Dictionary, tick: int = 0) -> void:
 	var alien: Alien = session.sector.world_aliens.get(data["id"])
+	if alien == null and data["map"] == session.sector.map_id:
+		alien = intercepts.slot(session.sector, data["map"], data["id"], data["kind"])
 	if alien == null or alien.kind != data["kind"] or alien.map_id != session.sector.map_id:
 		return
 	var reset: bool = alien.life != data["encounter"] or alien.alive != data["alive"]
 	if alien.render_enabled and alien.alive and not data["alive"] and alien.life == data["encounter"]:
-		CombatVfx.snapshot_death(alien, data["position"], alien.snapshot_buffer)
+		DestructionVfx.snapshot_death(alien, data["position"], alien.snapshot_buffer)
 	if session.sector.target == alien:
 		if not data["alive"]:
 			session.sector.release_destroyed_target(alien)
@@ -957,6 +977,10 @@ func message(id: int, text: String, sound_cue: String = "") -> void:
 func receive_message(text: String, sound_cue: String = "") -> void:
 	if session.active:
 		session.sector.notify(text)
+		if is_instance_valid(session.sector.story_sites):
+			var step := Story.current(session.sector.story_state())
+			if step.has("warning") and text == step["warning"]:
+				session.sector.story_sites.radio.warn(step)
 		if not sound_cue.is_empty() and not session.sector.dedicated_server:
 			SectorVisuals.sound(session.sector, sound_cue, session.sector.player.position)
 
@@ -971,11 +995,12 @@ func show_laser(start: Vector3, finish: Vector3, hostile: bool, ammo_type: Strin
 @rpc("authority", "call_local", "reliable")
 func show_explosion(location: Vector3, diameter: float, visit: int = -1) -> void:
 	if session.active and not session.sector.dedicated_server and session.receives_map(visit):
-		var victim := CombatVfx.snapshot_victim(session.sector, location, diameter)
+		var victim := DestructionVfx.snapshot_victim(session.sector, location, diameter)
 		SectorVisuals.explosion(session.sector, location, diameter, victim)
 
 
 func finish() -> void:
+	intercepts.finish(session.sector)
 	trading.trades.clear()
 	trade_state = {}
 	trade_candidates = []
@@ -996,6 +1021,9 @@ func finish() -> void:
 	cargo_holds.clear()
 	session.sector.cargo = {}
 	inventory.clear()
+	if is_instance_valid(session.sector.hud):
+		session.sector.hud.navigation.contact_cache_map = -1
+	session.sector.set_construction(PackedByteArray([0, 0, 0, 0]))
 	lab_snapshot.clear()
 	preview_tools_available = false
 	station_pending = false
@@ -1104,7 +1132,7 @@ func station_request(sequence: int, action: String, subject: String, ship: Strin
 		return
 	# Over budget, reply without touching the store, so no sequence is consumed.
 	if not budget.allow(id):
-		publish_inventory(id, RequestBudget.BUSY)
+		station_busy.rpc_id(id)
 		return
 	desk.station_request(id, sequence, action, subject, ship, slot, life)
 
@@ -1113,10 +1141,28 @@ func publish_inventory(id: int, result: String = "") -> void:
 	desk.publish_inventory(id, result)
 
 
+# Rejection makes no change to the ledger. Sending the full fitting, chart and
+# Foundry snapshot for each refused request can bury the next valid purchase.
+@rpc("authority", "call_remote", "reliable")
+func station_busy() -> void:
+	if session.active:
+		finish_station_request(RequestBudget.BUSY)
+
+
+func finish_station_request(result: String) -> void:
+	if station_action == "configure_extra":
+		session.sector.notify(result)
+	station_action = ""
+	station_pending = false
+	station_message = result
+
+
 @rpc("authority", "call_remote", "reliable")
 func station_result(data: Dictionary, result: String, test_credits_allowed: bool = false, holds: Dictionary = {}, credits: int = -1, ammo: Dictionary = {}, sequence: int = -1, boosts: Dictionary = {}, lab: Dictionary = {}) -> void:
 	if session.active:
 		var new_revision := int(data["revision"]) > int(inventory.get("revision", -1))
+		if data.get("expedition") != inventory.get("expedition") and is_instance_valid(session.sector.hud):
+			session.sector.hud.navigation.contact_cache_map = -1
 		inventory = data
 		if new_revision or sequence >= boost_sequence:
 			session.sector.player.resource_boosts = boosts.duplicate(true)
@@ -1143,11 +1189,7 @@ func station_result(data: Dictionary, result: String, test_credits_allowed: bool
 			# actions, require a solicited reply with a committed revision.
 			if station_pending and new_revision and station_action in ["fit", "switch_ship", "configure_extra", "gate_assemble", "gate_signal"] and session.sector.audio != null:
 				session.sector.audio.play_ui("ui_confirm")
-			if station_action == "configure_extra":
-				session.sector.notify(result)
-			station_action = ""
-			station_pending = false
-			station_message = result
+			finish_station_request(result)
 		if not lab.is_empty():
 			lab_snapshot = lab
 			if is_instance_valid(session.sector.skylab_menu):
@@ -1171,7 +1213,7 @@ func skylab_request(sequence: int, action: String, payload: Dictionary) -> void:
 	if not records.has(id) or not session.pilot_ids.has(id):
 		return
 	if not budget.allow(id):
-		publish_inventory(id, RequestBudget.BUSY)
+		station_busy.rpc_id(id)
 		return
 	desk.skylab_request(id, sequence, action, payload)
 

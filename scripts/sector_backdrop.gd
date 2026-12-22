@@ -6,13 +6,13 @@ const THEMES := [
 	{"planet": Vector3(-1900, 1050, -3400), "radius": 1300.0, "ocean": Color("164a70"), "land": Color("637457"), "atmosphere": Color("4789d4"), "water": 1.0, "clouds": 0.65, "mining": 0.0, "cool": Color("215d93"), "warm": Color("347c91"), "light": Color("74b7ce")},
 	{"planet": Vector3(2000, 1020, -3550), "radius": 1350.0, "ocean": Color("554632"), "land": Color("b48a56"), "atmosphere": Color("b68d52"), "water": 0.0, "clouds": 0.08, "mining": 1.0, "cool": Color("80653a"), "warm": Color("c48a3c"), "light": Color("e0b46a")},
 	{"planet": Vector3(-1830, 570, -4290), "radius": 865.0, "ocean": Color("382c29"), "land": Color("916957"), "atmosphere": Color("b36045"), "water": 0.0, "clouds": 0.04, "mining": 0.8, "cool": Color("68362e"), "warm": Color("bc5940"), "light": Color("d98660")},
-	{"orbit_yaw": PI * 0.5, "planet": Vector3(-3650, 890, -1220), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.18, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
-	# Vashar Rift: the faction's staging space beyond the gate.
-	{"planet": Vector3(-1700, 900, -3600), "radius": 1500.0, "ocean": Color("1a0f24"), "land": Color("3b2346"), "atmosphere": Color("b04cff"), "water": 0.0, "clouds": 0.0, "mining": 1.0, "cool": Color("3a1752"), "warm": Color("b0367f"), "light": Color("c86bff")},
-	# Korrath Bastion: a scorched forge world behind the siege fleet.
-	{"planet": Vector3(1900, 1000, -3500), "radius": 1600.0, "ocean": Color("2a1208"), "land": Color("5a2a14"), "atmosphere": Color("ff7a2e"), "water": 0.0, "clouds": 0.02, "mining": 1.0, "cool": Color("3d1a10"), "warm": Color("c2541f"), "light": Color("ff9a52")},
-	# Sylith Hollow: a cold teal nebula around a pale mineral world.
-	{"planet": Vector3(-1800, 1100, -3600), "radius": 1450.0, "ocean": Color("0d2a33"), "land": Color("3e6b70"), "atmosphere": Color("5ff0e0"), "water": 0.3, "clouds": 0.3, "mining": 0.6, "cool": Color("0f3540"), "warm": Color("2a8f8a"), "light": Color("8ff5e8")},
+	{"orbit_yaw": PI * 0.5, "planet": Vector3(-3880, 890, -1220), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.18, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
+	# Vashar Rift: a black hole takes the planet's place. See ArenaScenery.
+	{"planet": Vector3(-1250, 830, -3600), "radius": 0.0, "ocean": Color("1a0f24"), "land": Color("3b2346"), "atmosphere": Color("b04cff"), "water": 0.0, "clouds": 0.0, "mining": 1.0, "cool": Color("3a1752"), "warm": Color("b0367f"), "light": Color("c86bff")},
+	# Korrath Bastion: a forge world the siege engineers broke open.
+	{"planet": Vector3(1750, 640, -3900), "radius": 1550.0, "ocean": Color("2a1208"), "land": Color("5a2a14"), "atmosphere": Color("ff7a2e"), "water": 0.0, "clouds": 0.02, "mining": 1.0, "cool": Color("3d1a10"), "warm": Color("c2541f"), "light": Color("ff9a52")},
+	# Sylith Hollow: a pulsar inside a ring of ice.
+	{"planet": Vector3(-950, 640, -3950), "radius": 0.0, "ocean": Color("0d2a33"), "land": Color("3e6b70"), "atmosphere": Color("5ff0e0"), "water": 0.3, "clouds": 0.3, "mining": 0.6, "cool": Color("0f3540"), "warm": Color("2a8f8a"), "light": Color("8ff5e8")},
 ]
 
 
@@ -164,7 +164,26 @@ static func sun_rotation(map: int) -> Vector3:
 	if map == 3:
 		# Rake light across the captured deck and the gate-facing planetary limb.
 		return Vector3(-32, 38, 0)
+	if map == 4:
+		# The accretion disc lights the rift. Keep its key light a little off
+		# the disc so hulls between the pilot and the hole show a lit flank.
+		return Vector3(-24, -118, 0)
+	if map == 5:
+		# Half phase: daylight on the intact limb, the breach glowing at night.
+		return Vector3(-22, 88, 0)
+	if map == 6:
+		return Vector3(-20, -142, 0)
 	return SectorVisuals.OUTPOST_SUN_ROTATION if map == 0 else SectorVisuals.SUN_ROTATION
+
+
+# Scenery was authored for the core sphere. Scale distances and sizes together
+# so the center view and the parallax at the flight boundary stay unchanged.
+static func scenery_scale(map: int) -> float:
+	return Sector.flight_radius(map) / Sector.CORE_RADIUS
+
+
+static func camera_far(map: int) -> float:
+	return 8500.0 * scenery_scale(map)
 
 
 static func build(parent: Node3D, map: int) -> Node3D:
@@ -179,21 +198,26 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "DistantScenery" if map == 0 else "Map%dBackdrop" % (map+1)
 	root.position = SectorMaps.origin(map)
+	root.scale = Vector3.ONE * scenery_scale(map)
 	parent.add_child(root)
 	var theme: Dictionary = THEMES[map]
 	var planet_position: Vector3 = theme["planet"]
 	var radius: float = theme["radius"]
 	var sun_direction := Basis.from_euler(sun_rotation(map) * PI / 180.0).z
-	planet(root, "ColonyPlanet", planet_position, radius, theme, float(map)*2.3, sun_direction,
-		1.0 if map == 0 else 0.0, 1.0 if map == 5 else 0.0)
+	if map == 4:
+		ArenaScenery.vashar_rift(root, parent.settings if parent is Sector else null)
+	elif map < 4:
+		planet(root, "ColonyPlanet", planet_position, radius, theme, float(map)*2.3, sun_direction,
+			1.0 if map == 0 else 0.0)
 	var moon_theme: Dictionary = theme.duplicate()
 	moon_theme["water"] = 0.0
 	moon_theme["clouds"] = 0.0
 	moon_theme["mining"] = 0.0
 	moon_theme["land"] = Color("555861")
-	planet(root, "DistantMoon", Vector3(-planet_position.x*0.45, 1250, -4600), 280.0, moon_theme,
-		13.0, sun_direction)
-	if map in [1, 6]:
+	if map != 6: # Sylith's ring fills that part of the sky.
+		planet(root, "DistantMoon", Vector3(-planet_position.x*0.45, 1250, -4600), 280.0, moon_theme,
+			13.0, sun_direction)
+	if map == 1:
 		dust_ring(root, planet_position, radius, theme["atmosphere"], sun_direction)
 	if map == 1:
 		var quarry := PatrolQuarry.new()
@@ -202,6 +226,10 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		root.add_child(quarry)
 		quarry.build()
 	asteroid_belt(root, map, parent.settings if parent is Sector else null)
+	if map == 5:
+		ArenaScenery.korrath_bastion(root, parent.settings if parent is Sector else null, sun_direction)
+	elif map == 6:
+		ArenaScenery.sylith_hollow(root, parent.settings if parent is Sector else null)
 	wreckage_field(root, map)
 	nebula_clouds(root, map)
 	if map == 1:
@@ -213,6 +241,8 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		gate_debris(root, map, parent.settings if parent is Sector else null)
 		var works := BrokenWorks.new()
 		works.name = "BrokenWorks"
+		# Gate lanes and their fade distances stay in flight metres.
+		works.scale = Vector3.ONE / root.scale.x
 		works.flight = parent as Sector
 		root.add_child(works)
 		works.populate(map)
@@ -302,27 +332,7 @@ static func build_structures(root: Node3D, map: int) -> void:
 		carrier(root, wreck, Vector3(0.15, -1.3, 0.22))
 		human_relay(root, Vector3(-1450, -280, -1500), 1.5)
 		human_ring(root, Vector3(-1800, 500, 2150), 330.0, Vector3(0.3, -0.7, 0.4))
-	elif map == 6:
-		# Choir relays ring the hollow; no human structures.
-		alien_relay(root, Vector3(1500, 300, -2300), 1.8)
-		alien_relay(root, Vector3(-1600, -200, 2000), 1.2)
-		alien_relay(root, Vector3(1900, -260, 1500), 0.8)
-		# The return gate looks across the near side of Sylith's dust ring.
-		var approach := SectorMaps.arrival(map, 0, 2) - SectorMaps.origin(map)
-		planet_collectors(root, planet_position, radius, 3, approach, 0.70)
-	elif map == 5:
-		# Siege staging: heavy alien relays and extraction collars around the forge world.
-		planet_collectors(root, planet_position, radius, 5)
-		alien_relay(root, Vector3(-1700, 150, -2200), 1.6)
-		alien_collar(root, Vector3(-1900, -200, 1600), 320.0, Vector3(-.3, .4, .2), "SiegeCollar")
-		alien_collar(root, Vector3(1700, 260, 1900), 220.0, Vector3(.5, -.2, .3), "ForgeCollar")
-	elif map == 4:
-		# No human structures: alien relays and collectors staging the next invasion wave.
-		planet_collectors(root, planet_position, radius, 4)
-		alien_relay(root, Vector3(1600, 200, -2300), 1.4)
-		alien_relay(root, Vector3(-1500, -260, 1900), 0.9)
-		alien_collar(root, Vector3(1900, -120, 1500), 260.0, Vector3(0.4, 0.2, -0.3), "StagingCollar")
-	else:
+	elif map == 3:
 		# M3 arrivals look toward -X. Turn the open side of the complex away
 		# from the M2 gate, keeping the planet shader's world axes intact.
 		var orbit := Node3D.new()
@@ -356,7 +366,7 @@ static func activate(parent: Node3D, map: int) -> void:
 	surface.set_shader_parameter("edge_softness", COMPATIBILITY_SKY_SOFTNESS if compatibility else 0.0)
 	# Only the visible gas changes here. The radiance cubemap ignores this gain.
 	var gain := COMPATIBILITY_NEBULA_GAIN if compatibility else 1.0
-	surface.set_shader_parameter("nebula_gain", gain * 0.49 if map == 1 else gain)
+	surface.set_shader_parameter("nebula_gain", gain * float({1: 0.49, 4: 0.86, 6: 0.33}.get(map, 1.0)))
 	surface.set_shader_parameter("highlight_reduction", 0.0 if OS.has_feature("web") else 0.32)
 	# Match the metal and rock highlights to the sector's stellar light.
 	var sun := parent.get_node("Sun") as DirectionalLight3D
@@ -365,6 +375,7 @@ static func activate(parent: Node3D, map: int) -> void:
 	surface.set_shader_parameter("sun_direction", sun.basis.z)
 	sun.light_color = Color("ffdfbd") if map == 0 else (theme["light"] as Color).lerp(Color.WHITE,0.45)
 	surface.set_shader_parameter("sun_color", sun.light_color)
+	ArenaScenery.configure_sky(surface, map)
 	fill.light_color = Color("6e9edb") if map == 0 else (theme["cool"] as Color).lerp(Color.WHITE,0.35)
 	if RenderPipeline.cinematic():
 		# Cool scattered fill washes the unlit faces of the belt blue against
@@ -372,11 +383,18 @@ static func activate(parent: Node3D, map: int) -> void:
 		var warm_dust := map in [1, 2]
 		world.environment.volumetric_fog_albedo = Color("a99f99") if warm_dust else RenderPipeline.COOL_HAZE
 		sun.light_volumetric_fog_energy = 0.62 if warm_dust else RenderPipeline.SUN_SCATTER
+		if map > 3:
+			# Arena light comes from ahead of the pilot. Full haze would glow in
+			# front of every distant rock and flatten it.
+			sun.light_volumetric_fog_energy = 0.10
 		fill.light_volumetric_fog_energy = 0.14 if warm_dust else 1.0
 
 
 static func planet(parent: Node3D, label: String, location: Vector3, radius: float, theme: Dictionary,
-		seed_value: float, sun_direction: Vector3, settlements: float = 0.0, volcanic: float = 0.0) -> void:
+		seed_value: float, sun_direction: Vector3, settlements: float = 0.0) -> void:
+	# The shader divides world-space camera distance by local vertex radius
+	# for cloud detail. Bake the scale into both spheres and cancel it on the nodes.
+	radius *= parent.scale.x
 	var shape := SphereMesh.new()
 	shape.radius = radius
 	shape.height = radius*2.0
@@ -407,8 +425,8 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 	surface.set_shader_parameter("water_amount", theme["water"])
 	surface.set_shader_parameter("cloud_amount", theme["clouds"])
 	surface.set_shader_parameter("sun_direction", sun_direction)
-	surface.set_shader_parameter("volcanic_amount", volcanic)
 	var instance := SectorVisuals.mesh(parent, shape, location, surface)
+	instance.scale = Vector3.ONE / parent.scale.x
 	instance.name = label
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# A separate thin shell carries the luminous atmosphere beyond the solid limb.
@@ -424,6 +442,7 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 		haze.set_shader_parameter("sun_direction", sun_direction)
 		haze.set_shader_parameter("night_exposure", night_exposure)
 		var atmosphere := SectorVisuals.mesh(parent, shell, location, haze)
+		atmosphere.scale = instance.scale
 		atmosphere.name = "Atmosphere"
 		atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -862,10 +881,14 @@ static func mineral_grit(parent: Node3D, map: int, sun_direction: Vector3) -> vo
 	surface.set_shader_parameter("sun_direction", sun_direction)
 	surface.set_shader_parameter("mineral", ROCK_TINTS[map])
 	surface.set_shader_parameter("close_chips", map in [1, 2])
+	if map > 3:
+		surface.set_shader_parameter("scatter", ArenaScenery.SCATTER[map])
 	surface.set_shader_parameter("station_radius", Sector.PROTECTION_RADIUS if map == 0 else 0.0)
 	surface.set_shader_parameter("station_position", Sector.STATION_POSITION)
 	var grit := MultiMeshInstance3D.new()
 	grit.name = "MineralGrit"
+	# The shader wraps fragments in world space, independently of the distant belt.
+	grit.scale = Vector3.ONE / parent.scale.x
 	grit.multimesh = instances
 	grit.material_override = surface
 	grit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -967,6 +990,7 @@ static func gate_debris(parent: Node3D, map: int, settings: GameSettings) -> voi
 			instances.set_instance_transform(i, parts[i])
 			instances.set_instance_custom_data(i, Color(0, 0, 0, fposmod(i * 0.618, 1.0)))
 		var layer := GateDebris.new()
+		layer.scale = grit.scale
 		layer.settings = settings
 		layer.name = "SplitCrags" if close else "StrippedDebris"
 		layer.multimesh = instances
@@ -1300,6 +1324,9 @@ static func nebula_clouds(parent: Node3D, map: int) -> void:
 		largest = maxf(largest, size)
 		instances.set_instance_transform(index,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*size),direction*rng.randf_range(350,1500)))
 		instances.set_instance_custom_data(index,Color(rng.randf(),0,0,0))
+	if map > 3:
+		# A magnified card would wash over the landmark. Clear it earlier.
+		surface.set_shader_parameter("clearing", Vector2(0.4, 1.1))
 	var clouds := MultiMeshInstance3D.new()
 	clouds.name = "NebulaClouds"
 	clouds.multimesh = instances
@@ -1325,8 +1352,10 @@ static func wreckage_field(parent: Node3D, map: int) -> void:
 				geometry.tube(point,point+Vector3(size*0.4,size*1.5,size*0.3),2.5,1)
 				geometry.box(point+Vector3(0,size*0.2,0),Vector3(size*0.5,2,2),3,rotation)
 		geometry.finish(parent,"BattlefieldDebris",Vector3(side*1800,-300,-2100),Vector3.ZERO,palette())
-	if map == 0:
-		return # The colony's broken defenses are visible in orbit.
+	if map == 0 or map > 3:
+		# The colony's broken defenses are visible in orbit, and humans never
+		# built anything beyond the galaxy gates.
+		return
 	if map == 2:
 		severed_drive(parent)
 		return
@@ -1444,7 +1473,7 @@ static func severed_drive(parent: Node3D) -> void:
 	bounce.light_energy = 3.8
 	bounce.light_specular = .45
 	bounce.light_volumetric_fog_energy = 0.0
-	bounce.omni_range = 1230
+	bounce.omni_range = 1230.0 * parent.scale.x
 	bounce.omni_attenuation = .14
 	bounce.light_cull_mask = 4
 	for part: MeshInstance3D in drive.get_children():
