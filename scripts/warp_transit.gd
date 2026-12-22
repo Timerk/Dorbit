@@ -72,7 +72,7 @@ func stop() -> void:
 		tween.kill()
 		var pilot := get_parent().get_parent().get_parent() as Pilot # Camera, arm, pilot.
 		if is_instance_valid(pilot):
-			pilot.camera.fov = minf(pilot.camera.fov, 83.0 if pilot.boosting else 75.0)
+			pilot.camera.fov = minf(pilot.camera.fov, Pilot.BOOST_FOV if pilot.boosting else Pilot.CHASE_FOV)
 	tween = null
 	hide()
 
