@@ -1,6 +1,68 @@
 # Alien tactics playtest notes
 
-## What changed in combat
+## Telegraphed attacks and the evasive burst
+
+These runs compare the tactics build described further below (before) with telegraphed attacks and the evasive burst (after). Kiting won all 736 encounters before and loses 64 now: every Siegebreaker and Ascendant duel. Holding still costs 1.5–1.6 times as much health as skilled flying against each M1 type.
+
+Reacting is what pays, and it pays most at long range. The skirmishing pilot flies the same course as the kiting pilot but answers each lock. It loses 1.6% instead of 10.6% against a Sentinel and 3.8% instead of 20.4% against a Heavy, and it wins 735 of 736 encounters. Range is still an advantage, but a pilot now has to fly for it.
+
+Not everything reached its target:
+
+- Reacting inside alien laser range costs more than plain kiting in 17 of 23 encounters, all three M1 types included. Automatic lasers still hit without a miss there, so the close fight has a floor that no dodge removes.
+- Plain kiting still beats every other style against the Marauder, Ravager and Shardling. Leashes stop a charge short of a pilot who keeps backing away, and Shardlings have no telegraphed attack.
+- Skirmishing comes close to winning everything. It depends on reactions, unlike kiting, but it may still be too safe.
+- Outside M1, holding still costs less than 1.5 times as much as skilled flying against the Marauder (1.46), Shardling, Overlord, Veilcaster, Ascendant and two of the groups. The Overlord, Veilcaster and Ascendant defeat a stationary pilot outright, which caps the ratio. The in-range pilot still loses every Ascendant duel and 8 of 32 against the Overlord.
+
+### The reacting pilots
+
+`skilled` flies the 155 m orbit and `skirmish` flies the 285 m kite. Both read only what the warnings show: a committed line, whether it is a fan, and a boss's wind-up. They start to react 0.28–0.50 s after the lock appears and miss 12% of warnings. They reverse their strafe, or climb or dive for a fan, and press the evasive burst. They never see a cooldown, a future aim or a hit test. Against boss volleys they only change course. The four older strategies and the fittings are unchanged. In the "before" build the same pilots have nothing to react to except boss volleys, and no burst.
+
+Bots are not people. They never lose sight of an opponent, never tire, always break the right way and cannot be startled. Human playtesting still has to answer whether the warnings can be read in a busy fight, whether 0.4 s of lock plus flight time feels fair at a real connection's delay, whether X is comfortable next to WASD, and whether outer-sector groups become exhausting.
+
+### Results
+
+Each cell shows mean **percentage of starting hull plus shield missing at termination**, before → after, over 32 seeds. Wins after the change appear in parentheses when below 32. The last column divides holding still by skilled flying on the new build.
+
+| Opponents | Hold | Rush | Orbit | Kite | Skilled | Skirmish | Hold ÷ skilled |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Scout | 12.9 → 14.7 | 13.6 → 22.5 | 13.5 → 9.6 | 2.3 → 3.9 | 13.5 → 9.7 | 2.3 → 2.5 | 1.53 |
+| Sentinel | 17.5 → 22.9 | 18.0 → 23.4 | 18.0 → 23.4 | 0.5 → 10.6 | 18.0 → 14.4 | 0.5 → 1.6 | 1.59 |
+| Heavy | 27.8 → 34.6 | 29.1 → 33.6 | 29.1 → 31.6 | 2.8 → 20.4 | 29.1 → 21.2 | 2.8 → 3.8 | 1.63 |
+| Skirmisher | 6.7 → 5.5 | 6.9 → 8.9 | 6.9 → 4.4 | 0.1 → 0.4 | 6.9 → 3.6 | 0.1 → 0.3 | 1.53 |
+| Raider | 19.3 → 27.5 | 19.8 → 28.3 | 19.8 → 27.4 | 0.5 → 18.0 | 19.8 → 14.0 | 0.5 → 0.9 | 1.97 |
+| Marauder | 38.1 → 40.5 | 38.8 → 45.0 | 38.7 → 27.7 | 5.4 → 5.1 | 38.7 → 27.7 | 5.4 → 6.4 | 1.46 |
+| Warden | 50.3 → 56.2 | 51.2 → 57.2 | 51.2 → 52.4 | 7.8 → 31.4 | 51.2 → 35.6 | 7.8 → 6.0 | 1.58 |
+| Ravager | 69.4 → 72.8 | 70.2 → 82.1 | 70.2 → 48.8 | 13.5 → 8.2 | 70.2 → 48.0 | 13.5 → 17.3 | 1.52 |
+| Overlord | 100.0 → 100.0 (0/32) | 98.1 → 100.0 (0/32) | 100.0 → 100.0 (0/32) | 16.3 → 58.6 | 100.0 → 82.6 (24/32) | 16.3 → 11.8 | 1.21 |
+| Shardling | 6.0 → 6.0 | 6.2 → 6.2 | 6.2 → 6.2 | 0.2 → 0.2 | 6.2 → 6.2 | 0.2 → 0.2 | 0.97 |
+| Spireguard | 19.2 → 22.4 | 18.3 → 21.3 | 19.7 → 22.6 | 1.4 → 14.9 | 19.7 → 14.9 | 1.4 → 2.4 | 1.51 |
+| Mothership | 35.8 → 39.0 | 25.2 → 25.7 | 5.6 → 6.4 | 4.9 → 45.6 | 14.4 → 14.0 | 1.8 → 3.8 | 2.79 |
+| Husk | 10.3 → 11.5 | 10.4 → 11.9 | 10.8 → 7.0 | 1.7 → 4.6 | 10.8 → 6.5 | 1.7 → 1.5 | 1.76 |
+| Bulwark | 38.5 → 44.0 | 39.2 → 45.0 | 39.1 → 40.4 | 4.6 → 24.3 | 39.1 → 27.5 | 4.6 → 4.7 | 1.60 |
+| Siegebreaker | 100.0 → 100.0 (0/32) | 100.0 → 100.0 (0/32) | 27.7 → 28.2 | 1.9 → 100.0 (0/32) | 18.4 → 18.5 | 1.0 → 6.7 | 5.40 |
+| Wisp | 22.2 → 22.7 | 22.7 → 29.4 | 22.7 → 14.0 | 5.1 → 8.9 | 22.7 → 13.2 | 5.1 → 3.7 | 1.71 |
+| Veilcaster | 92.9 → 100.0 (0/32) | 93.2 → 100.0 (0/32) | 93.1 → 100.0 (0/32) | 3.6 → 65.7 | 93.1 → 67.8 (31/32) | 3.6 → 2.6 | 1.48 |
+| Ascendant | 100.0 → 100.0 (0/32) | 100.0 → 100.0 (0/32) | 100.0 → 100.0 (0/32) | 6.0 → 100.0 (0/32) | 99.7 → 99.8 (0/32) | 3.0 → 18.8 (31/32) | 1.00 |
+| Scout + Scout | 3.8 → 4.0 (29/32) | 4.8 → 6.6 | 4.1 → 2.3 | 0.2 → 0.5 | 4.1 → 2.5 | 0.2 → 0.2 | 1.60 |
+| Heavy + Scout + Sentinel | 42.9 → 54.9 | 54.4 → 64.5 | 53.0 → 62.6 | 5.0 → 27.2 | 53.0 → 42.0 | 5.0 → 5.9 | 1.31 |
+| Spireguard + Shardling + Shardling | 31.8 → 35.6 | 31.8 → 34.8 | 32.9 → 35.8 | 9.8 → 24.1 | 32.9 → 28.2 | 9.8 → 12.9 | 1.27 |
+| Bulwark + Husk + Husk | 31.6 → 43.5 | 33.4 → 44.0 | 33.4 → 33.6 | 15.3 → 19.0 | 33.4 → 21.5 | 15.3 → 10.9 | 2.02 |
+| Veilcaster + Wisp + Wisp | 82.6 → 98.3 (8/32) | 85.1 → 95.4 (13/32) | 85.0 → 91.6 | 46.3 → 63.9 | 85.0 → 55.8 | 46.3 → 30.8 | 1.76 |
+
+| Strategy | Wins before → after | Losses before → after | Encounters won in every trial |
+| --- | ---: | ---: | ---: |
+| Hold position | 638 → 581 | 95 → 152 | 19 → 17 |
+| Rush to 35 m | 662 → 589 | 74 → 147 | 20 → 18 |
+| Orbit at 155 m | 672 → 640 | 64 → 96 | 21 → 20 |
+| Kite at 285 m | 736 → 672 | 0 → 64 | 23 → 21 |
+| Skilled: orbit and react | 673 → 695 | 63 → 41 | 21 → 20 |
+| Skirmish: kite and react | 736 → 735 | 0 → 1 | 23 → 22 |
+
+The encounter script and seeds are the ones under [Reproduce](#reproduce). A second run after merging `main` at `73431ddc` reproduced all 138 rows. The [attack checks](../tests/alien_attacks_test.gd) cover the telegraph, the committed direction, dodging, cover, one hit per volley and the burst itself. `tests/attack_warning_playthrough.gd` renders each stage.
+
+PLACEHOLDER_PROGRESSION
+
+## What changed in combat with alien tactics
 
 The largest differences showed up against the bosses. In 32 matched Siegebreaker duels, the orbiting pilot went from zero wins to 32. Holding position still lost all 32. Against the Ascendant, orbiting pilots survived 25.2 seconds on average, up from 4.9 seconds, but still lost every duel. The Ascendant anticipates a steady turn. A useful next playtest is to reverse direction after it aims.
 
