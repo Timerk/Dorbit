@@ -1,0 +1,32 @@
+name: Pull request policy
+
+on:
+  pull_request:
+    # Labels matter: art-approved lifts the binary growth budget.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The policy reads trees through the API, so it never downloads the assets.
+          sparse-checkout: |
+            /tools/pr-policy.py
+            /tests/pr_policy_test.py
+          sparse-checkout-cone-mode: false
+      - name: Test the policy
+        run: python3 -m unittest discover -s tests -p 'pr_policy_test.py' -v
+      - name: Check binary growth and commit identities
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/pr-policy.py
