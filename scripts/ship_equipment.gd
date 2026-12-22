@@ -4,7 +4,12 @@ extends PanelContainer
 
 const STORAGE_CATEGORIES := {"weapon": "Weapons", "shield": "Shield generators", "engine": "Speed generators", "extra": "Extras"}
 
+const EngineeringPanel := preload("res://scripts/engineering_panel.gd")
+
 var sector: Sector
+var engineering := EngineeringPanel.new()
+var engineering_button: Button
+var ship_card: PanelContainer
 var ship_stats: Label
 var storage_count: Label
 var detail: Label
@@ -67,6 +72,9 @@ func _ready() -> void:
 	ship_title = StationUi.header(rows, ShipCatalog.info(starter_model)["name"].to_upper(), "HANGAR")
 	var header := StationUi.header_row(ship_title)
 	header.add_theme_constant_override("separation", 12)
+	engineering_button = StationUi.button(header, "ENGINEERING", toggle_engineering)
+	engineering_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	engineering_button.tooltip_text = "Upgrade one fitted or stored laser, shield or engine."
 	ship_choice = OptionButton.new()
 	StationUi.inspection_cursor(ship_choice)
 	ship_choice.custom_minimum_size = Vector2(260, 48)
@@ -80,7 +88,7 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 14)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rows.add_child(body)
-	var ship_card := StationUi.card(body)
+	ship_card = StationUi.card(body)
 	ship_card.custom_minimum_size.x = 410
 	ship_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var ship_rows := StationUi.rows(ship_card, 4)
@@ -102,6 +110,7 @@ func _ready() -> void:
 	hull_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hull_readout.autowrap_mode = TextServer.AUTOWRAP_OFF
 	hull_readout.add_theme_font_override("font", StationUi.BOLD)
+	engineering.build(self, body)
 	# Empty storage needs one drop target. Expand alongside the active
 	# racks only when there are actual inventory tiles to drag from.
 	equipment_panels = BoxContainer.new()
@@ -277,6 +286,15 @@ func _ready() -> void:
 	hide()
 
 
+func toggle_engineering() -> void:
+	engineering.panel.visible = not engineering.panel.visible
+	ship_card.visible = not engineering.panel.visible
+	engineering_button.text = "SHOW SHIP" if engineering.panel.visible else "ENGINEERING"
+	if engineering.panel.visible:
+		sector.session.combat.request_lab()
+		engineering.refresh()
+
+
 func fit_window() -> void:
 	if is_instance_valid(sector.main_menu) and sector.main_menu.visible:
 		sector.main_menu.fit_panel(self, Vector2(1150, 690))
@@ -423,6 +441,8 @@ func open() -> void:
 	sector.set_paused(true)
 	fit_window()
 	show()
+	if engineering.panel.visible:
+		sector.session.combat.request_lab()
 	refresh_inventory()
 
 
@@ -619,12 +639,12 @@ func update_stats() -> void:
 	var maximum := StationShop.credits_text(int(values["hull"]))
 	display_stat("hull", maximum, "%s to %s" % [maximum, StationShop.credits_text(int(after["hull"]))] if values["hull"] != after["hull"] else "", compare)
 	display_stat("shield", shield, "%s to %s" % [shield, StationShop.credits_text(int(after["shield"]))] if values["shield"] != after["shield"] else "", compare)
-	display_stat("damage", str(int(values["damage"])), "%d to %d" % [values["damage"], after["damage"]] if values["damage"] != after["damage"] else "", compare)
-	display_stat("speed", "%d m/s" % values["speed"], "%d to %d m/s" % [values["speed"], after["speed"]] if values["speed"] != after["speed"] else "", compare)
+	display_stat("damage", EngineeringPanel.number(values["damage"]), "%s to %s" % [EngineeringPanel.number(values["damage"]), EngineeringPanel.number(after["damage"])] if values["damage"] != after["damage"] else "", compare)
+	display_stat("speed", "%s m/s" % EngineeringPanel.number(values["speed"]), "%s to %s m/s" % [EngineeringPanel.number(values["speed"]), EngineeringPanel.number(after["speed"])] if values["speed"] != after["speed"] else "", compare)
 	display_stat("cargo", str(capacity) if compare else "%d / %d" % [used, capacity], "%d to %d" % [capacity, new_capacity] if capacity != new_capacity else "", compare)
 	StationUi.set_text(stat_notes["cargo"], "Capacity" if compare else ("%d used" % used if capacity != new_capacity else ""))
 	StationUi.set_text(stat_notes["shield"], "%d to %d%% absorbed" % [absorption, new_absorption] if absorption != new_absorption else "%d%% absorption" % absorption)
-	StationUi.set_text(stat_notes["speed"], "%d to %d m/s boost" % [values["boost"], after["boost"]] if values["boost"] != after["boost"] else "%d m/s boost" % values["boost"])
+	StationUi.set_text(stat_notes["speed"], "%s to %s m/s boost" % [EngineeringPanel.number(values["boost"]), EngineeringPanel.number(after["boost"])] if values["boost"] != after["boost"] else "%s m/s boost" % EngineeringPanel.number(values["boost"]))
 	if compare:
 		StationUi.set_text(ship_stats, "Fitted values without temporary boosts")
 		return
@@ -669,9 +689,8 @@ func update_detail() -> void:
 		detail.text = "Drag to rotate   /   Scroll to zoom   /   Double-click to reset" if stored.is_empty() else "Drag to fit or store   /   Shift-click to equip"
 		detail.modulate = StationUi.MUTED
 		return
-	var model: String = item["model"]
 	var location: String = "INVENTORY" if item["ship"].is_empty() else item["slot"].to_upper()
-	detail.text = "%s   /   %s   /   %s" % [location, Equipment.MODELS[model]["name"], StationUi.bonus(model).replace("\n", "   /   ")]
+	detail.text = "%s   /   %s   /   %s" % [location, Equipment.Engineering.label(item), EngineeringPanel.bonus(item).replace("\n", "   /   ")]
 	detail.modulate = StationUi.AMBER if id == selected_item else FlightHud.INK
 
 
@@ -749,7 +768,7 @@ func show_proposal(id: String, slot: String) -> bool:
 	# These bonuses are independent of live engine and shield boosts.
 	var values := fitting_stats.get_stats(inventory())
 	if proposed_stats["damage"] != values["damage"]:
-		summary += "   /   %d damage" % proposed_stats["damage"]
+		summary += "   /   %s damage" % EngineeringPanel.number(proposed_stats["damage"])
 	if proposed_stats["npc_damage"] != values["npc_damage"]:
 		summary += "   /   +%.2f alien damage" % proposed_stats["npc_damage"]
 	if proposed_stats["regen_bonus"] != values["regen_bonus"]:
@@ -833,6 +852,8 @@ func _process(_delta: float) -> void:
 	refresh_inventory()
 	update_ship_preview()
 	stage_neighbour()
+	if engineering.panel.visible:
+		engineering.refresh()
 	var blocked := StationUi.blocker(sector)
 	if not blocked.is_empty() and not preview.text.is_empty():
 		clear_proposal()
