@@ -2475,8 +2475,9 @@ func hull_exposed(enemy: Alien) -> bool:
 func contact_symbol(point: Vector2, hull: Rect2, threat: bool) -> Rect2:
 	var symbol := Rect2(point, Vector2.ZERO).grow(CONTACT_RADIUS * contact_scale)
 	if hull.has_area():
-		# Allow for the engaged tip's 4.8-unit depth and its 4.4-unit outlined stroke.
-		var padding := (11.0 if threat else 3.0) * contact_scale
+		# An engaged chevron uses 4.8 units of depth plus 5.5 for the inset
+		# and outline. Leave room to see the wing tips against a busy backdrop.
+		var padding := (14.0 if threat else 3.0) * contact_scale
 		symbol = symbol.merge(hull.grow(padding))
 	return symbol
 
