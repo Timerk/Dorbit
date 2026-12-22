@@ -114,7 +114,8 @@ func tick(ship: Alien, pilot: Pilot, delta: float) -> void:
 			if ship.shot_cooldown > ship.laser_interval:
 				return
 			var distance := ship.position.distance_to(pilot.position)
-			cooldown -= delta * (LONG_RANGE_HASTE if distance > ship.laser_range else 1.0) * (1.0 if is_instance_valid(ship.last_attacker) else UNPROVOKED)
+			var pace := LONG_RANGE_HASTE if distance > ship.laser_range else 1.0
+			cooldown -= delta * (pace if is_instance_valid(ship.last_attacker) else UNPROVOKED)
 			if cooldown <= 0.0 and not begin(ship, pilot, data, distance):
 				cooldown = 0.25
 		WIND_UP:
