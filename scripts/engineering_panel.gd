@@ -58,6 +58,7 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	rows.add_child(heading)
 	StationUi.heading(heading, "ENGINEERING", 18, StationUi.AMBER).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	plan_button = StationUi.button(heading, "PLAN RANKS", toggle_plan)
+	StationUi.inspection_cursor(plan_button)
 	plan_button.tooltip_text = "Compare specializations and total costs up to +10."
 	plan_button.hide()
 	empty = VBoxContainer.new()
@@ -79,21 +80,19 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	rack.add_theme_constant_override("separation", 14)
 	rack.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rows.add_child(rack)
-	art = StationUi.art(rack, "laser", Vector2(94, 72))
+	art = StationUi.art(rack, "laser", Vector2(112, 72))
 	art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	art.size_flags_horizontal = Control.SIZE_FILL
-	art.draw.connect(draw_mount)
+	rack.draw.connect(draw_mount)
+	art.resized.connect(rack.queue_redraw)
 	var identity := VBoxContainer.new()
 	identity.alignment = BoxContainer.ALIGNMENT_CENTER
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rack.add_child(identity)
-	var name_row := HBoxContainer.new()
-	identity.add_child(name_row)
-	title = StationUi.text(name_row, "", 23)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rank = StationUi.heading(name_row, "", 16, FlightHud.CYAN)
+	rank = StationUi.heading(identity, "", 17, FlightHud.CYAN)
+	title = StationUi.text(identity, "", 28)
 	title.add_theme_font_override("font", StationUi.BOLD)
-	hint = StationUi.text(identity, "", 16, StationUi.MUTED)
+	hint = StationUi.text(identity, "", 18, StationUi.MUTED)
 	level_bar = HBoxContainer.new()
 	rows.add_child(level_bar)
 	for i in Rules.MAX_LEVEL:
@@ -109,29 +108,34 @@ func build(owner: ShipEquipment, body: Control) -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.toggle_mode = true
 		StationUi.tab(button)
+		StationUi.inspection_cursor(button)
 		paths.append(button)
 	change = HBoxContainer.new()
 	change.add_theme_constant_override("separation", 10)
 	rows.add_child(change)
-	metric = StationUi.text(change, "", 17)
+	metric = StationUi.text(change, "", 19)
 	metric.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	before = StationUi.heading(change, "", 18, StationUi.MUTED)
+	metric.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	before = StationUi.heading(change, "", 20, StationUi.MUTED)
 	before.add_theme_font_override("font", StationUi.FONT)
-	StationUi.text(change, "to", 16, StationUi.MUTED).autowrap_mode = TextServer.AUTOWRAP_OFF
-	preview = StationUi.heading(change, "", 21, Color("a7e277"))
+	before.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var arrow := StationUi.text(change, "→", 20, StationUi.MUTED)
+	arrow.autowrap_mode = TextServer.AUTOWRAP_OFF
+	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	preview = StationUi.heading(change, "", 24, Color("a7e277"))
 	preview.add_theme_font_override("font", StationUi.BOLD)
 	costs = GridContainer.new()
 	costs.columns = 4
-	costs.add_theme_constant_override("v_separation", 1)
+	costs.add_theme_constant_override("v_separation", 4)
 	costs.add_theme_constant_override("h_separation", 14)
 	rows.add_child(costs)
 	costs.add_child(Control.new())
-	fee_label = StationUi.text(costs, "FOUNDRY", 15, StationUi.MUTED)
+	fee_label = StationUi.text(costs, "FOUNDRY", 16, StationUi.MUTED)
 	amount("HELD", StationUi.MUTED)
 	next_cost = amount("", StationUi.MUTED)
 	for key in MATERIALS:
-		costs.add_child(planner.resource_icon(key, 21))
-		var label := StationUi.text(costs, "Credits" if key == "credits" else CargoResources.TYPES[key]["name"], 17)
+		costs.add_child(planner.resource_icon(key, 24))
+		var label := StationUi.text(costs, "Credits" if key == "credits" else CargoResources.TYPES[key]["name"], 18)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bill_rows.append(label)
 		held.append(amount("", FlightHud.INK))
@@ -140,28 +144,32 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	buy = StationUi.button(rows, "", purchase)
 	buy.button_down.connect(func(): pressed_quote = last_display)
 	StationUi.primary(buy)
+	StationUi.inspection_cursor(buy)
 	buy.add_theme_font_size_override("font_size", 18)
-	buy.custom_minimum_size.y = 42
+	buy.custom_minimum_size.y = 46
 	planner.build(body, select_rank)
 	panel.hidden.connect(reset_selection)
 	panel.hide()
 
 
 func amount(value: String, color: Color) -> Label:
-	var label := StationUi.heading(costs, value, 16, color)
+	var label := StationUi.heading(costs, value, 18, color)
 	label.add_theme_font_override("font", StationUi.FONT)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	return label
 
 
 func draw_mount() -> void:
-	var center := art.size * 0.5
-	var radius := minf(center.x, center.y) - 3.0
+	if not art.visible: return
+	var center := art.get_rect().get_center()
+	var radius := minf(art.size.x, art.size.y) * 0.47
+	rack.draw_circle(center, radius, Color(FlightHud.CYAN, 0.04), true, -1, true)
+	rack.draw_arc(center, radius * 0.86, 0, TAU, 80, Color(StationUi.LINE, 0.6), 1.0, true)
 	for i in 4:
 		var theta := i * PI / 2
-		art.draw_arc(center, radius, theta - 0.44, theta + 0.44, 16, StationUi.LINE, 1.5, true)
+		rack.draw_arc(center, radius, theta - 0.54, theta + 0.54, 18, StationUi.LINE, 2.0, true)
 		var axis := Vector2.from_angle(theta)
-		art.draw_line(center + (radius - 2) * axis, center + (radius + 2) * axis, FlightHud.CYAN, 1.5)
+		rack.draw_line(center + (radius - 5) * axis, center + (radius + 3) * axis, FlightHud.CYAN, 2.0)
 
 
 func show_costs(bill: Dictionary, credits: int, stock: Dictionary, discount: int) -> void:
@@ -306,8 +314,11 @@ func refresh() -> void:
 	level_bar.visible = available
 	max_art.visible = available and not can_advance
 	art.visible = can_advance
+	art.custom_minimum_size.x = 168 if planner.panel.visible else 112
+	rack.queue_redraw()
 	rack.size_flags_vertical = Control.SIZE_EXPAND_FILL if can_advance else Control.SIZE_FILL
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if can_advance else HORIZONTAL_ALIGNMENT_CENTER
+	rank.horizontal_alignment = title.horizontal_alignment
 	hint.horizontal_alignment = title.horizontal_alignment
 	for control: Control in [change, costs, notice, buy]:
 		control.visible = can_advance
@@ -320,12 +331,12 @@ func refresh() -> void:
 		art.set_meta("model", model)
 		MenuMotion.fade_in(art, MenuMotion.PAGE_FADE, 0.0, MenuMotion.CARD_ALPHA)
 	title.text = Equipment.MODELS[model]["name"]
-	rank.text = "+%d / %d" % [level, Rules.MAX_LEVEL]
 	var location := "Stored" if item["ship"].is_empty() else "Fitted"
-	hint.text = location + "  /  " + ("First choice is permanent" if level == 0 else "%s is permanent" % path)
+	rank.text = "%s   /   RANK +%d" % [location.to_upper(), level]
+	hint.text = "First choice is permanent" if level == 0 else "%s is permanent" % path
 	if not can_advance:
 		StationUi.show_art(max_art, model, false)
-		hint.text = "%s  /  %s  /  Maximum\n%s" % [location, path, bonus(item)]
+		hint.text = "%s  /  Maximum\n%s" % [path, bonus(item)]
 		return
 	target = str(level + 1)
 	var proposed := item.duplicate()

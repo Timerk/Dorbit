@@ -4,6 +4,14 @@ extends RefCounted
 const Plan := preload("res://scripts/engineering_plan.gd")
 const Rules := Equipment.Engineering
 const GAIN := Color("a7e277")
+const SYMBOLS := {
+	"Power": preload("res://assets/ui/menu/damage.svg"),
+	"Hunter": preload("res://assets/ui/menu/hunter.svg"),
+	"Capacity": preload("res://assets/ui/menu/shield.svg"),
+	"Recovery": preload("res://assets/ui/menu/recovery.svg"),
+	"Cruise": preload("res://assets/ui/menu/speed.svg"),
+	"Sprint": preload("res://assets/ui/menu/sprint.svg"),
+}
 const BENEFITS := {
 	"Power": {"stat": "Damage", "label": "Base damage to all targets"},
 	"Hunter": {"stat": "Against aliens", "label": "Damage against aliens only"},
@@ -17,6 +25,7 @@ var panel: PanelContainer
 var ranks: Array[Button] = []
 var rank := Rules.MAX_LEVEL
 var gate: Label
+var lock: TextureRect
 var summary: VBoxContainer
 var gains: HBoxContainer
 var totals: GridContainer
@@ -40,25 +49,38 @@ func build(body: Control, select: Callable) -> void:
 	rows.add_theme_constant_override("separation", 6)
 	var strip := HBoxContainer.new()
 	rows.add_child(strip)
-	StationUi.heading(strip, "PREVIEW  ", 17, StationUi.AMBER)
+	StationUi.heading(strip, "PREVIEW   ", 17, StationUi.AMBER).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	for level in range(1, Rules.MAX_LEVEL + 1):
+		if level == 6:
+			var gap := Control.new()
+			gap.custom_minimum_size.x = 14
+			strip.add_child(gap)
 		var button := StationUi.button(strip, "+%d" % level, select.bind(level))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.toggle_mode = true
+		StationUi.tab(button)
+		button.add_theme_font_override("font", StationUi.BOLD)
+		button.add_theme_font_size_override("font_size", 20)
+		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			var style := button.get_theme_stylebox(state)
+			style.content_margin_left = 5
+			style.content_margin_right = 5
 		StationUi.inspection_cursor(button)
 		ranks.append(button)
-	rows.add_child(HSeparator.new())
+	strip.add_theme_constant_override("separation", 3)
 
 	summary = VBoxContainer.new()
 	summary.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	summary.add_theme_constant_override("separation", 14)
 	rows.add_child(summary)
 	gains = HBoxContainer.new()
+	gains.add_theme_constant_override("separation", 12)
 	gains.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	summary.add_child(gains)
 	summary.add_child(HSeparator.new())
 	totals = grid(summary, 3)
 	totals.add_theme_constant_override("v_separation", 9)
+	totals.draw.connect(draw_rules)
 
 	details = VBoxContainer.new()
 	details.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -80,14 +102,36 @@ func build(body: Control, select: Callable) -> void:
 	rows.add_child(HSeparator.new())
 	var footer := HBoxContainer.new()
 	rows.add_child(footer)
+	footer.add_theme_constant_override("separation", 10)
+	lock = symbol(preload("res://assets/ui/menu/lock.svg"), 21, StationUi.AMBER)
+	footer.add_child(lock)
 	gate = StationUi.text(footer, "", 18, StationUi.AMBER)
 	gate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gate.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	toggle = StationUi.button(footer, "", func(): show_details(not details.visible))
 	toggle.custom_minimum_size.x = 130
+	StationUi.inspection_cursor(toggle)
 	panel.hidden.connect(show_details.bind(false))
 	show_details(false)
 	panel.hide()
+
+
+func symbol(texture: Texture2D, side: int, color: Color) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.texture = texture
+	icon.modulate = color
+	icon.custom_minimum_size = Vector2(side, side)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return icon
+
+
+func draw_rules() -> void:
+	var gap := totals.get_theme_constant("v_separation") * 0.5
+	for index in range(totals.columns, totals.get_child_count(), totals.columns):
+		var y: float = totals.get_child(index).position.y - gap
+		totals.draw_line(Vector2(0, y), Vector2(totals.size.x, y), Color(StationUi.LINE, 0.6))
 
 
 func show_details(expanded: bool) -> void:
@@ -95,6 +139,8 @@ func show_details(expanded: bool) -> void:
 	details.visible = expanded
 	toggle.text = "SUMMARY" if expanded else "DETAILS"
 	toggle.tooltip_text = "Show gains and costs." if expanded else "Compare stats, holdings and Foundry recipes."
+	if panel.is_visible_in_tree():
+		MenuMotion.fade_in(details if expanded else summary, MenuMotion.CARD_FADE, 0, MenuMotion.CARD_ALPHA)
 
 
 func grid(rows: VBoxContainer, columns: int) -> GridContainer:
@@ -129,6 +175,7 @@ func display(inventory: Dictionary, id: String, boosts: Dictionary, credits: int
 		ranks[rank - 1].grab_focus()
 	var plan := Plan.project(inventory, id, rank, boosts)
 	var expedition := Expedition.state(inventory)
+	lock.visible = not plan["gate"].is_empty()
 	gate.text = "" if plan["gate"].is_empty() else "Locked from +6   /   %d of 3 hidden sites surveyed" % expedition["intel"]
 	# Only rebuild non-interactive rows. Focus stays on the same rank through updates.
 	for group: Container in [gains, totals, comparison, costs]:
@@ -136,6 +183,7 @@ func display(inventory: Dictionary, id: String, boosts: Dictionary, credits: int
 			child.free()
 	show_stats(inventory, item, plan["columns"])
 	show_bill(level, plan["bill"], credits, stock, ExpeditionSites.discount(expedition))
+	totals.queue_redraw()
 
 
 func show_stats(inventory: Dictionary, item: Dictionary, columns: Dictionary) -> void:
@@ -174,17 +222,20 @@ func show_gain(path: String, current: Dictionary, projected: Dictionary) -> void
 	var stat: String = benefit["stat"]
 	var gain: float = projected[stat] - current[stat]
 	var value := "+%s%s" % [String.num(gain, 2).trim_suffix(".0"), benefit.get("unit", "")]
-	if gains.get_child_count() > 0:
-		gains.add_child(VSeparator.new())
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gains.add_child(column)
-	StationUi.heading(column, path.to_upper(), 18, FlightHud.CYAN).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var amount := StationUi.text(column, value, 36, GAIN)
+	var heading := HBoxContainer.new()
+	heading.alignment = BoxContainer.ALIGNMENT_CENTER
+	heading.add_theme_constant_override("separation", 10)
+	column.add_child(heading)
+	heading.add_child(symbol(SYMBOLS[path], 25, FlightHud.CYAN))
+	StationUi.heading(heading, path.to_upper(), 19, FlightHud.CYAN).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var amount := StationUi.text(column, value, 40, GAIN)
 	amount.add_theme_font_override("font", StationUi.BOLD)
 	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	StationUi.text(column, benefit["label"], 20).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	StationUi.text(column, benefit["label"], 19).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 func show_total(key: String, resource: String, cost: String, shortfall: int, unknown: bool) -> void:
@@ -247,12 +298,7 @@ func show_bill(level: int, bill: Dictionary, credits: int, stock: Dictionary, di
 
 
 func resource_icon(key: String, side: int) -> TextureRect:
-	var icon := TextureRect.new()
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.custom_minimum_size = Vector2(side, side)
-	icon.texture = preload("res://assets/ui/menu/wallet.svg") if key == "credits" else load("res://assets/ui/resources/%s.png" % key)
-	if key == "credits":
-		icon.modulate = StationUi.AMBER
+	var texture: Texture2D = preload("res://assets/ui/menu/wallet.svg") if key == "credits" else load("res://assets/ui/resources/%s.png" % key)
+	var icon := symbol(texture, side, StationUi.AMBER if key == "credits" else Color.WHITE)
 	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	return icon
