@@ -146,6 +146,7 @@ var contract_preview: ContractPreview
 var contract_back: Button
 var story_tab: Button
 var story_view := false
+var side_board := preload("res://scripts/side_board.gd").new()
 var story_choices: Array[Button] = []
 var story_states: Array[Label] = []
 # One heading per chapter in the Story list, before that chapter's first step.
@@ -453,7 +454,7 @@ func build_contract_panel() -> void:
 	story_tab.toggle_mode = true
 	StationUi.tab(story_tab)
 	for active_only: bool in [false, true]:
-		var tab := StationUi.button(tabs, "Active" if active_only else "Hunting", func(): filter_contracts(active_only))
+		var tab := StationUi.button(tabs, "My hunts" if active_only else "Hunting", func(): filter_contracts(active_only))
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab.toggle_mode = true
 		StationUi.tab(tab)
@@ -475,7 +476,7 @@ func build_contract_panel() -> void:
 		button.toggle_mode = true
 		button.add_theme_font_size_override("font_size", 22)
 		contract_choices[offer] = button
-	contract_empty = StationUi.text(offers, "No active quests", 20, StationUi.MUTED)
+	contract_empty = StationUi.text(offers, "No active hunts", 20, StationUi.MUTED)
 	for index in Story.STEPS.size():
 		var number := Story.chapter(index)
 		if index == Story.chapter_start(number):
@@ -532,7 +533,7 @@ func build_contract_panel() -> void:
 	contract_reward = StationUi.text(right, "", 26, StationUi.AMBER)
 	contract_reward.add_theme_font_override("font", StationUi.BOLD)
 	contract_slots = StationUi.text(left, "", 16, StationUi.MUTED)
-	contract_slots.tooltip_text = "Rewards pay automatically. Death keeps progress; abandoning has no penalty."
+	contract_slots.tooltip_text = "Hunts pay automatically. Finish side quests at the station to choose a reward."
 	contract_accept = StationUi.button(right, "ACCEPT", func(): act_on_contract("accept"))
 	StationUi.primary(contract_accept)
 	contract_abandon = StationUi.button(right, "ABANDON", func(): act_on_contract("abandon"))
@@ -543,6 +544,8 @@ func build_contract_panel() -> void:
 	story_skip.custom_minimum_size.y = 48
 	story_skip.tooltip_text = "Completes the chapter and pays every remaining step reward."
 	contract_status = StationUi.text(rows, "", 16, RED)
+	side_board.build(self, tabs, offers, right)
+	contract_panel.hidden.connect(side_board.disarm)
 	contract_panel.hide()
 
 
@@ -552,12 +555,14 @@ func select_contract(offer: String) -> void:
 
 
 func filter_contracts(active_only: bool) -> void:
+	side_board.close()
 	story_view = false
 	contract_active_only = active_only
 	update_contract_panel()
 
 
 func show_story() -> void:
+	side_board.close()
 	story_view = true
 	story_skip_chapter = -1
 	story_selected = mini(int(sector.story_state().get("step", 0)), Story.STEPS.size() - 1)
@@ -624,7 +629,9 @@ func toggle_contracts() -> void:
 	sector.equipment_menu.hide()
 	sector.set_paused(true)
 	# Open on the story when the current step is handed in at this board.
-	if Story.current(sector.story_state()).get("type", "") == "deliver":
+	if side_board.state().tracked >= 0:
+		side_board.open()
+	elif Story.current(sector.story_state()).get("type", "") == "deliver":
 		show_story()
 	story_skip_chapter = -1
 	contract_panel.scale = Vector2.ONE
@@ -647,13 +654,13 @@ func update_contract_panel() -> void:
 	contract_status.visible = not blocker.is_empty()
 	contract_slots.text = "%d / %d active" % [sector.active_contracts.size(), HuntingContracts.OFFERS.size()]
 	story_tab.set_pressed_no_signal(story_view)
-	contract_tabs[0].set_pressed_no_signal(not story_view and not contract_active_only)
+	contract_tabs[0].set_pressed_no_signal(not story_view and not contract_active_only and not side_board.visible)
 	contract_tabs[1].set_pressed_no_signal(not story_view and contract_active_only)
-	contract_title.visible = not story_view
-	story_banner.visible = story_view
+	contract_title.visible = not story_view and not side_board.visible
+	story_banner.visible = story_view or side_board.visible
 	contract_preview.custom_minimum_size.y = 132 if story_view else 200
-	story_speaker.visible = story_view
-	story_tip.visible = story_view
+	story_speaker.visible = story_view or side_board.visible
+	story_tip.visible = story_view or side_board.visible
 	if story_view:
 		update_story_panel(blocker)
 		return
@@ -663,6 +670,9 @@ func update_contract_panel() -> void:
 		button.hide()
 	for heading: Label in story_headers:
 		heading.hide()
+	if side_board.visible:
+		side_board.refresh(blocker)
+		return
 	var visible_offers: Array[String] = []
 	for offer: String in HuntingContracts.OFFERS:
 		var current: Dictionary = sector.active_contracts.get(offer, {})
@@ -1067,6 +1077,8 @@ func objectives_rect() -> Rect2:
 
 # Height of the flight card's story section, or zero without a current step.
 func story_height() -> float:
+	if tracking_side():
+		return 126.0
 	var story := sector.story_state()
 	if story.is_empty() or Story.complete(story):
 		return 0.0
@@ -1101,7 +1113,20 @@ func story_card_objective(story: Dictionary, map: int, scan_seconds: float) -> S
 	return Story.objective(story, scan_seconds) if story_route.is_empty() else story_route
 
 
+func tracking_side() -> bool:
+	return is_instance_valid(sector.story_sites) and sector.story_sites.side.job >= 0
+
+
 func draw_story(rect: Rect2) -> void:
+	if tracking_side():
+		var side := sector.story_sites.side
+		var total := int(SideQuests.LENGTH[side.job])
+		value_at(rect.position + Vector2(262, 28), "%02d / %02d" % [side.step, total], 15, SideQuests.TINT)
+		draw_rect(Rect2(rect.position + Vector2(18, 39), Vector2(244.0 * side.step / total, 2)), tone(SideQuests.TINT))
+		text_at(rect.position + Vector2(18, 66), str(SideQuests.JOBS[side.job].title).to_upper(), 18, SideQuests.TINT, 244)
+		text_at(rect.position + Vector2(18, 90), side.objective, 15, INK, 244)
+		paragraph(rect.position + Vector2(18, 112), side.hint, 244, 14, INK)
+		return
 	var story := sector.story_state()
 	var step := Story.current(story)
 	var chapter := Story.chapter(int(story["step"]))
@@ -1188,7 +1213,9 @@ func draw_objectives() -> void:
 	var rect := objectives_rect()
 	if fold_objectives():
 		var state := sector.story_state()
-		if not state.is_empty() and not Story.complete(state):
+		if tracking_side():
+			insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), sector.story_sites.side.objective, SideQuests.TINT)
+		elif not state.is_empty() and not Story.complete(state):
 			var objective := story_card_objective(state, sector.map_id, sector.story_sites.scan_seconds)
 			# The folded mission keeps only its insignia and the current objective.
 			insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), objective, GOLD)
@@ -1357,7 +1384,7 @@ func notice_origin(point: Vector2, extent: Vector2) -> Vector2:
 func draw_compact_transmission(width: float) -> Rect2:
 	var lines: Array = sector.story_sites.comm_lines
 	var story := sector.story_state()
-	var mission := layout.shown("objectives") and not story.is_empty() and not Story.complete(story)
+	var mission := layout.shown("objectives") and (tracking_side() or (not story.is_empty() and not Story.complete(story)))
 	var header := 58.0 if mission else 28.0
 	var text_width := width - 24
 	var heights: Array[float] = []
@@ -1377,8 +1404,10 @@ func draw_compact_transmission(width: float) -> Rect2:
 	panel(rect, CYAN)
 	var origin := rect.position + Vector2(12, 0)
 	if mission:
-		text_at(origin + Vector2(0, 20), str(Story.current(story)["title"]).to_upper(), 17, AMBER, text_width)
-		text_at(origin + Vector2(0, 40), story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds), 15, INK, text_width)
+		var side := sector.story_sites.side
+		var title: String = SideQuests.JOBS[side.job].title if tracking_side() else Story.current(story).title
+		text_at(origin + Vector2(0, 20), title.to_upper(), 17, AMBER, text_width)
+		text_at(origin + Vector2(0, 40), side.objective if tracking_side() else story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds), 15, INK, text_width)
 		draw_line(origin + Vector2(0, 49), origin + Vector2(text_width, 49), tone(LINE))
 	else:
 		text_at(origin + Vector2(0, 19), "INCOMING TRANSMISSION", 13, CYAN)
@@ -1735,7 +1764,9 @@ func draw_flight() -> void:
 	draw_gate_parts()
 	var story := sector.story_state()
 	var site := sector.story_site()
-	if not site.is_empty():
+	if tracking_side():
+		sector.story_sites.side.markers(self)
+	elif not site.is_empty():
 		if site.get("align", false) and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
 			draw_objective_marker(ExpeditionSites.hub(sector.map_id), "AIM")
 		else:
@@ -1757,7 +1788,9 @@ func draw_flight() -> void:
 		# Give the gate named in Operations a clear caption while it is in view.
 		# Keep the usual edge and targeting behavior during combat.
 		var route_gate := -1
-		if layout.shown("objectives") and not is_instance_valid(sector.target) and not Story.current(story).is_empty():
+		if tracking_side():
+			route_gate = SectorMaps.first_hop(sector.map_id, SideQuests.destination(side_board.state()))
+		elif layout.shown("objectives") and not is_instance_valid(sector.target) and not Story.current(story).is_empty():
 			update_story_card(story, sector.map_id)
 			route_gate = story_gate
 		for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):

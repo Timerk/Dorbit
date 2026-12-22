@@ -57,6 +57,7 @@ def valid_equipment(data: object) -> bool:
             or not isinstance(data.get("active_ship"), str) or data["active_ship"] not in data["ships"]
             or ("research" in data and not valid_research(data["research"]))
             or ("story" in data and not valid_story(data["story"]))
+            or ("side_quests" in data and not valid_side_quests(data["side_quests"]))
             or ("expedition" in data and not valid_expedition(data["expedition"]))
             or ("gates" in data and not valid_gates(data["gates"]))):
         return False
@@ -134,6 +135,17 @@ def valid_story(data: object) -> bool:
         return False
     step = int(data["step"])
     return whole(data["progress"], 0, 0 if step == STORY_STEPS else STORY_REQUIRED[step] - 1)
+
+
+def valid_side_quests(data: object) -> bool:
+    lengths = (2, 5, 4)
+    if (not isinstance(data, dict) or data.keys() != {"tracked", "steps", "endings"}
+            or not whole(data["tracked"], -1, len(lengths) - 1)
+            or any(not isinstance(data[k], list) or len(data[k]) != len(lengths) for k in ("steps", "endings"))):
+        return False
+    return all(whole(step, 0, length) and whole(ending, 0, 2)
+               and (not ending or (step == length and data["tracked"] != i))
+               for i, (step, ending, length) in enumerate(zip(data["steps"], data["endings"], lengths)))
 
 
 def valid_expedition(data: object) -> bool:

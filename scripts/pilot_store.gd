@@ -156,6 +156,8 @@ func load_ledger(text: String, offline: bool = false) -> Variant:
 			Research.normalize(pilot["equipment"]["research"])
 		if pilot["equipment"].has("story"):
 			Story.normalize(pilot["equipment"]["story"])
+		if pilot["equipment"].has("side_quests"):
+			SideQuests.normalize(pilot["equipment"]["side_quests"])
 		if pilot["equipment"].has("gates"):
 			GalaxyGates.normalize(pilot["equipment"]["gates"])
 		if data["version"] < 3:
