@@ -2216,8 +2216,18 @@ choir's tuning-fork pylons answer them.
 - Shared gate rules apply, including the escort reserve in boss waves (pool:
   14 Wisps, 5 Veilcasters). The arena is map 6 with a cold teal nebula backdrop,
   and its portal sits beyond Outpost 01 toward the defense ring wreck. Network
-  schema 23 adds the Sylith arena and aliens. Sylith aliens use colored
-  placeholder models; art is deferred. All values are provisional.
+  schema 23 adds the Sylith arena and aliens. All values are provisional.
+
+Wisp, Veilcaster and Ascendant use authored hulls that follow the approved Sylith
+concept sheets: ivory nacre scales over dark petrol titanium, champagne hoops, warm
+gun bores and cyan drives. Their visible diagonals are 11.55 m, 29.9 m and 132 m.
+Combat statistics, colliders and waves are unchanged. The Wisp has a 2K atlas; the
+other two have 4K atlases. The GLBs carry a detail level per part, which
+`tools/import_sylith_ships.gd` turns into distance LODs. `Alien.NOZZLES` and
+`Alien.MUZZLES` list the modelled drives and guns. Enemy beams start at those guns,
+and the shield and hull sparks fit the tall silhouettes; neither affects hit
+validation. The generator scripts, Blender files, textures and review renders are in
+`Sylith - build 01/README.md` in the art archive, beside `Sylith - concept set 01`.
 
 #### First campaign implementation scope
 
