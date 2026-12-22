@@ -2224,7 +2224,8 @@ gun bores and cyan drives. Their visible diagonals are 11.55 m, 29.9 m and 132 m
 Combat statistics, colliders and waves are unchanged. The Wisp has a 2K atlas; the
 other two have 4K atlases. The GLBs carry a detail level per part, which
 `tools/import_sylith_ships.gd` turns into distance LODs. `Alien.NOZZLES` and
-`Alien.MUZZLES` list the modelled drives and guns. Enemy beams start at those guns,
+`Alien.MUZZLES` list the modelled drives and guns; the drives use the engine plumes'
+format. Enemy beams start at those guns,
 and the shield and hull sparks fit the tall silhouettes; neither affects hit
 validation. The generator scripts, Blender files, textures and review renders are in
 `Sylith - build 01/README.md` in the art archive, beside `Sylith - concept set 01`.

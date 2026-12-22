@@ -53,18 +53,19 @@ const VISUAL_SCALE := {
 	"Veilcaster": 2.6,
 	"Ascendant": 11.0,
 }
-# Sylith gun mouths and drives in model space, before VISUAL_SCALE. Presentation only:
-# shots still start and hit where the server says. A drive is (x, y, z, radius) like
-# ShipExhaust.nozzles; the build writes both lists beside the exported model.
+# Sylith gun mouths in model space, before VISUAL_SCALE. Presentation only: shots still
+# start and hit where the server says. The build writes them beside the exported model.
 const MUZZLES := {
 	"Wisp": [Vector3(0, -0.2470, -2.9808)],
 	"Veilcaster": [Vector3(-1.2698, 0.1008, -1.4864), Vector3(1.2698, 0.1008, -1.4864)],
 	"Ascendant": [Vector3(0, 0.1926, -1.0925)],
 }
+# Sylith drives, in the units above and the format of the engine plumes: gas colour, jet
+# length in nozzle radii, and [x, y, z of the opening, radius] per nozzle.
 const NOZZLES := {
-	"Wisp": [Vector4(0, 0, 3.8619, 0.5435)],
-	"Veilcaster": [Vector4(0, 0.1008, 1.9652, 0.4888)],
-	"Ascendant": [Vector4(0, 0.2171, 0.9314, 0.3607), Vector4(0, -0.8824, 0.9314, 0.3607)],
+	"Wisp": {"color": Color("3ee6ff"), "reach": 18.0, "ports": [[0.0, 0.0, 3.8619, 0.5435]]},
+	"Veilcaster": {"color": Color("3ee6ff"), "reach": 11.0, "ports": [[0.0, 0.1008, 1.9652, 0.4888]]},
+	"Ascendant": {"color": Color("3ee6ff"), "reach": 9.0, "ports": [[0.0, 0.2171, 0.9314, 0.3607], [0.0, -0.8824, 0.9314, 0.3607]]},
 }
 # Open hoops and tall blades leave most of a bounding box empty. These ellipsoids, in the
 # same units, place hull sparks on the solid body and stretch the shield over the tips.

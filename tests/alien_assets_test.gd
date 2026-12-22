@@ -277,7 +277,8 @@ func check_sylith(alien: Alien, instance: MeshInstance3D) -> void:
 	var triangles := 0
 	var farthest := 0
 	var drive_light: Array[int] = []
-	drive_light.resize(Alien.NOZZLES[kind].size())
+	var ports: Array = Alien.NOZZLES[kind]["ports"]
+	drive_light.resize(ports.size())
 	var muzzle_light: Array[int] = []
 	muzzle_light.resize(Alien.MUZZLES[kind].size())
 	check(mesh.get_surface_count() == 3, kind + " draws in three surfaces")
@@ -315,9 +316,9 @@ func check_sylith(alien: Alien, instance: MeshInstance3D) -> void:
 				check(material.emission_enabled and material.emission_energy_multiplier <= 2.0, kind + " apertures keep their color")
 				for vertex in vertices:
 					for index in drive_light.size():
-						var drive: Vector4 = Alien.NOZZLES[kind][index]
-						var offset := vertex - Vector3(drive.x, drive.y, drive.z)
-						drive_light[index] += int(Vector2(offset.x, offset.y).length() < drive.w * 1.05 and absf(offset.z) < drive.w)
+						var port: Array = ports[index]
+						var offset := vertex - Vector3(port[0], port[1], port[2])
+						drive_light[index] += int(Vector2(offset.x, offset.y).length() < port[3] * 1.05 and absf(offset.z) < port[3])
 					for index in muzzle_light.size():
 						muzzle_light[index] += int(vertex.distance_to(Alien.MUZZLES[kind][index]) < 0.6)
 			_:
@@ -325,8 +326,8 @@ func check_sylith(alien: Alien, instance: MeshInstance3D) -> void:
 	check(maps.size() == 4, kind + " shares four maps between its surfaces")
 	check(drive_light.min() > 0, kind + " lists a nozzle at every modelled drive")
 	check(muzzle_light.min() > 0 or kind == "Wisp", kind + " fires from its lit bores")
-	for drive: Vector4 in Alien.NOZZLES[kind]:
-		check(drive.z > 0.0 and drive.w > 0.0 and bounds.grow(0.05).has_point(Vector3(drive.x, drive.y, drive.z)), kind + " drives point aft")
+	for port: Array in ports:
+		check(port[2] > 0.0 and port[3] > 0.0 and bounds.grow(0.05).has_point(Vector3(port[0], port[1], port[2])), kind + " drives point aft")
 	for muzzle: Vector3 in Alien.MUZZLES[kind]:
 		check(muzzle.z < 0.0 and bounds.grow(0.05).has_point(muzzle), kind + " guns point forward")
 	check(triangles >= 29000 and triangles <= 100000, kind + " stays inside its triangle budget")
