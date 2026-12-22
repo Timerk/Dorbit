@@ -429,6 +429,8 @@ func tick(delta: float) -> void:
 		for id: int in combatants:
 			if not tick_story(id, delta) or not Expedition.tick(session, id, delta):
 				return
+			if not SideQuests.tick(session, id, delta):
+				return
 	for id: int in firing_targets:
 		var ship := session.ships[id]
 		var enemy := firing_targets[id]
@@ -1164,7 +1166,8 @@ func finish_station_request(result: String) -> void:
 func station_result(data: Dictionary, result: String, test_credits_allowed: bool = false, holds: Dictionary = {}, credits: int = -1, ammo: Dictionary = {}, sequence: int = -1, boosts: Dictionary = {}, lab: Dictionary = {}) -> void:
 	if session.active:
 		var new_revision := int(data["revision"]) > int(inventory.get("revision", -1))
-		if data.get("expedition") != inventory.get("expedition") and is_instance_valid(session.sector.hud):
+		var changed_contacts: bool = data.get("expedition") != inventory.get("expedition") or data.get("side_quests") != inventory.get("side_quests")
+		if changed_contacts and is_instance_valid(session.sector.hud):
 			session.sector.hud.navigation.contact_cache_map = -1
 		inventory = data
 		if new_revision or sequence >= boost_sequence:
@@ -1190,7 +1193,7 @@ func station_result(data: Dictionary, result: String, test_credits_allowed: bool
 		if not result.is_empty() or (station_pending and station_action.is_empty()):
 			# Purchases have a separate reliable receipt. For fitting and gate
 			# actions, require a solicited reply with a committed revision.
-			if station_pending and new_revision and station_action in ["fit", "switch_ship", "configure_extra", "gate_assemble", "gate_signal"] and session.sector.audio != null:
+			if station_pending and new_revision and station_action in ["fit", "switch_ship", "configure_extra", "gate_assemble", "gate_signal", "side_quest"] and session.sector.audio != null:
 				session.sector.audio.play_ui("ui_confirm")
 			finish_station_request(result)
 		if not lab.is_empty():

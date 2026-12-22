@@ -316,6 +316,9 @@ func command(delta: float) -> Vector3:
 	var location: Vector3 = selected["position"]
 	var offset := location - pilot.position
 	var arrival_radius := 50.0 if selected["key"] == "station" else 20.0
+	# Leave room for a manual boost run through the magnetic sling.
+	if selected.get("sling", false):
+		arrival_radius = 95.0
 	if str(selected["key"]).begins_with("story_"):
 		arrival_radius = 5.0 # Stop inside the smallest objective radius.
 	if selected["key"] == "safe":
