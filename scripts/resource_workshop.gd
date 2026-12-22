@@ -366,7 +366,7 @@ func open() -> void:
 		return
 	sector.shop.hide()
 	sector.equipment_menu.hide()
-	sector.hud.contract_panel.hide()
+	sector.hud.quests.hide()
 	sector.session.menu.hide()
 	sector.set_paused(true)
 	replace_warning.button_pressed = false

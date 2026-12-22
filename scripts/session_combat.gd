@@ -168,13 +168,11 @@ func begin() -> void:
 			sector.relocate_alien(alien)
 		alien.position = alien.home_position
 		alien.patrol_time = 0.0
-		alien.life = 0
 		alien.respawn = 0.0
 		alien.returning = false
-		alien.engaged = false
-		alien.contributors.clear()
 		alien.clear_snapshots()
-		alien.reset_health()
+		alien.reset_encounter()
+		alien.life = 0
 		alien.set_meta("feedback_health_received", false)
 		alien.visible = multiplayer.is_server() and alien.map_id == sector.map_id
 		alien.collision_layer = 2 if multiplayer.is_server() else 0
@@ -225,7 +223,12 @@ func prepare_extras(id: int, delta: float) -> Dictionary:
 		return {}
 	ship.extras_clock = 0.0
 	var pilot_id: String = session.pilot_ids[id]
-	var pilot: Dictionary = session.store.pilots[pilot_id].duplicate(true)
+	# Extras change only the wallet and these fields; equipment, items and the
+	# Foundry are read in place instead of deep-copied every second.
+	var source: Dictionary = session.store.pilots[pilot_id]
+	var pilot := source.duplicate()
+	for field: String in ["ammo", "cargo", "boosts"]:
+		pilot[field] = source[field].duplicate(true)
 	var boosts := ship.resource_boosts.duplicate(true)
 	if not Extras.automatic_update(pilot, boosts):
 		return {}

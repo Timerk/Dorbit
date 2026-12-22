@@ -20,11 +20,14 @@ func check(ok: bool, message: String) -> void:
 
 func inspect(directory: String) -> void:
 	for filename in DirAccess.get_files_at(directory):
-		if not filename.ends_with(".png"):
+		if not (filename.ends_with(".png") or filename.ends_with(".webp") and "/sector/lane" in directory):
 			continue
 		var path := directory.path_join(filename)
 		var config := ConfigFile.new()
 		check(config.load(path + ".import") == OK, "Import settings exist: " + path)
+		if config.get_value("remap", "importer") == "2d_array_texture":
+			inspect_layers(path, config)
+			continue
 		var texture := load(path) as Texture2D
 		check(texture != null, "Imported texture loads: " + path)
 		if texture == null:
@@ -50,6 +53,17 @@ func inspect(directory: String) -> void:
 				check(config.get_value("params", "compress/normal_map") == 1, "Normal map compression is explicit: " + path)
 	for child in DirAccess.get_directories_at(directory):
 		inspect(directory.path_join(child))
+
+## Headless runs cannot read layers back, so check the stored format and size.
+func inspect_layers(path: String, config: ConfigFile) -> void:
+	var layers := load(path) as TextureLayered
+	check(layers != null, "Imported texture array loads: " + path)
+	if layers == null:
+		return
+	check(config.get_value("params", "compress/mode") == 2, "3D uses VRAM compression: " + path)
+	check(layers.get_format() in [Image.FORMAT_DXT5, Image.FORMAT_BPTC_RGBA], "Generated layers are compressed: " + path)
+	check(layers.has_mipmaps(), "Generated layers include mipmaps: " + path)
+	check(maxi(layers.get_width(), layers.get_height()) <= 2048 and layers.get_layers() <= 4, "Layer dimensions fit budget: " + path)
 
 func run() -> void:
 	inspect("res://assets")

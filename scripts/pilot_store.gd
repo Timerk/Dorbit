@@ -239,6 +239,19 @@ func commit_combat(ammo: Dictionary, boosts: Dictionary = {}) -> bool:
 	return true
 
 
+## The next ledger for a transaction that changes only `ids`. Those records are
+## deep copies; every other record is shared with `pilots` and must stay
+## unchanged, so a failed save leaves the current ledger exactly as it was.
+## The ledger keeps every registered pilot: copying it whole made each save
+## cost more as offline pilots accumulated.
+func staged(ids: Array) -> Dictionary:
+	var next := pilots.duplicate()
+	for id: Variant in ids:
+		if pilots.has(id):
+			next[id] = pilots[id].duplicate(true)
+	return next
+
+
 func begin_combat_tick() -> void:
 	combat_tick_active = true
 	combat_tick_verified = false
@@ -262,7 +275,10 @@ func verifies(id: String, nonce: PackedByteArray, proof: PackedByteArray) -> boo
 func commit(balances: Dictionary, contracts: Dictionary = {}, cargo: Dictionary = {}, ammo: Dictionary = {}, boosts: Dictionary = {}, research: Dictionary = {}, stories: Dictionary = {}, gates: Dictionary = {}) -> bool:
 	if failed or not locked:
 		return false
-	var next := pilots.duplicate(true)
+	var touched := {}
+	for updates: Dictionary in [balances, contracts, cargo, ammo, boosts, research, stories, gates]:
+		touched.merge(updates)
+	var next := staged(touched.keys())
 	for id: String in balances:
 		var amount: Variant = balances[id]
 		if not next.has(id) or not amount is int or amount < 0 or amount > MAX_CREDITS:
@@ -305,7 +321,7 @@ func commit(balances: Dictionary, contracts: Dictionary = {}, cargo: Dictionary 
 func reward_gate(rewards: Dictionary) -> bool:
 	if failed or not locked:
 		return false
-	var next := pilots.duplicate(true)
+	var next := staged(rewards.keys())
 	for id: String in rewards:
 		var reward: Dictionary = rewards[id]
 		if not next.has(id):
@@ -337,7 +353,7 @@ func transact(id: String, sequence: int, action: String, subject: String, ship: 
 		return "Test credits are unavailable for this pilot on this server."
 	if action == "test_research" and not allow_preview_tools:
 		return "Test research points are unavailable for this pilot on this server."
-	var next := pilots.duplicate(true)
+	var next := staged([id])
 	var pilot: Dictionary = next[id]
 	var previous_credits: int = pilot["credits"]
 	var previous_story := Story.state(pilot["equipment"]).duplicate()
@@ -383,7 +399,7 @@ func complete_trade(left: String, right: String, offers: Array, revisions: Array
 		if not blocker.is_empty(): return blocker
 	if offers[0]["items"].is_empty() and offers[1]["items"].is_empty() and offers[0]["credits"] == 0 and offers[1]["credits"] == 0:
 		return "Add an item or credits before confirming."
-	var next := pilots.duplicate(true)
+	var next := staged(ids)
 	for index in range(2):
 		var pilot: Dictionary = next[ids[index]]
 		pilot["credits"] = pilot["credits"] - offers[index]["credits"] + offers[1 - index]["credits"]
@@ -416,9 +432,9 @@ func complete_trade(left: String, right: String, offers: Array, revisions: Array
 func advance_lab(id: String, at: int) -> bool:
 	if failed or not locked or not pilots.has(id):
 		return false
-	var next := pilots.duplicate(true)
+	var next := staged([id])
 	Skylab.advance(next[id], at)
-	if next != pilots and not persist(next):
+	if next[id] != pilots[id] and not persist(next):
 		return false
 	schedule_labs(at)
 	return true
@@ -456,7 +472,7 @@ func transact_lab(id: String, sequence: int, action: String, payload: Dictionary
 		return "Request already processed. Foundry refreshed."
 	if sequence != revision + 1 or sequence > MAX_CREDITS:
 		return "Inventory changed. Review it and try again."
-	var next := pilots.duplicate(true)
+	var next := staged([id])
 	var result: String
 	if action == "test_skylab_max":
 		Skylab.preview_max(next[id]["skylab"])
@@ -485,9 +501,9 @@ func transact_lab(id: String, sequence: int, action: String, payload: Dictionary
 func preview_max_lab(id: String, at: int) -> bool:
 	if not advance_lab(id, at):
 		return false
-	var next := pilots.duplicate(true)
+	var next := staged([id])
 	Skylab.preview_max(next[id]["skylab"])
-	if next != pilots and not persist(next):
+	if next[id] != pilots[id] and not persist(next):
 		return false
 	schedule_labs(at)
 	return true
@@ -501,10 +517,13 @@ func persist(next: Dictionary) -> bool:
 	if not unchanged_files(): return false
 	close_journal() # Release the append handle before any atomic replacement.
 	var metadata := {"id": journal_metadata["id"], "sequence": journal_sequence}
-	var text := JSON.stringify({"version": 8, "combat_journal": metadata, "pilots": next}, "\t") + "\n"
+	# Compact JSON: the whole ledger is encoded, written and read back on the
+	# server thread for every save, and indentation made it about a third larger.
+	# tools/pilots.py reads and writes either form.
+	var text := JSON.stringify({"version": 8, "combat_journal": metadata, "pilots": next}) + "\n"
 	# The backup must include every flushed combat debit, even when the primary
 	# snapshot predates them. Preserve the original bytes during legacy migration.
-	var backup := saved_text if checkpoint_sequence == journal_sequence else JSON.stringify({"version": 8, "combat_journal": metadata, "pilots": pilots}, "\t") + "\n"
+	var backup := saved_text if checkpoint_sequence == journal_sequence else JSON.stringify({"version": 8, "combat_journal": metadata, "pilots": pilots}) + "\n"
 	if not replace_file(path + ".bak", backup) or not replace_file(path, text): return false
 	pilots = next
 	saved_text = text

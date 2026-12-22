@@ -39,7 +39,7 @@ func run() -> void:
 	var ship := session.ships[id]
 	var store := session.store
 	var combat := client.session.combat
-	var board := client.hud.side_board
+	var board := client.hud.quests.side
 	var nav := client.hud.navigation
 	client.get_viewport().size = Vector2i(960, 600)
 	station(server, client)
@@ -81,7 +81,7 @@ func run() -> void:
 	Q.tick(session, id, 3.1)
 	await wait_until(func(): return board.state().steps[0] == 2, 5, "Rescue received")
 	station(server, client)
-	client.hud.update_contract_panel()
+	client.hud.quests.update_contract_panel()
 	board.choices[1].pressed.emit()
 	check(not combat.station_pending and board.armed == 2, "A decision needs confirmation")
 	await capture(client, "decision")
@@ -102,7 +102,7 @@ func run() -> void:
 	client.autopilot.collect_obstacles()
 	check(not Q.crossing(0, center - normal + Vector3.UP * 100, center + normal + Vector3.UP * 100), "A pass outside the hoop does not count")
 	if DisplayServer.get_name() != "headless":
-		client.hud.contract_panel.hide()
+		client.hud.quests.hide()
 		client.main_menu.hide()
 		client.preflight = false
 		client.set_paused(false)
@@ -162,4 +162,49 @@ func run() -> void:
 	check(result.endings == [2, 1, 1] and result.tracked == -1, "All choices committed to the snapshot")
 	check(client.credits == 35000 and Research.state(combat.inventory).points == 7, "All three rewards paid")
 	check(client.story_state().step == 0 and Q.state(partner.session.combat.inventory) == blank, "Campaign and other pilots unaffected")
+	await alongside(server, partner)
 	finish()
+
+
+## A side quest steers the flight guidance. The campaign mission and the hunt keep counting.
+func alongside(server: Sector, pilot: Sector) -> void:
+	var id := pilot.multiplayer.get_unique_id()
+	var combat := pilot.session.combat
+	var board := pilot.hud.quests
+	var nav := pilot.hud.navigation
+	var saved: Dictionary = server.session.store.pilots.pilot1.equipment
+	saved["story"] = {"step": 3, "progress": 0}
+	server.session.combat.publish_inventory(id)
+	station(server, pilot)
+	await action(server, pilot, "accept", "scout")
+	combat.request_station("side_quest", "0", "track")
+	await station_settled(pilot)
+	await settle()
+	check(Story.current(pilot.story_state()).kind == "Scout" and pilot.active_contracts.has("scout") and board.side.state().tracked == 0,
+		"One pilot holds a mission, a hunt and a side quest")
+	check(pilot.hud.tracking_side() and nav.suggested_waypoint(pilot.story_state()) == "side0_0_0", "The side quest leads the flight guidance")
+	await kill(server, "Scout", [pilot])
+	await settle()
+	check(pilot.story_state().progress == 1 and pilot.active_contracts.scout.progress == 1 and board.side.state().steps[0] == 0,
+		"One Scout counts for the mission and the hunt, not the side quest")
+	station(server, pilot)
+	pilot.player.position = Sector.SPAWN_POSITION # No reconciliation runs in this fixture.
+	pilot.player.velocity = Vector3.ZERO
+	pilot.main_menu.select_page("quests")
+	await settle()
+	check(board.side.visible and board.side.action.is_visible_in_tree() and not board.story_view, "The board opens on the tracked side quest")
+	board.show_story()
+	check(not board.side.visible and not board.side.action.visible and board.story_choices[3].visible
+		and board.contract_objective.text == Story.objective(pilot.story_state(), 0.0), "The Story tab still shows the current mission")
+	board.filter_contracts(true)
+	check(not board.story_view and board.contract_choices.scout.visible and board.contract_abandon.visible
+		and not board.contract_empty.visible and not board.side.rows[0].visible, "My hunts lists only the accepted hunt")
+	board.side.open()
+	check(board.side.rows[0].visible and not board.contract_abandon.visible and not board.contract_choices.scout.visible
+		and not board.story_choices[3].visible, "Side quests replaces the hunt and mission rows")
+	board.side.action.pressed.emit()
+	await station_settled(pilot)
+	board.hide()
+	await settle()
+	check(not pilot.hud.tracking_side() and not nav.suggested_waypoint(pilot.story_state()).begins_with("side")
+		and pilot.active_contracts.scout.progress == 1 and pilot.story_state().progress == 1, "Pausing hands guidance back to the mission")

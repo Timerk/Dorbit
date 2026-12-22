@@ -92,6 +92,14 @@ func check_trails(pilot: Pilot) -> void:
 	pilot.global_position += Vector3(20, 0, 0)
 	exhaust._process(STEP / 6.0)
 	check(exhaust.centerlines.is_empty(), "A discontinuous correction still clears the ribbon at 360 Hz")
+	fly(pilot, 0.3, func(_t: float) -> float: return 83.0)
+	# Ships on other maps or docked stay hidden; their trail is neither built nor kept.
+	pilot.hide()
+	exhaust._process(STEP)
+	check(exhaust.centerlines.is_empty() and exhaust.trail_mesh.get_surface_count() == 0 and not exhaust.tracking, "A hidden ship drops its trail and stops rebuilding it")
+	pilot.show()
+	fly(pilot, 0.3, func(_t: float) -> float: return 83.0)
+	check(exhaust.centerlines.size() == exhaust.nozzles.size() and exhaust.trail_mesh.get_surface_count() == 1, "A ship shown again draws its trail again")
 	pilot.boosting = false
 	fly(pilot, 1.5, func(_t: float) -> float: return 0.0)
 
