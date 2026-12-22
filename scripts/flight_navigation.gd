@@ -846,17 +846,22 @@ func quiet_return_gate(selected: Dictionary) -> bool:
 	return not sector.session.active and sector.objective_stage in [1, 2, 4]
 
 
+## Turning away resets the timer, but the ship is still in the transmitter.
+## Avoid steering toward either answer until the pilot leaves the field.
+func guiding_call(selected: Dictionary) -> bool:
+	if manual_waypoint or sector.autopilot.enabled or sector.map_id != SectorMaps.LAST_LIGHT:
+		return false
+	return (selected.key.begins_with("gate") or selected.key.begins_with("story_")) \
+			and sector.hud.inside_call_field(sector.story_site())
+
+
 func fold_guidance(selected: Dictionary) -> bool:
 	# Don't steer back to the transponder during a search or pick a puzzle
 	# answer for the pilot. An explicitly plotted contact keeps its compass.
 	if not manual_waypoint and not sector.autopilot.enabled:
 		if selected.get("unguided", false):
 			return true
-		# A turn or forward thrust would cancel the call. Keep the route on
-		# the radar and restore its compass as soon as the pilot breaks off.
-		if is_instance_valid(sector.story_sites) and sector.story_sites.scan_seconds > 0.0 \
-				and (selected.key.begins_with("gate") or selected.key.begins_with("story_")) \
-				and sector.story_site().has("choice"):
+		if is_instance_valid(sector.story_sites) and sector.story_sites.scan_seconds > 0.0 and guiding_call(selected):
 			return true
 	if quiet_return_gate(selected):
 		return true
@@ -1198,6 +1203,12 @@ func objective_hint(site: Dictionary, local: Vector3) -> String:
 func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	var hud := sector.hud
 	var rect := guidance_rect()
+	if guiding_call(selected):
+		rect.size.y = 72
+		card(rect, "HOME CHANNEL", FlightHud.GOLD)
+		var hint := "Stop and face the ark or gate for %d s" % sector.story_site()["required"]
+		label_at(self, rect.position + Vector2(18, 61), hint, FlightHud.fit_pixels(hint, 16, 244), FlightHud.GOLD)
+		return
 	var compact := compact_guidance(selected)
 	var short := hud.compact_panel("guidance")
 	var color := FlightHud.RED if selected["key"] == "safe" else FlightHud.AMBER

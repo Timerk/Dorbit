@@ -710,6 +710,10 @@ func tracking_side() -> bool:
 	return is_instance_valid(sector.story_sites) and sector.story_sites.side.job >= 0
 
 
+func inside_call_field(site: Dictionary) -> bool:
+	return site.has("choice") and sector.player.position.distance_to(Story.site_position(site)) <= site["radius"]
+
+
 func draw_story(rect: Rect2) -> void:
 	if tracking_side():
 		var side := sector.story_sites.side
@@ -1359,7 +1363,7 @@ func draw_flight() -> void:
 	var site := sector.story_site()
 	# Tracking a side quest changes guidance, but the final call still commits
 	# after six seconds. Keep both choices visible inside the transmitter.
-	if site.has("choice") and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
+	if inside_call_field(site):
 		var channel := sector.story_sites.channel
 		var progress := ""
 		if tracking_side() and sector.story_sites.scan_seconds > 0.0:
@@ -2608,7 +2612,7 @@ func draw_marker_caption(point: Vector2, caption: String, color: Color, priority
 	var secondary := not priority and is_instance_valid(sector.target)
 	var pixels := roundi(14 * contact_scale) if secondary else caption_pixels
 	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
-	var origin := Vector2(clampf(point.x - text_size.x * 0.5 - 5, 12, size.x - text_size.x - 22), point.y - 16)
+	var origin := Vector2(point.x - text_size.x * 0.5 - 5, point.y - 16)
 	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority, height, contact_id, side_symbol)
 	if not rect.has_area() and not priority and side_symbol.has_area():
 		caption = caption.trim_prefix("HOSTILE ")
@@ -2638,6 +2642,8 @@ func caption_bounds() -> Rect2:
 
 func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id := 0, side_symbol := Rect2()) -> Rect2:
 	var bounds := caption_bounds()
+	# Clamp the whole plate, including its padding, before testing rows.
+	preferred.position.x = clampf(preferred.position.x, bounds.position.x, bounds.end.x - preferred.size.x)
 	var try_sides := priority and side_symbol.has_area()
 	# Don't bounce back to a newly opened row while the same side stays clear.
 	if try_sides and lock_caption_side != 0:
