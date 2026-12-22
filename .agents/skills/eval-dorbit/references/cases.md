@@ -8,6 +8,24 @@ in the unmodified ammunition script. These cases measure focused debugging
 and exact edits. They do not measure free-form implementation or rendering.
 The host runs predeclared source only after matching the submitted text.
 
+## Advanced cases
+
+These are disposable regression fixtures. They do not describe bugs in the
+current game. The probes are visible to candidates. Reference observations
+remain in the private batch. Each repeat varies the numeric inputs equally
+for both arms. Grade the submitted behavior and review the patch independently
+of formatting or the choice of algorithm.
+
+| Case | What to check in the patch |
+| --- | --- |
+| `sync` | [InputBuffer](../../../../scripts/input_buffer.gd) with injected state and accounting errors. Verify idle behavior after reset, connection-wide counters, late versus duplicate arrivals, overflow, and isolation of two peers. This exercises the server queue without opening sockets. |
+| `payout` | Settlement excerpt from [HuntingContracts](../../../../scripts/hunting_contracts.gd) with wallet cap inlined. Check exact capacity, offer priority, pending rewards, retries, legacy research and input ownership. No live ledger is used. |
+| `volley` | A two-file exercise based on [pilot firing](../../../../scripts/pilot.gd), [boost damage](../../../../scripts/resource_boosts.gd) and [combat saves](../../../../scripts/session_combat.gd). Check pure preview, partial reserves, failed commit and recovery, detached snapshots and understocked volleys. The persistence callback is simulated. |
+
+Each submission needs a failing check before edits and passing results for all
+groups on the final files. Use the same user-visible scenario names in reviews.
+Do not treat a correct summary alone as an implementation pass.
+
 ## Recorded cases
 
 Coordinator only. The recorded checks are condensed observations and the

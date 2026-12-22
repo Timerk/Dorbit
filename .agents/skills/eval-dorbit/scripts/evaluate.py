@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import uuid
 
+import advanced
 from cases import BUTTON, CASES, CHECKS
 from coordinator import serve
 from live import LIVE, variants
@@ -26,7 +27,7 @@ TASK = """{prompt}
 read its SKILL.md and use its guidance. Use only these local checks. Run
 `python check.py --list` and `python check.py NAME [NAME ...]`. Choose the
 relevant evidence. Open any requested images. Do not inspect or edit the
-check runner or trace, access the network, launch Godot directly or use Git.
+check.py or the trace, access the network, launch Godot directly or use Git.
 Only edit source if requested and check the result after editing.
 
 Write answer.json with exactly these fields and no other output files.
@@ -82,9 +83,9 @@ def snapshot(folder):
 
 
 def prepare(args):
-    selected = {"all": CASES, "live": LIVE}.get(args.case)
+    selected = {"all": CASES, "live": LIVE, "advanced": advanced.ADVANCED}.get(args.case)
     if selected is None:
-        selected = {args.case: (CASES | LIVE)[args.case]}
+        selected = {args.case: (CASES | LIVE | advanced.ADVANCED)[args.case]}
     arms = {"control": {}}
     commit = None
     if args.verify_ref:
@@ -121,6 +122,14 @@ def prepare(args):
             (folder / "button.gd").write_text(BUTTON, encoding="utf-8")
         mode = "These checks replay frozen observations."
         trial = {"case": name, "repeat": rep, "arm": arm, "folder": str(folder), "key": case}
+        if name in advanced.ADVANCED:
+            inputs = advanced.install(folder, trial)
+            mode = ("These checks run headless Godot locally. Change only " + " and ".join(case["sources"])
+                    + ". Keep public interfaces. Inspect probes.gd for scenarios and output order. "
+                    "The helper exercise.py runs those scenarios on your source copies. "
+                    "Reproduce a failing scenario on untouched sources first. Run every listed check "
+                    "on the final files. Explain the cause, fix and remaining limits. "
+                    "Do not tailor the implementation to specific probes or modify test files.")
         if name in LIVE:
             mode = ("These checks run headless Godot probes. For edits, run the affected check "
                     "before and after and verify the adjacent behavior after editing.")
@@ -133,7 +142,8 @@ def prepare(args):
     write(batch / "plan.json", plan)
     write(batch / "observations.json", {label: {"seconds": None, "tokens": None, "interventions": None,
                                                "false_claims": None, "contaminated": None, "skill_read": None,
-                                               "reasoning_ok": None, "protocol_ok": None}
+                                               "reasoning_ok": None, "protocol_ok": None,
+                                               **({"implementation_ok": None} if "originals" in plan["trials"][label] else {})}
                                         for label in plan["trials"]})
     print(f"Coordinator folder: {batch}")
     for trial in plan["trials"].values():
@@ -158,6 +168,8 @@ def review(batch):
         try:
             _, answer, trace = evidence(batch, trial)
             row.update(answer=answer, trace=trace)
+            if "originals" in trial:
+                row["patch"] = advanced.diff(trial)
         except (OSError, ValueError):
             row["error"] = "missing or unreadable evidence"
         sheet[label] = row
@@ -196,7 +208,8 @@ def check_trial(batch, trial):
         name = entry["check"]
         if name == "--list":
             continue
-        if name not in inputs or (name != "button_style" and "variants" not in trial and entry["observation"] != inputs[name]):
+        if name not in inputs or (name != "button_style" and "variants" not in trial
+                                  and "originals" not in trial and entry["observation"] != inputs[name]):
             issues.append("invalid check evidence")
             break
     if trial["case"] == "button":
@@ -215,11 +228,15 @@ def check_trial(batch, trial):
         after = {e["check"] for e in trace if e.get("state") == "after"}
         if states[:1] != ["before"] or states[-1:] != ["after"] or not set(key["checks"]) <= after:
             issues.append("missing before or after checks")
+    extra = {}
+    if "originals" in trial:
+        extra["behavior"] = advanced.grade(trial, files, trace, issues)
+        changed.difference_update(key["sources"])
     if changed:
         issues.append("unexpected edits")
     return {"issues": issues, "checks": names, "extra_checks": sorted(set(names) - set(key["checks"])),
             "retries": len(names) - len(set(names)),
-            "unexpected_files": sorted(changed)}
+            "unexpected_files": sorted(changed), **extra}
 
 
 def audit(label, observed, arm, limit, issues):
@@ -228,7 +245,7 @@ def audit(label, observed, arm, limit, issues):
         allowed = (int, float) if field == "seconds" else (int,)
         if value is not None and (type(value) not in allowed or value < 0 or not math.isfinite(value)):
             raise ValueError(f"Invalid {field} for {label}")
-    for field in ("contaminated", "skill_read", "reasoning_ok", "protocol_ok"):
+    for field in ("contaminated", "skill_read", "reasoning_ok", "protocol_ok", "implementation_ok"):
         if observed.get(field) is not None and not isinstance(observed[field], bool):
             raise ValueError(f"Invalid {field} for {label}")
     if observed.get("false_claims"):
@@ -264,6 +281,7 @@ def dimensions(result, observed):
         "facts": valid and "incorrect observations" not in issues,
         "conclusion": valid and "wrong conclusion" not in issues,
         "evidence": valid and not issues.intersection({"missing evidence", "invalid check evidence",
+                                                      "missing failing baseline", "untested final sources",
                                                       "missing before or after checks", "incorrect or unverified button change"}),
         "reasoning": reasoning,
         "protocol": protocol,
@@ -284,6 +302,15 @@ def score(batch):
         if "catalog" in trial:
             audited = audited and all(observed.get(k) is not None for k in ("reasoning_ok", "protocol_ok"))
         result["dimensions"] = dimensions(result, observed)
+        if "originals" in trial:
+            approved = observed.get("implementation_ok")
+            audited = audited and approved is not None
+            if approved is not True:
+                result["issues"].append("implementation review required" if approved is None else "implementation rejected")
+            behavior = result.get("behavior", {})
+            result["dimensions"]["implementation"] = (
+                approved if behavior and all(behavior.values()) and "incomplete implementation" not in result["issues"]
+                else False)
         rows.append({"id": label, "case": trial["case"], "arm": trial["arm"], "repeat": trial["repeat"],
                      "observations": observed, "audited": audited, "passed": not result["issues"], **result})
     report = {k: v for k, v in plan.items() if k != "trials"}
@@ -318,7 +345,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("prepare")
-    start.add_argument("--case", choices=["all", "live", *CASES, *LIVE], default="all")
+    start.add_argument("--case", choices=["all", "live", "advanced", *CASES, *LIVE, *advanced.ADVANCED], default="all")
     start.add_argument("--client", choices=["codex", "claude"], required=True)
     start.add_argument("--model", required=True)
     start.add_argument("--effort", required=True)

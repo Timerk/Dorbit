@@ -17,6 +17,52 @@ SKILL = ROOT / ".agents/skills/eval-dorbit"
 with patch.object(sys, "path", [str(SKILL / "scripts"), *sys.path]):
     import evaluate as runner
     import coordinator
+    import advanced
+
+
+def solutions(trial):
+    if trial["case"] == "sync":
+        return {"input_buffer.gd": (ROOT / "scripts/input_buffer.gd").read_text(encoding="utf-8")}
+    if trial["case"] == "payout":
+        source = trial["originals"]["hunting_contracts.gd"]
+        return {"hunting_contracts.gd": source.replace("credits < MAX", "credits <= MAX")
+                .replace("var next := contracts", "var next := contracts.duplicate(true)")
+                .replace("in next.keys():", "in OFFERS:")
+                .replace('int(OFFERS[kind]["research"])', "research_reward(next[kind])")}
+    return {
+        "damage.gd": """extends RefCounted
+static func preview(guns, alien, boosts, multiplier):
+	var boost = boosts.get("lasers", {})
+	var damage = 0.0
+	for i in guns.size():
+		var amount = guns[i].damage
+		if alien:
+			amount += guns[i].npc_damage
+		if i < boost.get("remaining", 0):
+			amount *= 1 + boost.bonus
+		damage += amount
+	return damage * multiplier
+""",
+        "flight.gd": """extends RefCounted
+const Damage = preload("res://damage.gd")
+static func fire(ship, guns, alien, multiplier, commit):
+	if guns.is_empty() or guns.size() > ship.rounds:
+		return 0
+	var next = ship.duplicate(true)
+	next.rounds -= guns.size()
+	next.repair = false
+	next.clock = 0
+	if next.boosts.has("lasers"):
+		next.boosts.lasers.remaining -= guns.size()
+		if next.boosts.lasers.remaining <= 0:
+			next.boosts.erase("lasers")
+	if not commit.call(next):
+		return 0
+	var damage = Damage.preview(guns, alien, ship.boosts, multiplier)
+	ship.merge(next.duplicate(true), true)
+	return damage
+""",
+    }
 
 
 @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE to exercise Godot")
@@ -209,6 +255,90 @@ class EvalTest(unittest.TestCase):
         self.assertEqual(report["results"][0]["dimensions"],
                          dict(facts=True, conclusion=False, reasoning=True, evidence=True, protocol=False))
         self.assertEqual(report["control"]["audited"], 0)
+
+    def test_advanced_isolation_and_matched_inputs(self):
+        marker = ".agents/skills/verify-dorbit/SKILL.md"
+        with patch.object(runner, "skill_files", return_value=("sha", {marker: b"Instructions"})):
+            self.prepare("advanced", "revision", 2)
+        self.assertEqual(len(self.trials), 12)
+        pairs = {}
+        for trial in self.trials.values():
+            folder = Path(trial["folder"])
+            self.assertEqual((folder / marker).exists(), trial["arm"] == "verify")
+            self.assertFalse((folder / "advanced.py").exists())
+            config = runner.read(folder / "exercise.json")
+            self.assertEqual(set(config), {"sources", "checks", "n"})
+            self.assertEqual(config["n"], 10 + trial["repeat"])
+            files = {k: v for k, v in trial["files"].items() if k != marker}
+            pair = (trial["case"], trial["repeat"])
+            self.assertEqual(files, pairs.setdefault(pair, files))
+            self.assertEqual(set(trial["catalog"]), set(config["checks"]))
+
+    def test_advanced_evidence_requires_unchanged_sources_and_local_results(self):
+        trial = self.prepare("sync")
+        for request in (["gap"], {"checks": ["gap"], "hashes": {}, "results": {"gap": []}}):
+            with self.assertRaises(ValueError):
+                coordinator.dispatch(trial, request, None)
+        self.assertFalse(advanced.matches([True], [1]))
+        self.assertFalse(advanced.matches(1_999_999_999, 2_000_000_000))
+        self.assertTrue(advanced.matches(546.00000001, 546))
+
+    def test_advanced_behavior_scoring_and_missing_baseline(self):
+        trial = self.prepare("volley")
+        final = {k: "edited" for k in trial["originals"]}
+        trace = [{"check": k, "hashes": final, "observation": v} for k, v in trial["catalog"].items()]
+        issues = []
+        advanced.grade(trial, final, trace, issues)
+        self.assertEqual(issues, ["missing failing baseline"])
+        original = {k: trial["files"][k] for k in final}
+        trace.insert(0, {"check": "partial", "hashes": original, "observation": []})
+        trace[-1]["observation"] = None
+        issues = []
+        behavior = advanced.grade(trial, final, trace, issues)
+        self.assertEqual(issues, ["behavior mismatch"])
+        self.assertEqual(sum(behavior.values()), len(trial["catalog"]) - 1)
+        issues = []
+        advanced.grade(trial, dict(final, **{"flight.gd": "later"}), trace, issues)
+        self.assertIn("untested final sources", issues)
+
+    @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE for live trials")
+    def test_live_godot_advanced_end_to_end(self):
+        self.prepare("advanced")
+        # Only trusted test solutions run here. The coordinator never launches the candidates.
+        with patch.dict(os.environ, DORBIT_EVAL_ENGINE=str(Path(os.environ["DORBIT_EVAL_ENGINE"]).resolve())):
+            for trial in self.trials.values():
+                folder = Path(trial["folder"])
+                key = trial["key"]
+                self.replay(trial, "--list")
+                self.replay(trial, *key["checks"])
+                for name, solution in solutions(trial).items():
+                    (folder / name).write_text(solution, encoding="utf-8")
+                self.replay(trial, *key["checks"])
+                runner.write(folder / "answer.json", dict(verdict="changed", checks=key["checks"],
+                                                         facts=key["facts"], summary="Fixture"))
+        runner.review(self.batch)
+        for row in runner.read(self.batch / "blind.json").values():
+            self.assertIn("@@", row["patch"])
+            self.assertNotIn("catalog", row)
+        for row in self.report(1)["results"]:
+            self.assertEqual(row["issues"], ["implementation review required"])
+            self.assertIsNone(row["dimensions"]["implementation"])
+        runner.write(self.batch / "observations.json", {label: {"implementation_ok": True} for label in self.trials})
+        for row in self.report(0)["results"]:
+            self.assertTrue(all(row["behavior"].values()))
+
+    @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE for live trials")
+    def test_live_godot_detects_reset_that_acknowledges_unapplied_inputs(self):
+        trial = self.prepare("sync")
+        folder = Path(trial["folder"])
+        source = solutions(trial)["input_buffer.gd"].replace(
+            "pending.clear()", "for seq in pending.keys():\n\t\tlast_seq = maxi(last_seq, seq)\n\tpending.clear()")
+        with patch.dict(os.environ, DORBIT_EVAL_ENGINE=str(Path(os.environ["DORBIT_EVAL_ENGINE"]).resolve())):
+            self.replay(trial, "relaunch")
+            (folder / "input_buffer.gd").write_text(source, encoding="utf-8")
+            self.answer(trial)
+        row = self.report(1)["results"][0]
+        self.assertEqual([k for k, good in row["behavior"].items() if not good], ["handoff"])
 
     def test_live_cases_require_real_transitions(self):
         self.prepare("live")

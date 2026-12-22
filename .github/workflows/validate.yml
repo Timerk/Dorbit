@@ -30,6 +30,8 @@ jobs:
             /scripts/flight_session.gd
             /.agents/skills/eval-dorbit/scripts/
             /scripts/ammunition.gd
+            /scripts/input_buffer.gd
+            /scripts/hunting_contracts.gd
             /scripts/quickslots.gd
             /scripts/hud_scale.gd
             /docs/feedback/eval-dorbit/

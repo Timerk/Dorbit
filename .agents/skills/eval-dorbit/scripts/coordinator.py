@@ -1,5 +1,6 @@
 """Serve fixed check names via local files. Keep observations and logs private."""
 
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -20,9 +21,23 @@ def dispatch(trial, names, engine):
     catalog = trial["catalog"]
     if names == ["--list"]:
         return [{"check": "--list", "observation": "\n".join(sorted(catalog))}]
+    if "originals" in trial:
+        if not isinstance(names, dict) or not isinstance(names.get("results"), dict):
+            raise ValueError("Missing local probe results")
+        packet = names
+        names = packet.get("checks")
     if (not isinstance(names, list) or not 1 <= len(names) <= len(catalog)
             or any(not isinstance(name, str) or name not in catalog for name in names)):
         raise ValueError("Choose check names from python check.py --list")
+    if "originals" in trial:
+        hashes = {}
+        for source in trial["originals"]:
+            path = folder / source
+            safe_read(path)
+            hashes[source] = hashlib.sha256(path.read_bytes()).hexdigest()
+        if packet.get("hashes") != hashes or set(packet["results"]) != set(names) or len(names) != len(set(names)):
+            raise ValueError("Source or check list changed during the run")
+        return [{"check": name, "hashes": hashes, "observation": packet["results"][name]} for name in names]
     rows = []
     for name in names:
         row = {"check": name, "observation": catalog[name]}

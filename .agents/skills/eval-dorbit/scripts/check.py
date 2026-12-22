@@ -9,6 +9,10 @@ import uuid
 
 def request(names):
     root = Path(__file__).resolve().parent
+    if (root / "exercise.json").is_file() and names != ["--list"]:
+        sys.dont_write_bytecode = True
+        from exercise import run
+        names = run(root, names)
     ticket = uuid.uuid4().hex
     pending = root / (ticket + ".pending")
     reply = root / (ticket + ".reply")
