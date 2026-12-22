@@ -283,22 +283,36 @@ every build. Shader recording logs each load and retry separately.
 
 ### Test scheduling
 
-Validation uses `DORBIT_TEST_SCHEDULE=balanced` and `DORBIT_TEST_WORKERS=4`.
-Combat effects, degraded-network flight, reconciliation and interpolation run
-first with at most two workers. Once they finish, up to four workers run the
-remaining groups. Each phase starts the longest groups first. The sort preserves
-the original UDP port indices, the isolated profiles and the command order
-inside each group, including settings restarts. A failure in either phase fails
-the suite after all groups report.
+Validation uses `DORBIT_TEST_SCHEDULE=balanced`. On Linux, combat effects,
+degraded-network flight, reconciliation and interpolation run first with two
+workers. Once they finish, four workers run the remaining groups. Windows uses
+two workers per runner throughout. Each worker pool starts the longest groups
+first. The original UDP port indices, isolated profiles and command order
+inside each group survive scheduling, including settings restarts.
+
+Most PRs divide the Windows suite across three runners. The scheduler assigns
+the longest remaining group to the shard with the lowest estimated total.
+All three restore caches read-only and import the same revision on
+separate machines. A failure leaves the other shards running for diagnostics
+and blocks the required `windows` job from exporting. Only that job publishes
+caches and the Windows package after its own import and packed-client checks.
+This trades extra runner time for a shorter wait. A cache eviction can still
+cause repeated imports. For changes to `assets/ships/`, `assets/aliens/`,
+`project.godot` or `tools/import_*`, and for main pushes, one Windows job runs
+all groups and exports from the same workspace to avoid repeating costly cold
+imports.
 
 [`check-times.json`](../tools/check-times.json) contains per-platform estimates
 from the 49 first-attempt PR successes in validation runs 1063–1150. To refresh,
 sum all command durations within each group per run, take the median across
 successful runs on the same platform and round to whole seconds (minimum one).
-Unlisted groups get 15 seconds. Estimates determine order only.
+Unlisted groups get 15 seconds. Estimates determine placement and order only.
 
-Local checks default to one worker in manifest order. To reproduce CI, set both
-variables above for a full check. To compare with the previous schedule, use
+Local checks default to one worker in manifest order. To reproduce CI, set
+`DORBIT_TEST_SCHEDULE=balanced` and `DORBIT_TEST_WORKERS` to 2 on Windows or
+4 on Linux. For one Windows shard use `./tools/dev.ps1 check --shard 1/3`.
+Shard reports have distinct names under `build/validation/` and leave the full
+report intact. To compare with the previous schedule, use
 `DORBIT_TEST_SCHEDULE=manifest` and `DORBIT_TEST_WORKERS=2`. Preview still uses
 the latter schedule. Documentation-only PRs keep their required checks while
 skipping game builds. Superseded runs cancel only for the same PR. Every main

@@ -258,6 +258,45 @@ class CacheTest(unittest.TestCase):
 
 
 class ValidationTest(unittest.TestCase):
+    def test_windows_shards_cover_every_group_once_and_keep_ports_and_restarts(self):
+        selected = list(enumerate(runner.commands('windows', 'godot')))
+        shards = runner.partition(selected, 'windows', 3)
+        self.assertEqual(shards, runner.partition(selected, 'windows', 3))
+        self.assertEqual(sorted(item for shard in shards for item in shard), selected)
+        seconds = runner.group_seconds('windows')
+        loads = [sum(map(seconds, shard)) for shard in shards]
+        self.assertLessEqual(max(loads) - min(loads), max(map(seconds, selected)))
+        for shard in shards:
+            (workers, batch), = runner.phases(shard, 'windows', 2, 'balanced')
+            self.assertEqual(workers, 2)
+            self.assertEqual(sorted(batch), shard)
+            self.assertEqual(list(map(seconds, batch)), sorted(map(seconds, shard), reverse=True))
+
+    def test_shard_cli_fails_closed_and_keeps_separate_reports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'tools').mkdir()
+            script = root / 'tools/check-game.py'
+            shutil.copyfile(runner.__file__, script)
+            (root / 'tools/check-times.json').write_text('{"windows":{"long":40,"short":2}}')
+            (root / 'tools/check-suites.json').write_text(json.dumps({'windows': [
+                {'name': name, 'checks': [['probe.py', name]]} for name in ('short', 'long', 'new')]}))
+            (root / 'probe.py').write_text(
+                'import sys\nif sys.argv[1] == "short": print("ERROR: fixture")\n')
+            def invoke(*args):
+                return subprocess.run([sys.executable, script, 'engine', '--suite', 'windows', '--shard', *args],
+                                      env=dict(os.environ, GITHUB_STEP_SUMMARY=''), capture_output=True, text=True)
+            for args in [('0/2',), ('1/4',), ('3/2',), ('1',), ('1/2', '--groups', 'long')]:
+                self.assertEqual(invoke(*args).returncode, 2, args)
+            self.assertFalse((root / 'build').exists())
+            for number, expected in [(1, ['long']), (2, ['short', 'new'])]:
+                process = invoke(f'{number}/2')
+                self.assertEqual(process.returncode, int(number == 2), process.stderr)
+                self.assertIn(f'windows shard {number}/2 suite', process.stdout)
+                report = root / f'build/validation/checks-windows-{number}-of-2.json'
+                self.assertCountEqual([row['group'] for row in json.loads(report.read_text())['results']], expected)
+            self.assertFalse((root / 'build/validation/checks-windows.json').exists())
+
     def test_balanced_phases_preserve_every_group_command_and_port(self):
         for suite, first in [('windows', 'settings'), ('linux', 'autopilot_test')]:
             selected = list(enumerate(runner.commands(suite, 'godot')))
@@ -324,8 +363,8 @@ class ValidationTest(unittest.TestCase):
             git('config', 'user.name', 'CI fixture')
             git('config', 'user.email', 'ci-fixture@example.invalid')
             (root / 'README.md').write_text('initial docs')
-            (root / 'assets').mkdir()
-            (root / 'assets/runtime.svg').write_text('runtime source')
+            (root / 'assets/ships').mkdir(parents=True)
+            (root / 'assets/ships/runtime.svg').write_text('runtime source')
             git('add', '.')
             git('commit', '-qm', 'fixture base')
             base = git('rev-parse', 'HEAD')
@@ -336,7 +375,7 @@ class ValidationTest(unittest.TestCase):
             git('sparse-checkout', 'set', '--no-cone', '/tools/',
                 '/tests/ci_performance_test.py', '/tests/*.gd')
             self.assertFalse((root / 'README.md').exists())
-            self.assertFalse((root / 'assets/runtime.svg').exists())
+            self.assertFalse((root / 'assets/ships/runtime.svg').exists())
             output = root / 'output'
             env = dict(os.environ, GITHUB_EVENT_NAME='pull_request', PR_BASE_SHA=base, GITHUB_OUTPUT=str(output))
             def classify():
@@ -344,19 +383,30 @@ class ValidationTest(unittest.TestCase):
                 subprocess.run([sys.executable, str(ROOT / 'tools/ci-changes.py')], cwd=root, env=env,
                                check=True, capture_output=True)
                 return output.read_text().strip()
-            self.assertEqual(classify(), 'build=false')
+            self.assertEqual(classify(), 'build=false\nwindows=docs')
             env['GITHUB_EVENT_NAME'] = 'push'
-            self.assertEqual(classify(), 'build=true')
+            self.assertEqual(classify(), 'build=true\nwindows=single')
             env['GITHUB_EVENT_NAME'] = 'pull_request'
-            # Both sides of a rename must be classified, even into an ignored tree.
             git('sparse-checkout', 'disable')
+            (root / 'game.gd').write_text('code')
+            git('add', 'game.gd')
+            git('commit', '-qm', 'fixture code')
+            self.assertEqual(classify(), 'build=true\nwindows=sharded')
+            # Both sides of a rename must be classified, even into an ignored tree.
             (root / 'art').mkdir()
-            git('mv', 'assets/runtime.svg', 'art/reference.svg')
+            git('mv', 'assets/ships/runtime.svg', 'art/reference.svg')
             git('commit', '-qm', 'fixture rename')
             git('sparse-checkout', 'set', '--no-cone', '/tools/',
                 '/tests/ci_performance_test.py', '/tests/*.gd')
             self.assertFalse((root / 'art/reference.svg').exists())
-            self.assertEqual(classify(), 'build=true')
+            self.assertEqual(classify(), 'build=true\nwindows=single')
+
+    def test_import_changes_keep_one_windows_runner(self):
+        for path in ('project.godot', 'assets/ships/example.glb', 'assets/aliens/wisp.glb.import',
+                     'tools/import_alien_materials.gd'):
+            self.assertEqual(changes.windows_plan(['game.gd', path]), 'single')
+        self.assertEqual(changes.windows_plan(['assets/audio/talk.ogg', 'assets/ui/close.png']), 'sharded')
+        self.assertEqual(changes.windows_plan([]), 'single')
 
     def test_documentation_allowlist_requires_runtime_changes(self):
         self.assertTrue(changes.documentation_only(['README.md', 'docs/ci-performance.md', 'art/ship-review/reference.png']))

@@ -13,9 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 BASH = shutil.which("bash") or ("C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else None)
 
 
-def checkout_patterns(job):
+def workflow_job(job):
     workflow = (ROOT / '.github/workflows/validate.yml').read_text()
-    block = re.split(r'\n  \S', workflow.split(f'\n  {job}:\n', 1)[1], maxsplit=1)[0]
+    return re.split(r'\n  \S', workflow.split(f'\n  {job}:\n', 1)[1], maxsplit=1)[0]
+
+
+def checkout_patterns(job):
+    block = workflow_job(job)
     # Read the literal checkout input without adding a YAML dependency to CI tests.
     match = re.search(r'^          sparse-checkout: (.+)\n((?:            .+\n)*)', block, re.M)
     if not match:
@@ -44,7 +48,7 @@ class SparseCheckoutTest(unittest.TestCase):
             git('init', '-q')
             git('add', '.')
             git('-c', 'user.name=CI', '-c', 'user.email=ci@example.test', 'commit', '-qm', 'fixture')
-            for job in ('changes', 'linux-server', 'windows', 'release'):
+            for job in ('changes', 'linux-server', 'windows-tests', 'windows', 'release'):
                 with self.subTest(job=job):
                     patterns = checkout_patterns(job)
                     if patterns is None:
@@ -67,6 +71,35 @@ class SparseCheckoutTest(unittest.TestCase):
                     self.assertEqual(present, expected)
                     # Packaging archives the revision independently of the working checkout.
                     self.assertIn(b'assets/runtime.svg', git('archive', '--format=tar', 'HEAD'))
+
+
+@unittest.skipUnless(BASH, "Bash is required to exercise the Windows gate")
+class WindowsGateTest(unittest.TestCase):
+    def test_only_complete_plans_can_reach_packaging(self):
+        windows = workflow_job('windows')
+        self.assertIn('needs: [changes, windows-tests]', windows)
+        self.assertIn('if: always() && !cancelled()', windows)
+        gate = windows.split('Verify Windows test dependencies', 1)[1].split('run: |\n', 1)[1].split('\n      - ', 1)[0]
+        for state, expected in [
+                ('success/false/docs/skipped', True), ('success/true/single/skipped', True),
+                ('success/true/sharded/success', True), ('success/true/sharded/skipped', False),
+                ('success/true/sharded/failure', False), ('success/true/sharded/cancelled', False),
+                ('success/true/sharded/', False), ('failure/false/docs/skipped', False),
+                ('success/true/docs/skipped', False), ('success/true//skipped', False)]:
+            with self.subTest(state=state):
+                env = dict(zip(('CHANGES', 'BUILD', 'PLAN', 'TESTS'), state.split('/')))
+                result = subprocess.run([BASH, '-c', gate], env={**os.environ, **env}, capture_output=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+
+    def test_shards_have_distinct_indices_and_cannot_publish(self):
+        tests = workflow_job('windows-tests')
+        indices = json.loads(re.search(r'^        shard: (.+)$', tests, re.M)[1])
+        self.assertEqual(sorted(indices), list(range(1, len(indices) + 1)))
+        self.assertIn('check --shard ${{ matrix.shard }}/${{ strategy.job-total }}', tests)
+        self.assertIn('fail-fast: false', tests)
+        self.assertNotIn('actions/cache@', tests)
+        self.assertNotIn('actions/cache/save@', tests)
+        self.assertNotIn('actions/upload-artifact@', tests)
 
 
 @unittest.skipUnless(BASH, "Bash is required to exercise Linux packaging")

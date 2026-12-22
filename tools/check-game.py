@@ -42,21 +42,43 @@ def port_offset(index: int) -> int:
     return PORT_FLOOR - 24678 + index * PORT_STRIDE
 
 
+def group_seconds(suite: str):
+    seconds = json.loads((ROOT / 'tools/check-times.json').read_text())[suite]
+
+    def estimate(item):
+        _, (name, _) = item
+        # A new group gets a mid-sized estimate until timings are refreshed.
+        return seconds.get(name, 15)
+
+    return estimate
+
+
+def partition(selected, suite: str, count: int):
+    """Assign whole groups to the lightest shard, with stable ties in manifest order."""
+    seconds = group_seconds(suite)
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
+    for item in sorted(selected, key=seconds, reverse=True):
+        index = min(range(count), key=loads.__getitem__)
+        shards[index].append(item)
+        loads[index] += seconds(item)
+    return [sorted(shard) for shard in shards]
+
+
 def phases(selected, suite: str, workers: int, schedule: str):
     """Keep the original port indices and never split a restart sequence."""
     if schedule == 'manifest' or workers == 1:
         yield workers, selected
         return
-    seconds = json.loads((ROOT / 'tools/check-times.json').read_text())[suite]
+    seconds = group_seconds(suite)
     sensitive, remaining = [], []
     for index, group in selected:
-        batch = sensitive if group[0] in SENSITIVE else remaining
+        batch = sensitive if workers > 2 and group[0] in SENSITIVE else remaining
         batch.append((index, group))
 
     def priority(item):
         _, (name, _) = item
-        # A new group gets a mid-sized estimate until timings are refreshed.
-        return -seconds.get(name, 15), name
+        return -seconds(item), name
 
     if sensitive:
         yield min(2, workers), sorted(sensitive, key=priority)
@@ -100,7 +122,9 @@ def main() -> int:
     parser.add_argument('--workers', type=int, default=int(os.environ.get('DORBIT_TEST_WORKERS', '1')))
     parser.add_argument('--schedule', choices=['manifest', 'balanced'],
                         default=os.environ.get('DORBIT_TEST_SCHEDULE', 'manifest'))
-    parser.add_argument('--groups', nargs='+', help='Run only these complete check groups, in suite order')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--groups', nargs='+', help='Run only these complete check groups, in suite order')
+    selection.add_argument('--shard', metavar='N/TOTAL', help='Run one balanced shard, numbered from 1')
     args = parser.parse_args()
     if not 1 <= args.workers <= 4:
         parser.error('workers must be between 1 and 4')
@@ -112,6 +136,13 @@ def main() -> int:
         if unknown:
             parser.error(f"Unknown {args.suite} group(s): {', '.join(sorted(unknown))}. See tools/check-suites.json.")
         selected = [(index, group) for index, group in selected if group[0] in args.groups]
+    if args.shard is not None:
+        if not re.fullmatch(r'[1-9][0-9]*/[1-9][0-9]*', args.shard):
+            parser.error('expected --shard N/TOTAL, numbered from 1')
+        number, count = map(int, args.shard.split('/'))
+        if not number <= count <= len(selected):
+            parser.error('shard number must be within the shard count and every shard must have a group')
+        selected = partition(selected, args.suite, count)[number - 1]
     os.environ['DORBIT_TEST_GODOT'] = str(args.engine.resolve())
     started = time.perf_counter()
     results = []
@@ -135,6 +166,9 @@ def main() -> int:
     duration = round(time.perf_counter() - started, 2)
     label = args.suite
     report = output_dir / f'checks-{args.suite}.json'
+    if args.shard:
+        label += f' shard {args.shard}'
+        report = output_dir / f'checks-{args.suite}-{number}-of-{count}.json'
     if args.groups:
         # Keep before/after evidence without replacing the full validation report.
         label += ' focused'
