@@ -29,6 +29,7 @@ const LESSON_SECONDS := 12.0
 
 var sector: Sector
 var radio := StoryRadio.new()
+var side := preload("res://scripts/side_flight.gd").new()
 # The current objective: a waypoint gate or scan field, plus a locator beam.
 var site: Node3D
 var gate: MeshInstance3D
@@ -91,6 +92,8 @@ func _ready() -> void:
 	survey.scale = Vector3.ONE * ExpeditionSites.SAMPLE_RANGE
 	survey.hide()
 	add_child(survey)
+	side.sites = self
+	add_child(side)
 	memory = Node3D.new()
 	add_child(memory)
 	memory.hide()
@@ -230,6 +233,7 @@ func _process(delta: float) -> void:
 		hide_sites()
 		return
 	observe(story)
+	radio.observe_cases(SideQuests.state(sector.session.combat.inventory))
 	radio.observe_journal(Expedition.state(sector.session.combat.inventory))
 	radio.tick(delta, held)
 	if not comm_queue.is_empty() and radio.enabled() and radio.transmission.is_empty():

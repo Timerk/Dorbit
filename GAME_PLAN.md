@@ -2424,6 +2424,32 @@ installation field clear and retain the original personal progress flag.
 
 All quantities, timings and balance values are provisional until playtested.
 
+### Roll Call side quests
+
+At the user's request, optional side quests are separate from hunting
+contracts. The first three cases follow a missing night shift through a
+lifeboat search, a magnetic sling course and a coded bell sequence. They
+are available in any order at Outpost 01. Tracking one takes priority in
+flight guidance while campaign objectives and hunting contracts stay live.
+The [player guide](docs/PLAYING.md#roll-call-side-quests) describes each activity.
+
+The server checks flight conditions and saves each checkpoint per pilot.
+At the station a permanent choice settles each case once, with two possible
+credit and research payouts and a personal aftermath. All three decisions
+shape the final log. In M3, the bells remain dark or light a memorial for
+the crew.
+
+Roll Call shares the campaign radio, volume and replay controls. The 31
+recordings cover three briefings, eleven flight encounters, three decisions,
+six outcomes and all eight final logs. Brell, Vance and Sato use their
+campaign voice references. Kokoro voices Mara, the tug crew, the choir and
+the archive narrator. The bells answer with knocks, breath, a whisper and
+a layered roll call. The local archive holds the takes and production
+scripts in `art/audio/story/roll_call/`.
+
+The optional side_quests field in schema 8 uses the existing inventory and
+station messages. Difficulty and payouts remain provisional.
+
 ## Open decisions
 
 The following remain tuning, acceptance or future-design work:
