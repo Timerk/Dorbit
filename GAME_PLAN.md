@@ -413,6 +413,13 @@ complete the finish; see [the current layout](docs/hud-design/README.md#orbital-
 On 2026-12-11 the HUD gained resolution-aware scaling: Auto keeps the HUD the same share of
 the screen height (1.0 at 1080p, 1.33 at 1440p, 2.0 at 2160p), and a Graphics HUD scale
 setting offers 80%, 90%, 115% and 130% steps. Only the flight HUD layer scales.
+On 2026-12-22 Settings gained an Accessibility page: red-green and blue-yellow friendly
+palettes, optional shapes beside every colour-coded marker, bar and alert, a text size and
+an opaque background for radio subtitles and messages, and camera shake as its own strength.
+The defaults keep the approved look. `HudPalette` owns FlightHud's role colours; new
+information coded by colour should use a role from it and a shape or label as well.
+Desktop clients also write a local, redacted crash report after an unclean exit and offer
+its folder at the next start. Nothing is sent; see [playing Dorbit](docs/PLAYING.md#crash-reports).
 Lasers are hit-scan, so there is no lead indicator. Presentation reads authoritative health
 only and changes no tuning, rules or protocol.
 On 2026-12-17 the user requested a visual redesign trial of the flight HUD that keeps the
@@ -1637,7 +1644,8 @@ uses Compatibility; the dedicated server stays headless.
   The warm-up sweep keeps the player's soft-shadow filter, because changing it
   makes Forward+ discard every compiled pipeline.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
-  see `PERFORMANCE.md` for the integrated-GPU results.
+  see `PERFORMANCE.md` for the integrated-GPU results and
+  `docs/render-benchmark.md` for the steps a friend with the card can follow.
 
 Brightness, dust density, cloud density, streak length, flare strength and explosion
 intensity remain visual playtesting settings. `tests/visual_gallery.gd` renders a fixed set of in-flight

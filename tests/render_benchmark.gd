@@ -66,10 +66,17 @@ func run() -> void:
 		sector.main_menu.hide()
 	sector.preflight = false
 	await frames(30)
+	# The sector's setup applies the saved window size over the requested one.
+	if root.size != size:
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+		DisplayServer.window_set_size(size)
+		await frames(10)
+	if root.size != size:
+		print("The window stayed at %dx%d; use --bench-pixels for a larger 3D view." % [root.size.x, root.size.y])
 	var scale := float(pixels.x) / root.size.x if pixels != Vector2i.ZERO else 1.0
 	var results := {"renderer": GameSettings.active_renderer(), "driver": RenderingServer.get_current_rendering_driver_name(),
 		"adapter": RenderingServer.get_video_adapter_name(), "window": "%dx%d" % [root.size.x, root.size.y],
-		"rendered_3d": "%dx%d" % [roundi(root.size.x * scale), roundi(root.size.y * scale)], "presets": {}}
+		"processor": OS.get_processor_name(), "rendered_3d": "%dx%d" % [roundi(root.size.x * scale), roundi(root.size.y * scale)], "presets": {}}
 	print("Benchmark: %s on %s at %s" % [results.renderer, results.adapter, results.rendered_3d])
 	for index in range(-1, GameSettings.PRESETS.size()):
 		var name := "Default"

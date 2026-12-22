@@ -76,7 +76,8 @@ frame intervals.
 The only available machine was an AMD Ryzen 7 5700U laptop with Radeon Vega 8
 integrated graphics, 16 GB shared RAM, a 1920 × 1080 screen and Vulkan 1.3.260.
 This is **not** the RX 7600 reference PC, so the 1440p, 60 FPS target remains
-unverified. Its window cannot exceed 1440 × 900, so the "1440p-class" rows render
+unverified; [docs/render-benchmark.md](docs/render-benchmark.md) explains how someone who
+has one can measure it. Its window cannot exceed 1440 × 900, so the "1440p-class" rows render
 the 3D view at 2560 × 1600 inside that window (3D render scale 1.78, bilinear).
 That is 11% more 3D pixels than 2560 × 1440. FSR 2 cannot supersample, so Ultra
 uses TAA in those rows.
