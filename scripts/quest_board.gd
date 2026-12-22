@@ -27,6 +27,7 @@ var story_states: Array[Label] = []
 # One heading per chapter in the Story list, before that chapter's first step.
 var story_headers: Array[Label] = []
 var story_scroll: ScrollContainer
+var offers: VBoxContainer
 var story_selected := 0
 # The step the Story tab last showed as current; progress moves the selection with it.
 var story_seen := -1
@@ -76,7 +77,7 @@ func _ready() -> void:
 	left.add_child(scroll)
 	story_scroll = scroll
 	scroll.follow_focus = true
-	var offers := VBoxContainer.new()
+	offers = VBoxContainer.new()
 	offers.add_theme_constant_override("separation", 12)
 	offers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(offers)
@@ -178,15 +179,15 @@ func show_story() -> void:
 	reveal_selection()
 
 
-# Switching tabs replaces the visible rows. Let the scroll range and row
-# positions settle before revealing the new selection, including late hunts.
+# Switching tabs replaces the visible rows. Let the row positions settle.
 func reveal_selection() -> void:
 	await get_tree().process_frame
-	# Recompute the scroll limit after the list shrinks from chapters to hunts.
-	story_scroll.queue_sort()
 	await get_tree().process_frame
 	if not visible:
 		return
+	# After a HUD scale change the scrollbar can still have the previous
+	# chapter's range. Sync it before Godot clamps the new scroll position.
+	story_scroll.get_v_scroll_bar().max_value = offers.get_combined_minimum_size().y
 	if story_view:
 		# Use one scroll change. Until the next layout, ensure_control_visible
 		# would calculate its correction from the previous chapter's offset.
