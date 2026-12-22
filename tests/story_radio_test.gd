@@ -54,13 +54,13 @@ func run() -> void:
 	radio.seek(radio.stream.get_length() - 0.08)
 	check(await heard(radio, StoryRadio.line(Story.STEPS[1], "briefing")), "Next briefing follows the closing line")
 	pilot.set_paused(true)
-	pilot.hud.story_selected = 0
-	pilot.hud.story_listen.pressed.emit()
+	pilot.hud.quests.story_selected = 0
+	pilot.hud.quests.story_listen.pressed.emit()
 	check(await heard(radio, opening) and radio.replay.size() == 2, "Menu replay includes the unlocked closing line")
-	pilot.hud.story_listen.pressed.emit()
+	pilot.hud.quests.story_listen.pressed.emit()
 	check(not radio.playing and radio.replay.is_empty(), "Stop cancels the entire replay")
-	pilot.hud.story_selected = 1
-	pilot.hud.story_listen.pressed.emit()
+	pilot.hud.quests.story_selected = 1
+	pilot.hud.quests.story_listen.pressed.emit()
 	await settle(0.08)
 	check(radio.replay.size() == 1 and radio.transmission.is_empty(), "Current mission replay has no spoiler or duplicate on resume")
 	pilot.settings_menu.dialogue.value = 0
