@@ -11,6 +11,7 @@ static var _box_finish: StandardMaterial3D
 var sector: Sector
 var drops: Dictionary[int, Dictionary] = {}
 var meshes: Dictionary[int, MeshInstance3D] = {}
+var halos: Dictionary[int, MeshInstance3D] = {}
 var next_id := 0
 var collect_clock := 0.0
 
@@ -67,6 +68,7 @@ func apply_drop(id: int, data: Dictionary) -> void:
 				CombatVfx.pickup_sparkle(sector, meshes[id].global_position, (meshes[id].material_override as StandardMaterial3D).albedo_color)
 			meshes[id].queue_free()
 			meshes.erase(id)
+			halos.erase(id)
 		return
 	drops[id] = data.duplicate(true)
 	if sector.dedicated_server or int(data.get("map", 0)) != sector.map_id:
@@ -78,6 +80,7 @@ func apply_drop(id: int, data: Dictionary) -> void:
 		# A soft pulsing halo makes drops easy to spot; it hides with the box.
 		var halo := SectorVisuals.effect_mesh(mesh, "glow", "glow_material", Vector3.ZERO, Vector3(8, 8, 1))
 		halo.name = "Halo"
+		halos[id] = halo
 	var richest := "prometium"
 	for resource: String in CargoResources.TYPES:
 		if data["resources"].has(resource):
@@ -88,7 +91,7 @@ func apply_drop(id: int, data: Dictionary) -> void:
 	material.albedo_color = GalaxyGates.info(parts.keys()[0])["glow"] if not parts.is_empty() else CargoResources.TYPES[richest]["color"]
 	meshes[id].scale = Vector3.ONE * (1.5 if not parts.is_empty() else 1.0)
 	material.emission = material.albedo_color
-	(meshes[id].get_node("Halo") as MeshInstance3D).set_instance_shader_parameter("tint", material.albedo_color)
+	halos[id].set_instance_shader_parameter("tint", material.albedo_color)
 	meshes[id].position = data["position"]
 	meshes[id].visible = not SectorVisuals.explosion_active(sector, meshes[id].global_position)
 
@@ -96,13 +99,19 @@ func is_presented(id: int) -> bool:
 	return meshes.has(id) and meshes[id].visible
 
 func _process(delta: float) -> void:
+	if meshes.is_empty():
+		return
+	# Up to MAX_DROPS boxes: look up the blasts and settings once per frame.
+	var blasts := SectorVisuals.explosion_points(sector)
+	var glowing := SectorVisuals.effects_quality(sector) > 0
+	var pulse := Time.get_ticks_msec() * 0.003
 	for id: int in meshes:
 		var mesh := meshes[id]
-		mesh.visible = int(drops[id].get("map", 0)) == sector.map_id and not SectorVisuals.explosion_active(sector, mesh.global_position)
+		mesh.visible = int(drops[id].get("map", 0)) == sector.map_id and not SectorVisuals.explosion_at(blasts, mesh.global_position)
 		mesh.rotate_y(delta * 0.7)
-		var halo := mesh.get_node("Halo") as MeshInstance3D
-		halo.visible = SectorVisuals.effects_quality(sector) > 0
-		halo.set_instance_shader_parameter("opacity", 0.4 + 0.18 * sin(Time.get_ticks_msec() * 0.003 + id))
+		var halo := halos[id]
+		halo.visible = glowing
+		halo.set_instance_shader_parameter("opacity", 0.4 + 0.18 * sin(pulse + id))
 
 func tick(delta: float) -> void:
 	for id: int in drops.keys():

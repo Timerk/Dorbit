@@ -1200,7 +1200,7 @@ func sector_effect_checks() -> void:
 	WarpTransit.play(sector)
 	WarpTransit.play(sector)
 	check(player.camera.find_children("*", "WarpTransit", false, false).size() == 1, "Repeated gate transits reuse one tunnel")
-	check(player.camera.fov > 80.0, "Gate transit kicks the field of view")
+	check(player.camera.fov > Pilot.BOOST_FOV, "Gate transit kicks the field of view")
 	# Boost engagement flashes the nozzles once.
 	var exhaust := player.model.find_child("Exhaust", true, false) as ShipExhaust
 	if exhaust != null:
@@ -1224,7 +1224,7 @@ func sector_effect_checks() -> void:
 	check(get_nodes_in_group("transient_feedback").is_empty() and get_nodes_in_group("rocket_trails").is_empty(), "Effect-level changes free effect roots and detached rocket trails")
 	check(sector.get_node_or_null(EffectParticles.POOL_NAME) == null, "Effect-level changes drop live pooled particles")
 	check(enemy.vfx.scorch_marks.all(func(mark: MeshInstance3D): return not mark.visible), "Effect-level changes hide molten hull marks")
-	check(shake.trauma == 0.0 and player.camera.h_offset == 0.0 and not transit.visible and player.camera.fov <= 83.0, "Effect-level changes settle shake, transit and the field-of-view kick")
+	check(shake.trauma == 0.0 and player.camera.h_offset == 0.0 and not transit.visible and player.camera.fov <= Pilot.BOOST_FOV, "Effect-level changes settle shake, transit and the field-of-view kick")
 	# Off creates no roots, particles or shake.
 	sector.settings.effects_quality = 0
 	for effect in get_nodes_in_group("transient_feedback"):
