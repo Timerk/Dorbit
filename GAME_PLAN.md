@@ -1372,9 +1372,10 @@ use a brief gate-transit cover while geometry and the first frame render. All ma
 colliders, gate range/protection data, arrival positions and alien populations
 exist from startup, including on dedicated servers, which build no visual scenery.
 Each distant asteroid belt uses three 160-instance batches of 320-triangle
-meshes. Foreground rocks use Godot's imported mesh LODs. The seven maps reuse
-the same three 512 px compressed, mipmapped material maps and the existing
-512 px sky radiance cubemap.
+meshes; M1's belt uses the hunting lane's distant rocks, up to 900 triangles.
+Foreground rocks use Godot's imported mesh LODs. The maps beyond M1 reuse
+the same three 512 px compressed, mipmapped material maps. All seven keep the
+existing 512 px sky radiance cubemap.
 
 ## Art and tools
 
@@ -1396,6 +1397,17 @@ cover with offset shadows, surviving night settlements and a luminous atmospheri
 limb. Broad nebula glow gives way to narrow dust lanes and emission filaments.
 Star clusters, distant galaxies and a structured solar corona enrich the sky.
 The corona tracks the flight light and the existing lens flare.
+
+The hunting grounds between the station and the M2 gate form a lane through
+fractured basalt: a column cliff on the left, piled blocks and a torn frigate on
+the right, and rock banks that recede into blue dust. The middle stays clear so
+enemies read as silhouettes. M1's 24 physical asteroids share the basalt and turn
+slowly inside unchanged collision spheres. Everything else in the lane is client
+scenery without collision. It stays at least 26 m off the straight runs between
+the station, gates, relay and survey sites, and it crumbles near the hull and
+along the line to the selected target, so it never looks solid at contact. Low
+keeps every large rock and the wreck but draws half the loose stone and no wreck
+lights. See [the lane's art](assets/sector/lane/README.md).
 
 Blender supplies three asteroid families with narrow fracture bevels, deep impact
 craters and shared basalt, regolith and mineral seam maps. Derelict freighters

@@ -200,9 +200,6 @@ static func asteroid_model(variant: int) -> Node3D:
 static func environment_rocks(parent: Node3D, render: bool = true) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7301
-	var rock_surfaces: Array[StandardMaterial3D] = []
-	if render:
-		rock_surfaces = asteroid_surfaces(0)
 	for index in range(24):
 		var body := StaticBody3D.new()
 		body.name = "Asteroid%d" % index
@@ -212,10 +209,8 @@ static func environment_rocks(parent: Node3D, render: bool = true) -> void:
 		# Consume the same random values on clients and servers to preserve collision geometry.
 		var angles := Vector3(rng.randf(), rng.randf(), rng.randf())
 		if render:
-			var rock := asteroid_model(index % 3)
-			rock.scale = Vector3.ONE * radius
-			rock.rotation = angles
-			apply_surface(rock, rock_surfaces[index % 3])
+			var rock := HuntingLane.physical_rock(index, radius)
+			rock.rotation = angles * TAU
 			body.add_child(rock)
 		var collider := CollisionShape3D.new()
 		var shape := SphereShape3D.new()
@@ -260,6 +255,9 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	var operations := parent.get_node_or_null("Outpost01/StationOperations") as StationOperations
 	if operations:
 		operations.reduce_motion = preferences.reduce_motion
+	var lane := parent.get_node_or_null("DistantScenery/HuntingLane") as HuntingLane
+	if lane:
+		lane.apply(preferences)
 	# GLES3 ignores runtime Viewport strengths; the saved startup override
 	# sets the maximum. Material samplers still switch filtering on/off live.
 	configure_texture_filtering(parent, preferences.anisotropic_filtering > 0)
