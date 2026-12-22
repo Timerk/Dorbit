@@ -22,6 +22,9 @@ const VISUAL_DIAMETERS := {
 	"Husk": 9.5,
 	"Bulwark": 12.0,
 	"Siegebreaker": 12.0,
+	"Wisp": 10.5,
+	"Veilcaster": 11.5,
+	"Ascendant": 12.0,
 }
 # Stronger encounters should remain easy to track among cooperating pilots.
 const VISUAL_SCALE := {
@@ -44,6 +47,25 @@ const VISUAL_SCALE := {
 	"Veilcaster": 2.6,
 	"Ascendant": 11.0,
 }
+# Sylith gun mouths in model space, before VISUAL_SCALE. Presentation only: shots still
+# start and hit where the server says. The build writes them beside the exported model.
+const MUZZLES := {
+	"Wisp": [Vector3(0, -0.2470, -2.9808)],
+	"Veilcaster": [Vector3(-1.2698, 0.1008, -1.4864), Vector3(1.2698, 0.1008, -1.4864)],
+	"Ascendant": [Vector3(0, 0.1926, -1.0925)],
+}
+# Open hoops and tall blades leave most of a bounding box empty. These ellipsoids, in the
+# same units, place hull sparks on the solid body and stretch the shield over the tips.
+const HULL_RADII := {
+	"Wisp": Vector3(1.3, 0.8, 3.0),
+	"Veilcaster": Vector3(1.6, 4.9, 1.7),
+	"Ascendant": Vector3(1.75, 5.1, 1.05),
+}
+const SHIELD_RADII := {
+	"Wisp": Vector3(2.9, 2.2, 4.6),
+	"Veilcaster": Vector3(2.7, 5.6, 2.7),
+	"Ascendant": Vector3(2.35, 5.75, 2.35),
+}
 const TYPES := {
 	"Scout": {"hull": 1000.0, "shield": 500.0, "damage": 1500.0, "interval": 0.85, "range": 205.0, "speed": 29.0, "detection": 230.0, "leash": 210.0, "reward": 300, "respawn": 10.0, "scale": Vector3(0.7, 0.7, 0.85), "color": Color("ffc875")},
 	"Sentinel": {"hull": 4000.0, "shield": 2000.0, "damage": 5000.0, "interval": 0.75, "range": 235.0, "speed": 18.0, "detection": 250.0, "leash": 230.0, "reward": 1500, "respawn": 12.0, "scale": Vector3.ONE, "color": Color("ff8176")},
@@ -62,7 +84,7 @@ const TYPES := {
 	"Husk": {"hull": 8000.0, "shield": 4000.0, "damage": 4000.0, "interval": 0.8, "range": 230.0, "speed": 34.0, "detection": 2400.0, "leash": 5000.0, "reward": 3000, "respawn": 0.0, "scale": Vector3(0.9, 0.7, 1.2), "color": Color("ff8a3d")},
 	"Bulwark": {"hull": 36000.0, "shield": 18000.0, "damage": 14000.0, "interval": 0.85, "range": 260.0, "speed": 15.0, "detection": 2400.0, "leash": 5000.0, "reward": 15000, "respawn": 0.0, "scale": Vector3(1.4, 1.2, 1.3), "color": Color("d0562a")},
 	"Siegebreaker": {"hull": 500000.0, "shield": 250000.0, "damage": 30000.0, "interval": 0.5, "range": 270.0, "speed": 3.0, "detection": 2400.0, "leash": 5000.0, "reward": 300000, "respawn": 0.0, "scale": Vector3(1.6, 0.8, 1.6), "color": Color("ffb35c"), "radius": 22.0},
-	# Sylith Gate arena only, with placeholder models until authored art exists.
+	# Sylith Gate arena only; authored ceramic hulls. Their "scale" is unused: the models are sized uniformly.
 	"Wisp": {"hull": 14000.0, "shield": 9000.0, "damage": 7000.0, "interval": 0.7, "range": 240.0, "speed": 40.0, "detection": 2400.0, "leash": 5000.0, "reward": 6000, "respawn": 0.0, "scale": Vector3(0.8, 0.5, 1.3), "color": Color("4fe3d2")},
 	"Veilcaster": {"hull": 70000.0, "shield": 40000.0, "damage": 24000.0, "interval": 0.85, "range": 270.0, "speed": 14.0, "detection": 2400.0, "leash": 5000.0, "reward": 30000, "respawn": 0.0, "scale": Vector3(1.1, 1.6, 1.1), "color": Color("2fa8c9")},
 	"Ascendant": {"hull": 1000000.0, "shield": 500000.0, "damage": 50000.0, "interval": 0.5, "range": 270.0, "speed": 2.0, "detection": 2400.0, "leash": 5000.0, "reward": 600000, "respawn": 0.0, "scale": Vector3(1.0, 1.8, 1.0), "color": Color("a6fff2"), "radius": 26.0},
@@ -115,7 +137,9 @@ static func model_scene(alien_kind: String) -> Node3D:
 	var scene: PackedScene = load("res://assets/aliens/%s.glb" % alien_kind.to_lower())
 	var instance := scene.instantiate() as Node3D
 	instance.scale *= float(VISUAL_SCALE[alien_kind])
-	AlienFinish.apply(instance, alien_kind)
+	# The Sylith hulls carry their own baked finish.
+	if not MUZZLES.has(alien_kind):
+		AlienFinish.apply(instance, alien_kind)
 	AlienDrive.attach(instance, alien_kind)
 	return instance
 
