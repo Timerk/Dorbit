@@ -30,6 +30,9 @@ const NOZZLES := {
 	"Husk": {"color": Color("ff7a1f"), "reach": 13.0, "ports": [[0.685, -0.18, 3.79, 0.33], [-0.685, -0.18, 3.79, 0.33]]},
 	"Bulwark": {"color": Color("ff6a1a"), "reach": 8.0, "ports": [[2.113, -0.185, 4.62, 0.55], [-2.113, -0.185, 4.62, 0.55], [0.0, -0.172, 4.62, 0.44]]},
 	"Siegebreaker": {"color": Color("ff7a24"), "reach": 6.0, "ports": [[2.094, -0.219, 4.6, 0.45], [-2.094, -0.219, 4.6, 0.45], [0.0, -0.253, 4.53, 0.34]]},
+	"Wisp": {"color": Color("3ee6ff"), "reach": 18.0, "ports": [[0.0, 0.0, 3.8619, 0.5435]]},
+	"Veilcaster": {"color": Color("3ee6ff"), "reach": 11.0, "ports": [[0.0, 0.1008, 1.9652, 0.4888]]},
+	"Ascendant": {"color": Color("3ee6ff"), "reach": 9.0, "ports": [[0.0, 0.2171, 0.9314, 0.3607], [0.0, -0.8824, 0.9314, 0.3607]]},
 }
 const MAX_LIT_PORTS := 4 # Size of `ports` in alien_hull.gdshader.
 
