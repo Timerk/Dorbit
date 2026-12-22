@@ -47,6 +47,7 @@ func run() -> void:
 		check(menu.detail.visible and menu.selected == "enduriumCollector", "The station machinery itself opens the corresponding module at %s" % dimensions)
 		menu.detail.hide()
 		await click(client, menu.buttons["promeriumRefinery"])
+		await settle(.35)
 		check(menu.detail.visible and menu.info.text.contains("Chalksalt"), "Clicking a module opens recipe info with the real/virtual catalyst distinction")
 		check(menu.canvas.get_global_rect().grow(1).encloses(menu.detail.get_global_rect()), "Detail panel fits %s" % dimensions)
 		await capture(client, "skylab-detail-%d" % dimensions.x)
@@ -120,7 +121,7 @@ func run() -> void:
 	check(menu.stock_bars["prometium"].ratio == 1.0, "Full storage fills the matching meter")
 	await click(client, menu.forecast_button)
 	await wait_until(func(): return menu.forecast.result != null, 5, "Max Foundry forecast loads")
-	await click(client, menu.forecast.details_button)
+	await check_forecast_focus(client)
 	for ore: String in Skylab.RESOURCES:
 		var row: Button = menu.forecast.buttons[ore]
 		for cell: Label in menu.forecast.cells[ore]:
@@ -140,6 +141,51 @@ func run() -> void:
 	check(menu.art.texture != null and menu.art.get_child_count() == 0, "Detailed station art needs no continuously rendered 3D viewport")
 	server.session.disconnect_session("Finished")
 	finish()
+
+
+func send_key(client: Sector, code: Key) -> void:
+	for pressed: bool in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.pressed = pressed
+		client.get_viewport().push_input(key)
+		await process_frame
+
+
+func check_forecast_focus(client: Sector) -> void:
+	var view := client.skylab_menu.forecast
+	var fx := client.main_menu.fx
+	var sun: Button = view.buttons[SkylabForecast.SUN]
+	var chalk: Button = view.buttons[SkylabForecast.CHALK]
+	await click(client, sun)
+	await settle(.4)
+	check(sun.has_focus() and sun.button_pressed and fx.target == sun and fx.rect.is_equal_approx(fx.target_rect()), "Glow settles on the selected Sunsteel row")
+	await capture(client, "foundry-focus-row-960")
+	var motion := InputEventMouseMotion.new()
+	motion.position = view.details_button.get_global_rect().get_center()
+	client.get_viewport().push_input(motion)
+	await process_frame
+	await process_frame
+	await capture(client, "foundry-focus-transition-960")
+	await settle(.4)
+	check(fx.target == view.details_button and fx.rect.is_equal_approx(fx.target_rect()) and sun.button_pressed, "Hover moves to Details without changing resource selection")
+	await capture(client, "foundry-focus-hover-960")
+	await click(client, view.details_button)
+	await settle(.4)
+	check(view.details_button.has_focus() and view.details_button.button_pressed and fx.target == view.details_button and fx.rect.is_equal_approx(fx.target_rect()), "Details opens on the same target and offers Summary")
+	sun.grab_focus()
+	await send_key(client, KEY_UP)
+	await settle(.4)
+	check(chalk.has_focus() and fx.target == chalk and fx.rect.is_equal_approx(fx.target_rect()) and sun.button_pressed, "Keyboard focus on Chalksalt is separate from Sunsteel selection")
+	await capture(client, "foundry-focus-keyboard-960")
+	await send_key(client, KEY_ENTER)
+	await settle(.4)
+	check(view.selected == SkylabForecast.CHALK and chalk.button_pressed and not sun.button_pressed and fx.target == chalk, "Enter activates the outlined resource")
+	await capture(client, "foundry-focus-enter-960")
+	await send_key(client, KEY_DOWN)
+	await send_key(client, KEY_ENTER)
+	await settle(.4)
+	check(view.selected == SkylabForecast.SUN and sun.has_focus() and fx.target == sun and fx.rect.is_equal_approx(fx.target_rect()), "Down and Enter restore Sunsteel")
 
 
 func check_forecast(client: Sector, width: int) -> void:
@@ -170,6 +216,7 @@ func check_forecast(client: Sector, width: int) -> void:
 		check(view._advice.text == "Switch on Frostspar Collector." and view._reason.text.contains("below 10"), "The remedy leads the shortage explanation")
 		await capture(client, "foundry-shortage-960")
 	await click(client, view.details_button)
+	await settle(.4)
 	check(view.cells["prometid"][1].is_visible_in_tree() and not view.outlooks["prometid"].visible and view.selected == "prometid", "Details retain the active selection and show production")
 	await capture(client, "foundry-details-%d" % width)
 	await click(client, view.details_button)
@@ -181,14 +228,9 @@ func check_forecast(client: Sector, width: int) -> void:
 	await click(client, view.links["duranium"])
 	check(view.selected == "duranium", "Click follows a downstream link")
 	view.links["promerium"].grab_focus()
-	for pressed: bool in [true, false]:
-		var key := InputEventKey.new()
-		key.keycode = KEY_ENTER
-		key.pressed = pressed
-		client.get_viewport().push_input(key)
-		await process_frame
+	await send_key(client, KEY_ENTER)
 	check(view.selected == "promerium" and view.buttons["promerium"].has_focus(), "Keyboard follows the chain and focuses the selected row")
-	await settle()
+	await settle(.4)
 	check(client.main_menu.content_rect().grow(1).encloses(view.get_global_rect()), "Forecast fits the navigation area at %d" % width)
 	for link: Button in view.links.values():
 		check(view.get_global_rect().encloses(link.get_global_rect()), "All chain links stay accessible")
