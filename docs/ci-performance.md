@@ -266,23 +266,43 @@ still runs the full server suite before publishing a release; it does not reuse 
 success result from the working checkout. Godot setup verifies the pinned archive
 again before extracting the staging executable.
 
-Linux and Windows cache derived resources and a per-asset manifest in
-`.ci/import-cache`, alongside the existing pinned tool caches. OS/engine-specific
-fallbacks are validated against source, import settings, hook dependencies,
-project context and output hashes before seeding `.godot/imported`. Changed
-resources reimport; unchanged resources are reused. Script/class indexes and
-editor state are regenerated. PR
-validation saves caches in GitHub's isolated PR merge-ref scope; main builds
-cannot restore those caches. Preview build jobs run with `cache-mode: read` and
-restore-only actions, so PR code cannot write caches into the dispatch's main
-scope. Preview retains its existing exact-input cache path while its workflow is
-being updated separately; changed import inputs may still require a cold import.
+Linux, Windows and Web cache `assets/aliens/` imports in `.ci/alien-import-cache`
+and everything else in `.ci/import-cache`. Adding an unrelated sector texture
+keeps the alien key stable. Both keys include the project context and all
+dependencies of their own resources, including references across directories.
+The general cache can still restore a combined v2 manifest during migration.
+The helper validates inputs and output hashes before seeding `.godot/imported`,
+then Godot rebuilds script and editor indexes. Each successful job can save
+both caches in its own scope. Preview uses restore-only actions with
+`cache-mode: read`. Local import sharing still uses one manifest.
 
-Validation uses two test workers with separate settings profiles and UDP port
-offsets. Restart checks remain sequential in one group. Local check helpers
-default to one worker; set `DORBIT_TEST_WORKERS=2` to use two. Documentation-only
-PRs retain successful validation checks while skipping game builds. Superseded
-runs cancel only for the same PR; every main push still builds its paired release.
+Web caches only the two no-threads templates. When upgrading Godot, verify the
+upstream template archive and update both extracted ZIP digests in
+[`web-pages.yml`](../.github/workflows/web-pages.yml). CI verifies the ZIPs on
+every build. Shader recording logs each load and retry separately.
+
+### Test scheduling
+
+Validation uses `DORBIT_TEST_SCHEDULE=balanced` and `DORBIT_TEST_WORKERS=4`.
+Combat effects, degraded-network flight, reconciliation and interpolation run
+first with at most two workers. Once they finish, up to four workers run the
+remaining groups. Each phase starts the longest groups first. The sort preserves
+the original UDP port indices, the isolated profiles and the command order
+inside each group, including settings restarts. A failure in either phase fails
+the suite after all groups report.
+
+[`check-times.json`](../tools/check-times.json) contains per-platform estimates
+from the 49 first-attempt PR successes in validation runs 1063–1150. To refresh,
+sum all command durations within each group per run, take the median across
+successful runs on the same platform and round to whole seconds (minimum one).
+Unlisted groups get 15 seconds. Estimates determine order only.
+
+Local checks default to one worker in manifest order. To reproduce CI, set both
+variables above for a full check. To compare with the previous schedule, use
+`DORBIT_TEST_SCHEDULE=manifest` and `DORBIT_TEST_WORKERS=2`. Preview still uses
+the latter schedule. Documentation-only PRs keep their required checks while
+skipping game builds. Superseded runs cancel only for the same PR. Every main
+push still builds its paired release.
 
 Both check helpers print `TIMING:` lines and append command durations and results
 to the GitHub run summary, including failed checks. This separates the initial

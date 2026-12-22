@@ -124,6 +124,63 @@ class CacheTest(unittest.TestCase):
         (self.root / 'assets/b.svg').unlink()
         self.assertEqual(self.restored(), ['a.glb'])
 
+    def test_split_keys_follow_dependencies_and_project_context(self):
+        aliens = self.root / 'assets/aliens'
+        aliens.mkdir()
+        hull = aliens / 'ship.glb'
+        hull.write_bytes(b'hull')
+        (aliens / 'ship.glb.import').write_text('import_script/path="res://tools/import.gd"')
+
+        def keys():
+            return tuple(map(cache_tool.cache_key, cache_tool.partitions(cache_tool.inputs(self.root))))
+
+        general, ships = keys()
+        (self.root / 'assets/new-sector.png').write_bytes(b'texture')
+        self.assertNotEqual(keys()[0], general)
+        self.assertEqual(keys()[1], ships)
+        general = keys()[0]
+        hull.write_bytes(b'changed')
+        self.assertEqual(keys()[0], general)
+        self.assertNotEqual(keys()[1], ships)
+        before = keys()
+        (self.root / 'tools/import.gd').write_text('changed hook shared with a.glb')
+        self.assertTrue(all(a != b for a, b in zip(before, keys())))
+        before = keys()
+        (self.root / 'project.godot').write_text('config_version=5\n')
+        self.assertTrue(all(a != b for a, b in zip(before, keys())))
+
+    def test_migrate_combined_cache_and_validate_each_partition(self):
+        alien_cache = self.cache.parent / 'aliens'
+        ship = 'assets/aliens/ship.glb'
+        (self.root / ship).parent.mkdir()
+        (self.root / ship).write_bytes(b'hull')
+        imported = self.root / '.godot/imported'
+        output = 'ship.glb-' + hashlib.md5(('res://' + ship).encode()).hexdigest() + '.scn'
+        (imported / output).write_bytes(b'derived hull')
+        cache_tool.capture(self.root, self.cache, cache_tool.inputs(self.root))
+
+        def run(task):
+            return subprocess.check_output(
+                [sys.executable, cache_tool.__file__, task, '--project', self.root, '--cache', self.cache],
+                env=dict(os.environ, DORBIT_ALIEN_IMPORT_CACHE=str(alien_cache)), text=True)
+
+        self.assertRegex(run('keys'), r'^key=[a-f0-9]{64}\naliens=[a-f0-9]{64}\n$')
+        self.assertIn('reused 3/3', run('prepare'))  # Previous combined fallback.
+        run('capture')
+        self.assertNotIn(ship, cache_tool.read_manifest(self.cache)['entries'])
+        self.assertFalse((self.cache / 'imported' / output).exists())
+        self.assertEqual(list(cache_tool.read_manifest(alien_cache)['entries']), [ship])
+        (self.root / 'assets/new-sector.png').write_bytes(b'texture')
+        self.assertIn('reused 3/4', run('prepare'))
+        self.assertEqual((imported / output).read_bytes(), b'derived hull')
+        (alien_cache / 'imported' / output).write_bytes(b'corrupt')
+        self.assertIn('reused 2/4', run('prepare'))
+        self.assertFalse((imported / output).exists())
+        (alien_cache / 'imported' / output).write_bytes(b'derived hull')
+        (self.root / ship).write_bytes(b'different hull')
+        self.assertIn('reused 2/4', run('prepare'))
+        self.assertFalse((imported / output).exists())
+
     def fresh_project(self, name):
         project = self.root.parent / name
         shutil.copytree(self.root, project, ignore=shutil.ignore_patterns('.godot'))
@@ -201,6 +258,53 @@ class CacheTest(unittest.TestCase):
 
 
 class ValidationTest(unittest.TestCase):
+    def test_balanced_phases_preserve_every_group_command_and_port(self):
+        for suite, first in [('windows', 'settings'), ('linux', 'autopilot_test')]:
+            selected = list(enumerate(runner.commands(suite, 'godot')))
+            phases = list(runner.phases(selected, suite, 4, 'balanced'))
+            self.assertEqual([workers for workers, _ in phases], [2, 4])
+            self.assertEqual({name for _, (name, _) in phases[0][1]},
+                             {'combat_effects_test', 'degraded_network_playthrough',
+                              'netcode_reconciliation', 'snapshot_interpolation'})
+            self.assertEqual(phases[1][1][0][1][0], first)
+            self.assertEqual(sorted(group for _, batch in phases for group in batch), selected)
+            self.assertEqual(list(runner.phases(selected, suite, 2, 'manifest')), [(2, selected)])
+            self.assertEqual(list(runner.phases(selected, suite, 1, 'balanced')), [(1, selected)])
+
+    def test_balanced_focused_checks_report_failures_from_either_phase(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'tools').mkdir()
+            (root / 'tools/check-times.json').write_text('{"windows":{"short":1}}')
+            groups = ['short', 'unused', 'combat_effects_test', 'new']
+            (root / 'tools/check-suites.json').write_text(json.dumps({'windows': [
+                {'name': name, 'checks': [['probe.py', name]]} for name in groups]}))
+            script = root / 'tools/check-game.py'
+            shutil.copyfile(runner.__file__, script)
+            (root / 'probe.py').write_text(
+                'import os, pathlib, sys\n'
+                'done = pathlib.Path("done")\n'
+                'if sys.argv[1] == "combat_effects_test": done.touch()\n'
+                'else: assert done.exists()\n'
+                'print(os.environ["DORBIT_TEST_PORT_OFFSET"])\n'
+                'sys.exit(int(sys.argv[1] == os.environ["FAIL_GROUP"]))\n')
+            for failure in ('combat_effects_test', 'new'):
+                with self.subTest(failure=failure):
+                    (root / 'done').unlink(missing_ok=True)
+                    result = subprocess.run(
+                        [sys.executable, script, 'unused', '--suite', 'windows', '--groups',
+                         'new', 'combat_effects_test', 'short'],
+                        env=dict(os.environ, DORBIT_TEST_SCHEDULE='balanced', DORBIT_TEST_WORKERS='4',
+                                 GITHUB_STEP_SUMMARY='', FAIL_GROUP=failure), text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    report = Path(re.search(r'^Report: (.+)$', result.stdout, re.M)[1])
+                    checks = json.loads(report.read_text())['results']
+                    self.assertEqual([r['group'] for r in checks if r['failed']], [failure])
+                    self.assertCountEqual([r['group'] for r in checks], ['new', 'combat_effects_test', 'short'])
+                    self.assertEqual(checks[0]['group'], 'combat_effects_test')
+                    for check in checks:
+                        self.assertEqual(int(check['output']), runner.port_offset(groups.index(check['group'])))
+
     def test_timeout_preserves_captured_diagnostics(self):
         with tempfile.TemporaryDirectory() as directory:
             error = subprocess.TimeoutExpired(['fixture'], 180, output=b'last checkpoint\n', stderr=b'SCRIPT ERROR: fixture\n')

@@ -168,18 +168,24 @@ fi
 
     def test_validated_cache_captures_only_after_success(self):
         self.env["DORBIT_VALIDATED_IMPORT_CACHE"] = self.cache.as_posix()
+        aliens = self.root / "aliens"
+        self.env["DORBIT_ALIEN_IMPORT_CACHE"] = aliens.as_posix()
         result = self.package()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         manifest = json.loads((self.cache / "manifest.json").read_text())
         self.assertEqual(manifest["version"], 2)
+        self.assertEqual(json.loads((aliens / "manifest.json").read_text())["context"], manifest["context"])
         self.assertIn("IMPORT CACHE: reused", result.stdout)
         self.assertIn("IMPORT CACHE: captured", result.stdout)
 
     def test_failed_build_does_not_publish_validated_cache(self):
         self.env["DORBIT_VALIDATED_IMPORT_CACHE"] = self.cache.as_posix()
+        aliens = self.root / "aliens"
+        self.env["DORBIT_ALIEN_IMPORT_CACHE"] = aliens.as_posix()
         self.env["FAIL_BUILD"] = "1"
         self.assertNotEqual(self.package().returncode, 0)
         self.assertFalse(self.cache.exists())
+        self.assertFalse(aliens.exists())
 
 
 @unittest.skipUnless(BASH, "Bash is required to exercise Linux checks")
