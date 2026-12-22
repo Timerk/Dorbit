@@ -1298,11 +1298,21 @@ destruction size retain their existing behavior; dedicated servers do not load
 the visual meshes. Representative-hardware performance still needs playtesting.
 
 Following playtesting, the user requested brighter aliens with more contrast
-against the space background, including at close range. Runtime coated armor
-now reuses its color atlas for a modest emission lift, keeping the amber,
-crimson and violet plating visible on shadowed faces without requiring bloom.
-Dark machinery and recessed seams retain their finish for local contrast.
-Brightness remains a visual playtesting setting.
+against the space background, including at close range. The first answer was a
+flat emission lift, which hid the shading. Since December 2026 the hulls are lit
+instead (`AlienFinish`, `shaders/alien_hull.gdshader`): painted plates, bare metal
+and recesses are separate materials with baked contact shade, panel seams and
+wear, and a soft key and a rim in the type's colour grow with distance so every
+type stays readable at 60 to 250 m. `tools/bake_alien_surfaces.py` writes the
+baked map and its second UV set for each GLB. Brightness remains a visual
+playtesting setting.
+
+Every alien with an authored model has engine plumes in its own colour
+(`AlienDrive`; add a line to `NOZZLES` for a new alien). Thrust, banking and pitch
+come from the motion the client already draws (`AlienMotion`): light fighters snap
+into turns, heavy hulls roll slowly. This changes the artwork only. Position, aim,
+collision, AI and network state do not see it, and reduced motion keeps hulls
+level. Dedicated servers create none of it.
 
 Following cooperative visibility feedback, stronger aliens now have larger
 visual models. Relative to their prior sizes, Sentinel is 1.15x, Heavy 1.5x and
