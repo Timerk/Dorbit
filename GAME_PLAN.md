@@ -19,7 +19,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | Engine | Godot |
 | Initial platform | Native Windows application |
 | Movement | Full 3D flight from the beginning |
-| Camera | Third-person camera behind the ship |
+| Camera | Third-person camera behind the ship, 65° vertical field of view, widening to 73° on boost and cruise |
 | Combat | Target selection and automatic weapon tracking |
 | Multiplayer | Approximately 10 concurrent players |
 | Enemies | Aliens controlled by the game server |
@@ -1366,7 +1366,7 @@ an open amber U beyond a long working apron. A stepped workshop and hovering
 freight line the deck, with an inhabited crossbeam and a hanging keel below.
 The flight model spans about 459 m across, 387 m deep and 234 m high. The
 scale and the service point near the apron keep the docks legible from a
-normal chase approach without changing the pilot's field of view or zoom.
+normal chase approach without a special field of view or zoom.
 
 Outpost 01 retains its name, progression, console, rescue and services. Service
 and protection extend 120 m from the marked point. The tower gap is optional.
@@ -1546,8 +1546,9 @@ uses Compatibility; the dedicated server stays headless.
 - Cinematic uses ACES tonemapping (AgX was compared and lifted space's blacks),
   energy-conserving mix bloom on HDR emissive cores, SSAO, SSIL, screen-space
   reflections on polished hulls and station armour, faint volumetric nebula dust
-  that scatters sunlight into shafts, soft PCSS-style sun shadows that widen with
-  distance, TAA or FSR 2 with sharpening, and FSR upscaling below 100% render scale.
+  that scatters sunlight into shafts, TAA or FSR 2 with sharpening, and FSR
+  upscaling below 100% render scale. Low sun shadows use a single filtered map
+  out to 180 m. Medium and High shadows use cascades and soften with distance.
 - Cinematic adds a small contrast/saturation adjustment and an optional generated
   3D colour-grade LUT (cool shadows, warm highlights). Compatibility, which the
   browser also uses, keeps the same ACES exposure and always applies a parity LUT
@@ -1715,9 +1716,11 @@ plus three additional maps reached through gates placed in the sectors. All four
 Available maps have no individual level or equipment-upgrade requirements.
 
 The foreground rocks and distant belts use seven mineral palettes across the
-connected maps and gate arenas. Their planets share the surface shader with
-map-specific cloud cover and tint. The Outer Patrol and Sylith Hollow have
-dust rings, and Korrath Bastion shows lava fissures along the night side.
+connected maps and gate arenas. The connected maps' planets share the surface
+shader with map-specific cloud cover and tint, and the Outer Patrol has a dust
+ring. Each galaxy gate opens onto its own landmark instead of a planet (see the
+gate sections below). These landmarks lie outside the flight volume, have no
+colliders and stand still under reduced motion.
 
 Dorbit currently has no factions. This expansion adds no faction selection or
 separate faction territories. Reconsider factions only if a larger player
@@ -2088,7 +2091,9 @@ gate*. The parts are consumed and the Vashar Gate opens near the station. Any pi
 can fly through it while it is open. One run exists on the server at a time.
 
 **The run.** The arena (*Vashar Rift*) is a separate map outside the connected
-network, with a protected return gate to M1. Seven waves follow:
+network, with a protected return gate to M1. It opens onto a black hole that
+bends the starlight around it, with Vashar crystal siphons turned towards it.
+Seven waves follow:
 
 | Wave | Base enemies |
 | --- | --- |
@@ -2154,7 +2159,8 @@ adds the Korrath arena and aliens.
 
 The **Korrath** are siege engineers. The occupying aliens drag Korrath gate
 segments through the deeper sectors; the gate leads into the *Korrath Bastion*,
-where a Siegebreaker battlestation is being readied against Outpost 01.
+where a Siegebreaker battlestation is being readied against Outpost 01. Siege
+lances have already broken open the world beyond it, down to its molten core.
 
 - **Parts:** 24. *Siege Manifest* (Chief Engineer Brell) guarantees a part for
   each contributed M3 kill; 10 parts complete it for +5 parts, 25,000 CR and 3 RP.
@@ -2189,7 +2195,9 @@ geometry. All values remain provisional until playtested.
 The third gate continues the hidden alien relay thread in M4. The **Sylith** are
 a phase-shifting choir that speaks through alien relays; the occupiers route
 Sylith gate cores through the Frontier relay network. The gate leads into the
-*Sylith Hollow*, where the Ascendant, a relay-ark, gathers the choir.
+*Sylith Hollow*, where the Ascendant, a relay-ark, gathers the choir around a
+pulsar. Its two beams sweep a ring of ice, which glows after each pass, and the
+choir's tuning-fork pylons answer them.
 
 - **Parts:** 28. *Relay Intercept* (Commander Vance) guarantees a part for each
   contributed M4 kill; 12 parts complete it for +6 parts, 50,000 CR and 4 RP.

@@ -1,0 +1,20 @@
+# Replay sources
+
+Coordinator only. The recorded checks are condensed observations and the
+button task uses a small editable excerpt. They stay fixed when gameplay
+changes. Use the same evaluation revision for every arm of a comparison.
+
+| Case | Source and scope |
+| --- | --- |
+| wallet | Comms Check during the first-upgrade probe in PR #302, plus `scripts/story.gd` and `tests/hunting_contracts_test.gd`. The ledger separates the rendezvous payment from the Scout kill and contract bonus. |
+| lock | [Flight frames](../../../../docs/feedback/eval-dorbit) from `36d9255f`. A private Windows viewport at 1920×1080 with reduced motion shows a selected Scout, a half turn and a cleared lock. Stills cannot establish continuous behavior. |
+| upgrade | Three fresh 60 Hz runs each at `000e33c2` and `a3557e99` from PR #302. Compare median simulated seconds to fit and restore counts. These repeated bot flights cannot establish a player pacing regression. |
+| combat | HUD redraw measurements in [PERFORMANCE.md](../../../../PERFORMANCE.md). Object counts and contact timings do not establish a frame-time change. |
+| click | Fix `984c10d0` in PR #255 and the press-position fixture in [targeting_test.gd](../../../../tests/targeting_test.gd). |
+| button | Shortened launch style from [main_menu.gd](../../../../scripts/main_menu.gd) at `36d9255f`. Require a post-edit readback. A progression flight is unrelated to changing the hover color. |
+
+When adding cases, keep expected facts and required checks in `cases.py`.
+Use unambiguous fields a reviewer can verify. Include a plausible wrong
+answer in the tests. Reserve new cases for fresh sessions and record any
+prior exposure. Do not tune a skill against a result and report the same
+examples as independent validation.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run all existing checks with bounded concurrency and isolated test resources."""
+"""Run a full suite or selected groups with bounded concurrency and isolated resources."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
@@ -73,10 +73,18 @@ def main() -> int:
     parser.add_argument('engine', type=Path)
     parser.add_argument('--suite', choices=['windows', 'linux'], required=True)
     parser.add_argument('--workers', type=int, default=int(os.environ.get('DORBIT_TEST_WORKERS', '1')))
+    parser.add_argument('--groups', nargs='+', help='Run only these complete check groups, in suite order')
     args = parser.parse_args()
     if not 1 <= args.workers <= 4:
         parser.error('workers must be between 1 and 4')
     groups = commands(args.suite, str(args.engine.resolve()))
+    # Keep the original suite indices so filtering never remaps a group's ports.
+    selected = list(enumerate(groups))
+    if args.groups:
+        unknown = set(args.groups).difference(name for name, _ in groups)
+        if unknown:
+            parser.error(f"Unknown {args.suite} group(s): {', '.join(sorted(unknown))}. See tools/check-suites.json.")
+        selected = [(index, group) for index, group in selected if group[0] in args.groups]
     os.environ['DORBIT_TEST_GODOT'] = str(args.engine.resolve())
     started = time.perf_counter()
     results = []
@@ -85,7 +93,7 @@ def main() -> int:
     # Keep intentional restart sequences together, with a fresh profile per group.
     with tempfile.TemporaryDirectory(prefix='dorbit-checks-') as directory, ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures = [pool.submit(run_group, name, checks, Path(directory) / name, port_offset(index))
-                   for index, (name, checks) in enumerate(groups)]
+                   for index, (name, checks) in selected]
         for future in as_completed(futures):
             group_results = future.result()
             results.extend(group_results)
@@ -93,15 +101,22 @@ def main() -> int:
                 print(result['output'], end='' if result['output'].endswith('\n') else '\n', flush=True)
                 print(f'TIMING: {result["command"]}: {result["seconds"]:.2f}s (exit {int(result["failed"])})', flush=True)
     duration = round(time.perf_counter() - started, 2)
-    (output_dir / f'checks-{args.suite}.json').write_text(json.dumps({'workers': args.workers, 'seconds': duration,
-                                                                'results': results}, indent=2), encoding='utf-8')
+    label = args.suite
+    report = output_dir / f'checks-{args.suite}.json'
+    if args.groups:
+        # Keep before/after evidence without replacing the full validation report.
+        label += ' focused'
+        report = Path(tempfile.mkdtemp(prefix=f'verify-{args.suite}-', dir=output_dir)) / 'checks.json'
+    report.write_text(json.dumps({'workers': args.workers, 'seconds': duration,
+                                  'results': results}, indent=2), encoding='utf-8')
+    print(f'Report: {report}')
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a', encoding='utf-8') as target:
-            target.write(f'\n### {args.suite} tests ({args.workers} workers, {duration} s elapsed)\n\n| Group | Command | Seconds | Result |\n| --- | --- | ---: | --- |\n')
+            target.write(f'\n### {label} tests ({args.workers} workers, {duration} s elapsed)\n\n| Group | Command | Seconds | Result |\n| --- | --- | ---: | --- |\n')
             for result in results:
                 target.write(f'| {result["group"]} | `{result["command"]}` | {result["seconds"]} | {"FAILED" if result["failed"] else "OK"} |\n')
-    print(f'TIMING: {args.suite} suite ({args.workers} workers): {duration}s', flush=True)
+    print(f'TIMING: {label} suite ({args.workers} workers): {duration}s', flush=True)
     return int(any(result['failed'] for result in results))
 
 

@@ -6,11 +6,9 @@ extends Control
 ## it and still reaches the console underneath. The browser page has its own
 ## loading screen, so only a desktop window's own sector plays this.
 ##
-## On a cold profile the graphics warm-up (BrowserWarmup, where it reports a
-## preset sweep) compiles every preset's pipelines before the first launch; the
-## boot screen shows that sweep as a readiness step and waits for it. It reads
-## the warm-up by its signal and methods, so builds without a sweep keep the
-## plain start-up steps.
+## On a cold profile the graphics warm-up (the sector's BrowserWarmup) compiles
+## every preset's pipelines before the first launch; the boot screen shows that
+## sweep as a readiness step and waits for it.
 
 signal completed
 
@@ -63,7 +61,7 @@ var phase := "INITIALIZING SYSTEMS"
 var done := false
 ## The warm-up whose preset sweep this boot screen shows, and the sweep's
 ## variants done and total; (0, 0) before it starts.
-var warmup: Object
+var warmup: BrowserWarmup
 var sweep := Vector2i.ZERO
 ## Responsive time since the warm-up last progressed.
 var stall := 0.0
@@ -183,8 +181,8 @@ func start() -> void:
 	done = false
 	phase = "INITIALIZING SYSTEMS"
 	stall = 0.0
-	if is_instance_valid(warmup) and "show_sweep_label" in warmup:
-		warmup.set("show_sweep_label", false)
+	if is_instance_valid(warmup):
+		warmup.show_sweep_label = false
 	fade_tween = MenuMotion.stop(fade_tween)
 	reveal_tween = MenuMotion.stop(reveal_tween)
 	modulate.a = 1.0
@@ -224,22 +222,20 @@ func start() -> void:
 	motion.tween_property(kicker, "modulate:a", 1.0, 0.5).set_delay(0.6)
 
 
-## Shows source's preset sweep (a warm-up with sweep_progressed) on this boot
-## screen instead of its own label. False, and nothing changes, for a warm-up
-## without a sweep or no warm-up at all.
-func use_warmup(source: Object) -> bool:
-	if is_instance_valid(warmup) and warmup.is_connected("sweep_progressed", on_sweep):
-		warmup.disconnect("sweep_progressed", on_sweep)
+## Shows source's preset sweep on this boot screen instead of its own label.
+## False, and the boot screen follows no warm-up, for null.
+func use_warmup(source: BrowserWarmup) -> bool:
+	if is_instance_valid(warmup) and warmup.sweep_progressed.is_connected(on_sweep):
+		warmup.sweep_progressed.disconnect(on_sweep)
 	warmup = null
 	sweep = Vector2i.ZERO
-	if not is_instance_valid(source) or not source.has_signal("sweep_progressed"):
+	if not is_instance_valid(source):
 		return false
 	warmup = source
-	warmup.connect("sweep_progressed", on_sweep)
-	if "show_sweep_label" in warmup and running:
-		warmup.set("show_sweep_label", false)
-	if "sweep_progress" in warmup:
-		sweep = warmup.get("sweep_progress")
+	warmup.sweep_progressed.connect(on_sweep)
+	if running:
+		warmup.show_sweep_label = false
+	sweep = warmup.sweep_progress
 	stall = 0.0
 	return true
 
@@ -254,10 +250,10 @@ func on_sweep(variants_done: int, total: int) -> void:
 func warming() -> bool:
 	if not is_instance_valid(warmup):
 		return false
-	if warmup.has_method("busy") and warmup.call("busy"):
+	if warmup.busy():
 		return true
 	var menu_open := is_instance_valid(sector.main_menu) and sector.main_menu.is_visible_in_tree()
-	return menu_open and warmup.has_method("wants_sweep") and warmup.call("wants_sweep")
+	return menu_open and warmup.wants_sweep()
 
 
 ## Start-up as it really stands, measured every frame and never latched:
@@ -435,8 +431,8 @@ func finish(duration: float) -> void:
 	running = false
 	finished = true
 	# A sweep that has not started yet shows its own label in the console.
-	if is_instance_valid(warmup) and sweep.y == 0 and "show_sweep_label" in warmup:
-		warmup.set("show_sweep_label", true)
+	if is_instance_valid(warmup) and sweep.y == 0:
+		warmup.show_sweep_label = true
 	completed.emit()
 	fade_tween = MenuMotion.stop(fade_tween)
 	fade_tween = MenuMotion.tween(self) if duration > 0.0 else null

@@ -82,7 +82,7 @@ func run() -> void:
 		sector.hud.hide()
 		sector.player.model.hide()
 		camera.current = true
-		camera.fov = 75
+		camera.fov = Pilot.CHASE_FOV
 		for map: int in SectorMaps.MAPS:
 			sector.player.map_id = map
 			sector.activate_map(map)
