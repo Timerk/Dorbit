@@ -25,19 +25,28 @@ jobs:
           # Network-fixture checks read the suite scripts and their parents.
           sparse-checkout: |
             *.md
+            /.agents/skills/verify-dorbit/scripts/
+            /tests/verify_progression_test.py
             /scripts/flight_session.gd
+            /.agents/skills/eval-dorbit/scripts/
+            /docs/feedback/eval-dorbit/
+            /tests/eval_dorbit_test.py
             /tools/
             /tests/ci_performance_test.py
             /tests/docs_consistency_test.py
             /tests/progression_playtest_test.py
             /tests/*.gd
           sparse-checkout-cone-mode: false
+      - name: Test progression report comparisons
+        run: python3 -m unittest discover -s tests -p 'verify_progression_test.py' -v
       - name: Test CI helpers
         run: python3 -m unittest discover -s tests -p 'ci_performance_test.py' -v
       - name: Test progression runner
         run: python3 -m unittest discover -s tests -p 'progression_playtest_test.py' -v
       - name: Check documentation consistency
         run: python3 -m unittest discover -s tests -p 'docs_consistency_test.py' -v
+      - name: Test offline agent evaluations
+        run: python3 -m unittest discover -s tests -p 'eval_dorbit_test.py' -v
       - id: changes
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
