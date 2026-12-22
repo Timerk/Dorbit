@@ -127,6 +127,18 @@ vec3 flood_light(vec3 at, float across, out float lens) {
 	return vec3(1.0, 0.60, 0.27) * cone * smoothstep(0.0, 0.9, h) * 1.25 / (1.0 + h * h / 45.0);
 }
 
+// Inspection lights recessed in the underside, each pooling on its own plates.
+vec3 keel_light(vec2 at, out float lens) {
+	vec2 cell = at / vec2(12.8, 10.4);
+	vec2 id = floor(cell);
+	vec2 r = (fract(cell) - 0.5) * vec2(12.8, 10.4);
+	float on = step(0.42, kit_hash(id + 3.3));
+	float d = dot(r, r);
+	lens = on * step(d, 0.12);
+	vec3 colour = kit_hash(id + 9.7) > 0.3 ? vec3(1.0, 0.74, 0.46) : vec3(0.50, 0.78, 1.0);
+	return colour * on * (5.0 * exp(-d / 5.0) + 2.2 * exp(-d / 24.0));
+}
+
 void fragment() {
 	vec3 tint = COLOR.rgb * COLOR.rgb;
 	float rough = UV.y;
@@ -216,12 +228,19 @@ void fragment() {
 			atlas = KIT_ARMOUR;
 			pitch = vec2(5.0, 4.0);
 		}
+		if (structural && face.y < -0.9 && local.y < -6.0) {
+			float lens;
+			practical = keel_light(local.xz * METRES, lens);
+			lamp = lens > 0.5;
+			// Pale primer near the fittings keeps the pools readable on navy.
+			tint = mix(tint, vec3(0.09, 0.10, 0.11), 0.35);
+		}
 		KitSurface s = kit_plate(p, pitch, jitter, atlas, finish, tint, footprint, seams, abs(face.y) < 0.8);
 		if (apron && marked) {
 			s.metal *= 0.3;
 			s.rough = max(s.rough, 0.30);
 		}
-		tint = s.albedo;
+		tint = lamp && face.y < -0.9 ? practical * 0.14 : s.albedo;
 		metal = s.metal;
 		rough = s.rough;
 		cavity = s.cavity;

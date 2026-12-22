@@ -1391,7 +1391,8 @@ armour slabs, hull plates and deck panels sized in metres, with joints, hatches,
 run-off stains and worn edges. Painted tower numbers, registry text, berth rings
 and hazard stripes carry the station's identity. The wet-looking deck reflects
 the workshop, towers and amber guide from a stored exposure, so both renderers
-show it without a reflection probe. The browser build uses half-size plates.
+show it without a reflection probe. Floods climb the towers and inspection
+lights pool under the hull. The browser build uses half-size plates.
 Silhouette, collision and flight lanes are unchanged.
 
 ### Realistic in-flight lighting and effects
