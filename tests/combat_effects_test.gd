@@ -197,7 +197,7 @@ func pilot_contact_checks(world: Node3D) -> void:
 	laser = get_nodes_in_group("transient_feedback")[-1] as CombatEffect
 	ribbon = laser.get_child(0) as MeshInstance3D
 	endpoint = ribbon.to_global(Vector3.UP * 0.5)
-	check(is_equal_approx(endpoint.distance_to(model.global_position), SectorVisuals.shield_radius(pilot)), "A shielded pilot still intercepts the shot at the dome")
+	check(is_equal_approx(endpoint.distance_to(model.global_position), SectorVisuals.PILOT_SHIELD_RADIUS), "A shielded pilot still intercepts the shot at the dome")
 	pilot.set_ship_model("phoenix")
 	pilot.position.x += 5.0
 	laser._process(0.02)
@@ -460,8 +460,8 @@ func destruction_checks() -> void:
 	var wing_edge := overlord.to_local(visual.to_global(visual.get_aabb().end)).x
 	check(is_equal_approx(wing_hit.x, wing_edge + direction.x * 0.08),
 		"Overlord wing sparks reach its actual scaled mesh bounds")
-	check(SectorVisuals.shield_radius(overlord) > 3.6,
-		"Overlord shield presentation grows with the larger hull")
+	check(SectorVisuals.shield_reach(overlord, direction) > wing_hit.length(),
+		"Overlord shots stop at a shield outside the wing")
 	# Keep the old short-ray regression independent of the authored hull's width.
 	var wide_hull := MeshInstance3D.new()
 	var wide_box := BoxMesh.new()
@@ -765,7 +765,13 @@ func sector_effect_checks() -> void:
 	var shards := breaking.get_node_or_null("ShieldShards") as MeshInstance3D
 	check(shards != null and shards.mesh == SectorVisuals.effect_resource("shield_shards") and shards.material_override == SectorVisuals.effect_resource("shards_material"), "A shield break sheds hex shards")
 	var hit_direction: Vector3 = shell.get_instance_shader_parameter("hit_direction")
-	check(shards != null and shards.basis.z.normalized().is_equal_approx(hit_direction.normalized()), "The shards tear away around the impact")
+	check(shards != null and shards.basis.z.normalized().is_equal_approx((shell.basis * hit_direction).normalized()), "The shards tear away around the impact")
+	enemy.rotate_y(0.6)
+	enemy.lean = Basis(Vector3.BACK, 0.5)
+	breaking._process(0.0)
+	check(shell.basis.orthonormalized().is_equal_approx((enemy.global_basis * enemy.lean).orthonormalized()), "An alien's shield turns and leans with its hull")
+	enemy.rotate_y(-0.6)
+	enemy.lean = Basis.IDENTITY
 	var shard_mesh := SectorVisuals.effect_resource("shield_shards") as ArrayMesh
 	check(shard_mesh.get_faces().size() >= 40 * 18, "The shed patch holds dozens of hex plates in one mesh")
 	var spark_starts := pool.started["sparks"].duplicate()
