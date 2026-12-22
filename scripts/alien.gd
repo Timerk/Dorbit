@@ -243,6 +243,10 @@ func _process(delta: float) -> void:
 	if is_equal_approx(lift, _flight_lift):
 		return
 	_flight_lift = lift
+	if kind == "Skirmisher":
+		# A level head-on approach hides the swept wings against the tank tops.
+		# Expose the upper plates at range without pitching the physics body.
+		model.rotation.x = deg_to_rad(-12.0) * lift
 	var energy := 0.65 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0
 	for finish in _flight_surfaces:
 		finish.emission_energy_multiplier = lift * energy
