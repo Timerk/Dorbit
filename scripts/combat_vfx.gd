@@ -25,7 +25,6 @@ const SCORCH_MARKS: int = 3 # Molten spots kept per ship, reused oldest first.
 const SCORCH_COOLING: float = 2.4
 const SHIELD_TINT := Color("65dfff")
 const HULL_FLASH := Color("ffaf50")
-const COASTING_LIMIT: int = 12 # Two surviving plates each for up to six concurrent kills.
 const BOOST_BURST_INTERVAL_MSEC: int = 1500
 const SHOCKWAVE_MIN_SIZE: float = 4.5 # Rocket blasts and the smallest hulls skip the heat ring.
 # Forward+ blooms the HDR core. Keep the surrounding light narrow and coloured
@@ -41,13 +40,14 @@ const COMPATIBILITY_SHARD_GAIN: float = 1.25
 const COMPATIBILITY_SMOKE_OPACITY: float = 1.25
 const COMPATIBILITY_SMOKE_ALBEDO: float = 1.0
 const COMPATIBILITY_SMOKE_SCATTER: float = 0.9
-const COMPATIBILITY_SOOT_GAIN: float = 2.8
 # Forward+ smoke goes through ACES, which crushes dark grey towards black: lift it so
 # Cinematic kill smoke reads as clearly as Compatibility's.
-const CINEMATIC_SOOT_GAIN: float = 2.4
 const CINEMATIC_SMOKE_OPACITY: float = 1.3
 const CINEMATIC_SMOKE_ALBEDO: float = 1.35
 const CINEMATIC_SMOKE_SCATTER: float = 0.85
+const COMPATIBILITY_FIRE_GAIN: float = 0.62
+const COMPATIBILITY_ASH_GAIN: float = 3.4
+const CINEMATIC_ASH_GAIN: float = 1.5
 const COMPATIBILITY_DOME_GAIN: float = 3.0
 # Compatibility tonemaps each additive material alone: a hot laser core bleaches to white
 # and its dim halo sinks into black, so the beam read as a thin pale line. It keeps the
@@ -66,8 +66,6 @@ const COMPATIBILITY_DEBRIS_GLOW: float = 1.0
 # Reach of the warm-up probe's light on Compatibility (see build_warm_probe).
 const WARM_LIGHT_RANGE: float = 120.0
 
-# Width / diagonal from the GLBs' bounds_godot in assets/aliens/export-stats.json.
-# The first pair separates along the breach. Additional sections leave across it.
 ## True on Forward+ (the Cinematic renderer) and Mobile, false on Compatibility.
 static func cinematic() -> bool:
 	return RenderingServer.get_current_rendering_method() != "gl_compatibility"
@@ -89,9 +87,12 @@ static func tune_material(key: String, surface: ShaderMaterial) -> void:
 			surface.set_shader_parameter("opacity_gain", CINEMATIC_SMOKE_OPACITY if full else COMPATIBILITY_SMOKE_OPACITY)
 			surface.set_shader_parameter("albedo_gain", CINEMATIC_SMOKE_ALBEDO if full else COMPATIBILITY_SMOKE_ALBEDO)
 			surface.set_shader_parameter("scatter", CINEMATIC_SMOKE_SCATTER if full else COMPATIBILITY_SMOKE_SCATTER)
-		"fireball_material":
-			surface.set_shader_parameter("soot_gain", CINEMATIC_SOOT_GAIN if full else COMPATIBILITY_SOOT_GAIN)
-			surface.set_shader_parameter("highlight_rolloff", 0.0 if full else 1.0)
+		"volume_material":
+			# Compatibility clips each channel alone: run the fire cooler and spill the
+			# overflow into the other channels, so it burns orange to white there too.
+			surface.set_shader_parameter("fire_gain", 1.0 if full else COMPATIBILITY_FIRE_GAIN)
+			surface.set_shader_parameter("smoke_gain", CINEMATIC_ASH_GAIN if full else COMPATIBILITY_ASH_GAIN)
+			surface.set_shader_parameter("white_spill", 0.0 if full else 1.0)
 		"shield_material":
 			surface.set_shader_parameter("dome_gain", 1.0 if full else COMPATIBILITY_DOME_GAIN)
 		"shockwave_material":
@@ -474,7 +475,7 @@ static func rocket_blast(parent: Node3D, location: Vector3, hit: bool, rocket: R
 		if target != null and target.life == rocket.encounter:
 			normal = rocket.global_basis.z.normalized()
 			record_contact(target, normal, true)
-		DestructionVfx.blast(effect, parent, location, 3.2, null, normal)
+		DestructionVfx.blast(effect, parent, location, 3.2, normal)
 		var sector := SectorVisuals.sector_of(parent)
 		if sector != null and not sector.settings.reduce_motion:
 			CameraShake.add(parent, 0.3, location, 70.0)
@@ -493,7 +494,7 @@ static func reset(context: Node) -> void:
 	var sector := SectorVisuals.sector_of(context)
 	var scope: Node = sector if sector != null else context
 	var tree := scope.get_tree()
-	for group in ["transient_feedback", "rocket_trails", "coasting_plates"]:
+	for group in ["transient_feedback", "rocket_trails", ShipWreck.GROUP]:
 		for node in tree.get_nodes_in_group(group):
 			if scope.is_ancestor_of(node):
 				node.queue_free()
@@ -575,8 +576,8 @@ static func build_warm_probe() -> Node3D:
 	var probe := Node3D.new()
 	probe.name = "CombatEffectsWarmup"
 	var parts := {
-		"surge_material": "progress", "wake_material": "progress",
-		"glow_material": "opacity", "laser_material": "progress", "fireball_material": "progress",
+		"surge_material": "progress", "volume_material": "progress",
+		"glow_material": "opacity", "laser_material": "progress",
 		"shockwave_material": "progress", "scorch_material": "heat", "streak_material": "tint",
 	}
 	for surface: String in parts:
@@ -585,7 +586,9 @@ static func build_warm_probe() -> Node3D:
 	SectorVisuals.effect_mesh(probe, "shell_high", "pilot_crest_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	for shell in ["shell_low", "shell_high"]:
 		SectorVisuals.effect_mesh(probe, shell, "shield_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
-	SectorVisuals.effect_mesh(probe, "fragment_fin", "fracture_material", Vector3.ZERO, Vector3.ONE * 0.02).set_instance_shader_parameter("progress", 1.0)
+	# Every wreck material shares this shader. The loading pass draws it on the map's
+	# hulls (HullFracture.rehearsal); the Scout's hook has a layout of its own.
+	SectorVisuals.effect_mesh(probe, "fragment_scout_hook", "wreck_material", Vector3.ZERO, Vector3.ONE * 0.02)
 	# Spent shards draw black. Debris stays small but not degenerate (see the particles).
 	SectorVisuals.effect_mesh(probe, "spall", "spall_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	SectorVisuals.effect_mesh(probe, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
@@ -593,14 +596,13 @@ static func build_warm_probe() -> Node3D:
 	# but only one has to draw to warm the shader.
 	for shape: String in DestructionVfx.FRAGMENTS:
 		SectorVisuals.effect_resource("fragment_" + shape)
-	for shape: String in DestructionVfx.WING_SECTIONS:
-		SectorVisuals.effect_resource("fragment_" + shape)
+	SectorVisuals.effect_resource("fragment_scout_hook")
 	SectorVisuals.effect_mesh(probe, "fragment_fin", "debris_material", Vector3.ZERO, Vector3.ONE * 0.02).set_instance_shader_parameter("heat", 0.0)
 	# Set up like the pool's emitters, which draw the real bursts, at full node scale:
 	# Compatibility did not reliably pair a shrunken emitter with the probe's light.
 	# Their particles are kept tiny and black instead, and always alive, so every
 	# drawn frame includes them.
-	for kind in ["sparks", "hit_embers", "hit_debris", "shards", "smoke"]:
+	for kind in ["sparks", "hit_embers", "hit_debris", "shards", "smoke", "wake"]:
 		var particles := EffectParticles.configured(kind)
 		var process := (particles.process_material as ParticleProcessMaterial).duplicate() as ParticleProcessMaterial
 		process.scale_min = 0.001

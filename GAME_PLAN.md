@@ -1432,33 +1432,37 @@ without changing combat timing, damage, networking or server behaviour:
 - Bright cores are HDR (above 1.0), so the Forward+ cinematic path's bloom picks
   them up, while filmic tonemapping keeps them from clipping in Compatibility.
   Additive light draws after fire and smoke so flashes are never buried in them.
-- Explosions run in stages: a white-hot flash with an anamorphic streak, domain-warped
-  fireballs that cool from white through orange to soot, a short heat ring (about
-  0.3 seconds, ending near 1.4 times the fireball's radius) that is thick, noise-broken
-  and faded, only adds light and bends the scene (a soft ring on Low; blasts under
-  4.5 m skip it), charred hull fragments, tumbling hull chunks,
-  embers and smoke that lingers for about three seconds. Puff count, offsets, flash
-  tint and fragment count are randomized, and hulls larger than 8 m break up in one
-  or two delayed secondary blasts. The 1.2-second root and loot timing are unchanged;
-  particles outlive the root without delaying loot.
+- Every ship breaks up as itself. `HullFracture` reads the meshes, textures and paint of
+  the live model at the moment of death, so a new model or finish needs no work here, and
+  `ShipWreck` moves the sections. Each section draws the ship's own mesh and discards the
+  rest of it along ragged cuts that fall between wings, noses and engine blocks. Torn
+  edges glow, cool to dull red and leave scorched paint. Sections keep the ship's motion
+  and the push of the last shot, tumble slower the bigger they are, trail burning smoke
+  and may cook off and split again. Break lines are prepared while loading.
+- The blast scales with the hull. Under 16 m a ship is gone within a few frames. Up to
+  62 m, detonations walk through the hull for 0.3 to 1.1 seconds before it lets go. The
+  Mothership, Siegebreaker and Ascendant take about 11 seconds: explosions run the length
+  of the ship, the core fails after 2.5 to 3 seconds and large sections drift apart while
+  fires still find fuel. Cuts, timing and direction differ with every kill.
+- Loot timing is unchanged: the 1.2-second blast root still reveals the drop, and the
+  wreck beside it may outlive it. At most six wrecks burn at once (three on Low); an
+  extra kill retires the oldest of the smallest. In network play a cue that arrives
+  before the death is fire alone until the victim's hull is confirmed.
 - Shield hits keep the hex lattice local to the impact; the rest of the dome stays a
   faint rim of about 25% that falls off towards the edges and fades further as the
   shield runs low.
 - On High with full motion the local pilot sees a continuous blue crest sweep
   from the contact across the banked field. At depletion two jagged edges peel
   apart over the ship. The hull and drives stay visible through the opening.
-  At this setting a Scout laser kill backlights the separating plates with two
-  lobes of burning gas. A smaller ignition follows a detached drive about a third
-  of a second later. The same six gas puffs serve the full sequence.
-- Kill debris is irregular charred hull plates and shards (three flat-shaded mesh
-  variants, every kill mixing all three) with varied size and spin. Torn edges glow
+- Loose scraps are irregular charred hull plates and shards (three flat-shaded mesh
+  variants) with varied size and spin. Torn edges glow
   orange and cool through dull red to black within about a second. The pooled debris
   particles draw the same fragment meshes, lit, each tumbling about its own axis, so
   no debris draws as a glowing streak that could read as a laser bolt.
-- Fireballs are round, noise-eroded sprites with no visible quad edges. They use
-  premultiplied alpha, so burning gas adds HDR light while cooled soot occludes. Over
-  the second half of each puff's burn the flame cools into soot, so no flat orange
-  patches outlive the fire.
+- Fire is a ray-marched ball of billowing gas (`blast_volume.gdshader`, 14 steps at most):
+  the folds burn longest, then the outside cools into sunlit smoke that opens up and thins
+  out. Hull sections fly out of it with correct depth. Small distant ships get up to 2.3
+  times the fire, so a fighter's death reads across weapon range.
   Smoke puffs are lit by the sun and effect lights through a rounded, noise-bumped
   normal, so each puff has a lit and a shadowed side, plus a floor of scattered light
   so smoke seen against the sun still reads. Fresh smoke glows from the fire for about
@@ -1490,13 +1494,15 @@ without changing combat timing, damage, networking or server behaviour:
   full on High, half on Low, none on Off. Amplitude is capped (0.22 m, 0.7 degrees).
 - Sparks, embers, debris, shards and smoke come from one pooled set of GPUParticles3D
   emitters per rendered sector, reused round-robin, so steady fighting allocates no
-  particle nodes, buffers or materials. Low emits 40% of the particles and drops
-  dynamic lights, distortion and fragments. Hulls keep at most three molten spots.
+  particle nodes, buffers or materials. Low emits 40% of the particles, cuts
+  hulls into fewer sections and drops dynamic lights, distortion and burning trails.
+  Hulls keep at most three molten spots.
+  Reduced motion slows the tumbling and drops distortion, trails and shake.
   Hit bursts and long-lived destruction bursts use separate emitter slots, so rapid
   fire never cuts off a kill's embers or smoke. Dedicated servers create no roots,
   pools, shake or transit effects.
 - Changing the effects level, jumping, disconnecting or starting a session clears
-  every effect root, pooled particle, detached rocket trail, molten mark and camera
+  every effect root, wreck, pooled particle, detached rocket trail, molten mark and camera
   shake, tunnel and field-of-view kick; rescues and respawns clear that ship's marks.
   Replicated health updates pass the incoming shield, so a shield emptied by a
   snapshot shatters just as it does on the authority.
@@ -1540,7 +1546,8 @@ without changing combat timing, damage, networking or server behaviour:
 
 `tests/combat_vfx_gallery.gd` renders fixed shield, hull, hostile-fire and explosion
 review shots (including the shield break and a boosting turn) on either renderer to
-`build/validation/combat-vfx`; `docs/combat-vfx/` keeps before/after
+`build/validation/combat-vfx`. `--kills=Heavy,Mothership` films real deaths of any ships
+instead, at a chosen `--kill-range`. `docs/combat-vfx/` keeps before/after
 comparisons. Shake strength, particle counts and blast timing remain playtesting
 settings.
 
