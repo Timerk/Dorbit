@@ -47,7 +47,8 @@ func show_kind(kind: String) -> void:
 	# Placeholder-model aliens have no measured diameter; frame them like a mid-size hull.
 	var measured := float(Alien.VISUAL_DIAMETERS.get(kind, PLACEHOLDER_DIAMETER))
 	var diameter := measured * float(Alien.VISUAL_SCALE[kind])
-	var framing := float({"Scout": 5.5, "Sentinel": 7.0, "Heavy": 10.0}.get(kind, measured * 0.75))
+	# Tall hulls need nearly their full diagonal; the rest are wide and low.
+	var framing := float({"Scout": 5.5, "Sentinel": 7.0, "Heavy": 10.0, "Veilcaster": 10.8, "Ascendant": 11.2}.get(kind, measured * 0.75))
 	camera.size = framing * float(Alien.VISUAL_SCALE[kind])
 	camera.position = Vector3(8, 7, -10).normalized() * maxf(15.0, diameter * 1.5)
 	camera.look_at(Vector3.ZERO)

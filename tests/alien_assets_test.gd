@@ -70,11 +70,15 @@ func run() -> void:
 			kind + " keeps its configured collision sphere")
 		check(alien.hull == Alien.TYPES[kind]["hull"] and alien.shield == Alien.TYPES[kind]["shield"]
 			and alien.laser_damage == Alien.TYPES[kind]["damage"], kind + " keeps combat tuning")
-		check_finish(kind, mesh)
+		if Alien.MUZZLES.has(kind):
+			check_sylith(alien, instance)
+		else:
+			check_finish(kind, mesh)
 		preview.show_kind(kind)
 		var preview_mesh := preview.model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 		check(preview_mesh.mesh == mesh, kind + " preview shares the actual encounter mesh")
-		check_hull_finish(alien, instance, preview_mesh)
+		if not Alien.MUZZLES.has(kind):
+			check_hull_finish(alien, instance, preview_mesh)
 		check_drive(alien, mesh)
 		check(preview.model.scale == alien.model.scale and preview.camera.size >= diameter * float(Alien.VISUAL_SCALE[kind]) * 0.7,
 			kind + " preview frames the same enlarged model")
@@ -180,7 +184,7 @@ func check_drive(alien: Alien, mesh: ArrayMesh) -> void:
 	var bounds := mesh.get_aabb()
 	var lights := PackedVector3Array()
 	for index in mesh.get_surface_count():
-		if mesh.surface_get_material(index).resource_name.ends_with("emission"):
+		if mesh.surface_get_material(index).resource_name.ends_with("emission") or mesh.surface_get_material(index).resource_name == "Resonance light":
 			lights.append_array(mesh.surface_get_arrays(index)[Mesh.ARRAY_VERTEX])
 	for port: Array in ports:
 		var place := Vector3(port[0], port[1], port[2])
@@ -191,7 +195,9 @@ func check_drive(alien: Alien, mesh: ArrayMesh) -> void:
 				seated = true
 				break
 		check(seated, kind + " plume leaves a modelled emitter")
-		check(place.z > bounds.end.z - bounds.size.z * 0.18 and place.z < bounds.end.z + radius, kind + " plume starts at the stern")
+		# The Ascendant's drives sit on its spindle, inside the depth of the hoop.
+		var stern := 0.5 if kind == "Ascendant" else 0.18
+		check(place.z > bounds.end.z - bounds.size.z * stern and place.z < bounds.end.z + radius, kind + " plume starts at the stern")
 
 
 func check_finish(kind: String, mesh: ArrayMesh) -> void:
@@ -240,6 +246,99 @@ func check_finish(kind: String, mesh: ArrayMesh) -> void:
 	check(vashar or (forward_optics and rear_exhaust), kind + " cannons face -Z and exhausts face +Z")
 	check(lod_count > 0 and triangles > (1500 if vashar else 30000), kind + " retains detailed geometry and generated distance LODs")
 	print("ALIEN_GEOMETRY %s triangles=%d lod_levels=%d" % [kind, triangles, lod_count])
+
+
+## Sylith hulls share four maps, carry no emissive armor and bring authored LODs.
+func check_sylith(alien: Alien, instance: MeshInstance3D) -> void:
+	var kind := alien.kind
+	var mesh := instance.mesh as ArrayMesh
+	var bounds := mesh.get_aabb()
+	var atlas := 2048 if kind == "Wisp" else 4096
+	var maps := {}
+	var triangles := 0
+	var farthest := 0
+	var drive_light: Array[int] = []
+	var ports: Array = AlienDrive.NOZZLES[kind]["ports"]
+	drive_light.resize(ports.size())
+	var muzzle_light: Array[int] = []
+	muzzle_light.resize(Alien.MUZZLES[kind].size())
+	check(mesh.get_surface_count() == 3, kind + " draws in three surfaces")
+	for surface in mesh.get_surface_count():
+		var material := mesh.surface_get_material(surface) as BaseMaterial3D
+		var arrays := mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		check(arrays[Mesh.ARRAY_TEX_UV].size() == vertices.size() and arrays[Mesh.ARRAY_TANGENT].size() == vertices.size() * 4,
+			kind + " surface has UVs and tangents for its normal map")
+		check(material.cull_mode == BaseMaterial3D.CULL_BACK and not material.vertex_color_use_as_albedo, kind + " is a closed, opaque hull")
+		for channel in [BaseMaterial3D.TEXTURE_ALBEDO, BaseMaterial3D.TEXTURE_NORMAL, BaseMaterial3D.TEXTURE_ROUGHNESS]:
+			var texture := material.get_texture(channel)
+			check(texture != null and texture.get_size() == Vector2.ONE * atlas, "%s has a %d atlas" % [kind, atlas])
+			if texture != null:
+				maps[texture.get_instance_id()] = true
+		check(material.get_texture(BaseMaterial3D.TEXTURE_METALLIC) == material.get_texture(BaseMaterial3D.TEXTURE_ROUGHNESS)
+			and material.ao_enabled and material.ao_texture == material.roughness_texture, kind + " packs occlusion, roughness and metal in one map")
+		if material.emission_texture != null:
+			maps[material.emission_texture.get_instance_id()] = true
+		triangles += arrays[Mesh.ARRAY_INDEX].size() / 3
+		var data := RenderingServer.mesh_get_surface(mesh.get_rid(), surface)
+		var lods: Array = data.get("lods", [])
+		var stride := 2 if vertices.size() <= 65536 else 4
+		farthest += (lods.back()["index_data"].size() / stride if not lods.is_empty() else arrays[Mesh.ARRAY_INDEX].size()) / 3
+		match material.resource_name:
+			"Nacre ceramic":
+				check(not material.emission_enabled and material.clearcoat_enabled and material.backlight_enabled,
+					kind + " ceramic is shaped by light alone")
+				check(lods.size() >= 3, kind + " ceramic has distance levels")
+			"Petrol titanium hull":
+				check(material.emission_enabled and material.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY
+					and material.emission_energy_multiplier <= 1.0, kind + " hull glows only where its map has lamps")
+				check(lods.size() >= 3, kind + " machinery has distance levels")
+			"Resonance light":
+				check(material.emission_enabled and material.emission_energy_multiplier <= 2.0, kind + " apertures keep their color")
+				for vertex in vertices:
+					for index in drive_light.size():
+						var port: Array = ports[index]
+						var offset := vertex - Vector3(port[0], port[1], port[2])
+						drive_light[index] += int(Vector2(offset.x, offset.y).length() < port[3] * 1.05 and absf(offset.z) < port[3])
+					for index in muzzle_light.size():
+						muzzle_light[index] += int(vertex.distance_to(Alien.MUZZLES[kind][index]) < 0.6)
+			_:
+				check(false, kind + " has an unknown surface " + material.resource_name)
+	check(maps.size() == 4, kind + " shares four maps between its surfaces")
+	check(drive_light.min() > 0, kind + " lists a nozzle at every modelled drive")
+	check(muzzle_light.min() > 0 or kind == "Wisp", kind + " fires from its lit bores")
+	for port: Array in ports:
+		check(port[2] > 0.0 and port[3] > 0.0 and bounds.grow(0.05).has_point(Vector3(port[0], port[1], port[2])), kind + " drives point aft")
+	for muzzle: Vector3 in Alien.MUZZLES[kind]:
+		check(muzzle.z < 0.0 and bounds.grow(0.05).has_point(muzzle), kind + " guns point forward")
+	check(triangles >= 29000 and triangles <= 100000, kind + " stays inside its triangle budget")
+	# Fourteen Wisps can fill the arena, so the last level must cost next to nothing.
+	check(farthest * 8 < triangles, kind + " drops at least seven eighths of its triangles far away")
+	var source := FileAccess.open("res://assets/aliens/%s.glb" % kind.to_lower(), FileAccess.READ)
+	if source != null: # Exported games carry only the imported scene.
+		check(source.get_length() < 50 * 1024 * 1024, kind + " source fits the repository's file limit")
+	# The hit sphere must sit inside the hull that pilots see.
+	var scale := float(Alien.VISUAL_SCALE[kind])
+	var radius := float(Alien.TYPES[kind].get("radius", 2.2))
+	var widest := maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z)) * scale * 0.5
+	check(widest > radius and widest < radius * 7.0, kind + " silhouette covers its hit radius")
+	# Drawn effects follow the modelled guns, hull and tips instead of the bounding box.
+	alien.look_at(Vector3(40, 12, -70))
+	var start := alien.global_position - alien.global_basis.z * 3.0
+	var drawn := CombatVfx.drawn_muzzle(root, start)
+	check(Alien.MUZZLES[kind].any(func(point: Vector3) -> bool: return alien.model.to_global(point).distance_to(drawn) < 0.001),
+		kind + " beams leave a modelled gun")
+	check(CombatVfx.drawn_muzzle(root, start + Vector3.UP * 500.0).is_equal_approx(start + Vector3.UP * 500.0),
+		kind + " does not claim another ship's beam")
+	for axis: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
+		var direction := alien.global_basis * axis
+		var half := absf(axis.dot(bounds.size)) * 0.5 * scale
+		var shield := SectorVisuals.shield_reach(alien, direction)
+		check(shield >= half and shield < half * 1.8, kind + " shield closes over the hull without a wide gap")
+		check(SectorVisuals.hull_contact(alien, direction).length() <= half + SectorVisuals.HULL_FLASH_OFFSET + 0.01,
+			kind + " hull sparks stay on the hull")
+	alien.rotation = Vector3.ZERO
+	print("ALIEN_GEOMETRY %s triangles=%d farthest=%d" % [kind, triangles, farthest])
 
 
 func check_gate_models(gate_id: String) -> void:
