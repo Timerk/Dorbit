@@ -263,6 +263,16 @@ func check_forecasts() -> void:
 	plan = forecast(value)
 	check(plan.rows["xenomit"]["empty"] == 1200 and plan.rows["promerium"]["made"] == 2 and plan.virtual_used == 0, "Physical catalyst runs out after two batches")
 	check(plan.advice("promerium").contains("Switch on Catalyst"), "Sunsteel identifies missing support")
+	# A +1 laser purchase uses two Emberglass and one Jadesteel. Neither
+	# refinery can replace them, so switching on only one cannot restart Sunsteel.
+	lab["modules"]["xeno"]["enabled"] = true
+	lab["inventory"]["prometid"] = 8
+	lab["inventory"]["duranium"] = 9
+	plan = forecast(value)
+	var advice := plan.advice("promerium")
+	check(plan.rows["promerium"]["made"] == 0 and advice.contains("Emberglass Refinery") and advice.contains("Jadesteel Refinery"),
+		"Sunsteel names both disabled refineries needed after an Engineering purchase")
+	check(not advice.contains("Catalyst"), "Adequate virtual support is excluded from the missing inputs")
 	value = pilot()
 	lab = value["skylab"]
 	lab["modules"]["enduriumCollector"]["enabled"] = false

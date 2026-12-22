@@ -162,6 +162,16 @@ func advice(ore: String) -> String:
 	var limit := _limit(ore)
 	if limit == "storage": return "Output space limits production. " + _action(ore)
 	if not limit.is_empty():
+		# A tie between stopped suppliers needs more than the first remedy.
+		var stopped := PackedStringArray()
+		for input: String in row["inputs"]:
+			if not row["limits"].has(input): continue
+			var id: String = rows[input]["plant"]
+			var supplier: Dictionary = source["modules"][id]
+			if supplier["level"] > 0 and not supplier["enabled"]:
+				stopped.append(Skylab.MODULES[id])
+		if stopped.size() > 1:
+			return "Inputs run short. Switch on %s and %s." % [", ".join(stopped.slice(0, -1)), stopped[-1]]
 		var name: String = CargoResources.TYPES[limit]["name"]
 		if limit == CHALK: name = "Catalyst or Chalksalt"
 		if rows[limit]["low"] > 0 and limit != CHALK:
