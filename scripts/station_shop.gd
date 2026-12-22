@@ -689,7 +689,7 @@ func open() -> void:
 		return
 	sector.equipment_menu.hide()
 	sector.session.menu.hide()
-	sector.hud.contract_panel.hide()
+	sector.hud.quests.hide()
 	sector.set_paused(true)
 	layout()
 	show()

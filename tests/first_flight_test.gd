@@ -540,7 +540,7 @@ func run() -> void:
 	check(hud.show_toast(), "An actionable message still appears during the briefing")
 	check(hud.focus_rendezvous(Story.site(client.story_state(), client.map_id)), "Comms Check clears the gate and station labels near spawn")
 	check(client.player.model.get_node_or_null("HullFill") is OmniLight3D, "The local hull carries the chase-view fill")
-	check(client.player.arm.position.x < Pilot.ARM_POSITION.x and client.player.arm.position.y > 3, "The chase camera looks past the pier at launch")
+	check(client.player.arm.position.x < Pilot.ARM_POSITION.x and client.player.arm.position.y >= Pilot.ARM_POSITION.y, "The chase camera looks past the pier at launch")
 	hud.objective_age = 0.25
 	client.settings.reduce_motion = true
 	check(hud.objective_reveal() == 1.0, "Reduced motion presents the objective immediately")

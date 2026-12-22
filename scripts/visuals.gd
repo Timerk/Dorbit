@@ -456,8 +456,22 @@ static func alien_diameter(kind: String) -> float:
 
 
 static func explosion_active(parent: Node3D, location: Vector3) -> bool:
+	return explosion_at(explosion_points(parent), location)
+
+
+## Where `parent`'s destruction effects are now. Callers checking many locations
+## in one frame gather these once and test each with explosion_at().
+static func explosion_points(parent: Node3D) -> PackedVector3Array:
+	var points := PackedVector3Array()
 	for effect: Node3D in parent.get_tree().get_nodes_in_group("destruction_feedback"):
-		if effect.get_parent() == parent and effect.global_position.distance_squared_to(location) < 0.01:
+		if effect.get_parent() == parent:
+			points.append(effect.global_position)
+	return points
+
+
+static func explosion_at(points: PackedVector3Array, location: Vector3) -> bool:
+	for point in points:
+		if point.distance_squared_to(location) < 0.01:
 			return true
 	return false
 

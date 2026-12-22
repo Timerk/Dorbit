@@ -139,7 +139,7 @@ func run() -> void:
 			check(bounds.encloses(button.get_global_rect()), "Left navigation fits at %s" % dimensions)
 		for page: String in ["shop", "hangar", "quests", "cargo", "skylab", "gates"]:
 			await click(client, menu.navigation[page])
-			var panel: Control = {"shop": client.shop, "hangar": client.equipment_menu, "quests": client.hud.contract_panel, "cargo": client.shop, "skylab": client.skylab_menu, "gates": client.gate_menu}[page]
+			var panel: Control = {"shop": client.shop, "hangar": client.equipment_menu, "quests": client.hud.quests, "cargo": client.shop, "skylab": client.skylab_menu, "gates": client.gate_menu}[page]
 			check(panel.visible and bounds.encloses(panel.get_global_rect()), "Page %s fits beneath navigation at %s" % [page, dimensions])
 			check(menu.content_rect().encloses(panel.get_global_rect()), "Page %s leaves the header and left navigation accessible" % page)
 			check(not menu.start_button.is_visible_in_tree() and not menu.specifications.is_visible_in_tree(), "Overview footer is hidden on %s" % page)
@@ -227,12 +227,12 @@ func run() -> void:
 	await replicate(server)
 	check(ship.ship_model == "liberator" and ship.laser_damage == 130, "Switching back retains the prepared Liberator fitting")
 	await click(client, menu.navigation["quests"])
-	await click(client, client.hud.contract_accept)
+	await click(client, client.hud.quests.contract_accept)
 	await server_round_trip(client)
 	await replicate(server)
 	check(not client.active_contracts.is_empty(), "Docked quest board accepts a saved hunt")
-	await click(client, client.hud.contract_tabs[1])
-	check(client.hud.contract_abandon.visible and not client.hud.contract_accept.visible and not client.hud.contract_empty.visible, "Active quest tab keeps progress and its Abandon action")
+	await click(client, client.hud.quests.contract_tabs[1])
+	check(client.hud.quests.contract_abandon.visible and not client.hud.quests.contract_accept.visible and not client.hud.quests.contract_empty.visible, "Active quest tab keeps progress and its Abandon action")
 	await capture(client, "main-menu-quests-active")
 	await click(client, menu.navigation["overview"])
 	await click(client, menu.start_button)
@@ -240,7 +240,7 @@ func run() -> void:
 	await wait_until(func(): return not client.preflight)
 	await server_round_trip(client) # The repeated launch request has been handled.
 	await replicate(server)
-	check(not client.preflight and not client.paused and not menu.visible and not client.hud.contract_panel.visible, "Start closes preparation screens and enters flight")
+	check(not client.preflight and not client.paused and not menu.visible and not client.hud.quests.visible, "Start closes preparation screens and enters flight")
 	check(menu.ship_art.stage.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Launched flight does not render the hidden hangar")
 	check(not ship.get_meta("docked") and ship.visible and ship.collision_layer == 2, "Launch enables the server ship and collision")
 	var delayed := server.session.combat.pack_player(id, true)

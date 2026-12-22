@@ -19,7 +19,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | Engine | Godot |
 | Initial platform | Native Windows application |
 | Movement | Full 3D flight from the beginning |
-| Camera | Third-person camera behind the ship |
+| Camera | Third-person camera behind the ship, 65° vertical field of view, widening to 73° on boost and cruise |
 | Combat | Target selection and automatic weapon tracking |
 | Multiplayer | Approximately 10 concurrent players |
 | Enemies | Aliens controlled by the game server |
@@ -1376,7 +1376,7 @@ an open amber U beyond a long working apron. A stepped workshop and hovering
 freight line the deck, with an inhabited crossbeam and a hanging keel below.
 The flight model spans about 459 m across, 387 m deep and 234 m high. The
 scale and the service point near the apron keep the docks legible from a
-normal chase approach without changing the pilot's field of view or zoom.
+normal chase approach without a special field of view or zoom.
 
 Outpost 01 retains its name, progression, console, rescue and services. Service
 and protection extend 120 m from the marked point. The tower gap is optional.
@@ -1395,6 +1395,15 @@ the carriers. Reduced motion also freezes them and skips the departure shot.
 The renderer batches fittings by size and location, keeps the structural frame
 visible at range and instances hover freight. Home uses the blue dust sky
 from the same study. Other sectors keep their existing skies.
+
+The docks wear a reusable [surface kit](assets/sector/surfaces/README.md) of
+armour slabs, hull plates and deck panels sized in metres, with joints, hatches,
+run-off stains and worn edges. Painted tower numbers, registry text, berth rings
+and hazard stripes carry the station's identity. The wet-looking deck reflects
+the workshop, towers and amber guide from a stored exposure, so both renderers
+show it without a reflection probe. Floods climb the towers and inspection
+lights pool under the hull. The browser build uses half-size plates.
+Silhouette, collision and flight lanes are unchanged.
 
 ### Realistic in-flight lighting and effects
 
