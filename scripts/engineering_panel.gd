@@ -174,7 +174,7 @@ func draw_mount() -> void:
 
 func show_costs(bill: Dictionary, credits: int, stock: Dictionary, discount: int) -> void:
 	fee_label.text = "FOUNDRY" if discount == 0 else "FEES  -%d%%" % discount
-	next_cost.text = "+%s COST" % target
+	next_cost.text = "COST TO +%s" % target
 	for i in bill_rows.size():
 		var key: String = MATERIALS[i]
 		var need: int = bill["credits"] if i == 0 else bill["stock"].get(key, 0)
@@ -365,7 +365,7 @@ static func bonus(item: Dictionary) -> String:
 	if info["kind"] == "laser":
 		return "%s damage / %s vs aliens" % [number(info["damage"]), number(info["damage"] * (1.0 + info.get("npc_bonus", 0.0)))]
 	if info["shield"] > 0:
-		return "%s shield / %s%% regen / %d%% absorbed" % [number(info["shield"]), number(info.get("regen_bonus", 0.0) * 100), roundi(info["absorption"] * 100)]
+		return "%s shield / %s%% regen bonus / %d%% absorbed" % [number(info["shield"]), number(info.get("regen_bonus", 0.0) * 100), roundi(info["absorption"] * 100)]
 	if info["speed"] > 0:
 		return "%s cruise / %s boost (m/s)" % [number(info["speed"]), number(info["speed"] + info.get("boost_extra", 0.0))]
 	return StationUi.bonus(item["model"])

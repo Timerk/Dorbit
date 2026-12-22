@@ -176,6 +176,7 @@ func exercise_planner(client: Sector) -> void:
 		check(panel.plan_button.has_focus() and menu.equipment_panels.visible and not planner.panel.visible, "Keyboard returns to equipment")
 		await click(menu.slots["generator1"])
 		await enter(panel.plan_button)
+		check(menu.detail.text.contains("0% regen bonus") and panel.next_cost.text == "COST TO +1", "The gear summary distinguishes the recharge bonus and the next step from ship totals and target rank")
 		gains = visible_labels(planner.gains)
 		check(gains.contains("CAPACITY +40") and gains.contains("RECOVERY +4%"), "Reopening on a shield starts with capacity and regeneration gains")
 		await screenshot(client, "engineering-shield-%d" % size.x)
