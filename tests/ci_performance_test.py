@@ -311,6 +311,54 @@ class ValidationTest(unittest.TestCase):
             self.assertIn(str(root / 'profile'), results[0]['output'])
             self.assertIn('1500', results[0]['output'])
 
+    def test_focused_checks_keep_restart_state_ports_and_separate_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / 'tools'
+            tools.mkdir()
+            script = tools / 'check-game.py'
+            shutil.copyfile(runner.__file__, script)
+            groups = [
+                {'name': 'other', 'checks': [['unselected.py']]},
+                {'name': 'settings', 'checks': [['probe.py'], ['probe.py', '--restart']]},
+            ]
+            (tools / 'check-suites.json').write_text(json.dumps({'windows': groups}))
+            (root / 'probe.py').write_text(
+                'import os, pathlib, sys\n'
+                'state = pathlib.Path(os.environ["APPDATA"]) / "state"\n'
+                'assert state.exists() == ("--restart" in sys.argv)\n'
+                'assert "DORBIT_PILOT_FILE" not in os.environ and "DORBIT_DATA_DIR" not in os.environ\n'
+                'state.touch()\n'
+                'print(os.environ["DORBIT_TEST_PORT_OFFSET"])\n'
+            )
+            target = root / 'build/validation'
+            target.mkdir(parents=True)
+            full = target / 'checks-windows.json'
+            full.write_text('prior full run')
+            env = dict(os.environ, DORBIT_PILOT_FILE='private', DORBIT_DATA_DIR='private',
+                       GITHUB_STEP_SUMMARY='', DORBIT_TEST_WORKERS='1')
+            command = [sys.executable, script, 'unused', '--suite', 'windows', '--groups', 'settings']
+            invalid = subprocess.run([*command, 'typo'], env=env, capture_output=True, text=True)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertIn('typo', invalid.stderr)
+            self.assertEqual(list(target.iterdir()), [full])
+
+            first = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
+            report, = target.glob('verify-windows-*/checks.json')
+            self.assertIn(str(report), first.stdout)
+            results = json.loads(report.read_text())['results']
+            self.assertEqual([item['group'] for item in results], ['settings', 'settings'])
+            self.assertEqual([item['output'].strip() for item in results], [str(runner.port_offset(1))] * 2)
+
+            (root / 'probe.py').write_text('print("SCRIPT ERROR: fixture")\n')
+            failed = subprocess.run(command, env=env, capture_output=True, text=True)
+            self.assertEqual(failed.returncode, 1)
+            second, = set(target.glob('verify-windows-*/checks.json')) - {report}
+            failure, = json.loads(second.read_text())['results']
+            self.assertTrue(failure['failed'])
+            self.assertEqual(json.loads(report.read_text())['results'], results)
+            self.assertEqual(full.read_text(), 'prior full run')
+
     def test_group_ports_stay_disjoint_below_ephemeral_ranges(self):
         # Client sockets take ephemeral ports (Linux 32768+, Windows 49152+), which
         # can occupy a fixed server port and fail ENet host creation.
