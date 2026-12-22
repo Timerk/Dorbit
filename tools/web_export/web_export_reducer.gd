@@ -3,18 +3,19 @@ extends RefCounted
 ## plugin. Model textures embedded in imported GLB scenes are re-encoded at a
 ## lower resolution in their original compression mode, and imported shadow
 ## meshes are dropped (the renderer then casts shadows from the full mesh).
+## The baked alien surface maps follow the same limit.
 ## Lossless UI images are stored as high-quality lossy WebP instead.
 
 const MAX_MODEL_TEXTURE := 512
 const UI_LOSSY_QUALITY := 0.9
 # Change when the output changes so cached exported resources rebuild.
-const VERSION := "web-export-v7-512-0.9"
+const VERSION := "web-export-v8-512-0.9"
 
 # Shared textures are offered once per referencing material; encode each once.
 var replaced: Dictionary[Texture2D, Texture2D] = {}
 
 
-func customize(resource: Resource) -> Resource:
+func customize(resource: Resource, path := "") -> Resource:
 	if resource is ArrayMesh and (resource as ArrayMesh).shadow_mesh != null:
 		# Copy so the editor's cached import keeps its shadow mesh.
 		var mesh := resource.duplicate() as ArrayMesh
@@ -28,6 +29,8 @@ func customize(resource: Resource) -> Resource:
 	var result: Texture2D = null
 	if texture is PortableCompressedTexture2D:
 		result = smaller_texture(texture)
+	elif path.ends_with("-surface.png"):
+		result = smaller_map(texture)
 	elif texture is CompressedTexture2D:
 		result = lossy_texture(texture)
 	if result != null:
@@ -53,6 +56,16 @@ static func smaller_texture(texture: PortableCompressedTexture2D) -> PortableCom
 	var result := PortableCompressedTexture2D.new()
 	result.resource_name = texture.resource_name
 	result.create_from_image(image, texture.get_compression_mode(), normal_map)
+	return result
+
+
+static func smaller_map(texture: Texture2D) -> PortableCompressedTexture2D:
+	var image := texture.get_image()
+	image.decompress()
+	image.resize(MAX_MODEL_TEXTURE, MAX_MODEL_TEXTURE, Image.INTERPOLATE_LANCZOS)
+	image.generate_mipmaps()
+	var result := PortableCompressedTexture2D.new()
+	result.create_from_image(image, PortableCompressedTexture2D.COMPRESSION_MODE_S3TC)
 	return result
 
 

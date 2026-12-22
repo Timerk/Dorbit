@@ -1,7 +1,7 @@
 class_name ShipVfxState
 extends RefCounted
 ## What CombatVfx remembers about one ship between effects: the last confirmed
-## contact, the motion and Scout hook pose a wreck inherits, and the molten
+## contact, the motion and hull a wreck inherits, and the molten
 ## marks on its hull. Presentation only; nothing here affects simulation.
 
 ## No contact: far enough in the past that recent_contact() is false.
@@ -19,9 +19,8 @@ var hull_hit_model := 0
 ## The last live motion a breakup inherits, when a death captured it.
 var has_drift := false
 var drift := Vector3.ZERO
-## A Scout's last visible hook pose, when a death captured it.
-var has_hook_pose := false
-var hook_pose := Transform3D.IDENTITY
+## The hull at its last visible pose, when a replicated death captured it.
+var hull: HullFracture
 ## Molten marks on one surface (the pilot's model or the alien itself), the
 ## tween cooling each one and the mark recycled next. A new model starts empty:
 ## the marks were its children.
@@ -46,11 +45,6 @@ func capture_drift(velocity: Vector3) -> void:
 	drift = velocity
 
 
-func capture_hook_pose(pose: Transform3D) -> void:
-	has_hook_pose = true
-	hook_pose = pose
-
-
 ## The marks on surface, starting a fresh set when the surface changed.
 func marks_on(surface: Node3D) -> Array[MeshInstance3D]:
 	if surface.get_instance_id() != scorch_surface:
@@ -69,5 +63,4 @@ func clear() -> void:
 	rocket_hit = false
 	has_drift = false
 	drift = Vector3.ZERO
-	has_hook_pose = false
-	hook_pose = Transform3D.IDENTITY
+	hull = null
