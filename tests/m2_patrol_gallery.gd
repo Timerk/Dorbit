@@ -2,7 +2,8 @@ extends SceneTree
 ## Rendered review of M2 through the real chase camera, on the routes pilots fly.
 ## Usage: godot --path . [--rendering-method gl_compatibility] --script res://tests/m2_patrol_gallery.gd
 ##   -- [--gallery-tag=name] [--gallery-preset=low|medium|high|ultra] [--gallery-size=2560x1440]
-##   [--gallery-only=name,name] [--gallery-hud] [--gallery-motion] [--gallery-timing[=seconds]]
+##   [--gallery-only=name,name] [--gallery-hud] [--gallery-pose=x,y,z,x,y,z]
+##   [--gallery-motion [--gallery-interval=seconds]] [--gallery-timing[=seconds]]
 
 ## Loaded beside this script so it also resolves when run against an exported pack.
 var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
@@ -125,6 +126,11 @@ func run() -> void:
 		await fly_past()
 	elif "--gallery-timing" in " ".join(OS.get_cmdline_user_args()):
 		await timing()
+	elif not option("pose").is_empty():
+		# Any other view: x,y,z of the ship, then x,y,z it looks at, in sector metres.
+		var p := option("pose").split_floats(",")
+		await pose(Vector3(p[0], p[1], p[2]), Vector3(p[3], p[4], p[5]))
+		await capture("pose")
 	else:
 		for view: Array in VIEWS:
 			if not only.is_empty() and not view[0] in only:
@@ -162,10 +168,11 @@ func index_of(label: String) -> int:
 
 
 ## A cruise from the gate through the patrol area, then the run to Kepler. One
-## still each second at the hull's own speed.
+## still each second, or each --gallery-interval, at the hull's own speed.
 func fly_past() -> void:
 	var legs := [[Vector3(0, -77, 860), Vector3(0, 0, 0)], [Vector3(-60, 0, -40), Vector3(-2040, -460, -1360)]]
 	var index := 0
+	var spacing := 82.0 * float(option("interval", "1.0"))
 	for leg: Array in legs:
 		var start: Vector3 = leg[0]
 		var heading: Vector3 = (leg[1] - start).normalized()
@@ -178,7 +185,7 @@ func fly_past() -> void:
 			if distance >= next:
 				await capture("motion-%02d" % index)
 				index += 1
-				next += 82.0
+				next += spacing
 			await process_frame
 
 

@@ -25,8 +25,13 @@ void fragment() {
 	// A slow swallow runs from the claws to the throat.
 	float beat = 0.72 + 0.28 * sin(radius * 9.0 + TIME * 1.1 * pulse);
 	vec3 emission = vec3(0.0);
+	vec3 teal = channel;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Colour uniforms arrive display-encoded here. All sums below are linear.
+	teal = pow(teal, vec3(2.2));
+#endif
 	if (UV.y > 4.5) {
-		emission = channel * channel * 1.5 * beat;
+		emission = teal * teal * 1.5 * beat;
 		paint = vec3(0.01);
 	} else {
 		vec4 stain = texture(kit_weather, vec2(atan(local.y, local.x) * 1.4, radius * 1.9 + local.z * 2.3));
@@ -37,7 +42,7 @@ void fragment() {
 		// Quarry dust greys the backs of the scales.
 		paint = mix(paint, vec3(0.170, 0.120, 0.078), smoothstep(0.35, 0.95, n.y) * (0.20 + 0.35 * stain.g));
 		emission = (paint + 0.012) * bounce(n, view, COLOR.a);
-		emission += channel * (UV.x * UV.x * 0.26 * beat + rim * 0.035 * COLOR.a);
+		emission += teal * (UV.x * UV.x * 0.26 * beat + rim * 0.035 * COLOR.a);
 		ROUGHNESS = 0.30 + 0.35 * stain.b;
 		METALLIC = 0.30;
 	}

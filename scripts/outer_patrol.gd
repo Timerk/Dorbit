@@ -32,8 +32,8 @@ const SET_PIECE := [
 	["boulder-c", Vector3(150, -262, 700), Vector3(8, 130, -14), 34.0],
 	["fin", Vector3(268, -246, 470), Vector3(10, 70, -22), 58.0],
 	# The far wall of the same cut, stepping down towards the planet.
-	["bench", Vector3(250, -250, 180), Vector3(4, 150, 10), Vector3(120, 84, 100)],
-	["ledge", Vector3(150, -226, 60), Vector3(-6, 300, 8), Vector3(84, 60, 78)],
+	["bench", Vector3(250, -306, 180), Vector3(4, 150, 10), Vector3(120, 84, 100)],
+	["ledge", Vector3(150, -276, 60), Vector3(-6, 300, 8), Vector3(84, 60, 78)],
 	["boulder-b", Vector3(196, -170, 268), Vector3(30, 20, 10), 24.0],
 	# Left foreground: the bench where the hauler broke its back.
 	["bench", Vector3(-262, -306, 430), Vector3(3, 18, -9), Vector3(128, 84, 112)],
@@ -197,9 +197,10 @@ static func rubble(horizon: bool) -> ShaderMaterial:
 		var finish := shared(ShaderMaterial.new())
 		finish.shader = preload("res://shaders/sandstone_far.gdshader")
 		if horizon:
-			finish.set_shader_parameter("haze_range", Vector2(1200.0, 6200.0))
-			finish.set_shader_parameter("grain_size", 420.0)
-			finish.set_shader_parameter("bed_size", 420.0)
+			finish.set_shader_parameter("haze_range", Vector2(1800.0, 9500.0))
+			finish.set_shader_parameter("grain_size", 190.0)
+			finish.set_shader_parameter("bed_size", 150.0)
+			finish.set_shader_parameter("relief_range", Vector2(7000.0, 15000.0))
 			finish.set_shader_parameter("vanish", 1100.0)
 		_surfaces[key] = finish
 	return _surfaces[key]
@@ -282,7 +283,7 @@ static func dress_collectors(backdrop: Node3D) -> void:
 static func dress_belt(backdrop: Node3D) -> void:
 	for variant in 3:
 		var belt := backdrop.get_node("AsteroidBelt%d" % variant) as MultiMeshInstance3D
-		belt.multimesh.mesh = body(["boulder-a-far", "ledge-far", "boulder-c-far"][variant])
+		belt.multimesh.mesh = body(["fin-far", "ledge-far", "boulder-c-far"][variant])
 		belt.material_override = rubble(true)
 
 

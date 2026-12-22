@@ -32,6 +32,10 @@ func run() -> void:
 	sector.activate_map(1)
 	var ground := sector.get_node_or_null("Map2Backdrop/OuterPatrol") as OuterPatrol
 	check(ground != null, "The client builds the quarry on the first visit to M2")
+	# The near plane must stay inside the chase arm's margin at its corners.
+	var lens := sector.player.camera
+	var corner := lens.near * Vector3(tan(deg_to_rad(lens.fov) * 0.5) * 16.0 / 9.0, tan(deg_to_rad(lens.fov) * 0.5), 1.0).length()
+	check(lens.near > 0.2 and corner < sector.player.arm.margin, "The M2 near plane separates far plates without cutting into walls")
 	if ground:
 		ground.set_process(false)
 		physical_rocks(sector)

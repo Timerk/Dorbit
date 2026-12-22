@@ -1261,6 +1261,7 @@ func activate_map(map: int) -> void:
 	SectorBackdrop.activate(self, map)
 	RenderPipeline.configure_planet_light(self, SectorBackdrop.THEMES[map])
 	player.camera.far = SectorBackdrop.camera_far(map)
+	player.camera.near = SectorBackdrop.camera_near(map)
 
 
 # Shows an Outpost 01 galaxy gate only while the server reports its run open.

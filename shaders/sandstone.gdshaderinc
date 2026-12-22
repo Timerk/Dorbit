@@ -78,12 +78,14 @@ vec4 dust(vec3 sight) {
 	vec3 along = sight / max(range_m, 0.01);
 	// Thickest below the horizon, where the pit throws it up.
 	vec3 tint = haze_color * (0.34 + 0.46 * smoothstep(0.35, -0.35, along.y));
-	tint += vec3(0.20, 0.115, 0.045) * pow(max(dot(along, sun_direction), 0.0), 5.0);
+	float glare = pow(max(dot(along, sun_direction), 0.0), 3.0);
+	tint += vec3(0.105, 0.058, 0.021) * glare;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	// Colours are display-encoded here, but the renderer expects linear FOG.
 	tint = 0.5 * mix(tint / 12.92, pow((tint + 0.055) / 1.055, vec3(2.4)), step(0.04045, tint));
 #endif
-	return vec4(tint, depth * 0.74);
+	// Backlit rock keeps its dark side: the haze glows but never covers it.
+	return vec4(tint, depth * mix(0.72, 0.44, glare));
 }
 
 // Unlit side: slate sky above, warm light coming back off the pit from below.

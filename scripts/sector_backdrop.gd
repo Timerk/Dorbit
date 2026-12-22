@@ -186,6 +186,13 @@ static func camera_far(map: int) -> float:
 	return 8500.0 * scenery_scale(map)
 
 
+## The quarry's plates and buckets stand metres apart, kilometres away. The
+## Compatibility depth buffer only separates them with a farther near plane. Its
+## corners still lie inside the 0.5 m margin of the chase arm.
+static func camera_near(map: int) -> float:
+	return 0.3 if map == 1 else 0.05
+
+
 static func build(parent: Node3D, map: int) -> Node3D:
 	var root := build_bodies(parent, map)
 	build_structures(root, map)
