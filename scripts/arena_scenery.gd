@@ -191,7 +191,7 @@ static func korrath_bastion(parent: Node3D, settings: GameSettings, sun: Vector3
 	core.name = "MoltenCore"
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Heat escaping through the breach. The crust in front of each card hides it.
-	for haze: Vector3 in [Vector3(0.0, 4.4, 0.55), Vector3(0.72, 2.3, 0.30)]:
+	for haze: Vector3 in [Vector3(0.0, 4.0, 0.55), Vector3(0.72, 2.3, 0.30)]:
 		var card := QuadMesh.new()
 		var glow := ShaderMaterial.new()
 		glow.shader = preload("res://shaders/ember_glow.gdshader")

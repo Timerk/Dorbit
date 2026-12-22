@@ -134,6 +134,7 @@ class PlanningJob extends RefCounted:
 
 var sector: Sector
 var enabled := false
+var cruise := false
 var status := "OFF"
 var route: Array[Vector3] = []
 var obstacles: Array[Dictionary] = []
@@ -145,6 +146,7 @@ var planning: PlanningJob
 
 func cancel(reason: String = "OFF") -> void:
 	enabled = false
+	cruise = false
 	status = reason
 	route.clear()
 	goal = Vector3.INF
@@ -300,6 +302,7 @@ func station_approach(start: Vector3, center: Vector3, radius: float) -> Vector3
 
 
 func command(delta: float) -> Vector3:
+	cruise = false
 	var pilot := sector.player
 	if sector.paused or not pilot.alive or (sector.client_only and not sector.session.active):
 		cancel()
@@ -367,7 +370,18 @@ func command(delta: float) -> Vector3:
 	var distance := pilot.position.distance_to(route[0])
 	var speed := minf(pilot.cruise_speed, minf(sqrt(2.0 * pilot.braking * maxf(distance - 0.5, 0.0)) * 0.65, distance * 2.0))
 	var lateral := pilot.velocity - direction * pilot.velocity.dot(direction)
-	var desired := (direction * speed - lateral * 2.0).limit_length(pilot.cruise_speed)
+	# Reserve the full drive stopping distance, a quarter second for delayed
+	# inputs, and the normal approach. A fixed cutoff prevents re-engaging
+	# as speed falls. Each detour corner gets its own braking zone.
+	var top := pilot.drive_speed()
+	var approach := pilot.cruise_speed ** 2 / (2.0 * pilot.braking * pilot.thrust_multiplier())
+	var cutoff := top * top / (2.0 * Pilot.DRIVE_BRAKING) + top * 0.25 + approach + 20.0
+	if not pilot.cruising:
+		cutoff += 150.0 # Skip short bursts and leave room to accelerate.
+	cruise = distance > cutoff and pilot.drive_available() and not sector.auto_fire and lateral.length() < 5.0 and pilot.velocity.dot(direction) >= -1.0
+	# Scale lateral correction in world units even at drive speed.
+	var limit := top if cruise else pilot.cruise_speed
+	var desired := (direction * (top if cruise else speed) - lateral * 2.0).limit_length(limit)
 	# Face the route while applying world-space thrust, including destinations directly above/below.
 	pilot.pending_look = Vector2.ZERO
 	var yaw := atan2(-direction.x, -direction.z)
@@ -375,4 +389,4 @@ func command(delta: float) -> Vector3:
 	pilot.rotation.y += clampf(angle_difference(pilot.rotation.y, yaw), -delta * 1.8, delta * 1.8)
 	pilot.rotation.x = move_toward(pilot.rotation.x, pitch, delta * 1.8)
 	status = "DETOUR" if route.size() > 1 else "FLYING"
-	return pilot.global_basis.inverse() * desired / pilot.cruise_speed
+	return pilot.global_basis.inverse() * desired / limit

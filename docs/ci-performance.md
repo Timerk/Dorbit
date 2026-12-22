@@ -312,7 +312,9 @@ while preserving resource references. The package contains the pinned Linux
 release runtime, PCK and existing service/provisioning helpers, without source
 art or an editor/import cache. `tools/server.sh run` starts the exported runtime
 directly; local source runs and older releases retain their existing import path.
-CI compares source/exported protocol, ship data and all 30 obstacle colliders,
-checks clean startup/restart without source assets, and exercises Linux
-shutdown/save safety against the exported executable. No VPS service unit change
+CI compares the protocol, ship data and every static collision shape between
+the source project and exported server. It checks the original asteroids and
+station separately from each sector's field debris, hub and survey sites.
+It also tests startup, restart, shutdown and save safety with the exported
+Linux executable in a clean directory without source assets. No VPS service unit change
 is required. New preview branches must include this export support.
