@@ -378,7 +378,7 @@ func add_probes() -> void:
 func add_wreck_probe(model: Node3D, location: Vector3) -> void:
 	HullFracture.prepare(model)
 	var wreck := HullFracture.rehearsal(model)
-	wreck.name = "WarmupExtraWreck%d" % probes.size()
+	wreck.name = "WarmupWreck%d" % probes.size()
 	sector.add_child(wreck)
 	wreck.global_position = location
 	probes.append(wreck)
