@@ -1043,6 +1043,10 @@ func draw_context() -> void:
 	if not run.is_empty():
 		messages.append(run)
 		ids.append("gate_run")
+	var assault := AssaultHud.away_notice(sector)
+	if not assault.is_empty():
+		messages.append(assault)
+		ids.append("assault")
 	if CargoResources.units(sector.cargo) >= sector.cargo_capacity:
 		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
 		ids.append("cargo_full")
@@ -1288,6 +1292,7 @@ func draw_flight() -> void:
 		layout.end_draw(self)
 	draw_context()
 	draw_gate_countdown()
+	AssaultHud.draw(self)
 	draw_performance()
 	if netcode.visible:
 		marker_labels.append(layout.rect_for("netcode"))
@@ -1332,6 +1337,7 @@ func draw_flight() -> void:
 	if is_instance_valid(sector.target) and sector.target is Alien:
 		alien_marker(sector.target as Alien)
 	draw_gate_parts()
+	AssaultHud.draw_markers(self)
 	var story := sector.story_state()
 	var site := sector.story_site()
 	if not site.is_empty():
@@ -1868,7 +1874,7 @@ func draw_target_panel() -> void:
 func target_readout(rect: Rect2, enemy: Alien, unit: float, compact: bool) -> void:
 	var hit := maxf(target_hull.flash, target_shield.flash) / HudMeter.FLASH_TIME
 	var settle := ease(lock_time / LOCK_TIME, 0.35)
-	var title := "%s %d" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1]
+	var title := StationAssault.contact_name(enemy).to_upper()
 	var at := rect.position
 	var right := rect.end.x - 6 * unit
 	var distance := "%d m" % sector.player.global_position.distance_to(enemy.global_position)
@@ -1924,7 +1930,7 @@ func readout_status_height(width: float, unit: float) -> float:
 
 
 func alien_marker(enemy: Alien) -> void:
-	marker(enemy.global_position, "HOSTILE %s %d%s" % [enemy.kind.to_upper(), enemy.alien_id % 100 + 1, " / RETURNING" if enemy.returning else ""], AMBER if sector.target == enemy else enemy.tuning()["color"], sector.target == enemy, enemy, sector.target == enemy)
+	marker(enemy.global_position, "HOSTILE %s%s" % [StationAssault.contact_name(enemy).to_upper(), " / RETURNING" if enemy.returning else ""], AMBER if sector.target == enemy else enemy.tuning()["color"], sector.target == enemy, enemy, sector.target == enemy)
 
 
 func boundary_remaining() -> float:

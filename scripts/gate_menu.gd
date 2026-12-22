@@ -18,6 +18,7 @@ var rewards: Label
 var run_label: Label
 var assemble_button: Button
 var preview_button: Button
+var assault_button: Button
 var operation_title: Label
 var portrait: TextureRect
 var contact: Label
@@ -88,6 +89,8 @@ func _ready() -> void:
 	StationUi.primary(assemble_button)
 	preview_button = StationUi.button(gate_rows, "Preview: open gate without parts", func(): act("gate_preview"))
 	preview_button.hide()
+	assault_button = StationUi.button(gate_rows, "Preview: start a station assault", func(): act("assault_preview"))
+	assault_button.hide()
 
 	var operation := StationUi.card(body)
 	operation.custom_minimum_size.x = 420
@@ -215,7 +218,7 @@ func update_operation(data: Dictionary, operation: Dictionary) -> void:
 
 
 func act(action: String) -> void:
-	var button := {"gate_assemble": assemble_button, "gate_preview": preview_button, "gate_signal": accept_button}[action] as Button
+	var button := {"gate_assemble": assemble_button, "gate_preview": preview_button, "assault_preview": assault_button, "gate_signal": accept_button}[action] as Button
 	if not button.disabled and button.visible:
 		sector.session.combat.request_station(action, selected)
 
@@ -279,6 +282,9 @@ func _process(_delta: float) -> void:
 	assemble_button.tooltip_text = reason if not reason.is_empty() else "Consumes %d parts and opens the gate for everyone near Outpost 01." % required
 	preview_button.visible = not StationUi.offline_preview(sector) and sector.session.combat.preview_tools_available
 	preview_button.disabled = not station.is_empty() or run.get("active", false)
+	assault_button.visible = preview_button.visible
+	assault_button.disabled = not station.is_empty() or sector.session.combat.assault_summary.get("active", false)
+	assault_button.tooltip_text = "Starts the Outpost 01 defense event for everyone after a short warning."
 	preview_button.tooltip_text = "Opens the gate on an authorized preview server without consuming parts."
 	update_operation(data, definition["signal"])
 	var accept_reason := station if not station.is_empty() else GalaxyGates.accept_blocker(data, selected)

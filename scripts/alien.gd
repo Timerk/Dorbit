@@ -22,6 +22,9 @@ const VISUAL_DIAMETERS := {
 	"Husk": 9.5,
 	"Bulwark": 12.0,
 	"Siegebreaker": 12.0,
+	# Station assault ships reuse the Overlord and Skirmisher hulls.
+	"Harbinger": 17.013710,
+	"Shield Drone": 9.289846,
 }
 # The surviving edges of a confirmed wreck keep the contact's flight paint.
 const FLIGHT_RIMS := {
@@ -49,6 +52,8 @@ const VISUAL_SCALE := {
 	"Wisp": 1.1,
 	"Veilcaster": 2.6,
 	"Ascendant": 11.0,
+	"Harbinger": 5.5,
+	"Shield Drone": 0.9,
 }
 const TYPES := {
 	"Scout": {"hull": 1000.0, "shield": 500.0, "damage": 1500.0, "interval": 0.85, "range": 205.0, "speed": 29.0, "detection": 230.0, "leash": 210.0, "reward": 300, "respawn": 10.0, "scale": Vector3(0.7, 0.7, 0.85), "color": Color("ffc875")},
@@ -72,6 +77,9 @@ const TYPES := {
 	"Wisp": {"hull": 14000.0, "shield": 9000.0, "damage": 7000.0, "interval": 0.7, "range": 240.0, "speed": 40.0, "detection": 2400.0, "leash": 5000.0, "reward": 6000, "respawn": 0.0, "scale": Vector3(0.8, 0.5, 1.3), "color": Color("4fe3d2")},
 	"Veilcaster": {"hull": 70000.0, "shield": 40000.0, "damage": 24000.0, "interval": 0.85, "range": 270.0, "speed": 14.0, "detection": 2400.0, "leash": 5000.0, "reward": 30000, "respawn": 0.0, "scale": Vector3(1.1, 1.6, 1.1), "color": Color("2fa8c9")},
 	"Ascendant": {"hull": 1000000.0, "shield": 500000.0, "damage": 50000.0, "interval": 0.5, "range": 270.0, "speed": 2.0, "detection": 2400.0, "leash": 5000.0, "reward": 600000, "respawn": 0.0, "scale": Vector3(1.0, 1.8, 1.0), "color": Color("a6fff2"), "radius": 26.0},
+	# Station assault only; see StationAssault, which moves their homes and scales the Harbinger.
+	"Harbinger": {"hull": 70000.0, "shield": 30000.0, "damage": 4500.0, "interval": 0.9, "range": 280.0, "speed": 13.0, "detection": 320.0, "leash": 5000.0, "reward": 10000, "respawn": 0.0, "scale": Vector3(2.4, 2.0, 1.8), "color": Color("ff4d5e"), "radius": 18.0, "model": "Overlord"},
+	"Shield Drone": {"hull": 1500.0, "shield": 750.0, "damage": 1200.0, "interval": 1.1, "range": 200.0, "speed": 34.0, "detection": 220.0, "leash": 5000.0, "reward": 400, "respawn": 0.0, "scale": Vector3(0.6, 0.6, 0.8), "color": Color("ff9fd0"), "model": "Skirmisher"},
 }
 
 var alien_id: int = 0
@@ -118,7 +126,7 @@ static func model_scene(alien_kind: String) -> Node3D:
 			if part.mesh is BoxMesh:
 				part.material_override = surface
 		return root
-	var scene: PackedScene = load("res://assets/aliens/%s.glb" % alien_kind.to_lower())
+	var scene: PackedScene = load("res://assets/aliens/%s.glb" % str(TYPES[alien_kind].get("model", alien_kind)).to_lower())
 	var instance := scene.instantiate() as Node3D
 	instance.scale *= float(VISUAL_SCALE[alien_kind])
 	var korrath: bool = alien_kind in GalaxyGates.info("korrath")["pool"]

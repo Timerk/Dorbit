@@ -107,7 +107,8 @@ static func choose_enemy(around: Vector3, aliens: Array, radius: float, current:
 
 
 static func available_enemy(candidate: Variant) -> bool:
-	return is_instance_valid(candidate) and candidate is Alien and candidate.alive and candidate.available()
+	return is_instance_valid(candidate) and candidate is Alien and candidate.alive and candidate.available() \
+		and not candidate.get_meta("barrier", false) # The assault's command ship, while its drones shield it.
 
 
 ## Where the wingman holds formation: by default off the leader's right wing, a

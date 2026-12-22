@@ -597,6 +597,32 @@ completed across the server jams that facility. Any pilot can restore service
 and earn a reward by holding within 42 m of its local beacon at 15 m/s or less
 for three seconds. Construction and personal progress survive interruptions.
 
+## Station assaults
+
+Once a server's Aegis hub is running, an alien fleet attacks Outpost 01 about once
+an hour. Pilots who finished Chapter 1 are called to defend it; newer pilots can
+carry on, because attackers leave them alone unless they shoot first.
+
+1. **Warning.** A three-minute countdown appears in flight, on the station console
+   and on other maps. Resupply, then launch. Red chevrons mark the first approach.
+2. **Waves.** Aliens go for three defense emitters outside the outpost, named
+   Alpha, Bravo and Charlie. Emitters under attack are red on the status plate.
+   Scouts hunt pilots while Sentinels and Heavies fire at the emitters. Shooting
+   an attacker draws its fire away from the emitter.
+3. **Harbinger.** Bring down the crimson command ship's shield, destroy the drones
+   that feed its barrier, then attack its exposed hull.
+4. **Aftermath.** Winning pays up to 60,000 CR, 4 RP and 5,000 Pulse IV, depending
+   on the waves you helped to clear. The last hit doesn't matter.
+
+If all three emitters fall, the outpost's local relay is jammed for ten minutes.
+Hold within 70 m of each wreck for six seconds to repair it sooner. The station,
+its services and your progress are never damaged. More nearby pilots bring
+bigger waves, up to five. Reconnecting keeps your contribution.
+
+On preview servers, allowed pilots can choose **Preview: start a station assault**
+on the Galaxy Gates page. `tests/station_assault_test.gd` covers the rules, and
+`tests/assault_playthrough.gd` flies a whole assault for screenshots.
+
 ## Hunting contracts
 
 Press C at Outpost 01 to accept repeatable hunts: 3 Scouts for 900 credits, 2 Sentinels for 4,500, and 1 Heavy for 30,000. They also award 1, 2 and 4 research points. All three can run together, with one active run of each offer. The final qualifying kill automatically pays its reward in flight and clears that hunt. The board and flight HUD track all active hunts. C or Esc returns to flight.

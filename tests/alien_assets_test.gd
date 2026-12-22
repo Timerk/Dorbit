@@ -119,7 +119,7 @@ func run() -> void:
 		var diameter := bounds.size.length()
 		check(not first and diameter > previous_diameter, kind + " is visually larger than every weaker alien")
 		previous_diameter = diameter
-		check(is_equal_approx((alien.get_child(0) as CollisionShape3D).shape.radius, 2.2)
+		check(is_equal_approx((alien.get_child(0) as CollisionShape3D).shape.radius, float(Alien.TYPES[kind].get("radius", 2.2)))
 			and alien.hull == Alien.TYPES[kind]["hull"] and alien.shield == Alien.TYPES[kind]["shield"]
 			and alien.laser_damage == Alien.TYPES[kind]["damage"], kind + " enlargement preserves collider and combat tuning")
 		if kind in ["Marauder", "Warden"]:
