@@ -78,7 +78,7 @@ static func open(parent: Sector, id: String, event: Dictionary) -> AttackWarning
 	parent.add_child(warning)
 	warning.global_position = alien.global_position
 	warning.add_to_group("attack_warnings")
-	var size := SectorVisuals.shield_radius(alien)
+	var size := hull_size(alien)
 	warning.core = warning.glow(Vector3.ONE * size, WIND_COLOR)
 	warning.core.set_instance_shader_parameter("star", true)
 	warning.core.set_instance_shader_parameter("energy", 2.0)
@@ -86,6 +86,12 @@ static func open(parent: Sector, id: String, event: Dictionary) -> AttackWarning
 		warning.ring = warning.glow(Vector3.ONE * size * 5.0, WIND_COLOR)
 		warning.ring.set_instance_shader_parameter("ring", true)
 	return warning
+
+
+## Mean half axis of the alien's drawn shield, so the glow matches its hull.
+static func hull_size(alien: Alien) -> float:
+	var axes: Vector3 = Alien.SHIELD_RADII[alien.kind]
+	return (axes.x + axes.y + axes.z) / 3.0 * float(Alien.VISUAL_SCALE[alien.kind])
 
 
 func glow(size: Vector3, color: Color) -> MeshInstance3D:
@@ -220,7 +226,7 @@ func _process(delta: float) -> void:
 		if ring != null:
 			ring.set_instance_shader_parameter("opacity", opacity * (0.3 + 0.7 * charge))
 			if not sector.settings.reduce_motion:
-				var size := SectorVisuals.shield_radius(alien) * lerpf(6.0, 1.6, charge) if is_instance_valid(alien) else 1.0
+				var size := hull_size(alien) * lerpf(6.0, 1.6, charge) if is_instance_valid(alien) else 1.0
 				ring.scale = Vector3(size, size, 1.0)
 		return
 	var flight := age - Alien.Attacks.LOCK
