@@ -354,7 +354,12 @@ benchmarked separately:
   frame.
 - Every rocket built new body and nose meshes and materials; they are shared.
 
-Run it with `--headless --path . --script res://tests/ledger_commit_benchmark.gd`.
+Run it in a disposable profile, as the test guard requires:
+
+```
+export APPDATA="$(mktemp -d)" XDG_DATA_HOME="$APPDATA" DORBIT_TEST_PROFILE=isolated
+godot --headless --path . --script res://tests/ledger_commit_benchmark.gd
+```
 
 ## Dedicated server performance workload
 

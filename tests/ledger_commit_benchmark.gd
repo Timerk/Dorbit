@@ -3,13 +3,19 @@ extends SceneTree
 ## A server ledger keeps every registered pilot, so a save that touches one
 ## pilot should not cost more as offline pilots accumulate. No thresholds.
 ##
+## Run it in a disposable profile (see PERFORMANCE.md):
 ##   godot --headless --path . --script res://tests/ledger_commit_benchmark.gd
+
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
 
 const SIZES := [10, 100, 500]
 const SAMPLES := 40
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	var root := ProjectSettings.globalize_path("user://ledger-commit-benchmark-%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(root)
 	var failed := false
