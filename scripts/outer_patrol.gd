@@ -30,7 +30,7 @@ const SET_PIECE := [
 	["bench", Vector3(330, -262, 520), Vector3(-4, 208, 12), Vector3(118, 92, 104)],
 	["boulder-a", Vector3(118, -232, 590), Vector3(20, 40, 8), 26.0],
 	["boulder-c", Vector3(150, -262, 700), Vector3(8, 130, -14), 34.0],
-	["fin", Vector3(268, -196, 470), Vector3(10, 70, -22), 58.0],
+	["fin", Vector3(268, -246, 470), Vector3(10, 70, -22), 58.0],
 	# The far wall of the same cut, stepping down towards the planet.
 	["bench", Vector3(250, -250, 180), Vector3(4, 150, 10), Vector3(120, 84, 100)],
 	["ledge", Vector3(150, -226, 60), Vector3(-6, 300, 8), Vector3(84, 60, 78)],
@@ -43,8 +43,8 @@ const SET_PIECE := [
 	["fin", Vector3(-330, -240, 180), Vector3(8, 120, 20), 52.0],
 	# Broken pillars that frame the wheel from the lane.
 	["fin", Vector3(-96, 118, 330), Vector3(16, 40, 24), 36.0],
-	["boulder-b", Vector3(-118, 72, 268), Vector3(40, 10, 30), 17.0],
-	["boulder-a", Vector3(136, 88, 250), Vector3(24, 60, -20), 22.0],
+	["boulder-b", Vector3(-96, 41, 290), Vector3(40, 10, 30), 17.0],
+	["boulder-a", Vector3(157, 131, 254), Vector3(24, 60, -20), 22.0],
 ]
 ## Banks beyond the lane and around the hunting grounds: [centre, half-extents,
 ## large rocks, small rocks, size of the largest].
@@ -73,8 +73,8 @@ const SPALL := [
 	[Vector3(190, -150, 590), Vector3(130, 50, 130), 130, 6.0],
 	[Vector3(-230, -210, 400), Vector3(130, 50, 130), 130, 6.0],
 	[Vector3(200, -160, 160), Vector3(130, 60, 150), 110, 6.5],
-	[Vector3(-100, 92, 300), Vector3(60, 60, 80), 60, 4.5],
-	[Vector3(130, 78, 260), Vector3(60, 60, 90), 60, 4.5],
+	[Vector3(-98, 84, 306), Vector3(60, 60, 80), 60, 4.5],
+	[Vector3(155, 122, 262), Vector3(60, 60, 90), 60, 4.5],
 	[Vector3(0, -40, 420), Vector3(150, 110, 330), 150, 3.0],
 ]
 ## Dust sheets: [centre, width, height, strength].
@@ -295,6 +295,47 @@ static func dress_grit(grit: MultiMeshInstance3D) -> void:
 	finish.set_shader_parameter("fresh", GRIT.lightened(0.18))
 	finish.set_shader_parameter("scatter", GRIT_SCATTER)
 	finish.set_shader_parameter("rim", Vector3(0.12, 0.065, 0.028))
+
+
+## Tiny stand-ins with the vertex layouts of the real thing, drawn behind the
+## menu so the first jump to M2 finds these shaders compiled. No textures needed.
+static func warm_probe() -> Node3D:
+	var probe := Node3D.new()
+	for entry: Array in [
+		["boulder-b", preload("res://shaders/sandstone.gdshader")],
+		["boulder-b", preload("res://shaders/sandstone_passable.gdshader")],
+		["boulder-b", preload("res://shaders/sandstone_far.gdshader")],
+		["cutter", preload("res://shaders/patrol_machine.gdshader")],
+		["cutter", preload("res://shaders/patrol_shell.gdshader")],
+		["cutter", preload("res://shaders/patrol_quarry.gdshader")],
+	]:
+		var stand_in := MeshInstance3D.new()
+		stand_in.mesh = body(entry[0])
+		probe.add_child(stand_in)
+		dab(stand_in, entry[1])
+	for entry: Array in [
+		[body("boulder-b-far"), preload("res://shaders/sandstone_far.gdshader")],
+		[BoxMesh.new(), preload("res://shaders/patrol_works.gdshader")],
+	]:
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.use_colors = true
+		batch.mesh = entry[0]
+		batch.instance_count = 1
+		batch.set_instance_transform(0, Transform3D.IDENTITY)
+		var stand_in := MultiMeshInstance3D.new()
+		stand_in.multimesh = batch
+		probe.add_child(stand_in)
+		dab(stand_in, entry[1])
+	return probe
+
+
+static func dab(stand_in: GeometryInstance3D, shader: Shader) -> void:
+	var finish := ShaderMaterial.new()
+	finish.shader = shader
+	stand_in.material_override = finish
+	stand_in.scale = Vector3.ONE * 0.05
+	stand_in.position.x = (stand_in.get_index() - 3) * 0.12
 
 
 func populate() -> void:
