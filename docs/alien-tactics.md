@@ -67,7 +67,7 @@ The [progression playtest](../tests/progression_playthrough.gd) flies a new Waym
 | Build | Fitted | Time to fit | Median | Rescues per pilot |
 | --- | ---: | --- | ---: | --- |
 | `main` at `c4c7561b` | 5 of 6 | 14.8, 15.1, 15.1, 15.3, 28.5 min | 15.1 min | 1, 3, 1, 1, 12; 1 in the failed run |
-| Dodgeable combat | 6 of 6 | 11.9, 12.5, 12.7, 12.9, 13.3, 13.6 min | 12.8 min | 2, 1, 0, 0, 0, 0 |
+| Dodgeable combat | 6 of 6 | 11.9, 12.5, 12.7, 12.9, 13.3, 13.6 min | 12.8 min | 2, 0, 0, 1, 0, 0 |
 
 Every pilot beat its Scouts with the starter ship. Don't read the difference as a speedup. Alien homes are random, and most rescues followed a Scout that happened to patrol beside a Heavy or a Sentinel. Those guards already destroyed starter ships with lasers alone on `main`. An earlier set of three pilots on the tactics build had no rescues and a 13.4-minute median. The failed run on `main` ended when the autopilot reported a blocked route for two minutes.
 
