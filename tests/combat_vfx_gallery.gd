@@ -232,6 +232,9 @@ func film_kill(kind: String) -> void:
 	var span := SectorVisuals.destruction_size(victim)
 	var distance := float(kill_range.trim_suffix("x")) * (span if kill_range.ends_with("x") else 1.0)
 	victim.position = player.position + Vector3.FORWARD * distance
+	if victim is Alien:
+		# Beyond its leash an alien ignores damage.
+		(victim as Alien).home_position = victim.position
 	player.look_at(victim.position - Vector3.UP * distance * 0.02)
 	victim.look_at(player.position)
 	victim.rotate_y(0.7)
