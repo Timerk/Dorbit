@@ -9,7 +9,7 @@ const LAUNCH_CONFIRMATION := "Launched at Outpost 01."
 const INPUT_TIMEOUT_TICKS: int = InputBuffer.TIMEOUT_TICKS
 const CONNECT_TIMEOUT: float = 10.0
 # Bump when packet contents or shared physics change without an RPC signature change.
-const NETWORK_SCHEMA: int = 30
+const NETWORK_SCHEMA: int = 32
 ## ENet packet throttle for every server/client peer: [interval ms,
 ## acceleration, deceleration]. ENet's default deceleration (2) discards
 ## unreliable packets at the sender whenever one round trip exceeds the
@@ -1141,7 +1141,7 @@ func tick(delta: float) -> void:
 			benchmark_phases["industry_us"] = Time.get_ticks_usec() - phase_started
 			phase_started = Time.get_ticks_usec()
 		if not sector.dedicated_server and sector.player.alive:
-			sector.player.fly_command(delta, movement, boost, sector.read_cruise())
+			sector.player.fly_command(delta, movement, boost, sector.read_cruise(), sector.read_evade())
 		for id: int in ships:
 			var ship := ships[id]
 			if ship.get_meta("docked", false):
@@ -1217,6 +1217,17 @@ static func draw_sample(node: Node3D, buffer: SnapshotBuffer, render_tick: float
 	counts[3] += buffer.underruns - underruns
 
 
+## Client: the server tick that will apply the input being predicted now. The
+## local ship is drawn on this timeline, so attacks drawn on it reach the ship
+## when the server judges them.
+func predicted_tick() -> float:
+	if multiplayer.is_server():
+		return server_tick
+	# A snapshot waiting for reconciliation already names its own input.
+	var ack: int = prediction.authoritative.get("ack", prediction.last_ack)
+	return net_stats.server_tick + maxi(0, prediction.next_seq - 1 - ack)
+
+
 ## Client: moves a world-space effect point the server placed at an entity's
 ## position onto where that entity is drawn. Remote entities are drawn about
 ## ServerClock.INTERPOLATION_DELAY in the past and the local ship ahead of the
@@ -1270,7 +1281,7 @@ func simulate_pilot(id: int, delta: float) -> void:
 		ship.sim_rotation = ship.rotation
 	# Idle pilots hold their facing and brake.
 	var cruise: bool = input.get("cruise", false) and not combat.remote_firing(id)
-	ship.simulate_input(delta, movement, input.get("boost", false), input.get("facing", ship.rotation), cruise)
+	ship.simulate_input(delta, movement, input.get("boost", false), input.get("facing", ship.rotation), cruise, input.get("evade", false))
 	ship.rotation = ship.sim_rotation
 	ship.present_motion(delta, movement)
 
@@ -1286,7 +1297,7 @@ func predict_local(delta: float, movement: Vector3, boost: bool) -> void:
 			send_snapshot_ack()
 		return
 	prediction.reconcile(ship, delta, net_stats)
-	prediction.predict(ship, delta, movement, boost, sector.read_cruise())
+	prediction.predict(ship, delta, movement, boost, sector.read_cruise(), sector.read_evade())
 	net_stats.inputs_sent += 1
 	if prediction.client_tick % FlightPrediction.SEND_INTERVAL_TICKS == 0:
 		var enemy := sector.target as Alien
@@ -1325,6 +1336,8 @@ func clear_commands(id: int) -> void:
 	if ships.has(id):
 		ships[id].cruising = false
 		ships[id].cruise_braking = false
+		ships[id].evade_ticks = 0
+		ships[id].evade_cooldown = 0
 	if input_buffers.has(id):
 		input_buffers[id].reset()
 
@@ -1416,6 +1429,8 @@ func owner_extras(id: int) -> Dictionary:
 	var extras := {"rounds": combat.ammo_rounds(id), "rockets": ship.rockets.state(), "turn_budget": ship.turn_budget}
 	extras["cruising"] = ship.cruising
 	extras["cruise_braking"] = ship.cruise_braking
+	extras["evade_ticks"] = ship.evade_ticks
+	extras["evade_cooldown"] = ship.evade_cooldown
 	extras["attack_locked"] = ship.time_since_attack < Pilot.DRIVE_LOCKOUT
 	if input_buffers.has(id):
 		var buffer := input_buffers[id]
@@ -1479,7 +1494,7 @@ func flight_inputs(packet: PackedByteArray) -> void:
 		return
 	var buffer: InputBuffer = input_buffers.get_or_add(id, InputBuffer.new())
 	for input: Dictionary in decoded["inputs"]:
-		buffer.receive(input["seq"], {"movement": input["movement"].limit_length(), "boost": input["boost"], "cruise": input["cruise"], "facing": input["facing"]})
+		buffer.receive(input["seq"], {"movement": input["movement"].limit_length(), "boost": input["boost"], "cruise": input["cruise"], "evade": input["evade"], "facing": input["facing"]})
 	var newest: Dictionary = decoded["inputs"][-1]
 	if newest["seq"] >= int(commands.get(id, {}).get("seq", -1)):
 		commands[id] = {
@@ -1590,7 +1605,7 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 		else:
 			var authoritative := {"position": data["position"], "rotation": data["rotation"], "energy": data["energy"],
 				"velocity": data["velocity"] if ship.alive else Vector3.ZERO}
-			for key: String in ["ack", "input_depth", "turn_budget", "cruising", "cruise_braking", "attack_locked"]:
+			for key: String in ["ack", "input_depth", "turn_budget", "cruising", "cruise_braking", "evade_ticks", "evade_cooldown", "attack_locked"]:
 				if data.has(key):
 					authoritative[key] = data[key]
 			if reset or not received_snapshot:
@@ -1603,6 +1618,8 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 				ship.turn_budget = authoritative.get("turn_budget", ship.turn_budget)
 				ship.cruising = authoritative.get("cruising", false)
 				ship.cruise_braking = authoritative.get("cruise_braking", false)
+				ship.evade_ticks = authoritative.get("evade_ticks", 0)
+				ship.evade_cooldown = authoritative.get("evade_cooldown", 0)
 				ship.attack_locked = authoritative.get("attack_locked", false)
 				prediction.last_ack = maxi(prediction.last_ack, int(authoritative.get("ack", 0)))
 			else:
@@ -1631,6 +1648,7 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 	clear_jump_cover()
 	if not sector.dedicated_server:
 		CombatVfx.reset(sector)
+		AttackWarning.reset(sector)
 	if local and is_instance_valid(local_authority) and not local_authority.failure().is_empty():
 		message = local_authority.failure()
 	if active and sector.dedicated_server and not combat.flush_boosts():
@@ -1997,6 +2015,7 @@ func finish_local_jump(local_relay: bool = false) -> void:
 	sector.activate_map(sector.player.map_id)
 	sector.set_paused(false)
 	CombatVfx.reset(sector)
+	AttackWarning.reset(sector)
 	var arena := GalaxyGates.for_map(sector.map_id)
 	if local_relay:
 		sector.notify("Local transit complete  /  %s" % ExpeditionSites.NAMES[sector.map_id])

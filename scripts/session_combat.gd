@@ -144,6 +144,7 @@ func begin() -> void:
 	var sector := session.sector
 	if not sector.dedicated_server:
 		CombatVfx.reset(sector) # A new session world starts without leftover presentation.
+		AttackWarning.reset(sector)
 	sector.active_contracts = {}
 	solo = {"credits": sector.credits, "kills": sector.kills, "stage": sector.objective_stage, "cargo": sector.cargo.duplicate(true)}
 	if not sector.dedicated_server:
@@ -993,6 +994,14 @@ func show_laser(start: Vector3, finish: Vector3, hostile: bool, ammo_type: Strin
 	if session.active and not session.sector.dedicated_server and session.receives_map(visit):
 		var local_shot := not hostile and session.sector.audio.matches_launch(start)
 		SectorVisuals.laser(session.sector, session.drawn_point(start), session.drawn_point(finish), hostile, ammo_type, local_shot)
+
+
+## A stage of an alien's telegraphed attack. It is drawn on the local pilot's own
+## timeline, so a bolt reaches the ship when the server judges it.
+@rpc("authority", "call_local", "reliable")
+func show_attack(event: Dictionary, visit: int = -1) -> void:
+	if session.active and not session.sector.dedicated_server and session.receives_map(visit):
+		AttackWarning.present(session.sector, event, (session.predicted_tick() - float(event["tick"])) / ServerClock.TICK_RATE)
 
 
 @rpc("authority", "call_local", "reliable")

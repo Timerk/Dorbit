@@ -28,7 +28,7 @@ const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 const DIAMOND_TIPS := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 const CROSS := [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
-const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["cruise", "Cruise"], ["sector_map", "Map"], ["pause_game", "Menu"]]
+const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["evade", "Evade"], ["cruise", "Cruise"], ["sector_map", "Map"], ["pause_game", "Menu"]]
 const NO_FIT := []
 ## Seconds of the lock-on bracket animation and of the whole instrument entrance.
 const LOCK_TIME := 0.4
@@ -851,7 +851,7 @@ func refresh_control_hints(pixels: int) -> void:
 	control_hints_state = state
 	control_hints.clear()
 	for entry: Array in CONTROL_HINTS:
-		if entry[0] in ["cycle_target", "fire"] and step < Story.index("first_contact"):
+		if entry[0] in ["cycle_target", "fire", "evade"] and step < Story.index("first_contact"):
 			continue
 		if entry[0] == "cruise" and step < Story.chapter_start(2):
 			continue
@@ -1318,6 +1318,7 @@ func draw_flight() -> void:
 		if not idle_dot and core_alpha > 0.05:
 			for arc: Rect2 in core_bounds(center):
 				marker_symbols.append(arc)
+	AttackHud.reserve(self)
 	# The warning paints last, but contacts need its bounds before they draw.
 	var remaining := boundary_remaining()
 	if remaining != INF and layout.shown("radiation"):
@@ -1390,6 +1391,7 @@ func draw_flight() -> void:
 	if layout.begin_draw(self, "reticle"):
 		draw_reticle(center, idle_dot)
 		layout.end_draw(self)
+	AttackHud.draw(self)
 	# Reserve the lock and navigation first. Routine captions can take the
 	# other side of a ship instead of pushing a confirmed hit out of view.
 	draw_pending_captions(true)

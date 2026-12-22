@@ -556,6 +556,24 @@ static func boost_burst(exhaust: ShipExhaust) -> void:
 		CameraShake.add(ship, 0.16)
 
 
+## The local pilot's evasive burst: thruster flares on the side it pushes from.
+static func evade(ship: Pilot) -> void:
+	var sector := SectorVisuals.sector_of(ship)
+	if sector == null:
+		return
+	SectorVisuals.sound(sector, "evade", ship.global_position, {"pilot": true})
+	CameraShake.add(ship, 0.12)
+	var effect := SectorVisuals.feedback_root(sector, ship.global_position, 0.35)
+	if effect == null:
+		return
+	effect.follow = weakref(ship)
+	var side := ship.velocity.slide(ship.global_basis.z).normalized()
+	for along: float in [-1.6, 1.6]:
+		var flare := SectorVisuals.glow(effect, ship.global_basis.z * along - side * 2.4, Vector2.ONE * 5.0, ShipExhaust.BOOST_GLOW_TINT, 0.3)
+		flare.set_instance_shader_parameter("star", true)
+		flare.set_instance_shader_parameter("energy", 2.2)
+
+
 ## Collected or expired loot vanishes in a short sparkle of its own colour.
 static func pickup_sparkle(parent: Node3D, location: Vector3, color: Color) -> void:
 	var effect := SectorVisuals.feedback_root(parent, location, 0.45)

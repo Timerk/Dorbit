@@ -17,14 +17,17 @@ const CLEAN_P95_ERROR := 0.02
 ## p95 0.005 m and max 0.63 m (one catch-up drop) over 12 seconds.
 const DEGRADED_MAX_ERROR := 3.0
 const DEGRADED_P95_ERROR := 0.25
+# An evasive burst in each half must replay exactly like ordinary flight.
 # Scripted input cycle: [seconds, actions, yaw radians per second].
 const PATTERN := [
-	[0.7, ["forward"], 0.0], [0.5, ["forward", "boost"], 0.0], [0.4, ["strafe_right"], 0.0],
+	[0.7, ["forward"], 0.0], [0.5, ["forward", "boost"], 0.0], [0.4, ["strafe_right", "evade"], 0.0],
 	[0.6, ["forward", "strafe_left"], 1.6], [0.4, [], 0.0],
-	[0.7, ["backward"], 0.0], [0.5, ["backward", "boost"], 0.0], [0.4, ["strafe_left"], 0.0],
+	[0.7, ["backward"], 0.0], [0.5, ["backward", "boost"], 0.0], [0.4, ["strafe_left", "evade"], 0.0],
 	[0.6, ["backward", "strafe_right"], -1.6], [0.4, [], 0.0],
 ]
-const ACTIONS := ["forward", "backward", "strafe_left", "strafe_right", "boost"]
+const ACTIONS := ["forward", "backward", "strafe_left", "strafe_right", "boost", "evade"]
+
+var evades := 0
 
 
 func run() -> void:
@@ -51,6 +54,7 @@ func run() -> void:
 	# Clean link: replays reproduce the prediction.
 	var clean := await measure(server, client, 2.0, 6.0)
 	print("Clean link: ", clean)
+	check(clean["evades"] >= 1, "The server applies the pilot's evasive bursts (%d)" % clean["evades"])
 	check(clean["reconciliations"] > 60, "Snapshots reconcile the local ship repeatedly")
 	check(clean["error_p95"] <= CLEAN_P95_ERROR and clean["error_max"] <= CLEAN_MAX_ERROR, "Without added delay the replay matches the prediction (p95 %.4f m, max %.3f m)" % [clean["error_p95"], clean["error_max"]])
 	check(clean["inputs"]["lost"] == 0 and clean["inputs"]["applied"] > 300, "Every input is applied without delay or loss")
@@ -87,6 +91,7 @@ func run() -> void:
 	var degraded := await measure(server, client, 3.0, 12.0)
 	print("150 ± 30 ms, 5% loss: ", degraded)
 	check(degraded["relay_dropped"] > 20, "The relay drops datagrams in both directions")
+	check(degraded["evades"] >= 3, "A lossy link does not swallow an evasive burst (%d)" % degraded["evades"])
 	check(degraded["replay_max"] >= 9, "Reconciliation replays a round trip of inputs")
 	check(degraded["error_p95"] <= DEGRADED_P95_ERROR and degraded["error_max"] <= DEGRADED_MAX_ERROR, "Corrections stay bounded at 150 ± 30 ms with 5%% loss (p95 %.3f m, max %.3f m)" % [degraded["error_p95"], degraded["error_max"]])
 	check(degraded["inputs"]["lost"] == 0 and degraded["inputs"]["late"] == 0, "Redundant input packets lose no inputs")
@@ -138,6 +143,7 @@ func measure(server: Sector, client: Sector, warm_up: float, seconds: float) -> 
 	var net := client.session.net_stats
 	net.reset_extremes()
 	net.keep_samples = true
+	evades = 0
 	client.session.net_simulator.reset_stats()
 	var before: Dictionary = server.session.input_buffers[id].counters()
 	await fly(server, client, seconds)
@@ -146,13 +152,16 @@ func measure(server: Sector, client: Sector, warm_up: float, seconds: float) -> 
 	for key: String in inputs:
 		inputs[key] -= before[key]
 	var relay: Dictionary = client.session.net_simulator.stats()
-	return {"reconciliations": net.error_samples.size(), "error_p95": NetStats.percentile(net.error_samples, 0.95),
+	return {"evades": evades, "reconciliations": net.error_samples.size(), "error_p95": NetStats.percentile(net.error_samples, 0.95),
 		"error_max": net.max_error_m, "error_mean": NetStats.mean(net.error_samples), "offset_max": net.max_offset_m,
 		"replay_max": net.max_replayed_ticks, "inputs": inputs,
 		"relay_dropped": relay["up"]["dropped_packets"] + relay["down"]["dropped_packets"]}
 
 
+## Counts bursts the server applied while flying the pattern.
 func fly(server: Sector, client: Sector, seconds: float) -> void:
+	var remote := server.session.ships[client.multiplayer.get_unique_id()]
+	var cooldown := remote.evade_cooldown
 	var cycle := 0.0
 	for segment: Array in PATTERN:
 		cycle += segment[0]
@@ -175,6 +184,9 @@ func fly(server: Sector, client: Sector, seconds: float) -> void:
 		client.player.pending_look.x += segment[2] * (now - last) / 1000.0
 		last = now
 		keep_alive(server)
+		if remote.evade_cooldown > cooldown:
+			evades += 1
+		cooldown = remote.evade_cooldown
 		await process_frame
 	release_inputs()
 

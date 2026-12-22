@@ -98,6 +98,7 @@ func interceptor() -> void:
 
 func perimeter() -> void:
 	var heavy := spawn("Heavy", 4)
+	heavy.attack.cooldown = INF # Movement only; a wind-up would hold it still.
 	pilot.position = heavy.position + Vector3.FORWARD * 210
 	for tick in 600:
 		heavy.fly(DT, pilot, Vector3.ZERO)

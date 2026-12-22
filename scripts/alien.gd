@@ -1,10 +1,14 @@
 class_name Alien
 extends SpaceShip
 
+## Every stage of a telegraphed attack, for presentation only.
+signal attacked(event: Dictionary, target: Pilot)
+
 const RETURN_TIMEOUT: float = 30.0
 const HULL_RESET_DELAY: float = 30.0
 const ACCELERATION := 22.0
 const Tactics := preload("res://scripts/alien_tactics.gd")
+const Attacks := preload("res://scripts/alien_attacks.gd")
 # Baked asset diameters, before presentation scaling; independent of colliders.
 const VISUAL_DIAMETERS := {
 	"Scout": 7.547966,
@@ -94,6 +98,7 @@ var contributors: Array[int] = []
 # Weapons outrange detection; whoever damaged this life stays a target while eligible.
 var last_attacker: Pilot = null
 var tactics := Tactics.new()
+var attack := new_attack()
 var snapshot_goal: Dictionary = {}
 ## Client: buffered snapshot transforms drawn by SessionCombat.interpolate().
 var snapshot_buffer := SnapshotBuffer.new()
@@ -262,12 +267,20 @@ func available() -> bool:
 	return alive and not returning
 
 
+func new_attack() -> Attacks:
+	var next := Attacks.new()
+	next.reported.connect(attacked.emit)
+	return next
+
+
 func reset_encounter(restore_health: bool = true) -> void:
 	life += 1
 	contributors.clear()
 	engaged = false
 	last_attacker = null
 	tactics = Tactics.new()
+	attack = new_attack()
+	collision_mask = 3
 	recovery_time = 0.0
 	if restore_health:
 		reset_health()
@@ -348,7 +361,9 @@ func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 			position = home_position
 			returning = false
 	if engaged:
-		destination = position + tactics.steer(self, player, delta)
+		var course := tactics.steer(self, player, delta)
+		attack.tick(self, player, delta)
+		destination = position if attack.aiming() else position + course
 		# Leave room to brake through a turn. A fleeing attacker beyond
 		# reach can still pull us past the leash and end the encounter.
 		var leash := float(tuning()["leash"])
@@ -356,9 +371,12 @@ func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 			var speed := float(tuning()["speed"])
 			var margin := speed * speed / (2.0 * ACCELERATION) + 2.0
 			destination = home_position + (destination - home_position).limit_length(leash - margin)
+	else:
+		attack.idle(self, delta)
 	var offset := destination - global_position
-	velocity = velocity.move_toward(offset.limit_length(1.0) * minf(float(tuning()["speed"]), offset.length()), delta * ACCELERATION)
-	var direction := tactics.aim if engaged else offset
+	if not attack.charging():
+		velocity = velocity.move_toward(offset.limit_length(1.0) * minf(float(tuning()["speed"]), offset.length()), delta * ACCELERATION)
+	var direction := offset if not engaged else attack.aim if attack.aiming() or attack.charging() else tactics.aim
 	if direction.length_squared() > 0.1:
 		var unit := direction.normalized()
 		var look_up := Vector3.UP
@@ -371,7 +389,8 @@ func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 		var desired := Basis.looking_at(direction, look_up)
 		global_basis = global_basis.slerp(desired, minf(1.0, delta * 3.0)).orthonormalized()
 	move_and_slide()
-	if engaged and tactics.can_fire and shot_cooldown <= 0.0:
+	attack.moved(self)
+	if engaged and not attack.busy() and tactics.can_fire and shot_cooldown <= 0.0:
 		if not try_fire(player) and tactics.sidestep <= 0.0 and tactics.phase == 0:
 			# An eligible, in-arc target in range was occluded by terrain
 			# or a wingmate. Keep moving to the same side for a full turn.

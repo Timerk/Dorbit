@@ -3,7 +3,7 @@ extends RefCounted
 ## Compact flight input packets from a client to the server.
 ##
 ## A client samples one input per physics tick (60 Hz): a per-connection
-## sequence number, its local tick, movement, boost, cruise and requested facing.
+## sequence number, its local tick, movement, boost, cruise, evade and requested facing.
 ## Every packet repeats the most recent unacknowledged inputs, so a lost packet
 ## costs nothing while a later one arrives. Sequence numbers in a packet are
 ## consecutive, so only the first is sent.
@@ -12,7 +12,7 @@ extends RefCounted
 ##   u8 flags (FIRE), u32 life, i32 encounter, i32 target, u32 client tick of
 ##   the newest input, u32 snapshot acknowledgement, u32 first sequence,
 ##   u8 count, then per input:
-##   3 x i8 movement (axis * 127), u16 yaw, i16 pitch, u8 flags (BOOST, CRUISE).
+##   3 x i8 movement (axis * 127), u16 yaw, i16 pitch, u8 flags (BOOST, CRUISE, EVADE).
 ## Acknowledgement zero means no snapshot. A nonzero acknowledgement can
 ## travel alone while the player is docked or waiting to respawn.
 ## Movement and facing are quantized here, and clients predict with the
@@ -21,6 +21,7 @@ extends RefCounted
 const FIRE := 1
 const BOOST := 1
 const CRUISE := 2
+const EVADE := 4
 ## Inputs per packet: at 30 packets per second (two inputs each) ten inputs
 ## cover a burst of four lost packets. A playtesting setting.
 const REDUNDANCY := 10
@@ -47,7 +48,7 @@ static func quantize_facing(angles: Vector3) -> Vector3:
 	return Vector3(pitch / PITCH_SCALE, yaw / YAW_SCALE - PI, 0.0)
 
 
-## `inputs` hold {seq, movement, boost, cruise, facing} with consecutive sequences.
+## `inputs` hold {seq, movement, boost, cruise, evade, facing} with consecutive sequences.
 static func encode(life: int, fire: bool, encounter: int, target: int, client_tick: int, inputs: Array, snapshot_ack: int = 0) -> PackedByteArray:
 	var buffer := StreamPeerBuffer.new()
 	buffer.put_u8(FIRE if fire else 0)
@@ -65,12 +66,12 @@ static func encode(life: int, fire: bool, encounter: int, target: int, client_ti
 		var facing: Vector3 = input["facing"]
 		buffer.put_u16(posmod(roundi((wrapf(facing.y, -PI, PI) + PI) * YAW_SCALE), 65536))
 		buffer.put_16(roundi(clampf(facing.x, -PITCH_LIMIT, PITCH_LIMIT) * PITCH_SCALE))
-		buffer.put_u8((BOOST if input["boost"] else 0) | (CRUISE if input.get("cruise", false) else 0))
+		buffer.put_u8((BOOST if input["boost"] else 0) | (CRUISE if input.get("cruise", false) else 0) | (EVADE if input.get("evade", false) else 0))
 	return buffer.data_array
 
 
 ## Returns {fire, life, encounter, target, tick, snapshot_ack, inputs: [{seq, movement,
-## boost, cruise, facing}]}, or {} for a malformed packet. Values are always finite
+## boost, cruise, evade, facing}]}, or {} for a malformed packet. Values are always finite
 ## and in range, whatever the sender wrote.
 static func decode(packet: PackedByteArray) -> Dictionary:
 	if packet.size() < HEADER_SIZE:
@@ -94,5 +95,5 @@ static func decode(packet: PackedByteArray) -> Dictionary:
 		var flags := buffer.get_u8()
 		result["inputs"].append({"seq": first + index, "movement": movement,
 			"facing": Vector3(pitch / PITCH_SCALE, yaw / YAW_SCALE - PI, 0.0),
-			"boost": flags & BOOST != 0, "cruise": flags & CRUISE != 0})
+			"boost": flags & BOOST != 0, "cruise": flags & CRUISE != 0, "evade": flags & EVADE != 0})
 	return result
