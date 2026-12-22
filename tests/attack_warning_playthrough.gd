@@ -39,6 +39,7 @@ func run() -> void:
 		sector.select_target(enemy)
 	await create_timer(1.5).timeout
 	sector.set_physics_process(true)
+	enemy.last_attacker = player
 	enemy.attack.cooldown = 0.6
 	print("Telegraph ", kind, " ", RenderingServer.get_current_rendering_method(), " quality ", sector.settings.effects_quality)
 	await warning_at("wind", func(warning: AttackWarning) -> bool: return not warning.locked and warning.progress() > 0.7)

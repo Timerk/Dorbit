@@ -60,6 +60,7 @@ func spawn(kind: String, distance: float) -> Alien:
 	arena.map_rosters[pilot.map_id][1] = enemy
 	arena.add_child(enemy)
 	pilot.position = enemy.position + Vector3.FORWARD * distance
+	enemy.last_attacker = pilot
 	events.clear()
 	enemy.attacked.connect(func(event: Dictionary, marked: Pilot) -> void: events.append(event.merged({"marked": marked})))
 	return enemy
@@ -182,6 +183,7 @@ func cover() -> void:
 			check(enemy.attack.state == Attacks.RECOVERING and enemy.attack.clock < -2.0, "A Scout that rams a rock is stunned")
 		enemy.reset_encounter()
 		events.clear()
+		enemy.last_attacker = pilot
 		enemy.position = enemy.home_position
 		enemy.look_at(pilot.position)
 		enemy.attack.cooldown = 0.0
@@ -227,6 +229,7 @@ func fairness() -> void:
 	second.map_id = pilot.map_id
 	second.position = first.position + Vector3.RIGHT * 60.0
 	second.home_position = second.position
+	second.last_attacker = pilot
 	arena.map_rosters[pilot.map_id][2] = second
 	arena.add_child(second)
 	var together := false
@@ -245,6 +248,12 @@ func fairness() -> void:
 	var far_ticks := until(far, "wind")
 	check(far_ticks >= 0 and far_ticks < near_ticks, "Staying out of laser range draws the long weapon sooner (%d and %d ticks)" % [far_ticks, near_ticks])
 	retire(far)
+	# Someone who only passes by is given time to leave.
+	near = spawn("Sentinel", 180.0)
+	near.last_attacker = null
+	var passing := until(near, "wind")
+	check(passing * DT > 5.0, "An alien nobody has attacked waits (%.1f s)" % (passing * DT))
+	retire(near)
 
 
 func burst() -> void:

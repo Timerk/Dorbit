@@ -38,6 +38,7 @@ func run() -> void:
 	remote.max_hull = 100000000.0
 	remote.hull = remote.max_hull
 	remote.position = sentinel.home_position + Vector3(0, 0, 170)
+	sentinel.last_attacker = remote
 	await create_timer(1.0).timeout
 
 	check(await wait_until(func(): return not client.attack_warnings.is_empty(), 12.0), "The client shows the wind-up")

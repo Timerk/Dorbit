@@ -22,6 +22,9 @@ const STUN := 2.5
 const FIRST_DELAY := 1.5
 ## A pilot sitting beyond an alien's lasers draws its long weapon this much sooner.
 const LONG_RANGE_HASTE := 2.0
+## Until someone damages this alien, its weapon readies at this rate: traffic
+## passing a guard meets its lasers, seldom its heaviest shot.
+const UNPROVOKED := 0.25
 ## Bolts leave room between neighbours, so slipping through a fan is possible.
 const FAN_SPREAD := 0.12
 ## Bosses use their long guns only against pilots outside the reach of their phases.
@@ -111,7 +114,7 @@ func tick(ship: Alien, pilot: Pilot, delta: float) -> void:
 			if ship.shot_cooldown > ship.laser_interval:
 				return
 			var distance := ship.position.distance_to(pilot.position)
-			cooldown -= delta * (LONG_RANGE_HASTE if distance > ship.laser_range else 1.0)
+			cooldown -= delta * (LONG_RANGE_HASTE if distance > ship.laser_range else 1.0) * (1.0 if is_instance_valid(ship.last_attacker) else UNPROVOKED)
 			if cooldown <= 0.0 and not begin(ship, pilot, data, distance):
 				cooldown = 0.25
 		WIND_UP:
