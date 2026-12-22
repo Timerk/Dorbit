@@ -605,6 +605,12 @@ any order, even during the prologue. The tracked case takes the Operations
 card and adds turquoise markers to your flight display. The campaign and
 your hunts keep progressing. Pause or switch cases at the station.
 
+The briefing plays when you return to flight. On the **Side quests** tab,
+choose **Listen** to hear the message on screen or **Flight log** to replay
+the signals you’ve recovered in that case. **Stop** ends a replay. After
+all three decisions, the last entry follows the selected outcome. The
+**Story dialogue** volume applies to these recordings too.
+
 * **One Breath Left** starts in M1. Stop near the transponder, then follow
   the pulse. Range and direction work with sound off. Port means left and
   starboard means right. Once you get a lock, hold within 32 m of the boat

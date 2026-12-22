@@ -233,6 +233,7 @@ func _process(delta: float) -> void:
 		hide_sites()
 		return
 	observe(story)
+	radio.observe_cases(SideQuests.state(sector.session.combat.inventory))
 	radio.observe_journal(Expedition.state(sector.session.combat.inventory))
 	radio.tick(delta, held)
 	if not comm_queue.is_empty() and radio.enabled() and radio.transmission.is_empty():

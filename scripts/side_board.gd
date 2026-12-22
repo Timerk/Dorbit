@@ -2,6 +2,8 @@ extends RefCounted
 ## Shares the station's briefing surface with campaign missions.
 const Q := preload("res://scripts/side_quests.gd")
 const UI := preload("res://scripts/station_ui.gd")
+const Dialogue := preload("res://scripts/side_dialogue.gd")
+var flight_log: Button
 var hud: FlightHud
 var tab: Button
 var rows: Array[Button] = []
@@ -16,6 +18,7 @@ var requested_revision := 0
 
 func build(owner: FlightHud, tabs: HBoxContainer, offers: VBoxContainer, right: VBoxContainer) -> void:
 	hud = owner
+	flight_log = UI.button(hud.story_listen.get_parent(), "Flight log", listen.bind(true))
 	tab = UI.button(tabs, "Side quests", open)
 	tabs.move_child(tab, 1)
 	tab.toggle_mode = true
@@ -56,7 +59,7 @@ func close() -> void:
 	for button in rows + choices:
 		button.hide()
 	action.hide()
-	hud.story_listen.show()
+	flight_log.hide()
 
 
 func state() -> Dictionary:
@@ -122,7 +125,15 @@ func refresh(blocker: String) -> void:
 	hud.contract_preview.hide()
 	hud.contract_accept.hide()
 	hud.contract_abandon.hide()
-	hud.story_listen.hide()
+	var radio := hud.sector.story_sites.radio
+	var current := Dialogue.panel(selected, data)
+	hud.story_listen.text = "Stop" if radio.replay_id == current[0] else "Listen"
+	hud.story_listen.disabled = combat.inventory.is_empty() or not radio.enabled()
+	hud.story_listen.tooltip_text = "Enable story dialogue in Audio settings" if hud.story_listen.disabled else "Play this message"
+	flight_log.visible = data.steps[selected] > 0
+	flight_log.disabled = hud.story_listen.disabled
+	flight_log.text = "Stop" if radio.replay_id == Dialogue.flight(selected, 0) else "Flight log"
+	flight_log.tooltip_text = hud.story_listen.tooltip_text if flight_log.disabled else "Replay recovered transmissions"
 	var done := 0
 	for i in rows.size():
 		var status := "Available"
@@ -162,7 +173,7 @@ func refresh(blocker: String) -> void:
 	elif ending != 0:
 		hud.contract_objective.text = "Resolved   /   " + entry.choices[ending - 1]
 		hud.story_briefing.text = entry.after[ending - 1]
-		hud.story_tip.text = epilogue(data) if done == Q.JOBS.size() else "Roll Call   /   Resolve all three cases to read the last entry."
+		hud.story_tip.text = Dialogue.epilogue(data) if done == Q.JOBS.size() else "Roll Call   /   Resolve all three cases to read the last entry."
 		hud.contract_reward.text = "Paid   /   " + payment(selected, ending)
 	else:
 		hud.contract_objective.text = entry.task
@@ -176,8 +187,13 @@ func refresh(blocker: String) -> void:
 	hud.contract_status.visible = not hud.contract_status.text.is_empty()
 
 
-func epilogue(data: Dictionary) -> String:
-	var name_on_door := "Mara" if data.endings[0] == 1 else "M. Brell"
-	var visitor := "a nurse from the convoy" if data.endings[1] == 1 else "a pilot from the secret crossing"
-	var sound := "Twenty-two voices sing the night shift in." if data.endings[2] == 1 else "For a whole minute nobody breaks the silence."
-	return "Last entry   /   %s and %s open the ferry canteen again. %s" % [name_on_door, visitor, sound]
+func listen(log_only := false) -> void:
+	var data := state()
+	var paths: Array[String] = []
+	if log_only:
+		for i in data.steps[selected]:
+			paths.append(Dialogue.flight(selected, i))
+	else:
+		paths = Dialogue.panel(selected, data)
+	if not paths.is_empty():
+		hud.sector.story_sites.radio.listen(paths)

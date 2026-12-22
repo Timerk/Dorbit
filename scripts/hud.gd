@@ -716,6 +716,9 @@ func update_contract_panel() -> void:
 
 
 func listen_to_story() -> void:
+	if side_board.visible:
+		side_board.listen()
+		return
 	var live := sector.story_state()
 	if live.is_empty() or story_selected < 0 or story_selected > int(live["step"]) or story_selected >= Story.STEPS.size():
 		return

@@ -1,5 +1,6 @@
 extends "res://tests/hunting_contracts_test.gd"
 ## Run with -- --mix-audio so a silent client exercises real stream playback.
+const Dialogue := preload("res://scripts/side_dialogue.gd")
 
 
 func recording(path: String) -> void:
@@ -12,6 +13,17 @@ func heard(radio: StoryRadio, path: String) -> bool:
 
 
 func run() -> void:
+	for job in SideQuests.JOBS.size():
+		recording(Dialogue.contact(job, "brief"))
+		recording(Dialogue.contact(job, "decision"))
+		for ending in [1, 2]:
+			recording(Dialogue.contact(job, "after", ending))
+		for leg in SideQuests.LENGTH[job]:
+			recording(Dialogue.flight(job, leg))
+	for a in [1, 2]:
+		for b in [1, 2]:
+			for c in [1, 2]:
+				recording(Dialogue.outcome(0, {"endings": [a, b, c]})[1])
 	for step: Dictionary in Story.STEPS:
 		for part in ["briefing", "done"]:
 			recording(StoryRadio.line(step, part))
@@ -91,6 +103,7 @@ func run() -> void:
 	pilot.audio.muted = false
 	await settle(0.1)
 	check(not radio.playing, "Restoring audio does not announce old journal records")
+	await roll_call(pilot, radio, inventory)
 	inventory["story"]["step"] = 10
 	await settle(0.1)
 	check(radio.playing and radio.stream.resource_path == StoryRadio.line(Story.STEPS[10], "briefing"), "A chapter skip goes straight to the new chapter")
@@ -117,3 +130,60 @@ func run() -> void:
 	await settle(0.1)
 	check(not radio.playing and radio.transmission.is_empty(), "Leaving the session clears all dialogue")
 	finish()
+
+
+func roll_call(pilot: Sector, radio: StoryRadio, inventory: Dictionary) -> void:
+	var cases := SideQuests.EMPTY.duplicate(true)
+	inventory.side_quests = cases
+	pilot.set_paused(true)
+	var board := pilot.hud.side_board
+	board.open()
+	board.select(2)
+	pilot.hud.story_listen.pressed.emit()
+	check(await heard(radio, Dialogue.contact(2, "brief")), "An available case can be previewed")
+	pilot.hud.story_listen.pressed.emit()
+	cases.tracked = 2
+	await settle(0.1)
+	check(radio.discoveries.is_empty(), "Tracking after a preview does not repeat it")
+	cases.tracked = 1
+	await settle(0.1)
+	cases.tracked = 0
+	await settle(0.1)
+	var first := Dialogue.contact(0, "brief")
+	check(not radio.playing and radio.discoveries == [first], "Only the selected case waits for launch")
+	pilot.set_paused(false)
+	check(await heard(radio, first), "Brell briefs the rescue in flight")
+	cases.steps[0] = 1
+	radio.seek(radio.stream.get_length() - 0.08)
+	check(await heard(radio, Dialogue.flight(0, 0)), "A confirmed checkpoint plays over the radio")
+	pilot.set_paused(true)
+	board.open()
+	board.flight_log.pressed.emit()
+	await settle(0.1)
+	check(radio.replay == [Dialogue.flight(0, 0)] and radio.discoveries.is_empty(), "Flight log only plays recovered audio and consumes the pending copy")
+	board.flight_log.pressed.emit()
+	cases.steps[0] = 2
+	await settle(0.1)
+	check(radio.discoveries == [Dialogue.flight(0, 1), Dialogue.contact(0, "decision")], "Mara speaks before the decision")
+	pilot.hud.story_listen.pressed.emit()
+	check(await heard(radio, Dialogue.contact(0, "decision")) and radio.replay.size() == 1, "The board plays the decision without either ending")
+	pilot.hud.story_listen.pressed.emit()
+	radio.clear()
+	cases.tracked = -1
+	cases.steps = SideQuests.LENGTH.duplicate()
+	cases.endings = [0, 1, 2]
+	await settle(0.1)
+	check(radio.discoveries.is_empty(), "Reconnecting does not announce the saved cases")
+	cases.endings[0] = 2
+	await settle(0.1)
+	var final := Dialogue.outcome(0, cases)
+	check(radio.discoveries == final and final.size() == 2, "Settling the last case queues only the chosen outcome and matching log")
+	pilot.hud.story_listen.pressed.emit()
+	check(await heard(radio, final[0]) and radio.discoveries.is_empty(), "Listen replays the chosen ending without a duplicate on resume")
+	radio.seek(radio.stream.get_length() - 0.08)
+	check(await heard(radio, final[1]), "The last entry follows the outcome")
+	pilot.hud.story_listen.pressed.emit()
+	board.close()
+	pilot.set_paused(false)
+	await settle(0.1)
+	check(not radio.playing, "Stop ends the side quest replay")

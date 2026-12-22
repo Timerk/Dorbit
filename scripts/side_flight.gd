@@ -2,17 +2,7 @@ extends Node3D
 ## Local instruments and scenery. Only a published checkpoint can change a leg.
 const Q := preload("res://scripts/side_quests.gd")
 const Kit := preload("res://scripts/expedition_landmarks.gd")
-const LINES := [
-	["BRELL   /   There! A heartbeat under the carrier. Follow the pulse.",
-	 "MARA   /   You can cut the sleeve now. Please, don’t put my name on the radio."],
-	["TUG   /   Tank one sealed. Someone take a head count.",
-	 "TUG   /   Twenty-one. Count again.",
-	 "TUG   /   Anyone checked the engineer’s locker?",
-	 "TUG   /   Twenty-two. Kid’s got his father’s boots on.",
-	 "TUG   /   All hands, feet against the bulkhead. See you at Ashfall."],
-	["A hammer strikes the inside of the hull.", "Two knocks. A pause. Someone draws breath.",
-	 "A woman whispers, “Once more. Start where you started.”", "Twenty-two voices answer at once. “Present.”"],
-]
+const Dialogue := preload("res://scripts/side_dialogue.gd")
 var sites: StorySites
 var job := -1
 var step := 0
@@ -39,7 +29,7 @@ func _process(delta: float) -> void:
 	var current := int(data.steps[active]) if active >= 0 else 0
 	if active != job or current != step or map != sector.map_id:
 		if active == job and current == step + 1 and map == job:
-			sector.notify(LINES[job][step])
+			sector.notify(Dialogue.LINES[job][step])
 			sites.burst(point(job, step), Q.RADIUS if job == Q.RUN else 18.0)
 			sites.radio.cue("complete" if current == Q.LENGTH[job] else "link", 1.0 + step * 0.09)
 		job = active
