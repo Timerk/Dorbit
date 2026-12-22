@@ -64,6 +64,7 @@ func run() -> void:
 	sector.settings.reset_controls()
 	check(GameSettings.binding_text("fire") == original and GameSettings.binding_text("forward") == "W", "Restoring defaults refreshes cached labels")
 	check_return_gate(navigation)
+	check_final_call(navigation)
 	sector.queue_free()
 	await process_frame
 	quit(0 if failures == 0 else 1)
@@ -125,3 +126,26 @@ func check_return_gate(navigation: FlightNavigation) -> void:
 	check(navigation.fold_guidance(navigation.destination()), "Losing a target restores the automatic gate")
 	sector.player.position += Vector3.UP * (Sector.MAP_RADIUS + 20)
 	check(not navigation.fold_guidance(navigation.destination()), "Radiation guidance overrides a hunt")
+
+
+func check_final_call(navigation: FlightNavigation) -> void:
+	var inventory := sector.session.combat.inventory
+	inventory.story = {"step": Story.index("open_channel"), "progress": 0}
+	inventory.side_quests = SideQuests.EMPTY.duplicate(true)
+	inventory.side_quests.tracked = SideQuests.RESCUE
+	sector.session.active = true
+	sector.player.map_id = SectorMaps.LAST_LIGHT
+	sector.activate_map(sector.player.map_id)
+	sector.player.position = Story.site_position(sector.story_site())
+	navigation.sync_waypoint()
+	var gate := navigation.destination()
+	check(gate.key == "gate3" and not navigation.fold_guidance(gate), "Roll Call leads back through the Frontier")
+	sector.story_sites.scan_seconds = 2.0
+	check(navigation.fold_guidance(gate), "Automatic gate guidance does not interrupt the final call")
+	inventory.side_quests.tracked = -1
+	navigation.sync_waypoint()
+	var call := navigation.destination()
+	check(call.key == "story_open_channel" and navigation.fold_guidance(call), "The call also silences its own approach instructions")
+	sector.story_sites.scan_seconds = 0.0
+	check(not navigation.fold_guidance(call), "Breaking contact restores guidance")
+	sector.session.active = false

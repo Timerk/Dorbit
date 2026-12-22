@@ -1,6 +1,6 @@
 class_name QuestBoard
 extends PanelContainer
-## The station quest board: hunting contracts and the story chapters. The
+## The station quest board: hunting contracts, side quests and the story chapters. The
 ## flight HUD owns it so it shares the HUD layer's scale, and refreshes it
 ## each HUD frame while it is open.
 
@@ -22,6 +22,7 @@ var contract_preview: ContractPreview
 var contract_back: Button
 var story_tab: Button
 var story_view := false
+var side := preload("res://scripts/side_board.gd").new()
 var story_choices: Array[Button] = []
 var story_states: Array[Label] = []
 # One heading per chapter in the Story list, before that chapter's first step.
@@ -66,7 +67,7 @@ func _ready() -> void:
 	story_tab.toggle_mode = true
 	StationUi.tab(story_tab)
 	for active_only: bool in [false, true]:
-		var tab := StationUi.button(tabs, "Active" if active_only else "Hunting", func(): filter_contracts(active_only))
+		var tab := StationUi.button(tabs, "My hunts" if active_only else "Hunting", func(): filter_contracts(active_only))
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab.toggle_mode = true
 		StationUi.tab(tab)
@@ -88,7 +89,7 @@ func _ready() -> void:
 		button.toggle_mode = true
 		button.add_theme_font_size_override("font_size", 22)
 		contract_choices[offer] = button
-	contract_empty = StationUi.text(offers, "No active quests", 20, StationUi.MUTED)
+	contract_empty = StationUi.text(offers, "No active hunts", 20, StationUi.MUTED)
 	for index in Story.STEPS.size():
 		var number := Story.chapter(index)
 		if index == Story.chapter_start(number):
@@ -145,7 +146,7 @@ func _ready() -> void:
 	contract_reward = StationUi.text(right, "", 26, StationUi.AMBER)
 	contract_reward.add_theme_font_override("font", StationUi.BOLD)
 	contract_slots = StationUi.text(left, "", 16, StationUi.MUTED)
-	contract_slots.tooltip_text = "Rewards pay automatically. Death keeps progress; abandoning has no penalty."
+	contract_slots.tooltip_text = "Hunts pay automatically. Finish side quests at the station to choose a reward."
 	contract_accept = StationUi.button(right, "ACCEPT", func(): act_on_contract("accept"))
 	StationUi.primary(contract_accept)
 	contract_abandon = StationUi.button(right, "ABANDON", func(): act_on_contract("abandon"))
@@ -156,6 +157,8 @@ func _ready() -> void:
 	story_skip.custom_minimum_size.y = 48
 	story_skip.tooltip_text = "Completes the chapter and pays every remaining step reward."
 	contract_status = StationUi.text(rows, "", 16, FlightHud.RED)
+	side.build(self, tabs, offers, right)
+	hidden.connect(side.disarm)
 	hide()
 
 
@@ -165,6 +168,7 @@ func select_contract(offer: String) -> void:
 
 
 func filter_contracts(active_only: bool) -> void:
+	side.close()
 	story_view = false
 	contract_active_only = active_only
 	update_contract_panel()
@@ -172,6 +176,7 @@ func filter_contracts(active_only: bool) -> void:
 
 
 func show_story() -> void:
+	side.close()
 	story_view = true
 	story_skip_chapter = -1
 	story_selected = mini(int(sector.story_state().get("step", 0)), Story.STEPS.size() - 1)
@@ -245,8 +250,10 @@ func toggle_contracts() -> void:
 	sector.shop.hide()
 	sector.equipment_menu.hide()
 	sector.set_paused(true)
-	# Open on the story when the current step is handed in at this board.
-	if Story.current(sector.story_state()).get("type", "") == "deliver":
+	# Open on the tracked side quest, or on the story when its step is handed in here.
+	if side.state().tracked >= 0:
+		side.open()
+	elif Story.current(sector.story_state()).get("type", "") == "deliver":
 		show_story()
 	story_skip_chapter = -1
 	scale = Vector2.ONE
@@ -273,13 +280,13 @@ func update_contract_panel() -> void:
 	contract_status.visible = not blocker.is_empty()
 	contract_slots.text = "%d / %d active" % [sector.active_contracts.size(), HuntingContracts.MAX_ACTIVE]
 	story_tab.set_pressed_no_signal(story_view)
-	contract_tabs[0].set_pressed_no_signal(not story_view and not contract_active_only)
+	contract_tabs[0].set_pressed_no_signal(not story_view and not contract_active_only and not side.visible)
 	contract_tabs[1].set_pressed_no_signal(not story_view and contract_active_only)
-	contract_title.visible = not story_view
-	story_banner.visible = story_view
+	contract_title.visible = not story_view and not side.visible
+	story_banner.visible = story_view or side.visible
 	contract_preview.custom_minimum_size.y = 132 if story_view else 200
-	story_speaker.visible = story_view
-	story_tip.visible = story_view
+	story_speaker.visible = story_view or side.visible
+	story_tip.visible = story_view or side.visible
 	if story_view:
 		update_story_panel(blocker)
 		return
@@ -289,6 +296,9 @@ func update_contract_panel() -> void:
 		button.hide()
 	for heading: Label in story_headers:
 		heading.hide()
+	if side.visible:
+		side.refresh(blocker)
+		return
 	var visible_offers: Array[String] = []
 	for offer: String in HuntingContracts.OFFERS:
 		var current: Dictionary = sector.active_contracts.get(offer, {})
@@ -338,6 +348,9 @@ func update_contract_panel() -> void:
 
 
 func listen_to_story() -> void:
+	if side.visible:
+		side.listen()
+		return
 	var live := sector.story_state()
 	if live.is_empty() or story_selected < 0 or story_selected > int(live["step"]) or story_selected >= Story.STEPS.size():
 		return

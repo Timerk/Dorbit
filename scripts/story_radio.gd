@@ -5,6 +5,7 @@ extends AudioStreamPlayer
 
 const PREFS := "user://story_radio.cfg"
 const BANK := "res://assets/audio/radio/"
+const Dialogue := preload("res://scripts/side_dialogue.gd")
 
 var level := 0.9
 var save_failed := false
@@ -14,6 +15,8 @@ var replay: Array[String] = []
 var replay_id := ""
 var _archive := -1
 var _memories := -1
+var _cases := {}
+var _previewed := ""
 var _current := ""
 var _resume := 0.0
 var _interrupted := ""
@@ -100,6 +103,8 @@ func clear() -> void:
 	discoveries.clear()
 	_archive = -1
 	_memories = -1
+	_cases = {}
+	_previewed = ""
 	if _duck != null:
 		_duck.volume_db = 0.0
 
@@ -116,6 +121,37 @@ func observe_journal(data: Dictionary) -> void:
 				discoveries.append(record(map, Expedition.SEARCH))
 	_archive = archive
 	_memories = memories
+
+
+func observe_cases(data: Dictionary) -> void:
+	# Compare confirmed snapshots. The first one is saved history, and a
+	# pilot can settle a case without making it the tracked one again.
+	if data == _cases:
+		return
+	var previous := _cases
+	_cases = data.duplicate(true)
+	if previous.is_empty() or not enabled():
+		return
+	if data.tracked != previous.tracked:
+		if previous.tracked >= 0:
+			var stale := Dialogue.contact(previous.tracked, "brief")
+			discoveries.erase(stale)
+			if _interrupted == stale:
+				_interrupted = ""
+			if _current == stale and not _manual:
+				stop()
+				_current = ""
+		if data.tracked >= 0 and data.steps[data.tracked] == 0:
+			var briefing := Dialogue.contact(data.tracked, "brief")
+			if briefing != _previewed and briefing not in replay:
+				discoveries.append(briefing)
+	for job in SideQuests.JOBS.size():
+		for leg in range(previous.steps[job], data.steps[job]):
+			discoveries.append(Dialogue.flight(job, leg))
+			if leg + 1 == SideQuests.LENGTH[job]:
+				discoveries.append(Dialogue.contact(job, "decision"))
+		if previous.endings[job] == 0 and data.endings[job] != 0:
+			discoveries.append_array(Dialogue.outcome(job, data))
 
 
 func warn(step: Dictionary) -> void:
@@ -155,6 +191,8 @@ func listen(paths: Array[String]) -> void:
 		replay_id = ""
 		return
 	replay_id = paths[0]
+	# A pilot can listen before committing to a case on the same station visit.
+	_previewed = replay_id
 	for path in paths:
 		transmission.erase(path)
 		discoveries.erase(path)
@@ -164,6 +202,8 @@ func listen(paths: Array[String]) -> void:
 
 
 func tick(delta: float, held: bool) -> void:
+	if not held:
+		_previewed = ""
 	if _cue.bus == &"Master":
 		_cue.volume_linear = 0.0 if _listener.muted else _listener.master * _listener.effects
 	if not enabled():

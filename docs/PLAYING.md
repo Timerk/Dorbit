@@ -16,7 +16,7 @@ Set `DORBIT_PILOT_FILE` to your private credential file as described in [Provisi
 
 After connecting, the **main menu** keeps your pilot docked before entering the
 map. Visit **Shop** to buy ships and equipment, **Hangar** to activate a hull and
-equip it, **Quests** to accept hunting contracts, or **Cargo trade** to sell saved
+equip it, **Quests** for side quests and hunting contracts, or **Cargo trade** to sell saved
 resources. **Foundry** manages persistent collectors, refining, upgrades, robots
 and shipments to ship cargo; see [Foundry rules and balance](skylab.md).
 **Settings** and **Connection** are also available. **Galaxy Gates** shows your
@@ -622,6 +622,37 @@ send refined stock to the Foundry up to available capacity. Every second circuit
 completed across the server jams that facility. Any pilot can restore service
 and earn a reward by holding within 42 m of its local beacon at 15 m/s or less
 for three seconds. Construction and personal progress survive interruptions.
+
+## Roll Call side quests
+
+At Outpost 01, open **Quests → Side quests** and track any of the three cases.
+Each tells part of the story of a missing night shift. You can play them in
+any order, even during the prologue. The tracked case takes the Operations
+card and adds turquoise markers to your flight display. The campaign and
+your hunts keep progressing. Pause or switch cases at the station.
+
+The briefing plays when you return to flight. On the **Side quests** tab,
+choose **Listen** to hear the message on screen or **Flight log** to replay
+the signals you’ve recovered in that case. **Stop** ends a replay. After
+all three decisions, the last entry follows the selected outcome. The
+**Story dialogue** volume applies to these recordings too.
+
+* **One Breath Left** starts in M1. Stop near the transponder, then follow
+  the pulse. Range and direction work with sound off. Port means left and
+  starboard means right. Once you get a lock, hold within 32 m of the boat
+  at 10 m/s or less for four seconds.
+* **The Graveyard Shift** starts beyond the M1 arrival gate in M2. Fly through
+  the lit ring at 50 m/s or faster. Give yourself room to accelerate with
+  boost. You can cross a missed ring from either side.
+* **The Empty Choir** takes you to M3. Use the rhyme to work out the order
+  of the bells. Slow to 10 m/s within 36 m to sound one. A hollow note
+  leaves the notes you already found intact.
+
+Each checkpoint saves automatically. Return to **Quests → Side quests** at
+Outpost 01 for the debrief. Each outcome pays a different mix of credits
+and research points. Select the same outcome twice to confirm it permanently.
+Revisit a resolved case to read the aftermath. Return to the yard in M3 to
+see what became of the bells. Resolve all three to unlock the final entry.
 
 ## Hunting contracts
 
