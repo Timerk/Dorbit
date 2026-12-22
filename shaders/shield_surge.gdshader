@@ -10,11 +10,20 @@ varying vec2 plane;
 
 void vertex() {
 	vec4 center = VIEW_MATRIX * MODEL_MATRIX[3];
-	float radius = length(MODEL_MATRIX[0].xyz);
+	// The billboard takes the outline of the stretched shield as the camera sees it:
+	// the symmetric square root of its projected 2D covariance. A sphere stays round.
+	mat3 shape = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX);
+	vec3 across = vec3(shape[0].x, shape[1].x, shape[2].x);
+	vec3 upward = vec3(shape[0].y, shape[1].y, shape[2].y);
+	float mixed = dot(across, upward);
+	float area = sqrt(max(dot(across, across) * dot(upward, upward) - mixed * mixed, 0.0));
+	float radius = sqrt(area);
+	mat2 outline = mat2(vec2(dot(across, across) + area, mixed), vec2(mixed, dot(upward, upward) + area))
+		/ sqrt(dot(across, across) + dot(upward, upward) + 2.0 * area);
 	// Let the wave travel farther when the dome is only a few pixels wide.
 	float distance_gain = smoothstep(13.0, 43.0, -center.z / radius);
 	float reach = mix(1.48, 2.85, distance_gain) * (1.0 + shatter * 1.55);
-	center.xy += VERTEX.xy * 2.0 * radius * reach;
+	center.xy += outline * VERTEX.xy * 2.0 * reach;
 	POSITION = PROJECTION_MATRIX * center;
 	vec2 hit = (VIEW_MATRIX * vec4(hit_direction, 0.0)).xy;
 	// Bias head-on impacts away from the horizontal HUD bars.
