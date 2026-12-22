@@ -70,6 +70,10 @@ func check_preset() -> void:
 			if presets.get_value(other, "dedicated_server", false):
 				check((presets.get_value(other, "customized_files", {}) as Dictionary).get(SurfaceKit.FOLDER + sheet) == "remove",
 					"Servers ship no " + sheet)
+	var sample := ShaderMaterial.new()
+	SurfaceKit.apply(sample, true)
+	var plates := sample.get_shader_parameter("kit_normals") as TextureLayered
+	check(plates != null and plates.get_layers() == 3 and plates.get_width() == 1024, "The browser's surface kit has three half-size plate sheets")
 	for pattern in excluded:
 		if pattern.begins_with("assets/"):
 			check(FileAccess.file_exists("res://" + pattern), "Excluded web asset still exists: " + pattern)

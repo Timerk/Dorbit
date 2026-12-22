@@ -147,13 +147,13 @@ func check_surfaces(station: Node3D, docks: Node3D) -> bool:
 		if (finish.get_shader_parameter("structural") == true) != (part.get_meta("band") == 0):
 			fail("Only the structural frame takes joints on untagged faces.")
 			return false
-	for browser in [false, true]:
-		var sample := ShaderMaterial.new()
-		SurfaceKit.apply(sample, browser)
-		var plates := sample.get_shader_parameter("kit_normals") as TextureLayered
-		if plates == null or plates.get_layers() != 3 or plates.get_width() != (1024 if browser else 2048):
-			fail("The kit needs three plate sheets, at half size in the browser.")
-			return false
+	# This also runs against the exported client, which leaves out the browser's plates.
+	var sample := ShaderMaterial.new()
+	SurfaceKit.apply(sample, false)
+	var plates := sample.get_shader_parameter("kit_normals") as TextureLayered
+	if plates == null or plates.get_layers() != 3 or plates.get_width() != 2048:
+		fail("The kit needs three full-size plate sheets.")
+		return false
 	var paint := station.get_node_or_null("StationFittings/Markings") as MeshInstance3D
 	if paint == null or not (paint.get_parent() as Node3D).transform.is_equal_approx(docks.transform):
 		fail("Painted markings must share the docks' coordinates.")
