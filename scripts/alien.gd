@@ -3,8 +3,8 @@ extends SpaceShip
 
 const RETURN_TIMEOUT: float = 30.0
 const HULL_RESET_DELAY: float = 30.0
-# Engaged aliens close only to this fraction of their weapon range, not to point blank.
-const STANDOFF: float = 0.75
+const ACCELERATION := 22.0
+const Tactics := preload("res://scripts/alien_tactics.gd")
 # Baked asset diameters, before presentation scaling; independent of colliders.
 const VISUAL_DIAMETERS := {
 	"Scout": 7.547966,
@@ -109,6 +109,7 @@ var respawn: float = 0.0
 var contributors: Array[int] = []
 # Weapons outrange detection; whoever damaged this life stays a target while eligible.
 var last_attacker: Pilot = null
+var tactics := Tactics.new()
 var snapshot_goal: Dictionary = {}
 ## Client: buffered snapshot transforms drawn by SessionCombat.interpolate().
 var snapshot_buffer := SnapshotBuffer.new()
@@ -213,6 +214,7 @@ func reset_encounter(restore_health: bool = true) -> void:
 	contributors.clear()
 	engaged = false
 	last_attacker = null
+	tactics = Tactics.new()
 	recovery_time = 0.0
 	if restore_health:
 		reset_health()
@@ -272,12 +274,14 @@ func _init() -> void:
 	hostile = true
 
 
-func fly(delta: float, player: Pilot, station_position: Vector3) -> void:
+func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
+	if not simulation_authority:
+		return
 	patrol_time += delta
 	check_retreat(player)
 	player = pursue_target(player)
 	engaged = is_instance_valid(player) and player.alive
-	engaged = engaged and player.map_id == map_id and not SectorMaps.protected(player)
+	engaged = engaged and player.map_id == map_id and not player.get_meta("docked", false) and not SectorMaps.protected(player)
 	engaged = engaged and (player == last_attacker or global_position.distance_to(player.global_position) < float(tuning()["detection"]))
 	engaged = engaged and not returning
 	if engaged:
@@ -291,16 +295,18 @@ func fly(delta: float, player: Pilot, station_position: Vector3) -> void:
 			position = home_position
 			returning = false
 	if engaged:
-		var away := (global_position - player.global_position).normalized()
-		var lateral := away.cross(Vector3.UP).normalized()
-		# Close to the standoff, but hold rather than retreat so rushing pilots cannot drag it past its leash.
-		var hold := minf(laser_range * STANDOFF, global_position.distance_to(player.global_position))
-		destination = player.global_position + away * hold + lateral * sin(patrol_time * 0.6) * 25.0
+		destination = position + tactics.steer(self, player, delta)
+		# Leave room to brake through a turn. A fleeing attacker beyond
+		# reach can still pull us past the leash and end the encounter.
+		var leash := float(tuning()["leash"])
+		if player.position.distance_to(home_position) < leash + laser_range:
+			var speed := float(tuning()["speed"])
+			var margin := speed * speed / (2.0 * ACCELERATION) + 2.0
+			destination = home_position + (destination - home_position).limit_length(leash - margin)
 	var offset := destination - global_position
-	velocity = velocity.move_toward(offset.limit_length(1.0) * minf(float(tuning()["speed"]), offset.length()), delta * 22.0)
-	var look_point := player.global_position if engaged else destination
-	if global_position.distance_squared_to(look_point) > 0.1:
-		var direction := look_point - global_position
+	velocity = velocity.move_toward(offset.limit_length(1.0) * minf(float(tuning()["speed"]), offset.length()), delta * ACCELERATION)
+	var direction := tactics.aim if engaged else offset
+	if direction.length_squared() > 0.1:
 		var unit := direction.normalized()
 		var look_up := Vector3.UP
 		if absf(unit.dot(look_up)) > 0.98:
@@ -312,5 +318,10 @@ func fly(delta: float, player: Pilot, station_position: Vector3) -> void:
 		var desired := Basis.looking_at(direction, look_up)
 		global_basis = global_basis.slerp(desired, minf(1.0, delta * 3.0)).orthonormalized()
 	move_and_slide()
-	if engaged:
-		try_fire(player)
+	if engaged and tactics.can_fire and shot_cooldown <= 0.0:
+		if not try_fire(player) and tactics.sidestep <= 0.0 and tactics.phase == 0:
+			# An eligible, in-arc target in range was occluded by terrain
+			# or a wingmate. Keep moving to the same side for a full turn.
+			var line := player.position - position
+			if line.length() <= laser_range and -basis.z.dot(line.normalized()) >= firing_arc_cosine:
+				tactics.sidestep = 1.5
