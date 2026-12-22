@@ -43,22 +43,22 @@ Each cell shows mean **percentage of starting hull plus shield missing at termin
 | Wisp | 22.2 → 22.7 | 22.7 → 29.4 | 22.7 → 14.0 | 5.1 → 8.9 | 22.7 → 13.2 | 5.1 → 3.7 | 1.71 |
 | Veilcaster | 92.9 → 100.0 (0/32) | 93.2 → 100.0 (0/32) | 93.1 → 100.0 (0/32) | 3.6 → 65.7 | 93.1 → 67.8 (31/32) | 3.6 → 2.6 | 1.48 |
 | Ascendant | 100.0 → 100.0 (0/32) | 100.0 → 100.0 (0/32) | 100.0 → 100.0 (0/32) | 6.0 → 100.0 (0/32) | 99.7 → 99.8 (0/32) | 3.0 → 18.8 (31/32) | 1.00 |
-| Scout + Scout | 3.8 → 4.0 (29/32) | 4.8 → 6.6 | 4.1 → 2.3 | 0.2 → 0.5 | 4.1 → 2.5 | 0.2 → 0.2 | 1.60 |
-| Heavy + Scout + Sentinel | 42.9 → 54.9 | 54.4 → 64.5 | 53.0 → 62.6 | 5.0 → 27.2 | 53.0 → 42.0 | 5.0 → 5.9 | 1.31 |
+| Scout + Scout | 3.8 → 4.1 (29/32) | 4.8 → 8.5 | 4.1 → 2.2 | 0.2 → 0.5 | 4.1 → 2.8 | 0.2 → 0.2 | 1.50 |
+| Heavy + Scout + Sentinel | 42.9 → 52.9 | 54.4 → 63.8 | 53.0 → 58.6 | 5.0 → 26.7 | 53.0 → 43.5 | 5.0 → 6.7 | 1.22 |
 | Spireguard + Shardling + Shardling | 31.8 → 35.6 | 31.8 → 34.8 | 32.9 → 35.8 | 9.8 → 24.1 | 32.9 → 28.2 | 9.8 → 12.9 | 1.27 |
-| Bulwark + Husk + Husk | 31.6 → 43.5 | 33.4 → 44.0 | 33.4 → 33.6 | 15.3 → 19.0 | 33.4 → 21.5 | 15.3 → 10.9 | 2.02 |
-| Veilcaster + Wisp + Wisp | 82.6 → 98.3 (8/32) | 85.1 → 95.4 (13/32) | 85.0 → 91.6 | 46.3 → 63.9 | 85.0 → 55.8 | 46.3 → 30.8 | 1.76 |
+| Bulwark + Husk + Husk | 31.6 → 40.1 | 33.4 → 41.7 | 33.4 → 38.1 | 15.3 → 19.2 | 33.4 → 24.4 | 15.3 → 10.4 | 1.64 |
+| Veilcaster + Wisp + Wisp | 82.6 → 98.2 (10/32) | 85.1 → 98.6 (22/32) | 85.0 → 91.8 | 46.3 → 62.4 | 85.0 → 59.1 | 46.3 → 30.1 | 1.66 |
 
 | Strategy | Wins before → after | Losses before → after | Encounters won in every trial |
 | --- | ---: | ---: | ---: |
-| Hold position | 638 → 581 | 95 → 152 | 19 → 17 |
-| Rush to 35 m | 662 → 589 | 74 → 147 | 20 → 18 |
+| Hold position | 638 → 583 | 95 → 150 | 19 → 17 |
+| Rush to 35 m | 662 → 598 | 74 → 138 | 20 → 18 |
 | Orbit at 155 m | 672 → 640 | 64 → 96 | 21 → 20 |
 | Kite at 285 m | 736 → 672 | 0 → 64 | 23 → 21 |
 | Skilled: orbit and react | 673 → 695 | 63 → 41 | 21 → 20 |
 | Skirmish: kite and react | 736 → 735 | 0 → 1 | 23 → 22 |
 
-The encounter script and seeds are the ones under [Reproduce](#reproduce). A second run after merging `main` at `73431ddc` reproduced all 138 rows. The [attack checks](../tests/alien_attacks_test.gd) cover the telegraph, the committed direction, dodging, cover, one hit per volley and the burst itself. `tests/attack_warning_playthrough.gd` renders each stage.
+The encounter script and seeds are the ones under [Reproduce](#reproduce). All 108 single-opponent rows were identical in three runs, before and after merging `main` at `73431ddc` and before and after the rule for passing pilots below. The [attack checks](../tests/alien_attacks_test.gd) cover the telegraph, the committed direction, dodging, cover, one hit per volley and the burst itself. `tests/attack_warning_playthrough.gd` renders each stage.
 
 PLACEHOLDER_PROGRESSION
 
