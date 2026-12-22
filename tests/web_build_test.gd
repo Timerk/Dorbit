@@ -181,6 +181,9 @@ func check_reducer() -> void:
 	var again := Reducer.new().customize(albedo) as Texture2D
 	check(again != null and again.get_width() == Reducer.MAX_MODEL_TEXTURE, "Reducing again starts from the full-size source")
 	# Shared textures are offered once per material; reuse the first result.
+	var surface_path := "res://assets/aliens/scout-surface.png"
+	var surface := reducer.customize(load(surface_path), surface_path) as Texture2D
+	check(surface != null and surface.get_width() == Reducer.MAX_MODEL_TEXTURE, "Baked alien surfaces shrink to the web limit")
 	check(reducer.customize(albedo) == first, "A shared texture is encoded only once per export")
 	var shrunk_normal := reducer.customize(normal) as PortableCompressedTexture2D
 	check(shrunk_normal != null and shrunk_normal.get_image().get_format() == normal.get_image().get_format(), "Normal maps stay two-channel")
@@ -378,15 +381,14 @@ func check_browser_passes(sector: Sector) -> void:
 	check(aliens.size() == kinds.size(), "Each alien kind of the map is drawn during the warm-up")
 	for i in aliens.size():
 		var kind: String = kinds.keys()[i]
-		if kind not in ["Scout", "Sentinel"]:
-			continue
 		var warmed := 0
 		for part: MeshInstance3D in aliens[i].find_children("*", "MeshInstance3D", true, false):
 			for index in part.mesh.get_surface_count():
-				var finish := part.get_surface_override_material(index) as BaseMaterial3D
-				if finish != null and finish.emission_enabled:
+				var finish := part.get_surface_override_material(index) as ShaderMaterial
+				if finish != null and finish.shader == AlienFinish.SHADER:
 					warmed += 1
-		check(warmed >= 3, kind + " warm-up includes the flight-only wing materials")
+		check(warmed >= 3, kind + " warm-up draws the flight hull surfaces")
+		check(aliens[i].has_node("Drive"), kind + " warm-up draws the engine plume")
 	for probe in warmup.probes:
 		check(sector.player.camera.is_position_in_frustum(probe.global_position), "%s is in the warm-up view" % probe.name)
 	var probes := warmup.probes.duplicate()

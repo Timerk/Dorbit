@@ -27,7 +27,6 @@ class Part:
 	var rest: Transform3D
 	var finishes: Array[Material] = []
 	var bounds: AABB
-	var paint: Variant # Instance colour of a mounted shell, if it has one.
 
 
 class Cell:
@@ -47,14 +46,7 @@ var key := ""
 static func of(ship: SpaceShip) -> HullFracture:
 	if ship == null or not ship.render_enabled or not is_instance_valid(ship.model) or not ship.model.is_inside_tree():
 		return null
-	var hull := from_model(ship.model)
-	if hull == null:
-		return null
-	# Metal the game mounts on the body beside the model, such as the Scout's hook.
-	for child in ship.get_children():
-		if child is MeshInstance3D and child != ship.model and solid(child):
-			hull.add(child)
-	return hull
+	return from_model(ship.model)
 
 
 static func from_model(model: Node3D) -> HullFracture:
@@ -81,8 +73,6 @@ func add(visual: MeshInstance3D) -> void:
 	part.bounds = part.rest * visual.mesh.get_aabb()
 	for index in visual.mesh.get_surface_count():
 		part.finishes.append(surface_of(visual, index))
-	if surface_of(visual, 0) is ShaderMaterial:
-		part.paint = visual.get_instance_shader_parameter("rim_paint")
 	bounds = part.bounds if parts.is_empty() else bounds.merge(part.bounds)
 	parts.append(part)
 
@@ -298,10 +288,10 @@ func dress(sites: PackedVector3Array, span: float) -> Dictionary[Material, Shade
 				surface.set_shader_parameter("edge_gain", 1.0 if CombatVfx.cinematic() else 0.62)
 				if finish is BaseMaterial3D:
 					copy_finish(finish, surface)
+				elif finish is ShaderMaterial and finish.shader == AlienFinish.SHADER:
+					copy_alien_finish(finish, surface)
 				elif finish is ShaderMaterial:
 					copy_shader_finish(finish, surface)
-					if part.paint != null:
-						surface.set_shader_parameter("paint", part.paint)
 				result[finish] = surface
 	return result
 
@@ -336,6 +326,19 @@ static func copy_finish(source: BaseMaterial3D, surface: ShaderMaterial) -> void
 	for name: String in maps:
 		if maps[name] != null:
 			surface.set_shader_parameter(name, maps[name])
+
+
+## The authored aliens keep their paint exposure, wear and baked surface map.
+static func copy_alien_finish(source: ShaderMaterial, surface: ShaderMaterial) -> void:
+	surface.set_shader_parameter("baked", true)
+	var names := {
+		"paint_map": "albedo_map", "surface_map": "surface_map", "paint": "tint", "paint_gain": "gain",
+		"roughness": "rough", "metallic": "metal", "wear": "wear", "vein_glow": "glow",
+	}
+	for name: String in names:
+		var value: Variant = source.get_shader_parameter(names[name])
+		if value != null:
+			surface.set_shader_parameter(name, value)
 
 
 ## Custom hull shaders have no common layout. Match their uniforms by name, which keeps

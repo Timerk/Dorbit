@@ -23,12 +23,6 @@ const VISUAL_DIAMETERS := {
 	"Bulwark": 12.0,
 	"Siegebreaker": 12.0,
 }
-# The surviving edges of a confirmed wreck keep the contact's flight paint.
-const FLIGHT_RIMS := {
-	"Scout": Color("ff921b"), "Sentinel": Color("ff3024"), "Heavy": Color("c07aff"),
-	# Cool edges separate Outer Patrol ships from the amber machinery behind them.
-	"Skirmisher": Color("82ffce"), "Raider": Color("4deaff"),
-}
 # Stronger encounters should remain easy to track among cooperating pilots.
 const VISUAL_SCALE := {
 	"Scout": 1.0,
@@ -78,10 +72,10 @@ var alien_id: int = 0
 ## Interceptors are dispatched by the campaign and never randomly respawn.
 var interceptor := false
 var kind: String = "Sentinel"
-var _flight_surfaces: Array[BaseMaterial3D] = []
-var _flight_lift := 0.0
-var _scout_hook: MeshInstance3D
-var _bank := 0.0
+var _motion: AlienMotion
+var _drive: AlienDrive
+var _rest := Basis.IDENTITY
+var _scout_lean := 0.0
 var home_position := Vector3(0.0, 8.0, -440.0)
 var patrol_time: float = 0.0
 var engaged: bool = false
@@ -121,45 +115,8 @@ static func model_scene(alien_kind: String) -> Node3D:
 	var scene: PackedScene = load("res://assets/aliens/%s.glb" % alien_kind.to_lower())
 	var instance := scene.instantiate() as Node3D
 	instance.scale *= float(VISUAL_SCALE[alien_kind])
-	var korrath: bool = alien_kind in GalaxyGates.info("korrath")["pool"]
-	var light_hull := alien_kind in ["Scout", "Sentinel"]
-	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
-	# Apply to shared materials at load time so existing imported assets also
-	# receive the visibility finish. Keep dark machinery and recesses distinct.
-	for node: MeshInstance3D in instance.find_children("*", "MeshInstance3D", true, false):
-		for surface in node.mesh.get_surface_count():
-			var material := node.mesh.surface_get_material(surface) as BaseMaterial3D
-			if material.resource_name.ends_with("coated armor"):
-				material.emission_enabled = true
-				material.emission = Color.WHITE
-				material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-				material.emission_texture = material.albedo_texture
-				if light_hull:
-					# Compatibility already pushes the Scout's amber tips close to white.
-					if alien_kind == "Scout":
-						material.emission_energy_multiplier = 2.0 if compatibility else 3.6
-					else:
-						material.emission_energy_multiplier = 2.5 if compatibility else 4.2
-				elif alien_kind == "Heavy":
-					material.emission_energy_multiplier = 2.0
-				else:
-					material.emission_energy_multiplier = 0.12 if alien_kind in GalaxyGates.arena_kinds() else 0.35
-				if korrath:
-					# Scorched iron has a broad dull finish under the strong sector sun.
-					material.metallic_specular = 0.2
-					material.clearcoat = 0.04
-			elif light_hull and material.resource_name == "Graphite armor":
-				# Give the span between colored plates more diffuse light from the sky.
-				material.metallic = 0.45
-			elif light_hull and material.resource_name.ends_with("sensor emission"):
-				# A warmer, brighter pin of light survives averaging at combat distance.
-				material.emission = Color("ffbe52") if alien_kind == "Scout" else Color("ff5742")
-				material.emission_energy_multiplier = 2.0 if compatibility else 4.0
-			elif korrath and material.resource_name.ends_with("sensor emission"):
-				# Unlit furnace apertures retain orange instead of picking up white sun specular.
-				material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				material.emission = Color("ff6508")
-				material.emission_energy_multiplier = 0.4
+	AlienFinish.apply(instance, alien_kind)
+	AlienDrive.attach(instance, alien_kind)
 	return instance
 
 
@@ -181,80 +138,46 @@ func _ready() -> void:
 		model.queue_free()
 		model = model_scene(kind)
 		add_child(model)
-		_flight_surfaces = prepare_flight_finish(model, kind)
+		_motion = AlienMotion.new(kind)
+		_drive = model.get_node_or_null("Drive")
+		_rest = model.basis
 		SectorVisuals.configure_texture_filtering(model, SectorVisuals.texture_filtering_enabled(self))
-		if kind == "Scout":
-			# One cold shell over the port shoulder. Keep it outside the
-			# imported mesh bounds used by the HUD and contact ray.
-			_scout_hook = SectorVisuals.effect_mesh(self, "fragment_scout_hook", "debris_material", Vector3.ZERO, Vector3.ONE)
-			_scout_hook.set_instance_shader_parameter("heat", 0.0)
-			_scout_hook.set_instance_shader_parameter("rim_paint", FLIGHT_RIMS[kind])
-			_scout_hook.transform = DestructionVfx.scout_mount(0.0)
-	set_process(not _flight_surfaces.is_empty())
-
-
-static func prepare_flight_finish(root: Node3D, alien_kind: String) -> Array[BaseMaterial3D]:
-	var surfaces: Array[BaseMaterial3D] = []
-	if not FLIGHT_RIMS.has(alien_kind):
-		return surfaces
-	# Front-on, graphite joins the painted tips to the nose and gunmetal
-	# wraps their outer edges. Keep the underslung hooks a step darker.
-	var accents := {
-		"Graphite armor": Color("64768d").lerp(FLIGHT_RIMS[alien_kind], 0.48),
-		"Dark mechanical structure": Color("374456"),
-		"Gunmetal": FLIGHT_RIMS[alien_kind],
-	}
-	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
-		for index in part.mesh.get_surface_count():
-			var source := part.mesh.surface_get_material(index) as BaseMaterial3D
-			if not accents.has(source.resource_name):
-				continue
-			# Each contact has its own distance. Share the maps and leave the
-			# imported surfaces used by the contract preview untouched.
-			var finish := source.duplicate() as BaseMaterial3D
-			finish.emission_enabled = true
-			finish.emission = accents[source.resource_name]
-			finish.emission_energy_multiplier = 0.0
-			surfaces.append(finish)
-			part.set_surface_override_material(index, finish)
-	return surfaces
+	set_process(render_enabled)
 
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
+		_motion.reset()
 		return
+	# Only the artwork leans. AI, aim and collision stay with the body.
+	var sector := SectorVisuals.sector_of(self)
+	var reduced := sector != null and sector.settings.reduce_motion
+	var attitude := _motion.advance(global_transform, reduced, delta)
+	if kind == "Scout":
+		attitude *= _scout_attitude(reduced, delta)
+	elif kind == "Skirmisher":
+		attitude *= _skirmisher_attitude()
+	model.basis = attitude * _rest
+	if _drive != null:
+		_drive.present(_motion.throttle, _motion.bend)
+
+
+func _skirmisher_attitude() -> Basis:
+	# A level head-on approach hides the swept wings against the tank tops.
+	# Expose the upper plates at range without pitching the physics body.
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
-		return
-	var distance := global_position.distance_to(camera.global_position)
-	if _scout_hook != null:
-		# Lean into the attack, then expose the ventral hook as the
-		# shield fails. Only the artwork banks. AI and aim stay level.
-		var sector := SectorVisuals.sector_of(self)
-		var reduced := sector != null and sector.settings.reduce_motion
-		var lean := 0.0
-		if engaged and not returning:
-			lean = 0.18 if reduced else 0.32 + 0.32 * (1.0 - shield / max_shield)
-		_bank = lerpf(_bank, lean, 1.0 - exp(-delta * 5.2))
-		model.basis = Basis(Vector3.FORWARD, _bank) * Basis(Vector3.RIGHT, -0.32 * _bank)
-		var reach := 0.0 if reduced else smoothstep(36.0, 110.0, distance)
-		_scout_hook.transform = model.transform * DestructionVfx.scout_mount(reach)
-	var lift := smoothstep(60.0, 110.0, distance)
-	if is_equal_approx(lift, _flight_lift):
-		return
-	_flight_lift = lift
-	if kind == "Skirmisher":
-		# A level head-on approach hides the swept wings against the tank tops.
-		# Expose the upper plates at range without pitching the physics body.
-		model.rotation.x = deg_to_rad(-12.0) * lift
-	var energy := 0.65 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0
-	for finish in _flight_surfaces:
-		finish.emission_energy_multiplier = lift * energy
+		return Basis.IDENTITY
+	return Basis(Vector3.RIGHT, deg_to_rad(-12.0) * smoothstep(60.0, 110.0, global_position.distance_to(camera.global_position)))
 
 
-func scout_hook_pose() -> Transform3D:
-	# Snapshot death can replace the body's rotation immediately after this.
-	return Transform3D(_scout_hook.global_basis, _scout_hook.global_position - global_position)
+func _scout_attitude(reduced: bool, delta: float) -> Basis:
+	# Lean into the attack, further as the shield fails.
+	var goal := 0.0
+	if engaged and not returning:
+		goal = 0.18 if reduced else 0.32 + 0.32 * (1.0 - shield / max_shield)
+	_scout_lean = lerpf(_scout_lean, goal, 1.0 - exp(-delta * 5.2))
+	return Basis(Vector3.FORWARD, _scout_lean) * Basis(Vector3.RIGHT, -0.32 * _scout_lean)
 
 
 func available() -> bool:
