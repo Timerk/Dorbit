@@ -60,11 +60,15 @@ var cancel_dialog: ConfirmationDialog
 var preview_max: Button
 var preview_reset: Button
 var reset_dialog: ConfirmationDialog
+var forecast: SkylabForecastPanel
+var forecast_button: Button
+var station: Control
 
 
 func _ready() -> void:
 	StationUi.frame(self, Vector2(1150, 760))
 	var rows := StationUi.rows(self, 0)
+	station = rows.get_parent()
 	rows.add_theme_constant_override("separation", 0)
 	ore_strip = HBoxContainer.new()
 	ore_strip.add_theme_constant_override("separation", 0)
@@ -112,12 +116,21 @@ func _ready() -> void:
 	power_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	status = StationUi.text(footer, "", 15, StationUi.MUTED)
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	forecast_button = StationUi.button(footer, "24h forecast", show_forecast)
+	forecast_button.disabled = true
+	StationUi.primary(forecast_button)
 	preview_max = StationUi.button(footer, "Preview: Max Foundry", func(): sector.session.combat.request_lab("test_skylab_max"))
 	preview_max.tooltip_text = "Sets every module to its final level and fills storage on an authorized preview server."
 	preview_reset = StationUi.button(footer, "Preview: Reset Foundry", func(): reset_dialog.popup_centered())
 	preview_reset.tooltip_text = "Returns every module and stock to the starting values on an authorized preview server."
 	StationUi.button(footer, "Refresh", func(): sector.session.combat.request_lab())
 	build_detail()
+	forecast = SkylabForecastPanel.new()
+	add_child(forecast)
+	forecast.back.connect(func():
+		forecast.hide()
+		station.show()
+		forecast_button.grab_focus())
 	cancel_dialog = ConfirmationDialog.new()
 	cancel_dialog.title = "Cancel upgrade?"
 	cancel_dialog.dialog_text = "Paid credits and raw ore are forfeited. The completed level is kept."
@@ -194,7 +207,7 @@ func build_detail() -> void:
 	upgrade_grid = grid(upgrade_rows, 3)
 	for text: String in ["REQUIREMENT", "INSTANT", "NORMAL"]: cell(upgrade_grid, text, StationUi.AMBER)
 	for key: String in ["credits", "time", "prometium", "endurium", "terbium"]:
-		cell(upgrade_grid, {"credits": "Credits", "time": "Time"}.get(key, key.capitalize()))
+		cell(upgrade_grid, CargoResources.TYPES[key]["name"] if CargoResources.TYPES.has(key) else key.capitalize())
 		upgrade_values[key] = [cell(upgrade_grid, "", Color.WHITE), cell(upgrade_grid, "", Color.WHITE)]
 	var builds := HBoxContainer.new()
 	upgrade_rows.add_child(builds)
@@ -302,6 +315,8 @@ func build_transport() -> void:
 
 
 func open() -> void:
+	forecast.hide()
+	station.show()
 	show()
 	if StationUi.offline_preview(sector):
 		var pilot := {"equipment": Equipment.starter(), "cargo": {"starter": {}}, "credits": 0, "premium": false, "skylab": Skylab.bootstrap(Skylab.now())}
@@ -316,13 +331,24 @@ func received() -> void:
 	if not StationUi.offline_preview(sector): snapshot = sector.session.combat.lab_snapshot
 	received_at = Time.get_ticks_msec()
 	refresh_clock = 0.0
+	forecast_button.disabled = snapshot.is_empty()
+	if forecast.is_visible_in_tree() and not snapshot.is_empty(): forecast.refresh(snapshot)
+
+
+func show_forecast() -> void:
+	if snapshot.is_empty(): return
+	station.hide()
+	forecast.show()
+	var fallback := SkylabForecast.CHALK if selected == "xeno" else SkylabForecast.SUN
+	forecast.select_resource(Skylab.OUTPUT.get(selected, Skylab.COLLECTORS.get(selected, fallback)))
+	forecast.refresh(snapshot)
 
 
 func server_time() -> int:
 	return int(snapshot.get("server_time", 0)) + int((Time.get_ticks_msec() - received_at) / 1000)
 
 
-func duration(seconds: int) -> String:
+static func duration(seconds: int) -> String:
 	seconds = maxi(0, seconds)
 	return "%dh %02dm %02ds" % [int(seconds / 3600), int(seconds / 60) % 60, seconds % 60]
 
@@ -359,6 +385,7 @@ func select_module(id: String) -> void:
 	rebuild_info()
 	(tabs.get_child(0) as ScrollContainer).scroll_vertical = 0
 	detail.show()
+	if buttons[id].has_focus(): tabs.get_tab_bar().grab_focus()
 	update_detail()
 	layout()
 
@@ -397,7 +424,7 @@ func rebuild_info() -> void:
 	elif selected == "storage":
 		for title: String in ["RESOURCE", "STOCK / CAPACITY", "NET / H"]: cell(overview, title, StationUi.AMBER)
 		for resource: String in Skylab.RESOURCES:
-			cell(overview, resource.capitalize())
+			cell(overview, CargoResources.TYPES[resource]["name"])
 			overview_values[resource] = [cell(overview, "", Color.WHITE), cell(overview, "")]
 	elif selected == "xeno":
 		for title: String in ["CATALYST SUPPORT", "ACTIVE", "INACTIVE"]: cell(overview, title, StationUi.AMBER)
@@ -422,7 +449,7 @@ func flow_card(parent: Node, resource: String, role: String) -> void:
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var rows := StationUi.rows(card, 6)
 	mineral(rows, resource, Vector2(48, 48))
-	var name_label := StationUi.text(rows, resource.capitalize(), 20, CargoResources.TYPES[resource]["color"])
+	var name_label := StationUi.text(rows, CargoResources.TYPES[resource]["name"], 20, CargoResources.TYPES[resource]["color"])
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var value := StationUi.text(rows, "", 16)
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -434,11 +461,13 @@ func layout() -> void:
 	# Fill the navigation content area, retaining readable logical UI dimensions.
 	var area := sector.main_menu.content_rect()
 	var minimum := Vector2(1150, 760).max(get_combined_minimum_size())
-	var factor := minf(1.0, minf(area.size.x / minimum.x, area.size.y / minimum.y))
+	var factor := minf(area.size.x / minimum.x, area.size.y / minimum.y)
+	if not forecast.visible: factor = minf(1.0, factor)
 	set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	scale = Vector2.ONE * factor
 	size = area.size / factor
 	position = area.position
+	if forecast.visible: return
 	var connectors := {}
 	for id: String in buttons:
 		var button: Button = buttons[id]
@@ -462,6 +491,7 @@ func _process(delta: float) -> void:
 		refresh_clock = 0
 		sector.session.combat.request_lab()
 	if snapshot.is_empty(): status.text = "Waiting for Foundry snapshot..."; return
+	if forecast.visible: return
 	for resource: String in Skylab.RESOURCES:
 		ore_labels[resource].text = "%s / %s" % [StationShop.credits_text(int(snapshot["inventory"][resource])), StationShop.credits_text(int(snapshot["capacities"][resource]))]
 		ore_labels[resource].tooltip_text = "Separate capacity · Last-minute net: %+.1f / hour" % snapshot["net_per_hour"][resource]

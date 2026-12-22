@@ -26,7 +26,7 @@ func run() -> void:
 		screen.texture = client.get_viewport().get_texture()
 		screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		root.add_child(screen)
-	for dimensions in [Vector2i(1920, 1080), Vector2i(1440, 900), Vector2i(960, 600)]:
+	for dimensions in [Vector2i(2560, 1440), Vector2i(1920, 1080), Vector2i(1440, 900), Vector2i(960, 600)]:
 		client.get_viewport().size = dimensions
 		root.size = dimensions
 		await click(client, client.main_menu.navigation["skylab"])
@@ -51,6 +51,8 @@ func run() -> void:
 		check(menu.canvas.get_global_rect().grow(1).encloses(menu.detail.get_global_rect()), "Detail panel fits %s" % dimensions)
 		await capture(client, "skylab-detail-%d" % dimensions.x)
 		menu.detail.hide()
+		if dimensions.x in [960, 2560]:
+			await check_forecast(client, dimensions.x)
 	menu.select_module("basic")
 	menu.tabs.current_tab = 1
 	await settle()
@@ -76,6 +78,9 @@ func run() -> void:
 	check(menu.send.disabled and menu.instant_send.disabled, "Transport fields block fractional cargo before requesting payment")
 	menu.amounts["prometium"].value = 10
 	await settle()
+	await click(client, menu.forecast_button)
+	await click(client, menu.forecast.back_button)
+	check(menu.amounts["prometium"].value == 10 and server.session.store.pilots["pilot0"]["skylab"]["shipment"] == null, "Leaving a pending forecast preserves the manifest without sending")
 	(menu.tabs.get_child(0) as ScrollContainer).ensure_control_visible(menu.send)
 	await process_frame
 	await click(client, menu.send)
@@ -119,3 +124,58 @@ func run() -> void:
 	check(menu.art.texture != null and menu.art.get_child_count() == 0, "Detailed station art needs no continuously rendered 3D viewport")
 	server.session.disconnect_session("Finished")
 	finish()
+
+
+func check_forecast(client: Sector, width: int) -> void:
+	var menu := client.skylab_menu
+	var view := menu.forecast
+	if width == 960:
+		await click(client, menu.buttons["enduriumCollector"])
+		await click(client, menu.enable)
+		await wait_until(func(): return not menu.snapshot["modules"]["enduriumCollector"]["enabled"], 5, "Collector switches off")
+		menu.detail.hide()
+	await click(client, menu.buttons["prometidRefinery"])
+	await settle(.3)
+	for ore: String in ["prometium", "endurium", "prometid"]:
+		var title: Label = menu.flow_cards[ore]["label"].get_parent().get_child(1)
+		check(title.text == CargoResources.TYPES[ore]["name"], "Emberglass recipes use the cargo catalog")
+	await capture(client, "foundry-emberglass-%d" % width)
+	var revision: int = menu.snapshot["revision"]
+	await click(client, menu.forecast_button)
+	if not await wait_until(func(): return view.result != null, 5, "Forecast loads from the live snapshot"): return
+	await settle()
+	check(view.selected == "prometid" and not menu.detail.is_visible_in_tree(), "Planning starts with the open refinery and hides its actions")
+	if width == 960:
+		check(view.result.advice("prometid").contains("Switch on Frostspar Collector"), "Planner responds to disabling a shared input")
+		await capture(client, "foundry-shortage-960")
+	await click(client, view.links["endurium"])
+	check(view.selected == "endurium" and view.links.has("prometid") and view.links.has("duranium"), "Shared Frostspar leads to both consumers")
+	await click(client, view.links["duranium"])
+	check(view.selected == "duranium", "Click follows a downstream link")
+	view.links["promerium"].grab_focus()
+	for pressed: bool in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = KEY_ENTER
+		key.pressed = pressed
+		client.get_viewport().push_input(key)
+		await process_frame
+	check(view.selected == "promerium" and view.buttons["promerium"].has_focus(), "Keyboard follows the chain and focuses the selected row")
+	await settle()
+	check(client.main_menu.content_rect().grow(1).encloses(view.get_global_rect()), "Forecast fits the navigation area at %d" % width)
+	for link: Button in view.links.values():
+		check(view.get_global_rect().encloses(link.get_global_rect()), "All chain links stay accessible")
+	await capture(client, "foundry-forecast-%d" % width)
+	await click(client, view.links["xenomit"])
+	check(view.selected == "xenomit" and view.cells["xenomit"][1].text == "0", "Virtual support never fills physical stock")
+	var prior := view.result
+	client.session.combat.request_lab()
+	await wait_until(func(): return view.result != prior, 5, "Server updates refresh estimates")
+	check(view.selected == "xenomit" and menu.snapshot["revision"] == revision, "Refresh keeps selection without an economy command")
+	await click(client, view.back_button)
+	check(menu.detail.is_visible_in_tree() and menu.selected == "prometidRefinery" and menu.forecast_button.has_focus(), "Back restores the original module and safe focus")
+	menu.detail.hide()
+	if width == 960:
+		await click(client, menu.buttons["enduriumCollector"])
+		await click(client, menu.enable)
+		await wait_until(func(): return menu.snapshot["modules"]["enduriumCollector"]["enabled"], 5, "Manual control restores the collector")
+		menu.detail.hide()

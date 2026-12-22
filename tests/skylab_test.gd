@@ -33,6 +33,7 @@ func _initialize() -> void:
 
 
 func run() -> void:
+	check_forecasts()
 	check(Skylab.valid(pilot()["skylab"], Equipment.starter()), "Bootstrap is valid and cannot softlock")
 	for id: String in Skylab.MODULES:
 		check(Skylab.data()["modules"][id].size() == (1 if id == "transport" else 20), "%s has explicit level data" % id)
@@ -224,3 +225,84 @@ func run() -> void:
 	check(not Skylab.valid(invalid, Equipment.starter()), "Corrupt nonfinite progress fails closed")
 	print("Skylab: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
+
+
+func forecast(value: Dictionary) -> SkylabForecast:
+	var at := int(value["skylab"]["lastSimulatedAt"])
+	var snapshot := Skylab.snapshot(value, at)
+	var original := snapshot.duplicate(true)
+	var expected := value.duplicate(true)
+	var plan := SkylabForecast.new(snapshot)
+	plan.calculate()
+	check(snapshot == original and value == expected, "Planning never changes the snapshot or live pilot")
+	# These fixtures start with known zero carry and the default tie turn.
+	# Compare the minute trace with one uninterrupted authoritative catch-up.
+	Skylab.advance(expected, at + 86400)
+	for ore: String in Skylab.RESOURCES:
+		var row: Dictionary = plan.rows[ore]
+		check(row["stock"] == expected["skylab"]["inventory"][ore], "%s stock agrees with 24h catch-up" % ore)
+		check(row["stock"] == snapshot["inventory"][ore] + row["made"] - row["used"], "%s balances gross and net" % ore)
+		check(row["hourly"].size() == 25 and row["hourly"].back() == row["stock"], "Hourly trace includes both endpoints")
+	return plan
+
+
+func check_forecasts() -> void:
+	var value := pilot()
+	var plan := forecast(value)
+	check(plan.rows["endurium"]["used"] == 10 * (plan.rows["prometid"]["made"] + plan.rows["duranium"]["made"]), "Frostspar accounts for both consumers")
+	check(plan.virtual_used > 0 and plan.rows["xenomit"]["made"] == 0 and plan.rows["xenomit"]["used"] == 0, "Virtual support stays out of inventory")
+	check(plan.rows["prometium"]["full"] == 878 * 60 and plan.rows["prometium"]["empty"] == -1, "Cinderite reaches capacity before same-minute refining")
+	check(plan.advice("prometium").contains("Storage"), "Capped collectors recommend a storage remedy")
+	check(not plan.advice("promerium").contains("Raise Basic"), "Initial pipeline delay alone does not prompt an upgrade")
+	value = isolated()
+	var lab: Dictionary = value["skylab"]
+	lab["modules"]["promeriumRefinery"]["enabled"] = true
+	lab["inventory"]["prometid"] = 100
+	lab["inventory"]["duranium"] = 100
+	lab["inventory"]["xenomit"] = 2
+	plan = forecast(value)
+	check(plan.rows["xenomit"]["empty"] == 1200 and plan.rows["promerium"]["made"] == 2 and plan.virtual_used == 0, "Physical catalyst runs out after two batches")
+	check(plan.advice("promerium").contains("Switch on Catalyst"), "Sunsteel identifies missing support")
+	value = pilot()
+	lab = value["skylab"]
+	lab["modules"]["enduriumCollector"]["enabled"] = false
+	plan = forecast(value)
+	check(plan.rows["endurium"]["empty"] == 3600 and plan.rows["prometid"]["made"] == 60, "Both first-stage plants stop after the shared stock empties")
+	check(plan.advice("prometid").contains("Switch on Frostspar Collector"), "Advice traces an actual upstream shortage")
+	lab["inventory"]["endurium"] += 5
+	plan = forecast(value)
+	check(plan.rows["endurium"]["empty"] == -1 and plan.rows["endurium"]["low"] == 3600, "Five leftover Frostspar block refining without ever hitting zero")
+	lab["modules"]["solar"]["enabled"] = false
+	plan = forecast(value)
+	check(plan.rows["terbium"]["made"] == 0 and plan.advice("terbium").contains("Switch on Solar"), "Power loss blocks collection and calls out Solar")
+	var start := Skylab.ROBOT_LIFETIME
+	value = pilot(start)
+	lab = value["skylab"]
+	lab["modules"]["basic"]["level"] = 2
+	Skylab.command(value, 1, "upgrade", {"module": "storage"}, start)
+	Skylab.command(value, 2, "upgrade", {"module": "terbiumCollector"}, start)
+	Skylab.command(value, 3, "robots", {"module": "prometiumCollector", "kind": "credit", "amount": 12}, start)
+	Skylab.command(value, 4, "robots", {"module": "prometiumCollector", "kind": "advanced", "amount": 1}, start)
+	for robot: Dictionary in lab["robots"]["prometiumCollector"]["active"]:
+		robot["expiresAt"] = start + 121
+		robot["startedAt"] = 121
+	plan = forecast(value)
+	var first_hour := value.duplicate(true)
+	Skylab.advance(first_hour, start + 3600)
+	check(plan.rows["prometium"]["hourly"][1] == first_hour["skylab"]["inventory"]["prometium"], "Queued replacement and expiry split the first hour")
+	check(plan.rows["terbium"]["stock"] > 10000 and plan.advice("terbium").contains("Lv 2"), "Collector restarts and uses expanded Storage")
+	value = pilot()
+	lab = value["skylab"]
+	lab["modules"]["basic"]["level"] = 5
+	lab["modules"]["storage"]["level"] = 3
+	lab["modules"]["prometiumCollector"]["level"] = 2
+	Skylab.command(value, 1, "upgrade", {"module": "prometiumCollector"}, 0)
+	plan = forecast(value)
+	check(plan.advice("seprom").contains("2 more power") and plan.advice("seprom").contains("Solar"), "Completing the job pushes Violetite past the power budget")
+	value = pilot()
+	value["skylab"]["inventory"]["prometium"] = 9999
+	Skylab.advance(value, 37)
+	plan = SkylabForecast.new(Skylab.snapshot(value, 37))
+	check(not plan.calculate(1), "A budgeted calculation yields before completing the day")
+	plan.calculate()
+	check(plan.rows["prometium"]["full"] == 23, "A mid-minute snapshot settles on the next UTC boundary")
