@@ -346,13 +346,12 @@ func add_probes() -> void:
 		add_gate_probes(view)
 	for i in kinds.size():
 		var probe := Alien.model_scene(kinds[i])
-		# Keep the overrides alive until all child meshes have left the renderer,
-		# just as the live alien does while holding its flight surfaces.
-		probe.set_meta("flight_surfaces", Alien.prepare_flight_finish(probe, kinds[i]))
 		probe.name = "WarmupProbe%d" % i
 		sector.add_child(probe)
 		probe.global_position = view * (PROBE_VIEW + Vector3((i - (kinds.size() - 1) * 0.5) * PROBE_SPACING, 0.0, 0.0))
 		probes.append(probe)
+		add_wreck_probe(probe, probe.global_position)
+	add_wreck_probe(sector.player.model, view * PROBE_VIEW)
 	for i in probe_factories.size():
 		var extra := probe_factories[i].call() as Node3D
 		if extra == null:
@@ -369,6 +368,17 @@ func add_probes() -> void:
 		sector.add_child(cargo)
 		cargo.global_position = view * (PROBE_VIEW + Vector3(0, -PROBE_SPACING, 0))
 		probes.append(cargo)
+
+
+## Finds the break lines of a hull and draws it in the wreck shader, so its first kill
+## needs neither a mesh readback nor a pipeline.
+func add_wreck_probe(model: Node3D, location: Vector3) -> void:
+	HullFracture.prepare(model)
+	var wreck := HullFracture.rehearsal(model)
+	wreck.name = "WarmupWreck%d" % probes.size()
+	sector.add_child(wreck)
+	wreck.global_position = location
+	probes.append(wreck)
 
 
 ## Compatibility links different shaders for the first hit and for the

@@ -2,6 +2,7 @@ extends Node3D
 ## Orchard machines share turned seed chambers and articulated cutters. Build two
 ## indexed meshes per species once, then instance the same cutter around its axle.
 
+const SHADER := preload("res://shaders/orchard_machine.gdshader")
 const PETALS := {"Needle": 2, "Grafter": 3, "Custodian": 7}
 const IRON := Color("34434d")
 const BRASS := Color("de9145")
@@ -94,7 +95,7 @@ class Mill:
 
 	func finish() -> ArrayMesh:
 		var finish := ShaderMaterial.new()
-		finish.shader = preload("res://shaders/orchard_machine.gdshader")
+		finish.shader = SHADER
 		tool.generate_normals()
 		tool.set_material(finish)
 		var mesh := tool.commit()

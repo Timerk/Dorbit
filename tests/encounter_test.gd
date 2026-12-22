@@ -223,7 +223,7 @@ func check_orchard_defenders() -> void:
 				var packet := SnapshotCodec.encode_world(1, 0, 1, {SnapshotCodec.alien_key(entry): entry})[0]
 				check(SnapshotCodec.decode_world(packet)["aliens"][enemy.alien_id]["blooming"],
 					"The warning survives a server snapshot")
-				enemy.tick_combat(Alien.CUSTODIAN_WARNING - 0.1)
+				enemy.tick_combat(Alien.Tactics.CUSTODIAN_WARNING - 0.1)
 				enemy.fly(0.1, pilot, Vector3.ZERO)
 				check(pilot.hull == pilot.max_hull, "No damage during the two-second warning")
 				pilot.position = home + Vector3.FORWARD * 285.0
@@ -232,21 +232,21 @@ func check_orchard_defenders() -> void:
 				check(not enemy.blooming and pilot.hull == pilot.max_hull, "Escaping reach interrupts the volley")
 				pilot.position = home + Vector3.FORWARD * 240.0
 				enemy.fly(0.1, pilot, Vector3.ZERO)
-				check(enemy.blooming and enemy.shot_cooldown == Alien.CUSTODIAN_WARNING, "Re-entry gives a fresh warning")
+				check(enemy.blooming and enemy.shot_cooldown == Alien.Tactics.CUSTODIAN_WARNING, "Re-entry gives a fresh warning")
 				for shot in 3:
-					enemy.tick_combat(Alien.CUSTODIAN_WARNING if shot == 0 else enemy.laser_interval)
+					enemy.tick_combat(Alien.Tactics.CUSTODIAN_WARNING if shot == 0 else enemy.laser_interval)
 					enemy.fly(0.1, pilot, Vector3.ZERO)
-				check(not enemy.blooming and enemy.shot_cooldown == Alien.CUSTODIAN_RELOAD and
+				check(not enemy.blooming and enemy.shot_cooldown == Alien.Tactics.CUSTODIAN_RELOAD and
 					pilot.hull + pilot.shield == pilot.max_hull + pilot.max_shield - 3.0 * enemy.laser_damage,
 					"Three shots leave a fitted solo pilot alive and force a reload")
-				enemy.tick_combat(Alien.CUSTODIAN_RELOAD)
+				enemy.tick_combat(Alien.Tactics.CUSTODIAN_RELOAD)
 				enemy.fly(0.1, pilot, Vector3.ZERO)
 				var rock := Node3D.new()
 				root.add_child(rock)
 				SectorVisuals.add_box_collider(rock, home + Vector3.FORWARD * 120.0, Vector3.ONE * 12.0)
 				await sync_physics()
 				var remaining := pilot.hull
-				enemy.tick_combat(Alien.CUSTODIAN_WARNING)
+				enemy.tick_combat(Alien.Tactics.CUSTODIAN_WARNING)
 				enemy.fly(0.1, pilot, Vector3.ZERO)
 				check(not enemy.blooming and pilot.hull == remaining, "Taking cover cancels the charged shot")
 				rock.free()

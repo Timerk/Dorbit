@@ -88,9 +88,13 @@ func run() -> void:
 			elif setting == "render_scale":
 				check(is_equal_approx(root.scaling_3d_scale, loaded.render_scale), "Render scale changes the live viewport")
 			elif setting == "anisotropic_filtering":
-				var rock := sector.get_node("Asteroid0").find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 				var expected := BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if index == 0 else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-				check((rock.material_override as BaseMaterial3D).texture_filter == expected, "Filtering switches live material samplers in Compatibility")
+				var plate: BaseMaterial3D
+				for part: MeshInstance3D in sector.get_node("DistantScenery").find_children("*", "MeshInstance3D", true, false):
+					plate = part.get_active_material(0) as BaseMaterial3D
+					if plate:
+						break
+				check(plate != null and plate.texture_filter == expected, "Filtering switches live material samplers in Compatibility")
 				var renderer := ConfigFile.new()
 				check(renderer.load(GameSettings.RENDERER_PATH) == OK and renderer.get_value("rendering", "textures/default_filters/anisotropic_filtering_level") == (index if index > 0 else 4), "Filtering saves the engine startup override")
 				check(("Restart" in menu.filtering_status.text) == (index > 0 and index != GameSettings.startup_filtering_level()), "Filtering notice matches the pending hardware strength")
@@ -101,8 +105,6 @@ func run() -> void:
 				preview.set_model("phoenix" if index % 2 == 0 else "liberator")
 				var preview_surface := (preview.hull.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).get_active_material(0) as BaseMaterial3D
 				check(preview_surface.texture_filter == expected, "New hangar hulls follow filtering Off/on")
-				var belt := sector.get_node("DistantScenery").find_children("*", "MultiMeshInstance3D", true, false)[0] as MultiMeshInstance3D
-				check((belt.material_override as BaseMaterial3D).texture_filter == expected, "Distant asteroid belt follows filtering Off/on")
 			elif setting == "temporal_aa" and GameSettings.active_renderer() == "cinematic":
 				check(root.use_taa == (index == 1) and (root.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2) == (index == 2), "Temporal antialiasing choice applies TAA or FSR 2")
 				check(index != 2 or root.msaa_3d == Viewport.MSAA_DISABLED, "FSR 2 replaces MSAA")
@@ -169,9 +171,11 @@ func run() -> void:
 	check(low_hit.find_children("*", "MeshInstance3D", true, false).size() == 2, "Low keeps the shield ripple and hull flash; sparks come from the particle pool")
 	SectorVisuals.explosion(sector, Vector3.ZERO, 14.0)
 	var low_blast := get_nodes_in_group("destruction_feedback")[0] as CombatEffect
-	# Core, flash, three fire puffs and a shockwave ring; particles live in the shared pool.
-	check(low_blast.diameter == 14.0 and low_blast.find_children("*", "MeshInstance3D", true, false).size() == 6, "Low preserves ship-sized blasts with three fire puffs and a ring")
-	check(low_blast.find_children("*", "OmniLight3D", true, false).is_empty(), "Low blasts add no dynamic light")
+	var low_wreck := get_nodes_in_group(ShipWreck.GROUP)[0] as ShipWreck
+	low_wreck.set_process(false)
+	low_wreck.advance(low_wreck.break_time + 0.01)
+	check(low_blast.diameter == 14.0 and low_wreck.span == 14.0 and count_volumes(low_wreck) == 2, "Low preserves ship-sized blasts with two fireballs")
+	check(low_wreck.find_children("*", "OmniLight3D", true, false).is_empty(), "Low blasts add no dynamic light")
 	await create_timer(0.4).timeout
 	check(SectorVisuals.explosion_active(sector, Vector3.ZERO), "Low retains the destruction lifetime used to delay loot")
 	for index in range(50):
@@ -186,17 +190,15 @@ func run() -> void:
 	var high_hit := get_nodes_in_group("transient_feedback")[0] as CombatEffect
 	check(high_hit.find_children("*", "MeshInstance3D", true, false).size() == 3, "High adds a shield flare to the ripple and hull flash")
 	SectorVisuals.explosion(sector, Vector3.ZERO, 14.0)
-	var high_blast := get_nodes_in_group("destruction_feedback")[0] as CombatEffect
-	var blast_meshes := high_blast.find_children("*", "MeshInstance3D", true, false)
-	var count_material := func(key: String) -> int:
-		return blast_meshes.filter(func(visual: MeshInstance3D): return visual.material_override == SectorVisuals.effect_resource(key)).size()
-	# Randomized: six to eight puffs plus one or two secondary blasts, and five to eight fragments.
-	check(count_material.call("fireball_material") >= 7 and count_material.call("fireball_material") <= 10, "High blasts layer varied fireballs and secondary blasts")
-	check(count_material.call("shockwave_material") == 1 and count_material.call("debris_material") >= 5 and count_material.call("debris_material") <= 8, "High blasts add a distortion shockwave and glowing debris")
-	check(high_blast.find_children("*", "OmniLight3D", true, false).size() == 1, "High blasts briefly light nearby surfaces")
+	var high_wreck := get_nodes_in_group(ShipWreck.GROUP)[-1] as ShipWreck
+	high_wreck.set_process(false)
+	high_wreck.advance(high_wreck.break_time + 0.01)
+	var waves := high_wreck.find_children("*", "MeshInstance3D", true, false).filter(
+		func(visual: MeshInstance3D) -> bool: return visual.material_override == SectorVisuals.effect_resource("shockwave_material"))
+	check(count_volumes(high_wreck) == 4 and waves.size() == 1, "High blasts add lobes of fire and a distortion shockwave")
+	check(high_wreck.find_children("*", "OmniLight3D", true, false).size() >= 1, "High blasts briefly light nearby surfaces")
 	await create_timer(1.12).timeout
-	var puffs := high_blast.find_children("*", "MeshInstance3D", true, false).filter(func(visual: MeshInstance3D): return visual.material_override == SectorVisuals.effect_resource("fireball_material"))
-	check(SectorVisuals.explosion_active(sector, Vector3.ZERO) and puffs.is_empty(), "Finished fire puffs stop rendering before the blast root expires")
+	check(SectorVisuals.explosion_active(sector, Vector3.ZERO), "High keeps the same loot timing")
 	select_option(menu, "effects_quality", 0)
 	await process_frame
 	var victim := sector.alien
@@ -261,6 +263,11 @@ func run() -> void:
 	menu.bloom.button_pressed = true
 	menu.ssao.button_pressed = true
 	await finish()
+
+
+func count_volumes(wreck: ShipWreck) -> int:
+	return wreck.find_children("*", "MeshInstance3D", true, false).filter(
+		func(visual: MeshInstance3D) -> bool: return visual.material_override == SectorVisuals.effect_resource("volume_material")).size()
 
 
 func select_option(menu: SettingsMenu, setting: String, index: int) -> void:

@@ -6,7 +6,7 @@ const THEMES := [
 	{"planet": Vector3(-1900, 1050, -3400), "radius": 1300.0, "ocean": Color("164a70"), "land": Color("637457"), "atmosphere": Color("4789d4"), "water": 1.0, "clouds": 0.65, "mining": 0.0, "cool": Color("215d93"), "warm": Color("347c91"), "light": Color("74b7ce")},
 	{"planet": Vector3(2000, 1020, -3550), "radius": 1350.0, "ocean": Color("554632"), "land": Color("b48a56"), "atmosphere": Color("b68d52"), "water": 0.0, "clouds": 0.08, "mining": 1.0, "cool": Color("80653a"), "warm": Color("c48a3c"), "light": Color("e0b46a")},
 	{"planet": Vector3(-1830, 570, -4290), "radius": 865.0, "ocean": Color("382c29"), "land": Color("916957"), "atmosphere": Color("b36045"), "water": 0.0, "clouds": 0.04, "mining": 0.8, "cool": Color("68362e"), "warm": Color("bc5940"), "light": Color("d98660")},
-	{"orbit_yaw": PI * 0.5, "planet": Vector3(-4450, 935, -920), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.18, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
+	{"orbit_yaw": PI * 0.5, "planet": Vector3(-4450, 935, -920), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.05, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
 	# Vashar Rift: a black hole takes the planet's place. See ArenaScenery.
 	{"planet": Vector3(-1250, 830, -3600), "radius": 0.0, "ocean": Color("1a0f24"), "land": Color("3b2346"), "atmosphere": Color("b04cff"), "water": 0.0, "clouds": 0.0, "mining": 1.0, "cool": Color("3a1752"), "warm": Color("b0367f"), "light": Color("c86bff")},
 	# Korrath Bastion: a forge world the siege engineers broke open.
@@ -245,6 +245,8 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		var clouds := root.get_node("NebulaClouds") as MultiMeshInstance3D
 		(clouds.material_override as ShaderMaterial).set_shader_parameter("density", 0.10)
 	mineral_grit(root, map, sun_direction)
+	if map == 0:
+		HuntingLane.build(root, parent as Sector, parent.settings if parent is Sector else null)
 	if map in [1, 2]:
 		gate_debris(root, map, parent.settings if parent is Sector else null)
 		var works := BrokenWorks.new()
@@ -446,11 +448,11 @@ static func solid_surface(surface: ShaderMaterial, label: String, theme: Diction
 	surface.set_shader_parameter("war_damage", 1.0 if theme["water"] == 1.0 else 0.0)
 	var tint := Color.WHITE
 	if theme["water"] != 1.0:
-		tint = Color("d6b18a") if seed_value < 4.0 else (Color("bd8874") if seed_value < 6.0 else Color("8992b3"))
+		tint = Color("d6b18a") if seed_value < 4.0 else (Color("bd8874") if seed_value < 6.0 else Color("77604e"))
 	if label == "DistantMoon":
 		tint = Color("a1a9b5")
 	surface.set_shader_parameter("surface_tint", tint)
-	surface.set_shader_parameter("surface_desaturation", 0.9 if seed_value > 6.0 else 0.0)
+	surface.set_shader_parameter("surface_desaturation", 0.9 if label == "DistantMoon" else (0.6 if seed_value > 6.0 else 0.0))
 	# Put the colony's bombarded continent on the visible, sunlit hemisphere.
 	surface.set_shader_parameter("surface_rotation", 0.16 if theme["water"] == 1.0 else seed_value*0.17)
 	surface.set_shader_parameter("atmosphere_color", theme["atmosphere"])
@@ -797,7 +799,9 @@ static func asteroid_belt(parent: Node3D, map: int, settings: GameSettings = nul
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
 		instances.use_colors = true
-		instances.mesh = belt_meshes[variant]
+		# Outpost 01 carries the basalt of its hunting lane out to the horizon.
+		instances.use_custom_data = map == 0
+		instances.mesh = HuntingLane.belt_mesh(variant) if map == 0 else belt_meshes[variant]
 		instances.instance_count = 160
 		for index in range(instances.instance_count):
 			var angle := rng.randf_range(0,TAU)
@@ -819,12 +823,14 @@ static func asteroid_belt(parent: Node3D, map: int, settings: GameSettings = nul
 			if desktop:
 				shade *= lerpf(0.89, 0.49, depth)
 			instances.set_instance_color(index, Color(shade, shade, shade))
+			if map == 0:
+				instances.set_instance_custom_data(index, Color(shade, 0, 0))
 		var belt := BeltLayer.new()
 		belt.settings = settings
 		belt.angular_speed = ORBIT_SPEEDS[variant]
 		belt.name = "AsteroidBelt%d" % variant
 		belt.multimesh = instances
-		belt.material_override = surface
+		belt.material_override = HuntingLane.rubble(true) if map == 0 else surface
 		belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(belt)
 
@@ -894,9 +900,9 @@ static func mineral_grit(parent: Node3D, map: int, sun_direction: Vector3) -> vo
 	surface.shader = preload("res://shaders/mineral_grit.gdshader")
 	surface.set_shader_parameter("span", GRIT_SPAN)
 	surface.set_shader_parameter("wrap_basis", wrap_basis)
-	surface.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
+	surface.set_shader_parameter("stone", load(HuntingLane.ART + "basalt-albedo.webp") if map == 0 else load("res://assets/sector/rock-albedo.png"))
 	surface.set_shader_parameter("sun_direction", sun_direction)
-	surface.set_shader_parameter("mineral", ROCK_TINTS[map])
+	surface.set_shader_parameter("mineral", HuntingLane.GRIT if map == 0 else ROCK_TINTS[map])
 	surface.set_shader_parameter("close_chips", map in [1, 2])
 	if ArenaScenery.SCATTER.has(map):
 		surface.set_shader_parameter("scatter", ArenaScenery.SCATTER[map])
