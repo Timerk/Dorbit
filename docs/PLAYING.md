@@ -832,6 +832,28 @@ Cargo belongs to each owned ship and survives death, reconnects and restarts. Co
 
 Review captures show the [full cargo panel](feedback/resources-full-hold.png), [confirmed sale](feedback/resources-sold.png) and [resource box in space](feedback/resources-in-space.png) (captured before the HUD marker and caption were removed). Prices and capacities still need human balance playtesting.
 
+## Foundry production forecast
+
+Open **Foundry > 24h forecast** to compare current stock, net change and
+projected stock. Each trend shows hourly stock relative to its own peak.
+**Low** means there will be too little for a batch. **Empty** means zero.
+Select any part of a row to see the suggested action and follow the recipe.
+
+Open **Details** for production, consumption and exact forecast times.
+**First full** includes hitting capacity before refining
+in the same minute. **First empty** uses stock after refining. **Now** means
+the bin already meets that condition and a dash means no crossing in 24 hours.
+
+Follow **Inputs** or **Feeds**
+by click or Tab and Enter. Quantities are per unit of output. Sunsteel uses
+virtual Catalyst first, then stored Chalksalt. **Back to modules** returns to
+the same controls. Planning never places an order.
+
+Estimates include pending upgrades and robot replacements and assume no new
+orders. The snapshot omits fractional progress and the shared Frostspar tie
+turn. The estimate starts the current minute with zero carry, the default tie
+turn and current settings. Actual amounts and timings can differ.
+
 ## Refining and resource upgrades
 
 Open **Refining** in the shared menu anywhere in the sector. Refining uses the
