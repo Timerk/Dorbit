@@ -372,7 +372,9 @@ func check_browser_passes(sector: Sector) -> void:
 	for kind: String in SectorMaps.MAPS[sector.map_id]["aliens"]:
 		kinds[kind] = true
 	# Other systems may register extra probes (WarmupExtra*); count only the alien models.
-	var aliens := warmup.probes.filter(func(probe: Node3D): return not probe.name.begins_with("WarmupExtra"))
+	var aliens := warmup.probes.filter(func(probe: Node3D): return probe.name.begins_with("WarmupProbe"))
+	var wrecks := warmup.probes.filter(func(probe: Node3D): return probe.name.begins_with("WarmupWreck"))
+	check(wrecks.size() == kinds.size() + 1, "The wreck of each alien kind and the player's ship is drawn during the warm-up")
 	check(aliens.size() == kinds.size(), "Each alien kind of the map is drawn during the warm-up")
 	for i in aliens.size():
 		var kind: String = kinds.keys()[i]

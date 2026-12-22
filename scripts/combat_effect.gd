@@ -22,10 +22,10 @@ var age: float = 0.0
 var lifetime: float = 0.0
 ## A laser beam, as opposed to the other transient feedback.
 var laser := false
-## Destruction blasts: the blast size, and the breakup a later death
-## snapshot may still confirm with the hull's motion and paint.
+## Destruction blasts: the blast size, and the wreck a later death
+## snapshot may still confirm with the ship's hull and motion.
 var diameter := 0.0
-var pending_breakup: DestructionVfx.Breakup
+var pending_breakup: ShipWreck
 ## Per-instance shader parameters animated on the steady clock:
 ## [instance, parameter, from, to, start, duration, ease_in].
 var tracks: Array[Array] = []

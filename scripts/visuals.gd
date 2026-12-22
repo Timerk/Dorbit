@@ -27,7 +27,7 @@ const SPARK_HOT := Color("ffe2ac")
 const SPARK_COOL := Color(1.0, 0.25, 0.03, 0.0)
 const SUN_ROTATION := Vector3(-30, -35, 0)
 const OUTPOST_SUN_ROTATION := Vector3(-30, -45, 0)
-const FIREBALL_SHADER := preload("res://shaders/explosion_fireball.gdshader")
+const VOLUME_SHADER := preload("res://shaders/blast_volume.gdshader")
 const DEBRIS_SHADER := preload("res://shaders/explosion_debris.gdshader")
 const LASER_SHADER := preload("res://shaders/laser_beam.gdshader")
 const SHOCKWAVE_SHADER := preload("res://shaders/shockwave.gdshader")
@@ -370,19 +370,17 @@ static func _create_effect_resource(key: String) -> Resource:
 			crest.shader = preload("res://shaders/pilot_crest.gdshader")
 			crest.render_priority = 1
 			return crest
-		"wake_material":
-			var wake := ShaderMaterial.new()
-			wake.shader = preload("res://shaders/wreck_wake.gdshader")
-			return wake
 		"surge_material":
 			var surge := ShaderMaterial.new()
 			surge.shader = preload("res://shaders/shield_surge.gdshader")
 			surge.render_priority = 1
 			return surge
-		"fracture_material":
-			var fracture := ShaderMaterial.new()
-			fracture.shader = preload("res://shaders/scout_fracture.gdshader")
-			return fracture
+		"wreck_material":
+			var wreck := ShaderMaterial.new()
+			wreck.shader = HullFracture.SHADER
+			return wreck
+		"billows":
+			return DestructionVfx.billow_noise()
 		"spall":
 			return CombatVfx.spall_mesh()
 		"spall_material":
@@ -418,10 +416,12 @@ static func _create_effect_resource(key: String) -> Resource:
 		"shield_shards":
 			return CombatVfx.shield_shards()
 	var surface := ShaderMaterial.new()
-	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "fireball_material": FIREBALL_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER, "shards_material": SHARDS_SHADER}[key]
+	surface.shader = {"streak_material": STREAK_SHADER, "glow_material": GLOW_SHADER, "shield_material": SHIELD_SHADER, "volume_material": VOLUME_SHADER, "debris_material": DEBRIS_SHADER, "laser_material": LASER_SHADER, "shockwave_material": SHOCKWAVE_SHADER, "scorch_material": SCORCH_SHADER, "shards_material": SHARDS_SHADER}[key]
 	# Additive light draws after fire and smoke, so flashes and sparks are never buried in them.
 	if key in ["glow_material", "laser_material", "streak_material", "shield_material", "scorch_material", "shards_material"]:
 		surface.render_priority = 1
+	if key == "volume_material":
+		surface.set_shader_parameter("billows", effect_resource("billows"))
 	CombatVfx.tune_material(key, surface)
 	return surface
 
