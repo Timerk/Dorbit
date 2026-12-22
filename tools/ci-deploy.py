@@ -14,6 +14,10 @@ import tarfile
 import tempfile
 import zipfile
 
+# Largest client or server package. Pull requests never run the release job, so leave
+# room above the real size: the Windows client was 567 MiB in December 2026.
+PACKAGE_LIMIT = 1024**3
+
 
 def run(*args, **kwargs):
     return subprocess.run(args, check=True, **kwargs)
@@ -47,7 +51,7 @@ def artifact_file(archive, name, target):
         member = members[0]
         if (member.orig_filename != name or member.is_dir() or
                 stat.S_IFMT(member.external_attr >> 16) not in (0, stat.S_IFREG) or
-                member.file_size > 512 * 1024**2):
+                member.file_size > PACKAGE_LIMIT):
             raise ValueError("Artifact member must be a bounded regular file")
         # Exclusive creation also refuses a pre-existing symlink at the fixed target.
         with source.open(member) as data, Path(target).open("xb") as output:

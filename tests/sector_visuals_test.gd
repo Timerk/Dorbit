@@ -409,18 +409,19 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 	if map == 1:
 		check_patrol_art(flight, backdrop, rock)
 		return
+	# Outpost 01 and Outer Patrol have their own stone. The other maps share one rock set.
+	var grain: Texture2D
 	var surface := rock.material_override as StandardMaterial3D
-	var expected: Color = SectorBackdrop.ROCK_TINTS[map]
-	# Compatibility compensates for cool reflections, except on Sylith ice.
-	if RenderingServer.get_current_rendering_method() == "gl_compatibility" and map != 6:
-		expected *= SectorVisuals.COMPATIBILITY_ROCK_WARMTH
-	check(surface.albedo_color.is_equal_approx(expected), "Asteroid minerals follow the current map palette on map %d" % map)
-	check(surface.ao_enabled and surface.normal_enabled and surface.roughness_texture != null
-		and surface.roughness_texture == surface.ao_texture and surface.metallic_texture == surface.ao_texture
-		and surface.ao_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_RED
-		and surface.roughness_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-		and surface.metallic_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_BLUE,
-		"Foreground rocks have a detail normal and share packed mineral, roughness and occlusion data")
+	if map == 0:
+		var basalt := rock.material_override as ShaderMaterial
+		check(basalt != null and basalt.shader == preload("res://shaders/basalt.gdshader"),
+			"M1 asteroids use the solid basalt finish")
+		grain = basalt.get_shader_parameter("stone")
+		for map_name: String in ["stone_normal", "stone_mask", "relief", "wear"]:
+			check(basalt.get_shader_parameter(map_name) is Texture2D, "M1 basalt has its %s texture" % map_name)
+	else:
+		check_rock_surface(surface, map)
+		grain = surface.albedo_texture
 	check(rock.mesh.get_faces().size() <= 5000 * 3, "Foreground rock geometry fits its authoring budget")
 	var grit := backdrop.get_node("MineralGrit") as MultiMeshInstance3D
 	var grit_surface := grit.material_override as ShaderMaterial
@@ -431,7 +432,7 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		and grit.multimesh.instance_count <= 576
 		and grit.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 		"Faceted mineral fragments and dust share one bounded shadowless batch")
-	check(grit_surface.get_shader_parameter("stone") == surface.albedo_texture,
+	check(grit_surface.get_shader_parameter("stone") == grain,
 		"Local fragments reuse the sector rock grain")
 	check(not ArenaScenery.SCATTER.has(map) or grit_surface.get_shader_parameter("scatter") == ArenaScenery.SCATTER[map],
 		"Loose mineral in a gate arena picks up the glow of its gas")
@@ -454,7 +455,7 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		and grit.custom_aabb.has_point(Vector3.RIGHT * Sector.MAP_RADIUS)
 		and grit_surface.get_shader_parameter("span") == SectorBackdrop.GRIT_SPAN,
 		"Fragment field follows its sector and stays in view at the flight boundary")
-	check(grit_surface.get_shader_parameter("mineral") == SectorBackdrop.ROCK_TINTS[map]
+	check(grit_surface.get_shader_parameter("mineral") == (HuntingLane.GRIT if map == 0 else SectorBackdrop.ROCK_TINTS[map])
 		and (flight.get_node("Sun") as DirectionalLight3D).basis.z.is_equal_approx(grit_surface.get_shader_parameter("sun_direction")),
 		"Local fragments inherit the sector minerals and sun direction")
 	check(grit_surface.get_shader_parameter("station_radius") == (Sector.PROTECTION_RADIUS if map == 0 else 0.0)
@@ -477,8 +478,13 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		flight.settings.reduce_motion = reduced
 		belt.rotation = initial
 		var shape := belt.multimesh.mesh
-		check(belt.multimesh.instance_count == 160 and shape.get_faces().size() == 320 * 3 and belt.multimesh.use_colors,
+		check(belt.multimesh.instance_count == 160 and belt.multimesh.use_colors
+			and (shape.get_faces().size() <= 900 * 3 if map == 0 else shape.get_faces().size() == 320 * 3),
 			"Each asteroid belt family uses its low-detail mesh in one batch")
+		if map == 0:
+			check(belt.multimesh.use_custom_data and belt.material_override == HuntingLane.rubble(true),
+				"The belt around Outpost 01 is made of the lane's basalt")
+			continue
 		var belt_finish := belt.material_override as StandardMaterial3D
 		if not OS.has_feature("web"):
 			check(belt_finish.vertex_color_use_as_albedo and belt_finish.normal_scale < surface.normal_scale
@@ -516,6 +522,20 @@ func check_patrol_art(flight: Sector, backdrop: Node3D, rock: MeshInstance3D) ->
 		var belt := backdrop.get_node("AsteroidBelt%d" % variant) as SectorBackdrop.BeltLayer
 		check(belt.multimesh.instance_count == 160 and belt.multimesh.mesh.get_faces().size() <= 320 * 3
 			and belt.material_override == OuterPatrol.rubble(true), "The belt around M2 is made of the same stone")
+
+
+func check_rock_surface(surface: StandardMaterial3D, map: int) -> void:
+	var expected: Color = SectorBackdrop.ROCK_TINTS[map]
+	# Compatibility compensates for cool reflections, except on Sylith ice.
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility" and map != 6:
+		expected *= SectorVisuals.COMPATIBILITY_ROCK_WARMTH
+	check(surface.albedo_color.is_equal_approx(expected), "Asteroid minerals follow the current map palette on map %d" % map)
+	check(surface.ao_enabled and surface.normal_enabled and surface.roughness_texture != null
+		and surface.roughness_texture == surface.ao_texture and surface.metallic_texture == surface.ao_texture
+		and surface.ao_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_RED
+		and surface.roughness_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		and surface.metallic_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_BLUE,
+		"Foreground rocks have a detail normal and share packed mineral, roughness and occlusion data")
 
 
 func check_mineral_passes(map: int, wrap_basis: Basis) -> void:
@@ -1034,8 +1054,8 @@ func check_background_bounds(node: Node, origin: Vector3, flight_radius: float, 
 			"Planet dust ring stays outside safe space")
 		check(node.global_position.distance_to(origin) + radius + flight_radius < camera_far,
 			"Planet dust ring stays in camera range from the opposite boundary")
-	elif node is OuterPatrol:
-		# Deliberately inside safe space; outer_patrol_test covers its clearances.
+	elif node is HuntingLane or node is OuterPatrol:
+		# Deliberately inside safe space; their own tests cover the clearances.
 		return
 	elif node is MeshInstance3D:
 		var bounds: AABB = node.global_transform * node.get_aabb()

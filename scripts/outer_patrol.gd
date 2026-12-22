@@ -174,7 +174,7 @@ static func shared(surface: ShaderMaterial) -> ShaderMaterial:
 	surface.set_shader_parameter("stone", load(ART + "sandstone-albedo.webp"))
 	surface.set_shader_parameter("stone_normal", load(ART + "sandstone-normal.webp"))
 	surface.set_shader_parameter("stone_mask", load(ART + "sandstone-mask.webp"))
-	surface.set_shader_parameter("patches", load(ART + "vapour.webp"))
+	surface.set_shader_parameter("patches", load(HuntingLane.ART + "vapour.webp"))
 	surface.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(1) * PI / 180.0).z)
 	return surface
 
@@ -513,7 +513,7 @@ func dust_sheets(rng: RandomNumberGenerator) -> void:
 		batch.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), sheet[3]))
 	var finish := ShaderMaterial.new()
 	finish.shader = preload("res://shaders/lane_dust.gdshader")
-	finish.set_shader_parameter("vapour", load(ART + "vapour.webp"))
+	finish.set_shader_parameter("vapour", load(HuntingLane.ART + "vapour.webp"))
 	finish.set_shader_parameter("tint", Color("5f3a17"))
 	sheets = MultiMeshInstance3D.new()
 	sheets.name = "QuarryDust"

@@ -64,6 +64,26 @@ The [19 October measurements and paired screenshots](docs/asset-budgets-2026-10-
 record a 32.6% texture-memory reduction in the controlled busy scene and confirm
 that automatic LODs reduce submitted primitives in Compatibility.
 
+## M1 hunting lane, 22 December 2026
+
+The lane exceeds three targets above on purpose, because its rocks fill the view
+at close range. Its shared stone set is 2048 px, the cliff has 15,000 triangles and
+the wreck 58,000. All have imported LODs. Large rocks drop to a cheaper surface
+beyond 1,350 m, and only rocks near the hull or the line of fire pay for the
+material that can crumble.
+
+`tests/m1_lane_gallery.gd -- --gallery-timing=2 --gallery-size=2560x1600` measures
+fixed views. Before and after ran alternately, three times each, on an RX 6800 with
+the Cinematic renderer and no combat. Values are GPU ms, 10th percentile. Repeats
+agreed within 0.02 ms.
+
+| View | Ultra before | Ultra after | Low before | Low after |
+| --- | ---: | ---: | ---: | ---: |
+| Lane, beside the cliff | 6.05 | 7.40 | 1.53 | 1.61 |
+| Middle of the lane | 5.76 | 6.99 | 1.48 | 1.75 |
+| Station and field | 7.00 | 7.74 | 1.73 | 2.03 |
+| Wreck | 5.87 | 6.97 | 1.48 | 1.66 |
+
 ## M2 Outer Patrol, 22 December 2026
 
 M2 exceeds three targets above on purpose, because its rocks fill the view at close

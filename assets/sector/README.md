@@ -7,11 +7,13 @@ Original models and textures generated for Dorbit by
   each with imported LODs. A maximum radius of 0.98 keeps them inside the
   existing spherical collision envelopes.
 - `asteroid-belt-0/1/2.glb`: 320-triangle distant versions of the same families.
+- `lane/`: the basalt kit and torn frigate of the M1 hunting lane, which replace
+  the rocks above at Outpost 01. See [its sources](lane/README.md).
 - `patrol/`: the sandstone kit, stranded machinery and collectors of Outer Patrol,
   which replace the rocks above in M2. See [its sources](patrol/README.md).
 - `patrol-quarry.glb`: M2's bucket wheel, headworks, haul roads and depot.
 - `rock-albedo.png`, `rock-normal.png` and `rock-orm.png`: 512 px triplanar
-  bakes shared across all maps. The packed map uses red for cavity occlusion,
+  bakes shared by every map except M1 and M2. The packed map uses red for cavity occlusion,
   green for perceptual roughness and blue for mineral reflectivity.
 - `outpost-01.glb`: Outpost 01's solid pressure spine, machinery shoulders,
   octagonal habitat, service hangar, dish and panel wings. Dock hardware
@@ -80,8 +82,8 @@ layered ring modules and debris fields reinforce the invasion history. Each map
 has its own sky palette and stellar lighting. The narrow [mining stream shader](../../shaders/mining_stream.gdshader)
 animates resource flow without particles or simulation nodes.
 
-These landmarks are outside the flight boundary and have no colliders or
-navigation contacts. Only the current map's backdrop is visible; dedicated
+These landmarks are outside the flight boundary, except the M1 hunting lane, the
+M2 quarry's rocks and machines, and the broken works in M3. None has colliders or navigation contacts. Only the current map's backdrop is visible; dedicated
 servers create none of it. Foreground rocks use the map's mineral palette
 inside the existing spherical physics envelopes. See the
 approved concepts (`art/map-background-concepts/README.md` in the art archive) and

@@ -17,17 +17,19 @@ stay in [patrol-quarry.glb](../patrol-quarry.glb).
 - `sandstone-albedo`, `sandstone-normal`, `sandstone-mask` (`.webp`): the stone
   detail, projected in flight metres on every rock. The mask holds occlusion,
   roughness and height. The coloured beds come from the shader.
-- `vapour.webp`: tiling cloud noise for dust sheets, beds and stains.
 - `collector.glb`: 40,000 triangles, the alien claws over the planet. Vertex colour
   holds the square root of linear paint and baked occlusion.
 - `cutter.glb` and `hauler.glb`: 18,500 and 27,000 triangles, finished with the
   shared [surface kit](../surfaces/README.md).
 
+Dust sheets, beds and stains read the cloud noise in
+[lane/vapour.webp](../lane/README.md).
+
 The browser export stores these textures at half size.
 
 ## Sources
 
-The models, bakes and noise are original work, built headless in Blender 5.2 for
+The models and bakes are original work, built headless in Blender 5.2 for
 Dorbit from the approved concept `M2 Outer Patrol - environment trial 01` in the
 art archive. The three `sandstone-*` textures derive from
 [Cliff Side](https://polyhaven.com/a/cliff_side) on Poly Haven (photography by

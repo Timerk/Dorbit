@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b4gy0gw6djwah"
-path.s3tc="res://.godot/imported/vapour.webp-f4f69f196cc6c9c7b2fe9fdd6e294afb.s3tc.ctex"
+uid="uid://bg20wuc07k35n"
+path.s3tc="res://.godot/imported/fragment-b-mask.webp-662f0617a6f4232dde36db2521978fba.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/sector/patrol/vapour.webp"
-dest_files=["res://.godot/imported/vapour.webp-f4f69f196cc6c9c7b2fe9fdd6e294afb.s3tc.ctex"]
+source_file="res://assets/sector/lane/fragment-b-mask.webp"
+dest_files=["res://.godot/imported/fragment-b-mask.webp-662f0617a6f4232dde36db2521978fba.s3tc.ctex"]
 
 [params]
 
