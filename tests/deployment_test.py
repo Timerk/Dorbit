@@ -474,6 +474,15 @@ class ArtifactBoundaryTest(unittest.TestCase):
             self.assertFalse(self.target.exists())
             self.assertEqual(self.trusted.read_bytes(), b"trusted deployment code")
 
+    def test_accepts_packages_up_to_the_limit_only(self):
+        size = len(b"untrusted artifact bytes")
+        with patch.object(ci, "PACKAGE_LIMIT", size - 1), self.assertRaises(ValueError):
+            ci.artifact_file(self.archive(["server.tar.gz"]), "server.tar.gz", self.target)
+        self.assertFalse(self.target.exists())
+        with patch.object(ci, "PACKAGE_LIMIT", size):
+            ci.artifact_file(self.archive(["server.tar.gz"]), "server.tar.gz", self.target)
+        self.assertEqual(self.target.stat().st_size, size)
+
     def test_refuses_preexisting_symlink_target(self):
         self.target.symlink_to(self.trusted)
         with self.assertRaises(FileExistsError):
