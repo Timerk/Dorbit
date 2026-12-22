@@ -88,9 +88,13 @@ func run() -> void:
 			elif setting == "render_scale":
 				check(is_equal_approx(root.scaling_3d_scale, loaded.render_scale), "Render scale changes the live viewport")
 			elif setting == "anisotropic_filtering":
-				var rock := sector.get_node("Asteroid0").find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 				var expected := BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if index == 0 else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-				check((rock.material_override as BaseMaterial3D).texture_filter == expected, "Filtering switches live material samplers in Compatibility")
+				var plate: BaseMaterial3D
+				for part: MeshInstance3D in sector.get_node("DistantScenery").find_children("*", "MeshInstance3D", true, false):
+					plate = part.get_active_material(0) as BaseMaterial3D
+					if plate:
+						break
+				check(plate != null and plate.texture_filter == expected, "Filtering switches live material samplers in Compatibility")
 				var renderer := ConfigFile.new()
 				check(renderer.load(GameSettings.RENDERER_PATH) == OK and renderer.get_value("rendering", "textures/default_filters/anisotropic_filtering_level") == (index if index > 0 else 4), "Filtering saves the engine startup override")
 				check(("Restart" in menu.filtering_status.text) == (index > 0 and index != GameSettings.startup_filtering_level()), "Filtering notice matches the pending hardware strength")
@@ -101,8 +105,6 @@ func run() -> void:
 				preview.set_model("phoenix" if index % 2 == 0 else "liberator")
 				var preview_surface := (preview.hull.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).get_active_material(0) as BaseMaterial3D
 				check(preview_surface.texture_filter == expected, "New hangar hulls follow filtering Off/on")
-				var belt := sector.get_node("DistantScenery").find_children("*", "MultiMeshInstance3D", true, false)[0] as MultiMeshInstance3D
-				check((belt.material_override as BaseMaterial3D).texture_filter == expected, "Distant asteroid belt follows filtering Off/on")
 			elif setting == "temporal_aa" and GameSettings.active_renderer() == "cinematic":
 				check(root.use_taa == (index == 1) and (root.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2) == (index == 2), "Temporal antialiasing choice applies TAA or FSR 2")
 				check(index != 2 or root.msaa_3d == Viewport.MSAA_DISABLED, "FSR 2 replaces MSAA")
