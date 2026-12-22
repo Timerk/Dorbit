@@ -74,6 +74,11 @@ func run() -> void:
 			kind + " keeps its configured collision sphere")
 		check(alien.hull == Alien.TYPES[kind]["hull"] and alien.shield == Alien.TYPES[kind]["shield"]
 			and alien.laser_damage == Alien.TYPES[kind]["damage"], kind + " keeps combat tuning")
+		var outermost := 0.0
+		for surface in mesh.get_surface_count():
+			for vertex: Vector3 in mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+				outermost = maxf(outermost, (vertex / Alien.SHIELD_RADII[kind]).length_squared())
+		check(outermost < 0.97 and outermost > 0.8, "%s shield closes over the whole hull without a wide gap (%.2f)" % [kind, sqrt(outermost)])
 		if Alien.MUZZLES.has(kind):
 			check_sylith(alien, instance)
 		else:

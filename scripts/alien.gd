@@ -62,15 +62,33 @@ const MUZZLES := {
 	"Ascendant": [Vector3(0, 0.1926, -1.0925)],
 }
 # Open hoops and tall blades leave most of a bounding box empty. These ellipsoids, in the
-# same units, place hull sparks on the solid body and stretch the shield over the tips.
+# same units, place hull sparks on the solid body.
 const HULL_RADII := {
 	"Wisp": Vector3(1.3, 0.8, 3.0),
 	"Veilcaster": Vector3(1.6, 4.9, 1.7),
 	"Ascendant": Vector3(1.75, 5.1, 1.05),
 }
+# Half axes of the drawn shield in hull space, before VISUAL_SCALE. Each closes around
+# every vertex of the hull with about 5% to spare, so no wing or barrel pokes out.
+# Presentation only; alien_assets_test fails when a new hull outgrows its shield.
 const SHIELD_RADII := {
-	"Wisp": Vector3(2.9, 2.2, 4.6),
-	"Veilcaster": Vector3(2.7, 5.6, 2.7),
+	"Scout": Vector3(3.36, 2.52, 3.0),
+	"Sentinel": Vector3(5.08, 3.39, 3.81),
+	"Heavy": Vector3(5.22, 3.1, 6.21),
+	"Skirmisher": Vector3(3.23, 2.16, 4.32),
+	"Raider": Vector3(4.64, 2.76, 5.52),
+	"Marauder": Vector3(3.99, 3.16, 6.33),
+	"Warden": Vector3(4.61, 3.08, 6.16),
+	"Ravager": Vector3(6.53, 3.46, 6.92),
+	"Overlord": Vector3(5.75, 4.84, 9.68),
+	"Shardling": Vector3(4.92, 4.38, 4.65),
+	"Spireguard": Vector3(3.25, 2.17, 3.65),
+	"Mothership": Vector3(5.96, 2.98, 5.96),
+	"Husk": Vector3(3.72, 2.21, 4.43),
+	"Bulwark": Vector3(4.73, 3.34, 6.68),
+	"Siegebreaker": Vector3(4.66, 3.11, 6.22),
+	"Wisp": Vector3(3.26, 2.9, 5.81),
+	"Veilcaster": Vector3(3.48, 6.27, 3.48),
 	"Ascendant": Vector3(2.35, 5.75, 2.35),
 }
 const TYPES := {
@@ -108,6 +126,7 @@ var kind: String = "Sentinel"
 var _motion: AlienMotion
 var _drive: AlienDrive
 var _rest := Basis.IDENTITY
+var lean := Basis.IDENTITY # Drawn attitude relative to the body; the shield follows it.
 var _scout_lean := 0.0
 var home_position := Vector3(0.0, 8.0, -440.0)
 var patrol_time: float = 0.0
@@ -199,6 +218,7 @@ func _process(delta: float) -> void:
 		attitude *= _scout_attitude(reduced, delta)
 	elif kind == "Skirmisher":
 		attitude *= _skirmisher_attitude()
+	lean = attitude
 	model.basis = attitude * _rest
 	if model is OrchardModel:
 		model.animate(delta, engaged, shield <= 0.0, blooming, reduced)

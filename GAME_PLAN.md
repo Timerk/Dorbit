@@ -1493,6 +1493,9 @@ without changing combat timing, damage, networking or server behaviour:
 - Shield hits keep the hex lattice local to the impact; the rest of the dome stays a
   faint rim of about 25% that falls off towards the edges and fades further as the
   shield runs low.
+- Every alien's shield is an ellipsoid fitted to its hull (`Alien.SHIELD_RADII`). It
+  encloses each wing and barrel, and turns and leans with the ship. Colliders and hit
+  validation do not use it.
 - On High with full motion the local pilot sees a continuous blue crest sweep
   from the contact across the banked field. At depletion two jagged edges peel
   apart over the ship. The hull and drives stay visible through the opening.
@@ -2285,8 +2288,7 @@ other two have 4K atlases. The GLBs carry a detail level per part, which
 `tools/import_sylith_ships.gd` turns into distance LODs. `AlienDrive.NOZZLES` and
 `Alien.MUZZLES` list the modelled drives and guns; the drives use the engine plumes'
 format. Enemy beams start at those guns,
-and the shield and hull sparks fit the tall silhouettes; neither affects hit
-validation. The generator scripts, Blender files, textures and review renders are in
+and the hull sparks fit the tall silhouettes; neither affects hit validation. The generator scripts, Blender files, textures and review renders are in
 `Sylith - build 01/README.md` in the art archive, beside `Sylith - concept set 01`.
 
 #### First campaign implementation scope
