@@ -23,12 +23,6 @@ const VISUAL_DIAMETERS := {
 	"Bulwark": 12.0,
 	"Siegebreaker": 12.0,
 }
-# The surviving edges of a confirmed wreck keep the contact's flight paint.
-const FLIGHT_RIMS := {
-	"Scout": Color("ff921b"), "Sentinel": Color("ff3024"), "Heavy": Color("c07aff"),
-	# Cool edges separate Outer Patrol ships from the amber machinery behind them.
-	"Skirmisher": Color("82ffce"), "Raider": Color("4deaff"),
-}
 # Stronger encounters should remain easy to track among cooperating pilots.
 const VISUAL_SCALE := {
 	"Scout": 1.0,
@@ -82,7 +76,6 @@ var _motion: AlienMotion
 var _drive: AlienDrive
 var _rest := Basis.IDENTITY
 var _scout_lean := 0.0
-var _scout_reach := 0.0
 var home_position := Vector3(0.0, 8.0, -440.0)
 var patrol_time: float = 0.0
 var engaged: bool = false
@@ -179,23 +172,12 @@ func _skirmisher_attitude() -> Basis:
 
 
 func _scout_attitude(reduced: bool, delta: float) -> Basis:
-	# Lean into the attack, further as the shield fails, so the port shoulder that
-	# tears off in the wreck is the one the pilot was looking at.
+	# Lean into the attack, further as the shield fails.
 	var goal := 0.0
 	if engaged and not returning:
 		goal = 0.18 if reduced else 0.32 + 0.32 * (1.0 - shield / max_shield)
 	_scout_lean = lerpf(_scout_lean, goal, 1.0 - exp(-delta * 5.2))
-	var camera := get_viewport().get_camera_3d()
-	if camera != null:
-		_scout_reach = 0.0 if reduced else smoothstep(36.0, 110.0, global_position.distance_to(camera.global_position))
 	return Basis(Vector3.FORWARD, _scout_lean) * Basis(Vector3.RIGHT, -0.32 * _scout_lean)
-
-
-## Where the Scout's port shoulder tears off, relative to its body.
-func scout_hook_pose() -> Transform3D:
-	# Snapshot death can replace the body's rotation immediately after this.
-	var seat := model.global_transform * DestructionVfx.scout_mount(_scout_reach)
-	return Transform3D(seat.basis, seat.origin - global_position)
 
 
 func available() -> bool:

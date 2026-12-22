@@ -609,7 +609,7 @@ func snapshot_breakup_checks() -> void:
 	check(not is_instance_valid(effect) and get_nodes_in_group(ShipWreck.GROUP).is_empty(),
 		"Reset clears the confirmed blast and its wreck")
 	# Reverse the message order for a banked Scout. Only its own death may supply the
-	# attitude and the raised hook.
+	# attitude and the worn finish.
 	var scout := Alien.new()
 	scout.kind = "Scout"
 	sector.add_child(scout)
@@ -618,16 +618,22 @@ func snapshot_breakup_checks() -> void:
 	scout.engaged = true
 	scout.shield = 0.0
 	scout._process(0.7)
-	var hook := SectorVisuals.effect_resource("fragment_scout_hook")
-	var seat := scout.scout_hook_pose()
+	var attitude := scout.model.global_basis.orthonormalized()
 	DestructionVfx.explosion(sector, scout.position, SectorVisuals.destruction_size(scout))
 	effect = get_nodes_in_group("destruction_feedback")[-1] as CombatEffect
 	pending = effect.pending_breakup
 	pending.set_process(false)
 	DestructionVfx.snapshot_death(scout, scout.position, null)
-	var raised := pending.sections[0].nodes.filter(func(node: MeshInstance3D) -> bool: return node.mesh == hook)
-	check(raised.size() == 1 and raised[0].global_basis.is_equal_approx(seat.basis),
-		"Death just after the cue keeps the Scout's bank and raised hook")
+	var whole := pending.sections[0]
+	check(not attitude.is_equal_approx(scout.global_basis) and whole.basis.is_equal_approx(attitude),
+		"Death just after the cue keeps the Scout's bank")
+	var worn := whole.nodes.any(func(node: MeshInstance3D) -> bool:
+		for index in node.mesh.get_surface_count():
+			var finish := node.get_surface_override_material(index) as ShaderMaterial
+			if finish.get_shader_parameter("baked") == true and finish.get_shader_parameter("surface_map") is Texture2D:
+				return true
+		return false)
+	check(worn, "The wreck keeps the hull's baked wear")
 	scout.free()
 	CombatVfx.reset(sector)
 	await process_frame

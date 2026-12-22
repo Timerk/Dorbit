@@ -587,8 +587,8 @@ static func build_warm_probe() -> Node3D:
 	for shell in ["shell_low", "shell_high"]:
 		SectorVisuals.effect_mesh(probe, shell, "shield_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	# Every wreck material shares this shader. The loading pass draws it on the map's
-	# hulls (HullFracture.rehearsal); the Scout's hook has a layout of its own.
-	SectorVisuals.effect_mesh(probe, "fragment_scout_hook", "wreck_material", Vector3.ZERO, Vector3.ONE * 0.02)
+	# hulls (HullFracture.rehearsal).
+	SectorVisuals.effect_mesh(probe, "fragment_fin", "wreck_material", Vector3.ZERO, Vector3.ONE * 0.02)
 	# Spent shards draw black. Debris stays small but not degenerate (see the particles).
 	SectorVisuals.effect_mesh(probe, "spall", "spall_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
 	SectorVisuals.effect_mesh(probe, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE).set_instance_shader_parameter("progress", 1.0)
@@ -596,7 +596,6 @@ static func build_warm_probe() -> Node3D:
 	# but only one has to draw to warm the shader.
 	for shape: String in DestructionVfx.FRAGMENTS:
 		SectorVisuals.effect_resource("fragment_" + shape)
-	SectorVisuals.effect_resource("fragment_scout_hook")
 	SectorVisuals.effect_mesh(probe, "fragment_fin", "debris_material", Vector3.ZERO, Vector3.ONE * 0.02).set_instance_shader_parameter("heat", 0.0)
 	# Set up like the pool's emitters, which draw the real bursts, at full node scale:
 	# Compatibility did not reliably pair a shrunken emitter with the probe's light.
