@@ -112,6 +112,13 @@ func run() -> void:
 				check(sun.shadow_enabled == (index > 0), "Shadow choice enables or disables the sun's shadows")
 				if index > 0:
 					check(sun.directional_shadow_max_distance == [180.0, 300.0, 500.0][index - 1], "Shadow choice applies its distance budget")
+					var single := index == 1 and RenderPipeline.cinematic()
+					var mode := DirectionalLight3D.SHADOW_ORTHOGONAL if single else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+					if index == 3:
+						mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+					check(sun.directional_shadow_mode == mode, "Shadow choice applies its cascade count")
+					if RenderPipeline.cinematic():
+						check((sun.light_angular_distance > 0.0) == (index >= 2), "Higher levels restore contact softening after Low")
 			menu.sync_controls()
 			check(choice.selected == index, "Reopening controls preserves %s choice" % setting)
 	for enabled in [true, false]:

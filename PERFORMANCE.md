@@ -338,6 +338,49 @@ godot --path . --rendering-method gl_compatibility --script res://tests/render_b
 Results go to `build/validation/render-benchmark-<renderer>.json`. Visual comparisons
 are in [docs/cinematic-rendering](docs/cinematic-rendering/README.md).
 
+## Ledger saves and per-frame trims, 17 December 2026
+
+The server ledger keeps every registered pilot, and each economy save (kill
+rewards, contracts, story steps, extras, trades, Foundry) deep-copied all of
+them and wrote tab-indented JSON. Saves now deep-copy only the pilots they
+change (`PilotStore.staged`) and write compact JSON; a rejected save still
+leaves every record unchanged. `tests/ledger_commit_benchmark.gd` times a
+one-pilot `commit()` against fresh ledgers on this Windows desktop (40 samples):
+
+| Pilots in ledger | Snapshot bytes, before / after | Median commit, before / after |
+| ---: | ---: | ---: |
+| 10 | 35,259 / 22,967 | 2.73 / 2.66 ms |
+| 100 | 351,609 / 228,887 | 9.55 / 6.95 ms |
+| 500 | 1,758,009 / 1,144,487 | 40.4 / 28.1 ms |
+
+At 500 pilots the whole-ledger deep copy took 8.8 ms and a one-pilot copy
+0.08 ms. The remainder is mostly `JSON.stringify` of the full ledger (22 ms at
+500 pilots), so save cost still grows with the ledger; encoding only changed
+pilots would need per-record caching or per-pilot files and was not attempted.
+At the private group's current size the saving is small.
+
+The same change removes avoidable per-tick and per-frame work, which was not
+benchmarked separately:
+
+- Contract settlement copied each pilot's contracts every 60 Hz tick, even
+  with none ready to pay.
+- Automatic extras deep-copied the full pilot record every second; they now
+  copy only ammunition, cargo and boosts.
+- Alien relocation searched the whole sector tree for colliders on each of up
+  to 256 attempts; it now collects them once per relocation.
+- Hidden ships (other maps, docked, destroyed) rebuilt their engine trails
+  every frame.
+- Each loot box fetched the explosion group and found its halo by name every
+  frame.
+- Every rocket built new body and nose meshes and materials; they are shared.
+
+Run it in a disposable profile, as the test guard requires:
+
+```
+export APPDATA="$(mktemp -d)" XDG_DATA_HOME="$APPDATA" DORBIT_TEST_PROFILE=isolated
+godot --headless --path . --script res://tests/ledger_commit_benchmark.gd
+```
+
 ## Dedicated server performance workload
 
 The current workload measures one Linux dedicated server with ten independent headless clients, either spread over M1–M4 as 3/3/2/2 pilots or together on M1. Both simulate four maps and twenty aliens, with lasers, single rockets, launcher, rewards, loot collection, extras automation, Foundry and the schema-8 combat journal. September results remain below as historical evidence and do not describe this content.

@@ -1558,8 +1558,9 @@ uses Compatibility; the dedicated server stays headless.
 - Cinematic uses ACES tonemapping (AgX was compared and lifted space's blacks),
   energy-conserving mix bloom on HDR emissive cores, SSAO, SSIL, screen-space
   reflections on polished hulls and station armour, faint volumetric nebula dust
-  that scatters sunlight into shafts, soft PCSS-style sun shadows that widen with
-  distance, TAA or FSR 2 with sharpening, and FSR upscaling below 100% render scale.
+  that scatters sunlight into shafts, TAA or FSR 2 with sharpening, and FSR
+  upscaling below 100% render scale. Low sun shadows use a single filtered map
+  out to 180 m. Medium and High shadows use cascades and soften with distance.
 - Cinematic adds a small contrast/saturation adjustment and an optional generated
   3D colour-grade LUT (cool shadows, warm highlights). Compatibility, which the
   browser also uses, keeps the same ACES exposure and always applies a parity LUT
