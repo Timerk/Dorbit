@@ -162,7 +162,8 @@ func _ready() -> void:
 	var storage_rows := StationUi.rows(storage_panel, 8)
 	drop_strip = HBoxContainer.new()
 	storage_rows.add_child(drop_strip)
-	var drop_label := StationUi.text(drop_strip, "Drop here to store", 18, StationUi.MUTED)
+	var drop_label := StationUi.text(drop_strip, "", 18, StationUi.MUTED)
+	GamepadPrompts.track(drop_label, "Drop here to store", "X on a slot stores it")
 	drop_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	drop_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	drop_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -686,7 +687,7 @@ func update_detail() -> void:
 		selection_cue.text = "SELECTED   /   " + selected.get("short_name", selected["name"])
 	var item: Dictionary = items.get(id, {})
 	if item.is_empty():
-		detail.text = "Drag to rotate   /   Scroll to zoom   /   Double-click to reset" if stored.is_empty() else "Drag to fit or store   /   Shift-click to equip"
+		detail.text = GamepadPrompts.pick("Drag to rotate   /   Scroll to zoom   /   Double-click to reset", "RS to rotate") if stored.is_empty() else GamepadPrompts.pick("Drag to fit or store   /   Shift-click to equip", "X to equip or store   /   A to select, then A on a slot")
 		detail.modulate = StationUi.MUTED
 		return
 	var location: String = "INVENTORY" if item["ship"].is_empty() else item["slot"].to_upper()

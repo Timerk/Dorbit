@@ -50,7 +50,8 @@ func _ready() -> void:
 	rows.add_theme_constant_override("separation", 10)
 	StationUi.header(rows, "QUESTS", "OPERATIONS")
 	# Development listen-host fixtures can open contracts without a persistent inventory.
-	contract_back = StationUi.button(rows, "Back [C / Esc]", toggle_contracts)
+	contract_back = StationUi.button(rows, "", toggle_contracts)
+	GamepadPrompts.track(contract_back, "Back [C / Esc]", "Back [B]")
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 16)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL

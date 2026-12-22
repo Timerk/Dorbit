@@ -77,7 +77,7 @@ func _process(delta: float) -> void:
 	var pilot := sector.player
 	if elapsed >= DURATION or sector.paused or sector.preflight or not pilot.alive or pilot.map_id != 0 \
 			or MenuMotion.reduced or not sector.session.active or not current \
-			or not pilot.read_movement().is_zero_approx() or pilot.steering or pilot.boosting \
+			or not pilot.read_movement().is_zero_approx() or pilot.steering or GamepadInput.look() != Vector2.ZERO or pilot.boosting \
 			or pilot.global_position.distance_to(destination) > 0.5:
 		finish()
 		return

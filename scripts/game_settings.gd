@@ -90,6 +90,8 @@ const SHORTCUTS := {
 
 var sensitivity: float = DEFAULT_SENSITIVITY
 var bindings: Dictionary = DEFAULT_BINDINGS.duplicate()
+## Controller buttons and stick response, in their own sections of the same file.
+var gamepad := GamepadBindings.new()
 ## Accessibility: turns off menu transitions, idle motion and launch flashes.
 var reduce_motion: bool = false
 var fullscreen: bool = false
@@ -144,6 +146,7 @@ func load_from(path: String = PATH) -> void:
 		value = config.get_value("bindings", action, bindings[action])
 		if value is int and valid_binding(value):
 			rebind(action, value)
+	gamepad.load_from(config)
 	value = config.get_value("interface", "reduce_motion", reduce_motion)
 	if value is bool:
 		reduce_motion = value
@@ -201,6 +204,7 @@ func save(path: String = PATH) -> void:
 	config.set_value("interface", "reduce_motion", reduce_motion)
 	for action: String in ACTIONS:
 		config.set_value("bindings", action, bindings[action])
+	gamepad.save_to(config)
 	for setting in GRAPHICS_BOOLEANS + GRAPHICS_LEVELS.keys() + ["resolution", "frame_rate_limit"]:
 		config.set_value("graphics", setting, get(setting))
 	config.set_value("offline", "wingman", offline_wingman)
@@ -387,6 +391,7 @@ func rebind(action: String, code: int) -> void:
 func reset_controls() -> void:
 	sensitivity = DEFAULT_SENSITIVITY
 	bindings = DEFAULT_BINDINGS.duplicate()
+	gamepad.reset()
 	configure_input()
 
 
@@ -427,7 +432,15 @@ static func binding_text(action: String) -> String:
 	return label
 
 
+## The prompt for an action on the device used last.
 static func binding_label(action: String) -> String:
+	if GamepadInput.active and (GamepadBindings.STICKS.has(action) or action in GamepadBindings.VIA_MENU or ACTIONS.has(action) or action == "sector_map"):
+		var button := GamepadInput.bindings.label(action)
+		return button if not button.is_empty() else "(unbound)"
+	return key_label(action)
+
+
+static func key_label(action: String) -> String:
 	if action == HudLayout.ACTION:
 		return HudLayout.CHORD
 	var events := InputMap.action_get_events(action)

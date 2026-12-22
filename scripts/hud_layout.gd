@@ -69,7 +69,7 @@ func _ready() -> void:
 	sidebar.add_theme_stylebox_override("panel", rail_style)
 	var rows := StationUi.rows(sidebar, 12)
 	StationUi.header(rows, "HUD EDITOR", "CUSTOMIZE", 28)
-	StationUi.text(rows, "Drag panels to move\nResize from the lower-right corner", 14, FlightHud.MUTED)
+	GamepadPrompts.track(StationUi.text(rows, "", 14, FlightHud.MUTED), "Drag panels to move\nResize from the lower-right corner", "D-pad: choose a panel\nLS: move  /  RS: resize\nA: show or hide")
 	StationUi.heading(rows, "PANELS", 14, FlightHud.MUTED)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -102,7 +102,8 @@ func _ready() -> void:
 		var tool := StationUi.button(tools, entry[0], entry[1])
 		tool.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tool.add_theme_font_size_override("font_size", 15)
-	var done := StationUi.button(rows, "DONE  /  ESC", func(): set_editing(false))
+	var done := StationUi.button(rows, "", func(): set_editing(false))
+	GamepadPrompts.track(done, "DONE  /  ESC", "DONE  /  B")
 	StationUi.primary(done)
 	done.custom_minimum_size.y = 42
 	done.add_theme_font_size_override("font_size", 18)

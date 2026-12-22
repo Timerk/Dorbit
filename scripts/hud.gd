@@ -831,7 +831,7 @@ func draw_objectives() -> void:
 			if row.y < rect.end.y:
 				draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), tone(LINE))
 	else:
-		var objective := "No active hunts. Choose contracts at Outpost 01 [C]."
+		var objective := GamepadPrompts.pick("No active hunts. Choose contracts at Outpost 01 [C].", "No active hunts. Choose contracts at Outpost 01.")
 		if not sector.session.active:
 			match sector.objective_stage:
 				0: objective = bound("Leave the outpost. %s to fly forward.", "forward")
@@ -1044,7 +1044,7 @@ func draw_context() -> void:
 		messages.append(run)
 		ids.append("gate_run")
 	if CargoResources.units(sector.cargo) >= sector.cargo_capacity:
-		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
+		messages.append(GamepadPrompts.pick("CARGO FULL / SELL AT OUTPOST 01 [B]", "CARGO FULL / SELL AT OUTPOST 01"))
 		ids.append("cargo_full")
 	if show_toast():
 		messages.append(sector.toast)
@@ -1204,7 +1204,7 @@ func draw_tutorial() -> void:
 			point.x += tip_keys[index][2] + 10
 			continue
 		var label_x := key_width + 10
-		text_at(point + Vector2(label_x, 0), tips[index][1], 14, GREEN if done else MUTED, rect.size.x - 36 - label_x - 20)
+		text_at(point + Vector2(label_x, 0), GamepadPrompts.phrase(tips[index][1]), 14, GREEN if done else MUTED, rect.size.x - 36 - label_x - 20)
 		if done:
 			var mark := Vector2(rect.end.x - 30, point.y - 6)
 			draw_polyline(PackedVector2Array([mark, mark + Vector2(4, 4), mark + Vector2(11, -5)]), GREEN, 2.0)
@@ -1241,7 +1241,7 @@ func draw_station_actions() -> void:
 		layout.end_draw(self)
 		marker_labels.append(layout.rect_for("station"))
 		return
-	text_at(rect.position + Vector2(12, 21), "B  SHOP / CARGO     I  EQUIPMENT", 16, AMBER)
+	text_at(rect.position + Vector2(12, 21), GamepadPrompts.pick("B  SHOP / CARGO     I  EQUIPMENT", "START  SHOP / EQUIPMENT"), 16, AMBER)
 	var label := "%s / %s CR" % [bound("%s  REPAIR", "repair"), number(sector.repair_cost())]
 	if player.velocity.length() > 8.0:
 		label = "SLOW DOWN TO REPAIR"
@@ -1249,7 +1249,7 @@ func draw_station_actions() -> void:
 		label = "REPAIR IN %d s" % ceili(5.0 - player.time_since_hit)
 	text_at(rect.position + Vector2(12, 43), label, 16, GREEN, 266)
 	if sector.session.active:
-		text_at(rect.position + Vector2(12, 65), "C  HUNTING CONTRACTS", 16, AMBER)
+		text_at(rect.position + Vector2(12, 65), GamepadPrompts.pick("C  HUNTING CONTRACTS", "START  HUNTING CONTRACTS"), 16, AMBER)
 	layout.end_draw(self)
 	marker_labels.append(layout.rect_for("station"))
 
