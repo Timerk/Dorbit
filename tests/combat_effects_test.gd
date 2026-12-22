@@ -342,6 +342,11 @@ func fleet_wreck_checks() -> void:
 		if kind in ["Scout", "Overlord", "liberator"]:
 			HullFracture.prepare(ship.model)
 			check(HullFracture._layouts.has(HullFracture.from_model(ship.model).key), kind + " breaks along lines prepared while loading")
+			var rehearsal := HullFracture.rehearsal(ship.model)
+			var stand_in := rehearsal.get_child(0) as MeshInstance3D
+			check(stand_in.mesh == HullFracture.from_model(ship.model).parts[0].mesh and stand_in.material_override == SectorVisuals.effect_resource("wreck_material"),
+				kind + " is drawn in the wreck shader before its first kill")
+			rehearsal.free()
 		check_wreck(world, ship, kind)
 		clear_kills(world)
 	world.free()

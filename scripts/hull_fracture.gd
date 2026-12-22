@@ -134,6 +134,19 @@ static func prepare(model: Node3D) -> void:
 	_layouts[hull.key] = layouts
 
 
+## The hull's meshes, tiny, in the wreck shader. Pipelines depend on the vertex layout,
+## so drawing these once while loading spares the first kill a compile.
+static func rehearsal(model: Node3D) -> Node3D:
+	var stage := Node3D.new()
+	var hull := from_model(model)
+	if hull == null:
+		return stage
+	for part in hull.parts:
+		var visual := SectorVisuals.effect_mesh(stage, "fragment_fin", "wreck_material", Vector3.ZERO, Vector3.ONE * 0.01)
+		visual.mesh = part.mesh
+	return stage
+
+
 ## Evenly spread points: one per occupied voxel, from a fixed number of vertices.
 static func sample(mesh: Mesh) -> PackedVector3Array:
 	var box := mesh.get_aabb()
