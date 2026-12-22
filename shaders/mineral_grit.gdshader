@@ -11,6 +11,8 @@ uniform float station_radius;
 uniform bool close_chips;
 uniform vec4 pass_band = vec4(0.0);
 uniform float turn = 0.0;
+// Light scattered by the sector's gas onto each shadowed facet and its wake.
+uniform vec3 scatter = vec3(0.29, 0.48, 0.72);
 
 varying float opacity;
 varying vec3 lighting;
@@ -73,7 +75,7 @@ void vertex() {
 		float edge = 1.0 - abs(dot(n, delta / max(0.001, range_m)));
 		float chip = 1.0 - smoothstep(1.0, 3.5, size.x);
 		vec3 tint = mix(mineral.rgb, vec3(0.57, 0.72, 0.89), chip);
-		lighting = vec3(0.018, 0.036, 0.074) * (0.55 + edge * edge * 2.5);
+		lighting = vec3(0.062, 0.075, 0.103) * scatter * (0.55 + edge * edge * 2.5);
 		lighting += tint * vec3(1.0, 0.88, 0.75) * sun * (0.83 + edge * edge * 1.95);
 		if (lane) {
 			vec3 face = mix(mineral.rgb * 0.46, vec3(0.81, 0.87, 0.94), UV.y);
@@ -100,7 +102,7 @@ void fragment() {
 		vec2 p = UV * 2.0 - 1.0;
 		p.y += (grain.g - 0.3) * 0.45;
 		float haze = max(0.0, 1.0 - dot(p, p));
-		ALBEDO = vec3(0.29, 0.48, 0.72);
+		ALBEDO = scatter;
 		ALPHA = opacity * haze * haze * (0.055 + 0.23 * grain.g);
 	} else {
 		ALBEDO = lighting * (0.36 + grain * 2.1);

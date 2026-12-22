@@ -163,7 +163,7 @@ func run() -> void:
 	SectorVisuals.explosion(sector, Vector3.ZERO, 14.0)
 	var low_blast := get_nodes_in_group("destruction_feedback")[0] as CombatEffect
 	# Core, flash, three fire puffs and a shockwave ring; particles live in the shared pool.
-	check(low_blast.get_meta("diameter") == 14.0 and low_blast.find_children("*", "MeshInstance3D", true, false).size() == 6, "Low preserves ship-sized blasts with three fire puffs and a ring")
+	check(low_blast.diameter == 14.0 and low_blast.find_children("*", "MeshInstance3D", true, false).size() == 6, "Low preserves ship-sized blasts with three fire puffs and a ring")
 	check(low_blast.find_children("*", "OmniLight3D", true, false).is_empty(), "Low blasts add no dynamic light")
 	await create_timer(0.4).timeout
 	check(SectorVisuals.explosion_active(sector, Vector3.ZERO), "Low retains the destruction lifetime used to delay loot")

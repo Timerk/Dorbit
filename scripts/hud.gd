@@ -28,7 +28,7 @@ const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 const DIAMOND_TIPS := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 const CROSS := [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
-const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["repair", "Repair"], ["sector_map", "Map"], ["pause_game", "Menu"]]
+const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["cruise", "Cruise"], ["sector_map", "Map"], ["pause_game", "Menu"]]
 const NO_FIT := []
 ## Seconds of the lock-on bracket animation and of the whole instrument entrance.
 const LOCK_TIME := 0.4
@@ -147,12 +147,17 @@ var contract_back: Button
 var story_tab: Button
 var story_view := false
 var story_choices: Array[Button] = []
+var story_states: Array[Label] = []
 # One heading per chapter in the Story list, before that chapter's first step.
 var story_headers: Array[Label] = []
 var story_scroll: ScrollContainer
 var story_selected := 0
 # The step the Story tab last showed as current; progress moves the selection with it.
 var story_seen := -1
+const SectorBanner := preload("res://scripts/sector_banner.gd")
+var story_banner: SectorBanner
+var story_contact: Label
+var story_listen: Button
 var story_briefing: Label
 var story_speaker: HBoxContainer
 var story_portrait: TextureRect
@@ -169,7 +174,8 @@ var story_gate := -1
 var story_hint_height := 0.0
 # Key-cap labels and widths for the controls pop-up, rebuilt after rebinding.
 var tip_keys: Array[Array] = []
-var tip_keys_key := Vector2i(-1, -1)
+var tip_keys_lesson: Array = []
+var tip_keys_revision := -1
 var flight_hint_width := 0.0
 var side_tutorial := Rect2()
 var navigation: FlightNavigation
@@ -457,6 +463,7 @@ func build_contract_panel() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(scroll)
 	story_scroll = scroll
+	scroll.follow_focus = true
 	var offers := VBoxContainer.new()
 	offers.add_theme_constant_override("separation", 12)
 	offers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -476,14 +483,23 @@ func build_contract_panel() -> void:
 			heading.add_theme_font_override("font", StationUi.BOLD)
 			story_headers.append(heading)
 		var button := StationUi.button(offers, "", func(): select_story(index))
-		button.custom_minimum_size.y = 64
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.toggle_mode = true
+		StationUi.record_entry(button)
+		button.custom_minimum_size.y = 49
+		var badge := StationUi.heading(button, "", 14)
+		badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		badge.offset_right = -14
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		story_states.append(badge)
 		story_choices.append(button)
 	var detail := StationUi.card(body)
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var right := StationUi.rows(detail, 18)
 	contract_title = StationUi.heading(right, "", 32)
+	story_banner = SectorBanner.new()
+	right.add_child(story_banner)
+	story_banner.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	contract_preview = ContractPreview.new()
 	right.add_child(contract_preview)
 	contract_objective = StationUi.text(right, "", 22)
@@ -500,9 +516,18 @@ func build_contract_panel() -> void:
 	story_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	story_portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	story_speaker.add_child(story_portrait)
-	story_briefing = StationUi.text(story_speaker, "", 17)
-	story_briefing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	story_tip = StationUi.text(right, "", 15, StationUi.MUTED)
+	var transmission := VBoxContainer.new()
+	transmission.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	transmission.alignment = BoxContainer.ALIGNMENT_CENTER
+	story_speaker.add_child(transmission)
+	var speaker_row := HBoxContainer.new()
+	transmission.add_child(speaker_row)
+	story_contact = StationUi.heading(speaker_row, "", 16, CYAN)
+	story_contact.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	story_contact.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	story_listen = StationUi.button(speaker_row, "Listen", listen_to_story)
+	story_briefing = StationUi.text(transmission, "", 19)
+	story_tip = StationUi.text(right, "", 17, Color("b0c1ce"))
 	right.add_child(HSeparator.new())
 	contract_reward = StationUi.text(right, "", 26, StationUi.AMBER)
 	contract_reward.add_theme_font_override("font", StationUi.BOLD)
@@ -543,8 +568,13 @@ func show_story() -> void:
 # Scroll the Story list to the selected step's chapter heading and the step itself,
 # once newly shown rows have their layout.
 func reveal_story() -> void:
+	# Both the chapter rows and the scroll range change when a chapter opens.
+	# A newly visible row can still have its initial position on the first frame.
 	await get_tree().process_frame
-	story_scroll.ensure_control_visible(story_headers[Story.chapter(story_selected)])
+	await get_tree().process_frame
+	if not story_view or not contract_panel.visible:
+		return
+	story_scroll.scroll_vertical = int(story_headers[Story.chapter(story_selected)].position.y)
 	story_scroll.ensure_control_visible(story_choices[story_selected])
 
 
@@ -619,15 +649,20 @@ func update_contract_panel() -> void:
 	story_tab.set_pressed_no_signal(story_view)
 	contract_tabs[0].set_pressed_no_signal(not story_view and not contract_active_only)
 	contract_tabs[1].set_pressed_no_signal(not story_view and contract_active_only)
-	for button: Button in story_choices:
-		button.visible = story_view
-	for heading: Label in story_headers:
-		heading.visible = story_view
-	for control: Control in [story_speaker, story_tip, story_deliver, story_skip]:
-		control.visible = story_view
+	contract_title.visible = not story_view
+	story_banner.visible = story_view
+	contract_preview.custom_minimum_size.y = 132 if story_view else 200
+	story_speaker.visible = story_view
+	story_tip.visible = story_view
 	if story_view:
 		update_story_panel(blocker)
 		return
+	story_deliver.hide()
+	story_skip.hide()
+	for button: Button in story_choices:
+		button.hide()
+	for heading: Label in story_headers:
+		heading.hide()
 	var visible_offers: Array[String] = []
 	for offer: String in HuntingContracts.OFFERS:
 		var current: Dictionary = sector.active_contracts.get(offer, {})
@@ -670,6 +705,17 @@ func update_contract_panel() -> void:
 	contract_abandon.tooltip_text = contract_status.text
 
 
+func listen_to_story() -> void:
+	var live := sector.story_state()
+	if live.is_empty() or story_selected < 0 or story_selected > int(live["step"]) or story_selected >= Story.STEPS.size():
+		return
+	var step: Dictionary = Story.STEPS[story_selected]
+	var clips: Array[String] = [StoryRadio.line(step, "briefing")]
+	if story_selected < int(live["step"]):
+		clips.append(StoryRadio.line(step, "done"))
+	sector.story_sites.radio.listen(clips)
+
+
 func update_story_panel(blocker: String) -> void:
 	var live := sector.story_state()
 	var story := Story.empty() if live.is_empty() else live
@@ -694,14 +740,23 @@ func update_story_panel(blocker: String) -> void:
 	for number in story_headers.size():
 		story_headers[number].visible = number <= chapter
 	for index in story_choices.size():
-		var state := "Complete" if index < reached else ("Current" if index == reached else "Locked")
 		story_choices[index].visible = index < finish
-		story_choices[index].text = "%d. %s\n%s" % [index - Story.chapter_start(Story.chapter(index)) + 1, Story.STEPS[index]["title"], state]
+		if index >= finish:
+			continue
+		var state := "COMPLETE" if index < reached else ("CURRENT" if index == reached else "LOCKED")
+		if story_states[index].text != state:
+			story_states[index].text = state
+			story_states[index].add_theme_color_override("font_color", CYAN if index < reached else (AMBER if index == reached else StationUi.MUTED))
+		story_choices[index].text = "%d. %s" % [index - Story.chapter_start(Story.chapter(index)) + 1, Story.STEPS[index]["title"]]
 		story_choices[index].disabled = index > reached
 		story_choices[index].set_pressed_no_signal(index == story_selected)
 	var step: Dictionary = Story.STEPS[story_selected]
 	var current := story_selected == reached
 	contract_title.text = step["title"]
+	var section := Story.chapter(story_selected)
+	var location: int = step.get("map", 0)
+	story_banner.show_record(location, "M%d   /   %s   /   %02d" % [location + 1,
+		str(Story.CHAPTERS[section]["label"]).to_upper(), story_selected - Story.chapter_start(section) + 1], step["title"])
 	contract_preview.visible = step["type"] == "kill"
 	if contract_preview.visible:
 		contract_preview.show_kind(step["kind"])
@@ -714,9 +769,13 @@ func update_story_panel(blocker: String) -> void:
 	else:
 		contract_objective.text = step["objective"] + "  /  COMPLETE"
 		contract_progress.value = step["required"]
-	story_briefing.text = "%s\n%s" % [Story.CONTACTS[step["contact"]]["name"].to_upper(), step["briefing"]]
+	story_contact.text = Story.CONTACTS[step["contact"]]["name"].to_upper()
+	story_listen.text = "Stop" if sector.story_sites.radio.replay_id == StoryRadio.line(step, "briefing") else "Listen"
+	story_listen.disabled = live.is_empty() or not sector.story_sites.radio.enabled()
+	story_listen.tooltip_text = "Enable story dialogue in Audio settings" if story_listen.disabled else "Replay this mission's radio messages"
+	story_briefing.text = step["briefing"]
 	story_portrait.texture = StorySites.portrait(step["contact"])
-	story_tip.text = "TIP: " + Story.hint(step) if current else step["done"]
+	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else step["done"]
 	contract_reward.text = "Reward    " + Story.reward_text(step["credits"], step["research"])
 	if step.has("lab"):
 		contract_reward.text += "\nFoundry    " + CargoResources.describe(step["lab"])
@@ -729,7 +788,7 @@ func update_story_panel(blocker: String) -> void:
 		if status.is_empty() and int(sector.cargo.get(step["resource"], 0)) < int(step["required"]):
 			status = "Need %s in your active ship's cargo." % needed
 	story_deliver.disabled = not status.is_empty() or pending
-	story_skip.visible = not Story.complete(story)
+	story_skip.visible = Story.can_skip(story)
 	story_skip.text = "CONFIRM SKIP / PAY REMAINING REWARDS" if story_skip_chapter == chapter else "SKIP " + str(Story.CHAPTERS[chapter]["label"]).to_upper()
 	story_skip.disabled = not blocker.is_empty() or pending
 	contract_status.text = status.replace("to repair.", "to manage quests.").replace("Repairs available", "Quest actions available")
@@ -1023,18 +1082,16 @@ func update_story_card(story: Dictionary, map: int) -> void:
 	var step := Story.current(story)
 	story_route = ""
 	story_gate = -1
-	if step["type"] in Story.POSITIONAL and step["map"] != map:
+	story_hint = Story.hint(step, map)
+	if step.has("map") and step["map"] != map:
 		var destination: int = step["map"]
-		var site := "%s (%s)" % [step["site"], SectorMaps.code(destination)]
+		var site := "%s (%s)" % [step.get("site", step.get("kind", step["title"])), SectorMaps.code(destination)]
 		story_gate = SectorMaps.first_hop(map, destination)
 		if story_gate < 0:
 			story_route = "No route / " + site
 			story_hint = "No gate route from this sector."
 		else:
 			story_route = "Gate to %s / %s" % [SectorMaps.code(story_gate), site]
-			story_hint = "Fly to the gate and press %s to jump." % GameSettings.binding_text("jump_gate")
-	else:
-		story_hint = Story.hint(step)
 	story_hint_height = font.get_multiline_string_size(story_hint, HORIZONTAL_ALIGNMENT_LEFT, 244, 14).y
 
 
@@ -1187,15 +1244,18 @@ func draw_objectives() -> void:
 
 
 func refresh_control_hints(pixels: int) -> void:
-	var state := Vector3i(GameSettings.binding_revision, int(sector.map_id == 0), pixels)
+	var story := sector.story_state()
+	var step := int(story.get("step", Story.STEPS.size()))
+	var state := Vector3i(GameSettings.binding_revision, step, pixels)
 	if state == control_hints_state:
 		return
-	# Keys and widths change only with bindings, the home map or text size.
 	control_hints_state = state
 	control_hints.clear()
 	for entry: Array in CONTROL_HINTS:
-		if entry[0] == "repair" and sector.map_id != 0:
-			entry = ["jump_gate", "Jump"]
+		if entry[0] in ["cycle_target", "fire"] and step < Story.index("first_contact"):
+			continue
+		if entry[0] == "cruise" and step < Story.chapter_start(2):
+			continue
 		var key := GameSettings.binding_text(entry[0])
 		control_hints.append([key, font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 14, entry[1], font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x])
 
@@ -1262,13 +1322,24 @@ func context_width() -> float:
 	return objectives_rect().size.x
 
 
-func context_toast(protected_jump: bool) -> String:
-	# Only the exact arrival notice duplicates the live gate prompt. A released
-	# flight hint can be appended to it and must survive the jump.
-	if protected_jump and not layout.editing and not layout.placed("context") \
-			and sector.toast == FlightSession.arrival_notice(sector.map_id):
-		return FlightSession.arrival_notice(sector.map_id, false)
-	return sector.toast
+## Only the nearby, available gate gets a key prompt. The selected gate's
+## guidance card can take over if the pilot hides context notifications.
+func gate_prompt(destination: int, compact := false) -> String:
+	if not sector.session.transit_ready():
+		return ""
+	if sector.player.position.distance_to(SectorMaps.gate_position(sector.map_id, destination)) > SectorMaps.JUMP_RADIUS:
+		return ""
+	var in_arena := GalaxyGates.is_arena(sector.map_id)
+	var run := sector.session.combat.gate_summary
+	if in_arena and run.get("phase", "") == "fighting":
+		return "EXIT SEALED" if compact else "ARENA EXIT SEALED / CLEAR THE WAVE TO LEAVE"
+	var arena := GalaxyGates.for_map(destination)
+	if not arena.is_empty() and (not run.get("open", false) or run.get("lives", 0) <= 0):
+		return ""
+	if compact:
+		return GameSettings.binding_text("jump_gate") + " / JUMP"
+	var place: String = "THE " + GalaxyGates.info(arena)["arena"].to_upper() if not arena.is_empty() else SectorMaps.code(destination)
+	return "%s / JUMP TO %s%s" % [GameSettings.binding_text("jump_gate"), place, "" if in_arena else " / GATE PROTECTED"]
 
 
 func notice_origin(point: Vector2, extent: Vector2) -> Vector2:
@@ -1360,19 +1431,15 @@ func draw_context() -> void:
 	# A stable id per notice keeps its animation while its text changes, such as
 	# the wave countdown or a changing connection status.
 	var ids: Array[String] = []
-	var protected_jump := false
+
+	if not navigation.survey_notice.is_empty():
+		messages.append(navigation.survey_notice)
+		ids.append("survey")
 	for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
-		if sector.player.position.distance_to(SectorMaps.gate_position(sector.map_id, destination)) <= SectorMaps.JUMP_RADIUS:
-			var target_gate := GalaxyGates.for_map(destination)
-			var place: String = "THE " + GalaxyGates.info(target_gate)["arena"].to_upper() if not target_gate.is_empty() else SectorMaps.code(destination)
-			var in_arena := GalaxyGates.is_arena(sector.map_id)
-			if in_arena and sector.session.combat.gate_summary.get("phase", "") == "fighting":
-				messages.append("ARENA EXIT SEALED / CLEAR THE WAVE TO LEAVE")
-				ids.append("exit_sealed")
-			else:
-				messages.append("%s / JUMP TO %s%s" % [GameSettings.binding_text("jump_gate"), place, "" if in_arena else " / GATE PROTECTED"])
-				ids.append("jump%d" % destination)
-				protected_jump = not in_arena
+		var prompt := gate_prompt(destination)
+		if not prompt.is_empty():
+			messages.append(prompt)
+			ids.append("jump%d" % destination)
 	var run := gate_status()
 	if not run.is_empty():
 		messages.append(run)
@@ -1381,7 +1448,7 @@ func draw_context() -> void:
 		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
 		ids.append("cargo_full")
 	if show_toast():
-		messages.append(context_toast(protected_jump))
+		messages.append(sector.toast)
 		ids.append("toast")
 		# Each toast is a new notification: a restarted timer or new text replays the entrance.
 		if sector.toast_time > toast_seen + 0.05 or sector.toast != toast_text:
@@ -1460,7 +1527,10 @@ func tutorial_rect() -> Rect2:
 	var top := navigation.guidance_rect().end.y + 12 if layout.shown("guidance") else TOP_MARGIN
 	if fold_flight_tips():
 		return Rect2((size.x - 300) * 0.5, top, 300, 38)
-	return Rect2((size.x - 300) * 0.5, top, 300, 92 if compact_panel("tutorial") else 130)
+	var rows := 3
+	if not layout.editing and not layout.placed("tutorial") and is_instance_valid(sector.story_sites) and not sector.story_sites.tips.is_empty():
+		rows = sector.story_sites.tips.size()
+	return Rect2((size.x - 300) * 0.5, top, 300, (14 if compact_panel("tutorial") else 52) + rows * 26)
 
 
 func fold_flight_tips() -> bool:
@@ -1490,9 +1560,9 @@ func draw_tutorial() -> void:
 		return
 	# The editor previews the first step's rows when no pop-up is open.
 	var tips: Array = sites.tips if live else Story.CONTROLS["comms_check"]
-	var key := Vector2i(sites.seen_step if live else -1, GameSettings.binding_revision)
-	if key != tip_keys_key:
-		tip_keys_key = key
+	if not is_same(tip_keys_lesson, tips) or tip_keys_revision != GameSettings.binding_revision:
+		tip_keys_lesson = tips
+		tip_keys_revision = GameSettings.binding_revision
 		tip_keys.clear()
 		for row: Array in tips:
 			var labels: PackedStringArray = []
@@ -1664,13 +1734,23 @@ func draw_flight() -> void:
 		alien_marker(sector.target as Alien)
 	draw_gate_parts()
 	var story := sector.story_state()
-	var site := Story.site(story, sector.map_id)
+	var site := sector.story_site()
 	if not site.is_empty():
-		draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
+		if site.get("align", false) and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
+			draw_objective_marker(ExpeditionSites.hub(sector.map_id), "AIM")
+		else:
+			draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())
 	# Keep the distant gate label off the rendezvous. Restore navigation on
 	# leaving the starting area, even if the pilot ignores the tutorial.
 	var rendezvous := focus_rendezvous(site)
 	tower_bounds = projected_tower() if sector.map_id == 0 and not rendezvous else Rect2()
+	var destination_contact := navigation.destination()
+	if is_instance_valid(sector.story_sites) and sector.story_sites.memory.visible and player.position.distance_to(sector.story_sites.memory.position) < 135.0:
+		draw_objective_marker(sector.story_sites.memory.position, "MEMORY")
+	elif navigation.survey_key.z in [1, 3] and navigation.survey_key.y == sector.map_id and not navigation.survey_notice.is_empty():
+		draw_objective_marker(ExpeditionSites.point(sector.map_id, navigation.survey_key.z) + ExpeditionSites.ART_OFFSET, "AIM")
+	elif str(destination_contact["key"]).begins_with("field"):
+		marker(destination_contact["position"], str(destination_contact["name"]).to_upper(), destination_contact["color"], false)
 	if not rendezvous:
 		if sector.map_id == 0:
 			marker(Sector.STATION_POSITION, "OUTPOST 01", GREEN, false)
@@ -2115,6 +2195,21 @@ static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
 func draw_speed() -> void:
 	var player := sector.player
 	var rect := layout.default_rect("speed")
+	var mode := "FLIGHT ASSIST"
+	if player.cruising:
+		mode = "CRUISE"
+	elif player.cruise_braking:
+		mode = "BRAKING"
+	elif player.boosting:
+		mode = "BOOST"
+	elif Input.is_action_pressed("cruise") and not sector.autopilot.enabled:
+		if GalaxyGates.is_arena(player.map_id):
+			mode = "ARENA LOCK"
+		elif sector.auto_fire or not player.drive_available():
+			mode = "COMBAT LOCK"
+		else:
+			mode = "ADD THRUST"
+	var active := mode != "FLIGHT ASSIST"
 	var compact := compact_panel("speed")
 	# An open italic figure on a slanted rule; a soft shade keeps it legible over bright hulls.
 	backing(self, rect.grow_individual(20, 12, 20, 14), 0.9 * fade)
@@ -2128,13 +2223,13 @@ func draw_speed() -> void:
 	halo(italic_digits, Vector2(right + 5, rect.position.y + baseline), "m/s", -1, 14 if compact else 16)
 	draw_string(italic_digits, Vector2(right + 5, rect.position.y + baseline), "m/s", HORIZONTAL_ALIGNMENT_LEFT, -1, 14 if compact else 16, tone(MUTED))
 	var rule := rect.position.y + baseline + (5.0 if compact else 7.0)
-	var accent := AMBER if player.boosting else Color(AMBER, 0.75)
+	var accent := AMBER if active else Color(AMBER, 0.75)
 	draw_line(Vector2(rect.position.x + 4, rule), Vector2(rect.end.x - 12, rule), tone(Color(MUTED, 0.5)), 1.0)
 	draw_line(Vector2(rect.end.x - 12, rule), Vector2(rect.end.x - 2, rule - 8), tone(Color(MUTED, 0.5)), 1.0, true)
 	draw_line(Vector2(rect.position.x + 4, rule), Vector2(rect.position.x + (44.0 if compact else 58.0), rule), tone(accent), 2.0)
-	var mode := Vector2(rect.position.x + 118, rect.position.y + 17) if compact else Vector2(rect.position.x + 6, rule + 13)
+	var mode_origin := Vector2(rect.position.x + 118, rect.position.y + 17) if compact else Vector2(rect.position.x + 6, rule + 13)
 	# Fit the tracked caption inside the readout, including the short figure beside it.
-	label_at(mode, "BOOST" if player.boosting else "FLIGHT ASSIST", 11, AMBER if player.boosting else LABEL, rect.end.x - mode.x - 8)
+	label_at(mode_origin, mode, 11, AMBER if active else LABEL, rect.end.x - mode_origin.x - 8)
 	var direction := speed_direction(player.velocity, player.global_basis)
 	var center := rect.position + (Vector2(104, 14) if compact else Vector2(rect.size.x - 14, 16))
 	if direction.y != 0:
@@ -2237,7 +2332,7 @@ func boundary_remaining() -> float:
 	var player := sector.player
 	if not player.alive or (sector.client_only and not sector.session.active):
 		return INF
-	var remaining := Sector.MAP_RADIUS - player.position.distance_to(SectorMaps.origin(sector.map_id))
+	var remaining := Sector.flight_radius(sector.map_id) - player.position.distance_to(SectorMaps.origin(sector.map_id))
 	return remaining if remaining <= Sector.BOUNDARY_WARNING_DISTANCE or layout.editing else INF
 
 
@@ -2271,7 +2366,7 @@ func draw_boundary_warning(remaining: float) -> void:
 		layout.end_draw(self)
 	if outside:
 		var local := player.position - SectorMaps.origin(sector.map_id)
-		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.MAP_RADIUS - 50.0)
+		var safe_point := SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.flight_radius(sector.map_id) - 50.0)
 		marker(safe_point, "RETURN TO SAFE SPACE", RED, false)
 		# This second pass has no ship captions. Keep their row history intact.
 		draw_priority_captions()
@@ -2380,8 +2475,9 @@ func hull_exposed(enemy: Alien) -> bool:
 func contact_symbol(point: Vector2, hull: Rect2, threat: bool) -> Rect2:
 	var symbol := Rect2(point, Vector2.ZERO).grow(CONTACT_RADIUS * contact_scale)
 	if hull.has_area():
-		# Allow for the engaged tip's 4.8-unit depth and its 4.4-unit outlined stroke.
-		var padding := (11.0 if threat else 3.0) * contact_scale
+		# An engaged chevron uses 4.8 units of depth plus 5.5 for the inset
+		# and outline. Leave room to see the wing tips against a busy backdrop.
+		var padding := (14.0 if threat else 3.0) * contact_scale
 		symbol = symbol.merge(hull.grow(padding))
 	return symbol
 

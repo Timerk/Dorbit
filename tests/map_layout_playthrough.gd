@@ -146,7 +146,7 @@ func run() -> void:
 	for step in range(10):
 		navigation.change_range(1)
 	check(navigation.range_index == navigation.RANGES.size() - 1, "Radar range stops at maximum")
-	navigation.change_range(-2)
+	navigation.change_range(1 - navigation.range_index)
 	for pixels in [Vector2i(960, 600), Vector2i(1440, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]:
 		root.size = pixels
 		root.content_scale_size = pixels
@@ -236,7 +236,7 @@ func run() -> void:
 	root.content_scale_size = root.size
 	DisplayServer.window_set_size(root.size)
 	var player := sector.player
-	player.position = Vector3(0, 300, 1100)
+	player.position = Vector3(0, 300, Sector.MAP_RADIUS - 80)
 	player.rotation = Vector3.ZERO
 	await capture("map-edge-approach")
 	Input.action_press("backward")

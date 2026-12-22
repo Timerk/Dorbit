@@ -1,11 +1,16 @@
 extends SceneTree
 ## Source and exported-client checks for the shared textured encounter models.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 var checks := 0
 var failures := 0
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	run.call_deferred()
 
 
@@ -165,9 +170,21 @@ func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstan
 			kind + " carries its amber or red paint to the wing edges")
 	check(finishes["Graphite armor"].emission.get_luminance() > finishes["Dark mechanical structure"].emission.get_luminance(),
 		kind + " keeps the hooks darker than the wing")
+	var body := alien.transform
 	for distance in [110.0, 125.0, 145.0, 85.0, 30.0]:
 		camera.position = alien.global_position + Vector3.FORWARD * distance
 		alien._process(0.0)
+		if kind == "Skirmisher":
+			check(alien.transform == body, "The wing presentation leaves the Skirmisher's aim and collision alone")
+			var pitch := alien.model.rotation.x
+			if distance >= 110.0:
+				var bounds := part.get_aabb()
+				check(pitch < 0.0 and (alien.model.transform * bounds).size.y > bounds.size.y * 2.0,
+					"The distant Skirmisher shows its upper wings head-on")
+			elif distance == 85.0:
+				check(pitch < 0.0 and pitch > deg_to_rad(-10.0), "Skirmisher levels out during the approach")
+			else:
+				check(alien.model.basis.is_equal_approx(Basis.IDENTITY), "Close Skirmisher restores its original pose")
 		for finish: BaseMaterial3D in finishes.values():
 			var energy := finish.emission_energy_multiplier
 			if distance >= 110.0:

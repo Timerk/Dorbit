@@ -5,6 +5,9 @@ extends SceneTree
 ##   -- [--gallery-tag=name] [--effects=0|1|2] [--preset=0-3] [--gallery-size=2560x1440]
 ## --preset applies a graphics preset (0 Low ... 3 Ultra) on builds that have them.
 
+## Loaded beside this script so it also resolves when run against an exported pack.
+var TestProfile: Script = load((get_script() as Script).resource_path.get_base_dir().path_join("test_profile.gd"))
+
 const OUTPUT := "res://build/validation/combat-vfx"
 
 var sector: Sector
@@ -16,6 +19,8 @@ var shots: Dictionary[String, Image] = {}
 
 
 func _initialize() -> void:
+	if not TestProfile.guard(self):
+		return
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--gallery-tag="):
 			tag = argument.get_slice("=", 1)
