@@ -337,10 +337,13 @@ func run() -> void:
 	var combat := client.session.combat
 	check(combat.inventory["items"].size() == 3 and client.credits == 40600, "Only authenticated inventory and wallet reach the client")
 	check(ship.laser_damage == 65 and ship.max_shield == 1000 and ship.cruise_speed == 41 and ship.boost_speed == 83, "Starter uses Tern I, Ward I and Waymark base speed plus its original engine")
-	var snapshot: Dictionary = client.session.goals[id].duplicate(true)
+	var snapshot := server.session.player_state(id, true)
 	snapshot["contracts"] = {"sentinel": HuntingContracts.accept("sentinel")}
-	check(var_to_bytes([{id: snapshot}, {}, 1]).size() < 1200, "Player snapshot with equipment and an active contract leaves room below the ENet MTU")
-	print("Snapshot payload: one player=%d bytes; two players=%d bytes" % [var_to_bytes([{id: snapshot}, {}, 1]).size(), var_to_bytes([{id: snapshot, 2: snapshot}, {}, 1]).size()])
+	# The packet as sent: an owner entry in the binary world snapshot.
+	var entry := SnapshotCodec.player_entry(id, snapshot, 1, server.session.owner_extras(id))
+	var packets := SnapshotCodec.encode_world(1, 1, 1, {SnapshotCodec.player_key(entry): entry})
+	check(packets.size() == 1 and packets[0].size() < 1200, "Player snapshot with equipment and an active contract leaves room below the ENet MTU")
+	print("Snapshot payload: owner packet=%d bytes" % packets[0].size())
 	client.get_viewport().size = Vector2i(960, 600)
 	client.get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	if DisplayServer.get_name() != "headless":
