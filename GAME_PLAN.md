@@ -19,7 +19,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | Engine | Godot |
 | Initial platform | Native Windows application |
 | Movement | Full 3D flight from the beginning |
-| Camera | Third-person camera behind the ship |
+| Camera | Third-person camera behind the ship, 65° vertical field of view, widening to 73° on boost and cruise |
 | Combat | Target selection and automatic weapon tracking |
 | Multiplayer | Approximately 10 concurrent players |
 | Enemies | Aliens controlled by the game server |
@@ -1366,7 +1366,7 @@ an open amber U beyond a long working apron. A stepped workshop and hovering
 freight line the deck, with an inhabited crossbeam and a hanging keel below.
 The flight model spans about 459 m across, 387 m deep and 234 m high. The
 scale and the service point near the apron keep the docks legible from a
-normal chase approach without changing the pilot's field of view or zoom.
+normal chase approach without a special field of view or zoom.
 
 Outpost 01 retains its name, progression, console, rescue and services. Service
 and protection extend 120 m from the marked point. The tower gap is optional.

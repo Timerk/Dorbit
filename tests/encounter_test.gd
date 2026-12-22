@@ -186,7 +186,10 @@ func run() -> void:
 	var player := sector.player
 	var alien := sector.alien
 	# Put the Scout under the cursor so this input check is independent of OS mouse position.
-	sector.aliens[1].position = player.camera.project_position(root.get_mouse_position(), 100.0)
+	# Headless runs report the exact corner, where rounding can leave the Scout off screen.
+	var view := root.get_visible_rect().grow(-1.0)
+	var cursor := root.get_mouse_position().clamp(view.position, view.end)
+	sector.aliens[1].position = player.camera.project_position(cursor, 100.0)
 	await tap_key(KEY_TAB)
 	check(sector.target == sector.aliens[1], "Tab input selects the Scout nearest the cursor")
 	sector.aliens[1].position = sector.aliens[1].home_position
