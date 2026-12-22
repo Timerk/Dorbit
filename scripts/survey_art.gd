@@ -39,6 +39,7 @@ static func decorate(parent: Node3D, map_id: int, slot: int) -> void:
 	var art := SurveyArt.new()
 	var id := map_id * 4 + slot
 	art.kit.mount.origin = ORIGIN
+	art.kit.worked = map_id == 1
 	match id:
 		0: art._boats()
 		1: art._tooth()
@@ -524,13 +525,10 @@ func _habitat() -> void:
 
 
 func _geode(parent: Node3D) -> void:
-	var surface := SectorVisuals.asteroid_surface(1, 0)
 	for i in ROCKS.size():
-		var rock := (load("res://assets/sector/asteroid-%d.glb" % (i%3)) as PackedScene).instantiate() as Node3D
+		var rock := OuterPatrol.physical_rock(i, 27.0)
 		rock.position = ORIGIN+ROCKS[i]
 		rock.rotation = Vector3(i, i*1.2, i*2.7)
-		rock.scale = Vector3.ONE*34
-		SectorVisuals.apply_surface(rock, surface)
 		parent.add_child(rock)
 		if i == 4:
 			continue

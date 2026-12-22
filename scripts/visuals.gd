@@ -260,6 +260,9 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	var operations := parent.get_node_or_null("Outpost01/StationOperations") as StationOperations
 	if operations:
 		operations.reduce_motion = preferences.reduce_motion
+	var patrol := parent.get_node_or_null("Map2Backdrop/OuterPatrol") as OuterPatrol
+	if patrol:
+		patrol.apply(preferences)
 	# GLES3 ignores runtime Viewport strengths; the saved startup override
 	# sets the maximum. Material samplers still switch filtering on/off live.
 	configure_texture_filtering(parent, preferences.anisotropic_filtering > 0)

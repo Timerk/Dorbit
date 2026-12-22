@@ -13,6 +13,9 @@ uniform vec4 pass_band = vec4(0.0);
 uniform float turn = 0.0;
 // Light scattered by the sector's gas onto each shadowed facet and its wake.
 uniform vec3 scatter = vec3(0.29, 0.48, 0.72);
+// Unweathered mineral on the smallest chips, and the rim light beside the hull.
+uniform vec3 fresh = vec3(0.57, 0.72, 0.89);
+uniform vec3 rim = vec3(0.06, 0.12, 0.21);
 
 varying float opacity;
 varying vec3 lighting;
@@ -74,7 +77,7 @@ void vertex() {
 		float sun = max(dot(n, sun_direction), 0.0);
 		float edge = 1.0 - abs(dot(n, delta / max(0.001, range_m)));
 		float chip = 1.0 - smoothstep(1.0, 3.5, size.x);
-		vec3 tint = mix(mineral.rgb, vec3(0.57, 0.72, 0.89), chip);
+		vec3 tint = mix(mineral.rgb, fresh, chip);
 		lighting = vec3(0.062, 0.075, 0.103) * scatter * (0.55 + edge * edge * 2.5);
 		lighting += tint * vec3(1.0, 0.88, 0.75) * sun * (0.83 + edge * edge * 1.95);
 		if (lane) {
@@ -82,8 +85,8 @@ void vertex() {
 			lighting = face * vec3(1.0, 0.86, 0.71) * sun * (close_chips ? 0.85 : 1.36);
 			lighting += vec3(0.035, 0.079, 0.16) * (0.25 + UV.y + 2.5 * edge * edge);
 		} else if (near_field) {
-			// A cold rim on the broken facet stays visible past the dark dust lanes.
-			lighting += vec3(0.06, 0.12, 0.21) * (0.4 + 1.9 * edge * edge);
+			// A rim on the broken facet stays visible past the dark dust lanes.
+			lighting += rim * (0.4 + 1.9 * edge * edge);
 		}
 		// Planar coordinates per facet keep the grain fixed as we fly past.
 		vec3 axis = abs(NORMAL);
