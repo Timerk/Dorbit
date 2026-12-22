@@ -507,7 +507,7 @@ func build_graphics(page_rows: VBoxContainer) -> void:
 		save_graphics())
 	label(rows, "Shades corners and crevices on ships and structures. Low to medium cost.", 14)
 	graphics_choice(rows, "shadow_quality", "Shadows", ["Off", "Low", "Medium", "High"],
-		"Sunlight casts shadows on nearby objects. Cinematic softens their edges with distance. Medium to high cost.")
+		"Low uses simpler shadows. On Cinematic, Medium and High soften shadow edges with distance.")
 	graphics_choice(rows, "effects_quality", "Combat effects", ["Off", "Low", "High"],
 		"Controls laser, impact and explosion visuals. Lower levels help in busy fights.")
 	graphics_toggle(rows, "color_grade", "Cinematic colour grade",

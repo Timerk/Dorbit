@@ -779,7 +779,24 @@ static func flight_radius(map: int) -> float:
 	return CORE_RADIUS if GalaxyGates.is_arena(map) else MAP_RADIUS
 
 
-func alien_home_clear(point: Vector3, enemy: Alien) -> bool:
+## Keep-out volumes around static colliders for alien homes: spheres as
+## Vector4(center, reach) and boxes as grown AABBs. Built from collider
+## dimensions, so this also works before the first physics tick.
+func home_obstacles() -> Array:
+	var obstacles := []
+	for collider: CollisionShape3D in find_children("*", "CollisionShape3D", true, false):
+		if collider.get_parent() is StaticBody3D:
+			if collider.shape is SphereShape3D:
+				var center := collider.global_position
+				obstacles.append(Vector4(center.x, center.y, center.z, collider.shape.radius + 35.0))
+			elif collider.shape is BoxShape3D:
+				obstacles.append(AABB(collider.global_position - collider.shape.size * 0.5, collider.shape.size).grow(35.0))
+	return obstacles
+
+
+## `obstacles` comes from home_obstacles(); relocation passes one list to all of
+## its attempts instead of searching the whole sector tree for each one.
+func alien_home_clear(point: Vector3, enemy: Alien, obstacles: Variant = null) -> bool:
 	if point.distance_to(SectorMaps.origin(enemy.map_id)) > MAP_RADIUS - float(enemy.tuning()["leash"]) - 35.0:
 		return false
 	if enemy.map_id == 0 and point.distance_to(STATION_POSITION) < float(enemy.tuning()["detection"]) + PROTECTION_RADIUS + 15.0:
@@ -790,13 +807,12 @@ func alien_home_clear(point: Vector3, enemy: Alien) -> bool:
 	for other: Alien in world_aliens.values():
 		if other != enemy and other.map_id == enemy.map_id and (other.alive or not other.interceptor) and point.distance_to(other.home_position) < 180.0:
 			return false
-	# Use built collider dimensions; this also works before the first physics tick.
-	for collider: CollisionShape3D in find_children("*", "CollisionShape3D", true, false):
-		if collider.get_parent() is StaticBody3D:
-			if collider.shape is SphereShape3D and point.distance_to(collider.global_position) < collider.shape.radius + 35.0:
+	for obstacle: Variant in (home_obstacles() if obstacles == null else obstacles):
+		if obstacle is AABB:
+			if obstacle.has_point(point):
 				return false
-			if collider.shape is BoxShape3D and AABB(collider.global_position - collider.shape.size * 0.5, collider.shape.size).grow(35.0).has_point(point):
-				return false
+		elif point.distance_to(Vector3(obstacle.x, obstacle.y, obstacle.z)) < obstacle.w:
+			return false
 	return true
 
 
@@ -809,11 +825,12 @@ func relocate_alien(enemy: Alien) -> void:
 	if enemy.alien_id % 100 == 2 and not GalaxyGates.is_arena(enemy.map_id):
 		center = ExpeditionSites.point(enemy.map_id, spawn_rng.randi_range(2, 3)) + Vector3.BACK * 125
 		radius = 70.0
+	var obstacles := home_obstacles()
 	for attempt in range(256):
 		var point := center + Vector3(spawn_rng.randf_range(-radius, radius), spawn_rng.randf_range(-radius, radius), spawn_rng.randf_range(-radius, radius))
 		if point.distance_squared_to(center) > radius * radius:
 			continue
-		if alien_home_clear(point, enemy):
+		if alien_home_clear(point, enemy, obstacles):
 			enemy.home_position = point
 			enemy.position = point
 			return
