@@ -1716,9 +1716,11 @@ maps can become available over time through campaign progress and content releas
 Available maps have no individual level or equipment-upgrade requirements.
 
 The foreground rocks and distant belts use seven mineral palettes across the
-connected maps and gate arenas. Their planets share the surface shader with
-map-specific cloud cover and tint. The Outer Patrol and Sylith Hollow have
-dust rings, and Korrath Bastion shows lava fissures along the night side.
+connected maps and gate arenas. The connected maps' planets share the surface
+shader with map-specific cloud cover and tint, and the Outer Patrol has a dust
+ring. Each galaxy gate opens onto its own landmark instead of a planet (see the
+gate sections below). These landmarks lie outside the flight volume, have no
+colliders and stand still under reduced motion.
 
 Dorbit currently has no factions. This expansion adds no faction selection or
 separate faction territories. Reconsider factions only if a larger player
@@ -2094,7 +2096,9 @@ gate*. The parts are consumed and the Vashar Gate opens near the station. Any pi
 can fly through it while it is open. One run exists on the server at a time.
 
 **The run.** The arena (*Vashar Rift*) is a separate map outside the connected
-network, with a protected return gate to M1. Seven waves follow:
+network, with a protected return gate to M1. It opens onto a black hole that
+bends the starlight around it, with Vashar crystal siphons turned towards it.
+Seven waves follow:
 
 | Wave | Base enemies |
 | --- | --- |
@@ -2160,7 +2164,8 @@ adds the Korrath arena and aliens.
 
 The **Korrath** are siege engineers. The occupying aliens drag Korrath gate
 segments through the deeper sectors; the gate leads into the *Korrath Bastion*,
-where a Siegebreaker battlestation is being readied against Outpost 01.
+where a Siegebreaker battlestation is being readied against Outpost 01. Siege
+lances have already broken open the world beyond it, down to its molten core.
 
 - **Parts:** 24. *Siege Manifest* (Chief Engineer Brell) guarantees a part for
   each contributed M3 kill; 10 parts complete it for +5 parts, 25,000 CR and 3 RP.
@@ -2195,7 +2200,9 @@ geometry. All values remain provisional until playtested.
 The third gate continues the hidden alien relay thread in M4. The **Sylith** are
 a phase-shifting choir that speaks through alien relays; the occupiers route
 Sylith gate cores through the Frontier relay network. The gate leads into the
-*Sylith Hollow*, where the Ascendant, a relay-ark, gathers the choir.
+*Sylith Hollow*, where the Ascendant, a relay-ark, gathers the choir around a
+pulsar. Its two beams sweep a ring of ice, which glows after each pass, and the
+choir's tuning-fork pylons answer them.
 
 - **Parts:** 28. *Relay Intercept* (Commander Vance) guarantees a part for each
   contributed M4 kill; 12 parts complete it for +6 parts, 50,000 CR and 4 RP.
