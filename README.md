@@ -195,6 +195,15 @@ Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 import` b
 
 Worktrees of the same Git repository share one snapshot under `%LOCALAPPDATA%\Dorbit\import-cache`. The first cold import populates it. Concurrent starts wait for that import, then copy matching files into their own `.godot/imported` directories. Source, import settings, tracked dependencies, project context and output hashes must match. Godot still runs on every import. To bypass sharing for a session, set `$env:DORBIT_NO_IMPORT_CACHE = '1'`. This leaves existing local imports intact. CI manages its own cache.
 
+### Visual development
+
+Use `$aaa-visual-development` in Codex or `/aaa-visual-development` in [Claude Code](.claude/skills/aaa-visual-development/SKILL.md).
+Both use the [shared workflow](.agents/skills/aaa-visual-development/SKILL.md) for concept art, prototyping and independent review in gameplay.
+For example, ask for a review of the starter ship from below, through a sunlit bank and in the chase camera.
+
+The [review helper](.agents/skills/aaa-visual-development/references/ledger.md) runs with Python 3.9+.
+Art sources and past inspection runs stay outside Git. You can start a new review without those archives.
+
 ### Playtest bot
 
 To watch another ship move without a second player, run a scripted pilot alongside your own client. The bot joins the server like a real client with its own pilot credential, launches from the station and flies figure eights with boosts and strafes. It stays within 250 m of where it launched, relaunches after a respawn and reconnects if the connection drops. Provision a separate pilot for it (see [Provision the private group](#provision-the-private-group)). Use a checkout of the commit the server runs, so the protocols match, and run `setup` there first:
