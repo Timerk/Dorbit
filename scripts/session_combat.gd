@@ -224,7 +224,12 @@ func prepare_extras(id: int, delta: float) -> Dictionary:
 		return {}
 	ship.extras_clock = 0.0
 	var pilot_id: String = session.pilot_ids[id]
-	var pilot: Dictionary = session.store.pilots[pilot_id].duplicate(true)
+	# Extras change only the wallet and these fields; equipment, items and the
+	# Foundry are read in place instead of deep-copied every second.
+	var source: Dictionary = session.store.pilots[pilot_id]
+	var pilot := source.duplicate()
+	for field: String in ["ammo", "cargo", "boosts"]:
+		pilot[field] = source[field].duplicate(true)
 	var boosts := ship.resource_boosts.duplicate(true)
 	if not Extras.automatic_update(pilot, boosts):
 		return {}
