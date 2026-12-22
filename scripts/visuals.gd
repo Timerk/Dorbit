@@ -33,6 +33,7 @@ const LASER_SHADER := preload("res://shaders/laser_beam.gdshader")
 const SHOCKWAVE_SHADER := preload("res://shaders/shockwave.gdshader")
 const SCORCH_SHADER := preload("res://shaders/hull_scorch.gdshader")
 const SHARDS_SHADER := preload("res://shaders/shield_shards.gdshader")
+const PILOT_SHIELD_RADIUS := 3.6
 
 # Effects share unit meshes and materials; nodes scale them and set instance uniforms.
 static var _effect_resources: Dictionary[String, Resource] = {}
@@ -529,21 +530,20 @@ static func sparks(parent: Node3D, location: Vector3, normal: Vector3, count: in
 		tween.tween_method(func(tint: Color): spark.set_instance_shader_parameter("tint", tint), SPARK_HOT, SPARK_COOL, duration)
 
 
-static func shield_radius(ship: Node3D) -> float:
-	if ship is Alien:
-		return (4.8 if ship.kind == "Heavy" else 3.6) * float(Alien.VISUAL_SCALE[ship.kind])
-	return 3.6
-
-
 ## Distance from the ship's centre to its drawn shield along a world direction.
 static func shield_reach(ship: Node3D, direction: Vector3) -> float:
-	if ship is Alien and Alien.SHIELD_RADII.has(ship.kind):
+	if ship is Alien:
 		return ellipsoid_reach(ship, Alien.SHIELD_RADII[ship.kind], direction)
-	return shield_radius(ship)
+	return PILOT_SHIELD_RADIUS
+
+
+## Shapes a unit sphere into an alien's shield. It leans with the drawn hull.
+static func shield_basis(ship: Alien) -> Basis:
+	return ship.global_basis * ship.lean * Basis.from_scale(Alien.SHIELD_RADII[ship.kind] * float(Alien.VISUAL_SCALE[ship.kind]))
 
 
 static func ellipsoid_reach(ship: Alien, radii: Vector3, direction: Vector3) -> float:
-	var ray := ship.global_basis.inverse() * direction / radii
+	var ray := (ship.global_basis * ship.lean).inverse() * direction / radii
 	return float(Alien.VISUAL_SCALE[ship.kind]) / maxf(ray.length(), 0.001)
 
 
