@@ -24,5 +24,5 @@ func _get_customization_configuration_hash() -> int:
 	return hash(Reducer.VERSION)
 
 
-func _customize_resource(resource: Resource, _path: String) -> Resource:
-	return reducer.customize(resource)
+func _customize_resource(resource: Resource, path: String) -> Resource:
+	return reducer.customize(resource, path)

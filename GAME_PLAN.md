@@ -1298,11 +1298,21 @@ destruction size retain their existing behavior; dedicated servers do not load
 the visual meshes. Representative-hardware performance still needs playtesting.
 
 Following playtesting, the user requested brighter aliens with more contrast
-against the space background, including at close range. Runtime coated armor
-now reuses its color atlas for a modest emission lift, keeping the amber,
-crimson and violet plating visible on shadowed faces without requiring bloom.
-Dark machinery and recessed seams retain their finish for local contrast.
-Brightness remains a visual playtesting setting.
+against the space background, including at close range. The first answer was a
+flat emission lift, which hid the shading. Since December 2026 the hulls are lit
+instead (`AlienFinish`, `shaders/alien_hull.gdshader`): painted plates, bare metal
+and recesses are separate materials with baked contact shade, panel seams and
+wear, and a soft key and a rim in the type's colour grow with distance so every
+type stays readable at 60 to 250 m. `tools/bake_alien_surfaces.py` writes the
+baked map and its second UV set for each GLB. Brightness remains a visual
+playtesting setting.
+
+Every alien with an authored model has engine plumes in its own colour
+(`AlienDrive`; add a line to `NOZZLES` for a new alien). Thrust, banking and pitch
+come from the motion the client already draws (`AlienMotion`): light fighters snap
+into turns, heavy hulls roll slowly. This changes the artwork only. Position, aim,
+collision, AI and network state do not see it, and reduced motion keeps hulls
+level. Dedicated servers create none of it.
 
 Following cooperative visibility feedback, stronger aliens now have larger
 visual models. Relative to their prior sizes, Sentinel is 1.15x, Heavy 1.5x and
@@ -2252,8 +2262,19 @@ choir's tuning-fork pylons answer them.
 - Shared gate rules apply, including the escort reserve in boss waves (pool:
   14 Wisps, 5 Veilcasters). The arena is map 6 with a cold teal nebula backdrop,
   and its portal sits beyond Outpost 01 toward the defense ring wreck. Network
-  schema 23 adds the Sylith arena and aliens. Sylith aliens use colored
-  placeholder models; art is deferred. All values are provisional.
+  schema 23 adds the Sylith arena and aliens. All values are provisional.
+
+Wisp, Veilcaster and Ascendant use authored hulls that follow the approved Sylith
+concept sheets: ivory nacre scales over dark petrol titanium, champagne hoops, warm
+gun bores and cyan drives. Their visible diagonals are 11.55 m, 29.9 m and 132 m.
+Combat statistics, colliders and waves are unchanged. The Wisp has a 2K atlas; the
+other two have 4K atlases. The GLBs carry a detail level per part, which
+`tools/import_sylith_ships.gd` turns into distance LODs. `AlienDrive.NOZZLES` and
+`Alien.MUZZLES` list the modelled drives and guns; the drives use the engine plumes'
+format. Enemy beams start at those guns,
+and the shield and hull sparks fit the tall silhouettes; neither affects hit
+validation. The generator scripts, Blender files, textures and review renders are in
+`Sylith - build 01/README.md` in the art archive, beside `Sylith - concept set 01`.
 
 #### First campaign implementation scope
 
