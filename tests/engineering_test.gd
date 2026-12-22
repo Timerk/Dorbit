@@ -84,6 +84,14 @@ func enter(button: Button) -> void:
 	await settle()
 
 
+func visible_labels(section: Control) -> String:
+	var labels: PackedStringArray = []
+	for label: Label in section.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree():
+			labels.append(label.text)
+	return " ".join(labels)
+
+
 func check_updates(client: Sector) -> void:
 	# Stage server snapshots locally. Restore the authenticated copy before buying.
 	var menu := client.equipment_menu
@@ -100,13 +108,19 @@ func check_updates(client: Sector) -> void:
 	await click(menu.stored["stored"])
 	await click(panel.plan_button)
 	await enter(planner.ranks[5])
+	check(visible_labels(planner.gains) == "SPRINT +0.2 m/s Boost speed only", "Stored Sprint shows only the remaining boost gain")
 	check(planner.context.text.contains("Stored") and planner.comparison.columns == 3 and planner.ranks[4].disabled, "Stored Sprint shows only its permanent path and future ranks")
 	check(panel.buy.disabled and panel.notice.text.contains("Survey 3"), "Survey lock also applies to the actual next rank")
+	combat.lab_snapshot["inventory"] = {}
+	await settle()
+	check(visible_labels(planner.totals).contains("Emberglass 12 Unknown") and panel.buy.disabled, "A missing Foundry snapshot cannot be mistaken for an empty store")
+	combat.lab_snapshot["inventory"] = stock
 	combat.inventory["expedition"] = Expedition.BLANK.duplicate(true)
 	combat.inventory["expedition"].merge({"intel": 3, "signals": 7, "archive": 7, "memories": 1}, true)
 	stock.merge({"prometid": 12, "duranium": 6, "promerium": 3, "seprom": 1}, true)
 	await settle()
-	check(planner.ranks[5].has_focus() and planner.fees.text.contains("5%") and planner.gate.text.contains("unlocked"), "Incoming survey and discount preserve focus")
+	check(planner.ranks[5].has_focus() and planner.fees.text.contains("5%") and planner.gate.text.is_empty(), "Incoming survey and discount clear the lock and preserve focus")
+	check(visible_labels(planner.totals).contains("Credits 11,400 1,400 Emberglass 12 Ready"), "Summary separates missing credits from covered stock")
 	check(panel.required[0].text == "11,400" and planner.advice.text.contains("covered") and panel.buy.disabled, "Stock can cover the plan while credits still fall short")
 	items["stored"]["level"] = 6
 	combat.inventory["revision"] += 1
@@ -134,20 +148,39 @@ func exercise_planner(client: Sector) -> void:
 		await settle(0.35)
 		await click(menu.slots["laser1"])
 		await click(panel.plan_button)
-		check(planner.panel.is_visible_in_tree() and planner.ranks.back().has_focus() and planner.gate.text.contains("Survey 3"), "Mouse opens +10 with the survey gate")
+		check(planner.panel.is_visible_in_tree() and planner.ranks.back().has_focus() and planner.gate.text.contains("0 of 3"), "Mouse opens +10 with the survey gate")
+		check(planner.summary.is_visible_in_tree() and not planner.details.visible and not panel.notice.visible, "Default preview shows the overview and only one survey prompt")
+		var gains := visible_labels(planner.gains)
+		check(gains.contains("POWER +2.6") and gains.contains("HUNTER +3.9"), "Compare only the defining gain of each laser path")
+		await click(planner.ranks[0])
+		check(visible_labels(planner.totals).contains("Credits 250 Ready Emberglass 2 Ready Jadesteel 1 Ready"), "At +1 all three resources are covered")
 		await enter(planner.ranks[3])
-		check(planner.rank == 4 and planner.ranks[3].has_focus() and not panel.buy.disabled, "Keyboard previews +4 without blocking +1")
+		check(planner.rank == 4 and planner.gate.text.is_empty() and planner.ranks[3].has_focus() and not panel.buy.disabled, "Keyboard previews +4 without blocking +1 or showing a later lock")
+		check(visible_labels(planner.totals).contains("Credits 2,500 Ready"), "Summary refreshes costs when the target changes")
 		await click(planner.ranks[9])
 		check(planner.rank == 10 and panel.required[0].text == "250" and panel.target == "1", "Mouse rank changes leave the next price alone")
-		check(planner.costs.get_child(8).text == "3,750" and planner.costs.get_child(13).text == "108", "Cumulative shortages include CR and held Emberglass")
-		check(planner.costs.get_child(29).text == "10 Sunsteel" and planner.advice.text.contains("Chalksalt"), "Foundry recipes explain Violetite and catalyst")
+		check(visible_labels(planner.totals).contains("Credits 13,750 3,750 Emberglass 110 108"), "Summary shows the full cost and subtracts owned credits and materials")
 		await screenshot(client, "engineering-plan-%d" % size.x)
+		await enter(planner.toggle)
+		check(planner.toggle.has_focus() and planner.details.is_visible_in_tree() and not planner.summary.visible and planner.rank == 10, "Details keep keyboard focus and the target rank")
+		var bill := visible_labels(planner.costs)
+		check(bill.contains("Credits (CR) 10,000 13,750 3,750") and bill.contains("Emberglass 2 110 108"), "Cumulative shortages include CR and held Emberglass")
+		check(bill.contains("10 Sunsteel") and planner.advice.text.contains("Chalksalt"), "Foundry recipes explain Violetite and catalyst")
+		await screenshot(client, "engineering-details-%d" % size.x)
 		await enter(panel.plan_button)
 		check(panel.plan_button.has_focus() and menu.equipment_panels.visible and not planner.panel.visible, "Keyboard returns to equipment")
 		await click(menu.slots["generator1"])
 		await enter(panel.plan_button)
-		check(planner.comparison.columns == 4 and planner.panel.get_global_rect().encloses(planner.advice.get_global_rect()), "Both shield outcomes and sourcing advice fit")
+		gains = visible_labels(planner.gains)
+		check(gains.contains("CAPACITY +40") and gains.contains("RECOVERY +4%"), "Reopening on a shield starts with capacity and regeneration gains")
 		await screenshot(client, "engineering-shield-%d" % size.x)
+		var rank_position: Vector2 = planner.ranks.back().get_global_rect().get_center()
+		await click(planner.toggle)
+		check(planner.comparison.is_visible_in_tree() and planner.comparison.columns == 4 and planner.panel.get_global_rect().encloses(planner.toggle.get_global_rect()), "Both shield outcomes and sourcing advice fit above the toggle")
+		check(rank_position.distance_to(planner.ranks.back().get_global_rect().get_center()) < 2, "Opening shield details keeps rank buttons in place")
+		await screenshot(client, "engineering-shield-details-%d" % size.x)
+		await click(planner.toggle)
+		check(planner.summary.is_visible_in_tree() and planner.rank == 10 and panel.target == "1", "Returning to the summary keeps the preview and purchase ranks separate")
 		await click(panel.plan_button)
 	check(combat.inventory == original and client.credits == 10000 and stock["prometid"] == 2 and not combat.station_pending, "Previewing leaves the ledger alone")
 	pointer(panel.buy, true)

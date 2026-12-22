@@ -651,15 +651,18 @@ and current screenshots.
 ## Engineering
 
 At Outpost 01, open **Hangar > Engineering** and select an installed or stored
-laser, shield or engine. Choose **Plan ranks** to compare both paths side by
-side. Select any future rank through +10, including locked ranks. Fitted copies
-show their effect on the whole ship. Stored copies affect only the item until
-you fit it. **Back to gear** returns to the slots and inventory.
+laser, shield or engine. Choose **Plan ranks** and select any future rank
+through +10, including locked ranks. Compare what each path adds to the item.
+**Total cost** covers every step from your current rank. **Missing** shows
+how many credits and materials you still need.
 
-The plan totals all steps from the current level. **Held** shows credits and
-Foundry stock. **Short** shows what you still need. Run the matching refineries
-in Foundry and leave the materials in storage. Each lost memory cuts credit
-fees by 5% up to 20%, with rounding at each step.
+Open **Details** for exact stats, holdings and Foundry recipes. Fitted copies
+show their effect on the whole ship. Stored copies affect only the item until
+you fit it. **Summary** returns to the same rank. **Back to gear** returns to
+the slots and inventory.
+
+Run the matching refineries in Foundry and leave the materials in storage.
+Each lost memory cuts credit fees by 5% up to 20%, with rounding at each step.
 
 The left card always quotes **one level**. Choose the path there and check the
 rank and specialization on **Upgrade**. The first purchase permanently sets

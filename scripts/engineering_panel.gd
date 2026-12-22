@@ -130,17 +130,9 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	amount("HELD", StationUi.MUTED)
 	next_cost = amount("", StationUi.MUTED)
 	for key in MATERIALS:
-		var icon := TextureRect.new()
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size = Vector2(21, 21)
-		icon.texture = preload("res://assets/ui/menu/wallet.svg") if key == "credits" else load("res://assets/ui/resources/%s.png" % key)
-		if key == "credits":
-			icon.modulate = StationUi.AMBER
-		costs.add_child(icon)
+		costs.add_child(planner.resource_icon(key, 21))
 		var label := StationUi.text(costs, "Credits" if key == "credits" else CargoResources.TYPES[key]["name"], 17)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		bill_rows.append(label)
 		held.append(amount("", FlightHud.INK))
 		required.append(amount("", FlightHud.CYAN))
@@ -345,6 +337,7 @@ func refresh() -> void:
 	if blocked.is_empty():
 		blocked = Rules.blocker(inventory, item, path, credits, stock)
 	notice.text = blocked if not blocked.is_empty() else ("Surveys for +6     %d / 3" % intel if intel < 3 else "Advanced engineering unlocked")
+	notice.visible = not planner.panel.visible or not blocked.is_empty()
 	notice.add_theme_color_override("font_color", FlightHud.RED if not blocked.is_empty() else StationUi.MUTED)
 	buy.text = "UPGRADE TO +%s   /   %s" % [target, path.to_upper()]
 	buy.disabled = not blocked.is_empty()

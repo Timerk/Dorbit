@@ -4,11 +4,24 @@ extends RefCounted
 const Plan := preload("res://scripts/engineering_plan.gd")
 const Rules := Equipment.Engineering
 const GAIN := Color("a7e277")
+const BENEFITS := {
+	"Power": {"stat": "Damage", "label": "Base damage to all targets"},
+	"Hunter": {"stat": "Against aliens", "label": "Damage against aliens only"},
+	"Capacity": {"stat": "Capacity", "label": "Shield capacity"},
+	"Recovery": {"stat": "Regen bonus", "unit": "%", "label": "Shield regeneration bonus"},
+	"Cruise": {"stat": "Cruise · m/s", "unit": " m/s", "label": "Cruise and boost speed"},
+	"Sprint": {"stat": "Boost · m/s", "unit": " m/s", "label": "Boost speed only"},
+}
 
 var panel: PanelContainer
 var ranks: Array[Button] = []
 var rank := Rules.MAX_LEVEL
 var gate: Label
+var summary: VBoxContainer
+var gains: HBoxContainer
+var totals: GridContainer
+var details: VBoxContainer
+var toggle: Button
 var comparison: GridContainer
 var context: Label
 var total: Label
@@ -34,21 +47,54 @@ func build(body: Control, select: Callable) -> void:
 		button.toggle_mode = true
 		StationUi.inspection_cursor(button)
 		ranks.append(button)
-	gate = StationUi.text(rows, "", 17)
 	rows.add_child(HSeparator.new())
-	comparison = grid(rows, 4)
-	context = StationUi.text(rows, "", 17, StationUi.MUTED)
+
+	summary = VBoxContainer.new()
+	summary.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	summary.add_theme_constant_override("separation", 14)
+	rows.add_child(summary)
+	gains = HBoxContainer.new()
+	gains.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	summary.add_child(gains)
+	summary.add_child(HSeparator.new())
+	totals = grid(summary, 3)
+	totals.add_theme_constant_override("v_separation", 9)
+
+	details = VBoxContainer.new()
+	details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	details.add_theme_constant_override("separation", 4)
+	rows.add_child(details)
+	comparison = grid(details, 4)
+	context = StationUi.text(details, "", 17, StationUi.MUTED)
 	context.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rows.add_child(HSeparator.new())
+	details.add_child(HSeparator.new())
 	var heading := HBoxContainer.new()
-	rows.add_child(heading)
+	details.add_child(heading)
 	total = StationUi.heading(heading, "", 17, StationUi.AMBER)
 	total.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fees = StationUi.text(heading, "", 17, StationUi.MUTED)
 	fees.autowrap_mode = TextServer.AUTOWRAP_OFF
-	costs = grid(rows, 5)
-	advice = StationUi.text(rows, "", 17, StationUi.MUTED)
+	costs = grid(details, 5)
+	advice = StationUi.text(details, "", 17, StationUi.MUTED)
+
+	rows.add_child(HSeparator.new())
+	var footer := HBoxContainer.new()
+	rows.add_child(footer)
+	gate = StationUi.text(footer, "", 18, StationUi.AMBER)
+	gate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gate.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	toggle = StationUi.button(footer, "", func(): show_details(not details.visible))
+	toggle.custom_minimum_size.x = 130
+	panel.hidden.connect(show_details.bind(false))
+	show_details(false)
 	panel.hide()
+
+
+func show_details(expanded: bool) -> void:
+	summary.visible = not expanded
+	details.visible = expanded
+	toggle.text = "SUMMARY" if expanded else "DETAILS"
+	toggle.tooltip_text = "Show gains and costs." if expanded else "Compare stats, holdings and Foundry recipes."
 
 
 func grid(rows: VBoxContainer, columns: int) -> GridContainer:
@@ -61,13 +107,13 @@ func grid(rows: VBoxContainer, columns: int) -> GridContainer:
 
 
 func cell(table: GridContainer, value: String, color: Color, left := false, bold := false) -> void:
-	var label := StationUi.text(table, value, 18, color)
+	var label := StationUi.text(table, value, 21 if table == totals else 18, color)
 	label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	if bold:
 		label.add_theme_font_override("font", StationUi.BOLD)
 	if not left:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if table == comparison or left:
+	if table != costs or left:
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
@@ -82,17 +128,14 @@ func display(inventory: Dictionary, id: String, boosts: Dictionary, credits: int
 	if focus in ranks and focus.disabled:
 		ranks[rank - 1].grab_focus()
 	var plan := Plan.project(inventory, id, rank, boosts)
-	var intel := int(Expedition.state(inventory)["intel"])
-	var locked: bool = not plan["gate"].is_empty()
-	gate.text = "Locked   /   %s   /   %d of 3 archived" % [plan["gate"], intel] if locked else (
-		"Advanced ranks unlocked" if intel >= 3 else "Ranks +6 and up need 3 surveys   /   %d archived" % intel)
-	gate.add_theme_color_override("font_color", StationUi.AMBER if locked else StationUi.MUTED)
+	var expedition := Expedition.state(inventory)
+	gate.text = "" if plan["gate"].is_empty() else "Locked from +6   /   %d of 3 hidden sites surveyed" % expedition["intel"]
 	# Only rebuild non-interactive rows. Focus stays on the same rank through updates.
-	for table: GridContainer in [comparison, costs]:
-		for child in table.get_children():
+	for group: Container in [gains, totals, comparison, costs]:
+		for child in group.get_children():
 			child.free()
 	show_stats(inventory, item, plan["columns"])
-	show_bill(level, plan["bill"], credits, stock, ExpeditionSites.discount(Expedition.state(inventory)))
+	show_bill(level, plan["bill"], credits, stock, ExpeditionSites.discount(expedition))
 
 
 func show_stats(inventory: Dictionary, item: Dictionary, columns: Dictionary) -> void:
@@ -101,6 +144,8 @@ func show_stats(inventory: Dictionary, item: Dictionary, columns: Dictionary) ->
 	for key: String in columns:
 		var title := "NOW" if key == "Now" else "%s  +%d" % [key.to_upper(), rank]
 		cell(comparison, title, StationUi.MUTED if key == "Now" else FlightHud.CYAN, false, true)
+		if key != "Now":
+			show_gain(key, columns["Now"], columns[key])
 	for stat: String in columns["Now"]:
 		var percent := stat in ["Regen bonus", "Ship absorption"]
 		cell(comparison, stat, FlightHud.INK, true)
@@ -124,9 +169,46 @@ func show_stats(inventory: Dictionary, item: Dictionary, columns: Dictionary) ->
 		context.text = "Fitted to %s   /   %s" % [ShipCatalog.info(inventory["ships"][ship])["name"], basis]
 
 
+func show_gain(path: String, current: Dictionary, projected: Dictionary) -> void:
+	var benefit: Dictionary = BENEFITS[path]
+	var stat: String = benefit["stat"]
+	var gain: float = projected[stat] - current[stat]
+	var value := "+%s%s" % [String.num(gain, 2).trim_suffix(".0"), benefit.get("unit", "")]
+	if gains.get_child_count() > 0:
+		gains.add_child(VSeparator.new())
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gains.add_child(column)
+	StationUi.heading(column, path.to_upper(), 18, FlightHud.CYAN).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var amount := StationUi.text(column, value, 36, GAIN)
+	amount.add_theme_font_override("font", StationUi.BOLD)
+	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	StationUi.text(column, benefit["label"], 20).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func show_total(key: String, resource: String, cost: String, shortfall: int, unknown: bool) -> void:
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 10)
+	name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	totals.add_child(name_row)
+	name_row.add_child(resource_icon(key, 26))
+	StationUi.text(name_row, resource, 21).autowrap_mode = TextServer.AUTOWRAP_OFF
+	cell(totals, cost, FlightHud.INK)
+	if unknown:
+		cell(totals, "Unknown", StationUi.MUTED)
+	elif shortfall > 0:
+		cell(totals, StationShop.credits_text(shortfall), FlightHud.RED)
+	else:
+		cell(totals, "Ready", GAIN)
+
+
 func show_bill(level: int, bill: Dictionary, credits: int, stock: Dictionary, discount: int) -> void:
 	total.text = "TOTAL   +%d TO +%d" % [level, rank]
 	fees.text = "Memory discount   -%d%% CR" % discount if discount else "Standard credit fees"
+	cell(totals, "RANK  +%d TO +%d" % [level, rank], StationUi.AMBER, true, true)
+	cell(totals, "TOTAL COST", StationUi.MUTED, false, true)
+	cell(totals, "MISSING", StationUi.MUTED, false, true)
 	cell(costs, "RESOURCE", StationUi.MUTED, true, true)
 	for heading: String in ["HELD", "COST", "SHORT"]:
 		cell(costs, heading, StationUi.MUTED, false, true)
@@ -137,9 +219,12 @@ func show_bill(level: int, bill: Dictionary, credits: int, stock: Dictionary, di
 		var unknown := not money and stock.is_empty()
 		var have := credits if money else int(stock.get(key, 0))
 		var shortfall := maxi(0, bill[key] - have)
-		cell(costs, "Credits (CR)" if money else CargoResources.TYPES[key]["name"], FlightHud.INK, true)
+		var resource := "Credits" if money else str(CargoResources.TYPES[key]["name"])
+		var cost := StationShop.credits_text(bill[key])
+		show_total(key, resource, cost, shortfall, unknown)
+		cell(costs, "Credits (CR)" if money else resource, FlightHud.INK, true)
 		cell(costs, "—" if unknown else StationShop.credits_text(have), FlightHud.INK)
-		cell(costs, StationShop.credits_text(bill[key]), FlightHud.CYAN)
+		cell(costs, cost, FlightHud.CYAN)
 		cell(costs, "—" if unknown else StationShop.credits_text(shortfall), FlightHud.RED if shortfall else StationUi.MUTED)
 		var source := ""
 		if money:
@@ -154,8 +239,20 @@ func show_bill(level: int, bill: Dictionary, credits: int, stock: Dictionary, di
 				inputs.append("1 catalyst")
 			source = " + ".join(inputs)
 		cell(costs, source, FlightHud.INK if shortfall else StationUi.MUTED, true)
-	advice.text = "Run the matching Foundry refineries. Pause those consuming stock you need." if missing else "Materials covered by Foundry stock."
+	advice.text = "Refine missing stock in Foundry." if missing else "Materials covered by Foundry stock."
 	if stock.is_empty():
 		advice.text = "Foundry stock unavailable. Reopen Engineering to refresh."
-	if bill.has("promerium"):
-		advice.text += " Sunsteel uses Catalyst output first, then Chalksalt."
+	elif bill.has("promerium"):
+		advice.text += " Sunsteel uses Catalyst first, then Chalksalt."
+
+
+func resource_icon(key: String, side: int) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(side, side)
+	icon.texture = preload("res://assets/ui/menu/wallet.svg") if key == "credits" else load("res://assets/ui/resources/%s.png" % key)
+	if key == "credits":
+		icon.modulate = StationUi.AMBER
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return icon
