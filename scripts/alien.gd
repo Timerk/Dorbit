@@ -162,9 +162,20 @@ func _process(delta: float) -> void:
 	var attitude := _motion.advance(global_transform, reduced, delta)
 	if kind == "Scout":
 		attitude *= _scout_attitude(reduced, delta)
+	elif kind == "Skirmisher":
+		attitude *= _skirmisher_attitude()
 	model.basis = attitude * _rest
 	if _drive != null:
 		_drive.present(_motion.throttle, _motion.bend)
+
+
+func _skirmisher_attitude() -> Basis:
+	# A level head-on approach hides the swept wings against the tank tops.
+	# Expose the upper plates at range without pitching the physics body.
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return Basis.IDENTITY
+	return Basis(Vector3.RIGHT, deg_to_rad(-12.0) * smoothstep(60.0, 110.0, global_position.distance_to(camera.global_position)))
 
 
 func _scout_attitude(reduced: bool, delta: float) -> Basis:

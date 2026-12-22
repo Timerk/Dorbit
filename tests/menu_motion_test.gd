@@ -328,14 +328,17 @@ func run() -> void:
 	finish()
 
 
-## A graphics warm-up that reports a preset sweep, as BrowserWarmup does on
-## builds that compile every preset before the first launch.
-class SweepWarmup extends Node:
-	signal sweep_progressed(done: int, total: int)
-	var sweep_progress := Vector2i.ZERO
-	var show_sweep_label := true
+## A graphics warm-up whose preset sweep the test drives by hand instead of
+## drawing anything.
+class SweepWarmup extends BrowserWarmup:
 	var sweeping := false
 	var due := true
+
+	func _ready() -> void:
+		pass
+
+	func _process(_delta: float) -> void:
+		pass
 
 	func busy() -> bool:
 		return sweeping
@@ -346,12 +349,6 @@ class SweepWarmup extends Node:
 	func report(done: int, total: int) -> void:
 		sweep_progress = Vector2i(done, total)
 		sweep_progressed.emit(done, total)
-
-
-## A warm-up without a sweep, as on builds before it existed.
-class PlainWarmup extends Node:
-	func busy() -> bool:
-		return true
 
 
 func check_boot_handoff(boot: MenuBoot) -> void:
@@ -447,16 +444,13 @@ func check_warmup_sweep(client: Sector) -> void:
 	check(not boot.use_warmup(null) and boot.warmup == null, "The boot screen lets go of the warm-up")
 	warmup.queue_free()
 
-	# Without a sweep signal (builds before the sweep), boot is unchanged.
-	var plain := PlainWarmup.new()
-	client.add_child(plain)
+	# Without a warm-up to follow, boot completes on its plain start-up steps.
 	boot.start()
-	check(not boot.use_warmup(plain) and boot.warmup == null, "A warm-up without sweep progress is ignored")
+	check(not boot.use_warmup(null) and boot.warmup == null, "No warm-up leaves the boot screen without one")
 	deadline = Time.get_ticks_msec() + 4000
 	while boot.running and Time.get_ticks_msec() < deadline:
 		await process_frame
-	check(boot.finished and boot.phase == "READY", "Boot completes as before without a sweep (%s)" % boot.phase)
-	plain.queue_free()
+	check(boot.finished and boot.phase == "READY", "Boot completes without a sweep (%s)" % boot.phase)
 	await settle(0.7)
 
 

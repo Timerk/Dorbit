@@ -86,5 +86,24 @@ func run() -> void:
 		if drive != null:
 			check(is_equal_approx(drive.get_instance_shader_parameter("throttle"), alien._motion.throttle), kind + " plume follows the inferred thrust")
 		alien.free()
+
+	# Head-on, a level Skirmisher is a thin line; at range it shows its upper plates.
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.make_current()
+	var skirmisher := Alien.new()
+	skirmisher.kind = "Skirmisher"
+	root.add_child(skirmisher)
+	skirmisher.set_physics_process(false)
+	var tilts: Array[float] = []
+	for distance: float in [145.0, 85.0, 30.0]:
+		camera.position = Vector3.FORWARD * distance
+		skirmisher._motion.reset()
+		skirmisher._process(STEP)
+		tilts.append(rad_to_deg(skirmisher.model.basis.orthonormalized().get_euler().x))
+	check(tilts[0] < -11.0 and tilts[1] < -4.0 and tilts[1] > -8.0 and absf(tilts[2]) < 0.5, "The Skirmisher shows its wings at range and levels out during the approach")
+	check(skirmisher.transform == Transform3D.IDENTITY, "The Skirmisher's aim and collision stay level")
+	skirmisher.free()
+	camera.free()
 	print("Alien motion: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
