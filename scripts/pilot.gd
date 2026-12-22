@@ -14,7 +14,11 @@ const MAX_TURN_RATE: float = TAU * 2.0
 const TURN_LATENCY_ALLOWANCE: float = 0.05 # One command interval absorbs jittered packets.
 # Look past the port shoulder. The starter hull clears the launch pier and
 # sits below the aiming line without rotating the pilot or the firing axis.
-const ARM_POSITION := Vector3(-2.2, 3.2, 0.0)
+const ARM_POSITION := Vector3(-2.2, 3.0, 0.0)
+# Vertical degrees. 65 is about 97 across at 16:9; wider lenses shrink ships and
+# stretch planets near the frame edges.
+const CHASE_FOV: float = 65.0
+const BOOST_FOV: float = 73.0
 
 @export var cruise_speed: float = 41.0
 @export var boost_speed: float = 83.0
@@ -137,7 +141,7 @@ func _ready() -> void:
 	arm.add_excluded_object(get_rid())
 	add_child(arm)
 	camera = Camera3D.new()
-	camera.fov = 75.0
+	camera.fov = CHASE_FOV
 	camera.far = SectorBackdrop.camera_far(map_id)
 	# Only the local hull owns the chase view. A remote pilot or wingman
 	# entering the tree must leave the active camera (including launch) alone.
@@ -413,7 +417,7 @@ func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis, cruise:
 func present_motion(delta: float, movement: Vector3) -> void:
 	if render_enabled:
 		model.rotation.z = lerp_angle(model.rotation.z, -movement.limit_length().x * 0.23, delta * 5.0)
-		camera.fov = lerpf(camera.fov, 83.0 if boosting or cruising else 75.0, delta * 3.0)
+		camera.fov = lerpf(camera.fov, BOOST_FOV if boosting or cruising else CHASE_FOV, delta * 3.0)
 
 
 ## Draws the model and camera `offset` (world space) away from the simulated
