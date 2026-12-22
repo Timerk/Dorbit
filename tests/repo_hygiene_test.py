@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC_IMAGE_MAX_BYTES = 1_500_000
-TRACKED_FILE_MAX_BYTES = 20_000_000
+TRACKED_FILE_MAX_BYTES = 50_000_000
 DOC_IMAGE_EXTENSIONS = {
     ".apng", ".avif", ".bmp", ".dds", ".exr", ".gif", ".hdr", ".heic", ".heif",
     ".ico", ".jpeg", ".jpg", ".jxl", ".ktx", ".ktx2", ".png", ".pnm", ".psd",

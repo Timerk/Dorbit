@@ -99,25 +99,26 @@ func run() -> void:
 		check(not engineering.buy.visible and not engineering.costs.visible and engineering.hint.text.contains("Maximum"), "Max item hides stale bill")
 		await capture("maximum")
 		client.main_menu.select_page("quests")
-		hud.show_story()
+		var quests := hud.quests
+		quests.show_story()
 		for step in [0, 10, 16, 22, 28, 34, 39, 45]:
 			inventory["story"] = {"step": step, "progress": 0}
-			hud.update_contract_panel()
+			quests.update_contract_panel()
 			await layout_frames()
-			fits(hud.contract_panel, hud.contract_reward, "Story reward %d" % step)
-			fits(hud.story_scroll, hud.story_choices[step], "Current mission %d" % step)
-			fits(hud.story_banner, hud.story_banner.headline, "Story title %d" % step)
-			check(hud.story_banner.sector_id == Story.STEPS[step].get("map", 0), "Briefing follows the selected mission")
+			fits(quests, quests.contract_reward, "Story reward %d" % step)
+			fits(quests.story_scroll, quests.story_choices[step], "Current mission %d" % step)
+			fits(quests.story_banner, quests.story_banner.headline, "Story title %d" % step)
+			check(quests.story_banner.sector_id == Story.STEPS[step].get("map", 0), "Briefing follows the selected mission")
 			if step in [10, 22, 39, 45]:
 				await capture("story-%d" % step)
 		client.settings.hud_scale = 1.3
 		await layout_frames()
-		fits(hud.contract_panel, hud.contract_reward, "Enlarged HUD preserves briefing")
-		fits(hud.story_scroll, hud.story_choices[45], "Enlarged HUD preserves mission")
+		fits(quests, quests.contract_reward, "Enlarged HUD preserves briefing")
+		fits(quests.story_scroll, quests.story_choices[45], "Enlarged HUD preserves mission")
 		await capture("story-large-hud")
 		client.settings.hud_scale = HudScale.AUTO
-		hud.filter_contracts(false)
-		check(not hud.story_banner.visible and hud.contract_title.visible, "Hunting tab restores its own title")
+		quests.filter_contracts(false)
+		check(not quests.story_banner.visible and quests.contract_title.visible, "Hunting tab restores its own title")
 		client.main_menu.hide_pages()
 		client.main_menu.hide()
 		client.set_paused(false)

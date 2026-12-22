@@ -54,7 +54,14 @@ static func valid_collection(value: Variant) -> bool:
 
 
 # Clear paid runs in the same transaction as their rewards. Full wallets keep pending runs.
+# The server checks every pilot on every tick, so with nothing ready to pay this
+# returns `contracts` itself rather than a copy.
 static func settle(contracts: Dictionary, credits: int) -> Dictionary:
+	var payable := false
+	for contract: Dictionary in contracts.values():
+		payable = payable or ready(contract)
+	if not payable:
+		return {"contracts": contracts, "credits": credits, "reward": 0, "research": 0, "paid": [] as Array[String]}
 	var next := contracts.duplicate(true)
 	var paid: Array[String] = []
 	var reward := 0
