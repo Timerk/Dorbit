@@ -86,8 +86,13 @@ class NetworkPlot extends Control:
 	var navigation: FlightNavigation
 	var hovered_map := -1
 	var keyboard_map := -1
-	const POINTS := [Vector2(0.155, 0.5), Vector2(0.47, 0.5), Vector2(0.8, 0.26), Vector2(0.8, 0.74)]
-	const PICTURES := [preload("res://assets/ui/maps/m1.png"), preload("res://assets/ui/maps/m2.png"), preload("res://assets/ui/maps/m3.png"), preload("res://assets/ui/maps/m4.png")]
+	const POINTS := {0: Vector2(0.128, 0.5), 1: Vector2(0.376, 0.5), 2: Vector2(0.624, 0.26),
+		3: Vector2(0.624, 0.74), SectorMaps.LAST_LIGHT: Vector2(0.872, 0.74)}
+	const PICTURES := {
+		0: preload("res://assets/ui/maps/m1.png"), 1: preload("res://assets/ui/maps/m2.png"),
+		2: preload("res://assets/ui/maps/m3.png"), 3: preload("res://assets/ui/maps/m4.png"),
+		SectorMaps.LAST_LIGHT: preload("res://assets/ui/maps/m5.png"),
+	}
 
 	func _ready() -> void:
 		focus_mode = Control.FOCUS_ALL
@@ -101,15 +106,14 @@ class NetworkPlot extends Control:
 			queue_redraw())
 
 	func map_rect(map: int) -> Rect2:
-		var dimensions := Vector2(size.x * 0.245, minf(size.x * 0.17, (size.y - 76) * 0.46))
+		var dimensions := Vector2(size.x * 0.208, minf(size.x * 0.17, (size.y - 76) * 0.46))
 		return Rect2(size * POINTS[map] - dimensions * 0.5, dimensions)
 
 	func link_points(source: int, destination: int) -> PackedVector2Array:
 		var a := map_rect(source)
 		var b := map_rect(destination)
 		if source == 2 and destination == 3:
-			var rail := a.end.x + 24
-			return PackedVector2Array([Vector2(a.end.x, a.get_center().y), Vector2(rail, a.get_center().y), Vector2(rail, b.get_center().y), Vector2(b.end.x, b.get_center().y)])
+			return PackedVector2Array([Vector2(a.get_center().x, a.end.y), Vector2(b.get_center().x, b.position.y)])
 		var start := Vector2(a.end.x, a.get_center().y)
 		var end := Vector2(b.position.x, b.get_center().y)
 		var rail := (start.x + end.x) * 0.5
@@ -168,16 +172,18 @@ class NetworkPlot extends Control:
 			crop.x = minf(crop.x, crop.y*picture.size.x/picture.size.y)
 			draw_texture_rect_region(texture, picture, Rect2((texture.get_size()-crop)*0.5,crop))
 			draw_rect(Rect2(picture.position,Vector2(picture.size.x,27 + step * 2)), Color(0.015,0.03,0.045,0.75))
-			navigation.label_at(self, picture.position+Vector2(9,19 + step * 1.5), "M%d" % (map+1), 18 + step, color)
-			var status := "YOU ARE HERE" if map == current else "HOME / STATION" if map == 0 else "TIER %d" % map
+			navigation.label_at(self, picture.position+Vector2(9,19 + step * 1.5), SectorMaps.code(map), 18 + step, color)
+			var status := "YOU ARE HERE" if map == current else "HOME / STATION" if map == 0 else "TIER %d" % ExpeditionSites.ledger_slot(map)
+			if picture.size.x < 165:
+				status = "HERE" if map == current else "HOME" if map == 0 else status
 			var status_width := navigation.font.get_string_size(status,HORIZONTAL_ALIGNMENT_LEFT,-1,13 + step).x
 			navigation.label_at(self, Vector2(picture.end.x-status_width-9,picture.position.y+18 + step * 1.5),status,13 + step,border if map == current else FlightHud.INK)
 			draw_rect(Rect2(Vector2(rect.position.x+1,rect.end.y-footer),Vector2(rect.size.x-2,footer - 1)),Color("101e28"))
 			var name: String = SectorMaps.MAPS[map]["name"].get_slice(" / ",1)
-			navigation.label_at(self, Vector2(rect.position.x+10,rect.end.y-15 - step * 0.5),name,20 + step,FlightHud.INK)
+			navigation.label_at(self, Vector2(rect.position.x+10,rect.end.y-15 - step * 0.5),name,mini(20 + step, floori((rect.size.x - 19) * 20 / navigation.font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x)),FlightHud.INK)
 			if map == current:
 				draw_line(Vector2(rect.position.x,rect.end.y),rect.end,color,3)
-		navigation.label_at(self, Vector2(18, size.y-14), "RECLAMATION SECTORS  /  4 OPEN MAPS",14 + step,FlightHud.MUTED)
+		navigation.label_at(self, Vector2(18, size.y-14), "RECLAMATION SECTORS  /  5 OPEN MAPS",14 + step,FlightHud.MUTED)
 		var legend := "CONNECTED GATES / TWO-WAY"
 		var width := navigation.font.get_string_size(legend,HORIZONTAL_ALIGNMENT_LEFT,-1,14 + step).x
 		navigation.label_at(self, Vector2(size.x-width-18,size.y-14),legend,14 + step,FlightHud.MUTED)
@@ -205,7 +211,9 @@ class NetworkPlot extends Control:
 			if event.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
 				if keyboard_map < 0:
 					keyboard_map = navigation.sector.map_id
-				keyboard_map = posmod(keyboard_map + (-1 if event.keycode in [KEY_LEFT,KEY_UP] else 1),SectorMaps.network_maps().size())
+				var maps := SectorMaps.network_maps()
+				var direction := -1 if event.keycode in [KEY_LEFT, KEY_UP] else 1
+				keyboard_map = maps[posmod(maps.find(keyboard_map) + direction, maps.size())]
 				hovered_map = -1
 				queue_redraw()
 				accept_event()
@@ -425,6 +433,10 @@ func suggested_waypoint(story: Dictionary) -> String:
 			return "gate%d" % hop
 	elif step.get("type") in Story.POSITIONAL:
 		return "story_" + step["id"]
+	elif step.get("type") == "kill" and sector.map_id == SectorMaps.LAST_LIGHT:
+		for enemy: Alien in sector.aliens.values():
+			if enemy.kind == step["kind"] and enemy.alive and enemy.visible:
+				return "alien%d" % enemy.alien_id
 	return contacts()[0]["key"]
 
 
@@ -610,7 +622,7 @@ func update_contacts() -> void:
 		overview_hint.text = "Choose a signal for sampling instructions. Two records in a sector reveal a search area."
 		overview_legend.text = "%s  Cruise with thrust    /    %s  Autopilot    /    %s  Local relay    /    %s  Journal" % [GameSettings.binding_text("cruise"), GameSettings.binding_text("autopilot"), GameSettings.binding_text("relay_jump"), GameSettings.binding_text("field_journal")]
 		var intel := int(journal.displayed["intel"])
-		info.text = "%d / 16 records     ·     %s" % [intel, "Advanced engineering available" if intel >= 3 else "Survey three sites to unlock engineering beyond +5"]
+		info.text = "%d / 20 records     ·     %s" % [intel, "Advanced engineering available" if intel >= 3 else "Survey three sites to unlock engineering beyond +5"]
 		set_info_color(FlightHud.CYAN)
 		return
 	var current := contacts()
@@ -1158,7 +1170,7 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	else:
 		if selected["name"] != guidance_name:
 			guidance_name = selected["name"]
-			guidance_title = "DESTINATION / " + guidance_name.to_upper()
+			guidance_title = guidance_name.to_upper() if guidance_name.begins_with("Objective: ") else "DESTINATION / " + guidance_name.to_upper()
 		card(rect, guidance_title, color)
 	var center := rect.position + Vector2(43, 36 if compact or short else 70)
 	draw_circle(center, 27, hud.tone(Color(0.02, 0.035, 0.045, 0.9)))
@@ -1175,7 +1187,13 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		draw_circle(dot, 6, hud.tone(Color(color, 0.2)))
 		draw_circle(dot, 3.5, hud.tone(color))
 	var hint := turn_hint(local)
-	if selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
+	if selected["key"].begins_with("story_") and local.z <= 0.0:
+		var site := sector.story_site()
+		# An off-centre approach can still clear the hoop. Calling for a turn
+		# in the last few metres risks steering a pilot out of a valid pass.
+		if site.has("speed") and Vector2(local.x, local.y).length() < float(site["radius"]) * 0.85:
+			hint = "HOLD COURSE" if sector.player.velocity.length() >= float(site["speed"]) else "REACH %d M/S" % site["speed"]
+	elif selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
 		hint = "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
 		# The context panel owns the binding. Keep a fallback for custom HUDs.

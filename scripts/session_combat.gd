@@ -627,6 +627,11 @@ func tick_story(id: int, delta: float) -> bool:
 	var site := Story.site(story, ship.map_id, session.server_tick)
 	if site.has("intercept"):
 		intercepts.approach(session, id, site)
+	if site.has("choice"):
+		var channel := Story.channel(ship)
+		if records[id].get("channel") != channel:
+			records[id]["channel"] = channel
+			records[id]["scan"] = 0.0
 	if site.is_empty() or not Story.on_site(site, ship):
 		records[id]["scan"] = 0.0
 		return true
@@ -638,7 +643,7 @@ func tick_story(id: int, delta: float) -> bool:
 
 # Save one pilot's story event and reward before announcing either.
 func advance_story(id: int, type: String, amount: int = 1) -> bool:
-	var result := Story.advance(Story.state(session.store.pilots[session.pilot_ids[id]]["equipment"]), type, amount)
+	var result := Story.advance(Story.state(session.store.pilots[session.pilot_ids[id]]["equipment"]), type, amount, "", records[id].get("channel", ""))
 	if result.is_empty():
 		return true
 	var balance := mini(PilotStore.MAX_CREDITS, records[id]["credits"] + result["credits"])
@@ -717,6 +722,9 @@ func contract_action(id: int, life: int, action: String, offer: String, run: Str
 	match action:
 		"accept":
 			if current.has(offer) or not run.is_empty() or not HuntingContracts.OFFERS.has(offer):
+				return false
+			if current.size() >= HuntingContracts.MAX_ACTIVE:
+				message(id, "All three hunt slots are occupied. Complete or abandon a hunt first.")
 				return false
 			next[offer] = HuntingContracts.accept(offer)
 			notice = "Contract accepted. " + HuntingContracts.objective(next[offer])
@@ -842,6 +850,7 @@ func ammo_snapshot(rounds: PackedInt32Array, sequence: int, rocket_data: Diction
 
 func pack_alien(alien: Alien) -> Dictionary:
 	var data := health(alien)
+	data["blooming"] = alien.blooming
 	data.merge({"map": alien.map_id, "id": alien.alien_id, "kind": alien.kind, "home": alien.home_position, "position": alien.position, "rotation": alien.rotation, "respawn": alien.respawn, "encounter": alien.life, "returning": alien.returning, "engaged": alien.engaged})
 	return data
 
@@ -942,6 +951,7 @@ func apply_alien(data: Dictionary, tick: int = 0) -> void:
 	alien.home_position = data["home"]
 	alien.returning = data["returning"]
 	alien.engaged = data["engaged"]
+	alien.blooming = data.get("blooming", false)
 	alien.respawn = data["respawn"]
 	apply_health(alien, data)
 	alien.snapshot_goal = data
@@ -1023,7 +1033,7 @@ func finish() -> void:
 	inventory.clear()
 	if is_instance_valid(session.sector.hud):
 		session.sector.hud.navigation.contact_cache_map = -1
-	session.sector.set_construction(PackedByteArray([0, 0, 0, 0]))
+	session.sector.set_construction(Expedition.empty_stages())
 	lab_snapshot.clear()
 	preview_tools_available = false
 	station_pending = false

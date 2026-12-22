@@ -100,7 +100,7 @@ func run() -> void:
 		await capture("maximum")
 		client.main_menu.select_page("quests")
 		hud.show_story()
-		for step in [0, 10, 16, 22, 28, 34, 39, 45]:
+		for step in [0, 10, 16, 22, 28, 34, 39, 46, 51, 56, 63, 45]:
 			inventory["story"] = {"step": step, "progress": 0}
 			hud.update_contract_panel()
 			await layout_frames()
@@ -108,7 +108,7 @@ func run() -> void:
 			fits(hud.story_scroll, hud.story_choices[step], "Current mission %d" % step)
 			fits(hud.story_banner, hud.story_banner.headline, "Story title %d" % step)
 			check(hud.story_banner.sector_id == Story.STEPS[step].get("map", 0), "Briefing follows the selected mission")
-			if step in [10, 22, 39, 45]:
+			if step in [10, 22, 39, 45, 56, 63]:
 				await capture("story-%d" % step)
 		client.settings.hud_scale = 1.3
 		await layout_frames()
@@ -130,9 +130,9 @@ func run() -> void:
 		await capture("signal")
 		await settle(0.20)
 		check(is_equal_approx(log.banner.modulate.a, 1.0), "Journal entrance resolves after selecting a signal")
-		chart.merge({"archive": 65535, "signals": 65535, "intel": 16}, true)
-		for map in 4:
-			client.set_construction(PackedByteArray([2, 2, 2, 3]))
+		chart.merge({"archive": 1048575, "signals": 1048575, "intel": 20}, true)
+		for map: int in SectorMaps.network_maps():
+			client.set_construction(PackedByteArray([2, 2, 2, 3, 0, 0, 0, 2]))
 			log.open_sector(map)
 			log.rows[Expedition.HUB].grab_focus()
 			await layout_frames()

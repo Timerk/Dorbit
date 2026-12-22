@@ -1,0 +1,143 @@
+extends "res://tests/expedition_playthrough.gd"
+## Launch a disposable offline pilot at Pressure Test. Only the starting
+## chapter, ship budget and transfers are staged. Flight uses pilot input.
+
+
+func run() -> void:
+	OfflineAuthority.discard_save()
+	client = instantiate_sector()
+	client.offline = true
+	root.add_child(client)
+	if not await wait_until(docked.bind(client), 30.0, "offline launch"):
+		finish()
+		return
+	var session := client.session
+	var authority := session.local_authority.server.session
+	var id: int = authority.ships.keys()[0]
+	var ship := authority.ships[id]
+	var mission := Story.index("pressure_test")
+	check(authority.save_balances({id: ShipCatalog.price("goliath") + 50000}, {}, {}, {id: {"step": mission, "progress": 0}}), "Load the ark run")
+	authority.combat.announce_story(id)
+	authority.combat.records[id]["credits"] = ShipCatalog.price("goliath") + 50000
+	await station_action("buy_ship", "goliath")
+	var owned := ShipCatalog.owned_id(session.combat.inventory, "goliath")
+	check(not owned.is_empty(), "Buy an endgame Longspan at the Outpost")
+	await station_action("fit", "starter-engine", owned, "generator1")
+	await station_action("fit", "starter-laser", owned, "laser1")
+	await station_action("switch_ship", owned)
+	check(ship.ship_model == "goliath", "Launch in the Longspan")
+	session.launch()
+	await wait_until(func(): return not client.preflight and client.departure == null, 15, "flight HUD")
+	print("After ship change / hull ", ship.hull, " of ", ship.max_hull)
+	client.request_repair()
+	await wait_until(func(): return ship.hull == ship.max_hull, 6, "Outpost repairs before departure")
+	check(ship.hull == 356000.0, "Start with a serviced Longspan")
+	# The staged transfers take only a few frames. Allow the initial offline
+	# disclosure the time it normally has during the trip out of M1.
+	if "--record-flight" in OS.get_cmdline_user_args():
+		await create_timer(17.0).timeout
+	for map in [1, 3, SectorMaps.LAST_LIGHT]:
+		authority.transfer(id, map)
+		if not await wait_until(func(): return client.map_id == map and not session.jump_pending, 15, "gate arrival"):
+			client.queue_free()
+			finish()
+			return
+	await create_timer(1.0).timeout
+	await capture("arrival")
+	await press("sector_map")
+	var nav := client.hud.navigation
+	nav.tabs.current_tab = 1
+	await capture("chart")
+	nav.tabs.current_tab = 2
+	nav.journal.open_sector(client.map_id)
+	check(nav.journal.headline.text == "The Orchard", "Journal selects the connected sector beyond the three arenas")
+	await capture("journal")
+	nav.close_overview()
+	await process_frame
+	await create_timer(0.75).timeout
+	print("Cruise / frame ", Engine.get_frames_drawn())
+	var began := Time.get_ticks_msec()
+	var marks := [400, -430, -920, -1200, -1600, -2020, -2280]
+	var peak := 0.0
+	Input.action_press("forward")
+	Input.action_press("cruise")
+	while Time.get_ticks_msec() - began < 180000 and ship.position.z > -2430 and ship.alive:
+		peak = maxf(peak, ship.velocity.length())
+		if not marks.is_empty() and ship.position.z < marks.front():
+			await capture("lane%d" % marks.pop_front())
+		await physics_frame
+	Input.action_release("forward")
+	Input.action_release("cruise")
+	print("Last Light / peak ", peak, " m/s, elapsed ", (Time.get_ticks_msec() - began) * 0.001, " s, position ", ship.position)
+	check(ship.alive and marks.is_empty() and peak > 150, "Cruise traverses the full lane without hitting the ark")
+	await wait_until(func(): return client.story_state()["step"] == mission + 1, 6, "all five collars")
+	var saved: Dictionary = saved_pilot()["equipment"]["story"]
+	check(Story.valid(saved) and saved["step"] == mission + 1 and saved["progress"] == 0, "The server saves the last collar once")
+	check(is_instance_valid(client.story_sites.spores) and client.story_sites.spores.get_child_count() == client.player.exhaust.nozzles.size(), "Dust follows every drive into quarantine")
+	check(not nav.survey_notice.contains("LOST MEMORY"), "The memory off the flight path does not displace the sampling objective")
+	await capture("outbound")
+	print("Turn and follow / frame ", Engine.get_frames_drawn())
+	await follow_float(mission + 1)
+	check(client.story_state()["step"] == mission + 2, "Match the moving float long enough to finish the sample")
+	await create_timer(1.0).timeout
+	check(not is_instance_valid(client.story_sites.spores), "The sample ends the contaminated wake")
+	await capture("sample")
+	client.queue_free()
+	await process_frame
+	finish()
+
+
+func station_action(verb: String, subject: String, hull: String = "", slot: String = "") -> void:
+	var combat := client.session.combat
+	combat.request_station(verb, subject, hull, slot)
+	await wait_until(func(): return not combat.station_pending, 10.0, verb)
+
+
+## Scripted mouse and thrust inputs only. Keep the nose on the float and
+## match its transverse velocity, the same way a pilot would strafe.
+func follow_float(mission: int) -> void:
+	var pilot := client.player
+	var previous := Story.site_position(client.story_site())
+	var actions := ["strafe_right", "strafe_left", "move_up", "move_down", "backward", "forward"]
+	var sampling := false
+	var steering := InputEventAction.new()
+	steering.action = "steer"
+	steering.pressed = true
+	pilot.handle_mouse(steering)
+	for tick in 60 * Engine.physics_ticks_per_second:
+		var site := client.story_site()
+		if client.story_state()["step"] != mission or not pilot.alive or site.is_empty():
+			break
+		var target := Story.site_position(site)
+		var host := client.session.local_authority.server.session
+		var actual := Story.site_position(Story.site(client.story_state(), client.map_id, host.server_tick))
+		if target.distance_to(actual) > 0.5:
+			check(false, "Presented and authoritative quarantine orbits agree")
+			break
+		var offset := target - pilot.position
+		var facing := offset.normalized()
+		var error := Vector2(angle_difference(pilot.rotation.y, atan2(-facing.x, -facing.z)), asin(facing.y) - pilot.rotation.x)
+		var motion := InputEventMouseMotion.new()
+		motion.screen_relative = -error.limit_length(1.4 / Engine.physics_ticks_per_second) / pilot.mouse_sensitivity
+		pilot.handle_mouse(motion)
+		var drift := (target - previous) * Engine.physics_ticks_per_second
+		previous = target
+		var desired := (drift + facing * (offset.length() - 24.0)).limit_length(pilot.cruise_speed)
+		var thrust := pilot.basis.inverse() * desired / pilot.cruise_speed
+		for i in actions.size():
+			var strength := thrust[i / 2] * (1 if i % 2 == 0 else -1)
+			if strength > 0.01:
+				Input.action_press(actions[i], strength)
+			else:
+				Input.action_release(actions[i])
+		if tick % 120 == 0:
+			print("Float / frame ", Engine.get_frames_drawn(), " / range ", offset.length(), " / scan ", client.story_sites.scan_seconds, " / hull ", pilot.hull)
+		if not sampling and client.story_sites.scan_seconds > 2.0:
+			sampling = true
+			await capture("float")
+		await physics_frame
+	steering.pressed = false
+	pilot.handle_mouse(steering)
+	for action in actions:
+		Input.action_release(action)
+	print("Sample end / frame ", Engine.get_frames_drawn(), " / hull ", pilot.hull)

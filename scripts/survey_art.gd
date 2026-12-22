@@ -56,6 +56,10 @@ static func decorate(parent: Node3D, map_id: int, slot: int) -> void:
 		13: art._chimes()
 		14: art._splice()
 		15: art._lens(parent)
+		28: art._sick_bay()
+		29: art._condenser()
+		30: art._mail_boat()
+		31: art._bell()
 	art.kit._finish(parent)
 
 
@@ -151,6 +155,15 @@ func _hull(parent: Node3D, id: int) -> void:
 			_box(body, Vector3.ZERO, Vector3(57, 14, 14))
 		15:
 			_sphere(body, Vector3.ZERO, 23)
+		28:
+			_box(body, Vector3.ZERO, Vector3(90, 29, 34))
+		29:
+			for i in 3:
+				_box(body, X * (i - 1) * 28, Vector3(21, 60 - i * 8, 22))
+		30:
+			_box(body, Vector3.ZERO, Vector3(65, 24, 50))
+		31:
+			_box(body, Y * 6, Vector3(53, 56, 16))
 
 
 func _box(body: StaticBody3D, p: Vector3, size: Vector3) -> void:
@@ -829,3 +842,58 @@ func _lens(parent: Node3D) -> void:
 			var bend := tilt*Vector3((33+j*3)*s, -29*s, j*5-9)
 			_curve(a, bend, b, 4, INDIGO if j%2 else JADE, true, 10)
 			_curve(a, bend+X*s*3, b, 1, CYAN if j == 1 else VIOLET, true, 10)
+
+
+func _sick_bay() -> void:
+	_garden()
+	for side: int in [-1, 1]:
+		var sign := X * side * 32 + Y * 6 + Z * 17
+		_part(sign, Vector3(19, 18, 3), WHITE)
+		_part(sign + Z * 2, Vector3(13, 4, 2), RED)
+		_part(sign + Z * 2, Vector3(4, 13, 2), RED)
+		for i in 5:
+			var start := X * side * (i * 6 + 4) + Y * 11
+			_curve(start, start + Y * 16 + Z * 12, start + X * side * 8 + Y * 15, 2.8, JADE, true)
+
+
+func _condenser() -> void:
+	_part(-Z * 10, Vector3(79, 10, 10), DARK)
+	for i in 3:
+		var p := X * (i - 1) * 28
+		var h := 30 - i * 4
+		_rod(p - Y * h, p + Y * h, 17, STEEL)
+		for j in 17:
+			_rod(p + Y * (j - 8) * 2, p + Y * ((j - 8) * 2 + 0.6), 22, COPPER)
+		for side: int in [-1, 1]:
+			var cap := p + side * Y * h
+			_port(cap, side * Y, 17, CYAN)
+			_curve(cap, cap + Z * 18, p + Z * 14, 3, ALLOY)
+		_port(p + Z * 14, Z, 7, AMBER)
+
+
+func _mail_boat() -> void:
+	_part(Vector3.ZERO, Vector3(26, 22, 50), FRAME)
+	_part(Z * 20 + Y * 6, Vector3(22, 10, 16), WHITE)
+	_part(Z * 28 + Y * 6, Vector3(19, 5, 2), INDIGO)
+	for side: int in [-1, 1]:
+		_port(X * side * 6 - Z * 25, -Z, 12, CYAN)
+		for i in 4:
+			var p := X * side * 24 + Z * (i * 11 - 16)
+			_part(p, Vector3(22, 18, 10), WHITE if i % 2 else ORANGE)
+			_part(p + X * side * 11, Vector3(2, 8, 8), DARK)
+			_part(p + X * side * 12, Vector3(1, 2, 5), AMBER)
+		_rod(X * side * 23 - Z * 26, X * side * 23 + Z * 25, 4, STEEL)
+
+
+func _bell() -> void:
+	var a := Y * 24
+	var b := -X * 24 - Y * 18
+	var c := X * 24 - Y * 18
+	_rod(a, b, 5, COPPER)
+	_rod(b, c, 5, COPPER)
+	_rod(c, a.lerp(c, 0.18), 5, COPPER)
+	_rod(a, a + Y * 16, 1.5, AMBER)
+	_part(a + Y * 18, Vector3(36, 7, 12), STEEL)
+	_port(a + Y * 18 + Z * 6, Z, 9, JADE)
+	_rod(-X * 4 + Z * 6, X * 31 + Y * 8 + Z * 7, 3, WHITE)
+	_curve(X * 31 + Y * 8 + Z * 7, X * 44 + Y * 37, a + Y * 18, 1, AMBER)

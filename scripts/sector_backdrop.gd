@@ -13,6 +13,9 @@ const THEMES := [
 	{"planet": Vector3(1750, 640, -3900), "radius": 1550.0, "ocean": Color("2a1208"), "land": Color("5a2a14"), "atmosphere": Color("ff7a2e"), "water": 0.0, "clouds": 0.02, "mining": 1.0, "cool": Color("3d1a10"), "warm": Color("c2541f"), "light": Color("ff9a52")},
 	# Sylith Hollow: a pulsar inside a ring of ice.
 	{"planet": Vector3(-950, 640, -3950), "radius": 0.0, "ocean": Color("0d2a33"), "land": Color("3e6b70"), "atmosphere": Color("5ff0e0"), "water": 0.3, "clouds": 0.3, "mining": 0.6, "cool": Color("0f3540"), "warm": Color("2a8f8a"), "light": Color("8ff5e8")},
+	# Last Light. The terminator cuts across the giant's storm belts.
+	{"planet": Vector3(-2327.5, 855, -3610), "radius": 1615.0, "atmosphere": Color("7edcca"), "giant": true,
+		"cool": Color("214364"), "warm": Color("377b68"), "light": Color("ffcd88")},
 ]
 
 
@@ -26,7 +29,7 @@ const COMPATIBILITY_SKY_SOFTNESS: float = 0.45
 const COMPATIBILITY_NEBULA_GAIN: float = 0.84
 const ROCK_TINTS := [
 	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("9395b3"),
-	Color("a28eac"), Color("b4876c"), Color("8caaa8"),
+	Color("a28eac"), Color("b4876c"), Color("8caaa8"), Color("999989"),
 ]
 # These meshes live in every belt. Reuse them after M1 releases the GLB scenes.
 static var belt_meshes: Dictionary[int, Mesh] = {}
@@ -173,6 +176,8 @@ static func sun_rotation(map: int) -> Vector3:
 		return Vector3(-22, 88, 0)
 	if map == 6:
 		return Vector3(-20, -142, 0)
+	if map == SectorMaps.LAST_LIGHT:
+		return Vector3(-29, 103, 0)
 	return SectorVisuals.OUTPOST_SUN_ROTATION if map == 0 else SectorVisuals.SUN_ROTATION
 
 
@@ -206,7 +211,7 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	var sun_direction := Basis.from_euler(sun_rotation(map) * PI / 180.0).z
 	if map == 4:
 		ArenaScenery.vashar_rift(root, parent.settings if parent is Sector else null)
-	elif map < 4:
+	elif not GalaxyGates.is_arena(map):
 		planet(root, "ColonyPlanet", planet_position, radius, theme, float(map)*2.3, sun_direction,
 			1.0 if map == 0 else 0.0)
 	var moon_theme: Dictionary = theme.duplicate()
@@ -215,7 +220,10 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	moon_theme["mining"] = 0.0
 	moon_theme["land"] = Color("555861")
 	if map != 6: # Sylith's ring fills that part of the sky.
-		planet(root, "DistantMoon", Vector3(-planet_position.x*0.45, 1250, -4600), 280.0, moon_theme,
+		var moon := Vector3(-planet_position.x*0.45, 1250, -4600)
+		if map == SectorMaps.LAST_LIGHT:
+			moon = Vector3(3020, 1570, -4320)
+		planet(root, "DistantMoon", moon, 280.0, moon_theme,
 			13.0, sun_direction)
 	if map == 1:
 		dust_ring(root, planet_position, radius, theme["atmosphere"], sun_direction)
@@ -366,7 +374,7 @@ static func activate(parent: Node3D, map: int) -> void:
 	surface.set_shader_parameter("edge_softness", COMPATIBILITY_SKY_SOFTNESS if compatibility else 0.0)
 	# Only the visible gas changes here. The radiance cubemap ignores this gain.
 	var gain := COMPATIBILITY_NEBULA_GAIN if compatibility else 1.0
-	surface.set_shader_parameter("nebula_gain", gain * float({1: 0.49, 4: 0.86, 6: 0.33}.get(map, 1.0)))
+	surface.set_shader_parameter("nebula_gain", gain * float({1: 0.49, 4: 0.86, 6: 0.33, 7: 0.44}.get(map, 1.0)))
 	surface.set_shader_parameter("highlight_reduction", 0.0 if OS.has_feature("web") else 0.32)
 	# Match the metal and rock highlights to the sector's stellar light.
 	var sun := parent.get_node("Sun") as DirectionalLight3D
@@ -383,7 +391,7 @@ static func activate(parent: Node3D, map: int) -> void:
 		var warm_dust := map in [1, 2]
 		world.environment.volumetric_fog_albedo = Color("a99f99") if warm_dust else RenderPipeline.COOL_HAZE
 		sun.light_volumetric_fog_energy = 0.62 if warm_dust else RenderPipeline.SUN_SCATTER
-		if map > 3:
+		if GalaxyGates.is_arena(map):
 			# Arena light comes from ahead of the pilot. Full haze would glow in
 			# front of every distant rock and flatten it.
 			sun.light_volumetric_fog_energy = 0.10
@@ -400,30 +408,13 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 	shape.height = radius*2.0
 	shape.radial_segments = 96
 	shape.rings = 48
-	var surface := ShaderMaterial.new()
-	surface.shader = preload("res://shaders/planet.gdshader")
 	var night_exposure := 0.16 if settlements > 0.0 else 1.0
-	surface.set_shader_parameter("night_exposure", night_exposure)
-	surface.set_shader_parameter("surface_map", load("res://assets/sector/colony-surface-war.png" if theme["water"] == 1.0 else "res://assets/sector/mineral-surface.png"))
-	surface.set_shader_parameter("war_damage", 1.0 if theme["water"] == 1.0 else 0.0)
-	var tint := Color.WHITE
-	if theme["water"] != 1.0:
-		tint = Color("d6b18a") if seed_value < 4.0 else (Color("bd8874") if seed_value < 6.0 else Color("8992b3"))
-	if label == "DistantMoon":
-		tint = Color("a1a9b5")
-	surface.set_shader_parameter("surface_tint", tint)
-	surface.set_shader_parameter("surface_desaturation", 0.9 if seed_value > 6.0 else 0.0)
-	# Put the colony's bombarded continent on the visible, sunlit hemisphere.
-	surface.set_shader_parameter("surface_rotation", 0.16 if theme["water"] == 1.0 else seed_value*0.17)
-	surface.set_shader_parameter("atmosphere_color", theme["atmosphere"])
-	surface.set_shader_parameter("mining_amount", theme["mining"])
-	if label == "ColonyPlanet" and theme.has("orbit_yaw"):
-		var yaw: float = theme["orbit_yaw"]
-		surface.set_shader_parameter("mining_axis", Vector2(sin(yaw), cos(yaw)))
-	surface.set_shader_parameter("terrain_seed", seed_value)
-	surface.set_shader_parameter("settlement_amount", settlements)
-	surface.set_shader_parameter("water_amount", theme["water"])
-	surface.set_shader_parameter("cloud_amount", theme["clouds"])
+	var surface := ShaderMaterial.new()
+	if label == "ColonyPlanet" and theme.get("giant", false):
+		surface.shader = preload("res://shaders/last_light.gdshader")
+		surface.set_shader_parameter("surface_map", load("res://assets/sector/mineral-surface.png"))
+	else:
+		solid_surface(surface, label, theme, seed_value, settlements, night_exposure)
 	surface.set_shader_parameter("sun_direction", sun_direction)
 	var instance := SectorVisuals.mesh(parent, shape, location, surface)
 	instance.scale = Vector3.ONE / parent.scale.x
@@ -445,6 +436,32 @@ static func planet(parent: Node3D, label: String, location: Vector3, radius: flo
 		atmosphere.scale = instance.scale
 		atmosphere.name = "Atmosphere"
 		atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static func solid_surface(surface: ShaderMaterial, label: String, theme: Dictionary,
+		seed_value: float, settlements: float, night_exposure: float) -> void:
+	surface.shader = preload("res://shaders/planet.gdshader")
+	surface.set_shader_parameter("night_exposure", night_exposure)
+	surface.set_shader_parameter("surface_map", load("res://assets/sector/colony-surface-war.png" if theme["water"] == 1.0 else "res://assets/sector/mineral-surface.png"))
+	surface.set_shader_parameter("war_damage", 1.0 if theme["water"] == 1.0 else 0.0)
+	var tint := Color.WHITE
+	if theme["water"] != 1.0:
+		tint = Color("d6b18a") if seed_value < 4.0 else (Color("bd8874") if seed_value < 6.0 else Color("8992b3"))
+	if label == "DistantMoon":
+		tint = Color("a1a9b5")
+	surface.set_shader_parameter("surface_tint", tint)
+	surface.set_shader_parameter("surface_desaturation", 0.9 if seed_value > 6.0 else 0.0)
+	# Put the colony's bombarded continent on the visible, sunlit hemisphere.
+	surface.set_shader_parameter("surface_rotation", 0.16 if theme["water"] == 1.0 else seed_value*0.17)
+	surface.set_shader_parameter("atmosphere_color", theme["atmosphere"])
+	surface.set_shader_parameter("mining_amount", theme["mining"])
+	if label == "ColonyPlanet" and theme.has("orbit_yaw"):
+		var yaw: float = theme["orbit_yaw"]
+		surface.set_shader_parameter("mining_axis", Vector2(sin(yaw), cos(yaw)))
+	surface.set_shader_parameter("terrain_seed", seed_value)
+	surface.set_shader_parameter("settlement_amount", settlements)
+	surface.set_shader_parameter("water_amount", theme["water"])
+	surface.set_shader_parameter("cloud_amount", theme["clouds"])
 
 
 static func dust_ring(parent: Node3D, location: Vector3, radius: float, tint: Color, sun_direction: Vector3) -> void:
@@ -881,7 +898,7 @@ static func mineral_grit(parent: Node3D, map: int, sun_direction: Vector3) -> vo
 	surface.set_shader_parameter("sun_direction", sun_direction)
 	surface.set_shader_parameter("mineral", ROCK_TINTS[map])
 	surface.set_shader_parameter("close_chips", map in [1, 2])
-	if map > 3:
+	if ArenaScenery.SCATTER.has(map):
 		surface.set_shader_parameter("scatter", ArenaScenery.SCATTER[map])
 	surface.set_shader_parameter("station_radius", Sector.PROTECTION_RADIUS if map == 0 else 0.0)
 	surface.set_shader_parameter("station_position", Sector.STATION_POSITION)

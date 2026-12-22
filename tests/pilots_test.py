@@ -133,7 +133,10 @@ class ProvisioningTest(unittest.TestCase):
                 self.assertTrue(pilots.valid_story({"step": step, "progress": required - 1}))
                 self.assertFalse(pilots.valid_story({"step": step, "progress": required}))
         self.assertTrue(pilots.valid_story({"step": 46.0, "progress": 0.0}))
-        for step, progress in [(46, 1), (47, 0), (-1, 0), (False, 0), (3.5, 0), (3, True), (3, 0.5)]:
+        for channel in ("private", "public"):
+            self.assertTrue(pilots.valid_story({"step": 64, "progress": 0, "channel": channel}))
+            self.assertFalse(pilots.valid_story({"step": 63, "progress": 0, "channel": channel}))
+        for step, progress in [(64, 0), (65, 0), (-1, 0), (False, 0), (3.5, 0), (3, True), (3, 0.5)]:
             self.assertFalse(pilots.valid_story({"step": step, "progress": progress}))
 
     def test_expedition(self):
@@ -144,7 +147,9 @@ class ProvisioningTest(unittest.TestCase):
         self.assertTrue(pilots.valid_equipment(equipment))
         equipment["expedition"] = state | {"memories": 15}
         self.assertTrue(pilots.valid_equipment(equipment))
-        for change in ({"memories": 16}, {"memories": True}, {"signals": 65536}, {"signals": 240}, {"archive": -1}, {"intel": 6},
+        self.assertTrue(pilots.valid_expedition(state | {"memories": 31, "intel": 20, "signals": 1048575,
+            "archive": 1048575, "routes": [0, 0, 0, 0, 3], "repairs": [0] * 5}))
+        for change in ({"memories": 32}, {"memories": True}, {"signals": 65536}, {"signals": 240}, {"archive": -1}, {"intel": 6},
                        {"routes": [1, 0, 0, 0]}, {"routes": [0, 0, 0]}, {"repairs": [0, 0, 0, True]},
                        {"repairs": [0, 0, 0, 2_000_000_001]}, {"repairs": None}, {"extra": 0}):
             with self.subTest(change=change):
@@ -462,12 +467,12 @@ class ProvisioningTest(unittest.TestCase):
         equipment["research"]["skills"]["cargo_compression"] = 6
         self.assertFalse(pilots.valid_equipment(equipment))
         del equipment["research"]
-        # Story progress is optional and bounded to the sixteen chapter steps.
+        # Story progress is optional and bounded to the current campaign.
         equipment["story"] = {"step": 3, "progress": 1}
         self.assertTrue(pilots.valid_equipment(equipment))
         equipment["story"] = {"step": 16, "progress": 0}
         self.assertTrue(pilots.valid_equipment(equipment))
-        equipment["story"] = {"step": 47, "progress": 0}
+        equipment["story"] = {"step": 65, "progress": 0}
         self.assertFalse(pilots.valid_equipment(equipment))
         del equipment["story"]
         # Galaxy gate parts are optional; signal progress exists only while active.

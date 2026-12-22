@@ -1,4 +1,4 @@
-extends "res://tests/dedicated_server_test.gd"
+extends "res://tests/connected_maps_test.gd"
 ## Authenticated concurrent hunts, automatic payment and durable transactions.
 
 const CONTRACT_PORT := 24689
@@ -32,7 +32,7 @@ func action(server: Sector, client: Sector, verb: String, offer: String = "") ->
 
 func kill(server: Sector, kind: String, clients: Array[Sector]) -> void:
 	var alien: Alien
-	for candidate: Alien in server.aliens.values():
+	for candidate: Alien in server.world_aliens.values():
 		if candidate.kind == kind:
 			alien = candidate
 			break
@@ -83,9 +83,9 @@ func run() -> void:
 	station(server, pilot)
 	await action(server, pilot, "accept", "invented")
 	check(pilot.active_contracts.is_empty(), "Unknown offers are rejected")
-	for kind: String in HuntingContracts.OFFERS:
+	for kind: String in ["scout", "sentinel", "heavy", "custodian"]:
 		await action(server, pilot, "accept", kind)
-	check(pilot.active_contracts.size() == 3, "All three hunts can run concurrently")
+	check(pilot.active_contracts.size() == 3 and not pilot.active_contracts.has("custodian"), "Three hunts can run concurrently and a fourth is rejected")
 	check(pilot.active_contracts["scout"]["progress"] == 0, "Kills before acceptance do not count")
 	var first := pilot.active_contracts.duplicate(true)
 	await action(server, pilot, "accept", "scout")
@@ -159,6 +159,17 @@ func run() -> void:
 	await connect_pilot(spectator, 2)
 	await replicate(server)
 	check(spectator.active_contracts["scout"]["progress"] == 0, "Disconnecting before the kill removes contribution eligibility")
+	for offer: String in HuntingContracts.OFFERS:
+		check(not HuntingContracts.sector_code(offer).is_empty(), "Each hunt points to a connected sector: " + offer)
+	station(server, pilot)
+	await action(server, pilot, "accept", "custodian")
+	check(pilot.active_contracts.has("custodian") and HuntingContracts.sector_code("custodian") == "M5", "Pilot can accept a Last Light hunt at the Outpost")
+	for destination in [1, 3, SectorMaps.LAST_LIGHT]:
+		server.session.transfer(id, destination)
+		await replicate(server)
+	before = pilot.credits
+	await kill(server, "Custodian", [pilot])
+	check(not pilot.active_contracts.has("custodian") and pilot.credits == before + 120000 + 100000, "Custodian pays the kill and hunt together on M5")
 	var paid_balance := pilot.credits
 	var remaining := pilot.active_contracts.duplicate(true)
 	server.session.disconnect_session("Restart")

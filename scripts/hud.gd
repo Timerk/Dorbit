@@ -645,7 +645,7 @@ func update_contract_panel() -> void:
 	var blocker := StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.repair_blocker()
 	contract_status.text = blocker.replace("to repair.", "to manage contracts.").replace("Repairs available", "Contract actions available")
 	contract_status.visible = not blocker.is_empty()
-	contract_slots.text = "%d / %d active" % [sector.active_contracts.size(), HuntingContracts.OFFERS.size()]
+	contract_slots.text = "%d / %d active" % [sector.active_contracts.size(), HuntingContracts.MAX_ACTIVE]
 	story_tab.set_pressed_no_signal(story_view)
 	contract_tabs[0].set_pressed_no_signal(not story_view and not contract_active_only)
 	contract_tabs[1].set_pressed_no_signal(not story_view and contract_active_only)
@@ -674,7 +674,7 @@ func update_contract_panel() -> void:
 		var state := "Available"
 		if not current.is_empty():
 			state = "Reward pending" if HuntingContracts.ready(current) else "Active / %d of %d" % [current["progress"], current["required"]]
-		button.text = "%s hunt\n%d kills   /   %d CR\n%s" % [offer.capitalize(), listed_terms["required"], listed_terms["reward"], state]
+		button.text = "%s  /  %s\n%d CR   +   %d RP\n%s" % [HuntingContracts.sector_code(offer), offer.capitalize(), listed_terms["reward"], HuntingContracts.research_reward(listed_terms), state]
 	if not visible_offers.has(contract_selected):
 		contract_selected = visible_offers[0] if not visible_offers.is_empty() else ""
 	for offer: String in contract_choices:
@@ -692,13 +692,17 @@ func update_contract_panel() -> void:
 	var current: Dictionary = sector.active_contracts.get(contract_selected, {})
 	var terms: Dictionary = current if not current.is_empty() else HuntingContracts.OFFERS[contract_selected]
 	contract_preview.show_kind(contract_selected.capitalize())
-	contract_title.text = contract_selected.capitalize() + " hunt"
+	contract_title.text = HuntingContracts.sector_code(contract_selected) + "  /  " + contract_selected.capitalize() + " hunt"
 	contract_objective.text = "Destroy %s%s    /    %d / %d" % [contract_selected.capitalize(), "s" if terms["required"] > 1 else "", terms.get("progress", 0), terms["required"]]
 	contract_progress.max_value = terms["required"]
 	contract_progress.value = terms.get("progress", 0)
 	contract_reward.text = "Credits    %d%s" % [terms["reward"], " / reward pending: wallet full" if HuntingContracts.ready(current) else ""]
 	contract_accept.visible = current.is_empty()
 	contract_abandon.visible = not current.is_empty()
+	if current.is_empty() and blocker.is_empty() and sector.active_contracts.size() >= HuntingContracts.MAX_ACTIVE:
+		blocker = "Complete or abandon an active hunt to free a slot."
+		contract_status.text = blocker
+		contract_status.show()
 	contract_accept.disabled = not blocker.is_empty()
 	contract_abandon.disabled = not blocker.is_empty()
 	contract_accept.tooltip_text = contract_status.text
@@ -775,7 +779,7 @@ func update_story_panel(blocker: String) -> void:
 	story_listen.tooltip_text = "Enable story dialogue in Audio settings" if story_listen.disabled else "Replay this mission's radio messages"
 	story_briefing.text = step["briefing"]
 	story_portrait.texture = StorySites.portrait(step["contact"])
-	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else step["done"]
+	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else Story.debrief(step, sector.story_state())
 	contract_reward.text = "Reward    " + Story.reward_text(step["credits"], step["research"])
 	if step.has("lab"):
 		contract_reward.text += "\nFoundry    " + CargoResources.describe(step["lab"])
@@ -1098,6 +1102,10 @@ func update_story_card(story: Dictionary, map: int) -> void:
 func story_card_objective(story: Dictionary, map: int, scan_seconds: float) -> String:
 	# Compact transmissions can draw without measuring the full card first.
 	update_story_card(story, map)
+	if story_route.is_empty() and is_instance_valid(sector) and Story.current(story).has("choice"):
+		var channel := sector.story_sites.channel
+		if not channel.is_empty():
+			return "%s CALL  /  %d of 6 s" % [channel.to_upper(), mini(6, floori(scan_seconds))]
 	return Story.objective(story, scan_seconds) if story_route.is_empty() else story_route
 
 
@@ -1226,8 +1234,8 @@ func draw_objectives() -> void:
 			else:
 				value_at(Vector2(rect.end.x - 18, row.y), progress, pixels, INK)
 				var share := HudMeter.fraction(contract["progress"], contract["required"])
-				draw_rect(Rect2(row + Vector2(84, -5), Vector2(rect.size.x - 200, 3)), tone(Color(LINE, 0.8)))
-				draw_rect(Rect2(row + Vector2(84, -5), Vector2((rect.size.x - 200) * share, 3)), tone(AMBER))
+				draw_rect(Rect2(row + Vector2(108, -5), Vector2(rect.size.x - 224, 3)), tone(Color(LINE, 0.8)))
+				draw_rect(Rect2(row + Vector2(108, -5), Vector2((rect.size.x - 224) * share, 3)), tone(AMBER))
 			row.y += 34
 			if row.y < rect.end.y:
 				draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), tone(LINE))
@@ -1736,7 +1744,10 @@ func draw_flight() -> void:
 	var story := sector.story_state()
 	var site := sector.story_site()
 	if not site.is_empty():
-		if site.get("align", false) and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
+		if site.has("choice") and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
+			draw_objective_marker(ExpeditionSites.hub(sector.map_id), "PRIVATE")
+			draw_objective_marker(SectorMaps.gate_position(sector.map_id, 3), "PUBLIC")
+		elif site.get("align", false) and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
 			draw_objective_marker(ExpeditionSites.hub(sector.map_id), "AIM")
 		else:
 			draw_objective_marker(Story.site_position(site), str(site["site"]).to_upper())

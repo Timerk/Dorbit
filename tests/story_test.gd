@@ -33,10 +33,18 @@ func check_story_card_routes() -> void:
 
 func run_rules() -> void:
 	check_story_card_routes()
+	var finale := {"step": Story.index("open_channel"), "progress": 0}
+	check(Story.current({"step": 46, "progress": 0})["id"] == "night_shift", "Returning pilots resume at Passenger Twenty")
+	check(Story.advance(finale, "scan", 6).is_empty(), "An unselected home channel cannot close the campaign")
+	for channel in ["private", "public"]:
+		var ending: Dictionary = Story.advance(finale, "scan", 6, "", channel)["story"]
+		check(Story.complete(ending) and Story.valid(JSON.parse_string(JSON.stringify(ending))), "Channel persists at the end of the campaign")
+		check(Story.advance(ending, "scan", 6, "", channel).is_empty(), "The final call pays once")
+		check(Story.debrief(Story.current(finale), ending).contains("laughing" if channel == "private" else "roll call"), "The log keeps the chosen ending")
 	var story := Story.empty()
-	check(Story.valid(story) and Story.STEPS.size() == 46, "An empty story is valid and the seven chapters have 46 steps")
-	check(Story.CHAPTERS.size() == 7 and Story.chapter_end(0) == 10 and Story.chapter_end(1) == 16, "The prologue has ten steps and chapter 1 has six")
-	check(Story.chapter(9) == 0 and Story.chapter(10) == 1 and Story.chapter(16) == 2 and Story.chapter(Story.STEPS.size()) == 6, "Steps and a finished story map to their chapters")
+	check(Story.valid(story) and Story.STEPS.size() == 64, "An empty story is valid and the ten chapters have 64 steps")
+	check(Story.CHAPTERS.size() == 10 and Story.chapter_end(0) == 10 and Story.chapter_end(1) == 16, "The prologue has ten steps and chapter 1 has six")
+	check(Story.chapter(9) == 0 and Story.chapter(10) == 1 and Story.chapter(16) == 2 and Story.chapter(Story.STEPS.size()) == 9, "Steps and a finished story map to their chapters")
 	for invalid: Variant in [null, {"step": 0}, {"step": Story.STEPS.size() + 1, "progress": 0}, {"step": 3, "progress": 2}, {"step": 0, "progress": -1}, {"step": 16, "progress": 1}, {"step": 0, "progress": 0, "extra": 1}]:
 		check(not Story.valid(invalid), "Malformed story state is rejected: %s" % JSON.stringify(invalid))
 	check(Story.valid({"step": 3, "progress": 1}) and Story.valid({"step": 10, "progress": 0}) and Story.valid({"step": 16, "progress": 0}), "Partial kills, a finished prologue and a legacy Groundwork save are valid")

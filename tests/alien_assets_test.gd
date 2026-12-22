@@ -49,6 +49,10 @@ func run() -> void:
 		alien.kind = kind
 		alien.home_position = Vector3.ZERO
 		root.add_child(alien)
+		if Alien.OrchardModel.PETALS.has(kind):
+			sizes.append(check_orchard(alien, preview))
+			alien.free()
+			continue
 		var meshes := alien.model.find_children("*", "MeshInstance3D", true, false)
 		check(meshes.size() == 1, kind + " uses one imported textured mesh")
 		check(alien.model.find_children("*", "Camera3D", true, false).is_empty()
@@ -93,7 +97,7 @@ func run() -> void:
 	check(sizes.size() == Alien.TYPES.size() - placeholders.size() and sizes[0] < sizes[1] and sizes[1] < sizes[2],
 		"Scout, Sentinel and Heavy retain increasing visual size")
 	check(Alien.VISUAL_DIAMETERS.size() == Alien.TYPES.size() - placeholders.size(),
-		"Every authored encounter type has an imported model and a mesh-free server diameter")
+		"Every authored encounter type has a client model and a mesh-free server diameter")
 	# Gates with authored art get full model checks; the rest use placeholders.
 	for gate_id: String in GalaxyGates.ORDER:
 		var faction: Array = GalaxyGates.info(gate_id)["pool"].keys()
@@ -132,6 +136,35 @@ func run() -> void:
 	camera.free()
 	print("Alien asset checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_orchard(alien: Alien, preview: ContractPreview) -> float:
+	var kind := alien.kind
+	var model := alien.model
+	var parts := model.find_children("*", "MeshInstance3D", true, false)
+	var bounds := SectorVisuals.hull_bounds(model)
+	var diameter := bounds.size.length()
+	check(is_equal_approx(diameter, Alien.VISUAL_DIAMETERS[kind]) and bounds.get_center().length() < 0.001,
+		kind + " rests centred in the advertised envelope")
+	check(parts.size() == 1 + Alien.OrchardModel.PETALS[kind] and alien.is_processing(),
+		kind + " animates its own set of hinged cutters")
+	preview.show_kind(kind)
+	var display := preview.model.find_children("*", "MeshInstance3D", true, false)
+	for i in parts.size():
+		var part := parts[i] as MeshInstance3D
+		check(part.mesh == display[i].mesh and part.mesh.get_surface_count() == 1,
+			kind + " reuses the same single-pass geometry in flight and preview")
+	var body := alien.transform
+	var before: Transform3D = parts[1].transform
+	model.animate(1.0, true, true, true, true)
+	check(parts[1].transform != before and alien.transform == body and display[1].transform == before,
+		kind + " communicates its combat pose independently of idle spin, aim and preview")
+	if kind == "Custodian":
+		check(parts[1].get_instance_shader_parameter("armed") == 1.0 and not display[1].get_instance_shader_parameter("armed"),
+			"Custodian warning affects only the firing machine")
+	model.animate(1.0, false, false, false, true)
+	check(parts[1].transform.is_equal_approx(before), kind + " restores its quiet pose")
+	return diameter
 
 
 func check_flight_finish(alien: Alien, part: MeshInstance3D, preview: MeshInstance3D, camera: Camera3D) -> void:

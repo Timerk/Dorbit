@@ -214,12 +214,12 @@ func check_campaign_backdrops() -> void:
 	root.add_child(authority)
 	authority.set_physics_process(false)
 	var client_obstacles := static_obstacles(flight)
-	var additions := [0, 0, 0, 0, 0, 0, 0]
+	var additions := [0, 0, 0, 0, 0, 0, 0, 0]
 	for map in SectorMaps.network_maps():
 		additions[map] = static_obstacles(flight.get_node("ExpeditionTerrain%d" % map)).size()
 		check(additions[map] > ExpeditionLandmarks.boxes(map).size(), "Playable discovery sites and field terrain have physics")
-	check(client_obstacles == static_obstacles(authority) and client_obstacles.size() == 251 + additions.reduce(func(a, b): return a + b), "All four rendered maps and three gate arenas retain identical server obstacles")
-	check(render_nodes(authority) == 0, "Four-map server creates no campaign planets, machines or sky")
+	check(client_obstacles == static_obstacles(authority) and client_obstacles.size() == 275 + additions.reduce(func(a, b): return a + b), "All five rendered maps and three gate arenas retain identical server obstacles")
+	check(render_nodes(authority) == 0, "Five-map server creates no campaign planets, machines or sky")
 	check(flight.map_scenery.keys() == [0], "Startup builds only the current map's scenery")
 	check(authority.map_scenery.is_empty(), "Dedicated startup has no visual map cache")
 	for map: int in SectorMaps.MAPS:
@@ -305,7 +305,10 @@ func check_campaign_backdrops() -> void:
 			var surface_map := planet_material.get_shader_parameter("surface_map") as Texture2D
 			check(surface_map != null and surface_map.get_width() >= 1700 and surface_map.get_width() == surface_map.get_height()*2, "Planet has its complete spherical surface texture")
 			check(surface_map.resource_path.ends_with("colony-surface-war.png" if map == 0 else "mineral-surface.png"), "Only the home colony uses the revised war-damage surface")
-			check(planet_material.get_shader_parameter("war_damage") == (1.0 if map == 0 else 0.0), "Burned settlement light suppression applies only on M1")
+			if map == SectorMaps.LAST_LIGHT:
+				check(planet_material.shader.resource_path == "res://shaders/last_light.gdshader", "Last Light has a gas giant")
+			else:
+				check(planet_material.get_shader_parameter("war_damage") == (1.0 if map == 0 else 0.0), "Burned settlement light suppression applies only on M1")
 			check(backdrop.has_node("PlanetDustRing") == (map == 1), "A dust ring marks the Outer Patrol")
 			check_collector_clearance(backdrop, map)
 			check(backdrop.has_node("Atmosphere"), "Planet has a separate atmosphere beyond the solid limb")

@@ -17,7 +17,7 @@ func run() -> void:
 			recording(StoryRadio.line(step, part))
 		if step.has("warning"):
 			recording(StoryRadio.line(step, "warning"))
-	for map in ExpeditionSites.HUBS.size():
+	for map: int in ExpeditionSites.HUBS:
 		for slot in ExpeditionSites.SLOTS:
 			recording(StoryRadio.record(map, slot))
 		recording(StoryRadio.record(map, Expedition.SEARCH))

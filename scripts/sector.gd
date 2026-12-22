@@ -26,7 +26,7 @@ var player: Pilot
 var aliens: Dictionary[int, Alien] = {}
 var world_aliens: Dictionary[int, Alien] = {}
 var map_id: int = 0
-var construction := PackedByteArray([0, 0, 0, 0])
+var construction := Expedition.empty_stages()
 ## The gate arena whose Outpost 01 portal is open in this sector, or -1. The
 ## server's gate run sets it; clients take it from the replicated run state.
 var open_rift: int = -1
@@ -806,7 +806,14 @@ func relocate_alien(enemy: Alien) -> void:
 	# remaining encounters in the old hunting grounds near the transit gates.
 	var center := SectorMaps.origin(enemy.map_id)
 	var radius := CORE_RADIUS - float(enemy.tuning()["leash"]) - 35.0
-	if enemy.alien_id % 100 == 2 and not GalaxyGates.is_arena(enemy.map_id):
+	if enemy.map_id == SectorMaps.LAST_LIGHT:
+		# Two cutters screen the approach, Grafters work the flanks, and the
+		# Custodian holds the keel. Preserve a safe central shipping lane.
+		const PATROL := [Vector3(-480, 40, 260), Vector3(480, -40, 140),
+			Vector3(-790, 0, -1800), Vector3(790, 0, -1800), Vector3(0, -740, -1750)]
+		center += PATROL[enemy.alien_id % 100]
+		radius = 54.0
+	elif enemy.alien_id % 100 == 2 and not GalaxyGates.is_arena(enemy.map_id):
 		center = ExpeditionSites.point(enemy.map_id, spawn_rng.randi_range(2, 3)) + Vector3.BACK * 125
 		radius = 70.0
 	for attempt in range(256):
@@ -1050,7 +1057,11 @@ func story_state() -> Dictionary:
 func story_site() -> Dictionary:
 	var clock := session.clock
 	var tick := float(session.net_stats.server_tick)
-	if clock.synced:
+	# The offline host shares our physics ticks. A wall-clock estimate can
+	# drift outside a moving field when a frame stalls or time is scaled.
+	if session.local and is_instance_valid(session.local_authority) and is_instance_valid(session.local_authority.server):
+		tick = session.local_authority.server.session.server_tick + Engine.get_physics_interpolation_fraction()
+	elif clock.synced:
 		tick = clock.render_tick() + clock.delay * ServerClock.TICK_RATE + Engine.get_physics_interpolation_fraction()
 	return Story.site(story_state(), map_id, tick)
 
@@ -1093,7 +1104,8 @@ func build_maps() -> void:
 			var solids := Node3D.new()
 			solids.name = "ExpeditionTerrain%d" % map
 			add_child(solids)
-			FieldTerrain.build(solids, map, false)
+			if map != SectorMaps.LAST_LIGHT:
+				FieldTerrain.build(solids, map, false)
 			ExpeditionLandmarks.build(site_node(solids, "Hub", ExpeditionSites.hub(map)), map, 0, false)
 			for slot in ExpeditionSites.SLOTS:
 				SurveyArt.build(site_node(solids, "Survey%d" % slot, ExpeditionSites.point(map, slot)), map, slot, false)
@@ -1108,6 +1120,8 @@ func build_maps() -> void:
 			for index in range(24):
 				var rock := StaticBody3D.new()
 				rock.position = Vector3(rng.randf_range(-550, 550), rng.randf_range(-160, 160), rng.randf_range(-550, 550))
+				if map == SectorMaps.LAST_LIGHT and absf(rock.position.x) < 160.0:
+					rock.position.x += 245.0
 				terrain.add_child(rock)
 				var radius := rng.randf_range(6, 20)
 				var collider := CollisionShape3D.new()
@@ -1156,9 +1170,10 @@ func update_hub(map: int) -> void:
 		root.remove_child(old)
 		old.queue_free()
 	var hub := site_node(root, "Hub", ExpeditionSites.hub(map))
-	ExpeditionLandmarks.decorate(hub, map, construction[map])
-	FieldActivity.decorate(hub, map, construction[map])
-	preload("res://scripts/facility_detail.gd").decorate(hub, map, construction[map])
+	if map != SectorMaps.LAST_LIGHT:
+		ExpeditionLandmarks.decorate(hub, map, construction[map])
+		FieldActivity.decorate(hub, map, construction[map])
+		preload("res://scripts/facility_detail.gd").decorate(hub, map, construction[map])
 	if construction[map] >= 2:
 		var beacon := site_node(hub, "Beacon", ExpeditionSites.relay(map) - hub.position)
 		SurveyArt.relay(beacon)
@@ -1187,7 +1202,12 @@ func build_map_visuals(map: int) -> void:
 	if not GalaxyGates.is_arena(map):
 		var field := site_node(self, "Field%d" % map, Vector3.ZERO)
 		map_scenery[map].append(field)
-		FieldTerrain.build(field, map, true)
+		if map == SectorMaps.LAST_LIGHT:
+			var ark := site_node(self, "Ark", SectorMaps.origin(map))
+			map_scenery[map].append(ark)
+			preload("res://scripts/orchard.gd").build(ark)
+		else:
+			FieldTerrain.build(field, map, true)
 		update_hub(map)
 		for slot in ExpeditionSites.SLOTS:
 			var site := site_node(field, "Survey%d" % slot, ExpeditionSites.point(map, slot))

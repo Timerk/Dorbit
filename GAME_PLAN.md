@@ -1,6 +1,6 @@
 # Dorbit game requirements and development plan
 
-Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 30. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
+Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 31. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
 
 This document records the planning discussion. Proposed values and open questions are marked separately so they can be adjusted through playtesting.
 
@@ -1374,7 +1374,7 @@ Autopilot aims to stop 50 m from the marker and can choose a clear alternative
 when the radial endpoint is inside the structure. Clients and servers share
 the same station collision manifest. The authority assigns launch and rescue
 positions above the crossbeam and checks for returning pilots before release.
-Twin Tidal Docks introduced network schema 28. Campaign builds use schema 30 to distinguish the new docks from the earlier campaign preview. Saves are unchanged.
+Twin Tidal Docks introduced network schema 28. The earlier Reclamation builds used schema 30 to distinguish the new docks from the earlier campaign preview. Saves are unchanged.
 
 The selected ship lifts off the deck and banks right into open space.
 The desktop shot hands over to the live chase camera. Flight input skips it
@@ -2300,7 +2300,7 @@ survey circuits. Every second completed circuit at a facility triggers a
 recoverable outage. The server derives construction levels from the furthest
 saved chapter milestone and outages from completed circuits and repairs.
 These fields are optional in schema 8. Older pilots start with factory equipment
-and an empty field log. Use matching schema 30 clients and servers and back up
+and an empty field log. Use matching schema 31 clients and servers and back up
 the complete ledger before upgrading. Restoring an older ledger also restores
 the corresponding shared world state.
 
@@ -2328,6 +2328,39 @@ sweeping green signal after installation. Keep the centre of the 30 m
 installation field clear and retain the original personal progress flag.
 
 All quantities, timings and balance values are provisional until playtested.
+
+## Last Light expansion · 2026-12-22
+
+Last Light continues the campaign after Clear to Depart. Returning pilots at
+step 46 resume at Night Shift. The 18 new missions bring the campaign to 64.
+Passenger Twenty takes the pilot through the original sectors to meet port
+controller Ana Vale. The Orchard investigates an evacuation ark and its
+caretakers. First Rain brings water to the ark. In its final transmission the
+pilot chooses who hears Vale first by facing the ark or the gate. The debrief
+keeps the choice. Both outcomes pay the same reward. Fast routes require a
+minimum crossing speed and keep each successful checkpoint.
+
+M5 connects directly to the Frontier and is open to everyone. Its 8 km playable
+diameter, protected transit gate and cruise drive follow the connected sectors.
+Two Needles flank the approach, two Grafters work the lifeboat racks and one
+Custodian guards the keel. The Custodian signals its three-shot burst with
+an amber charge that pilots can interrupt by breaking sight or range.
+Hunts now cover all twelve permanent patrol types with three concurrent slots.
+
+Four new field recordings and a fifth lost memory bring the totals to 20
+records and five memories. Each memory reduces Engineering fees by 5% up to
+25%. The Orchard starts restoration at A Show of Hands. Cloudburst brings the
+shared relay online and enables Seed exchange for pilots with the local chart.
+The new radio performances use the existing offline production tools and a
+new synthetic voice for Ana Vale. The two endings share the spoken sign-off
+and have distinct written epilogues.
+
+Network schema 31 keeps arena identities 4–6 and assigns Last Light map ID 7.
+Survey bits and field counters use the fifth connected slot. Schema 8 reads
+the original four counters and extends them on first field work in Last Light.
+A completed First Rain stores the selected channel. Back up the entire ledger
+before upgrading. Older builds cannot read the new progress. Economy, encounter
+difficulty and performance with a full roster still require playtesting.
 
 ## Open decisions
 

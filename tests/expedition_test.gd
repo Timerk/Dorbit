@@ -7,14 +7,15 @@ const Sites = preload("res://scripts/expedition_sites.gd")
 
 func check_supplies() -> void:
 	var pilot := {"equipment": Equipment.starter(), "skylab": Skylab.bootstrap(Skylab.now()), "credits": 0}
-	for map in Sites.HUBS.size():
+	for map: int in Sites.HUBS:
+		var stock: Dictionary = pilot["skylab"]["inventory"].duplicate()
 		for slot in Sites.SLOTS:
 			Expedition.complete(pilot, map, slot, 2)
 		for leg in Expedition.LEG_COUNT:
 			var slot := Expedition.route_target(Expedition.state(pilot["equipment"]), map, 2)
 			check(not Expedition.complete(pilot, map, slot, 2).is_empty(), "Field route advances in M%d" % (map + 1))
 		for mineral: String in Expedition.SUPPLIES[map]:
-			check(pilot["skylab"]["inventory"][mineral] == Expedition.SUPPLIES[map][mineral], "Route delivers " + mineral)
+			check(pilot["skylab"]["inventory"][mineral] == stock[mineral] + Expedition.SUPPLIES[map][mineral], "Route delivers " + mineral)
 		check(Skylab.valid(pilot["skylab"], pilot["equipment"]) and Equipment.valid(pilot["equipment"]), "Route rewards preserve valid saves")
 
 
@@ -72,7 +73,7 @@ func run() -> void:
 	await wait_until(func(): return Expedition.state(first.session.combat.inventory)["intel"] == 4, 8, "completed chart")
 	var data := Expedition.state(first.session.combat.inventory)
 	check(Expedition.valid(data) and Expedition.valid(JSON.parse_string(JSON.stringify(data))), "All logs survive JSON")
-	for bad in [{"memories": 16}, {"memories": -1}, {"intel": 3}, {"archive": 65536}, {"signals": 0}, {"routes": [0]}, {"repairs": [0, -1, 0, 0]}]:
+	for bad in [{"memories": 32}, {"memories": -1}, {"intel": 3}, {"archive": 65536}, {"signals": 0}, {"routes": [0]}, {"repairs": [0, -1, 0, 0]}]:
 		var broken := data.duplicate(true)
 		broken.merge(bad, true)
 		check(not Expedition.valid(broken), "Reject inconsistent ledger field %s" % bad.keys()[0])
