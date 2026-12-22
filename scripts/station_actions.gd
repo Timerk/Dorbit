@@ -20,6 +20,7 @@ static func apply(pilot: Dictionary, previous: Dictionary, sequence: int, action
 		"test_research": return test_research(pilot, subject, ship, slot)
 		"sell": return sell(pilot, subject, ship, slot)
 		"refine", "boost", "replace_boost": return refine_or_boost(pilot, action, subject, ship, slot)
+		"engineer": return Equipment.Engineering.upgrade(pilot, subject, ship, slot)
 		"fit": return fit(pilot, previous, subject, ship, slot)
 		"research":
 			var blocker := research(pilot, subject, ship, slot)
@@ -47,6 +48,8 @@ static func result(pilot: Dictionary, action: String, subject: String, previous_
 		return "Preview: added %d test credits." % (pilot["credits"] - previous_credits)
 	if action == "test_research":
 		return "Preview: added %d research points." % (int(Research.state(equipment)["points"]) - previous_points)
+	if action == "engineer":
+		return "Upgraded %s." % Equipment.Engineering.label(equipment["items"][subject])
 	if action == "configure_extra":
 		return "Extra settings saved."
 	if action == "gate_signal":
@@ -276,6 +279,8 @@ static func story(pilot: Dictionary, action: String, subject: String, ship: Stri
 	# A skip names the chapter its confirmation was armed for, so a stale one cannot skip the next.
 	if action == "story_skip" and subject != str(Story.chapter(int(state["step"]))):
 		return "Story chapter changed. Review the current chapter before skipping."
+	if action == "story_skip" and reward.is_empty():
+		return "Campaign chapters cannot be skipped."
 	if action == "story_deliver":
 		if step["type"] != "deliver":
 			return "Nothing to deliver for this step."

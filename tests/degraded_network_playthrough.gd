@@ -267,9 +267,14 @@ func measure_flight() -> Dictionary:
 func play_combat() -> Dictionary:
 	if not check_until(await wait_until(stopped), "Pilot formation brakes for the encounter"):
 		return {}
-	var first := server.session.ships[peer_ids[0]]
-	var second := server.session.ships[peer_ids[1]]
-	place_alien(scout, (first.position + second.position) * 0.5 + Vector3(0, 0, -90))
+	# Independent input delays can leave one pilot directly behind another at
+	# the end of the course. Stage the encounter with two clear sight lines
+	# and the observer behind them. Only move the authoritative ships.
+	var center := server.session.ships[peer_ids[0]].position
+	var formation := [Vector3(-24, 0, 0), Vector3(24, 0, 0), Vector3(0, 0, 40)]
+	for index in clients.size():
+		server.session.ships[peer_ids[index]].position = center + formation[index]
+	place_alien(scout, center + Vector3(0, 0, -90))
 	scout.reset_encounter()
 	var health_before: Array[Vector2] = []
 	for id: int in peer_ids:
@@ -278,12 +283,15 @@ func play_combat() -> Dictionary:
 	var start := traffic_totals()
 	var start_usec := Time.get_ticks_usec()
 	var ready := await wait_until(func() -> bool:
-		for client: Sector in clients:
+		for index in clients.size():
+			var client := clients[index]
+			if client.player.position.distance_to(server.session.ships[peer_ids[index]].position) > 1.0:
+				return false
 			var enemy: Alien = client.aliens[SCOUT]
 			if not enemy.available() or enemy.life != scout.life:
 				return false
 		return true)
-	if not check_until(ready, "The new Scout encounter reaches all clients"):
+	if not check_until(ready, "The formation and new Scout encounter reach all clients"):
 		return {}
 	for index in SHOOTERS:
 		clients[index].select_target(clients[index].aliens[SCOUT])

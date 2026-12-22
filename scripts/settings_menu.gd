@@ -58,6 +58,7 @@ var recover_lock_armed_msec: int = -1
 var pending_action: String = ""
 var from_connection: bool = false
 var reduce_motion: CheckButton
+var dialogue: HSlider
 
 
 func _ready() -> void:
@@ -286,6 +287,25 @@ func checkbox(parent: Node, title: String, action: Callable) -> CheckButton:
 	return result
 
 
+func build_dialogue(rows: VBoxContainer) -> void:
+	var radio := sector.story_sites.radio
+	var row := HBoxContainer.new()
+	rows.add_child(row)
+	var caption := label(row, "Story dialogue  /  %d%%" % roundi(radio.level * 100))
+	caption.custom_minimum_size.x = 300
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dialogue = volume_slider(row)
+	dialogue.accessibility_name = "Story dialogue"
+	dialogue.tooltip_text = "Mission radio, field logs and memories. Set to zero for text only."
+	dialogue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dialogue.value = radio.level * 100.0
+	dialogue.value_changed.connect(func(value: float):
+		radio.set_level(value / 100.0)
+		caption.text = "Story dialogue  /  %d%%" % value
+		if radio.save_failed:
+			caption.text += "  (unsaved)")
+
+
 func build_controls(rows: VBoxContainer) -> void:
 	var response := HBoxContainer.new()
 	section(rows, "MOUSE").add_child(response)
@@ -360,6 +380,7 @@ func build_audio(page_rows: VBoxContainer) -> void:
 	engines.tooltip_text = "Adjust your drive, steering jets and boost within the effects mix."
 	ambience = audio_fader(rows, "Environment", "ambience")
 	ambience.tooltip_text = "Adjust station, sector, gate and alien ambience within the effects mix."
+	build_dialogue(rows)
 	rows.add_child(HSeparator.new())
 	night_mode = checkbox(rows, "Night mode", func(value: bool):
 		sector.audio.night_mode = value
@@ -486,7 +507,7 @@ func build_graphics(page_rows: VBoxContainer) -> void:
 		save_graphics())
 	label(rows, "Shades corners and crevices on ships and structures. Low to medium cost.", 14)
 	graphics_choice(rows, "shadow_quality", "Shadows", ["Off", "Low", "Medium", "High"],
-		"Sunlight casts shadows on nearby objects. Cinematic softens their edges with distance. Medium to high cost.")
+		"Low uses simpler shadows. On Cinematic, Medium and High soften shadow edges with distance.")
 	graphics_choice(rows, "effects_quality", "Combat effects", ["Off", "Low", "High"],
 		"Controls laser, impact and explosion visuals. Lower levels help in busy fights.")
 	graphics_toggle(rows, "color_grade", "Cinematic colour grade",

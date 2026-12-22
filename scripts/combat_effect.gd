@@ -20,6 +20,12 @@ var muzzle_offset: Vector3
 var steady: bool = false
 var age: float = 0.0
 var lifetime: float = 0.0
+## A laser beam, as opposed to the other transient feedback.
+var laser := false
+## Destruction blasts: the blast size, and the breakup a later death
+## snapshot may still confirm with the hull's motion and paint.
+var diameter := 0.0
+var pending_breakup: DestructionVfx.Breakup
 ## Per-instance shader parameters animated on the steady clock:
 ## [instance, parameter, from, to, start, duration, ease_in].
 var tracks: Array[Array] = []

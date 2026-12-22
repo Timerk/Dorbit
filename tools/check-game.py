@@ -13,8 +13,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 ERROR = re.compile(r'SCRIPT ERROR:|Parse Error:|ERROR:')
-PORT_FLOOR = 10000
-# Just above the 289-port test span, so 71 groups fit below 32768.
+# Leave room for 83 disjoint groups below Linux's ephemeral port range.
+PORT_FLOOR = 6000
 PORT_STRIDE = 320
 
 

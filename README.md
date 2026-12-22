@@ -1,6 +1,8 @@
 # Dorbit
 
-An original space shooter built with Godot 4. Windows clients connect to a dedicated Linux server that runs combat and saves pilot progression as players hunt aliens together.
+An original space shooter built with Godot 4. Explore four occupied sectors, trace the fate of a missing fleet and restore the infrastructure around Outpost 01. Fly solo offline or join other pilots on a dedicated Linux server.
+
+[Reclamation and surveys](docs/PLAYING.md#reclamation-and-surveys) · [Equipment Engineering](docs/PLAYING.md#engineering) · [Flight controls](docs/PLAYING.md#navigation-and-radiation)
 
 [**Play in browser**](https://timerk.github.io/Dorbit/) (single-player; your browser keeps your progress; about 55 MB; desktop browser with keyboard and mouse) · Gameplay video coming soon
 
@@ -49,16 +51,17 @@ for offline or multiplayer play. See the [player guide](docs/PLAYING.md) to get 
 
 ### Current compatibility
 
-The current network schema is **28** (`FlightSession.NETWORK_SCHEMA`), including
-four-map membership, transfers, Twin Tidal Docks collision and launch positions, owner-only pilot
-progress and batched binary world snapshots. Clients and servers must use
+The current network schema is **30** (`FlightSession.NETWORK_SCHEMA`), including
+four-map membership, transfers, Twin Tidal Docks collision and launch positions,
+local relays, shared construction, cruise prediction, campaign interceptors,
+owner-only pilot progress and batched binary world snapshots. Clients and servers must use
 matching builds and protocol fingerprints; the connection handshake rejects
 incompatible builds before gameplay. **Save schema 8** governs the pilot snapshot
 and combat journal. Update the provisioning tool alongside the server and back up
 the entire data directory before upgrading. See [Saves, backups and recovery](#saves-backups-and-recovery)
 for migration and rollback instructions.
 
-The server supports **ten client pilots**, with no host player. It controls movement, boost, all twenty aliens across four maps, gates, damage, repairs, rewards, destruction and respawning. It keeps running when the last player leaves.
+The server supports **ten client pilots**, with no host player. It controls movement, boost, twenty roaming aliens across four maps, up to two campaign interceptors per map, gates, damage, repairs, rewards, destruction and respawning. It keeps running when the last player leaves.
 
 See the [deployment guide](DEPLOYMENT.md) for VPS setup, releases and preview servers.
 The [player guide](docs/PLAYING.md#connections-and-multiplayer) covers joining and reconnecting.
@@ -191,6 +194,15 @@ Setup is needed only once. To produce `build/windows/Dorbit.exe`, replace `run` 
 Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 import` before the first direct Godot invocation in a new worktree. This headless step needs Python and Git. Local `check`, `build`, `web` and the first `background` launch also use it. Existing imports stay in place for Godot's normal incremental scan.
 
 Worktrees of the same Git repository share one snapshot under `%LOCALAPPDATA%\Dorbit\import-cache`. The first cold import populates it. Concurrent starts wait for that import, then copy matching files into their own `.godot/imported` directories. Source, import settings, tracked dependencies, project context and output hashes must match. Godot still runs on every import. To bypass sharing for a session, set `$env:DORBIT_NO_IMPORT_CACHE = '1'`. This leaves existing local imports intact. CI manages its own cache.
+
+### Visual development
+
+Use `$aaa-visual-development` in Codex or `/aaa-visual-development` in [Claude Code](.claude/skills/aaa-visual-development/SKILL.md).
+Both use the [shared workflow](.agents/skills/aaa-visual-development/SKILL.md) for concept art, prototyping and independent review in gameplay.
+For example, ask for a review of the starter ship from below, through a sunlit bank and in the chase camera.
+
+The [review helper](.agents/skills/aaa-visual-development/references/ledger.md) runs with Python 3.9+.
+Art sources and past inspection runs stay outside Git. You can start a new review without those archives.
 
 ### Playtest bot
 

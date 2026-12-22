@@ -15,7 +15,6 @@ uniform float terrain_seed = 0.0;
 uniform float war_damage = 0.0;
 uniform float water_amount = 0.0;
 uniform float cloud_amount = 0.0;
-uniform float volcanic_amount = 0.0;
 uniform float night_exposure = 1.0;
 uniform vec3 sun_direction = vec3(-0.49, 0.5, 0.71);
 
@@ -139,11 +138,8 @@ void fragment() {
 		cloud_edge = max(overhead - shifted, 0.0) * cloud_amount;
 	}
 
-	float fissure = smoothstep(0.92, 0.995, ridges) * smoothstep(0.56, 0.86, shelves);
-	vec3 lava = vec3(1.15, 0.26, 0.034) * fissure * volcanic_amount * (0.15 + 0.85 * night);
-
 	vec3 ground = surface * (0.072 + 1.0 * daylight) * (1.0 - 0.62 * cloud_shadow);
-	ground += lava + vec3(0.90, 0.94, 1.0) * glint * (1.0 - 0.82 * cloud_shadow);
+	ground += vec3(0.90, 0.94, 1.0) * glint * (1.0 - 0.82 * cloud_shadow);
 	vec3 cloud_light = mix(atmosphere_color.rgb * 0.080, vec3(0.65, 0.76, 0.89), daylight);
 	cloud_light += vec3(1.0, 0.78, 0.63) * cloud_edge * daylight * 0.51;
 	float rim = pow(1.0 - facing, 4.0);
@@ -159,7 +155,7 @@ void fragment() {
 	vec3 indirect_floor = vec3(0.0012, 0.0018, 0.0026);
 	vec3 earthshine = indirect_floor + linear_surface * vec3(0.062, 0.072, 0.084);
 	vec3 night_cloud = indirect_floor + linear_air * 0.08;
-	vec3 night_color = mix(earthshine + lava, night_cloud, cloud_opacity)
+	vec3 night_color = mix(earthshine, night_cloud, cloud_opacity)
 		+ linear_air * rim * (0.045 + 0.16 * twilight);
 	vec3 planet_color = mix(day_color, OUTPUT_IS_SRGB ? linear_to_srgb(night_color) : night_color, night);
 

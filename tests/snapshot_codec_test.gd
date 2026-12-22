@@ -15,6 +15,16 @@ func same(a: Variant, b: Variant) -> bool:
 	return typeof(a) == typeof(b) and a == b
 
 
+## The position a viewer decodes. The codec rounds each map-relative axis half
+## away from zero (roundi); Vector3.snapped rounds halves up, so negative exact
+## halves, which small float32 positions often hit, would differ by one step.
+func wire_position(position: Vector3, map: int) -> Vector3:
+	var relative := position - SectorMaps.origin(map)
+	for axis in 3:
+		relative[axis] = roundi(relative[axis] * SnapshotCodec.POSITION_SCALE) / SnapshotCodec.POSITION_SCALE
+	return relative + SectorMaps.origin(map)
+
+
 func round_trip_player(id: int, data: Dictionary, extras: Dictionary = {}) -> Dictionary:
 	var entry := SnapshotCodec.player_entry(id, data, 65535, extras)
 	var packet := SnapshotCodec.encode_world(7, 3, 4242, {SnapshotCodec.player_key(entry): entry})[0]
@@ -92,12 +102,15 @@ func run() -> void:
 	ship.resource_boosts = {"lasers": {"resource": "seprom", "remaining": 1_500_000_001}, "shields": {"resource": "promerium", "remaining": 512.25}}
 	var owner := session.player_state(id, true)
 	var extras := session.owner_extras(id)
+	extras["cruise_braking"] = true
+	extras["attack_locked"] = true
 	extras.merge({"ack": 4_000_000_000, "depth": 7, "turn_budget": 0.625, "inputs": {"applied": 9, "duplicates": 40, "late": 1, "lost": 2, "dropped": 3, "starved": 4}}, true)
 	world = round_trip_player(id, owner, extras)
 	decoded = SnapshotCodec.player_state(world["players"][id], SnapshotCodec.player_profile(owner))
 	check(world["tick"] == 4242, "The world header carries the server tick")
 	check(decoded["ack"] == 4_000_000_000 and decoded["input_depth"] == 7 and decoded["turn_budget"] == 0.625 and decoded["inputs"] == extras["inputs"], "Owner entries carry the input acknowledgement, buffer depth, turn budget and input counters")
-	for key: String in ["ack", "input_depth", "turn_budget", "inputs"]:
+	check(decoded["cruise_braking"] and decoded["attack_locked"] and not decoded["cruising"], "Owner prediction receives the drive exit and attack lock")
+	for key: String in ["ack", "input_depth", "turn_budget", "inputs", "cruising", "cruise_braking", "attack_locked"]:
 		decoded.erase(key)
 	check(same(decoded, owner), "Owner player state packs and unpacks with private progress and contracts")
 	var unpacked: Dictionary = world["owner"]
@@ -116,9 +129,15 @@ func run() -> void:
 	var alien_entry := SnapshotCodec.alien_entry(alien, 9)
 	var alien_packet := SnapshotCodec.encode_world(9, 0, 1, {SnapshotCodec.alien_key(alien_entry): alien_entry})[0]
 	world = SnapshotCodec.decode_world(alien_packet)
-	alien["position"] = alien["position"].snapped(Vector3.ONE / SnapshotCodec.POSITION_SCALE)
+	alien["position"] = wire_position(alien["position"], enemy.map_id)
 	alien["since_hit"] = minf(alien["since_hit"], SnapshotCodec.HIT_TIME_LIMIT)
 	check(world["aliens"][enemy.alien_id]["profile"] == 9 and same(SnapshotCodec.alien_state(world["aliens"][enemy.alien_id], SnapshotCodec.alien_profile(alien)), alien), "Alien state and profile revision pack and unpack")
+	# Negative exact halves round away from zero on the wire.
+	alien["position"] = SectorMaps.origin(enemy.map_id) + Vector3(-4.509765625, 12.0, -0.001953125)
+	var half_entry := SnapshotCodec.alien_entry(alien, 9)
+	var half_world := SnapshotCodec.decode_world(SnapshotCodec.encode_world(9, 0, 1, {SnapshotCodec.alien_key(half_entry): half_entry})[0])
+	var half_position: Vector3 = SnapshotCodec.alien_state(half_world["aliens"][enemy.alien_id], SnapshotCodec.alien_profile(alien))["position"]
+	check(half_position.is_equal_approx(SectorMaps.origin(enemy.map_id) + Vector3(-4.51171875, 12.0, -0.00390625)), "Negative half-step alien positions round away from zero")
 	check(SnapshotCodec.decode_world(alien_packet.slice(0, 8)).is_empty() and SnapshotCodec.decode_world(alien_packet + PackedByteArray([0])).is_empty(), "Short or oversized packets are rejected")
 
 	# Ten pilots and five aliens fit one datagram and shrink at least fivefold.

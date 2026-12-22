@@ -75,6 +75,8 @@ const TYPES := {
 }
 
 var alien_id: int = 0
+## Interceptors are dispatched by the campaign and never randomly respawn.
+var interceptor := false
 var kind: String = "Sentinel"
 var _flight_surfaces: Array[BaseMaterial3D] = []
 var _flight_lift := 0.0
@@ -187,7 +189,7 @@ func _ready() -> void:
 			_scout_hook = SectorVisuals.effect_mesh(self, "fragment_scout_hook", "debris_material", Vector3.ZERO, Vector3.ONE)
 			_scout_hook.set_instance_shader_parameter("heat", 0.0)
 			_scout_hook.set_instance_shader_parameter("rim_paint", FLIGHT_RIMS[kind])
-			_scout_hook.transform = CombatVfx.scout_mount(0.0)
+			_scout_hook.transform = DestructionVfx.scout_mount(0.0)
 	set_process(not _flight_surfaces.is_empty())
 
 
@@ -236,11 +238,15 @@ func _process(delta: float) -> void:
 		_bank = lerpf(_bank, lean, 1.0 - exp(-delta * 5.2))
 		model.basis = Basis(Vector3.FORWARD, _bank) * Basis(Vector3.RIGHT, -0.32 * _bank)
 		var reach := 0.0 if reduced else smoothstep(36.0, 110.0, distance)
-		_scout_hook.transform = model.transform * CombatVfx.scout_mount(reach)
+		_scout_hook.transform = model.transform * DestructionVfx.scout_mount(reach)
 	var lift := smoothstep(60.0, 110.0, distance)
 	if is_equal_approx(lift, _flight_lift):
 		return
 	_flight_lift = lift
+	if kind == "Skirmisher":
+		# A level head-on approach hides the swept wings against the tank tops.
+		# Expose the upper plates at range without pitching the physics body.
+		model.rotation.x = deg_to_rad(-12.0) * lift
 	var energy := 0.65 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0
 	for finish in _flight_surfaces:
 		finish.emission_energy_multiplier = lift * energy

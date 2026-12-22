@@ -363,7 +363,7 @@ static func effect_resource(key: String) -> Resource:
 
 static func _create_effect_resource(key: String) -> Resource:
 	if key.begins_with("fragment_"):
-		return CombatVfx.hull_fragment(key.trim_prefix("fragment_"))
+		return DestructionVfx.hull_fragment(key.trim_prefix("fragment_"))
 	match key:
 		"pilot_crest_material":
 			var crest := ShaderMaterial.new()
@@ -438,7 +438,7 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 
 
 static func explosion(parent: Node3D, location: Vector3, diameter: float = 9.7, victim: SpaceShip = null) -> void:
-	CombatVfx.explosion(parent, location, diameter, victim)
+	DestructionVfx.explosion(parent, location, diameter, victim)
 
 
 static func destruction_size(ship: SpaceShip) -> float:
