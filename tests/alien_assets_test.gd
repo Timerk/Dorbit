@@ -197,7 +197,27 @@ func check_orchard(alien: Alien, preview: ContractPreview) -> float:
 	check(hull.parts.size() == parts.size(), kind + " breaks into its own core and cutters")
 	for worn: ShaderMaterial in hull.dress(PackedVector3Array([Vector3.ZERO]), 1.0).values():
 		check(worn.get_shader_parameter("vertex_paint") == true, kind + " wreckage keeps the machine's pigment")
+	check_orchard_shield(alien, parts)
 	return diameter
+
+
+func check_orchard_shield(alien: Alien, parts: Array) -> void:
+	if not Alien.SHIELD_RADII.has(alien.kind):
+		check(false, alien.kind + " needs a shield for beam contacts and impacts")
+		return
+	var shell := Transform3D(SectorVisuals.shield_basis(alien), alien.global_position).affine_inverse()
+	var direction := Vector3(1, 2, -3).normalized()
+	var contact := alien.global_position + direction * SectorVisuals.shield_reach(alien, direction)
+	check(is_equal_approx((shell * contact).length(), 1.0), alien.kind + " beam ends on the drawn shield")
+	# Check the chamber and every hinged cutter at rest, mid-swing and fully deployed.
+	var outermost := 0.0
+	for delta in [0.0, 0.3, 0.4]:
+		alien.model.animate(delta, true, true, true, false)
+		for part: MeshInstance3D in parts:
+			var to_shell := shell * part.global_transform
+			for vertex: Vector3 in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				outermost = maxf(outermost, (to_shell * vertex).length_squared())
+	check(outermost < 0.97 and outermost > 0.8, "%s shield fits its moving cutters (%.2f)" % [alien.kind, sqrt(outermost)])
 
 
 ## Flight and preview hulls draw the same shared surfaces over the untouched import.

@@ -81,6 +81,10 @@ const SHIELD_RADII := {
 	"Warden": Vector3(4.61, 3.08, 6.16),
 	"Ravager": Vector3(6.53, 3.46, 6.92),
 	"Overlord": Vector3(5.75, 4.84, 9.68),
+	# Orchard cutters sweep around the flight axis as their hinges open.
+	"Needle": Vector3(7.01, 7.01, 6.28),
+	"Grafter": Vector3(5.86, 5.86, 4.57),
+	"Custodian": Vector3(5.19, 5.19, 4.11),
 	"Shardling": Vector3(4.92, 4.38, 4.65),
 	"Spireguard": Vector3(3.25, 2.17, 3.65),
 	"Mothership": Vector3(5.96, 2.98, 5.96),
