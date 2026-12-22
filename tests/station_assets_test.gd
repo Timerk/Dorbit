@@ -44,6 +44,8 @@ func run() -> void:
 			or not docks.scale.is_equal_approx(Vector3.ONE * 0.4):
 		fail("Dock coordinates must match the metre-scale collision manifest.")
 		return
+	if not check_surfaces(station, docks):
+		return
 	var totals := [0, 0, 0, 0, 0]
 	var sleds := 0
 	var left := 0.0
@@ -132,6 +134,40 @@ func run() -> void:
 	room.free()
 	print("Twin Tidal Docks triangles by detail band: ", totals, ", hover transports: ", sleds)
 	quit()
+
+
+## The surface kit, the floor's reflection and the painted identity.
+func check_surfaces(station: Node3D, docks: Node3D) -> bool:
+	for part: GeometryInstance3D in docks.get_children():
+		var finish := part.material_override as ShaderMaterial
+		for parameter in ["kit_normals", "kit_masks", "kit_weather", "dust", "mirror"]:
+			if finish == null or not finish.get_shader_parameter(parameter) is Texture:
+				fail("Dock finish is missing its %s texture." % parameter)
+				return false
+		if (finish.get_shader_parameter("structural") == true) != (part.get_meta("band") == 0):
+			fail("Only the structural frame takes joints on untagged faces.")
+			return false
+	# This also runs against the exported client, which leaves out the browser's plates.
+	var sample := ShaderMaterial.new()
+	SurfaceKit.apply(sample, false)
+	var plates := sample.get_shader_parameter("kit_normals") as TextureLayered
+	if plates == null or plates.get_layers() != 3 or plates.get_width() != 2048:
+		fail("The kit needs three full-size plate sheets.")
+		return false
+	var paint := station.get_node_or_null("StationFittings/Markings") as MeshInstance3D
+	if paint == null or not (paint.get_parent() as Node3D).transform.is_equal_approx(docks.transform):
+		fail("Painted markings must share the docks' coordinates.")
+		return false
+	if paint.mesh.get_surface_count() != 1 or paint.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
+			or not paint.find_children("*", "CollisionObject3D", true, false).is_empty():
+		fail("Markings are one shadowless draw without collision.")
+		return false
+	var sheet := Rect2(Vector2.ZERO, StationMarkings.SHEET.get_size())
+	for mark: Array in StationMarkings.MARKS:
+		if not sheet.encloses(StationMarkings.REGIONS[mark[0]]) or not (mark[2] as Vector3).is_normalized():
+			fail("Marking %s leaves its sheet or its face." % mark[0])
+			return false
+	return true
 
 
 func check_skins(vertices: PackedVector3Array, indices: PackedInt32Array,

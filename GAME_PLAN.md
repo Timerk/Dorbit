@@ -140,7 +140,27 @@ After the enlarged alien models made fights feel cramped, the user requested lon
 | Ravager | 260 m | 50 m | 295 m | 265 m |
 | Overlord | 270 m | 40 m | 310 m | 275 m |
 
-Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Leashes let an alien hit from maximum laser range close to its own range before being forced home. Engaged aliens close to 75% of their own weapon range (`Alien.STANDOFF`) instead of a fixed 75 m, so large hulls no longer fight at point blank. They hold position rather than retreat when a pilot flies closer, so rushing in cannot drag an alien past its leash, which would send it home and clear the encounter's contributions. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, standoff and leashes need human playtesting.
+Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Leashes let an alien hit from maximum laser range close to its own range before being forced home. Combat maneuvers reserve braking distance inside the leash while the pilot is within reach. This keeps flanking and close passes from clearing contributions. A fleeing attacker can still draw the alien past its leash. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, maneuvers and leashes need human playtesting.
+
+### Alien combat tactics
+
+The user selected more intelligent enemies, with difficulty coming from behavior alongside existing statistics. The server and offline authority use the same decisions. The nearest eligible pilot and last-attacker fallback still determine engagement. A group shares timing and positioning only against a common target on its map. Allies cannot extend detection or inherit credit. A blocked firing line prompts ordinary enemies to try a different angle.
+
+| Sector | What pilots can watch for |
+| --- | --- |
+| M1 | Scouts stagger approach and breakaway runs on opposite wings. Sentinels intercept strafing pilots. The Heavy turns to defend the threatened side of its home. |
+| M2 | Skirmishers weave above and below a wide flank. Raiders reverse their hook across the pilot's wake. |
+| M3 | Marauders close on the pilot's projected course. Wardens move ahead of crossings along their perimeter. |
+| M4 | Ravagers stagger dives and peel vertically toward support. Overlords cover the fight from high or low ground. |
+| Vashar | Shardlings make diagonal passes while Spireguards climb or dive to cover crossings. |
+| Korrath | Husks drive close before breaking off. Bulwarks steadily advance to hold a shorter firing line. |
+| Sylith | Wisps spiral into their runs while Veilcasters slowly circle the line of approach. |
+
+Heavy ships commit to a firing direction near the end of reload. Crossing that line at close range can force them to turn again. Fast attackers can cover nearby guards between runs. Existing gate reinforcements leave opposite hangars with a one-second firing delay, join the formation and use the same limited pool. A blocked exit can prevent a launch.
+
+Each gate boss winds up facing a committed direction, fires a limited volley, then pauses. An arena message calls out each new phase. The Mothership goes from straight volleys to horizontal and then vertical sweeps. The Siegebreaker braces, then leads pilots with split and closing salvos. The Ascendant anticipates motion, then displaces its pulses vertically and finally alternates axes. Change course after it aims, cross the sweep, take cover or use the existing range advantage. Shield depletion starts phase two and 40% hull starts the shorter final recovery cycle. Shield regeneration cannot reverse a phase. Bosses remain damageable throughout.
+
+Timings and thresholds are provisional. See the [seeded encounters and ten-player measurements](docs/alien-tactics.md) for evidence and playtest limits.
 
 ### Laser ammunition
 
@@ -1278,11 +1298,21 @@ destruction size retain their existing behavior; dedicated servers do not load
 the visual meshes. Representative-hardware performance still needs playtesting.
 
 Following playtesting, the user requested brighter aliens with more contrast
-against the space background, including at close range. Runtime coated armor
-now reuses its color atlas for a modest emission lift, keeping the amber,
-crimson and violet plating visible on shadowed faces without requiring bloom.
-Dark machinery and recessed seams retain their finish for local contrast.
-Brightness remains a visual playtesting setting.
+against the space background, including at close range. The first answer was a
+flat emission lift, which hid the shading. Since December 2026 the hulls are lit
+instead (`AlienFinish`, `shaders/alien_hull.gdshader`): painted plates, bare metal
+and recesses are separate materials with baked contact shade, panel seams and
+wear, and a soft key and a rim in the type's colour grow with distance so every
+type stays readable at 60 to 250 m. `tools/bake_alien_surfaces.py` writes the
+baked map and its second UV set for each GLB. Brightness remains a visual
+playtesting setting.
+
+Every alien with an authored model has engine plumes in its own colour
+(`AlienDrive`; add a line to `NOZZLES` for a new alien). Thrust, banking and pitch
+come from the motion the client already draws (`AlienMotion`): light fighters snap
+into turns, heavy hulls roll slowly. This changes the artwork only. Position, aim,
+collision, AI and network state do not see it, and reduced motion keeps hulls
+level. Dedicated servers create none of it.
 
 Following cooperative visibility feedback, stronger aliens now have larger
 visual models. Relative to their prior sizes, Sentinel is 1.15x, Heavy 1.5x and
@@ -1398,6 +1428,15 @@ The renderer batches fittings by size and location, keeps the structural frame
 visible at range and instances hover freight. Home uses the blue dust sky
 from the same study. Other sectors keep their existing skies.
 
+The docks wear a reusable [surface kit](assets/sector/surfaces/README.md) of
+armour slabs, hull plates and deck panels sized in metres, with joints, hatches,
+run-off stains and worn edges. Painted tower numbers, registry text, berth rings
+and hazard stripes carry the station's identity. The wet-looking deck reflects
+the workshop, towers and amber guide from a stored exposure, so both renderers
+show it without a reflection probe. Floods climb the towers and inspection
+lights pool under the hull. The browser build uses half-size plates.
+Silhouette, collision and flight lanes are unchanged.
+
 ### Realistic in-flight lighting and effects
 
 The user requested a more realistic in-flight look, leaving menus unchanged. This
@@ -1434,33 +1473,37 @@ without changing combat timing, damage, networking or server behaviour:
 - Bright cores are HDR (above 1.0), so the Forward+ cinematic path's bloom picks
   them up, while filmic tonemapping keeps them from clipping in Compatibility.
   Additive light draws after fire and smoke so flashes are never buried in them.
-- Explosions run in stages: a white-hot flash with an anamorphic streak, domain-warped
-  fireballs that cool from white through orange to soot, a short heat ring (about
-  0.3 seconds, ending near 1.4 times the fireball's radius) that is thick, noise-broken
-  and faded, only adds light and bends the scene (a soft ring on Low; blasts under
-  4.5 m skip it), charred hull fragments, tumbling hull chunks,
-  embers and smoke that lingers for about three seconds. Puff count, offsets, flash
-  tint and fragment count are randomized, and hulls larger than 8 m break up in one
-  or two delayed secondary blasts. The 1.2-second root and loot timing are unchanged;
-  particles outlive the root without delaying loot.
+- Every ship breaks up as itself. `HullFracture` reads the meshes, textures and paint of
+  the live model at the moment of death, so a new model or finish needs no work here, and
+  `ShipWreck` moves the sections. Each section draws the ship's own mesh and discards the
+  rest of it along ragged cuts that fall between wings, noses and engine blocks. Torn
+  edges glow, cool to dull red and leave scorched paint. Sections keep the ship's motion
+  and the push of the last shot, tumble slower the bigger they are, trail burning smoke
+  and may cook off and split again. Break lines are prepared while loading.
+- The blast scales with the hull. Under 16 m a ship is gone within a few frames. Up to
+  62 m, detonations walk through the hull for 0.3 to 1.1 seconds before it lets go. The
+  Mothership, Siegebreaker and Ascendant take about 11 seconds: explosions run the length
+  of the ship, the core fails after 2.5 to 3 seconds and large sections drift apart while
+  fires still find fuel. Cuts, timing and direction differ with every kill.
+- Loot timing is unchanged: the 1.2-second blast root still reveals the drop, and the
+  wreck beside it may outlive it. At most six wrecks burn at once (three on Low); an
+  extra kill retires the oldest of the smallest. In network play a cue that arrives
+  before the death is fire alone until the victim's hull is confirmed.
 - Shield hits keep the hex lattice local to the impact; the rest of the dome stays a
   faint rim of about 25% that falls off towards the edges and fades further as the
   shield runs low.
 - On High with full motion the local pilot sees a continuous blue crest sweep
   from the contact across the banked field. At depletion two jagged edges peel
   apart over the ship. The hull and drives stay visible through the opening.
-  At this setting a Scout laser kill backlights the separating plates with two
-  lobes of burning gas. A smaller ignition follows a detached drive about a third
-  of a second later. The same six gas puffs serve the full sequence.
-- Kill debris is irregular charred hull plates and shards (three flat-shaded mesh
-  variants, every kill mixing all three) with varied size and spin. Torn edges glow
+- Loose scraps are irregular charred hull plates and shards (three flat-shaded mesh
+  variants) with varied size and spin. Torn edges glow
   orange and cool through dull red to black within about a second. The pooled debris
   particles draw the same fragment meshes, lit, each tumbling about its own axis, so
   no debris draws as a glowing streak that could read as a laser bolt.
-- Fireballs are round, noise-eroded sprites with no visible quad edges. They use
-  premultiplied alpha, so burning gas adds HDR light while cooled soot occludes. Over
-  the second half of each puff's burn the flame cools into soot, so no flat orange
-  patches outlive the fire.
+- Fire is a ray-marched ball of billowing gas (`blast_volume.gdshader`, 14 steps at most):
+  the folds burn longest, then the outside cools into sunlit smoke that opens up and thins
+  out. Hull sections fly out of it with correct depth. Small distant ships get up to 2.3
+  times the fire, so a fighter's death reads across weapon range.
   Smoke puffs are lit by the sun and effect lights through a rounded, noise-bumped
   normal, so each puff has a lit and a shadowed side, plus a floor of scattered light
   so smoke seen against the sun still reads. Fresh smoke glows from the fire for about
@@ -1492,13 +1535,15 @@ without changing combat timing, damage, networking or server behaviour:
   full on High, half on Low, none on Off. Amplitude is capped (0.22 m, 0.7 degrees).
 - Sparks, embers, debris, shards and smoke come from one pooled set of GPUParticles3D
   emitters per rendered sector, reused round-robin, so steady fighting allocates no
-  particle nodes, buffers or materials. Low emits 40% of the particles and drops
-  dynamic lights, distortion and fragments. Hulls keep at most three molten spots.
+  particle nodes, buffers or materials. Low emits 40% of the particles, cuts
+  hulls into fewer sections and drops dynamic lights, distortion and burning trails.
+  Hulls keep at most three molten spots.
+  Reduced motion slows the tumbling and drops distortion, trails and shake.
   Hit bursts and long-lived destruction bursts use separate emitter slots, so rapid
   fire never cuts off a kill's embers or smoke. Dedicated servers create no roots,
   pools, shake or transit effects.
 - Changing the effects level, jumping, disconnecting or starting a session clears
-  every effect root, pooled particle, detached rocket trail, molten mark and camera
+  every effect root, wreck, pooled particle, detached rocket trail, molten mark and camera
   shake, tunnel and field-of-view kick; rescues and respawns clear that ship's marks.
   Replicated health updates pass the incoming shield, so a shield emptied by a
   snapshot shatters just as it does on the authority.
@@ -1542,7 +1587,8 @@ without changing combat timing, damage, networking or server behaviour:
 
 `tests/combat_vfx_gallery.gd` renders fixed shield, hull, hostile-fire and explosion
 review shots (including the shield break and a boosting turn) on either renderer to
-`build/validation/combat-vfx`; `docs/combat-vfx/` keeps before/after
+`build/validation/combat-vfx`. `--kills=Heavy,Mothership` films real deaths of any ships
+instead, at a chosen `--kill-range`. `docs/combat-vfx/` keeps before/after
 comparisons. Shake strength, particle counts and blast timing remain playtesting
 settings.
 
@@ -2228,8 +2274,19 @@ choir's tuning-fork pylons answer them.
 - Shared gate rules apply, including the escort reserve in boss waves (pool:
   14 Wisps, 5 Veilcasters). The arena is map 6 with a cold teal nebula backdrop,
   and its portal sits beyond Outpost 01 toward the defense ring wreck. Network
-  schema 23 adds the Sylith arena and aliens. Sylith aliens use colored
-  placeholder models; art is deferred. All values are provisional.
+  schema 23 adds the Sylith arena and aliens. All values are provisional.
+
+Wisp, Veilcaster and Ascendant use authored hulls that follow the approved Sylith
+concept sheets: ivory nacre scales over dark petrol titanium, champagne hoops, warm
+gun bores and cyan drives. Their visible diagonals are 11.55 m, 29.9 m and 132 m.
+Combat statistics, colliders and waves are unchanged. The Wisp has a 2K atlas; the
+other two have 4K atlases. The GLBs carry a detail level per part, which
+`tools/import_sylith_ships.gd` turns into distance LODs. `AlienDrive.NOZZLES` and
+`Alien.MUZZLES` list the modelled drives and guns; the drives use the engine plumes'
+format. Enemy beams start at those guns,
+and the shield and hull sparks fit the tall silhouettes; neither affects hit
+validation. The generator scripts, Blender files, textures and review renders are in
+`Sylith - build 01/README.md` in the art archive, beside `Sylith - concept set 01`.
 
 #### First campaign implementation scope
 

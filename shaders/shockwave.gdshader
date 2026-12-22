@@ -42,21 +42,21 @@ void fragment() {
 		discard;
 	}
 	// Polar noise erodes the band into uneven, broken arcs of hot air.
-	float angle = atan(p.y, p.x) / 6.2831853 + 0.5;
-	vec2 polar = vec2(angle * 9.0 + seed * 13.0, radius * 3.0 - t * 1.5);
-	float n = noise2(polar) * 0.6 + noise2(polar * 2.3 + 7.1) * 0.4;
-	float thickness = 0.09 * (0.6 + 0.8 * n);
-	float gap = (radius - front + (n - 0.5) * 0.06) / thickness;
-	float band = exp(-gap * gap * 1.6) * smoothstep(0.25, 0.65, n);
-	// Narrow compressed edge followed by diffuse, cooler vented gas.
-	float crest = exp(-gap * gap * 8.0) * (0.25 + 0.75 * n);
-	float wake = exp(-pow(abs(gap + 1.05), 2.0) * 1.35) * smoothstep(0.32, 0.78, n);
-	float fade = (1.0 - smoothstep(0.12, 1.0, t)) * strength * (1.0 - smoothstep(0.9, 1.0, radius));
 	vec2 normal = radius > 0.001 ? p / radius : vec2(0.0);
-	vec2 bend = normal * band * fade * 0.011 * vec2(1.0, -1.0);
+	// Sampled around a circle, so the pattern closes without a seam.
+	vec2 polar = normal * 1.3 + vec2(seed * 13.0, radius * 3.0 - t * 1.5);
+	float n = noise2(polar) * 0.6 + noise2(polar * 2.3 + 7.1) * 0.4;
+	float thickness = 0.055 * (0.5 + 1.0 * n);
+	float gap = (radius - front + (n - 0.5) * 0.06) / thickness;
+	float band = exp(-gap * gap * 1.6) * smoothstep(0.32, 0.72, n);
+	// Narrow compressed edge followed by diffuse, cooler vented gas.
+	float crest = exp(-gap * gap * 8.0) * smoothstep(0.3, 0.75, n);
+	float wake = exp(-pow(abs(gap + 1.05), 2.0) * 1.35) * smoothstep(0.32, 0.78, n);
+	float fade = pow(1.0 - t, 1.6) * strength * (1.0 - smoothstep(0.9, 1.0, radius));
+	vec2 bend = normal * band * min(fade * 3.0, 1.0) * 0.014 * vec2(1.0, -1.0);
 	vec3 straight = texture(screen_texture, SCREEN_UV).rgb;
 	vec3 bent = texture(screen_texture, SCREEN_UV - bend).rgb;
 	vec3 refraction = max(bent - straight, vec3(0.0)) * 1.5;
-	vec3 vapor = mix(rim_color.rgb, vec3(0.48, 0.64, 0.78), smoothstep(0.1, 0.72, t));
-	ALBEDO = refraction + vapor * (band * 0.12 + crest * 0.31 + wake * 0.13) * fade * rim_gain;
+	vec3 vapor = mix(rim_color.rgb, vec3(0.55, 0.68, 0.80), smoothstep(0.0, 0.35, t));
+	ALBEDO = refraction + vapor * (band * 0.05 + crest * 0.42 + wake * 0.035) * fade * rim_gain;
 }
