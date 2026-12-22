@@ -239,10 +239,10 @@ python -m http.server 8060 --directory build/web
 ```
 
 To keep the download small, the editor plugin in `tools/web_export/` changes the
-Web export only: it re-encodes model textures at 512 px, drops imported shadow
-meshes and stores lossless UI images as lossy WebP. The preset also leaves out
-the hulls that offline play never loads. Windows and server exports are
-unchanged. The browser needs WebGL 2.
+Web export only: it re-encodes model textures and alien surface maps at 512 px,
+drops imported shadow meshes and stores lossless UI images as lossy WebP. The
+preset also leaves out the hulls that offline play never loads. Windows and
+server exports are unchanged. The browser needs WebGL 2.
 
 The page itself comes from `web/shell.html`, the preset's custom HTML shell. It
 shows a loading bar, the default controls and a link to this repository while

@@ -267,24 +267,11 @@ func draw_flagship(data: Dictionary) -> void:
 		tethers[index].hide()
 
 
-## The Overlord hull in the invasion fleet's colours. Materials are copied, so
-## ordinary Overlords and the contract preview keep theirs.
+## AlienFinish paints the hull; this adds its drives, lights and barrier.
 func dress(enemy: Alien) -> void:
 	undress()
 	dressed = enemy
-	for part: MeshInstance3D in enemy.model.find_children("*", "MeshInstance3D", true, false):
-		for index in part.mesh.get_surface_count():
-			var source := part.mesh.surface_get_material(index) as BaseMaterial3D
-			var paint := source.duplicate() as BaseMaterial3D
-			if source.resource_name.ends_with("coated armor"):
-				paint.albedo_color = Color("d8323c")
-				paint.emission = Color("ff8a80")
-				paint.emission_energy_multiplier = 0.55
-			elif source.resource_name.ends_with("sensor emission"):
-				paint.emission = Color("ffb03a")
-			else:
-				paint.albedo_color = Color("5a4650")
-			part.set_surface_override_material(index, paint)
+	enemy.model.get_node("Drive").set_instance_shader_parameter("gas", CRIMSON)
 	if barrier == null:
 		barrier = MeshInstance3D.new()
 		var shell := SphereMesh.new()

@@ -140,7 +140,28 @@ After the enlarged alien models made fights feel cramped, the user requested lon
 | Ravager | 260 m | 50 m | 295 m | 265 m |
 | Overlord | 270 m | 40 m | 310 m | 275 m |
 
-Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Leashes let an alien hit from maximum laser range close to its own range before being forced home. Engaged aliens close to 75% of their own weapon range (`Alien.STANDOFF`) instead of a fixed 75 m, so large hulls no longer fight at point blank. They hold position rather than retreat when a pilot flies closer, so rushing in cannot drag an alien past its leash, which would send it home and clear the encounter's contributions. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, standoff and leashes need human playtesting.
+Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Leashes let an alien hit from maximum laser range close to its own range before being forced home. Combat maneuvers reserve braking distance inside the leash while the pilot is within reach. This keeps flanking and close passes from clearing contributions. A fleeing attacker can still draw the alien past its leash. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, maneuvers and leashes need human playtesting.
+
+### Alien combat tactics
+
+The user selected more intelligent enemies, with difficulty coming from behavior alongside existing statistics. The server and offline authority use the same decisions. The nearest eligible pilot and last-attacker fallback still determine engagement. A group shares timing and positioning only against a common target on its map. Allies cannot extend detection or inherit credit. A blocked firing line prompts ordinary enemies to try a different angle.
+
+| Sector | What pilots can watch for |
+| --- | --- |
+| M1 | Scouts stagger approach and breakaway runs on opposite wings. Sentinels intercept strafing pilots. The Heavy turns to defend the threatened side of its home. |
+| M2 | Skirmishers weave above and below a wide flank. Raiders reverse their hook across the pilot's wake. |
+| M3 | Marauders close on the pilot's projected course. Wardens move ahead of crossings along their perimeter. |
+| M4 | Ravagers stagger dives and peel vertically toward support. Overlords cover the fight from high or low ground. |
+| Vashar | Shardlings make diagonal passes while Spireguards climb or dive to cover crossings. |
+| Korrath | Husks drive close before breaking off. Bulwarks steadily advance to hold a shorter firing line. |
+| Sylith | Wisps spiral into their runs while Veilcasters slowly circle the line of approach. |
+| Station assault | Scouts, Sentinels and Heavies fly as in M1, around the emitter they attack. Shield drones hold their orbit around the Harbinger. |
+
+Heavy ships commit to a firing direction near the end of reload. Crossing that line at close range can force them to turn again. Fast attackers can cover nearby guards between runs. Existing gate reinforcements leave opposite hangars with a one-second firing delay, join the formation and use the same limited pool. A blocked exit can prevent a launch.
+
+Each gate boss winds up facing a committed direction, fires a limited volley, then pauses. An arena message calls out each new phase. The Mothership goes from straight volleys to horizontal and then vertical sweeps. The Siegebreaker braces, then leads pilots with split and closing salvos. The Ascendant anticipates motion, then displaces its pulses vertically and finally alternates axes. Change course after it aims, cross the sweep, take cover or use the existing range advantage. Shield depletion starts phase two and 40% hull starts the shorter final recovery cycle. Shield regeneration cannot reverse a phase. Bosses remain damageable throughout.
+
+Timings and thresholds are provisional. See the [seeded encounters and ten-player measurements](docs/alien-tactics.md) for evidence and playtest limits.
 
 ### Laser ammunition
 
@@ -1278,11 +1299,21 @@ destruction size retain their existing behavior; dedicated servers do not load
 the visual meshes. Representative-hardware performance still needs playtesting.
 
 Following playtesting, the user requested brighter aliens with more contrast
-against the space background, including at close range. Runtime coated armor
-now reuses its color atlas for a modest emission lift, keeping the amber,
-crimson and violet plating visible on shadowed faces without requiring bloom.
-Dark machinery and recessed seams retain their finish for local contrast.
-Brightness remains a visual playtesting setting.
+against the space background, including at close range. The first answer was a
+flat emission lift, which hid the shading. Since December 2026 the hulls are lit
+instead (`AlienFinish`, `shaders/alien_hull.gdshader`): painted plates, bare metal
+and recesses are separate materials with baked contact shade, panel seams and
+wear, and a soft key and a rim in the type's colour grow with distance so every
+type stays readable at 60 to 250 m. `tools/bake_alien_surfaces.py` writes the
+baked map and its second UV set for each GLB. Brightness remains a visual
+playtesting setting.
+
+Every alien with an authored model has engine plumes in its own colour
+(`AlienDrive`; add a line to `NOZZLES` for a new alien). Thrust, banking and pitch
+come from the motion the client already draws (`AlienMotion`): light fighters snap
+into turns, heavy hulls roll slowly. This changes the artwork only. Position, aim,
+collision, AI and network state do not see it, and reduced motion keeps hulls
+level. Dedicated servers create none of it.
 
 Following cooperative visibility feedback, stronger aliens now have larger
 visual models. Relative to their prior sizes, Sentinel is 1.15x, Heavy 1.5x and
@@ -2084,13 +2115,15 @@ questions provisionally and need playtesting and the user's review.
   have no collision. Standing emitters recover 25% after each wave.
 - **Waves.** Scout Screen (3 Scouts), Sentinel Push (2 Sentinels, 2 Scouts on two
   lanes), Heavy Escalation (1 Heavy, 1 Sentinel, 2 Scouts on two lanes), then the
-  Harbinger with 2 Sentinels. Counts grow by 50% and Harbinger durability by 75%
+  Harbinger with 1 Sentinel. Counts grow by 50% and Harbinger durability by 75%
   of the base per additional nearby defender, capped at five pilots and locked at
   wave start. Waves are 15 seconds apart. Siege damage rises after a wave has
   stood for 240 seconds, so an ignored assault ends.
 - **Harbinger.** An Overlord hull in crimson with 70,000 hull and 30,000 shield.
-  Its shield doesn't recharge. Breaking it raises an impenetrable barrier fed by
-  three shield drones (six at most); destroying them leaves the hull exposed.
+  Its shield doesn't recharge. It fires the committed volleys and sweeps of a gate
+  boss, with a message for each new pattern, so pilots can dodge them. Breaking the
+  shield raises an impenetrable barrier fed by three shield drones (six at most);
+  destroying them leaves the hull exposed.
 - **Victory and defeat.** Destroying every ship of the last wave wins. Losing all
   three emitters loses. Defeat jams the Outpost 01 local relay for 10 minutes, or
   until pilots hold within 70 m of each wreck for 6 seconds. Construction,
@@ -2282,8 +2315,19 @@ choir's tuning-fork pylons answer them.
 - Shared gate rules apply, including the escort reserve in boss waves (pool:
   14 Wisps, 5 Veilcasters). The arena is map 6 with a cold teal nebula backdrop,
   and its portal sits beyond Outpost 01 toward the defense ring wreck. Network
-  schema 23 adds the Sylith arena and aliens. Sylith aliens use colored
-  placeholder models; art is deferred. All values are provisional.
+  schema 23 adds the Sylith arena and aliens. All values are provisional.
+
+Wisp, Veilcaster and Ascendant use authored hulls that follow the approved Sylith
+concept sheets: ivory nacre scales over dark petrol titanium, champagne hoops, warm
+gun bores and cyan drives. Their visible diagonals are 11.55 m, 29.9 m and 132 m.
+Combat statistics, colliders and waves are unchanged. The Wisp has a 2K atlas; the
+other two have 4K atlases. The GLBs carry a detail level per part, which
+`tools/import_sylith_ships.gd` turns into distance LODs. `AlienDrive.NOZZLES` and
+`Alien.MUZZLES` list the modelled drives and guns; the drives use the engine plumes'
+format. Enemy beams start at those guns,
+and the shield and hull sparks fit the tall silhouettes; neither affects hit
+validation. The generator scripts, Blender files, textures and review renders are in
+`Sylith - build 01/README.md` in the art archive, beside `Sylith - concept set 01`.
 
 #### First campaign implementation scope
 

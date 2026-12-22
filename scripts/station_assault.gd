@@ -38,7 +38,7 @@ const WAVES: Array[Dictionary] = [
 	{"title": "SCOUT SCREEN", "weight": 0.15, "lanes": 1, "units": {"Scout": 3}},
 	{"title": "SENTINEL PUSH", "weight": 0.2, "lanes": 2, "units": {"Sentinel": 2, "Scout": 2}},
 	{"title": "HEAVY ESCALATION", "weight": 0.25, "lanes": 2, "units": {"Heavy": 1, "Sentinel": 1, "Scout": 2}},
-	{"title": "COMMAND SHIP", "weight": 0.4, "lanes": 1, "units": {BOSS: 1, "Sentinel": 2}},
+	{"title": "COMMAND SHIP", "weight": 0.4, "lanes": 1, "units": {BOSS: 1, "Sentinel": 1}},
 ]
 const DRONES := 3
 
@@ -92,6 +92,7 @@ var lanes: Array[int] = []
 # Current attackers by alien ID: alien, lane, role, offset and last seen health.
 var units: Dictionary[int, Dictionary] = {}
 var boss_stage := 0
+var announced_phase := 1
 var lance_clock := 0.0
 var wave_clock := 0.0
 var wave_health := 0.0
@@ -460,6 +461,7 @@ func start_wave(index: int) -> void:
 	wave_clock = 0.0
 	lance_clock = 0.0
 	boss_stage = 0
+	announced_phase = 1
 	var counts := wave_counts(index, pilots)
 	var parts: PackedStringArray = []
 	var names: PackedStringArray = []
@@ -591,6 +593,10 @@ func tick_flagship(delta: float) -> void:
 			publish()
 	if boss_stage == 3:
 		boss.shield = 0.0
+	# Its laser pattern changes with its condition; see AlienTactics.boss.
+	if boss.tactics.phase > announced_phase and boss_stage != 2:
+		announced_phase = boss.tactics.phase
+		broadcast("%s: %s" % [BOSS, boss.tactics.warning(BOSS)])
 	# Its siege lance threatens the emitter whatever its lasers are doing.
 	lance_clock += delta
 	var lane := target_lane(units[boss.alien_id])
