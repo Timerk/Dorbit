@@ -422,7 +422,8 @@ func check_combat_focus(hud: FlightHud, alien: Alien) -> void:
 		var tip := hud.contact_tip(symbol, hull, outward, outline)
 		var edge := hull.get_center() + outward * hull.size * 0.5
 		check(outward.dot(tip[1] - tip[0]) > hud.contact_scale, "A nearby threat keeps a visible chevron")
-		check(outward.dot(tip[0] - edge) >= outline * 0.5 - 0.001, "The threat outline clears the hull")
+		var clearance := outward.dot(tip[0] - edge) - outline * 0.5
+		check(clearance >= 3.0 * hud.contact_scale, "A gap separates the threat outline from the wing tips")
 	var charge := alien.shield
 	alien.shield = 0.0
 	check(hud.hull_exposed(alien), "A depleted target gets filled lock corners")

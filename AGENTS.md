@@ -18,6 +18,8 @@ This is a Windows checkout; use PowerShell. Linux-only commands, such as the ser
 - Start new work on a branch from current `origin/main` and open a PR against `main`. Keep follow-up fixes for an open PR on that PR's branch.
 - Name PRs `<type>: <description>` and branches `<type>/<kebab-case-description>`, using the same lowercase type: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf` or `revert`. For example, `fix/target-selection` pairs with `fix: correct target selection`.
 - In the PR description, cover the resulting behavior, the checks you ran and any remaining limitations. Leave merging to the user.
+- `main` only accepts a branch that is up to date and green. When `main` moves, run `gh pr update-branch <number>` and wait for the checks before reporting the PR as ready.
+- Commit with the Git identity the repository is configured with. Never set a placeholder `user.name` or `user.email`: squash merges list every commit author as a co-author on `main`, and the pull request policy check rejects addresses without a real domain.
 
 ## Art sources
 
@@ -25,3 +27,4 @@ This is a Windows checkout; use PowerShell. Linux-only commands, such as the ser
 - Art tools in `tools/` (such as `build_station.py`, `export_ships.py` and `render_ship_preview.gd`) read and write `art/`. To run them, copy the archive into the checkout's ignored `art/` directory, and copy updated sources back afterwards.
 - Only runtime files the game loads belong in the repository, under `assets/`. Keep documentation screenshots under `docs/`, few and compressed. Refer to archive files by plain-text path, such as `art/ship-review/README.md` in the art archive.
 - Keep new images under `docs/` at or below 1.5 MB and each tracked file at or below 20 MB.
+- Every replaced model or texture stays in Git history for good. Iterate on art in the archive, and commit runtime assets once their design is settled. A PR may add at most 40 MB of new or changed binary files; a larger one needs the user to add the `art-approved` label.
