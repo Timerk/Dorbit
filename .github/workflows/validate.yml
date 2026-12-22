@@ -29,10 +29,13 @@ jobs:
             /tools/
             /tests/ci_performance_test.py
             /tests/docs_consistency_test.py
+            /tests/progression_playtest_test.py
             /tests/*.gd
           sparse-checkout-cone-mode: false
       - name: Test CI helpers
         run: python3 -m unittest discover -s tests -p 'ci_performance_test.py' -v
+      - name: Test progression runner
+        run: python3 -m unittest discover -s tests -p 'progression_playtest_test.py' -v
       - name: Check documentation consistency
         run: python3 -m unittest discover -s tests -p 'docs_consistency_test.py' -v
       - id: changes
