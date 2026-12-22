@@ -45,6 +45,8 @@ func visibility() -> float:
 	if camera == null or world == null or viewport.disable_3d:
 		return 0.0
 	var sky := world.environment.sky.sky_material as ShaderMaterial
+	if sky.get_shader_parameter("sun_disc") == 0.0:
+		return 0.0 # Vashar Rift's light comes from the accretion disc.
 	var direction := (sky.get_shader_parameter("sun_direction") as Vector3).normalized()
 	surface.set_shader_parameter("sun_color", sky.get_shader_parameter("sun_color"))
 	var origin := camera.global_position

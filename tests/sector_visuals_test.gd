@@ -4,6 +4,7 @@ extends "res://tests/encounter_test.gd"
 
 func run() -> void:
 	check_backdrop_faces()
+	singularity_checks()
 	var client := Node3D.new()
 	var server := Node3D.new()
 	root.add_child(client)
@@ -281,28 +282,33 @@ func check_campaign_backdrops() -> void:
 		if map == 2:
 			check_freighter_finish(backdrop.get_node("DerelictFreighter"))
 			check_salvage_approach(backdrop)
-		var planet := backdrop.get_node("ColonyPlanet") as MeshInstance3D
-		var sphere := planet.mesh as SphereMesh
+		var arena := GalaxyGates.is_arena(map)
 		var radius := Sector.flight_radius(map)
 		var scale_factor := radius / 1200.0
-		var center: Vector3 = SectorBackdrop.THEMES[map]["planet"]
-		var authored_radius: float = SectorBackdrop.THEMES[map]["radius"]
-		check((planet.global_position - SectorMaps.origin(map)).is_equal_approx(center * scale_factor)
-			and is_equal_approx(sphere.radius, authored_radius * scale_factor),
-			"Planet preserves its center view and shader distance in planet radii")
 		check(is_equal_approx(flight.player.camera.far, 8500.0 * scale_factor),
 			"Map changes restore the appropriate flight camera range")
-		check(is_equal_approx(sphere.height, 2.0 * sphere.radius) and planet.global_basis.get_scale().is_equal_approx(Vector3.ONE),
-			"Planet geometry and its world transform preserve a sphere")
-		var planet_material := planet.material_override as ShaderMaterial
-		var surface_map := planet_material.get_shader_parameter("surface_map") as Texture2D
-		check(surface_map != null and surface_map.get_width() >= 1700 and surface_map.get_width() == surface_map.get_height()*2, "Planet has its complete spherical surface texture")
-		check(surface_map.resource_path.ends_with("colony-surface-war.png" if map == 0 else "mineral-surface.png"), "Only the home colony uses the revised war-damage surface")
-		check(planet_material.get_shader_parameter("war_damage") == (1.0 if map == 0 else 0.0), "Burned settlement light suppression applies only on M1")
-		check(planet_material.get_shader_parameter("volcanic_amount") == (1.0 if map == 5 else 0.0),
-			"Volcanic night terrain is specific to Korrath Bastion")
-		check(backdrop.has_node("PlanetDustRing") == (map in [1, 6]), "Dust rings mark the Outer Patrol and Sylith Hollow")
-		check_collector_clearance(backdrop, map)
+		var planet := backdrop.get_node_or_null("ColonyPlanet") as MeshInstance3D
+		var planet_material: ShaderMaterial
+		check((planet == null) == arena, "Gate arenas replace the colony planet with their own landmark")
+		if arena:
+			check_arena(flight, backdrop, map)
+		else:
+			var sphere := planet.mesh as SphereMesh
+			var center: Vector3 = SectorBackdrop.THEMES[map]["planet"]
+			var authored_radius: float = SectorBackdrop.THEMES[map]["radius"]
+			check((planet.global_position - SectorMaps.origin(map)).is_equal_approx(center * scale_factor)
+				and is_equal_approx(sphere.radius, authored_radius * scale_factor),
+				"Planet preserves its center view and shader distance in planet radii")
+			check(is_equal_approx(sphere.height, 2.0 * sphere.radius) and planet.global_basis.get_scale().is_equal_approx(Vector3.ONE),
+				"Planet geometry and its world transform preserve a sphere")
+			planet_material = planet.material_override as ShaderMaterial
+			var surface_map := planet_material.get_shader_parameter("surface_map") as Texture2D
+			check(surface_map != null and surface_map.get_width() >= 1700 and surface_map.get_width() == surface_map.get_height()*2, "Planet has its complete spherical surface texture")
+			check(surface_map.resource_path.ends_with("colony-surface-war.png" if map == 0 else "mineral-surface.png"), "Only the home colony uses the revised war-damage surface")
+			check(planet_material.get_shader_parameter("war_damage") == (1.0 if map == 0 else 0.0), "Burned settlement light suppression applies only on M1")
+			check(backdrop.has_node("PlanetDustRing") == (map == 1), "A dust ring marks the Outer Patrol")
+			check_collector_clearance(backdrop, map)
+			check(backdrop.has_node("Atmosphere"), "Planet has a separate atmosphere beyond the solid limb")
 		check(backdrop.has_node("FrontierOrbit/CapturedHumanRing") == (map == 3), "Only Frontier has a captured ring")
 		if map == 3:
 			check_frontier_arrival(flight.player, backdrop)
@@ -316,17 +322,18 @@ func check_campaign_backdrops() -> void:
 			var exposure: float = planet_material.get_shader_parameter("night_exposure")
 			check(exposure < 0.25 and haze.get_shader_parameter("night_exposure") == exposure,
 				"The colony's night surface and atmospheric shell both suppress ambient light")
-		check(backdrop.get_node_or_null("Atmosphere") != null, "Planet has a separate atmosphere beyond the solid limb")
 		var environment := (flight.get_node("WorldEnvironment") as WorldEnvironment).environment
 		var sky := environment.sky.sky_material as ShaderMaterial
 		check(environment.ambient_light_source == Environment.AMBIENT_SOURCE_SKY
 			and environment.ambient_light_sky_contribution > 0.0 and environment.ambient_light_sky_contribution < 1.0,
 			"Diffuse light mixes the sector sky with a shadow floor")
-		check(planet.position.normalized().is_equal_approx(sky.get_shader_parameter("planet_axis"))
-			and is_equal_approx(sphere.radius / planet.global_position.distance_to(backdrop.global_position), sky.get_shader_parameter("planet_radius")),
+		var landmark: Vector3 = SectorBackdrop.THEMES[map]["planet"]
+		check(landmark.normalized().is_equal_approx(sky.get_shader_parameter("planet_axis"))
+			and is_equal_approx(SectorBackdrop.THEMES[map]["radius"] / landmark.length(), sky.get_shader_parameter("planet_radius"))
+			and (planet == null or planet.position.is_equal_approx(landmark)),
 			"Reflections follow the active planet's direction and angular size relative to the map origin")
 		var sun_direction := (flight.get_node("Sun") as DirectionalLight3D).basis.z
-		check(sun_direction.is_equal_approx(planet_material.get_shader_parameter("sun_direction"))
+		check((planet_material == null or sun_direction.is_equal_approx(planet_material.get_shader_parameter("sun_direction")))
 			and sun_direction.is_equal_approx(sky.get_shader_parameter("sun_direction")),
 			"Planet terminator, sector light and sky share the same sun direction after map activation")
 		var panorama := sky.get_shader_parameter("nebula_panorama") as Texture2D
@@ -339,6 +346,8 @@ func check_campaign_backdrops() -> void:
 			if map in [1, 2]:
 				check(haze_color.r > haze_color.b and sunlight < 1.0 and fill < 0.2,
 					"Warm sectors retain dark relief on the backlit salvage and belt")
+			elif arena:
+				check(sunlight < 0.2, "Arena haze leaves distant rock and shards dark against their landmark")
 			else:
 				check(haze_color.b > haze_color.r and sunlight > 1.0 and is_equal_approx(fill, 1.0),
 					"Leaving the warm sectors restores the cool light shafts")
@@ -421,6 +430,8 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		"Faceted mineral fragments and dust share one bounded shadowless batch")
 	check(grit_surface.get_shader_parameter("stone") == surface.albedo_texture,
 		"Local fragments reuse the sector rock grain")
+	check(not ArenaScenery.SCATTER.has(map) or grit_surface.get_shader_parameter("scatter") == ArenaScenery.SCATTER[map],
+		"Loose mineral in a gate arena picks up the glow of its gas")
 	check(grit_surface.get_shader_parameter("close_chips") == (map in [1, 2]),
 		"Only Outer Patrol and Debris Fields use the close chip layer")
 	check(backdrop.has_node("SplitCrags") == (map in [1, 2]) and backdrop.has_node("StrippedDebris") == (map in [1, 2])
@@ -911,6 +922,66 @@ func check_quarry(flight: Sector, quarry: SectorBackdrop.PatrolQuarry) -> void:
 	for vertex in wheel.mesh.get_faces():
 		radius = maxf(radius, (wheel.global_basis * vertex).length())
 	check(wheel.global_position.distance_to(quarry.global_position) - radius > Sector.MAP_RADIUS, "The full wheel sweep clears safe space")
+
+
+## Each gate arena has one landmark, and only the Rift bends its sky.
+func check_arena(flight: Sector, backdrop: Node3D, map: int) -> void:
+	var environment := (flight.get_node("WorldEnvironment") as WorldEnvironment).environment
+	var sky := environment.sky.sky_material as ShaderMaterial
+	var hole: float = sky.get_shader_parameter("hole_scale")
+	check((hole > 0.0) == (map == ArenaScenery.VASHAR), "Only Vashar Rift has a black hole in its sky")
+	check(backdrop.has_node("BastionDrift/BrokenWorld") == (map == ArenaScenery.KORRATH), "Only Korrath Bastion has a broken world")
+	check(backdrop.has_node("HollowDrift/Pulsar") == (map == ArenaScenery.SYLITH), "Only Sylith Hollow has a pulsar")
+	var drifts := backdrop.find_children("*Drift", "Node3D", true, false)
+	check(drifts.size() == 1 and drifts[0] is ArenaScenery.Drift, "One clock drives every moving part of the landmark")
+	if drifts.is_empty():
+		return
+	var drift := drifts[0] as ArenaScenery.Drift
+	var reduced := flight.settings.reduce_motion
+	flight.settings.reduce_motion = true
+	var held := drift.clock
+	drift._process(1.0)
+	check(drift.clock == held, "Reduced motion holds the landmark still")
+	flight.settings.reduce_motion = false
+	drift._process(1.0)
+	check(is_equal_approx(drift.clock, held + 1.0), "The landmark moves in real time")
+	flight.settings.reduce_motion = reduced
+	drift.clock = held
+	# Headless multimeshes keep no transforms, so bound their pieces when rendered.
+	if DisplayServer.get_name() == "headless":
+		return
+	for layer: MultiMeshInstance3D in backdrop.find_children("*", "MultiMeshInstance3D", true, false):
+		if not (layer.name.begins_with("Ejecta") or layer.name.begins_with("Choir")):
+			continue
+		var bounds := layer.multimesh.mesh.get_aabb()
+		var nearest := INF
+		for index in layer.multimesh.instance_count:
+			var pose := layer.global_transform * layer.multimesh.get_instance_transform(index)
+			var reach := ((bounds.get_center().abs() + bounds.size * 0.5) * pose.basis.get_scale()).length()
+			nearest = minf(nearest, pose.origin.distance_to(SectorMaps.origin(map)) - reach)
+		check(nearest > Sector.flight_radius(map), "%s stays outside safe space" % layer.name)
+
+
+## The lookup table follows real light paths past a black hole.
+func singularity_checks() -> void:
+	var critical := 1.5 * sqrt(3.0)
+	check(Singularity.orbit_map() == Singularity.orbit_map(), "The light paths are integrated once")
+	check(absf(Singularity.CRITICAL - critical) < 0.001, "The shadow has the radius of the photon capture orbit")
+	var image := Singularity.orbit_map().get_image()
+	check(image.get_size() == Vector2i(Singularity.WIDTH, Singularity.HEIGHT), "Every impact and angle has its own texel")
+	var worst := 0.0
+	var captured := true
+	for column in Singularity.WIDTH:
+		var impact := Singularity.impact(column)
+		var escape := image.get_pixel(column, 0).b
+		if impact < critical * 0.995:
+			captured = captured and absf(escape - Singularity.CAPTURED) < 0.01
+		elif impact > 12.0:
+			# Second-order bending angle. The straight path alone turns by PI.
+			var bend := 2.0 / impact + (15.0 * PI / 16.0) / (impact * impact)
+			worst = maxf(worst, absf(escape - PI - bend) / bend)
+	check(captured, "Light inside the critical impact never leaves the hole")
+	check(worst < 0.06, "Distant starlight bends by the angle general relativity predicts (off by %.3f)" % worst)
 
 
 func check_background_bounds(node: Node, origin: Vector3, flight_radius: float, camera_far: float) -> void:
