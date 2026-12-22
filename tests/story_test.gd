@@ -202,7 +202,7 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	await station_settled(pilot)
 	await replicate(server)
 	check(saved(server, pilot)["step"] == 12 and Research.level(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating") == 1 and Research.state(store.pilots[pilot_id]["equipment"])["points"] == points, "Learning a level with the granted stock completes Countermeasures and refunds its point")
-	check(pilot.session.combat.station_message.ends_with("Countermeasures complete: +2,000 CR and +1 research points."), "The research confirmation reports the step reward")
+	check(pilot.session.combat.station_message.ends_with("Countermeasures complete: +2,000 CR and +1 research point."), "The research confirmation reports the step reward")
 	await process_frame
 	var sites := pilot.story_sites
 	check(sites.comm_lines.size() == 2 and sites.comm_lines[0][0] == "brell" and sites.comm_lines[1][0] == "sato" and sites.comm_queue.size() == 1, "Research behind the menu queues its transmission after Brell's unseen one")

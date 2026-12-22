@@ -877,7 +877,8 @@ static func transmission(step: Dictionary, text_key: String = "briefing") -> Str
 
 static func reward_text(credits: int, research: int, lab: Dictionary = {}) -> String:
 	var text := "+%s CR" % StationShop.credits_text(credits)
-	text += (" and +%d research points" % research) if research > 0 else ""
+	if research > 0:
+		text += " and +1 research point" if research == 1 else " and +%d research points" % research
 	return text + (" and %s in Foundry" % CargoResources.describe(lab) if not lab.is_empty() else "")
 
 

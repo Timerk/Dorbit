@@ -2,6 +2,8 @@ extends "res://tests/expedition_playthrough.gd"
 ## Launch a disposable offline pilot at Pressure Test. Only the starting
 ## chapter, ship budget and transfers are staged. Flight uses pilot input.
 
+const THRUST := ["strafe_right", "strafe_left", "move_up", "move_down", "backward", "forward"]
+
 
 func run() -> void:
 	OfflineAuthority.discard_save()
@@ -11,6 +13,10 @@ func run() -> void:
 	if not await wait_until(docked.bind(client), 30.0, "offline launch"):
 		finish()
 		return
+	# Loading the pilot's graphics preferences overrides the launcher's FPS
+	# cap. Keep the rendered replay within a predictable frame budget.
+	if DisplayServer.get_name() != "headless" and "--write-movie" not in OS.get_cmdline_args():
+		Engine.max_fps = 60
 	var session := client.session
 	var authority := session.local_authority.server.session
 	var id: int = authority.ships.keys()[0]
@@ -79,10 +85,10 @@ func run() -> void:
 	print("Turn and follow / frame ", Engine.get_frames_drawn())
 	await follow_float(mission + 1)
 	check(client.story_state()["step"] == mission + 2, "Match the moving float long enough to finish the sample")
-	await create_timer(1.0).timeout
+	await return_to_gate()
 	check(not is_instance_valid(client.story_sites.spores), "The sample ends the contaminated wake")
-	await capture("sample")
-	await create_timer(3.0).timeout
+	check(saved_pilot()["equipment"]["story"]["step"] == mission + 2, "The ice tug mission persists after the escape")
+	print("Flight complete / frame ", Engine.get_frames_drawn(), " / wall seconds ", (Time.get_ticks_msec() - began) * 0.001)
 	client.queue_free()
 	await process_frame
 	finish()
@@ -94,16 +100,31 @@ func station_action(verb: String, subject: String, hull: String = "", slot: Stri
 	await wait_until(func(): return not combat.station_pending, 10.0, verb)
 
 
+func fly_toward(facing: Vector3, movement: Vector3) -> void:
+	var pilot := client.player
+	var error := Vector2(angle_difference(pilot.rotation.y, atan2(-facing.x, -facing.z)), asin(facing.y) - pilot.rotation.x)
+	var motion := InputEventMouseMotion.new()
+	motion.screen_relative = -error.limit_length(1.4 / Engine.physics_ticks_per_second) / pilot.mouse_sensitivity
+	pilot.handle_mouse(motion)
+	var thrust := pilot.basis.inverse() * movement
+	for i in THRUST.size():
+		var strength := thrust[i / 2] * (1 if i % 2 == 0 else -1)
+		if strength > 0.01:
+			Input.action_press(THRUST[i], strength)
+		else:
+			Input.action_release(THRUST[i])
+
+
 ## Scripted mouse and thrust inputs only. Keep the nose on the float and
 ## match its transverse velocity, the same way a pilot would strafe.
 func follow_float(mission: int) -> void:
 	var pilot := client.player
 	var previous := Story.site_position(client.story_site())
-	var actions := ["strafe_right", "strafe_left", "move_up", "move_down", "backward", "forward"]
 	var sampling := false
 	var test_reentry := "--reacquire" in OS.get_cmdline_user_args()
 	var break_lock := false
 	var left_field := false
+	var reacquired := false
 	var nav := client.hud.navigation
 	var steering := InputEventAction.new()
 	steering.action = "steer"
@@ -121,10 +142,6 @@ func follow_float(mission: int) -> void:
 			break
 		var offset := target - pilot.position
 		var facing := offset.normalized()
-		var error := Vector2(angle_difference(pilot.rotation.y, atan2(-facing.x, -facing.z)), asin(facing.y) - pilot.rotation.x)
-		var motion := InputEventMouseMotion.new()
-		motion.screen_relative = -error.limit_length(1.4 / Engine.physics_ticks_per_second) / pilot.mouse_sensitivity
-		pilot.handle_mouse(motion)
 		var drift := (target - previous) * Engine.physics_ticks_per_second
 		previous = target
 		if test_reentry and not left_field and client.story_sites.scan_seconds >= 0.65:
@@ -133,16 +150,16 @@ func follow_float(mission: int) -> void:
 			break_lock = false
 			left_field = true
 			check(not nav.objective_hint(site, offset).contains("MATCH DRIFT"), "Leaving the field restores the bearing")
-			print("Lost lock / frame ", Engine.get_frames_drawn())
+			check(client.story_sites.scan_seconds == 0.0, "Breaking contact resets the sample")
+			print("Lost lock / frame ", Engine.get_frames_drawn(), " / range ", offset.length())
+			await capture("lost-lock")
+		if left_field and not reacquired and client.story_sites.scan_seconds > 0.3:
+			reacquired = true
+			print("Reacquired / frame ", Engine.get_frames_drawn(), " / range ", offset.length())
+			await capture("reacquired")
 		var gap := 85.0 if break_lock else 24.0
 		var desired := (drift + facing * (offset.length() - gap)).limit_length(pilot.cruise_speed)
-		var thrust := pilot.basis.inverse() * desired / pilot.cruise_speed
-		for i in actions.size():
-			var strength := thrust[i / 2] * (1 if i % 2 == 0 else -1)
-			if strength > 0.01:
-				Input.action_press(actions[i], strength)
-			else:
-				Input.action_release(actions[i])
+		fly_toward(facing, desired / pilot.cruise_speed)
 		if tick % 120 == 0:
 			print("Float / frame ", Engine.get_frames_drawn(), " / range ", offset.length(), " / scan ", client.story_sites.scan_seconds, " / hull ", pilot.hull)
 		if not sampling and client.story_sites.scan_seconds > 2.0:
@@ -153,9 +170,44 @@ func follow_float(mission: int) -> void:
 					check(contact["color"] == FlightHud.RED, "Hostile contacts match the radar key")
 			await capture("float")
 		await physics_frame
-	check(sampling and (not test_reentry or left_field), "Sampling acquired after the approach")
-	steering.pressed = false
-	pilot.handle_mouse(steering)
-	for action in actions:
-		Input.action_release(action)
+	check(sampling and (not test_reentry or reacquired), "Sampling acquired after the approach")
 	print("Sample end / frame ", Engine.get_frames_drawn(), " / hull ", pilot.hull)
+
+
+## Stay in live combat during Sato's discovery and Brell's next assignment.
+## Boost away from the float, then fly toward the Frontier gate.
+func return_to_gate() -> void:
+	var pilot := client.player
+	var gate := SectorMaps.gate_position(SectorMaps.LAST_LIGHT, 3)
+	var start := pilot.position.distance_to(gate)
+	var radio := client.story_sites.radio
+	var heard: Array[String] = []
+	var rate := Engine.physics_ticks_per_second
+	Input.action_press("boost")
+	for tick in 21 * rate:
+		if not pilot.alive:
+			break
+		if radio.playing and radio.stream.resource_path not in heard:
+			heard.append(radio.stream.resource_path)
+			print("Return radio / frame ", Engine.get_frames_drawn(), " / ", heard.back().get_file())
+		if tick == 3 * rate:
+			Input.action_release("boost")
+		var heading := pilot.position.direction_to(gate)
+		fly_toward(heading, heading)
+		if tick == rate:
+			await capture("sample")
+		if tick % (3 * rate) == 0:
+			print("Return / frame ", Engine.get_frames_drawn(), " / hull ", pilot.hull, " / distance ", pilot.position.distance_to(gate))
+		await physics_frame
+	Input.action_release("boost")
+	for action in THRUST:
+		Input.action_release(action)
+	pilot.release_mouse()
+	# Accelerated headless simulations can finish ahead of the audio clock.
+	if DisplayServer.get_name() != "headless" and "--mix-audio" in OS.get_cmdline_user_args():
+		var closing := StoryRadio.line(Story.STEPS[Story.index("yellow_flag")], "done")
+		var briefing := StoryRadio.line(Story.STEPS[Story.index("snow_line")], "briefing")
+		check(heard.slice(-2) == [closing, briefing] and not radio.playing and radio.transmission.is_empty(), "Hear Sato and Brell in full on the way out")
+	check(pilot.alive and pilot.hull > 0.0 and pilot.position.distance_to(gate) < start - 700.0, "Escape toward the Frontier while the next briefing plays")
+	print("Departure / hull ", pilot.hull, " / distance ", pilot.position.distance_to(gate))
+	await capture("departure")
