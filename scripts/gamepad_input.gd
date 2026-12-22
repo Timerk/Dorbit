@@ -67,6 +67,12 @@ func _ready() -> void:
 				sector.set_paused(true))
 
 
+## Releases that happen while another window has focus never arrive.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		release_all()
+
+
 func _exit_tree() -> void:
 	release_all()
 	flying = false
@@ -154,6 +160,10 @@ func press(code: int) -> void:
 	held[code] = ""
 	if capture.is_valid():
 		capture.call(code)
+		return
+	if not sector.settings_menu.pending_action.is_empty():
+		# A keyboard rebind is listening; a controller can only cancel it.
+		tap(KEY_ESCAPE)
 		return
 	if code == GamepadBindings.MENU:
 		menu_button()

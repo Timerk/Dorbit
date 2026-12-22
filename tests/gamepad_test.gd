@@ -232,6 +232,11 @@ func check_rebinding() -> void:
 	await tap(JOY_BUTTON_START)
 	check(card.pending.is_empty() and sector.settings.gamepad.code_for("repair") == G.DEFAULTS["repair"], "Start cancels a rebind")
 	check(menu.binding_buttons["fire"].text == "Space", "The keyboard list keeps showing keys")
+	navigation.focus(menu.binding_buttons["fire"])
+	await tap(JOY_BUTTON_A)
+	check(menu.pending_action == "fire", "A can start a keyboard rebind")
+	await tap(JOY_BUTTON_A)
+	check(menu.pending_action.is_empty() and sector.settings.bindings["fire"] == KEY_SPACE and menu.panel.visible, "A controller button cancels it without binding a key")
 	var saved := GameSettings.new()
 	saved.load_from()
 	check(saved.gamepad.code_for("rocket") == JOY_BUTTON_Y and saved.gamepad.invert_y and saved.bindings == sector.settings.bindings, "Controller changes are saved without touching the keyboard bindings")
@@ -307,6 +312,10 @@ func check_flight() -> void:
 	check(Input.is_action_pressed("boost"), "LT holds boost")
 	await axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
 	check(not Input.is_action_pressed("boost"), "Releasing LT ends boost")
+	await axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	sector.gamepad.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not Input.is_action_pressed("boost"), "Losing window focus releases held buttons")
+	await axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
 	await axis(JOY_AXIS_LEFT_Y, -1.0)
 	await tap(JOY_BUTTON_LEFT_STICK)
 	check(sector.read_cruise(), "L3 engages cruise and keeps it while thrusting")
@@ -477,7 +486,6 @@ func check_layout() -> void:
 
 func check_restore() -> void:
 	await tap(JOY_BUTTON_START)
-	sector.gamepad.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	Input.joy_connection_changed.emit(GamepadInput.device, false)
 	check(not GamepadInput.active and sector.paused, "Losing the controller pauses and returns to the keyboard")
 
