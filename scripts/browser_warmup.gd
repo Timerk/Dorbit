@@ -353,6 +353,8 @@ func add_probes() -> void:
 		sector.add_child(probe)
 		probe.global_position = view * (PROBE_VIEW + Vector3((i - (kinds.size() - 1) * 0.5) * PROBE_SPACING, 0.0, 0.0))
 		probes.append(probe)
+		HullFracture.prepare(probe) # Its first kill then breaks without a mesh readback.
+	HullFracture.prepare(sector.player.model)
 	for i in probe_factories.size():
 		var extra := probe_factories[i].call() as Node3D
 		if extra == null:
