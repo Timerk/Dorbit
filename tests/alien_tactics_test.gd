@@ -37,6 +37,7 @@ func run() -> void:
 	scouts()
 	perimeter()
 	resume()
+	pursuit()
 	cover()
 	for gate: String in GalaxyGates.ORDER:
 		var info := GalaxyGates.info(gate)
@@ -176,6 +177,36 @@ func resume() -> void:
 	var pulled := scout.position.distance_to(scout.home_position)
 	check(scout.returning and pulled >= leash * 1.9 and pulled <= leash * 2.1, "A hunt gives up at twice the leash (%.0f m)" % pulled)
 	scout.free()
+
+
+func pursuit() -> void:
+	for kind in ["Scout", "Sentinel", "Heavy"]:
+		arena.map_rosters[pilot.map_id].clear()
+		var enemy := spawn(kind, 8)
+		var stats := enemy.tuning()
+		enemy.max_hull = 1000000.0
+		enemy.hull = enemy.max_hull
+		pilot.position = enemy.position + Vector3.FORWARD * (float(stats["detection"]) - 5.0)
+		var fastest := 0.0
+		for tick in 60:
+			enemy.fly(DT, pilot, Vector3.ZERO)
+			fastest = maxf(fastest, enemy.velocity.length())
+		check(fastest <= float(stats["speed"]) + 0.1, kind + " closes at its ordinary speed until it is hit")
+		for tick in 180:
+			pilot.position = enemy.position + Vector3.FORWARD * 300.0
+			if tick % 45 == 0:
+				enemy.take_damage(1.0, pilot)
+			enemy.tick_combat(DT)
+			enemy.fly(DT, pilot, Vector3.ZERO)
+		check(absf(enemy.velocity.length() - float(stats["pursuit"])) < 0.5, kind + " sprints at a pilot firing from beyond its range")
+		pilot.position = enemy.position + Vector3.FORWARD * enemy.laser_range * 0.8
+		for tick in 120:
+			pilot.position = enemy.position + Vector3.FORWARD * enemy.laser_range * 0.8
+			enemy.tick_combat(DT)
+			enemy.fly(DT, pilot, Vector3.ZERO)
+		check(enemy.velocity.length() <= float(stats["speed"]) + 0.1, kind + " drops back to its ordinary speed within range")
+		enemy.free()
+	arena.map_rosters[pilot.map_id].clear()
 
 
 func cover() -> void:
