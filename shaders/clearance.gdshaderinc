@@ -27,7 +27,8 @@ bool crumbled(vec3 delta, vec3 eye, float lump, vec2 pixel) {
 }
 
 // The eye within the rock's unit volume. W is 0 when the rock is too far away for
-// the hull to have opened it.
+// the hull to have opened it, otherwise 1 plus the share of solid rock around the
+// eye: about a half at a wall, 1 well inside.
 vec4 rock_eye(mat4 model, vec3 eye) {
 	if (rock_size.x <= 0.0) {
 		return vec4(0.0);
@@ -37,20 +38,41 @@ vec4 rock_eye(mat4 model, vec3 eye) {
 	vec3 local = vec3(dot(away, model[0].xyz), dot(away, model[1].xyz), dot(away, model[2].xyz)) / (size * size);
 	vec3 unit = (local - rock_from) / rock_size;
 	vec3 gap = max(abs(unit - 0.5) - 0.5, vec3(0.0)) * rock_size * size;
-	return vec4(unit, length(gap) < 50.0 ? 1.0 : 0.0);
+	if (length(gap) >= 50.0) {
+		return vec4(0.0);
+	}
+	vec3 reach = 12.0 / (rock_size * size);
+	float around = 0.0;
+	for (int i = 0; i < 14; i++) {
+		vec3 way = i < 8 ? vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1)) * 1.16 - 0.58 : vec3(0.0);
+		if (i >= 8) {
+			way[(i - 8) / 2] = (i & 1) == 0 ? 1.0 : -1.0;
+		}
+		vec3 at = unit + way * reach;
+		vec3 out_of = abs(at - 0.5);
+		if (max(out_of.x, max(out_of.y, out_of.z)) < 0.5) {
+			around += smoothstep(0.3, 0.7, textureLod(rock_volume, at, 0.0).r);
+		}
+	}
+	return vec4(unit, 1.0 + around / 14.0);
 }
 
 // Once the near face has crumbled, the far folds of the same rock would hang in
-// the view as black shards. Drop whatever has solid rock in front of it.
+// the view as black shards. Drop whatever has solid rock in front of it, and the
+// entire rock while the eye is inside: near its far wall little rock is left ahead.
 bool buried(vec4 eye, vec3 point, float range_m, vec2 pixel) {
 	if (eye.w < 0.5) {
 		return false;
 	}
 	vec3 unit = (point - rock_from) / rock_size;
 	float grain = screen_grain(pixel);
+	float inside = eye.w - 1.0;
+	if (smoothstep(0.27, 0.58, inside) > grain) {
+		return true;
+	}
 	float thick = 0.0;
 	for (int i = 0; i < 14; i++) {
 		thick += smoothstep(0.55, 0.95, texture(rock_volume, mix(eye.xyz, unit, (float(i) + grain) / 14.0)).r);
 	}
-	return thick / 14.0 * range_m > mix(9.0, 20.0, grain);
+	return thick / 14.0 * range_m > mix(9.0, 20.0, grain) * mix(1.0, 0.3, smoothstep(0.1, 0.45, inside));
 }
