@@ -18,7 +18,8 @@ def limits():
 
 
 def main(bwrap, engine):
-    allowed = {"input_buffer.gd", "hunting_contracts.gd", "damage.gd", "flight.gd", "probe.gd", "project.godot"}
+    allowed = {"input_buffer.gd", "hunting_contracts.gd", "damage.gd", "flight.gd", "probe.gd", "project.godot",
+               "archive.gd", "freight.gd", "orders.gd", "refinery.gd", "rewards.gd", "session.gd", "terminal.gd"}
     files = json.load(sys.stdin)
     if not files.keys() <= allowed:
         raise ValueError("Invalid project path")
