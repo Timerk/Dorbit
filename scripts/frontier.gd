@@ -28,11 +28,11 @@ const SET_PIECE := [
 	["nodule", Vector3(-270, -1, 630), Vector3(40, 42, -28), 61.0],
 	["reed", Vector3(-246, 78, 618), Vector3(-8, -90, 10), 0.83],
 	# A split shell near the M3 run, flanked by two leaning blades.
-	["shell", Vector3(195, -333, -621), Vector3(0, 35, -15), 133.0],
-	["lancet", Vector3(249, -278, -626), Vector3(15, 58, 14), 125.0],
-	["lancet", Vector3(138, -333, -604), Vector3(19, -6, -9), 94.0],
-	["core", Vector3(177, -392, -553), Vector3(12, 0, 54), 74.0],
-	["reed", Vector3(236, -335, -594), Vector3(5, 80, 16), 1.18],
+	["shell", Vector3(301, -175, -706), Vector3(0, 35, -15), 133.0],
+	["lancet", Vector3(355, -120, -711), Vector3(15, 58, 14), 125.0],
+	["lancet", Vector3(244, -175, -689), Vector3(19, -6, -9), 94.0],
+	["core", Vector3(283, -234, -638), Vector3(12, 0, 54), 74.0],
+	["reed", Vector3(342, -177, -679), Vector3(5, 80, 16), 1.18],
 	["shell", Vector3(567, 148, -53), Vector3(16, 67, 41), 108.0],
 	["flake", Vector3(509, 215, -27), Vector3(-22, 107, -28), 92.0],
 	["lancet", Vector3(585, 247, -15), Vector3(16, -24, 31), 128.0],
@@ -42,18 +42,19 @@ const SET_PIECE := [
 	["lancet", Vector3(755, -425, -164), Vector3(-12, -54, -24), 134.0],
 	["flake", Vector3(702, -528, -133), Vector3(34, 55, 24), 145.0],
 	["reed", Vector3(795, -464, -147), Vector3(-6, -12, -16), 1.14],
-	# A broken lip above the southern ridge, seen from above and from the hub.
+	# Keep the curved lip high for the view down into the field. Its
+	# splintered edge frames the opposite side of the southern opening.
 	["shell", Vector3(-170, 322, 562), Vector3(-17, 44, -33), 126.0],
-	["lancet", Vector3(-185, 366, 548), Vector3(-11, 64, -35), 139.0],
-	["flake", Vector3(-206, 306, 530), Vector3(-41, 18, 19), 93.0],
 	["reed", Vector3(-179, 342, 541), Vector3(-8, 41, -21), 0.93],
+	["lancet", Vector3(251, -112, 571), Vector3(-11, 119, 32), 139.0],
+	["flake", Vector3(263, -172, 553), Vector3(-41, 101, -19), 93.0],
 ]
 # Each group has one dominant break with a trail of smaller shells and ash.
 # Centre, spread, radius of leading piece, number of large pieces.
 const BANKS := [
 	[Vector3(-382, -248, -415), Vector3(210, 115, 230), 56.0, 4],
 	[Vector3(-245, 76, 630), Vector3(190, 140, 180), 49.0, 3],
-	[Vector3(198, -361, -664), Vector3(190, 140, 170), 50.0, 3],
+	[Vector3(304, -203, -749), Vector3(190, 140, 170), 50.0, 3],
 	[Vector3(775, -248, -61), Vector3(200, 125, 193), 48.0, 3],
 	[Vector3(-1040, -245, 180), Vector3(240, 150, 260), 135.0, 8],
 	[Vector3(-1260, -315, 995), Vector3(365, 170, 230), 168.0, 7],
@@ -159,6 +160,7 @@ static func material(kind: String, passable := false) -> ShaderMaterial:
 		finish.set_shader_parameter("wear", load(ART + kind + "-wear.webp"))
 		finish.set_shader_parameter("relief", load(ART + kind + "-relief.webp"))
 		finish.set_shader_parameter("stone_normal", load(HuntingLane.ART + "basalt-normal.webp"))
+		finish.set_shader_parameter("stone_mask", load(HuntingLane.ART + "basalt-mask.webp"))
 		HuntingLane.fit_shell(finish, body(kind))
 	finish.set_shader_parameter("stone", load(HuntingLane.ART + "basalt-albedo.webp"))
 	finish.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(3) * PI / 180.0).z)
