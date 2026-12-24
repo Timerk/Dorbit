@@ -434,8 +434,11 @@ Use the [player guide](docs/PLAYING.md) and the check commands in [Validation](#
 ### Agent evaluation
 
 Use `$eval-dorbit` in Codex or `/eval-dorbit` in Claude Code to prepare and
-score six offline tasks covering rewards, targeting, progression, performance
-and a small UI edit. The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
+score six recorded tasks, three focused Godot probes or three advanced coding
+tasks. The advanced suite covers multiplayer input, contract payouts and
+multi-file combat changes. It runs candidate code inside the candidate's
+disposable sandbox and requires patch review.
+The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
 can pair each task with a copy of `verify-dorbit` from a local Git revision.
 Candidates run in separate sessions. CI tests the grader without calling models.
 

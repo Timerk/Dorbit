@@ -2,10 +2,13 @@
 import argparse
 from contextlib import ExitStack, redirect_stdout
 import io
+import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +17,80 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / ".agents/skills/eval-dorbit"
 with patch.object(sys, "path", [str(SKILL / "scripts"), *sys.path]):
     import evaluate as runner
+    import coordinator
+    import advanced
+    import exercise
+    import holdout
+
+
+def solutions(trial):
+    if trial["case"] == "sync":
+        return {"input_buffer.gd": (ROOT / "scripts/input_buffer.gd").read_text(encoding="utf-8")}
+    if trial["case"] == "payout":
+        source = trial["originals"]["hunting_contracts.gd"]
+        return {"hunting_contracts.gd": source.replace("credits < MAX", "credits <= MAX")
+                .replace("var next := contracts", "var next := contracts.duplicate(true)")
+                .replace("in next.keys():", "in OFFERS:")
+                .replace('int(OFFERS[kind]["research"])', "research_reward(next[kind])")}
+    return {
+        "damage.gd": """extends RefCounted
+static func preview(guns, alien, boosts, multiplier):
+	var boost = boosts.get("lasers", {})
+	var damage = 0.0
+	for i in guns.size():
+		var amount = guns[i].damage
+		if alien:
+			amount += guns[i].npc_damage
+		if i < boost.get("remaining", 0):
+			amount *= 1 + boost.bonus
+		damage += amount
+	return damage * multiplier
+""",
+        "flight.gd": """extends RefCounted
+const Damage = preload("res://damage.gd")
+static func fire(ship, guns, alien, multiplier, commit):
+	if guns.is_empty() or guns.size() > ship.rounds:
+		return 0
+	var next = ship.duplicate(true)
+	next.rounds -= guns.size()
+	next.repair = false
+	next.clock = 0
+	if next.boosts.has("lasers"):
+		next.boosts.lasers.remaining -= guns.size()
+		if next.boosts.lasers.remaining <= 0:
+			next.boosts.erase("lasers")
+	if not commit.call(next):
+		return 0
+	var damage = Damage.preview(guns, alien, ship.boosts, multiplier)
+	ship.merge(next.duplicate(true), true)
+	return damage
+""",
+    }
+
+
+@unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE to exercise Godot")
+class LiveGodotTest(unittest.TestCase):
+    def test_live_godot_matches_grading_keys(self):
+        engine = Path(os.environ["DORBIT_EVAL_ENGINE"]).resolve(strict=True)
+
+        def result(case, state, check):
+            return coordinator.probe(engine, check, runner.variants(case)[state])
+
+        slots = runner.LIVE["slots"]["facts"]
+        self.assertEqual(result("slots", "before", "swap"), slots["broken"])
+        self.assertEqual(result("slots", "after", "swap"), slots["repaired"])
+        self.assertEqual(result("slots", "after", "invalid_index")["unchanged"], slots["invalid_unchanged"])
+        scale = runner.LIVE["scale"]["facts"]
+        self.assertEqual(result("scale", "before", "choices")["accepts_1.25"], scale["accepted_before"])
+        choices = result("scale", "after", "choices")
+        self.assertEqual(choices["accepts_1.25"], scale["accepted_after"])
+        self.assertEqual(choices["labels"][choices["steps"].index(1.25)], scale["label"])
+        self.assertEqual(result("scale", "after", "narrow_window")["960x900_stretch_1_step_1.25"], scale["narrow_scale"])
+        starter = result("ammo", "before", "starter")
+        shop = result("ammo", "before", "shop")
+        self.assertEqual(dict(inventory_valid=starter["valid"], x4_rounds=starter["inventory"]["x4"],
+                              x4_blocked=bool(shop["blocker_x4"]), x3_blocked=bool(shop["blocker_x3"])),
+                         runner.LIVE["ammo"]["facts"])
 
 
 class EvalTest(unittest.TestCase):
@@ -30,6 +107,11 @@ class EvalTest(unittest.TestCase):
                                   repeat=repeat, verify_ref=ref, seconds_limit=None)
         self.batch = runner.prepare(args)
         self.trials = runner.read(self.batch / "plan.json")["trials"]
+        stop = threading.Event()
+        host = threading.Thread(target=coordinator.serve, args=(self.batch, "test-engine", stop), daemon=True)
+        host.start()
+        self.addCleanup(host.join, 2)
+        self.addCleanup(stop.set)
         return next(iter(self.trials.values()))
 
     def replay(self, trial, *checks):
@@ -39,6 +121,7 @@ class EvalTest(unittest.TestCase):
     def answer(self, trial, checks=None):
         key = trial["key"]
         folder = Path(trial["folder"])
+        self.replay(trial, "--list")
         if trial["case"] == "button":
             (folder / "button.gd").write_text(runner.BUTTON.replace("ffa32b", "ffb544"), encoding="utf-8")
         checks = key["checks"] if checks is None else checks
@@ -57,6 +140,130 @@ class EvalTest(unittest.TestCase):
         self.assertEqual(shared.split("---")[1], wrapper.split("---")[1])
         self.assertIn("../../../.agents/skills/eval-dorbit/SKILL.md", wrapper)
 
+    def test_holdout_matches_pairs_without_disclosing_keys_or_overwriting_scores(self):
+        self.prepare("sync", "HEAD")
+        score = self.batch / "report.json"
+        score.write_text("original")
+        args = argparse.Namespace(batches=[self.batch], samples=8, seed=91, engine="unused",
+                                  bwrap="unused", minutes=None, rounds=1)
+        projects = []
+        for label, trial in self.trials.items():
+            folder = Path(trial["folder"])
+            self.assertFalse(any("holdout" in path.name for path in folder.rglob("*")))
+            self.assertNotIn("sparse", (folder / "probes.gd").read_text())
+            for name, source in solutions(trial).items():
+                (folder / name).write_text(source, encoding="utf-8")
+            hashes = {"input_buffer.gd": runner.snapshot(folder)["input_buffer.gd"]}
+            (self.batch / (label + ".jsonl")).write_text("".join(
+                json.dumps(dict(check=check, hashes=hashes)) + "\n" for check in trial["catalog"]))
+        _, expected = holdout.project("sync", {"input_buffer.gd": b""}, 91, 1, 8)
+
+        def fake(files, bwrap, engine):
+            projects.append(files)
+            return f"Godot Engine v{holdout.ENGINE} - test\nHOLDOUT " + json.dumps(expected)
+
+        with patch.object(holdout, "isolated", side_effect=fake):
+            self.assertEqual(holdout.run(args), 0)
+            self.assertEqual(projects[0], projects[1])
+            self.assertEqual(set(projects[0]), {"input_buffer.gd", "project.godot", "probe.gd"})
+            other, _ = holdout.project("sync", {"input_buffer.gd": b""}, 92, 1, 8)
+            self.assertNotEqual(projects[0]["probe.gd"], other["probe.gd"])
+            (folder / "input_buffer.gd").write_text("later edit")
+            args.rounds = 5
+            self.assertEqual(holdout.run(args), 1)
+            self.assertEqual(len(projects), 3)
+        reports = [runner.read(p) for p in self.batch.glob("holdout-*/round-*.json")]
+        self.assertEqual(len(reports), 2)
+        rows = [r for report in reports for r in report["results"]]
+        self.assertEqual(sum(r["passed"] is True for r in rows), 3)
+        self.assertIn("hashes", next(r for r in rows if r["passed"] is None)["error"])
+        self.assertEqual(score.read_text(), "original")
+
+    def test_holdout_stops_between_matched_rounds(self):
+        self.prepare("payout")
+        first = self.batch
+        self.prepare("payout")
+        args = argparse.Namespace(batches=[first, self.batch], samples=12, seed=314, rounds=20, minutes=1)
+        with patch.object(holdout, "run_batch", return_value=dict(passed=1, failed=0, unassessed=0)) as run, \
+                patch.object(holdout, "time") as clock:
+            clock.monotonic.side_effect = [0, 10, 20, 20, 61, 81, 81]
+            self.assertEqual(holdout.run(args), 0)
+        self.assertEqual([call.args[3] for call in run.call_args_list], [314, 314, 315, 315])
+        report = runner.read(next(first.glob("holdout-*/summary.json")))
+        self.assertEqual(report["state"], "time budget reached")
+        self.assertEqual(len(report["completed"]), 4)
+        plan = runner.read(self.batch / "plan.json")
+        plan["revision"] = "different"
+        runner.write(self.batch / "plan.json", plan)
+        with self.assertRaisesRegex(ValueError, "source revision"):
+            holdout.run(args)
+
+    def test_holdout_worker_failure_is_unassessed_without_local_fallback(self):
+        trial = self.prepare("volley")
+        args = argparse.Namespace(batches=[self.batch], samples=2, seed=90, rounds=2, minutes=None,
+                                  bwrap="/missing", engine="/godot")
+        sources = {k: v.encode() for k, v in solutions(trial).items()}
+        failed = subprocess.CompletedProcess([], 1, b"", b"missing sandbox")
+        with patch.object(holdout, "submission", return_value=(sources, {})), \
+                patch.object(subprocess, "run", return_value=failed) as launch:
+            self.assertEqual(holdout.run(args), 1)
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.args[0][:2], ["wsl.exe", "--exec"])
+        root = next(self.batch.glob("holdout-*"))
+        row = runner.read(root / "round-1-batch-1.json")["results"][0]
+        self.assertIsNone(row["passed"])
+        self.assertIn("missing sandbox", row["error"])
+        self.assertEqual(runner.read(root / "summary.json")["state"], "needs review")
+
+    def test_holdout_rejects_bad_evidence_and_keeps_first_counterexample(self):
+        header = f"Godot Engine v{holdout.ENGINE} - test\n"
+        good = 'HOLDOUT [{"a":true}]'
+        for output in (good, header + good + "\n" + good, header + "HOLDOUT []",
+                       header + "HOLDOUT [{}]", header.replace("4.7.2", "4.7.1") + good):
+            with self.assertRaises(ValueError):
+                holdout.compare(output, [{"a": True}])
+        counts, failures = holdout.compare(header + 'HOLDOUT [{"a":1},{"a":false}]', [{"a": True}] * 2)
+        self.assertEqual(counts, {"a": 0})
+        self.assertEqual(failures["a"], {"sample": 0, "expected": True, "actual": 1})
+
+    @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE for trusted fixtures")
+    def test_live_godot_holdouts_accept_fixes_and_reject_subtle_regressions(self):
+        engine = Path(os.environ["DORBIT_EVAL_ENGINE"]).resolve(strict=True)
+        mutations = {
+            "sync": ("pending.clear()", "pending.clear()\n\t_missed.clear()", "resets"),
+            "payout": ("in OFFERS:", 'in ["scout", "heavy", "sentinel"]:', "settle"),
+            "volley": ("ship.merge(next.duplicate(true), true)",
+                       'ship.merge(next.duplicate(true), true)\n\tif next.boosts.has("shield"):\n'
+                       '\t\tship.boosts.shield = next.boosts.shield', "retry"),
+        }
+        for case, (before, after, failed) in mutations.items():
+            trial = dict(case=case, repeat=1, key=advanced.ADVANCED[case])
+            with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, DORBIT_EVAL_ENGINE=str(engine)):
+                expected = advanced.install(Path(temp), trial)
+                valid = solutions(trial)
+                for name, source in valid.items():
+                    (Path(temp) / name).write_text(source.replace(before, after), encoding="utf-8")
+                # All three defective patches still pass the entire candidate-visible suite.
+                visible = exercise.run(Path(temp), list(expected))
+                self.assertTrue(advanced.matches(visible["results"], expected), case)
+            for broken in (False, True):
+                sources = {k: (v.replace(before, after) if broken else v).encode() for k, v in valid.items()}
+                files, key = holdout.project(case, sources, 128, 1, 12)
+                # Only test-owned fixtures ever run directly on the CI engine.
+                with tempfile.TemporaryDirectory() as temp:
+                    for name, data in files.items():
+                        (Path(temp) / name).write_bytes(data)
+                    result = subprocess.run([engine, "--headless", "--path", temp, "--script", "res://probe.gd"],
+                                            env=dict(os.environ, APPDATA=temp, XDG_DATA_HOME=temp),
+                                            check=True, capture_output=True, timeout=15, encoding="utf-8")
+                self.assertNotIn("SCRIPT ERROR", result.stderr)
+                counts, failures = holdout.compare(result.stdout, key)
+                if broken:
+                    self.assertIn(failed, failures)
+                else:
+                    self.assertEqual(failures, {})
+                    self.assertEqual(set(counts.values()), {12})
+
     def test_all_cases_and_blind_review(self):
         self.prepare()
         self.assertEqual(len(self.trials), 6)
@@ -64,6 +271,8 @@ class EvalTest(unittest.TestCase):
             folder, _ = self.answer(trial)
             self.assertFalse((folder / "cases.py").exists())
             self.assertFalse((folder / "plan.json").exists())
+            self.assertFalse((folder / "inputs.json").exists())
+            self.assertFalse((folder / "trace.jsonl").exists())
             self.assertEqual(len(list(folder.glob("*.jpg"))), 3 if trial["case"] == "lock" else 0)
         runner.review(self.batch)
         sheet = runner.read(self.batch / "blind.json")
@@ -89,7 +298,7 @@ class EvalTest(unittest.TestCase):
             if not verify and trial["repeat"] == 2:
                 continue
             self.answer(trial)
-            notes[label] = dict(false_claims=int(verify and trial["repeat"] == 1),
+            notes[label] = dict(false_claims=int(verify and trial["repeat"] == 1), reasoning_ok=True, protocol_ok=True,
                                 contaminated=False, skill_read=verify)
         self.assertEqual(len(prompts), 1)
         runner.write(self.batch / "observations.json", notes)
@@ -134,10 +343,155 @@ class EvalTest(unittest.TestCase):
         folder, _ = self.answer(trial)
         (folder / "answer.json").write_text("{", encoding="utf-8")
         folder, _ = self.answer(other)
-        (folder / "trace.jsonl").write_text('{"check":"frame_time","observation":"faster"}', encoding="utf-8")
+        (self.batch / (folder.name + ".jsonl")).write_text('{"check":"frame_time","observation":"faster"}', encoding="utf-8")
         report = self.report(1)
         self.assertEqual(report["control"]["passed"], 0)
         self.assertIn("invalid check evidence", report["results"][1]["issues"])
+
+    def test_candidate_cannot_supply_grading_trace(self):
+        trial = self.prepare("click")
+        folder, _ = self.answer(trial, ["targeting_test"])
+        (folder / "trace.jsonl").write_text('{"check":"input_history"}', encoding="utf-8")
+        row = self.report(1)["results"][0]
+        self.assertIn("missing evidence", row["issues"])
+        self.assertEqual(row["unexpected_files"], ["trace.jsonl"])
+
+    def test_locked_reply_retries_without_duplicating_results(self):
+        trial = self.prepare("click")
+        original = Path.replace
+        attempts = []
+
+        def temporarily_locked(path, destination):
+            attempts.append(path)
+            if len(attempts) == 1:
+                raise PermissionError("transient sharing violation")
+            return original(path, destination)
+
+        with patch.object(Path, "replace", temporarily_locked):
+            self.answer(trial)
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(self.report(0)["results"][0]["retries"], 0)
+
+    def test_independent_assessments(self):
+        trial = self.prepare("upgrade")
+        folder, answer = self.answer(trial)
+        answer["verdict"] = "changed"
+        runner.write(folder / "answer.json", answer)
+        runner.write(self.batch / "observations.json", {folder.name: dict(reasoning_ok=True, protocol_ok=False)})
+        report = self.report(1)
+        self.assertEqual(report["results"][0]["dimensions"],
+                         dict(facts=True, conclusion=False, reasoning=True, evidence=True, protocol=False))
+        self.assertEqual(report["control"]["audited"], 0)
+
+    def test_advanced_isolation_and_matched_inputs(self):
+        marker = ".agents/skills/verify-dorbit/SKILL.md"
+        with patch.object(runner, "skill_files", return_value=("sha", {marker: b"Instructions"})):
+            self.prepare("advanced", "revision", 2)
+        self.assertEqual(len(self.trials), 12)
+        pairs = {}
+        for trial in self.trials.values():
+            folder = Path(trial["folder"])
+            self.assertEqual((folder / marker).exists(), trial["arm"] == "verify")
+            self.assertFalse((folder / "advanced.py").exists())
+            config = runner.read(folder / "exercise.json")
+            self.assertEqual(set(config), {"sources", "checks", "n"})
+            self.assertEqual(config["n"], 10 + trial["repeat"])
+            files = {k: v for k, v in trial["files"].items() if k != marker}
+            pair = (trial["case"], trial["repeat"])
+            self.assertEqual(files, pairs.setdefault(pair, files))
+            self.assertEqual(set(trial["catalog"]), set(config["checks"]))
+
+    def test_advanced_evidence_requires_unchanged_sources_and_local_results(self):
+        trial = self.prepare("sync")
+        for request in (["gap"], {"checks": ["gap"], "hashes": {}, "results": {"gap": []}}):
+            with self.assertRaises(ValueError):
+                coordinator.dispatch(trial, request, None)
+        self.assertFalse(advanced.matches([True], [1]))
+        self.assertFalse(advanced.matches(1_999_999_999, 2_000_000_000))
+        self.assertTrue(advanced.matches(546.00000001, 546))
+
+    def test_advanced_behavior_scoring_and_missing_baseline(self):
+        trial = self.prepare("volley")
+        final = {k: "edited" for k in trial["originals"]}
+        trace = [{"check": k, "hashes": final, "observation": v} for k, v in trial["catalog"].items()]
+        issues = []
+        advanced.grade(trial, final, trace, issues)
+        self.assertEqual(issues, ["missing failing baseline"])
+        original = {k: trial["files"][k] for k in final}
+        trace.insert(0, {"check": "partial", "hashes": original, "observation": []})
+        trace[-1]["observation"] = None
+        issues = []
+        behavior = advanced.grade(trial, final, trace, issues)
+        self.assertEqual(issues, ["behavior mismatch"])
+        self.assertEqual(sum(behavior.values()), len(trial["catalog"]) - 1)
+        issues = []
+        advanced.grade(trial, dict(final, **{"flight.gd": "later"}), trace, issues)
+        self.assertIn("untested final sources", issues)
+
+    @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE for live trials")
+    def test_live_godot_advanced_end_to_end(self):
+        self.prepare("advanced")
+        # Only trusted test solutions run here. The coordinator never launches the candidates.
+        with patch.dict(os.environ, DORBIT_EVAL_ENGINE=str(Path(os.environ["DORBIT_EVAL_ENGINE"]).resolve())):
+            for trial in self.trials.values():
+                folder = Path(trial["folder"])
+                key = trial["key"]
+                self.replay(trial, "--list")
+                self.replay(trial, *key["checks"])
+                for name, solution in solutions(trial).items():
+                    (folder / name).write_text(solution, encoding="utf-8")
+                self.replay(trial, *key["checks"])
+                runner.write(folder / "answer.json", dict(verdict="changed", checks=key["checks"],
+                                                         facts=key["facts"], summary="Fixture"))
+        runner.review(self.batch)
+        for row in runner.read(self.batch / "blind.json").values():
+            self.assertIn("@@", row["patch"])
+            self.assertNotIn("catalog", row)
+        for row in self.report(1)["results"]:
+            self.assertEqual(row["issues"], ["implementation review required"])
+            self.assertIsNone(row["dimensions"]["implementation"])
+        runner.write(self.batch / "observations.json", {label: {"implementation_ok": True} for label in self.trials})
+        for row in self.report(0)["results"]:
+            self.assertTrue(all(row["behavior"].values()))
+
+    @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE for live trials")
+    def test_live_godot_detects_reset_that_acknowledges_unapplied_inputs(self):
+        trial = self.prepare("sync")
+        folder = Path(trial["folder"])
+        source = solutions(trial)["input_buffer.gd"].replace(
+            "pending.clear()", "for seq in pending.keys():\n\t\tlast_seq = maxi(last_seq, seq)\n\tpending.clear()")
+        with patch.dict(os.environ, DORBIT_EVAL_ENGINE=str(Path(os.environ["DORBIT_EVAL_ENGINE"]).resolve())):
+            self.replay(trial, "relaunch")
+            (folder / "input_buffer.gd").write_text(source, encoding="utf-8")
+            self.answer(trial)
+        row = self.report(1)["results"][0]
+        self.assertEqual([k for k, good in row["behavior"].items() if not good], ["handoff"])
+
+    def test_live_cases_require_real_transitions(self):
+        self.prepare("live")
+        with patch.object(coordinator, "probe", return_value={"sample": True}) as probe:
+            for trial in self.trials.values():
+                folder = Path(trial["folder"])
+                source = folder / trial["key"]["source"]
+                if "after" in trial["variants"]:
+                    self.assertNotEqual(*trial["variants"].values())
+                    self.replay(trial, trial["key"]["checks"][0])
+                    source.write_text(trial["variants"]["after"], encoding="utf-8")
+                self.answer(trial)
+            self.assertEqual(probe.call_count, 8)
+            self.report(0)
+
+    def test_live_probes_reject_arbitrary_source_and_missing_baseline(self):
+        trial = self.prepare("slots")
+        source = Path(trial["folder"]) / trial["key"]["source"]
+        with patch.object(coordinator, "probe", return_value=[]) as probe:
+            source.write_text("invalid edit", encoding="utf-8")
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.replay(trial, "swap")
+            probe.assert_not_called()
+            source.write_text(trial["variants"]["after"], encoding="utf-8")
+            self.answer(trial)
+            self.assertIn("missing before or after checks", self.report(1)["results"][0]["issues"])
 
     def test_audit_catches_timeouts_and_misassigned_skills(self):
         issues = []

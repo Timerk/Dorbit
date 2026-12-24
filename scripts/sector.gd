@@ -256,6 +256,7 @@ func setup_settings() -> void:
 	client_only = client_only and not offline
 	if not dedicated_server:
 		settings.load_from()
+		HudPalette.apply(settings.accessibility)
 		# A first desktop start picks a preset for this GPU; the browser keeps
 		# its light defaults and headless tests keep the documented defaults.
 		if settings.fresh and not browser and DisplayServer.get_name() != "headless":

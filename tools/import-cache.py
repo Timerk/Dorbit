@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Reuse only imports whose source, settings, dependencies and context match."""
 import argparse
+from collections import Counter
 from contextlib import contextmanager
 import errno
 import hashlib
@@ -102,6 +103,19 @@ def inputs(project: Path) -> dict:
     return {'version': VERSION, 'context': context(project), 'resources': resources}
 
 
+def partitions(snapshot: dict) -> tuple[dict, dict]:
+    """Keep the original context and full dependency fingerprints in both keys."""
+    general, aliens = {}, {}
+    for source, fingerprint in snapshot['resources'].items():
+        bucket = aliens if source.startswith('assets/aliens/') else general
+        bucket[source] = fingerprint
+    return dict(snapshot, resources=general), dict(snapshot, resources=aliens)
+
+
+def cache_key(snapshot: dict) -> str:
+    return digest(json.dumps(snapshot, sort_keys=True).encode())
+
+
 def read_manifest(cache: Path) -> dict:
     try:
         manifest = json.loads((cache / 'manifest.json').read_text())
@@ -122,37 +136,52 @@ def import_directory(project: Path) -> Path:
     return imported
 
 
-def restore(imported: Path, cache: Path, current: dict) -> int:
-    old = read_manifest(cache)
+def restore(imported: Path, cache: Path, current: dict, alien_cache: Path | None = None) -> int:
+    def matching_entries(directory):
+        manifest = read_manifest(directory)
+        return manifest['entries'] if manifest.get('context') == current['context'] else {}
+
+    general = matching_entries(cache)
+    aliens = matching_entries(alien_cache) if alien_cache else {}
     reused = 0
-    entries = old.get('entries', {}) if old.get('context') == current['context'] else {}
+    restored_bytes = 0
+    misses = Counter()
     for source, fingerprint in current['resources'].items():
-        entry = entries.get(source, {})
+        # A v2 fallback from before the split can still seed both partitions.
+        use_alien = source.startswith('assets/aliens/') and source in aliens
+        entry = (aliens if use_alien else general).get(source, {})
+        directory = (alien_cache if use_alien else cache) / 'imported'
+        parts = Path(source).parts
+        kind = (parts[1] if len(parts) > 2 else 'assets') + Path(source).suffix
+        misses[kind] += 1
         if not isinstance(entry, dict):
             continue
         outputs = entry.get('outputs', {})
         if entry.get('fingerprint') != fingerprint or not isinstance(outputs, dict) or not outputs:
             continue
-        if not all(safe_output(name) and (cache / 'imported' / name).is_file()
-                   and not (cache / 'imported' / name).is_symlink()
-                   and digest((cache / 'imported' / name).read_bytes()) == expected
+        if not all(safe_output(name) and (directory / name).is_file()
+                   and not (directory / name).is_symlink()
+                   and digest((directory / name).read_bytes()) == expected
                    for name, expected in outputs.items()):
             continue
         for name in outputs:
-            shutil.copyfile(cache / 'imported' / name, imported / name)
+            shutil.copyfile(directory / name, imported / name)
+            restored_bytes += (imported / name).stat().st_size
+        misses[kind] -= 1
         reused += 1
     print(f'IMPORT CACHE: reused {reused}/{len(current["resources"])} resources', flush=True)
+    print(f'IMPORT CACHE: {restored_bytes} bytes restored, misses by directory and type: {dict(+misses)}', flush=True)
     return reused
 
 
-def prepare(project: Path, cache: Path) -> dict:
+def prepare(project: Path, cache: Path, alien_cache: Path | None = None) -> dict:
     current = inputs(project)
     imported = import_directory(project)
     # Only CI resets existing outputs. Local worktrees never call prepare.
     for path in imported.iterdir():
         if path.is_file() or path.is_symlink():
             path.unlink()
-    restore(imported, cache, current)
+    restore(imported, cache, current, alien_cache)
     (project / '.godot/ci-import-inputs.json').write_text(json.dumps(current), encoding='utf-8')
     return current
 
@@ -256,20 +285,33 @@ def local_cache(project: Path) -> Path:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('task', choices=['prepare', 'capture', 'key', 'local'])
+    parser.add_argument('task', choices=['prepare', 'capture', 'key', 'keys', 'local'])
     parser.add_argument('--engine')
     parser.add_argument('--project', type=Path, default=Path.cwd())
     parser.add_argument('--cache', type=Path, default=Path('.ci/import-cache'))
     args = parser.parse_args()
     project, cache = args.project.resolve(), args.cache.resolve()
+    alien_path = os.environ.get('DORBIT_ALIEN_IMPORT_CACHE')
+    alien_cache = Path(alien_path).resolve() if alien_path else None
     if args.task == 'local':
         if not args.engine:
             parser.error('local requires --engine')
         local_import(project, local_cache(project), lambda: import_engine(project, args.engine))
     elif args.task == 'key':
-        print(digest(json.dumps(inputs(project), sort_keys=True).encode()))
+        print(cache_key(inputs(project)))
+    elif args.task == 'keys':
+        general, aliens = partitions(inputs(project))
+        print(f'key={cache_key(general)}')
+        print(f'aliens={cache_key(aliens)}')
+    elif args.task == 'prepare':
+        prepare(project, cache, alien_cache)
+    elif alien_cache:
+        snapshot = json.loads((project / '.godot/ci-import-inputs.json').read_text())
+        general, aliens = partitions(snapshot)
+        capture(project, cache, general)
+        capture(project, alien_cache, aliens)
     else:
-        globals()[args.task](project, cache)
+        capture(project, cache)
 
 
 if __name__ == '__main__':

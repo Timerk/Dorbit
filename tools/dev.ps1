@@ -191,8 +191,11 @@ if ($Task -eq 'run' -and ($env:CODEX_THREAD_ID -or $env:CODEX_SESSION_ID)) {
 switch ($Task) {
     'import' { Invoke-ProjectImport }
     'check' {
+        if ($args.Count -and ($args.Count -ne 2 -or $args[0] -ne '--shard')) {
+            throw 'Usage: tools/dev.ps1 check [--shard N/TOTAL]'
+        }
         Invoke-ProjectImport
-        & python (Join-Path $PSScriptRoot 'check-game.py') $engine --suite windows
+        & python (Join-Path $PSScriptRoot 'check-game.py') $engine --suite windows @args
         if ($LASTEXITCODE -ne 0) { throw 'Game validation failed.' }
     }
     'verify' {
