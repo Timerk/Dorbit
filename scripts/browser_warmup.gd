@@ -78,7 +78,7 @@ signal sweep_progressed(done: int, total: int)
 ## alien probes and frees it afterwards.
 # Register built-in probes here. Cross-script static initializers can run
 # before this array exists, silently dropping the first factory.
-static var probe_factories: Array[Callable] = [CombatVfx.build_warm_probe, SectorBackdrop.works_probe, OuterPatrol.warm_probe]
+static var probe_factories: Array[Callable] = [CombatVfx.build_warm_probe, BreakingYard.warm_probe, OuterPatrol.warm_probe]
 
 var sector: Sector
 var state: State = State.IDLE
