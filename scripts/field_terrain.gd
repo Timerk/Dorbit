@@ -21,7 +21,8 @@ static func build(parent: Node3D, map: int, visuals: bool) -> void:
 		_veins(field, visuals)
 		return
 
-	var yard := Fragments.new() if visuals else null
+	var yard := Fragments.new() if visuals and map != 2 else null
+	var banks := BreakingYard.engine_banks(field) if visuals and map == 2 else null
 	var hub: Vector3 = ExpeditionSites.HUBS[map]
 	for side: int in [-1, 1]:
 		match map:
@@ -40,7 +41,8 @@ static func build(parent: Node3D, map: int, visuals: bool) -> void:
 					if i == 3:
 						p += Vector3(side*196, 134, -368)
 					if visuals:
-						yard.engine(p, i, side)
+						var axes := Basis(Vector3.UP, side * PI / 2) * Basis(Vector3.RIGHT, i * PI / 2)
+						banks.set_instance_transform(i + (4 if side > 0 else 0), Transform3D(axes, p))
 					else:
 						_box(field, p, Vector3(102, 102, 288))
 			3:
@@ -51,7 +53,7 @@ static func build(parent: Node3D, map: int, visuals: bool) -> void:
 						yard.reed(p, height, side)
 					else:
 						_box(field, p, Vector3(49, height, 49))
-	if visuals:
+	if yard:
 		yard._finish(field)
 
 
@@ -122,34 +124,6 @@ class Fragments extends ExpeditionLandmarks:
 				var duct := Vector3(62*s, k*7-7, 9*sin(k*2.0+index))
 				_part(duct, Vector3(8, 4, 8), STEEL, BARREL, Basis(Z, PI/2))
 				_beam(duct, duct + Vector3(s*(4+k), k*3, s*6), 2, RUST, BARREL)
-
-	func engine(p: Vector3, index: int, side: int) -> void:
-		mount = Transform3D(Basis(X, side*PI/2), p)
-		_part(Y*31, Vector3(92, 224, 92), FRAME, BARREL)
-		for j in 8:
-			var turn := Basis(Y, j*TAU/8)
-			if (index+j)%7:
-				_part(turn*Vector3(0, 46, 45), Vector3(35, 177, 12), STEEL if j%3 else RUST, BLOCK, turn)
-			# Ribs, shorn return pipes and a recessed turbine throat.
-			_part(turn*Vector3(0, 12, 51), Vector3(18, 83, 4), VOID, BLOCK, turn)
-			for k in 6:
-				_part(turn*Vector3(0, k*12-18, 54), Vector3(16, 5, 6), STEEL, BLOCK, turn*Basis(X,0.33))
-			var line := turn*Z*53
-			_beam(line+Y*90, line+Y*(114+(index+j)%4*8), 5, BRASS if j%3 else STEEL, BARREL)
-			_part(turn*Vector3(0, -108, 38), Vector3(30, 66, 12), FRAME, BLOCK, turn*Basis(X, -0.22))
-			_part(turn*Vector3(0, 118, 45), Vector3(29, 30, 10), VOID, BLOCK, turn)
-		for y in [-71, -52, 73, 92]:
-			_part(Y*y, Vector3(106, 9, 106), BRASS if y == -52 else VOID, BARREL)
-		_part(-Y*85, Vector3(64, 18, 64), VOID, BARREL)
-		_part(-Y*95, Vector3(47, 3, 47), RUST if index else FIRE, BARREL)
-		_part(-Y*97, Vector3(37, 3, 37), VOID, BARREL)
-		_part(-Y*103, Vector3(16, 14, 16), STEEL, BARREL)
-		for j in 16:
-			var blade := Basis(Y, j*TAU/16)
-			_part(blade*Vector3(0,-102,15), Vector3(2, 6, 14), FRAME, BLOCK, blade*Basis(Y,0.38))
-		_part(Y*144, Vector3(77, 5, 77), VOID, BARREL)
-		_part(Y*147, Vector3(45, 5, 45), STEEL, BARREL)
-		_part(Y*150, Vector3(33, 3, 33), FRAME, BARREL)
 
 	func reed(p: Vector3, height: float, side: int) -> void:
 		mount = Transform3D(Basis(X, PI if side < 0 else 0.0), p)
