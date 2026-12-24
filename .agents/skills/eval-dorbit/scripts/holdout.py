@@ -13,12 +13,14 @@ import time
 
 import advanced
 import engineering
+import repository
 
 HERE = Path(__file__).resolve().parent
 CAP = 2_000_000_000
 OFFERS = {"scout": 1, "sentinel": 2, "heavy": 4}
 ENGINE = "4.7.2.stable.official.ed1daf0bf"
-CASES = advanced.ADVANCED | engineering.CASES
+INCIDENTS = engineering.CASES | repository.CASES
+CASES = advanced.ADVANCED | INCIDENTS
 MIN_ENGINEERING_SAMPLES = 24  # Four cycles cover all modes of both neighboring services.
 
 
@@ -119,7 +121,11 @@ def project(case, sources, seed, repeat, samples):
     if case not in CASES or set(sources) != set(CASES[case]["sources"]):
         raise ValueError("Unexpected holdout sources")
     rng = random.Random(f"{seed}/{case}/{repeat}")
-    if case in engineering.CASES:
+    if case in repository.CASES:
+        probe, inputs, expected = repository.hidden(case, rng, samples)
+        # Keep candidate tests out of the acceptance project.
+        sources = {k: v for k, v in sources.items() if k != repository.TEST}
+    elif case in engineering.CASES:
         # Exercise the reported incident and adjacent services with fresh requests.
         others = [name for name in engineering.CASES if name != case]
         cycle = [case] * 4 + others
@@ -188,18 +194,26 @@ def submission(batch, label, trial):
     sources = {}
     for name in CASES[trial["case"]]["sources"]:
         path = folder / name
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 64000:
+        if (path.is_symlink() or path.resolve().parent != folder.resolve() / Path(name).parent
+                or not path.is_file() or path.stat().st_size > 64000):
             raise ValueError("Invalid source file")
         sources[name] = path.read_bytes()
     hashes = {name: hashlib.sha256(data).hexdigest() for name, data in sources.items()}
-    incident = trial["case"] in engineering.CASES
+    incident = trial["case"] in INCIDENTS
     unchanged = [digest == trial["files"][name] for name, digest in hashes.items()]
+    if trial["case"] in repository.CASES:
+        if hashes[repository.TEST] == trial["files"][repository.TEST] or all(
+                hashes[k] == trial["files"][k] for k in hashes if k != repository.TEST):
+            raise ValueError("Both repair and regression required")
     if all(unchanged) or (not incident and any(unchanged)):
         raise ValueError("Incomplete submission")
     log = (batch / (label + ".jsonl")).read_text(encoding="utf-8").splitlines()
     verified = {r["check"] for r in map(json.loads, log) if r.get("hashes") == hashes}
     if incident:
-        if not verified.intersection(engineering.SCENARIOS[trial["case"]]):
+        suite = repository if trial["case"] in repository.CASES else engineering
+        if suite is repository and not repository.covered(trial["case"], verified):
+            raise ValueError("Missing regression or journey on final files")
+        if not verified.intersection(suite.SCENARIOS[trial["case"]]):
             raise ValueError("No matching final incident check")
     elif not set(trial["catalog"]) <= verified:
         raise ValueError("Final source hashes do not match all visible checks")
@@ -216,7 +230,7 @@ def acceptance_rows(plan, report):
     """Only accept a complete, matched private engineering round for grading."""
     trials = plan["trials"]
     samples = report.get("samples")
-    if (not all(t["case"] in engineering.CASES for t in trials.values())
+    if (not all(t["case"] in INCIDENTS for t in trials.values())
             or report.get("engine") != ENGINE or type(report.get("seed")) is not int
             or type(samples) is not int or not MIN_ENGINEERING_SAMPLES <= samples <= 256
             or any(report.get(k) != plan[k] for k in ("revision", "client", "model", "effort", "verify_revision"))):
@@ -235,11 +249,42 @@ def acceptance(trial, hashes, row, report):
                               trial["repeat"], report["samples"])
     if row.get("probe_sha256") != hashlib.sha256(files["probe.gd"]).hexdigest():
         return None
+    if trial["case"] in repository.CASES:
+        if regression_passed(row) is not True:
+            return False if not row["passed"] else None
     if not row["passed"]:
         return False
     if row.get("failures") != {} or row.get("counts") != dict.fromkeys(expected[0], report["samples"]):
         return None
     return True
+
+
+def regression_passed(row):
+    result = row.get("regression")
+    if not isinstance(result, dict) or any(type(result.get(k)) is not bool for k in ("original", "repaired")):
+        return None
+    return not result["original"] and result["repaired"]
+
+
+def regression(trial, sources, args):
+    """Run the same submitted test in two fresh, isolated projects."""
+    driver = b'''extends SceneTree
+func _initialize():
+    print("REGRESSION ", JSON.stringify(preload("res://tests/regression.gd").run()))
+    quit()
+'''
+    result = {}
+    original = {k: v.encode() for k, v in trial["originals"].items()}
+    original[repository.TEST] = sources[repository.TEST]
+    for name, project_files in (("original", original), ("repaired", sources)):
+        files = {**project_files, "project.godot": b"config_version=5\n", "probe.gd": driver}
+        lines = isolated(files, args.bwrap, args.engine).splitlines()
+        records = [line for line in lines if line.startswith("REGRESSION ")]
+        if (not any(line.startswith("Godot Engine v" + ENGINE + " ") for line in lines)
+                or len(records) != 1 or records[0] not in ("REGRESSION true", "REGRESSION false")):
+            raise ValueError("Invalid regression test result")
+        result[name] = records[0] == "REGRESSION true"
+    return result
 
 
 def run_batch(args, batch, plan, seed, out):
@@ -256,7 +301,11 @@ def run_batch(args, batch, plan, seed, out):
             output = isolated(files, args.bwrap, args.engine)
             row["counts"], row["failures"] = compare(output, key)
             row["passed"] = not row["failures"]
+            if trial["case"] in repository.CASES:
+                row["regression"] = regression(trial, sources, args)
+                row["passed"] = row["passed"] and regression_passed(row)
         except (OSError, ValueError, subprocess.TimeoutExpired, RecursionError, OverflowError) as error:
+            row["passed"] = None
             row["error"] = str(error)
         results.append(row)
         checkpoint(out, report)
@@ -277,7 +326,7 @@ def run(args):
         plan = json.loads((batch / "plan.json").read_text(encoding="utf-8"))
         trials = plan["trials"]
         if not trials or any(t["case"] not in CASES for t in trials.values()):
-            raise ValueError("Holdouts require an advanced or engineering batch")
+            raise ValueError("Holdouts require a coding batch")
         current = plan["revision"], Counter((t["case"], t["repeat"], t["arm"]) for t in trials.values())
         if layout is not None and current != layout:
             raise ValueError("Batches must share the same source revision, cases, repeats and arms")

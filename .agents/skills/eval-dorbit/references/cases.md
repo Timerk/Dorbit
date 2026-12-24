@@ -76,6 +76,27 @@ observes state inside the save callback and checks stale and fresh commands
 after reload. The same seed, case and repeat generate the same inputs for
 both clients and both arms. Multiple samples exercise a single patch.
 
+## Repository integrations
+
+These simulated incidents use copies of Dorbit domain code and reduced
+infrastructure. The adapter layer is specific to the evaluation. The tasks
+do not modify game saves, use a real server or copy the checkout.
+
+| Case | Review focus |
+| --- | --- |
+| `redeem` | [Hunt settlement](../../../../scripts/hunting_contracts.gd), saved point awards, exact wallet fits, pending runs, subsequent purchases and learning. |
+| `retrain` | [Research](../../../../scripts/research.gd) prerequisites, Foundry deductions, failed persistence, capped points, reset price progression and restoration. |
+| `resupply` | [Ammunition](../../../../scripts/ammunition.gd) eligibility, quoted batches, exact limits, stale commands and rocket stock across reloads. |
+
+Visible journeys and private expectations use an independent Python model.
+Private journeys vary the service mix, initial balances, skill branches,
+legacy fields and stale commands. Four cycles of six inputs cover all modes
+of all services. Each step compares the displayed state, preview, refusal,
+receipt, write behavior and replay. Check final state and ownership too.
+The private runner also exercises the submitted regression against both
+versions. A passing test that discriminates on unrelated details still fails
+manual review.
+
 ## Recorded cases
 
 Coordinator only. The recorded checks are condensed observations and the

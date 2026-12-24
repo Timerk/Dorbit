@@ -33,6 +33,8 @@ def dispatch(trial, names, engine):
         hashes = {}
         for source in trial["originals"]:
             path = folder / source
+            if path.resolve().parent != folder.resolve() / Path(source).parent:
+                raise ValueError("Linked source directory")
             safe_read(path)
             hashes[source] = hashlib.sha256(path.read_bytes()).hexdigest()
         if packet.get("hashes") != hashes or set(packet["results"]) != set(names) or len(names) != len(set(names)):

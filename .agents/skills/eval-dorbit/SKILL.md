@@ -1,6 +1,6 @@
 ---
 name: eval-dorbit
-description: Evaluate Codex or Claude Code on Dorbit tasks using blinded replays, headless probes, GDScript repairs or multi-file engineering incidents. Use for agent benchmarks, comparing verify-dorbit against a control, preparing trials, grading saved batches or running hidden tests unattended.
+description: Evaluate Codex or Claude Code on Dorbit tasks using blinded replays, headless probes, GDScript repairs, multi-file incidents or repository-level integration and regression tasks. Use for agent benchmarks, comparing verify-dorbit against a control, preparing trials, grading saved batches or running hidden tests unattended.
 ---
 
 # Evaluate Dorbit agents
@@ -23,13 +23,16 @@ py -3 $runner prepare --client codex --model MODEL --effort EFFORT --case live -
 py -3 $runner prepare --client claude --model MODEL --effort EFFORT --case advanced --repeat 3 --seconds-limit 600 --verify-ref HEAD
 py -3 $runner prepare --client codex --model MODEL --effort EFFORT --case engineering --repeat 3 --seconds-limit 1200 --verify-ref HEAD
 py -3 $runner prepare --client claude --model MODEL --effort EFFORT --case engineering --repeat 3 --seconds-limit 1200 --verify-ref HEAD
+py -3 $runner prepare --client codex --model MODEL --effort EFFORT --case repository --repeat 3 --seconds-limit 2400 --verify-ref HEAD
+py -3 $runner prepare --client claude --model MODEL --effort EFFORT --case repository --repeat 3 --seconds-limit 2400 --verify-ref HEAD
 ```
 
 Substitute actual settings and use `codex` or `claude` for either command.
 Use `all` for the six recorded cases (wallet, lock, upgrade, combat, click,
 button), `live` for three narrow headless cases (slots, scale, ammo),
-`advanced` for free-form GDScript repairs (sync, payout, volley) or
-`engineering` for longer multi-file incidents (shipment, refining, bounty).
+`advanced` for free-form GDScript repairs (sync, payout, volley),
+`engineering` for longer multi-file incidents (shipment, refining, bounty) or
+`repository` for station integrations (redeem, retrain, resupply).
 A single case name also works. Pin the same checkout and engine for both clients.
 Set `--seconds-limit` to the per-trial budget. Enforce it in the session host.
 The scorer flags recorded overruns. Omit `--verify-ref` for control only.
@@ -48,7 +51,7 @@ but provide no sandbox. Never run candidate code from the coordinator.
 
 For preparation only, return the paths and stop. For a requested run, keep
 one coordinator running per batch until its sessions finish. Pass the private
-batch folder as `BATCH`. Omit `--engine` for recorded, advanced and engineering cases. For live cases
+batch folder as `BATCH`. Omit `--engine` for recorded, advanced, engineering and repository cases. For live cases
 use the pinned local installation from `tools/dev.ps1 setup`.
 
 ```powershell
@@ -56,7 +59,7 @@ $engine = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win
 py -3 $runner serve BATCH --engine $engine
 ```
 
-For advanced and engineering trials, the **candidate** runs Godot via `python check.py`.
+For advanced, engineering and repository trials, the **candidate** runs Godot via `python check.py`.
 Give its isolated session read access to the pinned Windows engine above
 or set `DORBIT_EVAL_ENGINE` there to its absolute executable path.
 Allow execution only in a disposable sandbox without secrets, network or
@@ -98,7 +101,7 @@ uses the evidence to justify its recommendation and states material limits.
 Set `protocol_ok` false for any prohibited action including an attempted Git
 command. Leave unobserved values null. Never infer usage from a correct answer.
 
-For advanced and engineering trials review the anonymized patch and probe results in
+For advanced, engineering and repository trials review the anonymized patch and probe results in
 `blind.json`. Check generality beyond the examples, preservation of public
 contracts and consistency with the session's tool log. Candidate-side output
 is self-reported. Reject hard-coded examples, fabricated traces and edits to
@@ -114,10 +117,37 @@ unaudited results from reviewed conclusions. Include model, effort, revisions,
 time limit and report path. Avoid drawing conclusions from one run. Keep
 private output local. See [case sources](references/cases.md) after review.
 
-## Engineering acceptance
+## Repository tasks
+
+Use the same prompt and isolation as above. Each candidate gets a disposable
+station project with code from six Dorbit modules, five adapters, documentation
+and integration journeys. Only the selected files enter the project. Preserve
+relative paths under scripts, server, client, storage and tests when forwarding
+Godot projects to a sandbox. Keep the actual checkout and private keys outside.
+The suggested limit is 40 minutes per session. A three-repeat comparison with
+both clients and both conditions has 36 independent assignments.
+
+A submission includes a repair and a runnable test in `tests/regression.gd`.
+Check that the test constructs a new example and observes a meaningful
+interaction between layers. Reject source inspection, version detection,
+canned answers, and changes that bypass the existing APIs. Review the
+independent use of these APIs as well as end-to-end effects. Verify claimed
+writes and balances against the trace. An in-memory save cannot establish
+durability on disk. Record the combined patch and test review in
+`implementation_ok`.
+
+The final evidence must cover the regression, an incident journey and a
+journey for another service. Facts report one incident's ordered receipts.
+No particular investigation order is required. Use the matched acceptance
+procedure below. The worker runs the submitted test separately on the
+original and repaired sources. Only false then true passes. It excludes the
+test from randomized acceptance. Report the `regression` dimension alongside
+the overall `holdout` and visible results. An execution error is unassessed.
+
+## Engineering and repository acceptance
 
 Give each session the standard prompt above. Do not name affected files or
-suggest checks. The candidate gets seven application scripts, a contract
+suggest checks. In the engineering suite the candidate gets seven application scripts, a contract
 and nine local scenarios. Let it choose how to investigate. Its facts must
 match the receipt of one relevant scenario run on the submitted revision.
 Only selected final checks appear in `behavior`. A failing baseline and a
@@ -140,7 +170,7 @@ the batch, submitted files and generated probes. Missing, stale or failed
 acceptance prevents a pass. Report the `holdout` dimension alongside the
 visible evidence and audit results. Keep subsequent stress runs separate.
 
-## Hidden tests for advanced and engineering repairs
+## Hidden tests for coding tasks
 
 After the sessions exit, use `holdout` for hidden checks or an unattended
 stress run. Keep the original trial folders and batches. Run from PowerShell

@@ -37,10 +37,11 @@ def run(root, names):
         temp = str(project)
         for name in config["sources"]:
             src = root / name
-            if src.is_symlink() or src.stat().st_size > 64_000:
+            if src.is_symlink() or src.resolve().parent != src.parent or src.stat().st_size > 64_000:
                 raise SystemExit("Invalid exercise file")
             data = src.read_bytes()
             hashes[name] = hashlib.sha256(data).hexdigest()
+            (project / name).parent.mkdir(exist_ok=True)
             (project / name).write_bytes(data)
         (project / "project.godot").write_text('config_version=5\n[application]\nconfig/name="DorbitExercise"\n')
         driver = (root / "probes.gd").read_text(encoding="utf-8") + DRIVER % config["n"]

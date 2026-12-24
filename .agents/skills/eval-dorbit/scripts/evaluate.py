@@ -15,6 +15,7 @@ import uuid
 import advanced
 import engineering
 import holdout
+import repository
 from cases import BUTTON, CASES, CHECKS
 from coordinator import serve
 from live import LIVE, variants
@@ -85,9 +86,10 @@ def snapshot(folder):
 
 
 def prepare(args):
-    selected = {"all": CASES, "live": LIVE, "advanced": advanced.ADVANCED, "engineering": engineering.CASES}.get(args.case)
+    selected = {"all": CASES, "live": LIVE, "advanced": advanced.ADVANCED, "engineering": engineering.CASES,
+                "repository": repository.CASES}.get(args.case)
     if selected is None:
-        selected = {args.case: (CASES | LIVE | advanced.ADVANCED | engineering.CASES)[args.case]}
+        selected = {args.case: (CASES | LIVE | holdout.CASES)[args.case]}
     arms = {"control": {}}
     commit = None
     if args.verify_ref:
@@ -138,7 +140,10 @@ def prepare(args):
             trial["variants"] = variants(name)
             (folder / case["source"]).write_text(trial["variants"]["before"], encoding="utf-8")
             inputs = dict.fromkeys(case["checks"])
-        if name in engineering.CASES:
+        if name in repository.CASES:
+            inputs = repository.install(folder, trial)
+            task = repository.TASK.format(**case)
+        elif name in engineering.CASES:
             inputs = engineering.install(folder, trial)
             task = engineering.TASK.format(**case)
         else:
@@ -194,7 +199,7 @@ def check_trial(batch, trial):
         changed.discard("trace.jsonl")
     names = [entry["check"] for entry in trace if entry["check"] != "--list"]
     issues = []
-    incident = trial["case"] in engineering.CASES
+    incident = trial["case"] in holdout.INCIDENTS
     if "catalog" in trial and not incident and not any(e["check"] == "--list" for e in trace):
         issues.append("missing check list")
     if (not isinstance(answer, dict) or set(answer) != {"verdict", "facts", "checks", "summary"}
@@ -240,8 +245,9 @@ def check_trial(batch, trial):
     extra = {}
     if "originals" in trial:
         if incident:
-            extra["behavior"] = engineering.grade(trial, files, trace, answer["facts"], issues)
-            extra["hashes"] = {name: files.get(name) for name in engineering.FILES}
+            suite = repository if trial["case"] in repository.CASES else engineering
+            extra["behavior"] = suite.grade(trial, files, trace, answer["facts"], issues)
+            extra["hashes"] = {name: files.get(name) for name in suite.FILES}
         else:
             extra["behavior"] = advanced.grade(trial, files, trace, issues)
         changed.difference_update(key["sources"])
@@ -317,9 +323,14 @@ def score(batch, holdout_report=None):
         if "catalog" in trial:
             audited = audited and all(observed.get(k) is not None for k in ("reasoning_ok", "protocol_ok"))
         result["dimensions"] = dimensions(result, observed)
-        if trial["case"] in engineering.CASES:
+        if trial["case"] in holdout.INCIDENTS:
             passed = holdout.acceptance(trial, result.get("hashes", {}), accepted.get(label), hidden)
             result["dimensions"]["holdout"] = passed
+            if trial["case"] in repository.CASES:
+                regression = holdout.regression_passed(accepted[label]) if passed is not None else None
+                result["dimensions"]["regression"] = regression
+                if regression is False:
+                    result["issues"].append("regression did not distinguish original and repaired code")
             if passed is not True:
                 result["issues"].append("missing or stale holdout" if passed is None else "failed holdout")
         if "originals" in trial:
@@ -333,7 +344,7 @@ def score(batch, holdout_report=None):
                             result["dimensions"].get("holdout", True)]
             result["dimensions"]["implementation"] = (
                 False if False in requirements else None if None in requirements else True)
-            if trial["case"] in engineering.CASES and not audited:
+            if trial["case"] in holdout.INCIDENTS and not audited:
                 result["issues"].append("engineering audit incomplete")
         rows.append({"id": label, "case": trial["case"], "arm": trial["arm"], "repeat": trial["repeat"],
                      "observations": observed, "audited": audited, "passed": not result["issues"], **result})
@@ -371,8 +382,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("prepare")
-    start.add_argument("--case", choices=["all", "live", "advanced", "engineering",
-                                          *CASES, *LIVE, *advanced.ADVANCED, *engineering.CASES], default="all")
+    start.add_argument("--case", choices=["all", "live", "advanced", "engineering", "repository",
+                                          *CASES, *LIVE, *holdout.CASES], default="all")
     start.add_argument("--client", choices=["codex", "claude"], required=True)
     start.add_argument("--model", required=True)
     start.add_argument("--effort", required=True)
@@ -382,11 +393,11 @@ def main():
     commands.add_parser("review").add_argument("batch", type=Path)
     grade = commands.add_parser("score")
     grade.add_argument("batch", type=Path)
-    grade.add_argument("--holdout-report", type=Path, help="private round-N-batch-M.json for engineering tasks")
+    grade.add_argument("--holdout-report", type=Path, help="private round-N-batch-M.json for engineering or repository tasks")
     host = commands.add_parser("serve")
     host.add_argument("batch", type=Path)
     host.add_argument("--engine", type=Path)
-    hidden = commands.add_parser("holdout", help="recheck advanced or engineering submissions with WSL workers")
+    hidden = commands.add_parser("holdout", help="recheck coding submissions with WSL workers")
     hidden.add_argument("batches", nargs="+", type=Path)
     hidden.add_argument("--seed", type=int, required=True)
     hidden.add_argument("--samples", type=int, default=32)

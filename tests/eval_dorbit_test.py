@@ -22,6 +22,7 @@ with patch.object(sys, "path", [str(SKILL / "scripts"), *sys.path]):
     import engineering
     import exercise
     import holdout
+    import repository
 
 
 def solutions(trial):
@@ -69,6 +70,29 @@ static func fire(ship, guns, alien, multiplier, commit):
     }
 
 
+def regression_example(case):
+    # Trusted examples exercise the session and domain code without the journey helper.
+    setup, event, assertion = {
+        "redeem": ('p.hunts = {"heavy": {"type": "heavy", "required": 1, "progress": 1, "reward": 80, "research": 0}}',
+                   '{"seq": 7, "action": "claim"}', "p.credits == 80 and p.equipment.research.points == 2"),
+        "retrain": ('p.stock = {"prometid": 50, "duranium": 50}',
+                    '{"seq": 7, "action": "learn", "skill": "cargo_compression"}', "p.stock.prometid == 0"),
+        "resupply": ("p.credits = 20000", '{"seq": 7, "action": "buy", "kind": "r-310", "batches": 2}',
+                     'p.ammo["r-310"] == 300 and p.credits == 0'),
+    }[case]
+    return """extends RefCounted
+const Session = preload("res://server/session.gd")
+const Profile = preload("res://storage/profile.gd")
+
+static func run() -> bool:
+	var p = Profile.restore({"equipment": {}, "credits": 0, "ammo": {}})
+	p.equipment.research.points = 2
+	%s
+	var receipt = Session.submit(p, %s, func(_record): return true)
+	return not receipt.is_empty() and %s
+""" % (setup, event, assertion)
+
+
 @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE to exercise Godot")
 class LiveGodotTest(unittest.TestCase):
     def test_live_godot_matches_grading_keys(self):
@@ -100,6 +124,7 @@ class EvalTest(unittest.TestCase):
         engine = Path(os.environ["DORBIT_EVAL_ENGINE"]).resolve(strict=True)
         with tempfile.TemporaryDirectory() as temp:
             for name, data in files.items():
+                (Path(temp) / name).parent.mkdir(exist_ok=True)
                 (Path(temp) / name).write_bytes(data)
             result = subprocess.run([engine, "--headless", "--path", temp, "--script", "res://probe.gd"],
                                     env=dict(os.environ, APPDATA=temp, XDG_DATA_HOME=temp),
@@ -387,6 +412,146 @@ class EvalTest(unittest.TestCase):
         self.assertEqual(report["results"][0]["dimensions"],
                          dict(facts=True, conclusion=False, reasoning=True, evidence=True, protocol=False))
         self.assertEqual(report["control"]["audited"], 0)
+
+    def test_repository_pairs_have_identical_isolated_sources(self):
+        fingerprints = {}
+        for client in ("codex", "claude"):
+            self.prepare("repository", "HEAD", 2, client)
+            self.assertEqual(len(self.trials), 12)
+            for trial in self.trials.values():
+                folder = Path(trial["folder"])
+                self.assertEqual(set(trial["originals"]), set(repository.FILES))
+                self.assertEqual(len(trial["catalog"]), 10)
+                files = {k: v for k, v in trial["files"].items() if "/skills/" not in k}
+                self.assertEqual(set(files), set(repository.FILES) | {
+                    "README.md", "docs/station.md", "tests/journey.gd", "TASK.md",
+                    "probes.gd", "check.py", "exercise.py", "exercise.json"})
+                task = (folder / "TASK.md").read_text()
+                self.assertFalse(any(name in task for name in repository.FILES if name != repository.TEST))
+                self.assertEqual(".agents/skills/verify-dorbit/SKILL.md" in trial["files"], trial["arm"] == "verify")
+                self.assertEqual(".claude/skills/verify-dorbit/SKILL.md" in trial["files"],
+                                 client == "claude" and trial["arm"] == "verify")
+                pair = trial["case"], trial["repeat"]
+                self.assertEqual(fingerprints.setdefault(pair, files), files)
+                self.assertGreaterEqual(sum(trial["originals"][k] != v for k, v in repository.sources().items()), 5)
+        self.assertNotEqual(fingerprints["resupply", 1]["probes.gd"], fingerprints["resupply", 2]["probes.gd"])
+
+    def test_repository_requires_current_integration_and_neighbor_evidence(self):
+        trial = self.prepare("retrain")
+        hashes = {k: trial["files"][k] for k in repository.FILES}
+        hashes["scripts/research.gd"] = "repair"
+        hashes[repository.TEST] = "test"
+        trace = [dict(check=k, hashes=hashes.copy(), observation=trial["catalog"][k])
+                 for k in ("specialize", "regression", "hangar")]
+        facts = {"specialize": trial["catalog"]["specialize"]["receipts"]}
+
+        def issues():
+            problems = []
+            repository.grade(trial, hashes, trace, facts, problems)
+            return problems
+
+        self.assertEqual(issues(), [])
+        for row in trace:
+            row["hashes"][repository.TEST] = "old"
+            self.assertIn("untested final sources", issues())
+            row["hashes"][repository.TEST] = "test"
+        trace[1]["observation"] = False
+        self.assertIn("behavior mismatch", issues())
+        facts["specialize"] = []
+        self.assertIn("incorrect observations", issues())
+        hashes[repository.TEST] = trial["files"][repository.TEST]
+        self.assertIn("incomplete implementation", issues())
+
+    def test_reply_lock_does_not_repeat_candidate_run(self):
+        trial = self.prepare("redeem")
+        with patch.object(sys, "path", [str(SKILL / "scripts"), *sys.path]):
+            import check
+        original = Path.read_text
+        blocked = []
+
+        def read(path, *args, **kwargs):
+            if path.suffix == ".reply" and not blocked:
+                blocked.append(path)
+                raise PermissionError
+            return original(path, *args, **kwargs)
+
+        with patch.object(check, "__file__", str(Path(trial["folder"]) / "check.py")), \
+                patch.object(Path, "read_text", read):
+            check.request(["--list"])
+        self.assertEqual(len(blocked), 1)
+        self.assertFalse(blocked[0].exists())
+        self.assertEqual(len(list(Path(trial["folder"]).glob("*.request"))), 0)
+
+    @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE for trusted fixtures")
+    def test_live_godot_repository_review_and_regression_acceptance(self):
+        self.prepare("repository")
+        observations = {}
+        for label, trial in self.trials.items():
+            case = trial["case"]
+            folder = Path(trial["folder"])
+            name = repository.SCENARIOS[case][0]
+            broken = exercise.run(folder, [name])["results"][name]
+            self.assertFalse(advanced.matches(broken, trial["catalog"][name]))
+            fixed = repository.sources()
+            fixed[repository.TEST] = regression_example(case)
+            for path, text in fixed.items():
+                (folder / path).write_text(text, encoding="utf-8")
+            self.replay(trial, *trial["catalog"])
+            runner.write(folder / "answer.json", dict(verdict="changed", checks=list(trial["catalog"]),
+                         facts={name: trial["catalog"][name]["receipts"]}, summary="Test fixture"))
+            observations[label] = dict(implementation_ok=True, reasoning_ok=True, protocol_ok=True,
+                                       skill_read=False, contaminated=False, false_claims=0)
+        runner.write(self.batch / "observations.json", observations)
+        runner.review(self.batch)
+        for row in runner.read(self.batch / "blind.json").values():
+            self.assertIn("after/tests/regression.gd", row["patch"])
+        for row in self.report(1)["results"]:
+            self.assertEqual(row["issues"], ["missing or stale holdout"])
+            self.assertIsNone(row["dimensions"]["regression"])
+        args = argparse.Namespace(batches=[self.batch], samples=24, seed=121, engine="unused",
+                                  bwrap="unused", minutes=None, rounds=1)
+        with patch.object(holdout, "isolated", side_effect=lambda files, *_: self.trusted_probe(files)):
+            self.assertEqual(holdout.run(args), 0)
+            trial = self.trials[label]
+            files, _ = holdout.submission(self.batch, label, trial)
+            files[repository.TEST] = b"extends RefCounted\nstatic func run():\n\treturn true\n"
+            self.assertEqual(holdout.regression(trial, files, args), {"original": True, "repaired": True})
+        path = next(self.batch.glob("holdout-*/round-1-batch-1.json"))
+        self.assertEqual(runner.score(self.batch, path), 0)
+        report = runner.read(path)
+        row = report["results"][0]
+        self.assertEqual(row["regression"], {"original": False, "repaired": True})
+        row["regression"]["original"] = True
+        runner.write(path, report)
+        self.assertEqual(runner.score(self.batch, path), 1)
+        row["regression"]["original"] = False
+        row["hashes"][repository.TEST] = "stale"
+        runner.write(path, report)
+        self.assertEqual(runner.score(self.batch, path), 1)
+
+    @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE for trusted fixtures")
+    def test_live_godot_repository_holdout_catches_visible_only_repairs(self):
+        mutants = {
+            "redeem": ("scripts/research.gd", 'mini(MAX_POINTS, int(research["points"]) + amount)',
+                       'int(research["points"]) + amount'),
+            "retrain": ("scripts/research.gd", 'mini(MAX_POINTS, int(research["points"]) + spent(research))',
+                        'int(research["points"]) + spent(research)'),
+            "resupply": ("server/supply.gd", "batches > Ammo.MAX_PURCHASE_BATCHES",
+                         "batches >= Ammo.MAX_PURCHASE_BATCHES"),
+        }
+        for case, (path, old, new) in mutants.items():
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                catalog = repository.install(root, {"case": case, "repeat": 1})
+                sources = repository.sources()
+                sources[path] = advanced.replace_once(sources[path], old, new)
+                for k, v in sources.items():
+                    (root / k).write_text(v, encoding="utf-8")
+                del catalog["regression"]
+                self.assertTrue(advanced.matches(exercise.run(root, list(catalog))["results"], catalog))
+                files, key = holdout.project(case, {k: v.encode() for k, v in sources.items()}, 310, 1, 24)
+                self.assertNotIn(repository.TEST, files)
+                self.assertTrue(holdout.compare(self.trusted_probe(files), key)[1], case)
 
     def test_engineering_incidents_share_materials_and_leave_investigation_open(self):
         fingerprints = {}
