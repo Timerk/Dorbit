@@ -230,6 +230,14 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 func run() -> void:
 	run_rules()
 	var server := make_sector("StoryServer", true, CONTRACT_PORT)
+	# Random patrols can kill the stationary pilot or block the mission Scout.
+	# Clear old homes inside the station exclusion zone before rerolling M1,
+	# since each placement checks every other patrol's home.
+	server.spawn_rng.seed = 84021
+	for patrol: Alien in server.aliens.values():
+		patrol.home_position = Sector.STATION_POSITION
+	for patrol: Alien in server.aliens.values():
+		server.relocate_alien(patrol)
 	for step: Dictionary in Story.STEPS.slice(0, Story.chapter_start(2)):
 		if step["type"] in Story.POSITIONAL:
 			check(site_clear(server, Story.site_position(step)), "%s site is inside safe space and clear of obstacles" % step["title"])
