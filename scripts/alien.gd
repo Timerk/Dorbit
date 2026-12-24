@@ -79,6 +79,8 @@ const SHIELD_RADII := {
 	"Warden": Vector3(4.61, 3.08, 6.16),
 	"Ravager": Vector3(6.53, 3.46, 6.92),
 	"Overlord": Vector3(5.75, 4.84, 9.68),
+	"Harbinger": Vector3(5.75, 4.84, 9.68), # The Overlord hull at a larger scale.
+	"Shield Drone": Vector3(3.23, 2.16, 4.32), # The Skirmisher hull at a smaller scale.
 	"Shardling": Vector3(4.92, 4.38, 4.65),
 	"Spireguard": Vector3(3.25, 2.17, 3.65),
 	"Mothership": Vector3(5.96, 2.98, 5.96),
