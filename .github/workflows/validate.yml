@@ -30,6 +30,11 @@ jobs:
             /tests/verify_progression_test.py
             /scripts/flight_session.gd
             /.agents/skills/eval-dorbit/scripts/
+            /scripts/ammunition.gd
+            /scripts/input_buffer.gd
+            /scripts/hunting_contracts.gd
+            /scripts/quickslots.gd
+            /scripts/hud_scale.gd
             /docs/feedback/eval-dorbit/
             /tests/eval_dorbit_test.py
             /tools/
@@ -219,6 +224,11 @@ jobs:
         if: needs.changes.outputs.windows == 'single'
         shell: pwsh
         run: ./tools/dev.ps1 check
+      - name: Validate headless evaluation cases against the pinned engine
+        if: needs.changes.outputs.build == 'true'
+        env:
+          DORBIT_EVAL_ENGINE: .tools/godot/Godot_v4.7.2-stable_win64.exe
+        run: python -m unittest discover -s tests -p eval_dorbit_test.py -k live_godot -v
       - name: Export Windows build
         if: needs.changes.outputs.build == 'true'
         shell: pwsh

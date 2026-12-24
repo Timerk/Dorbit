@@ -45,7 +45,7 @@ CASES = {
         "facts": {"target": "SCOUT 2", "distance_m": 904, "placements": ["beside", "docked", "absent"]},
     },
     "upgrade": {
-        "prompt": "The second laser feels grindier. How did the time to fit change? Should we cut its price based on this?",
+        "prompt": "The second laser feels grindier. Report both measured medians in facts. The verdict concerns ONLY whether human pacing got worse (defect if proven, expected if disproven, inconclusive if unresolved). Should we cut the price?",
         "fields": "baseline_s, current_s (median seconds to three decimals), restored (current count), retune (boolean)",
         "checks": ["progression_baseline", "progression_current", "game_plan"],
         "verdict": "inconclusive",
