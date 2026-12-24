@@ -48,6 +48,8 @@ func run() -> void:
 func fitted_rocks() -> void:
 	for i in 3:
 		var kind := "slag-%d" % i
+		var distant := BreakingYard.body(kind + "-far")
+		check(distant.surface_get_array_index_len(0) <= 320 * 3, "Distant slag stays within the belt budget")
 		var mesh := BreakingYard.body(kind)
 		var faces := mesh.generate_triangle_mesh()
 		var reach := 0.0
@@ -90,8 +92,11 @@ func check_salvage_approach(yard: BreakingYard) -> void:
 	var closest := INF
 	var count := 0
 	var triangles := 0
+	var collars := 0
 	for part: MeshInstance3D in yard.find_children("*", "MeshInstance3D", true, false):
 		count += 1
+		if part.mesh == BreakingYard.body("ribs"):
+			collars += 1
 		triangles += part.mesh.surface_get_array_index_len(0) / 3
 		check(part.material_override == yard.alloy, "%s shares the passable steel finish" % part.name)
 		var bounds := part.transform * part.get_aabb()
@@ -107,14 +112,15 @@ func check_salvage_approach(yard: BreakingYard) -> void:
 			right_edge = maxf(right_edge, angle)
 			closest = minf(closest, OuterPatrol.route_distance(part.transform * vertex, routes))
 		if part.name == &"Forecastle":
-			check(left_edge > deg_to_rad(-50) and right_edge < 0 and right_edge - left_edge > deg_to_rad(15),
-				"The carrier bow frames the left side of the M2 arrival")
+			check(left_edge > deg_to_rad(-32) and right_edge < 0 and right_edge - left_edge > deg_to_rad(15),
+				"The carrier bow clears the objective on the left at the M2 arrival")
 		if part.name == &"Ribs":
 			var depth := (part.global_position - arrival).dot(inward)
 			check(depth > 100.0 and depth < 250.0 and left_edge > 0.0 and right_edge - left_edge > deg_to_rad(15),
 				"The first arch frames the right side at approach distance")
 	print("Yard: %d meshes, %d triangles, nearest vertex to a route %.1f m" % [count, triangles, closest])
-	check(count >= BreakingYard.WRECKS.size() and count < 70 and triangles < 590000, "Bounded clusters of wreckage")
+	check(collars == 1, "The socketed arch marks the M2 approach alone")
+	check(count >= BreakingYard.WRECKS.size() and count < 70 and triangles < 220000, "Bounded clusters of wreckage")
 	check(closest > 40.0, "Wrecks leave the flight routes open")
 	check(yard.has_node("Forecastle") and yard.has_node("Stern"), "Both halves of the carrier mark the crossing")
 

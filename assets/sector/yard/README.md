@@ -7,14 +7,16 @@ carrier. The gap between them leaves room for the crossing to the relay.
 - `forecastle.glb` and `stern.glb` contain the split decks, exposed rooms,
   salvage clamp, cut beams and drive section. The bow points down local X
   toward negative coordinates.
-- `shell`, `deck`, `ribs`, `keel`, `bridge` and `bell` are single-surface wreck
+- Only the M2 approach has the socketed `ribs` arch. A quarter of a torn
+  hangar (`scallop`) and a braced launch `gantry` flank the M4 run.
+  These sections and `shell`, `deck`, `keel`, `bridge` and `bell` are single-surface wreck
   meshes. One MultiMesh places the smaller `shard.glb` pieces around their
   hosts. The wrecks crumble close to the camera and along the target sightline.
 - `bank.glb` dresses the eight physical drives. Its long axis turns onto Z
   inside each 102 × 102 × 288 m box. These drives stay opaque at every range.
 - `slag-0.glb` through `slag-2.glb` dress 24 physical asteroids. Their
   4,650-triangle meshes fit inside a unit sphere. Each matching `-far.glb`
-  has 320 triangles for the three rotating orbital batches.
+  has 320 triangles and sharper split faces for the rotating orbital batches.
 
 [Steel](../../../shaders/yard_alloy.gdshader) uses the square root of linear
 paint in vertex colour. UV stores accessibility and edge exposure. UV2
@@ -32,7 +34,7 @@ the [Outer Patrol claws](../patrol/README.md).
 
 The original geometry and bakes were made in Blender 5.2. The archive folder
 `M3 visual level - build 01` holds `yard.py`, `ashfall.blend`, `foundry.py`,
-`foundry.blend` and the review captures. Only runtime GLBs are needed here.
+`foundry.blend`, `salvage.py`, `salvage.blend` and the review captures. Only runtime GLBs are needed here.
 
 Run `tools/dev.ps1 verify breaking_yard_test` for the fit and placement checks.
 The [gallery](../../../tests/m3_yard_gallery.gd) uses the same options as
