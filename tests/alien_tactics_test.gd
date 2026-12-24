@@ -36,6 +36,8 @@ func run() -> void:
 	interceptor()
 	scouts()
 	perimeter()
+	resume()
+	pursuit()
 	cover()
 	for gate: String in GalaxyGates.ORDER:
 		var info := GalaxyGates.info(gate)
@@ -126,6 +128,90 @@ func perimeter() -> void:
 	for tick in 300:
 		skirmisher.fly(DT, pilot, Vector3.ZERO)
 	check(skirmisher.life == 0, "A flank maneuver cannot clear contributions at the leash")
+
+
+# A return ends at the leash, so pilots can resume the fight on the way home,
+# and an alien shot from beyond its range hunts the pilot instead of waiting.
+func resume() -> void:
+	var scout := spawn("Scout", 7)
+	var leash := float(scout.tuning()["leash"])
+	scout.position = scout.home_position + Vector3.FORWARD * (leash + 5.0)
+	scout.check_retreat(null)
+	check(scout.returning and scout.life == 1, "Crossing the leash starts a return")
+	var ticks := 0
+	while scout.returning and ticks < 600:
+		scout.fly(DT, null, Vector3.ZERO)
+		ticks += 1
+	check(not scout.returning and scout.available() and scout.position.distance_to(scout.home_position) > leash * 0.5, "The return ends back inside the leash, well before home")
+	pilot.position = scout.position + Vector3.FORWARD * 300.0
+	scout.take_damage(10.0, pilot)
+	scout.fly(DT, pilot, Vector3.ZERO)
+	check(scout.engaged and scout.last_attacker == pilot and scout.shield < scout.max_shield, "A long shot re-engages the alien on its way home")
+	pilot.position = scout.home_position + Vector3.FORWARD * (leash + 300.0)
+	scout.position = scout.home_position + Vector3.FORWARD * (leash - 20.0)
+	scout.time_since_hit = Alien.CHASE_MEMORY
+	for tick in 900:
+		scout.tick_combat(DT)
+		scout.fly(DT, pilot, Vector3.ZERO)
+	check(scout.engaged and scout.life == 1 and scout.position.distance_to(scout.home_position) < leash, "Without fresh hits an alien waits at its leash instead of returning")
+	scout.take_damage(10.0, pilot)
+	for tick in 360:
+		scout.tick_combat(DT)
+		scout.fly(DT, pilot, Vector3.ZERO)
+	check(scout.engaged and scout.life == 1 and scout.position.distance_to(pilot.position) < scout.laser_range, "An alien hit from beyond its range closes in past its leash")
+	var shield := scout.shield
+	scout.take_damage(10.0, pilot)
+	check(scout.position.distance_to(scout.home_position) > leash and scout.shield < shield, "and stays vulnerable while it hunts")
+	pilot.position = scout.home_position + Vector3.FORWARD * (leash + 900.0)
+	for tick in 360:
+		scout.tick_combat(DT)
+		scout.fly(DT, pilot, Vector3.ZERO)
+	check(scout.returning and scout.life == 2, "Breaking contact ends the hunt")
+	scout.position = scout.home_position
+	scout.fly(DT, null, Vector3.ZERO)
+	pilot.position = scout.position + Vector3.FORWARD * 290.0
+	for tick in 2400:
+		if scout.returning:
+			break
+		if tick % 45 == 0:
+			scout.take_damage(1.0, pilot)
+		scout.hull = scout.max_hull
+		pilot.position = scout.position + Vector3.FORWARD * 290.0
+		scout.tick_combat(DT)
+		scout.fly(DT, pilot, Vector3.ZERO)
+	var pulled := scout.position.distance_to(scout.home_position)
+	check(scout.returning and pulled >= leash * 1.9 and pulled <= leash * 2.1, "A hunt gives up at twice the leash (%.0f m)" % pulled)
+	scout.free()
+
+
+func pursuit() -> void:
+	for kind in ["Scout", "Sentinel", "Heavy"]:
+		arena.map_rosters[pilot.map_id].clear()
+		var enemy := spawn(kind, 8)
+		var stats := enemy.tuning()
+		enemy.max_hull = 1000000.0
+		enemy.hull = enemy.max_hull
+		pilot.position = enemy.position + Vector3.FORWARD * (float(stats["detection"]) - 5.0)
+		var fastest := 0.0
+		for tick in 60:
+			enemy.fly(DT, pilot, Vector3.ZERO)
+			fastest = maxf(fastest, enemy.velocity.length())
+		check(fastest <= float(stats["speed"]) + 0.1, kind + " closes at its ordinary speed until it is hit")
+		for tick in 180:
+			pilot.position = enemy.position + Vector3.FORWARD * 300.0
+			if tick % 45 == 0:
+				enemy.take_damage(1.0, pilot)
+			enemy.tick_combat(DT)
+			enemy.fly(DT, pilot, Vector3.ZERO)
+		check(absf(enemy.velocity.length() - float(stats["pursuit"])) < 0.5, kind + " sprints at a pilot firing from beyond its range")
+		pilot.position = enemy.position + Vector3.FORWARD * enemy.laser_range * 0.8
+		for tick in 120:
+			pilot.position = enemy.position + Vector3.FORWARD * enemy.laser_range * 0.8
+			enemy.tick_combat(DT)
+			enemy.fly(DT, pilot, Vector3.ZERO)
+		check(enemy.velocity.length() <= float(stats["speed"]) + 0.1, kind + " drops back to its ordinary speed within range")
+		enemy.free()
+	arena.map_rosters[pilot.map_id].clear()
 
 
 func cover() -> void:

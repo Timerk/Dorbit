@@ -2,6 +2,12 @@ class_name Alien
 extends SpaceShip
 
 const RETURN_TIMEOUT: float = 30.0
+## A pilot that hits an alien is hunted past its leash, up to this multiple of it.
+const CHASE_LEASH := 2.0
+## Seconds a hunt outlasts the last hit once the pilot is beyond detection.
+const CHASE_MEMORY := 5.0
+## Share of its weapon range beyond which a hunting alien flies at pursuit speed.
+const PURSUIT_RANGE := 0.9
 const HULL_RESET_DELAY: float = 30.0
 const ACCELERATION := 22.0
 const Tactics := preload("res://scripts/alien_tactics.gd")
@@ -96,19 +102,19 @@ const SHIELD_RADII := {
 	"Ascendant": Vector3(2.35, 5.75, 2.35),
 }
 const TYPES := {
-	"Scout": {"hull": 1000.0, "shield": 500.0, "damage": 1500.0, "interval": 0.85, "range": 205.0, "speed": 29.0, "detection": 230.0, "leash": 210.0, "reward": 300, "respawn": 10.0, "scale": Vector3(0.7, 0.7, 0.85), "color": Color("ffc875")},
-	"Sentinel": {"hull": 4000.0, "shield": 2000.0, "damage": 5000.0, "interval": 0.75, "range": 235.0, "speed": 18.0, "detection": 250.0, "leash": 230.0, "reward": 1500, "respawn": 12.0, "scale": Vector3.ONE, "color": Color("ff8176")},
-	"Heavy": {"hull": 10000.0, "shield": 5000.0, "damage": 12000.0, "interval": 0.9, "range": 245.0, "speed": 12.0, "detection": 285.0, "leash": 210.0, "reward": 10000, "respawn": 18.0, "scale": Vector3(1.5, 1.6, 1.25), "color": Color("d2a0ff")},
-	"Skirmisher": {"hull": 2500.0, "shield": 1200.0, "damage": 2500.0, "interval": 0.9, "range": 210.0, "speed": 30.0, "detection": 240.0, "leash": 225.0, "reward": 900, "respawn": 12.0, "scale": Vector3(0.8, 0.8, 1.1), "color": Color("74e6b2")},
-	"Raider": {"hull": 6500.0, "shield": 3200.0, "damage": 6500.0, "interval": 0.85, "range": 235.0, "speed": 23.0, "detection": 260.0, "leash": 240.0, "reward": 3500, "respawn": 15.0, "scale": Vector3(1.2, 0.85, 1.0), "color": Color("37bdb8")},
-	"Marauder": {"hull": 14000.0, "shield": 7000.0, "damage": 14000.0, "interval": 0.85, "range": 245.0, "speed": 24.0, "detection": 275.0, "leash": 250.0, "reward": 14000, "respawn": 17.0, "scale": Vector3(1.3, 1.0, 1.3), "color": Color("ffc36e")},
-	"Warden": {"hull": 24000.0, "shield": 12000.0, "damage": 18000.0, "interval": 0.8, "range": 255.0, "speed": 17.0, "detection": 285.0, "leash": 260.0, "reward": 22000, "respawn": 20.0, "scale": Vector3(1.6, 1.4, 1.1), "color": Color("ee7954")},
-	"Ravager": {"hull": 36000.0, "shield": 18000.0, "damage": 24000.0, "interval": 0.8, "range": 260.0, "speed": 22.0, "detection": 295.0, "leash": 265.0, "reward": 32000, "respawn": 22.0, "scale": Vector3(1.4, 1.2, 1.7), "color": Color("b788fa")},
-	"Overlord": {"hull": 60000.0, "shield": 30000.0, "damage": 32000.0, "interval": 0.75, "range": 270.0, "speed": 14.0, "detection": 310.0, "leash": 275.0, "reward": 50000, "respawn": 26.0, "scale": Vector3(2.0, 1.8, 1.5), "color": Color("ed70c1")},
+	"Scout": {"hull": 1000.0, "shield": 500.0, "damage": 1500.0, "interval": 0.85, "range": 205.0, "speed": 38.0, "pursuit": 60.0, "detection": 230.0, "leash": 315.0, "reward": 300, "respawn": 10.0, "scale": Vector3(0.7, 0.7, 0.85), "color": Color("ffc875")},
+	"Sentinel": {"hull": 4000.0, "shield": 2000.0, "damage": 5000.0, "interval": 0.75, "range": 235.0, "speed": 24.0, "pursuit": 38.0, "detection": 250.0, "leash": 345.0, "reward": 1500, "respawn": 12.0, "scale": Vector3.ONE, "color": Color("ff8176")},
+	"Heavy": {"hull": 10000.0, "shield": 5000.0, "damage": 12000.0, "interval": 0.9, "range": 245.0, "speed": 16.0, "pursuit": 32.0, "detection": 285.0, "leash": 315.0, "reward": 10000, "respawn": 18.0, "scale": Vector3(1.5, 1.6, 1.25), "color": Color("d2a0ff")},
+	"Skirmisher": {"hull": 2500.0, "shield": 1200.0, "damage": 2500.0, "interval": 0.9, "range": 210.0, "speed": 38.0, "pursuit": 62.0, "detection": 240.0, "leash": 340.0, "reward": 900, "respawn": 12.0, "scale": Vector3(0.8, 0.8, 1.1), "color": Color("74e6b2")},
+	"Raider": {"hull": 6500.0, "shield": 3200.0, "damage": 6500.0, "interval": 0.85, "range": 235.0, "speed": 30.0, "pursuit": 46.0, "detection": 260.0, "leash": 360.0, "reward": 3500, "respawn": 15.0, "scale": Vector3(1.2, 0.85, 1.0), "color": Color("37bdb8")},
+	"Marauder": {"hull": 14000.0, "shield": 7000.0, "damage": 14000.0, "interval": 0.85, "range": 245.0, "speed": 32.0, "pursuit": 50.0, "detection": 275.0, "leash": 375.0, "reward": 14000, "respawn": 17.0, "scale": Vector3(1.3, 1.0, 1.3), "color": Color("ffc36e")},
+	"Warden": {"hull": 24000.0, "shield": 12000.0, "damage": 18000.0, "interval": 0.8, "range": 255.0, "speed": 22.0, "pursuit": 40.0, "detection": 285.0, "leash": 390.0, "reward": 22000, "respawn": 20.0, "scale": Vector3(1.6, 1.4, 1.1), "color": Color("ee7954")},
+	"Ravager": {"hull": 36000.0, "shield": 18000.0, "damage": 24000.0, "interval": 0.8, "range": 260.0, "speed": 30.0, "pursuit": 48.0, "detection": 295.0, "leash": 400.0, "reward": 32000, "respawn": 22.0, "scale": Vector3(1.4, 1.2, 1.7), "color": Color("b788fa")},
+	"Overlord": {"hull": 60000.0, "shield": 30000.0, "damage": 32000.0, "interval": 0.75, "range": 270.0, "speed": 18.0, "pursuit": 28.0, "detection": 310.0, "leash": 415.0, "reward": 50000, "respawn": 26.0, "scale": Vector3(2.0, 1.8, 1.5), "color": Color("ed70c1")},
 	# Orchard defence machines. The Custodian's interval applies within a three-shot burst.
-	"Needle": {"hull": 40000.0, "shield": 20000.0, "damage": 20000.0, "interval": 0.8, "range": 260.0, "speed": 43.0, "detection": 300.0, "leash": 285.0, "reward": 36000, "respawn": 24.0, "scale": Vector3.ONE, "color": Color("86e689")},
-	"Grafter": {"hull": 66000.0, "shield": 42000.0, "damage": 32000.0, "interval": 0.8, "range": 265.0, "speed": 16.0, "detection": 310.0, "leash": 280.0, "reward": 58000, "respawn": 30.0, "scale": Vector3.ONE, "color": Color("ffc352")},
-	"Custodian": {"hull": 140000.0, "shield": 70000.0, "damage": 38000.0, "interval": 0.4, "range": 270.0, "speed": 11.0, "detection": 310.0, "leash": 275.0, "reward": 120000, "respawn": 60.0, "scale": Vector3.ONE, "color": Color("e6eba3")},
+	"Needle": {"hull": 40000.0, "shield": 20000.0, "damage": 20000.0, "interval": 0.8, "range": 260.0, "speed": 43.0, "pursuit": 64.0, "detection": 300.0, "leash": 430.0, "reward": 36000, "respawn": 24.0, "scale": Vector3.ONE, "color": Color("86e689")},
+	"Grafter": {"hull": 66000.0, "shield": 42000.0, "damage": 32000.0, "interval": 0.8, "range": 265.0, "speed": 16.0, "pursuit": 32.0, "detection": 310.0, "leash": 420.0, "reward": 58000, "respawn": 30.0, "scale": Vector3.ONE, "color": Color("ffc352")},
+	"Custodian": {"hull": 140000.0, "shield": 70000.0, "damage": 38000.0, "interval": 0.4, "range": 270.0, "speed": 11.0, "pursuit": 24.0, "detection": 310.0, "leash": 415.0, "reward": 120000, "respawn": 60.0, "scale": Vector3.ONE, "color": Color("e6eba3")},
 	# Vashar Gate arena only. The run director spawns them; detection covers the arena and they never leash.
 	"Shardling": {"hull": 4000.0, "shield": 2000.0, "damage": 2200.0, "interval": 0.85, "range": 220.0, "speed": 30.0, "detection": 2400.0, "leash": 5000.0, "reward": 1500, "respawn": 0.0, "scale": Vector3.ONE, "color": Color("c86bff")},
 	"Spireguard": {"hull": 16000.0, "shield": 8000.0, "damage": 7500.0, "interval": 0.8, "range": 250.0, "speed": 17.0, "detection": 2400.0, "leash": 5000.0, "reward": 7000, "respawn": 0.0, "scale": Vector3.ONE, "color": Color("ff5fa8")},
@@ -148,6 +154,7 @@ var tactics := Tactics.new()
 var snapshot_goal: Dictionary = {}
 ## Client: buffered snapshot transforms drawn by SessionCombat.interpolate().
 var snapshot_buffer := SnapshotBuffer.new()
+static var _rocket_reach := -1.0
 
 
 ## Client: forgets replicated state at a discontinuity (session start or end,
@@ -291,7 +298,7 @@ func check_retreat(player: Pilot) -> void:
 	if not available():
 		return
 	player = pursue_target(player)
-	if position.distance_to(home_position) >= float(tuning()["leash"]) or (engaged and not is_instance_valid(player)):
+	if position.distance_to(home_position) >= tether() or (engaged and not is_instance_valid(player)):
 		returning = true
 		return_time = 0.0
 		# Invalidate stale fire and rewards without erasing the damage just dealt.
@@ -299,7 +306,7 @@ func check_retreat(player: Pilot) -> void:
 
 
 func take_damage(amount: float, attacker: SpaceShip) -> void:
-	if not available() or position.distance_to(home_position) >= float(tuning()["leash"]):
+	if not available() or position.distance_to(home_position) >= tether():
 		return
 	# Protected pilots cannot farm enemies that are forbidden to retaliate.
 	if attacker != null and attacker.map_id != map_id:
@@ -318,10 +325,58 @@ func _init() -> void:
 	hostile = true
 
 
+## Whether the last attacker is still worth chasing: near enough to detect, or
+## still landing hits from beyond this alien's own weapon range.
+func hunting() -> bool:
+	return is_instance_valid(last_attacker) and last_attacker.alive and last_attacker.map_id == map_id \
+		and (time_since_hit < CHASE_MEMORY or position.distance_to(last_attacker.position) < float(tuning()["detection"]))
+
+
+## How far from home this alien fights before it gives up and returns.
+func tether() -> float:
+	return float(tuning()["leash"]) * (CHASE_LEASH if hunting() else 1.0)
+
+
+## An alien under fire from a pilot beyond its weapons sprints to close the gap,
+## and one that gave up the hunt sprints back inside its leash.
+func flight_speed(player: Pilot) -> float:
+	var stats := tuning()
+	if returning or (engaged and hunting() and position.distance_to(player.position) > laser_range * PURSUIT_RANGE):
+		return float(stats.get("pursuit", stats["speed"]))
+	return float(stats["speed"])
+
+
+## Braking distance kept inside the leash, so maneuvers and a resumed fight
+## do not carry the alien straight back across it.
+func leash_margin() -> float:
+	var speed := float(tuning()["speed"])
+	return speed * speed / (2.0 * ACCELERATION) + 2.0
+
+
+## The farthest a pilot can hit from: its lasers or the longest rocket.
+static func weapon_reach(pilot: Pilot) -> float:
+	if _rocket_reach < 0.0:
+		for info: Dictionary in Ammunition.ROCKETS.values():
+			_rocket_reach = maxf(_rocket_reach, float(info["range"]))
+	return maxf(pilot.laser_range, _rocket_reach)
+
+
 func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 	if not simulation_authority:
 		return
 	patrol_time += delta
+	var homing := returning
+	if returning:
+		# The return ends once the alien is back inside its leash. From there it
+		# flies home as an ordinary patrol that pilots can attack and re-engage.
+		# A rock or ship can block direct flight. Never strand an invulnerable spawn slot.
+		return_time += delta
+		var inside := position.distance_to(home_position) <= float(tuning()["leash"]) - leash_margin()
+		if inside or return_time >= RETURN_TIMEOUT:
+			if not inside:
+				position = home_position
+				velocity = Vector3.ZERO
+			returning = false
 	check_retreat(player)
 	player = pursue_target(player)
 	engaged = is_instance_valid(player) and player.alive
@@ -331,26 +386,19 @@ func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 	if engaged:
 		recovery_time = 0.0
 	var destination := home_position + Vector3(sin(patrol_time * 0.22) * 18.0, sin(patrol_time * 0.35) * 8.0, 0.0)
-	if returning:
-		return_time += delta
+	if returning or homing:
 		destination = home_position
-		# A rock or ship can block direct flight. Never strand an invulnerable spawn slot.
-		if position.distance_to(home_position) <= 3.0 or return_time >= RETURN_TIMEOUT:
-			position = home_position
-			returning = false
-	var speed := float(tuning()["speed"])
 	if engaged:
 		destination = position + tactics.steer(self, player, delta)
-		# Leave room to brake through a turn. A fleeing attacker beyond
-		# reach can still pull us past the leash and end the encounter.
+		# Close on a pilot that shoots from out of range, even past the leash.
+		# Otherwise hold there, with room to brake, while the pilot could still
+		# hit or detect us. One that leaves that reach ends the encounter.
 		# A Custodian with its petals open brakes where it stands.
 		var leash := float(tuning()["leash"])
-		if not blooming and player.position.distance_to(home_position) < leash + laser_range:
-			var margin := speed * speed / (2.0 * ACCELERATION) + 2.0
-			destination = home_position + (destination - home_position).limit_length(leash - margin)
-		speed *= tactics.pace
+		if not blooming and not hunting() and player.position.distance_to(home_position) < leash + maxf(weapon_reach(player), float(tuning()["detection"])):
+			destination = home_position + (destination - home_position).limit_length(leash - leash_margin())
 	var offset := destination - global_position
-	velocity = velocity.move_toward(offset.limit_length(1.0) * minf(speed, offset.length()), delta * ACCELERATION)
+	velocity = velocity.move_toward(offset.limit_length(1.0) * minf(flight_speed(player) * (tactics.pace if engaged else 1.0), offset.length()), delta * ACCELERATION)
 	var direction := tactics.aim if engaged else offset
 	if direction.length_squared() > 0.1:
 		var unit := direction.normalized()

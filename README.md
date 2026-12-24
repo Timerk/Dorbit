@@ -264,8 +264,8 @@ takes about three minutes, or longer when a play has to be retried. Set
 `DORBIT_CHROME` to choose the browser, and pass `--loads N` to change the number
 of plays. Every wait is bounded; when recording fails, the script removes the
 record and fails, or with `--optional` warns and succeeds.
-The Pages workflow builds and records on pull requests without deploying, and
-deploys from `main` with `--optional`.
+The Pages workflow builds and records one play on pull requests without
+deploying, and deploys from `main` with three plays and `--optional`.
 
 While the game downloads, the page compiles those programs in a background
 WebGL context with `KHR_parallel_shader_compile`. This fills the browser's

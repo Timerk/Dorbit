@@ -128,19 +128,22 @@ Weapon ranges, firing arcs, damage, shield recovery, and alien behavior need pla
 
 After the enlarged alien models made fights feel cramped, the user requested longer attack ranges and a clearer, but not trivial, margin by which pilots out-range aliens. A first pass at least doubled the ranges, which playtesting found slightly too large, so every range was then reduced by 30%. Pilot lasers reach 310 m, up from the original 170 m. Alien weapon ranges stay 40–105 m shorter than pilot lasers: starter Scouts and Skirmishers leave the widest margin, and the gap narrows by tier to 40 m for Overlords. Originally Scouts trailed by 50 m, Sentinels by 15 m and Heavies by 5 m, while Wardens, Ravagers and Overlords out-ranged pilots.
 
-| Type | Weapon range | Gap to pilot lasers | Detection | Home leash |
-| --- | --- | --- | --- | --- |
-| Scout | 205 m | 105 m | 230 m | 210 m |
-| Skirmisher | 210 m | 100 m | 240 m | 225 m |
-| Sentinel | 235 m | 75 m | 250 m | 230 m |
-| Raider | 235 m | 75 m | 260 m | 240 m |
-| Heavy | 245 m | 65 m | 285 m | 210 m |
-| Marauder | 245 m | 65 m | 275 m | 250 m |
-| Warden | 255 m | 55 m | 285 m | 260 m |
-| Ravager | 260 m | 50 m | 295 m | 265 m |
-| Overlord | 270 m | 40 m | 310 m | 275 m |
+| Type | Weapon range | Gap to pilot lasers | Detection | Home leash | Speed | Pursuit speed |
+| --- | --- | --- | --- | --- | --- | --- |
+| Scout | 205 m | 105 m | 230 m | 315 m | 38 m/s | 60 m/s |
+| Skirmisher | 210 m | 100 m | 240 m | 340 m | 38 m/s | 62 m/s |
+| Sentinel | 235 m | 75 m | 250 m | 345 m | 24 m/s | 38 m/s |
+| Raider | 235 m | 75 m | 260 m | 360 m | 30 m/s | 46 m/s |
+| Heavy | 245 m | 65 m | 285 m | 315 m | 16 m/s | 32 m/s |
+| Marauder | 245 m | 65 m | 275 m | 375 m | 32 m/s | 50 m/s |
+| Warden | 255 m | 55 m | 285 m | 390 m | 22 m/s | 40 m/s |
+| Ravager | 260 m | 50 m | 295 m | 400 m | 30 m/s | 48 m/s |
+| Overlord | 270 m | 40 m | 310 m | 415 m | 18 m/s | 28 m/s |
+| Needle | 260 m | 50 m | 300 m | 430 m | 43 m/s | 64 m/s |
+| Grafter | 265 m | 45 m | 310 m | 420 m | 16 m/s | 32 m/s |
+| Custodian | 270 m | 40 m | 310 m | 415 m | 11 m/s | 24 m/s |
 
-Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Leashes let an alien hit from maximum laser range close to its own range before being forced home. Combat maneuvers reserve braking distance inside the leash while the pilot is within reach. This keeps flanking and close passes from clearing contributions. A fleeing attacker can still draw the alien past its leash. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, maneuvers and leashes need human playtesting.
+Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Playtesting found the original leashes, close to detection range, too short: out-ranging an alien regularly dragged it home. At the user's request leashes are now 1.5 times those values, and combat maneuvers reserve braking distance inside the leash while the pilot is within the longer of detection and the pilot's longest weapon reach (lasers or rockets) of it. Flanking and close passes therefore cannot clear contributions. Playtesting on 2026-12-24 found that aliens then sat at their leash while pilots shot them from out of range. An alien that has been hit now hunts its attacker past the leash and stays vulnerable while it does. The hunt ends at twice the leash, or once the attacker is beyond detection and has landed no hit for five seconds. The alien then returns and its contributions reset. The next playtest found aliens too slow compared to pilot ships: a starter Waymark cleared Map 1 almost unharmed. Ordinary alien speeds rose by about a third. An alien hunting a pilot beyond 90% of its weapon range now flies at its pursuit speed, and so does one returning to its leash. Scouts in pursuit outpace the starter Waymark's 41 m/s cruise, Sentinels nearly match it and Heavies lag behind. Boost still opens a gap on every type. Gate aliens keep their speeds. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, maneuvers and leashes need human playtesting.
 
 ### Alien combat tactics
 
@@ -302,7 +305,7 @@ Milestone 3 now includes multiple simultaneous aliens in the current sector. Thi
 - Each kill splits that type's credit pool equally among connected pilots who damaged that alien in its current life. Contributors awaiting rescue remain eligible; disconnected pilots are removed. Integer remainders go in ascending peer-ID order. Persistence commits the shares before clients see them.
 - Killing or resetting one alien must leave other encounters, contributions and active fire intact. Player rescue also leaves encounters independent.
 - Station protection is a 120 m sphere. Aliens cannot attack protected pilots. Protected pilots cannot damage aliens.
-- Exceeding the home leash, or losing all eligible targets after engagement, starts a return. Contributions reset and the life number advances, while current hull, shield charge and the last-hit shield delay are preserved through retreat and arrival home. Hull resets only after 30 continuous seconds without engagement; acquiring a target or taking damage restarts that delay. Alien shields regenerate by the same rules as pilot shields: after six seconds without a hit, they recover one twelfth of maximum capacity per second. The hull delay remains a provisional playtesting value. Returning aliens reject damage and cannot attack until they reach home. If direct flight is blocked, a separate 30-second server timeout places them at home so a rock cannot strand an invulnerable slot. Old fire commands cannot cross a reset or respawn. Death and respawn still restore full health.
+- Exceeding the home leash, or losing all eligible targets after engagement, starts a return. Contributions reset and the life number advances, while current hull, shield charge and the last-hit shield delay are preserved through retreat and arrival home. Hull resets only after 30 continuous seconds without engagement; acquiring a target or taking damage restarts that delay. Alien shields regenerate by the same rules as pilot shields: after six seconds without a hit, they recover one twelfth of maximum capacity per second. The hull delay remains a provisional playtesting value. Returning aliens reject damage and cannot attack. At the user's request the return ends once they are back inside their leash, less their braking distance, and they then fly home as an ordinary patrol, so pilots can resume the fight by attacking or approaching them; the resumed fight starts a fresh set of contributions. Losing every target while inside the leash therefore resets the encounter without a visible return. If direct flight is blocked, a separate 30-second server timeout places them at home so a rock cannot strand an invulnerable slot. Old fire commands cannot cross a reset or respawn. Death and respawn still restore full health.
 - Joining clients receive every alien's current identity, transform, health, life, engagement/return state and respawn countdown. Snapshot ordering is tracked per entity.
 - Left click selects the visible alien intersected by the camera ray. Tab selects the available on-screen alien closest to the mouse cursor each time, using screen center while right-mouse steering captures the cursor. Selection has no combat-range limit. Repeated Tab over the same enemy retains the lock and fire intent; Tab with no on-screen candidate preserves an existing lock. Locks persist through distance, camera turns and a living alien's return home until manual retargeting or deselection. Target death, player rescue and disconnect clear the lock. Encounter resets stop automatic fire without clearing a living target, so stale fire cannot cross lives. Weapon range, firing arc, protection and line of sight still decide whether lasers fire.
 - Names and numbered markers distinguish contacts. Scouts have smaller amber-accented hulls, Sentinels retain the reference shape with red accents, and Heavies use larger purple-accented hulls with an extra armor block.
@@ -311,9 +314,9 @@ Provisional tuning lives in `Alien.TYPES`, `Sector.ALIEN_KINDS` and `Sector.MAP_
 
 | Type | Count | Hull / shield | Speed | Laser damage / interval | Weapon range | Detection | Home leash | Credits | Respawn |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Scout | 2 | 1,000 / 500 | 29 m/s | 1,500 / 0.85 s | 205 m | 230 m | 210 m | 300 | 10 s |
-| Sentinel | 2 | 4,000 / 2,000 | 18 m/s | 5,000 / 0.75 s | 235 m | 250 m | 230 m | 1,500 | 12 s |
-| Heavy | 1 | 10,000 / 5,000 | 12 m/s | 12,000 / 0.9 s | 245 m | 285 m | 210 m | 10,000 | 18 s |
+| Scout | 2 | 1,000 / 500 | 38 m/s | 1,500 / 0.85 s | 205 m | 230 m | 315 m | 300 | 10 s |
+| Sentinel | 2 | 4,000 / 2,000 | 24 m/s | 5,000 / 0.75 s | 235 m | 250 m | 345 m | 1,500 | 12 s |
+| Heavy | 1 | 10,000 / 5,000 | 16 m/s | 12,000 / 0.9 s | 245 m | 285 m | 315 m | 10,000 | 18 s |
 
 Home coordinates are server-selected random points throughout the safe sphere, with clearance for the entire home leash plus 35 m, station detection/protection, asteroids and other homes. IDs 0 and 3 remain Sentinels, 1 and 2 Scouts, and 4 Heavy. Patrols stay within 18 m horizontally and 8 m vertically of home before engagement. Returning living aliens keep their current home; a death chooses a new home on respawn. Timers never create extra nodes. Clients and late joiners receive authoritative homes and transforms.
 

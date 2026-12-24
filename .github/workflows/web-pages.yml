@@ -128,13 +128,14 @@ jobs:
         # web/shell.html compiles them in the background on a first visit, and
         # works without them. The runner's Chrome renders with SwiftShader, which
         # yields the same sources. Pull requests must record; a deployment warns
-        # and goes ahead without a record.
+        # and goes ahead without a record. Repeated plays only widen the published
+        # record, so a pull request proves one and a deployment merges three.
         timeout-minutes: 20
         continue-on-error: ${{ github.event_name != 'pull_request' }}
         run: |
-          optional=()
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then optional=(--optional); fi
-          node tools/web_shaders.mjs build/web --chrome "$(command -v google-chrome)" "${optional[@]}"
+          options=(--loads 1)
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then options=(--optional); fi
+          node tools/web_shaders.mjs build/web --chrome "$(command -v google-chrome)" "${options[@]}"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then test -s build/web/index.shaders.bin; fi
       - name: Drop an incomplete shader record
         if: always() && steps.record.outcome != 'success'

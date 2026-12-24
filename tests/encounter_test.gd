@@ -214,7 +214,7 @@ func check_orchard_defenders() -> void:
 				enemy.tick_combat(enemy.laser_interval)
 				enemy.fly(1.0, pilot, Vector3.ZERO)
 				check(is_equal_approx(enemy.shot_cooldown, 2.0 * enemy.laser_interval)
-					and is_equal_approx(enemy.velocity.length(), enemy.tuning()["speed"] * 0.5),
+					and is_equal_approx(enemy.velocity.length(), enemy.flight_speed(pilot) * 0.5),
 					"Breaking Grafter armor halves its chase speed and fire rate")
 			"Custodian":
 				check(enemy.blooming and pilot.hull == pilot.max_hull, "Custodian opens before it fires")
