@@ -2,6 +2,10 @@ class_name Alien
 extends SpaceShip
 
 const RETURN_TIMEOUT: float = 30.0
+## A pilot that hits an alien is hunted past its leash, up to this multiple of it.
+const CHASE_LEASH := 2.0
+## Seconds a hunt outlasts the last hit once the pilot is beyond detection.
+const CHASE_MEMORY := 5.0
 const HULL_RESET_DELAY: float = 30.0
 const ACCELERATION := 22.0
 const Tactics := preload("res://scripts/alien_tactics.gd")
@@ -268,7 +272,7 @@ func check_retreat(player: Pilot) -> void:
 	if not available():
 		return
 	player = pursue_target(player)
-	if position.distance_to(home_position) >= float(tuning()["leash"]) or (engaged and not is_instance_valid(player)):
+	if position.distance_to(home_position) >= tether() or (engaged and not is_instance_valid(player)):
 		returning = true
 		return_time = 0.0
 		# Invalidate stale fire and rewards without erasing the damage just dealt.
@@ -276,7 +280,7 @@ func check_retreat(player: Pilot) -> void:
 
 
 func take_damage(amount: float, attacker: SpaceShip) -> void:
-	if not available() or position.distance_to(home_position) >= float(tuning()["leash"]):
+	if not available() or position.distance_to(home_position) >= tether():
 		return
 	# Protected pilots cannot farm enemies that are forbidden to retaliate.
 	if attacker != null and attacker.map_id != map_id:
@@ -293,6 +297,18 @@ func take_damage(amount: float, attacker: SpaceShip) -> void:
 
 func _init() -> void:
 	hostile = true
+
+
+## Whether the last attacker is still worth chasing: near enough to detect, or
+## still landing hits from beyond this alien's own weapon range.
+func hunting() -> bool:
+	return is_instance_valid(last_attacker) and last_attacker.alive and last_attacker.map_id == map_id \
+		and (time_since_hit < CHASE_MEMORY or position.distance_to(last_attacker.position) < float(tuning()["detection"]))
+
+
+## How far from home this alien fights before it gives up and returns.
+func tether() -> float:
+	return float(tuning()["leash"]) * (CHASE_LEASH if hunting() else 1.0)
 
 
 ## Braking distance kept inside the leash, so maneuvers and a resumed fight
@@ -339,11 +355,11 @@ func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 		destination = home_position
 	if engaged:
 		destination = position + tactics.steer(self, player, delta)
-		# Hold at the leash, with room to brake, while the pilot could still hit
-		# or detect us from there. Out-ranging pilots fight an alien pinned at its
-		# leash. Only an attacker that leaves that reach pulls it past the leash.
+		# Close on a pilot that shoots from out of range, even past the leash.
+		# Otherwise hold there, with room to brake, while the pilot could still
+		# hit or detect us. One that leaves that reach ends the encounter.
 		var leash := float(tuning()["leash"])
-		if player.position.distance_to(home_position) < leash + maxf(weapon_reach(player), float(tuning()["detection"])):
+		if not hunting() and player.position.distance_to(home_position) < leash + maxf(weapon_reach(player), float(tuning()["detection"])):
 			destination = home_position + (destination - home_position).limit_length(leash - leash_margin())
 	var offset := destination - global_position
 	velocity = velocity.move_toward(offset.limit_length(1.0) * minf(float(tuning()["speed"]), offset.length()), delta * ACCELERATION)

@@ -104,8 +104,8 @@ func run() -> void:
 	var timer := scout.respawn
 	var damaged_hull := heavy.hull
 	var damaged_shield := heavy.shield
-	# Crossing the leash invalidates the life before any queued lethal shot can land.
-	heavy.position = heavy.home_position + Vector3(float(heavy.tuning()["leash"]) + 1, 0, 0)
+	# Crossing the limit of a hunt invalidates the life before any queued lethal shot can land.
+	heavy.position = heavy.home_position + Vector3(float(heavy.tuning()["leash"]) * Alien.CHASE_LEASH + 1, 0, 0)
 	heavy.take_damage(heavy.max_hull + heavy.max_shield + 1.0, q)
 	check(heavy.alive, "Lethal damage outside the leash cannot grant a kill")
 	combat.tick(0.01)
