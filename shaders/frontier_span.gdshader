@@ -2,6 +2,7 @@ shader_type spatial;
 #include "res://shaders/basalt.gdshaderinc"
 #include "res://assets/sector/surfaces/surface_kit.gdshaderinc"
 
+uniform bool solid = false;
 varying flat vec3 across;
 varying flat vec3 vertical;
 void vertex() {
@@ -13,17 +14,21 @@ void vertex() {
 void fragment() {
 	vec2 p = vec2(dot(grain_point, across), dot(grain_point, vertical));
 	float stain = texture(kit_weather, p / 18.0).r;
-	if (crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, stain, FRAGCOORD.xy)) {
+	if (!solid && crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, stain, FRAGCOORD.xy)) {
 		discard;
 	}
 	int tag = int(UV.y + 0.5);
 	vec3 paint = COLOR.rgb * COLOR.rgb;
 	if (tag == 3) {
-		EMISSION = vec3(0.015, 1.05, 0.84) * smoothstep(0.70, 0.97, UV.x);
+		float seam = smoothstep(0.46, 0.88, UV.x);
+		float node = smoothstep(0.94, 1.0, UV.x);
+		EMISSION = vec3(0.028, 0.94, 0.72) * (seam * 0.44 + node * 1.75) * (0.25 + stain);
+		paint *= 0.49 + 1.07 * stain;
+		AO = clamp(0.24 + COLOR.g * 1.95, 0.0, 1.0);
 		ROUGHNESS = 0.37;
 		METALLIC = 0.27;
 	} else if (tag == 2) {
-		EMISSION = paint * 2.5;
+		EMISSION = paint * 1.7;
 	} else {
 		float pixel = max(length(dFdx(grain_point)), length(dFdy(grain_point)));
 		KitSurface plate = kit_plate(p, vec2(5.0, 3.8), 0.44, tag == 0 ? KIT_ARMOUR : KIT_HULL,

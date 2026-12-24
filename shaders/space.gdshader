@@ -13,6 +13,7 @@ uniform vec4 nebula_warm : source_color = vec4(0.12, 0.38, 0.54, 1.0);
 uniform vec4 nebula_light : source_color = vec4(0.22, 0.55, 0.68, 1.0);
 uniform vec3 cloud_offset = vec3(5.0, 1.0, 9.0);
 uniform sampler2D nebula_panorama : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool ash_sky = false;
 uniform bool tidal_dust = false;
 uniform float panorama_rotation = 0.0;
 uniform vec3 sun_direction = vec3(-0.49, 0.5, 0.71);
@@ -143,7 +144,7 @@ void sky() {
 		float focus = smoothstep(0.06, 0.48, length(aim));
 		background += nebula * poles * corridor * mix(0.52, 1.0, focus);
 		if (tidal_dust) {
-			background = vec3(0.002, 0.006, 0.014) + painted * 0.70 * nebula_gain;
+			background = (ash_sky ? vec3(0.002, 0.002, 0.003) : vec3(0.002, 0.006, 0.014)) + painted * 0.70 * nebula_gain;
 		}
 		float disc = smoothstep(0.99961, 0.99974, sun_angle);
 		float corona = pow(sun_angle, 1250.0) * (0.84 + swell * 0.47)

@@ -346,6 +346,9 @@ func check_campaign_backdrops() -> void:
 			if map in [1, 2]:
 				check(haze_color.r > haze_color.b and sunlight < 1.0 and fill < 0.2,
 					"Warm sectors retain dark relief on the backlit salvage and belt")
+			elif map == 3:
+				check(absf(haze_color.r - haze_color.b) < 0.02 and sunlight < 0.3 and fill < 0.2,
+					"Frontier keeps neutral ash haze behind the ring")
 			elif arena:
 				check(sunlight < 0.2, "Arena haze leaves distant rock and shards dark against their landmark")
 			else:

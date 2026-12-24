@@ -26,11 +26,11 @@ void fragment() {
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	grain *= grain;
 #endif
-	float ash = smoothstep(0.33, 0.93, mask.b + grain * 0.62);
-	vec3 glass = vec3(0.014, 0.025, 0.041) * (0.50 + grain * 2.7);
-	vec3 crust = vec3(0.32, 0.345, 0.36) * (0.28 + grain * 2.15);
+	float ash = smoothstep(0.13, 1.15, mask.b + grain * 0.49);
+	vec3 glass = vec3(0.031, 0.034, 0.038) * (0.76 + grain * 2.3);
+	vec3 crust = vec3(0.30, 0.29, 0.28) * (0.40 + grain * 1.44);
 	vec3 paint = mix(glass, crust, ash);
-	paint += vec3(0.16, 0.196, 0.21) * mask.g * (0.50 + grain);
+	paint += vec3(0.145, 0.147, 0.15) * mask.g * (0.50 + grain);
 	paint *= 0.32 + mask.r * 0.68;
 	mat3 axes = mat3(MODEL_MATRIX);
 	vec3 slope = vec3(0.0);
@@ -42,7 +42,7 @@ void fragment() {
 	}
 	vec3 n = normalize(MODEL_NORMAL_MATRIX * shape);
 	n = normalize(n + (normalize(axes[0]) * slope.x + normalize(axes[1]) * slope.y
-		+ normalize(axes[2]) * slope.z) * mix(0.24, 0.85, ash));
+		+ normalize(axes[2]) * slope.z) * mix(0.21, 0.48, ash));
 	NORMAL = normalize(mat3(VIEW_MATRIX) * n);
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	paint = sqrt(paint);

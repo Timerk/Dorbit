@@ -19,7 +19,8 @@ void fragment() {
 	if (crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, grain, FRAGCOORD.xy)) {
 		discard;
 	}
-	ALBEDO = mineral * (grain * 1.68 + 0.11);
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+	ALBEDO = mineral * (grain * 1.12 + 0.22 + rim * 1.85);
 	ROUGHNESS = 0.54;
 	FOG = dust(world_point - CAMERA_POSITION_WORLD);
 }

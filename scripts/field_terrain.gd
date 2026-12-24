@@ -21,7 +21,8 @@ static func build(parent: Node3D, map: int, visuals: bool) -> void:
 		_veins(field, visuals)
 		return
 
-	var yard := Fragments.new() if visuals else null
+	var yard := Fragments.new() if visuals and map != 3 else null
+	var reeds: Array[AABB] = []
 	var hub: Vector3 = ExpeditionSites.HUBS[map]
 	for side: int in [-1, 1]:
 		match map:
@@ -48,10 +49,12 @@ static func build(parent: Node3D, map: int, visuals: bool) -> void:
 					var p := hub + Vector3(side*(710 + 102*i), 225*sin(i*1.7), side*(315 - 146*i))
 					var height := 320.0 - 51.0*i
 					if visuals:
-						yard.reed(p, height, side)
+						reeds.append(AABB(p - Vector3(49, height, 49) * 0.5, Vector3(49, height, 49)))
 					else:
 						_box(field, p, Vector3(49, height, 49))
-	if visuals:
+	if not reeds.is_empty():
+		Frontier.spindles(field, reeds)
+	elif visuals:
 		yard._finish(field)
 
 
@@ -150,22 +153,3 @@ class Fragments extends ExpeditionLandmarks:
 		_part(Y*144, Vector3(77, 5, 77), VOID, BARREL)
 		_part(Y*147, Vector3(45, 5, 45), STEEL, BARREL)
 		_part(Y*150, Vector3(33, 3, 33), FRAME, BARREL)
-
-	func reed(p: Vector3, height: float, side: int) -> void:
-		mount = Transform3D(Basis(X, PI if side < 0 else 0.0), p)
-		_part(Vector3.ZERO, Vector3(26, height, 26), GLASS, BARREL)
-		for j in 6:
-			var turn := Basis(Y, j*TAU/6)
-			_part(turn*Z*14, Vector3(2, height*0.86, 2), LILAC if j%2 else JADE, BLOCK, turn)
-			_beam(turn*Z*14-Y*height*0.1, turn*Z*26, 6, JADE, SPIRE)
-			_beam(turn*Z*14+Y*height*0.1, turn*Z*26, 4, GLASS, SPIRE)
-			for s: int in [-1, 1]:
-				var length := height*(0.24 + 0.06*((j + s + 3)%3))
-				var center := turn*Z*18 + Y*s*(height*0.095 + length*0.5)
-				_part(center, Vector3(15, length, 12), JADE if j%3 else GLASS, SPIRE, turn*Basis(X, PI if s < 0 else 0.0))
-		for s: int in [-1, 1]:
-			_part(Y*s*height*0.1, Vector3(49, 8, 49), VOID, BARREL)
-			_part(Y*s*height*0.46, Vector3(30, 3, 30), ICE, BARREL)
-			for k in 3:
-				var d := 45-k*5
-				_part(Y*s*(height*0.1+6+k*4), Vector3(d, 2, d), JADE, BARREL)

@@ -6,7 +6,7 @@ const THEMES := [
 	{"planet": Vector3(-1900, 1050, -3400), "radius": 1300.0, "ocean": Color("164a70"), "land": Color("637457"), "atmosphere": Color("4789d4"), "water": 1.0, "clouds": 0.65, "mining": 0.0, "cool": Color("215d93"), "warm": Color("347c91"), "light": Color("74b7ce")},
 	{"planet": Vector3(2000, 1020, -3550), "radius": 1350.0, "ocean": Color("554632"), "land": Color("b48a56"), "atmosphere": Color("b68d52"), "water": 0.0, "clouds": 0.08, "mining": 1.0, "cool": Color("80653a"), "warm": Color("c48a3c"), "light": Color("e0b46a")},
 	{"planet": Vector3(-1830, 570, -4290), "radius": 865.0, "ocean": Color("382c29"), "land": Color("916957"), "atmosphere": Color("b36045"), "water": 0.0, "clouds": 0.04, "mining": 0.8, "cool": Color("68362e"), "warm": Color("bc5940"), "light": Color("d98660")},
-	{"orbit_yaw": PI * 0.5, "planet": Vector3(-4450, 935, -920), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.05, "mining": 1.0, "cool": Color("315080"), "warm": Color("443764"), "light": Color("adcbdf")},
+	{"orbit_yaw": PI * 0.5, "planet": Vector3(-4450, 935, -920), "radius": 1350.0, "ocean": Color("2f3035"), "land": Color("77736d"), "atmosphere": Color("98a4af"), "water": 0.2, "clouds": 0.05, "mining": 1.0, "cool": Color("454650"), "warm": Color("8c8a83"), "light": Color("fff2d8")},
 	# Vashar Rift: a black hole takes the planet's place. See ArenaScenery.
 	{"planet": Vector3(-1250, 830, -3600), "radius": 0.0, "ocean": Color("1a0f24"), "land": Color("3b2346"), "atmosphere": Color("b04cff"), "water": 0.0, "clouds": 0.0, "mining": 1.0, "cool": Color("3a1752"), "warm": Color("b0367f"), "light": Color("c86bff")},
 	# Korrath Bastion: a forge world the siege engineers broke open.
@@ -25,7 +25,7 @@ const GRIT_TILT := Vector3(0.31, 0.47, -0.23)
 const COMPATIBILITY_SKY_SOFTNESS: float = 0.45
 const COMPATIBILITY_NEBULA_GAIN: float = 0.84
 const ROCK_TINTS := [
-	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("798998"),
+	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("696967"),
 	Color("a28eac"), Color("b4876c"), Color("8caaa8"),
 ]
 # These meshes live in every belt. Reuse them after M1 releases the GLB scenes.
@@ -163,7 +163,7 @@ class Geometry:
 static func sun_rotation(map: int) -> Vector3:
 	if map == 3:
 		# Rake light across the captured deck and the gate-facing planetary limb.
-		return Vector3(-46, -8, 0)
+		return Vector3(-13, 144, 0)
 	if map == 4:
 		# The accretion disc lights the rift. Keep its key light a little off
 		# the disc so hulls between the pilot and the hole show a lit flank.
@@ -355,10 +355,10 @@ static func build_structures(root: Node3D, map: int) -> void:
 		orbit.position = planet_position
 		orbit.rotation.y = theme["orbit_yaw"]
 		root.add_child(orbit)
-		captured_ring(orbit, Vector3.ZERO, radius * 1.3)
+		Frontier.orbit(orbit, radius * 1.3)
 		# Tighten the cluster in its own plane, clear of the two broken spans.
 		planet_collectors(orbit, Vector3.ZERO, radius, 3, Vector3(360, -1110, radius + 330), 0.7)
-		OuterPatrol.dress_collectors(orbit)
+		Frontier.dress_collectors(orbit)
 		human_relay(root, Vector3(-1500, -160, -2150), 1.0)
 
 
@@ -375,11 +375,14 @@ static func activate(parent: Node3D, map: int) -> void:
 	surface.set_shader_parameter("panorama_rotation", float(map)*0.73)
 	surface.set_shader_parameter("nebula_panorama", load("res://assets/sector/tidal/dust.webp") if map == 0 else preload("res://assets/sector/nebula-panorama.png"))
 	surface.set_shader_parameter("tidal_dust", map in [0, 3])
+	surface.set_shader_parameter("ash_sky", map == 3)
 	if map == 3:
 		surface.set_shader_parameter("panorama_rotation", 0.0)
 		surface.set_shader_parameter("nebula_panorama", load(Frontier.ART + "indigo.webp"))
 	# Compatibility lacks the bloom, TAA and haze that soften the painted dust lanes.
 	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	if not RenderPipeline.cinematic() and parent is Sector:
+		RenderPipeline.apply_grade(world, parent.settings)
 	surface.set_shader_parameter("edge_softness", COMPATIBILITY_SKY_SOFTNESS if compatibility else 0.0)
 	# Only the visible gas changes here. The radiance cubemap ignores this gain.
 	var gain := COMPATIBILITY_NEBULA_GAIN if compatibility else 1.0
@@ -393,6 +396,11 @@ static func activate(parent: Node3D, map: int) -> void:
 	sun.light_color = Color("ffdfbd") if map == 0 else (theme["light"] as Color).lerp(Color.WHITE,0.45)
 	surface.set_shader_parameter("sun_color", sun.light_color)
 	ArenaScenery.configure_sky(surface, map)
+	# The M4 sun sits behind the ring. Fill the unlit faces from the opposite side.
+	fill.rotation_degrees = Vector3(-26, -48, 0) if map == 3 else Vector3(25, 145, 0)
+	fill.light_energy = 0.62 if map == 3 else 0.3
+	world.environment.ambient_light_color = Color("acaeb2") if map == 3 else Color("7f97b8")
+	world.environment.ambient_light_energy = 0.52 if map == 3 else 0.39
 	fill.light_color = Color("6e9edb") if map == 0 else (theme["cool"] as Color).lerp(Color.WHITE,0.35)
 	if RenderPipeline.cinematic():
 		# Cool scattered fill washes the unlit faces of the belt blue against
@@ -405,6 +413,10 @@ static func activate(parent: Node3D, map: int) -> void:
 			# front of every distant rock and flatten it.
 			sun.light_volumetric_fog_energy = 0.10
 		fill.light_volumetric_fog_energy = 0.14 if warm_dust else 1.0
+		if map == 3:
+			world.environment.volumetric_fog_albedo = Color("99999b")
+			sun.light_volumetric_fog_energy = 0.24
+			fill.light_volumetric_fog_energy = 0.16
 
 
 static func planet(parent: Node3D, label: String, location: Vector3, radius: float, theme: Dictionary,
@@ -516,55 +528,6 @@ static func human_ring(parent: Node3D, location: Vector3, radius: float, rotatio
 			geometry.box(center+radial*75, Vector3(62, 105, 72), 0, Vector3(0,0,angle))
 			geometry.tube(center+radial*85, center+radial*155, 8.0, 2)
 	geometry.finish(parent, "ShatteredDefenses", location, rotation, palette())
-
-
-static func captured_ring(parent: Node3D, location: Vector3, radius: float) -> void:
-	# Keep the long span on the left limb and the breach behind the extractors.
-	const STEP := TAU / 40.0
-	var deck := Geometry.new()
-	var span := 2.0 * radius * tan(STEP * 0.5)
-	for index in range(11, 37):
-		if index in [16, 17, 30, 31, 32]:
-			continue
-		var angle := index * STEP
-		var radial := Vector3(cos(angle), sin(angle), 0)
-		var center := radial * radius
-		var rotation := Vector3(0, 0, angle)
-		# Continuous edge girders show through the gaps between armored bays.
-		for offset: float in [-50, 50]:
-			var edge := radius + offset
-			deck.tube(radial.rotated(Vector3.BACK, -STEP * 0.5) * edge + Vector3.BACK * 32,
-				radial.rotated(Vector3.BACK, STEP * 0.5) * edge + Vector3.BACK * 32, 16, 1)
-		deck.box(center, Vector3(102, span * 0.94, 94), 0, rotation)
-		deck.box(center + Vector3.BACK * 50, Vector3(78, span * 0.84, 16), 1, rotation)
-		deck.box(center + Vector3.BACK * 60, Vector3(22, span * 0.86, 8), 2, rotation)
-		if index % 3 == 0:
-			deck.box(center, Vector3(160, 62, 148), 0, rotation)
-			deck.box(center + Vector3.BACK * 75, Vector3(86, 14, 6), 3, rotation)
-	var materials := palette()
-	var plating := materials[1] as StandardMaterial3D
-	plating.albedo_color = Color("dbcbb2")
-	plating.metallic = 0.22
-	var ring := deck.finish(parent, "CapturedHumanRing", location, Vector3(-0.18, 0.12, -0.30), materials)
-
-	# A stepped alien saddle grips the outside rail and folds over two human bays.
-	var clamp_geometry := Geometry.new()
-	clamp_geometry.box(Vector3(92, 0, 0), Vector3(120, 394, 172), 2)
-	clamp_geometry.box(Vector3(162, -76, 12), Vector3(156, 226, 190), 0, Vector3(0, 0, -0.22))
-	for jaw in range(3):
-		var y := (jaw - 1) * 142.0
-		var reach := 248.0 - jaw * 39.0
-		var tip := Vector3(146 - reach, y, 98)
-		clamp_geometry.box(Vector3(146 - reach * 0.5, y, 98), Vector3(reach, 108, 76), 0)
-		clamp_geometry.box(tip, Vector3(62, 84, 104), 1, Vector3(0, -0.35, 0))
-		clamp_geometry.box(tip + Vector3(-18, 0, 50), Vector3(15, 54, 8), 3, Vector3(0, -0.35, 0))
-	var clamp_materials := palette(true)
-	var jaws := clamp_materials[1] as StandardMaterial3D
-	jaws.albedo_color = Color("74adaf")
-	var mount := 19.0 * STEP
-	var clamp_node := clamp_geometry.finish(ring, "OccupationClamp", Vector3(cos(mount), sin(mount), 0) * radius,
-		Vector3(0, 0, mount), clamp_materials)
-	clamp_node.scale = Vector3.ONE * 1.28
 
 
 static func orbital_debris(parent: Node3D, location: Vector3, radius: float) -> void:
