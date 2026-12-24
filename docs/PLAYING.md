@@ -2,6 +2,7 @@
 
 - [Launch and controls](#launch-and-controls)
 - [Connections and multiplayer](#connections-and-multiplayer), [offline mode](#offline-mode) and [browser controls](#browser-controls)
+- [Accessibility](#accessibility) and [crash reports](#crash-reports)
 - [Flight HUD](#flight-hud), [sector environment](#sector-environment) and [navigation](#navigation-and-radiation)
 - [Story prologue](#story-prologue-operation-foothold), [story chapter 1](#story-chapter-1-operation-groundwork), [reclamation and surveys](#reclamation-and-surveys) and [hunting contracts](#hunting-contracts)
 - [Station equipment](#station-equipment), [Engineering](#engineering), [quickslots](#quickslots), [extras](#extras), [laser ammunition](#laser-ammunition) and [rockets](#manual-rockets-and-launchers)
@@ -261,6 +262,49 @@ Disconnect, the Connection page and Multiplayer session, Window resolution,
 VSync and the network simulator. F7, F8, F10, F5 and F6 do nothing there.
 `Sector.browser` holds the check, so `tests/browser_menus_test.gd` can exercise
 the browser menus and fullscreen handling on desktop.
+
+## Accessibility
+
+**Settings > Accessibility** holds the options below. They apply at once, save on
+this device and work in the browser too. The defaults change nothing.
+
+| Option | What it does |
+| --- | --- |
+| Color vision | **Red-green friendly** and **Blue-yellow friendly** recolor hostile, friendly, station and objective markers, the radar and the shield and hull bars. Every alien then has the hostile color instead of its type's own; captions still name the type. Station pages follow at the next start. |
+| Symbols beside colors | Adds a diamond to hostiles, a dot to pilots, a square to the station, a ring to gates and sites, and a hollow diamond to objectives, on markers, edge arrows and the sector map. Shield and hull gain symbols and percentages beside the reticle, a critical hull shows a warning triangle, and urgent notices start with "!". Choosing a color option turns this on; you can turn it off again. |
+| Text size | 100% to 160% for story radio subtitles, notifications and the sector edge warning, on top of the HUD scale. |
+| Solid background | Puts an opaque panel behind those messages. |
+| Camera shake | 0% to 100%. Combat effects Low still halves the shake and Off removes it. |
+
+HUD scale and Reduce motion are under **Graphics > Interface**, and the volume of
+story dialogue is under **Audio**.
+
+`res://tests/accessibility_test.gd` checks the colors against simulated protanopia,
+deuteranopia and tritanopia. With a renderer it also saves plain and simulated
+captures as `build/validation/accessibility-*.png`. Nobody with a color vision
+deficiency has reviewed the palettes yet.
+
+## Crash reports
+
+If the Windows game ends without a normal quit, the next start offers to open a
+report folder. **Nothing is sent anywhere.** The folder is
+`%APPDATA%\Godot\app_userdata\Dorbit\crash-reports\<date and time>`; the latest five
+are kept. Each holds:
+
+- `log.txt`: the log of the session that ended, including the engine's crash trace
+  when it wrote one.
+- `report.txt`: the game build, network protocol, engine, renderer, graphics card,
+  Windows version and your graphics and interface settings.
+
+Pilot credentials, server addresses, your Windows account and computer names, email
+addresses and paths outside the game are replaced with placeholders. Read both files
+before you share them all the same. Dismissing the offer keeps the folder.
+
+Quitting from a menu, F10 and closing the window never cause an offer. Ending the game
+in Task Manager, a power cut or shutting Windows down while it runs do. Dedicated
+servers, the browser build, headless runs and runs from source do not write reports;
+add `++ --crash-reports` to try it from source. `res://tests/crash_reports_test.gd`
+covers real and forced exits and the removal of private details.
 
 ## Flight HUD
 
