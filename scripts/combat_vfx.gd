@@ -122,6 +122,8 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	if start.distance_squared_to(finish) < 0.01:
 		return
 	# Use the existing shot endpoints for presentation; no additional combat RPCs.
+	if hostile:
+		start = drawn_muzzle(parent, start)
 	var target := SectorVisuals.shot_target(parent, finish)
 	var pilot := target as Pilot
 	SectorVisuals.sound(parent, "laser", start, {
@@ -137,7 +139,7 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 	var offset := Vector3.ZERO
 	if target != null:
 		record_contact(target, -direction, false)
-		offset = -direction * SectorVisuals.shield_radius(target) if target.shield > 0.0 else SectorVisuals.hull_contact(target, -direction)
+		offset = -direction * SectorVisuals.shield_reach(target, -direction) if target.shield > 0.0 else SectorVisuals.hull_contact(target, -direction)
 		if not drawn or offset.length_squared() >= start.distance_squared_to(finish):
 			offset = offset.limit_length(start.distance_to(finish) * 0.5)
 	var endpoint := finish + offset
@@ -211,6 +213,19 @@ static func laser(parent: Node3D, start: Vector3, finish: Vector3, hostile: bool
 			SectorVisuals.effect_light(tip, point, color, 12.0, 3.0, 0.16)
 
 
+## Moves an enemy beam from the shared origin near the hull's centre to a modelled gun.
+static func drawn_muzzle(parent: Node, start: Vector3) -> Vector3:
+	var shooter: Alien
+	var distance := 36.0
+	for child in parent.get_children():
+		if child is Alien and child.alive and Alien.MUZZLES.has(child.kind) and is_instance_valid(child.model):
+			var candidate: float = child.global_position.distance_squared_to(start)
+			if candidate < distance:
+				distance = candidate
+				shooter = child
+	return start if shooter == null else shooter.model.to_global(Alien.MUZZLES[shooter.kind].pick_random())
+
+
 ## When two shots run between the same ships, leave space between their
 ## filaments. Compare rendered endpoints so no extra attacker ID is needed.
 static func separate_crossfire(shot: CombatEffect, hostile: bool) -> void:
@@ -272,7 +287,7 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 		direction = contact_direction
 	if direction.is_zero_approx():
 		direction = Vector3.BACK
-	var radius := SectorVisuals.shield_radius(ship)
+	var radius := SectorVisuals.shield_reach(ship, direction)
 	var quality := SectorVisuals.effects_quality(ship)
 	var home := SectorVisuals.sector_of(ship)
 	var shake_pilot: bool = home != null and home.player == ship and not home.settings.reduce_motion
@@ -291,13 +306,21 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 			pulse.extra_cull_margin = radius
 			if not shatter:
 				SectorVisuals.effect_light(effect, direction * radius, Color("409aff"), radius * 2.8, 1.2, 0.17)
+		elif ship is Alien:
+			# Stretch the shell over the hull and express the contact on the unit sphere.
+			effect.shells.append(pulse)
+			effect.shell_scale = 1.04 if shatter else 1.0
+			pulse.basis = SectorVisuals.shield_basis(ship) * Basis.from_scale(Vector3.ONE * effect.shell_scale)
+			pulse.set_instance_shader_parameter("hit_direction", (pulse.basis.inverse() * direction).normalized())
 		else:
 			pulse.set_instance_shader_parameter("hit_direction", direction)
 		if not crest and quality > 1 and home != null and not home.settings.reduce_motion:
 			pulse.set_instance_shader_parameter("lift", 0.10 if drawn else 0.35)
 			pulse.extra_cull_margin = radius * 0.4
 			if ship is Alien:
-				var surge := SectorVisuals.effect_mesh(effect, "glow", "surge_material", Vector3.ZERO, Vector3.ONE * radius)
+				var surge := SectorVisuals.effect_mesh(effect, "glow", "surge_material", Vector3.ZERO, Vector3.ONE)
+				effect.shells.append(surge)
+				surge.basis = pulse.basis
 				surge.extra_cull_margin = radius * (6.0 if shatter else 2.5)
 				surge.set_instance_shader_parameter("hit_direction", direction)
 				surge.set_instance_shader_parameter("shatter", 1.0 if shatter else 0.0)
@@ -357,7 +380,12 @@ static func impact(ship: Node3D, location: Vector3, shield_hit: bool, hull_hit: 
 static func shield_break(effect: CombatEffect, ship: Node3D, location: Vector3, direction: Vector3, radius: float, quality: int, crest: MeshInstance3D = null) -> void:
 	var shards := SectorVisuals.effect_mesh(effect, "shield_shards", "shards_material", Vector3.ZERO, Vector3.ONE)
 	shards.name = "ShieldShards"
-	shards.basis = shield_frame(direction).scaled(Vector3.ONE * radius * 1.04)
+	if ship is Alien:
+		# The shards leave the same stretched surface the shell was drawn on.
+		var shape := SectorVisuals.shield_basis(ship)
+		shards.basis = shape * shield_frame((shape.inverse() * direction).normalized()) * Basis.from_scale(Vector3.ONE * 1.04)
+	else:
+		shards.basis = shield_frame(direction).scaled(Vector3.ONE * radius * 1.04)
 	if crest != null:
 		shards.basis = crest.basis
 		shards.extra_cull_margin = radius

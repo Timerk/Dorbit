@@ -64,6 +64,26 @@ The [19 October measurements and paired screenshots](docs/asset-budgets-2026-10-
 record a 32.6% texture-memory reduction in the controlled busy scene and confirm
 that automatic LODs reduce submitted primitives in Compatibility.
 
+## M1 hunting lane, 22 December 2026
+
+The lane exceeds three targets above on purpose, because its rocks fill the view
+at close range. Its shared stone set is 2048 px, the cliff has 15,000 triangles and
+the wreck 58,000. All have imported LODs. Large rocks drop to a cheaper surface
+beyond 1,350 m, and only rocks near the hull or the line of fire pay for the
+material that can crumble.
+
+`tests/m1_lane_gallery.gd -- --gallery-timing=2 --gallery-size=2560x1600` measures
+fixed views. Before and after ran alternately, three times each, on an RX 6800 with
+the Cinematic renderer and no combat. Values are GPU ms, 10th percentile. Repeats
+agreed within 0.02 ms.
+
+| View | Ultra before | Ultra after | Low before | Low after |
+| --- | ---: | ---: | ---: | ---: |
+| Lane, beside the cliff | 6.05 | 7.40 | 1.53 | 1.61 |
+| Middle of the lane | 5.76 | 6.99 | 1.48 | 1.75 |
+| Station and field | 7.00 | 7.74 | 1.73 | 2.03 |
+| Wreck | 5.87 | 6.97 | 1.48 | 1.66 |
+
 ## Cinematic renderer, 10 December 2026
 
 `tests/render_benchmark.gd` flies a fixed 8-second loop around the station and the
@@ -76,7 +96,8 @@ frame intervals.
 The only available machine was an AMD Ryzen 7 5700U laptop with Radeon Vega 8
 integrated graphics, 16 GB shared RAM, a 1920 × 1080 screen and Vulkan 1.3.260.
 This is **not** the RX 7600 reference PC, so the 1440p, 60 FPS target remains
-unverified. Its window cannot exceed 1440 × 900, so the "1440p-class" rows render
+unverified; [docs/render-benchmark.md](docs/render-benchmark.md) explains how someone who
+has one can measure it. Its window cannot exceed 1440 × 900, so the "1440p-class" rows render
 the 3D view at 2560 × 1600 inside that window (3D render scale 1.78, bilinear).
 That is 11% more 3D pixels than 2560 × 1440. FSR 2 cannot supersample, so Ultra
 uses TAA in those rows.

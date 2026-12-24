@@ -122,6 +122,8 @@ var film_effects: bool = true
 ## Offline solo encounter: fly with the AI wingman bot. On by default so the
 ## browser showcase shows cooperative combat; it is always labelled as a bot.
 var offline_wingman: bool = true
+## Colour-blind palette, message text and camera shake, in their own section.
+var accessibility := AccessibilityOptions.new()
 ## Flight HUD size as a multiple of its resolution-aware automatic size (HudScale).
 var hud_scale: float = HudScale.AUTO
 var save_failed: bool = false
@@ -163,6 +165,7 @@ func load_from(path: String = PATH) -> void:
 	value = config.get_value("interface", "hud_scale", hud_scale)
 	if HudScale.valid_step(value):
 		hud_scale = float(value)
+	accessibility.load_from(config)
 	normalize_antialiasing()
 
 
@@ -209,6 +212,7 @@ func save(path: String = PATH) -> void:
 		config.set_value("graphics", setting, get(setting))
 	config.set_value("offline", "wingman", offline_wingman)
 	config.set_value("interface", "hud_scale", hud_scale)
+	accessibility.save_to(config)
 	save_failed = config.save(path) != OK
 	if path == PATH:
 		save_failed = not save_startup() or save_failed

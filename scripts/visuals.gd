@@ -33,6 +33,7 @@ const LASER_SHADER := preload("res://shaders/laser_beam.gdshader")
 const SHOCKWAVE_SHADER := preload("res://shaders/shockwave.gdshader")
 const SCORCH_SHADER := preload("res://shaders/hull_scorch.gdshader")
 const SHARDS_SHADER := preload("res://shaders/shield_shards.gdshader")
+const PILOT_SHIELD_RADIUS := 3.6
 
 # Effects share unit meshes and materials; nodes scale them and set instance uniforms.
 static var _effect_resources: Dictionary[String, Resource] = {}
@@ -200,9 +201,6 @@ static func asteroid_model(variant: int) -> Node3D:
 static func environment_rocks(parent: Node3D, render: bool = true) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7301
-	var rock_surfaces: Array[StandardMaterial3D] = []
-	if render:
-		rock_surfaces = asteroid_surfaces(0)
 	for index in range(24):
 		var body := StaticBody3D.new()
 		body.name = "Asteroid%d" % index
@@ -212,10 +210,8 @@ static func environment_rocks(parent: Node3D, render: bool = true) -> void:
 		# Consume the same random values on clients and servers to preserve collision geometry.
 		var angles := Vector3(rng.randf(), rng.randf(), rng.randf())
 		if render:
-			var rock := asteroid_model(index % 3)
-			rock.scale = Vector3.ONE * radius
-			rock.rotation = angles
-			apply_surface(rock, rock_surfaces[index % 3])
+			var rock := HuntingLane.physical_rock(index, radius)
+			rock.rotation = angles * TAU
 			body.add_child(rock)
 		var collider := CollisionShape3D.new()
 		var shape := SphereShape3D.new()
@@ -260,6 +256,9 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	var operations := parent.get_node_or_null("Outpost01/StationOperations") as StationOperations
 	if operations:
 		operations.reduce_motion = preferences.reduce_motion
+	var lane := parent.get_node_or_null("DistantScenery/HuntingLane") as HuntingLane
+	if lane:
+		lane.apply(preferences)
 	# GLES3 ignores runtime Viewport strengths; the saved startup override
 	# sets the maximum. Material samplers still switch filtering on/off live.
 	configure_texture_filtering(parent, preferences.anisotropic_filtering > 0)
@@ -531,10 +530,21 @@ static func sparks(parent: Node3D, location: Vector3, normal: Vector3, count: in
 		tween.tween_method(func(tint: Color): spark.set_instance_shader_parameter("tint", tint), SPARK_HOT, SPARK_COOL, duration)
 
 
-static func shield_radius(ship: Node3D) -> float:
+## Distance from the ship's centre to its drawn shield along a world direction.
+static func shield_reach(ship: Node3D, direction: Vector3) -> float:
 	if ship is Alien:
-		return (4.8 if ship.kind == "Heavy" else 3.6) * float(Alien.VISUAL_SCALE[ship.kind])
-	return 3.6
+		return ellipsoid_reach(ship, Alien.SHIELD_RADII[ship.kind], direction)
+	return PILOT_SHIELD_RADIUS
+
+
+## Shapes a unit sphere into an alien's shield. It leans with the drawn hull.
+static func shield_basis(ship: Alien) -> Basis:
+	return ship.global_basis * ship.lean * Basis.from_scale(Alien.SHIELD_RADII[ship.kind] * float(Alien.VISUAL_SCALE[ship.kind]))
+
+
+static func ellipsoid_reach(ship: Alien, radii: Vector3, direction: Vector3) -> float:
+	var ray := (ship.global_basis * ship.lean).inverse() * direction / radii
+	return float(Alien.VISUAL_SCALE[ship.kind]) / maxf(ray.length(), 0.001)
 
 
 ## Cache the imported hull only. Runtime trails and impact marks must not
@@ -566,6 +576,8 @@ static func hull_contact(ship: Node3D, direction: Vector3) -> Vector3:
 			var radii := box.size * 0.1
 			var ray := model.global_basis.inverse() * direction
 			return pilot_hit_center(ship) + direction * (1.0 / (ray / radii).length() + HULL_FLASH_OFFSET)
+	if ship is Alien and Alien.HULL_RADII.has(ship.kind) and not direction.is_zero_approx():
+		return direction * (ellipsoid_reach(ship, Alien.HULL_RADII[ship.kind], direction) + HULL_FLASH_OFFSET)
 	# Visual mesh bounds approximate the surface, so sparks are not buried in long noses.
 	# This ray never touches the physics world or participates in damage validation.
 	var distance := 0.0

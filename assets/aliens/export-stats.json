@@ -223,5 +223,50 @@
     "forward": "-Z",
     "up": "+Y",
     "atlas_size": 2048
+  },
+  "Wisp": {
+    "triangles": 29340,
+    "materials": 3,
+    "bytes": 4956504,
+    "omitted_degenerate_triangles": 0,
+    "visual_diameter": 10.5,
+    "bounds_godot": [
+      5.4689,
+      3.5408,
+      8.2343
+    ],
+    "forward": "-Z",
+    "up": "+Y",
+    "atlas_size": 2048
+  },
+  "Veilcaster": {
+    "triangles": 36992,
+    "materials": 3,
+    "bytes": 13125872,
+    "omitted_degenerate_triangles": 0,
+    "visual_diameter": 11.5,
+    "bounds_godot": [
+      3.9303,
+      10.0776,
+      3.9044
+    ],
+    "forward": "-Z",
+    "up": "+Y",
+    "atlas_size": 4096
+  },
+  "Ascendant": {
+    "triangles": 67410,
+    "materials": 3,
+    "bytes": 16429320,
+    "omitted_degenerate_triangles": 0,
+    "visual_diameter": 12.0,
+    "bounds_godot": [
+      4.1179,
+      10.4922,
+      4.1179
+    ],
+    "forward": "-Z",
+    "up": "+Y",
+    "atlas_size": 4096
   }
 }

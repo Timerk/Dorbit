@@ -102,6 +102,8 @@ static func valid(data: Variant) -> bool:
 		return false
 	if data.has("expedition") and not Expedition.valid(data["expedition"]):
 		return false
+	if data.has("side_quests") and not SideQuests.valid(data.side_quests):
+		return false
 	if data.has("story") and not Story.valid(data["story"]):
 		return false
 	if data.has("gates") and not GalaxyGates.valid_collection(data["gates"]):
