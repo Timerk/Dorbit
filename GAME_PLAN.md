@@ -884,6 +884,12 @@ raw collectors, four refineries and Catalyst. Exact recipes are 20 Cinderite +
 virtual throughput, consumed before real Chalksalt. Virtual support never becomes
 stock, cargo or saleable ore. Lower Catalyst limits throughput rather than upgrades.
 
+The read-only Foundry forecast opens with stock trends and supply warnings.
+Its detail view shows production, consumption, stock
+and storage limits over 24 hours from the latest snapshot. Pilots can trace
+recipes in both directions and inspect bottlenecks and suggested upgrades.
+Estimates have no effect on authoritative industry or orders.
+
 Independent ore capacities, deterministic power admission, proportional shared
 Frostspar allocation, manual controls and blockers constrain production. Concurrent
 upgrades deduct configured credits and raw ore, pause industrial output and keep
@@ -2337,6 +2343,10 @@ Engineering upgrades individual equipment copies up to +10 with guaranteed
 results, credits and refined Foundry materials. Exploration unlocks advanced
 engineering. Pilots choose specializations, and upgrades stay with an item
 through fitting, storage and player trades. Personal research stays separate.
+Before committing, pilots can compare both paths in the Hangar and preview any
+future rank, including locked ranks. The read-only plan summarizes item gains,
+cumulative costs, shortages and survey locks. Pilots can open the details for
+fitted ship effects and Foundry recipes. Each purchase advances one rank.
 The current build has 46 story steps including the original 16. The four
 restoration chapters have two construction milestones each. The finale crosses
 the network. A pilot can encounter 16 discoveries independently of the campaign.
@@ -2400,6 +2410,32 @@ sweeping green signal after installation. Keep the centre of the 30 m
 installation field clear and retain the original personal progress flag.
 
 All quantities, timings and balance values are provisional until playtested.
+
+### Roll Call side quests
+
+At the user's request, optional side quests are separate from hunting
+contracts. The first three cases follow a missing night shift through a
+lifeboat search, a magnetic sling course and a coded bell sequence. They
+are available in any order at Outpost 01. Tracking one takes priority in
+flight guidance while campaign objectives and hunting contracts stay live.
+The [player guide](docs/PLAYING.md#roll-call-side-quests) describes each activity.
+
+The server checks flight conditions and saves each checkpoint per pilot.
+At the station a permanent choice settles each case once, with two possible
+credit and research payouts and a personal aftermath. All three decisions
+shape the final log. In M3, the bells remain dark or light a memorial for
+the crew.
+
+Roll Call shares the campaign radio, volume and replay controls. The 31
+recordings cover three briefings, eleven flight encounters, three decisions,
+six outcomes and all eight final logs. Brell, Vance and Sato use their
+campaign voice references. Kokoro voices Mara, the tug crew, the choir and
+the archive narrator. The bells answer with knocks, breath, a whisper and
+a layered roll call. The local archive holds the takes and production
+scripts in `art/audio/story/roll_call/`.
+
+The optional side_quests field in schema 8 uses the existing inventory and
+station messages. Difficulty and payouts remain provisional.
 
 ## Open decisions
 
