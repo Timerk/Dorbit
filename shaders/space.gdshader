@@ -149,6 +149,11 @@ void sky() {
 			float behind = pow(max(dot(d, normalize(vec3(-0.94, 0.38, 0.03))), 0.0), 9.0);
 			background = vec3(0.003, 0.003, 0.007) + nebula * poles * (0.43 + 1.29 * behind);
 			background += vec3(0.070, 0.024, 0.009) * behind * (0.3 + swell + glow);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+			// Preserve the oxide veil opposite the bright end of the yard.
+			float haze = smoothstep(0.26, 0.84, glow + 0.65 * swell);
+			background += vec3(0.105, 0.027, 0.012) * (0.25 + haze) * (1.0 - behind);
+#endif
 		}
 		if (tidal_dust) {
 			background = (ash_sky ? vec3(0.002, 0.002, 0.003) : vec3(0.002, 0.006, 0.014)) + painted * 0.70 * nebula_gain;

@@ -33,7 +33,12 @@ void fragment() {
 		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX) * slope * ((distant ? 1.02 : 0.66) / length(MODEL_MATRIX[0].xyz)));
 	}
 	if (distant) {
-		tint *= 0.22 + COLOR.g * 0.40;
+		// Pale fracture faces catch the light above a darker, oxidised rind.
+		float split = smoothstep(0.28, 0.89, UV.y + 0.35 * dirt);
+		tint = mix(vec3(0.018, 0.022, 0.032), vec3(0.16, 0.26, 0.36), split);
+		tint *= (0.32 + COLOR.g * 0.54) * (0.55 + dirt);
+		rust *= 0.34;
+		sheen *= 0.57;
 	}
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	grain *= grain;
@@ -41,6 +46,6 @@ void fragment() {
 	tint *= (0.45 + grain * 4.1) * (0.20 + UV.x * 0.8);
 	ALBEDO = OUTPUT_IS_SRGB ? sqrt(tint) : tint;
 	METALLIC = mix(0.29, 0.75, sheen) * (1.0 - rust);
-	ROUGHNESS = distant ? 0.84 : clamp(0.61 + rust * 0.26 - sheen * 0.33 + 0.19 * (dirt - 0.5), 0.23, 0.96);
+	ROUGHNESS = distant ? 0.66 : clamp(0.61 + rust * 0.26 - sheen * 0.33 + 0.19 * (dirt - 0.5), 0.23, 0.96);
 	AO = UV.x;
 }

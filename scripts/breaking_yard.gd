@@ -4,29 +4,29 @@ extends Node3D
 ## The M4 to relay crossing passes through the break in the carrier.
 
 const ART := "res://assets/sector/yard/"
-const KIT := ["shell", "ribs", "deck", "keel", "bridge"]
+const KIT := ["shell", "deck", "keel", "bridge"]
 ## Model, centre, rotation in degrees, uniform scale.
 const WRECKS := [
-	["forecastle", Vector3(43, 160, 346), Vector3(48, 78, -12), 1.0],
-	["stern", Vector3(112, 146, 14), Vector3(25, 39, -7), 1.0],
+	["forecastle", Vector3(-18, 140, 227), Vector3(22, 78, -4), 0.9],
+	["stern", Vector3(79, 148, -62), Vector3(22, 38, 5), 1.0],
 	# Torn off the drive and thrown back towards the M2 gate.
-	["ribs", Vector3(561, -81, 54), Vector3(-159, 2, 5), 1.4],
-	["bell", Vector3(498, -193, -42), Vector3(26, 13, 18), 1.52],
+	["ribs", Vector3(561, -81, 54), Vector3(-159, 2, 5), 1.14],
+	["bell", Vector3(498, -193, -42), Vector3(26, 13, 18), 1.16],
 	["keel", Vector3(448, -241, 13), Vector3(-20, 33, -26), 0.64],
-	["ribs", Vector3(290, -220, 441), Vector3(-22, 4, -31), 1.55],
+	["bridge", Vector3(290, -220, 441), Vector3(25, 18, -36), 1.24],
 	# A second ship's keel under the run out to M4.
 	["keel", Vector3(-380, -238, 222), Vector3(52, 94, -21), 1.93],
-	["ribs", Vector3(-255, -80, -316), Vector3(14, 53, -33), 1.63],
-	["ribs", Vector3(-353, 10, -358), Vector3(33, 66, -22), 1.3],
+	["scallop", Vector3(-255, -80, -316), Vector3(14, 53, -33), 1.63],
+	["keel", Vector3(-353, 10, -358), Vector3(33, 30, -22), 0.79],
 	["deck", Vector3(-170, -156, -450), Vector3(10, -33, 14), 2.22],
 	# Banks across the east and south horizons, seen on the return to M2.
-	["keel", Vector3(980, 63, 29), Vector3(30, 71, -27), 2.65],
-	["shell", Vector3(977, 14, -96), Vector3(-35, 18, 30), 1.45],
+	["keel", Vector3(1030, 28, -191), Vector3(30, 71, -27), 2.65],
+	["shell", Vector3(1027, -21, -316), Vector3(-35, 18, 30), 1.45],
 	["deck", Vector3(-72, 46, 893), Vector3(-36, -24, -17), 3.2],
 	["shell", Vector3(-235, 43, 930), Vector3(30, 4, 36), 1.8],
 	["deck", Vector3(-620, 80, -82), Vector3(23, 67, -33), 1.8],
-	["ribs", Vector3(-570, 24, -124), Vector3(30, 25, 11), 1.4],
-	["ribs", Vector3(-235, -127, 508), Vector3(-11, 136, 18), 1.85],
+	["gantry", Vector3(-570, 24, -124), Vector3(30, 25, 11), 1.4],
+	["shell", Vector3(-235, -127, 508), Vector3(-34, 136, 28), 1.78],
 	["deck", Vector3(-290, -97, 626), Vector3(33, 25, -31), 1.91],
 ]
 ## Across the surrounding hunting grounds each wreck sheds smaller fragments
@@ -199,8 +199,8 @@ func scatter_shards(rng: RandomNumberGenerator, routes: Array[PackedVector3Array
 			var centre: Vector3 = wreck[1]
 			var spread := 74.0 * float(wreck[3])
 			if wreck[0] == "forecastle" or wreck[0] == "stern":
-				centre = Vector3(65, 128, 122)
-				spread = 155.0
+				centre = Vector3(21, 132, 95)
+				spread = 115.0
 			elif i > 14:
 				continue
 			var at := OuterPatrol.within(centre, Vector3(1.0, 0.75, 1.0) * spread, rng)
