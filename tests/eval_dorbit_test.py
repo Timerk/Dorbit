@@ -411,6 +411,18 @@ class EvalTest(unittest.TestCase):
                 self.assertEqual(fingerprints.setdefault(key, files), files)
         self.assertNotEqual(fingerprints["shipment", 1]["probes.gd"], fingerprints["shipment", 2]["probes.gd"])
 
+    def test_exercise_cleans_up_with_an_aliased_trial_path(self):
+        trial = self.prepare("shipment")
+        folder = Path(trial["folder"])
+        # Exercise the same path mismatch as a Windows short name on any OS.
+        alias = folder / ".." / folder.name
+        before = runner.snapshot(folder)
+        with patch.dict(os.environ, DORBIT_EVAL_ENGINE=sys.executable), \
+                patch.object(exercise.subprocess, "run", side_effect=subprocess.TimeoutExpired("probe", 15)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                exercise.run(alias, ["arrival"])
+        self.assertEqual(runner.snapshot(folder), before)
+
     def test_engineering_evidence_requires_a_relevant_final_check(self):
         trial = self.prepare("shipment")
         files = {name: trial["files"][name] for name in engineering.FILES}
@@ -465,6 +477,7 @@ class EvalTest(unittest.TestCase):
         for entry in runner.read(self.batch / "blind.json").values():
             self.assertGreaterEqual(entry["patch"].count("--- before/"), 3)
         for row in self.report(1)["results"]:
+            self.assertEqual(row["unexpected_files"], [])
             self.assertEqual(row["issues"], ["missing or stale holdout"])
             self.assertIsNone(row["dimensions"]["holdout"])
         args = argparse.Namespace(batches=[self.batch], samples=24, seed=82, engine="unused",
