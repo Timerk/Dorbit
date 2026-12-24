@@ -21,3 +21,5 @@ func _post_import(scene: Node) -> Object:
 				material.clearcoat = .12
 				material.clearcoat_roughness = .38
 	return scene
+
+# CI trial: force a cold alien import.
