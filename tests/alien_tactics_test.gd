@@ -36,6 +36,7 @@ func run() -> void:
 	interceptor()
 	scouts()
 	perimeter()
+	resume()
 	cover()
 	for gate: String in GalaxyGates.ORDER:
 		var info := GalaxyGates.info(gate)
@@ -121,6 +122,34 @@ func perimeter() -> void:
 	for tick in 300:
 		skirmisher.fly(DT, pilot, Vector3.ZERO)
 	check(skirmisher.life == 0, "A flank maneuver cannot clear contributions at the leash")
+
+
+# A return ends at the leash, so pilots can resume the fight on the way home,
+# and out-ranging a pinned alien never drags it across its leash.
+func resume() -> void:
+	var scout := spawn("Scout", 7)
+	var leash := float(scout.tuning()["leash"])
+	scout.position = scout.home_position + Vector3.FORWARD * (leash + 5.0)
+	scout.check_retreat(null)
+	check(scout.returning and scout.life == 1, "Crossing the leash starts a return")
+	var ticks := 0
+	while scout.returning and ticks < 600:
+		scout.fly(DT, null, Vector3.ZERO)
+		ticks += 1
+	check(not scout.returning and scout.available() and scout.position.distance_to(scout.home_position) > leash * 0.5, "The return ends back inside the leash, well before home")
+	pilot.position = scout.position + Vector3.FORWARD * 300.0
+	scout.take_damage(10.0, pilot)
+	scout.fly(DT, pilot, Vector3.ZERO)
+	check(scout.engaged and scout.last_attacker == pilot and scout.shield < scout.max_shield, "A long shot re-engages the alien on its way home")
+	pilot.position = scout.home_position + Vector3.FORWARD * (leash + 300.0)
+	for tick in 900:
+		scout.fly(DT, pilot, Vector3.ZERO)
+	check(scout.engaged and scout.life == 1 and scout.position.distance_to(scout.home_position) < leash, "An out-ranged alien holds at its leash instead of returning")
+	pilot.position = scout.home_position + Vector3.FORWARD * (leash + 700.0)
+	for tick in 900:
+		scout.fly(DT, pilot, Vector3.ZERO)
+	check(scout.life == 2, "A pilot that leaves weapon reach still draws the alien past its leash")
+	scout.free()
 
 
 func cover() -> void:

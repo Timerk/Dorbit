@@ -145,8 +145,8 @@ func run() -> void:
 			break
 		await physics_frame
 		combat.tick(1.0 / 60.0)
-	check(heavy.position.distance_to(heavy.home_position) <= 3.0, "Returning alien actually flies back to its territory")
-	check(not heavy.returning and heavy.available(), "Alien becomes huntable again only at home")
+	check(heavy.position.distance_to(heavy.home_position) <= float(heavy.tuning()["leash"]) - heavy.leash_margin(), "Returning alien actually flies back inside its leash")
+	check(not heavy.returning and heavy.available(), "Alien becomes huntable again once back inside its leash")
 	check(heavy.hull == damaged_hull, "Returning home before the recovery delay preserves hull damage")
 	await fire_at(server, [second], [heavy], heavy_life, "stale encounter after retreat")
 	check(not combat.remote_firing(second_id), "Old fire intent cannot cross a retreat reset")
