@@ -204,6 +204,27 @@ func sightline(sector: Sector, ground: OuterPatrol) -> void:
 	check(absf(round_cells.count(255) / float(round_cells.size()) - PI / 6.0) < 0.03
 		and round_cells[(middle * RockSolid.CELLS + middle) * RockSolid.CELLS + middle] == 255 and round_cells[0] == 0,
 		"The volume of a sphere matches the sphere")
+	# A rock the camera went through stays away until the ship is clear of it.
+	var slab := MeshInstance3D.new()
+	slab.mesh = ball
+	slab.scale = Vector3.ONE * 100.0
+	slab.material_override = ShaderMaterial.new()
+	RockSolid.fit(slab.material_override, ball)
+	root.add_child(slab)
+	var slabs: Array[MeshInstance3D] = [slab]
+	var finishes: Array[ShaderMaterial] = [slab.material_override]
+	var passage := RockSolid.Passage.new()
+	passage.follow(slabs, Vector3(0, 0, 60), 1.0, finishes)
+	check(passage.open.is_empty(), "Skimming past a rock leaves it solid")
+	passage.follow(slabs, Vector3.ZERO, 1.0, finishes)
+	passage.follow(slabs, Vector3(0, 0, 80), 1.0, finishes)
+	var passed: PackedVector4Array = slab.material_override.get_shader_parameter("passed")
+	check(passed.size() == 4 and passed[0] == Vector4(0, 0, 0, 1), "A rock stays hidden just after the camera leaves it")
+	for i in 3:
+		passage.follow(slabs, Vector3(0, 0, 80), 1.0, finishes)
+	passed = slab.material_override.get_shader_parameter("passed")
+	check(passage.open.is_empty() and passed[0].w == 0.0, "The rock returns once the ship is clear")
+	slab.free()
 	# A rock right beside the eye must be able to open; a distant one stays cheap.
 	var eye := ground.rocks[0].global_position
 	sector.target = null

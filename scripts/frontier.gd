@@ -79,6 +79,7 @@ var rocks: Array[MeshInstance3D] = []
 var fine: Array[MultiMeshInstance3D] = []
 var sheets: MultiMeshInstance3D
 var focus := Vector4.INF
+var passage := RockSolid.Passage.new()
 
 
 static func build(parent: Node3D, sector: Sector, preferences: GameSettings) -> void:
@@ -341,7 +342,7 @@ func apply(preferences: GameSettings) -> void:
 		finish.set_shader_parameter("close_grain", not low)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	var camera := get_viewport().get_camera_3d()
@@ -356,6 +357,9 @@ func _process(_delta: float) -> void:
 		for finish: ShaderMaterial in surfaces.values():
 			finish.set_shader_parameter("sightline", aim)
 	open_up(camera.global_position)
+	var finishes: Array[ShaderMaterial] = []
+	finishes.assign(surfaces.values())
+	passage.follow(rocks, camera.global_position, delta, finishes)
 
 
 func open_up(eye: Vector3) -> void:
@@ -364,7 +368,7 @@ func open_up(eye: Vector3) -> void:
 		var at := rock.global_position
 		var reach := rock.scale.x * 1.7
 		var distance := eye.distance_to(at)
-		var near := distance < reach + 52.0
+		var near := distance < reach + 52.0 or passage.open.has(rock)
 		if not near and focus.w > 0.0:
 			near = at.distance_to(Geometry3D.get_closest_point_to_segment(at, eye, target)) < reach + 20.0
 		var finish := material("far") if distance > reach + 2150.0 and not near else material(rock.get_meta("rock"), near)

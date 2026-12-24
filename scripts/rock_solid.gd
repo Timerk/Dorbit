@@ -7,6 +7,12 @@ extends RefCounted
 const CELLS: int = 28
 
 static var _volumes: Dictionary[Mesh, ImageTexture3D] = {}
+static var _cells: Dictionary[Mesh, PackedByteArray] = {}
+static var _ways: Array[Vector3] = [
+	Vector3.ZERO, Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD,
+	Vector3(1, 1, 1) * 0.58, Vector3(1, 1, -1) * 0.58, Vector3(1, -1, 1) * 0.58, Vector3(1, -1, -1) * 0.58,
+	Vector3(-1, 1, 1) * 0.58, Vector3(-1, 1, -1) * 0.58, Vector3(-1, -1, 1) * 0.58, Vector3(-1, -1, -1) * 0.58,
+]
 
 
 static func fit(surface: ShaderMaterial, rock: Mesh) -> void:
@@ -14,6 +20,7 @@ static func fit(surface: ShaderMaterial, rock: Mesh) -> void:
 	surface.set_shader_parameter("rock_from", bounds.position)
 	surface.set_shader_parameter("rock_size", bounds.size)
 	surface.set_shader_parameter("rock_volume", volume(rock))
+	surface.set_meta("closed", true)
 
 
 static func volume(rock: Mesh) -> ImageTexture3D:
@@ -25,7 +32,23 @@ static func volume(rock: Mesh) -> ImageTexture3D:
 		var texture := ImageTexture3D.new()
 		texture.create(Image.FORMAT_R8, CELLS, CELLS, CELLS, false, layers)
 		_volumes[rock] = texture
+		_cells[rock] = cells
 	return _volumes[rock]
+
+
+## The share of solid rock within 12 m of a point: about a half at a wall, 1 well
+## inside.
+static func around(rock: MeshInstance3D, eye: Vector3) -> float:
+	volume(rock.mesh)
+	var cells := _cells[rock.mesh]
+	var bounds := rock.mesh.get_aabb()
+	var inward := rock.global_transform.affine_inverse()
+	var count := 0
+	for way: Vector3 in _ways:
+		var cell := ((inward * (eye + way * 12.0) - bounds.position) * CELLS / bounds.size).floor()
+		if cell == cell.clampf(0, CELLS - 1) and cells[int((cell.z * CELLS + cell.y) * CELLS + cell.x)] > 0:
+			count += 1
+	return count / float(_ways.size())
 
 
 ## Follow each row of cells through the mesh. A rock is a union of overlapping
@@ -67,3 +90,39 @@ static func fill(rock: Mesh) -> PackedByteArray:
 				for x in range(maxi(0, ceili(walls[i].x - 0.5)), mini(CELLS - 1, floori(walls[i + 1].x - 0.5)) + 1):
 					cells[row * CELLS + x] = 255
 	return cells
+
+
+## Remembers the rocks the camera flew through. The shader cannot tell a spire of
+## the rock just left behind from any other, and the spire would cut across the
+## view the moment the camera is out. So the rock stays away until the ship is clear.
+class Passage:
+	const FADE_OUT := 0.2
+	const FADE_IN := 0.5
+	const LINGER := 1.5
+	# How far each rock has faded, and the seconds since the camera was in it.
+	var open: Dictionary[MeshInstance3D, Vector2] = {}
+
+	func follow(rocks: Array[MeshInstance3D], eye: Vector3, delta: float, surfaces: Array[ShaderMaterial]) -> void:
+		var before := open.size()
+		for rock in rocks:
+			if not rock.material_override or not rock.material_override.has_meta("closed"):
+				continue
+			var share := RockSolid.around(rock, eye)
+			if share >= 0.5 and open.size() < 4 or open.has(rock) and share > 0.05:
+				open[rock] = Vector2(open.get(rock, Vector2.ZERO).x, 0.0)
+		if before == 0 and open.is_empty():
+			return
+		var passed := PackedVector4Array()
+		for rock: MeshInstance3D in open.keys():
+			var state := open[rock]
+			state.x = move_toward(state.x, 0.0 if state.y > LINGER else 1.0, delta / (FADE_IN if state.y > LINGER else FADE_OUT))
+			state.y += delta
+			open[rock] = state
+			if state.x <= 0.0 and state.y > LINGER:
+				open.erase(rock)
+			else:
+				var at := rock.global_position
+				passed.append(Vector4(at.x, at.y, at.z, state.x))
+		passed.resize(4)
+		for surface in surfaces:
+			surface.set_shader_parameter("passed", passed)
