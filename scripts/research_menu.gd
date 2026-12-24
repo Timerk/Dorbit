@@ -3,7 +3,7 @@ extends PanelContainer
 ## Skill tree page. The server validates points, prerequisites and Skylab stock.
 
 const SIZE := Vector2(1150, 690)
-const ROW_COLORS := {"defense": FlightHud.CYAN, "economy": Color("c99bff"), "offense": Color("ff7a5c")}
+static var ROW_COLORS := {"defense": FlightHud.CYAN, "economy": Color("c99bff"), "offense": Color("ff7a5c")}
 var sector: Sector
 var selected := "reinforced_plating"
 var nodes: Dictionary[String, Button] = {}

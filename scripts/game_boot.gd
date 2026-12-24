@@ -16,6 +16,7 @@ signal sector_loaded(sector: Node)
 
 const SECTOR := "res://scenes/sector.tscn"
 const PUMP := "res://scripts/shader_pump.gd"
+const CRASH_REPORTS := "res://scripts/crash_reports.gd"
 ## Art the sector's setup loads: alien models (every map's aliens are created
 ## at start-up), the station and backdrop, and the console's icons and cards.
 const PRELOAD_FOLDERS := ["res://assets/aliens", "res://assets/sector", "res://assets/ui"]
@@ -75,6 +76,8 @@ var fill_glow: ColorRect
 var status: Label
 var percent: Label
 var tip: Label
+## Null for source, headless, server and browser runs; see CrashReports.
+var crash_reports: Node
 ## Forward+ only: renders behind this screen until the sector has set up; see ShaderPump.
 var pump: SubViewport
 
@@ -87,6 +90,7 @@ func _ready() -> void:
 		print("DORBIT_PROTOCOL=" + headless_protocol())
 		get_tree().quit()
 		return
+	crash_reports = (load(CRASH_REPORTS) as GDScript).call("start", get_tree())
 	var paths: PackedStringArray = [SECTOR]
 	# Headless runs draw nothing and their placeholder renderer cannot create
 	# textures from worker threads, so they load only the scene ahead.
@@ -351,6 +355,8 @@ func swap(scene: PackedScene) -> void:
 		# metadata keeps MenuBoot's script graph out of this scene.
 		hand_over_screen()
 	sector = scene.instantiate()
+	if is_instance_valid(crash_reports):
+		crash_reports.set("sector", sector)
 	# Behind the drawn screen, the sector builds itself across frames.
 	staged = is_instance_valid(screen) and "staged_setup" in sector
 	if staged:

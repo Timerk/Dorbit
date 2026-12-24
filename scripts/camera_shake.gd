@@ -2,8 +2,8 @@ class_name CameraShake
 extends Node
 ## Presentation-only chase camera shake and impulse. It offsets the lens
 ## (h_offset/v_offset) and rolls slightly; the ship, its aim and the simulation never
-## move. High effects use full strength, Low half, Off none. Amplitudes stay small so
-## sustained fights remain comfortable.
+## move. High effects use full strength, Low half, Off none, scaled by the player's
+## camera shake setting. Amplitudes stay small so sustained fights remain comfortable.
 
 const NODE_NAME := "CameraShake"
 const MAX_OFFSET: float = 0.22 # Metres of lens offset at full trauma.
@@ -28,7 +28,7 @@ static func add(context: Node, amount: float, location: Variant = null, reach: f
 	var pilot := sector.player
 	if quality == 0 or not pilot.render_enabled or not is_instance_valid(pilot.camera):
 		return
-	var strength := amount * (1.0 if quality > 1 else 0.5)
+	var strength := amount * (1.0 if quality > 1 else 0.5) * sector.settings.accessibility.shake
 	if location is Vector3:
 		var distance := pilot.camera.global_position.distance_to(location)
 		strength *= clampf(1.0 - distance / maxf(reach, 1.0), 0.0, 1.0)
