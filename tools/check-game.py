@@ -17,6 +17,7 @@ ERROR = re.compile(r'SCRIPT ERROR:|Parse Error:|ERROR:')
 PORT_FLOOR = 6000
 PORT_STRIDE = 320
 # These tests check frame-bound cleanup or real-time simulation under packet loss.
+# Side by side they starve each other of ticks, so the balanced schedule runs one at a time.
 SENSITIVE = {'combat_effects_test', 'degraded_network_playthrough',
              'netcode_reconciliation', 'snapshot_interpolation'}
 
@@ -81,9 +82,17 @@ def phases(selected, suite: str, workers: int, schedule: str):
         return -seconds(item), name
 
     if sensitive:
-        yield min(2, workers), sorted(sensitive, key=priority)
+        yield 1, sorted(sensitive, key=priority)
     if remaining:
         yield workers, sorted(remaining, key=priority)
+
+
+def lanes(batch, workers: int, schedule: str):
+    """Queue sensitive groups behind each other on one worker while the others stay busy."""
+    if schedule == 'manifest' or workers == 1:
+        return [[item] for item in batch]
+    sensitive = [item for item in batch if item[1][0] in SENSITIVE]
+    return [sensitive] * bool(sensitive) + [[item] for item in batch if item not in sensitive]
 
 
 def run_group(name: str, checks: list[list[str]], profile: Path, offset: int) -> list[dict]:
@@ -154,8 +163,10 @@ def main() -> int:
             print(f'Running {len(batch)} {args.suite} groups with {workers} workers', flush=True)
             # Join this pool before increasing concurrency for the next batch.
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                futures = [pool.submit(run_group, name, checks, Path(directory) / name, port_offset(index))
-                           for index, (name, checks) in batch]
+                def run_lane(lane):
+                    return [result for index, (name, checks) in lane
+                            for result in run_group(name, checks, Path(directory) / name, port_offset(index))]
+                futures = [pool.submit(run_lane, lane) for lane in lanes(batch, workers, args.schedule)]
                 for future in as_completed(futures):
                     for result in future.result():
                         results.append(result)
