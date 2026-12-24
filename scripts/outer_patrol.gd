@@ -134,17 +134,17 @@ static func build(parent: Node3D, sector: Sector, preferences: GameSettings) -> 
 	return ground
 
 
-## Every straight run pilots and the autopilot make between M2 contacts.
-static func routes() -> Array[PackedVector3Array]:
+## Straight runs pilots and the autopilot make between outer sector contacts.
+static func routes(map: int = 1) -> Array[PackedVector3Array]:
 	var gates: Array[Vector3] = []
-	for gate: Vector3 in SectorMaps.endpoints(1).values():
+	for gate: Vector3 in SectorMaps.endpoints(map).values():
 		gates.append(gate)
 	var ends := gates.duplicate()
-	ends.append(ExpeditionSites.relay(1) - SectorMaps.origin(1))
-	ends.append(ExpeditionSites.hub(1) - SectorMaps.origin(1))
-	ends.append(ExpeditionSites.memory(1) - SectorMaps.origin(1))
+	ends.append(ExpeditionSites.relay(map) - SectorMaps.origin(map))
+	ends.append(ExpeditionSites.hub(map) - SectorMaps.origin(map))
+	ends.append(ExpeditionSites.memory(map) - SectorMaps.origin(map))
 	for slot in ExpeditionSites.SLOTS:
-		ends.append(ExpeditionSites.point(1, slot) - SectorMaps.origin(1))
+		ends.append(ExpeditionSites.point(map, slot) - SectorMaps.origin(map))
 	var result: Array[PackedVector3Array] = []
 	for end in ends:
 		result.append(PackedVector3Array([Vector3.ZERO, end]))

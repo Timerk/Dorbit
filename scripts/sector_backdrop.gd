@@ -6,7 +6,7 @@ const THEMES := [
 	{"planet": Vector3(-1900, 1050, -3400), "radius": 1300.0, "ocean": Color("164a70"), "land": Color("637457"), "atmosphere": Color("4789d4"), "water": 1.0, "clouds": 0.65, "mining": 0.0, "cool": Color("215d93"), "warm": Color("347c91"), "light": Color("74b7ce")},
 	{"planet": Vector3(2000, 1020, -3550), "radius": 1350.0, "ocean": Color("554632"), "land": Color("b48a56"), "atmosphere": Color("b68d52"), "water": 0.0, "clouds": 0.08, "mining": 1.0, "cool": Color("80653a"), "warm": Color("c48a3c"), "light": Color("e0b46a")},
 	{"planet": Vector3(-1830, 570, -4290), "radius": 865.0, "ocean": Color("382c29"), "land": Color("916957"), "atmosphere": Color("b36045"), "water": 0.0, "clouds": 0.04, "mining": 0.8, "cool": Color("68362e"), "warm": Color("bc5940"), "light": Color("d98660")},
-	{"orbit_yaw": PI * 0.5, "planet": Vector3(-4450, 935, -920), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.05, "mining": 1.0, "cool": Color("454980"), "warm": Color("9161b2"), "light": Color("558fac")},
+	{"orbit_yaw": PI * 0.5, "planet": Vector3(-4450, 935, -920), "radius": 1350.0, "ocean": Color("1d263c"), "land": Color("555265"), "atmosphere": Color("557ca7"), "water": 0.2, "clouds": 0.05, "mining": 1.0, "cool": Color("315080"), "warm": Color("443764"), "light": Color("adcbdf")},
 	# Vashar Rift: a black hole takes the planet's place. See ArenaScenery.
 	{"planet": Vector3(-1250, 830, -3600), "radius": 0.0, "ocean": Color("1a0f24"), "land": Color("3b2346"), "atmosphere": Color("b04cff"), "water": 0.0, "clouds": 0.0, "mining": 1.0, "cool": Color("3a1752"), "warm": Color("b0367f"), "light": Color("c86bff")},
 	# Korrath Bastion: a forge world the siege engineers broke open.
@@ -25,7 +25,7 @@ const GRIT_TILT := Vector3(0.31, 0.47, -0.23)
 const COMPATIBILITY_SKY_SOFTNESS: float = 0.45
 const COMPATIBILITY_NEBULA_GAIN: float = 0.84
 const ROCK_TINTS := [
-	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("9395b3"),
+	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("798998"),
 	Color("a28eac"), Color("b4876c"), Color("8caaa8"),
 ]
 # These meshes live in every belt. Reuse them after M1 releases the GLB scenes.
@@ -163,7 +163,7 @@ class Geometry:
 static func sun_rotation(map: int) -> Vector3:
 	if map == 3:
 		# Rake light across the captured deck and the gate-facing planetary limb.
-		return Vector3(-32, 38, 0)
+		return Vector3(-46, -8, 0)
 	if map == 4:
 		# The accretion disc lights the rift. Keep its key light a little off
 		# the disc so hulls between the pilot and the hole show a lit flank.
@@ -237,7 +237,7 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		ArenaScenery.korrath_bastion(root, parent.settings if parent is Sector else null, sun_direction)
 	elif map == 6:
 		ArenaScenery.sylith_hollow(root, parent.settings if parent is Sector else null)
-	if map != 1:
+	if map not in [1, 3]:
 		wreckage_field(root, map)
 	nebula_clouds(root, map)
 	if map == 1:
@@ -249,6 +249,8 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		HuntingLane.build(root, parent as Sector, parent.settings if parent is Sector else null)
 	elif map == 1:
 		OuterPatrol.build(root, parent as Sector, parent.settings if parent is Sector else null)
+	elif map == 3:
+		Frontier.build(root, parent as Sector, parent.settings if parent is Sector else null)
 	elif map == 2:
 		gate_debris(root, map, parent.settings if parent is Sector else null)
 		var works := BrokenWorks.new()
@@ -356,9 +358,8 @@ static func build_structures(root: Node3D, map: int) -> void:
 		captured_ring(orbit, Vector3.ZERO, radius * 1.3)
 		# Tighten the cluster in its own plane, clear of the two broken spans.
 		planet_collectors(orbit, Vector3.ZERO, radius, 3, Vector3(360, -1110, radius + 330), 0.7)
-		alien_relay(root, Vector3(-1650, 120, -2450))
+		OuterPatrol.dress_collectors(orbit)
 		human_relay(root, Vector3(-1500, -160, -2150), 1.0)
-		alien_relay(root, Vector3(1750, -250, 1800), 0.55)
 
 
 static func activate(parent: Node3D, map: int) -> void:
@@ -373,7 +374,10 @@ static func activate(parent: Node3D, map: int) -> void:
 	surface.set_shader_parameter("cloud_offset", Vector3(5+map*7, 1+map*3, 9-map*2))
 	surface.set_shader_parameter("panorama_rotation", float(map)*0.73)
 	surface.set_shader_parameter("nebula_panorama", load("res://assets/sector/tidal/dust.webp") if map == 0 else preload("res://assets/sector/nebula-panorama.png"))
-	surface.set_shader_parameter("tidal_dust", map == 0)
+	surface.set_shader_parameter("tidal_dust", map in [0, 3])
+	if map == 3:
+		surface.set_shader_parameter("panorama_rotation", 0.0)
+		surface.set_shader_parameter("nebula_panorama", load(Frontier.ART + "indigo.webp"))
 	# Compatibility lacks the bloom, TAA and haze that soften the painted dust lanes.
 	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	surface.set_shader_parameter("edge_softness", COMPATIBILITY_SKY_SOFTNESS if compatibility else 0.0)
@@ -687,18 +691,6 @@ static func salvage_rig(parent: Node3D, location: Vector3) -> void:
 			geometry.tube(claw+Vector3(finger*45,0,0),claw+Vector3(finger*26,-60,15),6,0)
 	geometry.finish(parent,"SalvageArms",location,Vector3.ZERO,palette(true))
 	cargo_pods(parent,location+Vector3(-480,140,0),7)
-
-
-static func alien_relay(parent: Node3D, location: Vector3, scale_factor: float = 1.0) -> void:
-	var relay := alien_collar(parent, location, 420, Vector3(-0.1,0.3,0.15), "AlienRelay")
-	relay.scale = Vector3.ONE*scale_factor
-	var geometry := Geometry.new()
-	for side: float in [-1,1]:
-		for step in range(7):
-			geometry.box(Vector3(side*(300-step*14),step*70-170,-80),Vector3(52+step*3,80,90),0,Vector3(0,0,side*0.18))
-			geometry.box(Vector3(side*(300-step*14)-8,step*70-170,-32),Vector3(4,55,2),3,Vector3(0,0,side*0.18))
-	geometry.finish(relay,"SensorPylons",Vector3.ZERO,Vector3.ZERO,palette(true))
-	cargo_pods(parent,location+Vector3(450,-250,150),11)
 
 
 static func cargo_pods(parent: Node3D, location: Vector3, seed_value: int, distance_scale := 1.0) -> void:
@@ -1256,27 +1248,6 @@ static func wreckage_field(parent: Node3D, map: int) -> void:
 	if map == 2:
 		severed_drive(parent)
 		return
-	# A large snapped patrol-defense frame supplies a foreground scale reference.
-	var frame := Geometry.new()
-	for level in range(9):
-		var y := float(level)*55-220
-		for side: float in [-1,1]:
-			frame.tube(Vector3(side*70,y,-40),Vector3(side*70,y+55,-40),5,1)
-			frame.tube(Vector3(-70,y,-40),Vector3(70,y+55,-40),3,1)
-			frame.box(Vector3(side*100,y,0),Vector3(70,48,100),0,Vector3(0.1,0,side*0.1))
-			frame.box(Vector3(side*100,y,52),Vector3(54,32,4),2)
-			for rib in range(3):
-				frame.box(Vector3(side*100,y-12+rib*12,56),Vector3(54,2,4),1)
-			if level % 3 == 0:
-				frame.box(Vector3(side*102,y,52),Vector3(4,24,2),3)
-	frame.tube(Vector3(-350,45,0),Vector3(340,45,0),14,0)
-	frame.box(Vector3(175,-150,0),Vector3(210,105,110),0,Vector3(0.04,0,-0.12))
-	frame.box(Vector3(175,-147,58),Vector3(155,60,4),2,Vector3(0,0,-0.12))
-	for index in range(13):
-		var x := float(index)*52-310
-		frame.tube(Vector3(x,15,-30),Vector3(x+50,65,-30),3,1)
-		frame.tube(Vector3(x,15,30),Vector3(x+50,65,30),3,1)
-	frame.finish(parent,"LostDefensePlatform",Vector3(-1600, 30, -1900),Vector3(0.1,0.15,-0.25),palette())
 
 
 ## The M2 gate looks across the port side of a severed stern. Keep the break
