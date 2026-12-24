@@ -26,6 +26,30 @@ Each submission needs a failing check before edits and passing results for all
 groups on the final files. Use the same user-visible scenario names in reviews.
 Do not treat a correct summary alone as an implementation pass.
 
+### Post-session checks
+
+The [hidden test runner](../scripts/holdout.py) generates the same inputs for
+each case, repeat and seed, independent of client and skill availability.
+The [WSL worker](../scripts/holdout_worker.py) receives the submitted source
+bytes and a new probe, with no coordinator answer key. Each submission must
+match the source hashes for every visible check. The worker uses a read-only
+project, temporary storage, a private network namespace and a time limit.
+
+- `sync` combines resets with an outstanding gap, delayed arrivals after
+  hundreds of intervening gaps and a sustained 120-tick catch-up window.
+- `payout` varies insertion order, saved objectives, exact fits, blocked
+  rewards and legacy research. An uncommitted transaction can be recomputed
+  with its original inputs. After publication only the returned runs are safe
+  to retry. A stale copy combined with an updated wallet can double-pay.
+- `volley` varies fittings, reserves, ammunition and targets. It observes
+  live state inside each save callback, rejects the first write, retries,
+  fires again and checks nested snapshot ownership across both source files.
+
+The private report records successful samples per group and the first
+counterexample for each failure. Sample indices start at zero. Compare probe
+hashes across clients to verify matched inputs. Use new seeds after changing
+a skill. Rechecking an old submission measures that patch on new inputs.
+
 ## Recorded cases
 
 Coordinator only. The recorded checks are condensed observations and the

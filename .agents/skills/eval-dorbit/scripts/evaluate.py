@@ -13,6 +13,7 @@ import tempfile
 import uuid
 
 import advanced
+import holdout
 from cases import BUTTON, CASES, CHECKS
 from coordinator import serve
 from live import LIVE, variants
@@ -357,7 +358,18 @@ def main():
     host = commands.add_parser("serve")
     host.add_argument("batch", type=Path)
     host.add_argument("--engine", type=Path)
+    hidden = commands.add_parser("holdout", help="recheck advanced submissions using isolated WSL workers")
+    hidden.add_argument("batches", nargs="+", type=Path)
+    hidden.add_argument("--seed", type=int, required=True)
+    hidden.add_argument("--samples", type=int, default=32)
+    hidden.add_argument("--rounds", type=int, default=1, help="increase the seed after each complete round")
+    hidden.add_argument("--minutes", type=int, help="stop between rounds after this many minutes")
+    hidden.add_argument("--bwrap", default="/usr/bin/bwrap", help="trusted bubblewrap path in Ubuntu")
+    hidden.add_argument("--engine", default="/opt/dorbit-check/Godot_v4.7.2-stable_linux.x86_64",
+                        help="trusted Godot 4.7.2 Linux x86_64 path in Ubuntu")
     args = parser.parse_args()
+    if args.command == "holdout":
+        return holdout.run(args)
     if args.command == "serve":
         return serve(args.batch, args.engine.resolve() if args.engine else None)
     if args.command == "review":

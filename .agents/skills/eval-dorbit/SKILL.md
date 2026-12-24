@@ -1,6 +1,6 @@
 ---
 name: eval-dorbit
-description: Evaluate Codex or Claude Code on Dorbit engineering tasks using blinded replays, headless probes or open-ended GDScript repairs. Use for agent benchmarks, comparing verify-dorbit against a control, preparing trials, or grading a saved batch.
+description: Evaluate Codex or Claude Code on Dorbit engineering tasks using blinded replays, headless probes or open-ended GDScript repairs. Use for agent benchmarks, comparing verify-dorbit against a control, preparing trials, grading a saved batch or running hidden tests unattended.
 ---
 
 # Evaluate Dorbit agents
@@ -110,3 +110,33 @@ missing evidence, extra checks, unexpected edits and observed costs. Separate
 unaudited results from reviewed conclusions. Include model, effort, revisions,
 time limit and report path. Avoid drawing conclusions from one run. Keep
 private output local. See [case sources](references/cases.md) after review.
+
+## Hidden tests for advanced repairs
+
+After the sessions exit, use `holdout` for hidden checks or an unattended
+stress run. Keep the original trial folders and batches. Run from PowerShell
+with Ubuntu x86_64 in WSL, Python 3, bubblewrap with user namespaces and the
+trusted Linux Godot 4.7.2 stable executable. The default paths in Ubuntu are
+`/usr/bin/bwrap` and `/opt/dorbit-check/Godot_v4.7.2-stable_linux.x86_64`.
+Override them with `--bwrap` and `--engine` using absolute Linux paths.
+Do not substitute a direct launch if sandbox setup fails.
+
+```powershell
+py -3 $runner holdout BATCH --seed 731 --samples 32
+py -3 $runner holdout CODEX_BATCH CLAUDE_BATCH --seed 732 --samples 256 --rounds 256 --minutes 120
+```
+
+Choose a fresh seed before testing. Use matched batches with the same cases,
+repeats and source revision. Each round increments the seed. The worker
+runs only the selected source files and fresh probes in a separate sandbox.
+Answers, expected results and the repository stay outside. Inspect the printed
+`summary.json` under the first private batch. A round completes all batches
+before stopping for a failed check, worker error or elapsed time budget.
+Reports checkpoint after each trial. To continue, pass the next untested
+seed and remaining round count. Check partial reports before restarting.
+
+Keep the original score and the hidden results separate. Report the seed
+range, samples per trial, failed groups and any unassessed rows. A null
+`passed` is missing evidence, never a successful repair. Count new inputs
+separately from independent model sessions. These checks complement patch
+review and cannot rule out a submission that fabricates observations.

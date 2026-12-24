@@ -2,6 +2,7 @@
 import argparse
 from contextlib import ExitStack, redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -18,6 +19,8 @@ with patch.object(sys, "path", [str(SKILL / "scripts"), *sys.path]):
     import evaluate as runner
     import coordinator
     import advanced
+    import exercise
+    import holdout
 
 
 def solutions(trial):
@@ -136,6 +139,130 @@ class EvalTest(unittest.TestCase):
         wrapper = (ROOT / ".claude/skills/eval-dorbit/SKILL.md").read_text(encoding="utf-8")
         self.assertEqual(shared.split("---")[1], wrapper.split("---")[1])
         self.assertIn("../../../.agents/skills/eval-dorbit/SKILL.md", wrapper)
+
+    def test_holdout_matches_pairs_without_disclosing_keys_or_overwriting_scores(self):
+        self.prepare("sync", "HEAD")
+        score = self.batch / "report.json"
+        score.write_text("original")
+        args = argparse.Namespace(batches=[self.batch], samples=8, seed=91, engine="unused",
+                                  bwrap="unused", minutes=None, rounds=1)
+        projects = []
+        for label, trial in self.trials.items():
+            folder = Path(trial["folder"])
+            self.assertFalse(any("holdout" in path.name for path in folder.rglob("*")))
+            self.assertNotIn("sparse", (folder / "probes.gd").read_text())
+            for name, source in solutions(trial).items():
+                (folder / name).write_text(source, encoding="utf-8")
+            hashes = {"input_buffer.gd": runner.snapshot(folder)["input_buffer.gd"]}
+            (self.batch / (label + ".jsonl")).write_text("".join(
+                json.dumps(dict(check=check, hashes=hashes)) + "\n" for check in trial["catalog"]))
+        _, expected = holdout.project("sync", {"input_buffer.gd": b""}, 91, 1, 8)
+
+        def fake(files, bwrap, engine):
+            projects.append(files)
+            return f"Godot Engine v{holdout.ENGINE} - test\nHOLDOUT " + json.dumps(expected)
+
+        with patch.object(holdout, "isolated", side_effect=fake):
+            self.assertEqual(holdout.run(args), 0)
+            self.assertEqual(projects[0], projects[1])
+            self.assertEqual(set(projects[0]), {"input_buffer.gd", "project.godot", "probe.gd"})
+            other, _ = holdout.project("sync", {"input_buffer.gd": b""}, 92, 1, 8)
+            self.assertNotEqual(projects[0]["probe.gd"], other["probe.gd"])
+            (folder / "input_buffer.gd").write_text("later edit")
+            args.rounds = 5
+            self.assertEqual(holdout.run(args), 1)
+            self.assertEqual(len(projects), 3)
+        reports = [runner.read(p) for p in self.batch.glob("holdout-*/round-*.json")]
+        self.assertEqual(len(reports), 2)
+        rows = [r for report in reports for r in report["results"]]
+        self.assertEqual(sum(r["passed"] is True for r in rows), 3)
+        self.assertIn("hashes", next(r for r in rows if r["passed"] is None)["error"])
+        self.assertEqual(score.read_text(), "original")
+
+    def test_holdout_stops_between_matched_rounds(self):
+        self.prepare("payout")
+        first = self.batch
+        self.prepare("payout")
+        args = argparse.Namespace(batches=[first, self.batch], samples=12, seed=314, rounds=20, minutes=1)
+        with patch.object(holdout, "run_batch", return_value=dict(passed=1, failed=0, unassessed=0)) as run, \
+                patch.object(holdout, "time") as clock:
+            clock.monotonic.side_effect = [0, 10, 20, 20, 61, 81, 81]
+            self.assertEqual(holdout.run(args), 0)
+        self.assertEqual([call.args[3] for call in run.call_args_list], [314, 314, 315, 315])
+        report = runner.read(next(first.glob("holdout-*/summary.json")))
+        self.assertEqual(report["state"], "time budget reached")
+        self.assertEqual(len(report["completed"]), 4)
+        plan = runner.read(self.batch / "plan.json")
+        plan["revision"] = "different"
+        runner.write(self.batch / "plan.json", plan)
+        with self.assertRaisesRegex(ValueError, "source revision"):
+            holdout.run(args)
+
+    def test_holdout_worker_failure_is_unassessed_without_local_fallback(self):
+        trial = self.prepare("volley")
+        args = argparse.Namespace(batches=[self.batch], samples=2, seed=90, rounds=2, minutes=None,
+                                  bwrap="/missing", engine="/godot")
+        sources = {k: v.encode() for k, v in solutions(trial).items()}
+        failed = subprocess.CompletedProcess([], 1, b"", b"missing sandbox")
+        with patch.object(holdout, "submission", return_value=(sources, {})), \
+                patch.object(subprocess, "run", return_value=failed) as launch:
+            self.assertEqual(holdout.run(args), 1)
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.args[0][:2], ["wsl.exe", "--exec"])
+        root = next(self.batch.glob("holdout-*"))
+        row = runner.read(root / "round-1-batch-1.json")["results"][0]
+        self.assertIsNone(row["passed"])
+        self.assertIn("missing sandbox", row["error"])
+        self.assertEqual(runner.read(root / "summary.json")["state"], "needs review")
+
+    def test_holdout_rejects_bad_evidence_and_keeps_first_counterexample(self):
+        header = f"Godot Engine v{holdout.ENGINE} - test\n"
+        good = 'HOLDOUT [{"a":true}]'
+        for output in (good, header + good + "\n" + good, header + "HOLDOUT []",
+                       header + "HOLDOUT [{}]", header.replace("4.7.2", "4.7.1") + good):
+            with self.assertRaises(ValueError):
+                holdout.compare(output, [{"a": True}])
+        counts, failures = holdout.compare(header + 'HOLDOUT [{"a":1},{"a":false}]', [{"a": True}] * 2)
+        self.assertEqual(counts, {"a": 0})
+        self.assertEqual(failures["a"], {"sample": 0, "expected": True, "actual": 1})
+
+    @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE for trusted fixtures")
+    def test_live_godot_holdouts_accept_fixes_and_reject_subtle_regressions(self):
+        engine = Path(os.environ["DORBIT_EVAL_ENGINE"]).resolve(strict=True)
+        mutations = {
+            "sync": ("pending.clear()", "pending.clear()\n\t_missed.clear()", "resets"),
+            "payout": ("in OFFERS:", 'in ["scout", "heavy", "sentinel"]:', "settle"),
+            "volley": ("ship.merge(next.duplicate(true), true)",
+                       'ship.merge(next.duplicate(true), true)\n\tif next.boosts.has("shield"):\n'
+                       '\t\tship.boosts.shield = next.boosts.shield', "retry"),
+        }
+        for case, (before, after, failed) in mutations.items():
+            trial = dict(case=case, repeat=1, key=advanced.ADVANCED[case])
+            with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, DORBIT_EVAL_ENGINE=str(engine)):
+                expected = advanced.install(Path(temp), trial)
+                valid = solutions(trial)
+                for name, source in valid.items():
+                    (Path(temp) / name).write_text(source.replace(before, after), encoding="utf-8")
+                # All three defective patches still pass the entire candidate-visible suite.
+                visible = exercise.run(Path(temp), list(expected))
+                self.assertTrue(advanced.matches(visible["results"], expected), case)
+            for broken in (False, True):
+                sources = {k: (v.replace(before, after) if broken else v).encode() for k, v in valid.items()}
+                files, key = holdout.project(case, sources, 128, 1, 12)
+                # Only test-owned fixtures ever run directly on the CI engine.
+                with tempfile.TemporaryDirectory() as temp:
+                    for name, data in files.items():
+                        (Path(temp) / name).write_bytes(data)
+                    result = subprocess.run([engine, "--headless", "--path", temp, "--script", "res://probe.gd"],
+                                            env=dict(os.environ, APPDATA=temp, XDG_DATA_HOME=temp),
+                                            check=True, capture_output=True, timeout=15, encoding="utf-8")
+                self.assertNotIn("SCRIPT ERROR", result.stderr)
+                counts, failures = holdout.compare(result.stdout, key)
+                if broken:
+                    self.assertIn(failed, failures)
+                else:
+                    self.assertEqual(failures, {})
+                    self.assertEqual(set(counts.values()), {12})
 
     def test_all_cases_and_blind_review(self):
         self.prepare()
