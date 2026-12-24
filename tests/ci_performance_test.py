@@ -258,19 +258,22 @@ class CacheTest(unittest.TestCase):
 
 
 class ValidationTest(unittest.TestCase):
-    def test_windows_shards_cover_every_group_once_and_keep_ports_and_restarts(self):
-        selected = list(enumerate(runner.commands('windows', 'godot')))
-        shards = runner.partition(selected, 'windows', 3)
-        self.assertEqual(shards, runner.partition(selected, 'windows', 3))
-        self.assertEqual(sorted(item for shard in shards for item in shard), selected)
-        seconds = runner.group_seconds('windows')
-        loads = [sum(map(seconds, shard)) for shard in shards]
-        self.assertLessEqual(max(loads) - min(loads), max(map(seconds, selected)))
-        for shard in shards:
-            (workers, batch), = runner.phases(shard, 'windows', 2, 'balanced')
-            self.assertEqual(workers, 2)
-            self.assertEqual(sorted(batch), shard)
-            self.assertEqual(list(map(seconds, batch)), sorted(map(seconds, shard), reverse=True))
+    def test_shards_cover_every_group_once_and_keep_ports_and_restarts(self):
+        for suite, count, workers in (('windows', 4, 2), ('linux', 2, 4)):
+            with self.subTest(suite=suite):
+                selected = list(enumerate(runner.commands(suite, 'godot')))
+                shards = runner.partition(selected, suite, count)
+                self.assertEqual(shards, runner.partition(selected, suite, count))
+                self.assertEqual(sorted(item for shard in shards for item in shard), selected)
+                seconds = runner.group_seconds(suite)
+                loads = [sum(map(seconds, shard)) for shard in shards]
+                self.assertLessEqual(max(loads) - min(loads), max(map(seconds, selected)))
+                for shard in shards:
+                    batches = list(runner.phases(shard, suite, workers, 'balanced'))
+                    self.assertEqual(batches[-1][0], workers)
+                    self.assertEqual(sorted(group for _, batch in batches for group in batch), shard)
+                    for _, batch in batches:
+                        self.assertEqual(list(map(seconds, batch)), sorted(map(seconds, batch), reverse=True))
 
     def test_shard_cli_fails_closed_and_keeps_separate_reports(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -298,17 +301,31 @@ class ValidationTest(unittest.TestCase):
             self.assertFalse((root / 'build/validation/checks-windows.json').exists())
 
     def test_balanced_phases_preserve_every_group_command_and_port(self):
-        for suite, first in [('windows', 'settings'), ('linux', 'autopilot_test')]:
+        for suite in ('windows', 'linux'):
             selected = list(enumerate(runner.commands(suite, 'godot')))
             phases = list(runner.phases(selected, suite, 4, 'balanced'))
-            self.assertEqual([workers for workers, _ in phases], [2, 4])
+            self.assertEqual([workers for workers, _ in phases], [1, 4])
             self.assertEqual({name for _, (name, _) in phases[0][1]},
                              {'combat_effects_test', 'degraded_network_playthrough',
                               'netcode_reconciliation', 'snapshot_interpolation'})
-            self.assertEqual(phases[1][1][0][1][0], first)
+            seconds = runner.group_seconds(suite)
+            self.assertEqual(seconds(phases[1][1][0]), max(map(seconds, phases[1][1])))
             self.assertEqual(sorted(group for _, batch in phases for group in batch), selected)
             self.assertEqual(list(runner.phases(selected, suite, 2, 'manifest')), [(2, selected)])
             self.assertEqual(list(runner.phases(selected, suite, 1, 'balanced')), [(1, selected)])
+
+    def test_sensitive_groups_never_run_side_by_side(self):
+        for suite in ('windows', 'linux'):
+            selected = list(enumerate(runner.commands(suite, 'godot')))
+            for count in (1, 2, 4):
+                for shard in runner.partition(selected, suite, count):
+                    for workers in (2, 4):
+                        for size, batch in runner.phases(shard, suite, workers, 'balanced'):
+                            lanes = runner.lanes(batch, size, 'balanced')
+                            self.assertEqual(sorted(item for lane in lanes for item in lane), sorted(batch))
+                            shared = [lane for lane in lanes if any(name in runner.SENSITIVE for _, (name, _) in lane)]
+                            self.assertTrue(size == 1 or len(shared) <= 1, shared)
+            self.assertEqual(runner.lanes(selected, 2, 'manifest'), [[item] for item in selected])
 
     def test_balanced_focused_checks_report_failures_from_either_phase(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -383,15 +400,15 @@ class ValidationTest(unittest.TestCase):
                 subprocess.run([sys.executable, str(ROOT / 'tools/ci-changes.py')], cwd=root, env=env,
                                check=True, capture_output=True)
                 return output.read_text().strip()
-            self.assertEqual(classify(), 'build=false\nwindows=docs')
+            self.assertEqual(classify(), 'plan=docs')
             env['GITHUB_EVENT_NAME'] = 'push'
-            self.assertEqual(classify(), 'build=true\nwindows=single')
+            self.assertEqual(classify(), 'plan=import')
             env['GITHUB_EVENT_NAME'] = 'pull_request'
             git('sparse-checkout', 'disable')
             (root / 'game.gd').write_text('code')
             git('add', 'game.gd')
             git('commit', '-qm', 'fixture code')
-            self.assertEqual(classify(), 'build=true\nwindows=sharded')
+            self.assertEqual(classify(), 'plan=warm')
             # Both sides of a rename must be classified, even into an ignored tree.
             (root / 'art').mkdir()
             git('mv', 'assets/ships/runtime.svg', 'art/reference.svg')
@@ -399,14 +416,15 @@ class ValidationTest(unittest.TestCase):
             git('sparse-checkout', 'set', '--no-cone', '/tools/',
                 '/tests/ci_performance_test.py', '/tests/*.gd')
             self.assertFalse((root / 'art/reference.svg').exists())
-            self.assertEqual(classify(), 'build=true\nwindows=single')
+            self.assertEqual(classify(), 'plan=import')
 
-    def test_import_changes_keep_one_windows_runner(self):
+    def test_import_changes_warm_the_caches_before_fanning_out(self):
         for path in ('project.godot', 'assets/ships/example.glb', 'assets/aliens/wisp.glb.import',
                      'tools/import_alien_materials.gd'):
-            self.assertEqual(changes.windows_plan(['game.gd', path]), 'single')
-        self.assertEqual(changes.windows_plan(['assets/audio/talk.ogg', 'assets/ui/close.png']), 'sharded')
-        self.assertEqual(changes.windows_plan([]), 'single')
+            self.assertEqual(changes.build_plan(['game.gd', path]), 'import')
+        self.assertEqual(changes.build_plan(['assets/audio/talk.ogg', 'assets/ui/close.png']), 'warm')
+        self.assertEqual(changes.build_plan([]), 'import')
+        self.assertEqual(changes.build_plan(['README.md']), 'docs')
 
     def test_documentation_allowlist_requires_runtime_changes(self):
         self.assertTrue(changes.documentation_only(['README.md', 'docs/ci-performance.md', 'art/ship-review/reference.png']))

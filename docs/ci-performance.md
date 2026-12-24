@@ -261,9 +261,10 @@ tools and its test inputs, and release publishing, which gets only
 authoring sources live outside the repository. Linux packaging still archives
 the complete revision from Git.
 
-Validation checks the exact Linux release staged by `git archive` once. Packaging
-still runs the full server suite before publishing a release; it does not reuse a
-success result from the working checkout. Godot setup verifies the pinned archive
+Every Linux test and package job works on the exact release staged by `git archive`.
+By default `tools/deploy-server.sh` runs the full server suite before packaging.
+Validation sets `DORBIT_RELEASE_CHECK` to split that work: `N/TOTAL` tests one
+shard and publishes nothing, `import` packages without repeating the suite. Godot setup verifies the pinned archive
 again before extracting the staging executable.
 
 Linux, Windows and Web cache `assets/aliens/` imports in `.ci/alien-import-cache`
@@ -279,38 +280,47 @@ both caches in its own scope. Preview uses restore-only actions with
 Web caches only the two no-threads templates. When upgrading Godot, verify the
 upstream template archive and update both extracted ZIP digests in
 [`web-pages.yml`](../.github/workflows/web-pages.yml). CI verifies the ZIPs on
-every build. Shader recording logs each load and retry separately.
+every build. Shader recording logs each load and retry separately. Pull requests
+record one play to prove that the page flies and its extension list matches.
+Deployments record three, because each extra play only adds rarer variants.
 
 ### Test scheduling
 
+`tools/ci-changes.py` picks one of three plans. `docs` skips the game jobs. `warm`
+starts two Linux shards, four Windows shards and both package jobs at once.
+`import` applies to `assets/ships/`, `assets/aliens/`, `project.godot`,
+`tools/import_*` and every main push. It first imports once per platform and saves
+the caches, so the other jobs do not each repeat a cold import. An unexpected cache
+miss under `warm` still repeats it, which costs runner time rather than waiting time.
+
+Package jobs no longer wait for tests, so a package can exist for a revision whose
+suite fails. The required `linux-server` and `windows` jobs are gates. Each passes
+only when the plan's import, shards and package all succeeded. Releases need both
+gates. Preview reuses packages only from a run that succeeded as a whole.
+
 Validation uses `DORBIT_TEST_SCHEDULE=balanced`. On Linux, combat effects,
-degraded-network flight, reconciliation and interpolation run first with two
-workers. Once they finish, four workers run the remaining groups. Windows uses
-two workers per runner throughout. Each worker pool starts the longest groups
+degraded-network flight, reconciliation and interpolation run first, one at a
+time. Once they finish, four workers run the remaining groups. Windows uses two
+workers per runner throughout, and keeps those four groups on one of them.
+Running reconciliation beside degraded-network flight starved it of ticks in 5
+of 32 validations on 22 and 24 December 2026 and failed one main build. Each worker pool starts the longest groups
 first. The original UDP port indices, isolated profiles and command order
 inside each group survive scheduling, including settings restarts.
 
-Most PRs divide the Windows suite across three runners. The scheduler assigns
-the longest remaining group to the shard with the lowest estimated total.
-All three restore caches read-only and import the same revision on
-separate machines. A failure leaves the other shards running for diagnostics
-and blocks the required `windows` job from exporting. Only that job publishes
-caches and the Windows package after its own import and packed-client checks.
-This trades extra runner time for a shorter wait. A cache eviction can still
-cause repeated imports. For changes to `assets/ships/`, `assets/aliens/`,
-`project.godot` or `tools/import_*`, and for main pushes, one Windows job runs
-all groups and exports from the same workspace to avoid repeating costly cold
-imports.
+The scheduler assigns the longest remaining group to the shard with the lowest
+estimated total. Shards restore caches read-only. A failure leaves the other
+shards running for diagnostics. Only the import and package jobs save caches.
 
 [`check-times.json`](../tools/check-times.json) contains per-platform estimates
-from the 49 first-attempt PR successes in validation runs 1063–1150. To refresh,
+from eleven Windows and ten Linux validations on 22 December 2026. To refresh,
 sum all command durations within each group per run, take the median across
 successful runs on the same platform and round to whole seconds (minimum one).
 Unlisted groups get 15 seconds. Estimates determine placement and order only.
 
 Local checks default to one worker in manifest order. To reproduce CI, set
 `DORBIT_TEST_SCHEDULE=balanced` and `DORBIT_TEST_WORKERS` to 2 on Windows or
-4 on Linux. For one Windows shard use `./tools/dev.ps1 check --shard 1/3`.
+4 on Linux. For one Windows shard use `./tools/dev.ps1 check --shard 1/4`, for
+Linux `bash tools/server.sh check --shard 1/2`.
 Shard reports have distinct names under `build/validation/` and leave the full
 report intact. To compare with the previous schedule, use
 `DORBIT_TEST_SCHEDULE=manifest` and `DORBIT_TEST_WORKERS=2`. Preview still uses
