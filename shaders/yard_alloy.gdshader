@@ -44,7 +44,9 @@ void fragment() {
 	float grain = grit.r * 0.72 + grit.b * 0.28;
 	mat3 axes = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX);
 	if (UV2.y > 0.25) {
-		light = paint * (UV2.y > 0.75 ? 3.25 : 1.35);
+		// Broken oxide crust cools first along exposed edges of each cut.
+		float heat = smoothstep(0.24, 0.74, grain - 0.28 * rim);
+		light = paint * (UV2.y > 0.75 ? 0.13 + 1.62 * heat : 1.35);
 		paint *= 0.08;
 	} else if (liner) {
 		// Channels follow the expansion of the nozzle rather than the plate grid.

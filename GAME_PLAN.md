@@ -1401,7 +1401,7 @@ target. Low keeps every large rock and machine but draws half the rubble. See
 [the quarry's art](assets/sector/patrol/README.md).
 
 In Debris Fields the pilot enters Ashfall's breaking yard beside an exposed
-rib arch. A carrier about 660 m long has broken across its flight decks.
+rib arch. A carrier about 600 m long has broken across its flight decks.
 An alien cutter grips the bow, and the crossing from the M4 gate to the relay
 passes through the gap to the drive section. Loose plates, engine parts and
 torn frames gather around the hunting grounds in red dust. The wrecks stay
