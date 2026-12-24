@@ -9,8 +9,6 @@ uniform sampler2D stone : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec3 station_position;
 uniform float station_radius;
 uniform bool close_chips;
-uniform vec4 pass_band = vec4(0.0);
-uniform float turn = 0.0;
 // Light scattered by the sector's gas onto each shadowed facet and its wake.
 uniform vec3 scatter = vec3(0.29, 0.48, 0.72);
 // Unweathered mineral on the smallest chips, and the rim light beside the hull.
@@ -26,11 +24,10 @@ void vertex() {
 	vec3 camera = CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz;
 	// The smallest chip from each cluster occupies a second, nearer volume.
 	// Its parallax comes entirely from flight, including braking and reverse.
-	bool lane = pass_band.x > 0.0;
 	bool near_field = close_chips && INSTANCE_ID % 3 == 2;
 	float extent = near_field ? 148.0 : span;
 	vec3 cell = INSTANCE_CUSTOM.xyz * extent - transpose(wrap_basis) * camera;
-	vec3 delta = lane ? -camera : wrap_basis * (mod(cell + extent * 0.5, vec3(extent)) - extent * 0.5);
+	vec3 delta = wrap_basis * (mod(cell + extent * 0.5, vec3(extent)) - extent * 0.5);
 	vec3 center = mat3(VIEW_MATRIX) * delta;
 	float range_m = length(delta);
 	mat3 axes = mat3(MODEL_MATRIX);
@@ -41,19 +38,8 @@ void vertex() {
 	// or a cell boundary and retire the smallest chips before they shimmer.
 	vec2 sight = center.xy * vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]) / depth;
 	opacity = smoothstep(0.20, 0.48, length(sight * vec2(1.0, 0.60)));
-	if (lane) {
-		// Dark fragments bank past the lens. Exposed seams farther out
-		// turn more slowly in the same light. Neither layer wraps.
-		opacity *= smoothstep(pass_band.x, pass_band.y, range_m)
-			* (1.0 - smoothstep(pass_band.z, pass_band.w, range_m));
-		float roll = turn * (INSTANCE_CUSTOM.w - 0.5) * (close_chips ? 1.6 : 0.83);
-		float c = cos(roll);
-		float s = sin(roll);
-		axes = mat3(vec3(c, 0.0, s), vec3(0.0, 1.0, 0.0), vec3(-s, 0.0, c)) * axes;
-	} else {
-		opacity *= near_field ? smoothstep(14.0, 28.0, range_m) * (1.0 - smoothstep(46.0, 70.0, range_m))
-			: smoothstep(32.0, 66.0, range_m) * (1.0 - smoothstep(121.0, 0.49 * span, range_m));
-	}
+	opacity *= near_field ? smoothstep(14.0, 28.0, range_m) * (1.0 - smoothstep(46.0, 70.0, range_m))
+		: smoothstep(32.0, 66.0, range_m) * (1.0 - smoothstep(121.0, 0.49 * span, range_m));
 	float pixels = size.y * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y / (2.0 * depth);
 	opacity *= smoothstep(1.3, 4.0, abs(pixels));
 	if (station_radius > 0.0) {
@@ -80,11 +66,7 @@ void vertex() {
 		vec3 tint = mix(mineral.rgb, fresh, chip);
 		lighting = vec3(0.062, 0.075, 0.103) * scatter * (0.55 + edge * edge * 2.5);
 		lighting += tint * vec3(1.0, 0.88, 0.75) * sun * (0.83 + edge * edge * 1.95);
-		if (lane) {
-			vec3 face = mix(mineral.rgb * 0.46, vec3(0.81, 0.87, 0.94), UV.y);
-			lighting = face * vec3(1.0, 0.86, 0.71) * sun * (close_chips ? 0.85 : 1.36);
-			lighting += vec3(0.035, 0.079, 0.16) * (0.25 + UV.y + 2.5 * edge * edge);
-		} else if (near_field) {
+		if (near_field) {
 			// A rim on the broken facet stays visible past the dark dust lanes.
 			lighting += rim * (0.4 + 1.9 * edge * edge);
 		}
