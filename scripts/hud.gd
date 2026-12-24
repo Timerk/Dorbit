@@ -668,6 +668,8 @@ func objectives_rect() -> Rect2:
 
 # Height of the flight card's story section, or zero without a current step.
 func story_height() -> float:
+	if tracking_side():
+		return 126.0
 	var story := sector.story_state()
 	if story.is_empty() or Story.complete(story):
 		return 0.0
@@ -702,7 +704,20 @@ func story_card_objective(story: Dictionary, map: int, scan_seconds: float) -> S
 	return Story.objective(story, scan_seconds) if story_route.is_empty() else story_route
 
 
+func tracking_side() -> bool:
+	return is_instance_valid(sector.story_sites) and sector.story_sites.side.job >= 0
+
+
 func draw_story(rect: Rect2) -> void:
+	if tracking_side():
+		var side := sector.story_sites.side
+		var total := int(SideQuests.LENGTH[side.job])
+		value_at(rect.position + Vector2(262, 28), "%02d / %02d" % [side.step, total], 15, SideQuests.TINT)
+		draw_rect(Rect2(rect.position + Vector2(18, 39), Vector2(244.0 * side.step / total, 2)), tone(SideQuests.TINT))
+		text_at(rect.position + Vector2(18, 66), str(SideQuests.JOBS[side.job].title).to_upper(), 18, SideQuests.TINT, 244)
+		text_at(rect.position + Vector2(18, 90), side.objective, 15, INK, 244)
+		paragraph(rect.position + Vector2(18, 112), side.hint, 244, 14, INK)
+		return
 	var story := sector.story_state()
 	var step := Story.current(story)
 	var chapter := Story.chapter(int(story["step"]))
@@ -789,7 +804,9 @@ func draw_objectives() -> void:
 	var rect := objectives_rect()
 	if fold_objectives():
 		var state := sector.story_state()
-		if not state.is_empty() and not Story.complete(state):
+		if tracking_side():
+			insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), sector.story_sites.side.objective, SideQuests.TINT)
+		elif not state.is_empty() and not Story.complete(state):
 			var objective := story_card_objective(state, sector.map_id, sector.story_sites.scan_seconds)
 			# The folded mission keeps only its insignia and the current objective.
 			insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), objective, GOLD)
@@ -976,7 +993,7 @@ func notice_origin(point: Vector2, extent: Vector2) -> Vector2:
 func draw_compact_transmission(width: float) -> Rect2:
 	var lines: Array = sector.story_sites.comm_lines
 	var story := sector.story_state()
-	var mission := layout.shown("objectives") and not story.is_empty() and not Story.complete(story)
+	var mission := layout.shown("objectives") and (tracking_side() or (not story.is_empty() and not Story.complete(story)))
 	var header := 58.0 if mission else 28.0
 	var text_width := width - 24
 	var heights: Array[float] = []
@@ -996,8 +1013,10 @@ func draw_compact_transmission(width: float) -> Rect2:
 	message_panel(rect, CYAN)
 	var origin := rect.position + Vector2(12, 0)
 	if mission:
-		text_at(origin + Vector2(0, 20), str(Story.current(story)["title"]).to_upper(), 17, AMBER, text_width)
-		text_at(origin + Vector2(0, 40), story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds), 15, INK, text_width)
+		var side := sector.story_sites.side
+		var title: String = SideQuests.JOBS[side.job].title if tracking_side() else Story.current(story).title
+		text_at(origin + Vector2(0, 20), title.to_upper(), 17, AMBER, text_width)
+		text_at(origin + Vector2(0, 40), side.objective if tracking_side() else story_card_objective(story, sector.map_id, sector.story_sites.scan_seconds), 15, INK, text_width)
 		draw_line(origin + Vector2(0, 49), origin + Vector2(text_width, 49), tone(LINE))
 	else:
 		text_at(origin + Vector2(0, 19), "INCOMING TRANSMISSION", 13, CYAN)
@@ -1363,7 +1382,9 @@ func draw_flight() -> void:
 	draw_gate_parts()
 	var story := sector.story_state()
 	var site := sector.story_site()
-	if not site.is_empty():
+	if tracking_side():
+		sector.story_sites.side.markers(self)
+	elif not site.is_empty():
 		if site.get("align", false) and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
 			draw_objective_marker(ExpeditionSites.hub(sector.map_id), "AIM")
 		else:
@@ -1385,7 +1406,9 @@ func draw_flight() -> void:
 		# Give the gate named in Operations a clear caption while it is in view.
 		# Keep the usual edge and targeting behavior during combat.
 		var route_gate := -1
-		if layout.shown("objectives") and not is_instance_valid(sector.target) and not Story.current(story).is_empty():
+		if tracking_side():
+			route_gate = SectorMaps.first_hop(sector.map_id, SideQuests.destination(SideQuests.state(sector.session.combat.inventory)))
+		elif layout.shown("objectives") and not is_instance_valid(sector.target) and not Story.current(story).is_empty():
 			update_story_card(story, sector.map_id)
 			route_gate = story_gate
 		for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):

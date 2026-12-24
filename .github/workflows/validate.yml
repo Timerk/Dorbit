@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.changes.outputs.build }}
+      windows: ${{ steps.changes.outputs.windows }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -55,7 +56,8 @@ jobs:
   linux-server:
     needs: changes
     env:
-      DORBIT_TEST_WORKERS: 2
+      DORBIT_TEST_WORKERS: 4
+      DORBIT_TEST_SCHEDULE: balanced
     runs-on: ubuntu-latest
     # Validate the exact release copy once, including a cold import on cache misses.
     timeout-minutes: 50
@@ -78,7 +80,7 @@ jobs:
       - name: Compute import inputs
         if: needs.changes.outputs.build == 'true'
         id: import-key
-        run: echo "key=$(python3 tools/import-cache.py key)" >> "$GITHUB_OUTPUT"
+        run: python3 tools/import-cache.py keys >> "$GITHUB_OUTPUT"
       - name: Cache imported Linux assets
         if: needs.changes.outputs.build == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -86,6 +88,13 @@ jobs:
           path: .ci/import-cache
           key: imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.key }}
           restore-keys: imports-v2-${{ runner.os }}-godot-4.7.2-
+      - name: Cache imported Linux alien assets
+        if: needs.changes.outputs.build == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ci/alien-import-cache
+          key: alien-imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.aliens }}
+          restore-keys: alien-imports-v2-${{ runner.os }}-godot-4.7.2-
       - name: Test deployment safety
         if: needs.changes.outputs.build == 'true'
         run: |
@@ -99,6 +108,7 @@ jobs:
         if: needs.changes.outputs.build == 'true'
         env:
           DORBIT_VALIDATED_IMPORT_CACHE: ${{ github.workspace }}/.ci/import-cache
+          DORBIT_ALIEN_IMPORT_CACHE: ${{ github.workspace }}/.ci/alien-import-cache
         run: |
           bash tools/deploy-server.sh "$GITHUB_SHA"
           tar -czf server.tar.gz -C "build/server-releases/$GITHUB_SHA" .
@@ -109,13 +119,65 @@ jobs:
           path: server.tar.gz
           if-no-files-found: error
           compression-level: 0
-  windows:
+
+  windows-tests:
     needs: changes
-    env:
+    if: needs.changes.outputs.windows == 'sharded'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env: &windows-env
       DORBIT_TEST_WORKERS: 2
+      DORBIT_TEST_SCHEDULE: balanced
+      DORBIT_ALIEN_IMPORT_CACHE: .ci/alien-import-cache
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Only the final windows job may publish caches or a playable build.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: &windows-tools
+          path: |
+            .tools/godot
+            .tools/templates
+          key: godot-windows-4.7.2-v1
+      - id: import-key
+        run: python tools/import-cache.py keys >> $env:GITHUB_OUTPUT
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: &windows-imports
+          path: .ci/import-cache
+          key: imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.key }}
+          restore-keys: imports-v2-${{ runner.os }}-godot-4.7.2-
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: &windows-aliens
+          path: .ci/alien-import-cache
+          key: alien-imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.aliens }}
+          restore-keys: alien-imports-v2-${{ runner.os }}-godot-4.7.2-
+      - run: ./tools/dev.ps1 setup
+      - run: python tools/import-cache.py prepare
+      - name: Import and test Windows groups
+        run: ./tools/dev.ps1 check --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  windows:
+    needs: [changes, windows-tests]
+    if: always() && !cancelled()
+    env: *windows-env
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - name: Verify Windows test dependencies
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          BUILD: ${{ needs.changes.outputs.build }}
+          PLAN: ${{ needs.changes.outputs.windows }}
+          TESTS: ${{ needs.windows-tests.result }}
+        run: |
+          case "$CHANGES/$BUILD/$PLAN/$TESTS" in
+            success/false/docs/skipped|success/true/single/skipped|success/true/sharded/success) ;;
+            *) echo "::error::Unexpected Windows validation state $CHANGES/$BUILD/$PLAN/$TESTS"; exit 1 ;;
+          esac
       - name: Documentation-only validation
         if: needs.changes.outputs.build != 'true'
         shell: bash
@@ -132,23 +194,20 @@ jobs:
       - name: Cache pinned Godot tools
         if: needs.changes.outputs.build == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            .tools/godot
-            .tools/templates
-          key: godot-windows-4.7.2-v1
+        with: *windows-tools
       - name: Compute import inputs
         if: needs.changes.outputs.build == 'true'
         id: import-key
         shell: pwsh
-        run: '"key=$(python tools/import-cache.py key)" >> $env:GITHUB_OUTPUT'
+        run: python tools/import-cache.py keys >> $env:GITHUB_OUTPUT
       - name: Cache imported Windows assets
         if: needs.changes.outputs.build == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: .ci/import-cache
-          key: imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.key }}
-          restore-keys: imports-v2-${{ runner.os }}-godot-4.7.2-
+        with: *windows-imports
+      - name: Cache imported Windows alien assets
+        if: needs.changes.outputs.build == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *windows-aliens
       - name: Set up Godot
         if: needs.changes.outputs.build == 'true'
         shell: pwsh
@@ -157,7 +216,7 @@ jobs:
         if: needs.changes.outputs.build == 'true'
         run: python tools/import-cache.py prepare
       - name: Import and test the encounter
-        if: needs.changes.outputs.build == 'true'
+        if: needs.changes.outputs.windows == 'single'
         shell: pwsh
         run: ./tools/dev.ps1 check
       - name: Export Windows build
@@ -180,7 +239,9 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.linux-server.result == 'success' && needs.windows.result == 'success'
     needs: [linux-server, windows]
     runs-on: ubuntu-latest
     permissions:

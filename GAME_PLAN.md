@@ -891,6 +891,12 @@ raw collectors, four refineries and Catalyst. Exact recipes are 20 Cinderite +
 virtual throughput, consumed before real Chalksalt. Virtual support never becomes
 stock, cargo or saleable ore. Lower Catalyst limits throughput rather than upgrades.
 
+The read-only Foundry forecast opens with stock trends and supply warnings.
+Its detail view shows production, consumption, stock
+and storage limits over 24 hours from the latest snapshot. Pilots can trace
+recipes in both directions and inspect bottlenecks and suggested upgrades.
+Estimates have no effect on authoritative industry or orders.
+
 Independent ore capacities, deterministic power admission, proportional shared
 Frostspar allocation, manual controls and blockers constrain production. Concurrent
 upgrades deduct configured credits and raw ore, pause industrial output and keep
@@ -1356,9 +1362,10 @@ use a brief gate-transit cover while geometry and the first frame render. All ma
 colliders, gate range/protection data, arrival positions and alien populations
 exist from startup, including on dedicated servers, which build no visual scenery.
 Each distant asteroid belt uses three 160-instance batches of 320-triangle
-meshes. Foreground rocks use Godot's imported mesh LODs. The seven maps reuse
-the same three 512 px compressed, mipmapped material maps and the existing
-512 px sky radiance cubemap.
+meshes; M1's belt uses the hunting lane's distant rocks, up to 900 triangles.
+Foreground rocks use Godot's imported mesh LODs. The maps beyond M1 reuse
+the same three 512 px compressed, mipmapped material maps. All seven keep the
+existing 512 px sky radiance cubemap.
 
 ## Art and tools
 
@@ -1380,6 +1387,17 @@ cover with offset shadows, surviving night settlements and a luminous atmospheri
 limb. Broad nebula glow gives way to narrow dust lanes and emission filaments.
 Star clusters, distant galaxies and a structured solar corona enrich the sky.
 The corona tracks the flight light and the existing lens flare.
+
+The hunting grounds between the station and the M2 gate form a lane through
+fractured basalt: a column cliff on the left, piled blocks and a torn frigate on
+the right, and rock banks that recede into blue dust. The middle stays clear so
+enemies read as silhouettes. M1's 24 physical asteroids share the basalt and turn
+slowly inside unchanged collision spheres. Everything else in the lane is client
+scenery without collision. It stays at least 26 m off the straight runs between
+the station, gates, relay and survey sites, and it crumbles near the hull and
+along the line to the selected target, so it never looks solid at contact. Low
+keeps every large rock and the wreck but draws half the loose stone and no wreck
+lights. See [the lane's art](assets/sector/lane/README.md).
 
 Blender supplies three asteroid families with narrow fracture bevels, deep impact
 craters and shared basalt, regolith and mineral seam maps. Derelict freighters
@@ -1487,6 +1505,9 @@ without changing combat timing, damage, networking or server behaviour:
 - Shield hits keep the hex lattice local to the impact; the rest of the dome stays a
   faint rim of about 25% that falls off towards the edges and fades further as the
   shield runs low.
+- Every alien's shield is an ellipsoid fitted to its hull (`Alien.SHIELD_RADII`). It
+  encloses each wing and barrel, and turns and leans with the ship. Colliders and hit
+  validation do not use it.
 - On High with full motion the local pilot sees a continuous blue crest sweep
   from the contact across the banked field. At depletion two jagged edges peel
   apart over the ship. The hull and drives stay visible through the opening.
@@ -2280,8 +2301,7 @@ other two have 4K atlases. The GLBs carry a detail level per part, which
 `tools/import_sylith_ships.gd` turns into distance LODs. `AlienDrive.NOZZLES` and
 `Alien.MUZZLES` list the modelled drives and guns; the drives use the engine plumes'
 format. Enemy beams start at those guns,
-and the shield and hull sparks fit the tall silhouettes; neither affects hit
-validation. The generator scripts, Blender files, textures and review renders are in
+and the hull sparks fit the tall silhouettes; neither affects hit validation. The generator scripts, Blender files, textures and review renders are in
 `Sylith - build 01/README.md` in the art archive, beside `Sylith - concept set 01`.
 
 #### First campaign implementation scope
@@ -2331,6 +2351,10 @@ Engineering upgrades individual equipment copies up to +10 with guaranteed
 results, credits and refined Foundry materials. Exploration unlocks advanced
 engineering. Pilots choose specializations, and upgrades stay with an item
 through fitting, storage and player trades. Personal research stays separate.
+Before committing, pilots can compare both paths in the Hangar and preview any
+future rank, including locked ranks. The read-only plan summarizes item gains,
+cumulative costs, shortages and survey locks. Pilots can open the details for
+fitted ship effects and Foundry recipes. Each purchase advances one rank.
 The current build has 46 story steps including the original 16. The four
 restoration chapters have two construction milestones each. The finale crosses
 the network. A pilot can encounter 16 discoveries independently of the campaign.
@@ -2394,6 +2418,32 @@ sweeping green signal after installation. Keep the centre of the 30 m
 installation field clear and retain the original personal progress flag.
 
 All quantities, timings and balance values are provisional until playtested.
+
+### Roll Call side quests
+
+At the user's request, optional side quests are separate from hunting
+contracts. The first three cases follow a missing night shift through a
+lifeboat search, a magnetic sling course and a coded bell sequence. They
+are available in any order at Outpost 01. Tracking one takes priority in
+flight guidance while campaign objectives and hunting contracts stay live.
+The [player guide](docs/PLAYING.md#roll-call-side-quests) describes each activity.
+
+The server checks flight conditions and saves each checkpoint per pilot.
+At the station a permanent choice settles each case once, with two possible
+credit and research payouts and a personal aftermath. All three decisions
+shape the final log. In M3, the bells remain dark or light a memorial for
+the crew.
+
+Roll Call shares the campaign radio, volume and replay controls. The 31
+recordings cover three briefings, eleven flight encounters, three decisions,
+six outcomes and all eight final logs. Brell, Vance and Sato use their
+campaign voice references. Kokoro voices Mara, the tug crew, the choir and
+the archive narrator. The bells answer with knocks, breath, a whisper and
+a layered roll call. The local archive holds the takes and production
+scripts in `art/audio/story/roll_call/`.
+
+The optional side_quests field in schema 8 uses the existing inventory and
+station messages. Difficulty and payouts remain provisional.
 
 ## Open decisions
 

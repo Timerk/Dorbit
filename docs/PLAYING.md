@@ -17,7 +17,7 @@ Set `DORBIT_PILOT_FILE` to your private credential file as described in [Provisi
 
 After connecting, the **main menu** keeps your pilot docked before entering the
 map. Visit **Shop** to buy ships and equipment, **Hangar** to activate a hull and
-equip it, **Quests** to accept hunting contracts, or **Cargo trade** to sell saved
+equip it, **Quests** for side quests and hunting contracts, or **Cargo trade** to sell saved
 resources. **Foundry** manages persistent collectors, refining, upgrades, robots
 and shipments to ship cargo; see [Foundry rules and balance](skylab.md).
 **Settings** and **Connection** are also available. **Galaxy Gates** shows your
@@ -641,6 +641,37 @@ completed across the server jams that facility. Any pilot can restore service
 and earn a reward by holding within 42 m of its local beacon at 15 m/s or less
 for three seconds. Construction and personal progress survive interruptions.
 
+## Roll Call side quests
+
+At Outpost 01, open **Quests → Side quests** and track any of the three cases.
+Each tells part of the story of a missing night shift. You can play them in
+any order, even during the prologue. The tracked case takes the Operations
+card and adds turquoise markers to your flight display. The campaign and
+your hunts keep progressing. Pause or switch cases at the station.
+
+The briefing plays when you return to flight. On the **Side quests** tab,
+choose **Listen** to hear the message on screen or **Flight log** to replay
+the signals you’ve recovered in that case. **Stop** ends a replay. After
+all three decisions, the last entry follows the selected outcome. The
+**Story dialogue** volume applies to these recordings too.
+
+* **One Breath Left** starts in M1. Stop near the transponder, then follow
+  the pulse. Range and direction work with sound off. Port means left and
+  starboard means right. Once you get a lock, hold within 32 m of the boat
+  at 10 m/s or less for four seconds.
+* **The Graveyard Shift** starts beyond the M1 arrival gate in M2. Fly through
+  the lit ring at 50 m/s or faster. Give yourself room to accelerate with
+  boost. You can cross a missed ring from either side.
+* **The Empty Choir** takes you to M3. Use the rhyme to work out the order
+  of the bells. Slow to 10 m/s within 36 m to sound one. A hollow note
+  leaves the notes you already found intact.
+
+Each checkpoint saves automatically. Return to **Quests → Side quests** at
+Outpost 01 for the debrief. Each outcome pays a different mix of credits
+and research points. Select the same outcome twice to confirm it permanently.
+Revisit a resolved case to read the aftermath. Return to the yard in M3 to
+see what became of the bells. Resolve all three to unlock the final entry.
+
 ## Hunting contracts
 
 Press C at Outpost 01 to accept repeatable hunts: 3 Scouts for 900 credits, 2 Sentinels for 4,500, and 1 Heavy for 30,000. They also award 1, 2 and 4 research points. All three can run together, with one active run of each offer. The final qualifying kill automatically pays its reward in flight and clears that hunt. The board and flight HUD track all active hunts. C or Esc returns to flight.
@@ -695,11 +726,22 @@ and current screenshots.
 ## Engineering
 
 At Outpost 01, open **Hangar > Engineering** and select an installed or stored
-laser, shield or engine. The [upgrade preview](sector-art/engineering.jpg)
-compares the current stat with the next level. **Held** shows your credit
-balance and Foundry stock. **Cost** shows what this upgrade consumes. The
-first upgrade permanently specializes that copy. Other copies of the same model
-can follow a different path.
+laser, shield or engine. Choose **Plan ranks** and select any future rank
+through +10, including locked ranks. Compare what each path adds to the item.
+**Total cost** covers every step from your current rank. **Missing** shows
+how many credits and materials you still need.
+
+Open **Details** for exact stats, holdings and Foundry recipes. Fitted copies
+show their effect on the whole ship. Stored copies affect only the item until
+you fit it. **Summary** returns to the same rank. **Back to gear** returns to
+the slots and inventory.
+
+Run the matching refineries in Foundry and leave the materials in storage.
+Each lost memory cuts credit fees by 5% up to 20%, with rounding at each step.
+
+The left card always quotes **one level**. Choose the path there and check the
+rank and specialization on **Upgrade**. The first purchase permanently sets
+that copy's path. Planning spends nothing and never changes the choice.
 
 | Equipment | First choice | Second choice |
 | --- | --- | --- |
@@ -707,8 +749,8 @@ can follow a different path.
 | Shield | Capacity stores more charge | Recovery improves regeneration |
 | Engine | Cruise improves normal and boost speeds | Sprint adds more speed during boost |
 
-Every purchase guarantees one level up to +10. Pay with credits, Prometid and
-Duranium from Foundry storage. Promerium joins the cost at +4 and Seprom at +6.
+Every purchase guarantees one level up to +10. Pay with credits, Emberglass and
+Jadesteel from Foundry storage. Sunsteel joins the cost at +4 and Violetite at +6.
 Archive three different survey sites to unlock purchases from +6 onward.
 The level and specialization follow the item through refitting, storage and
 trading. Trading for an upgraded copy does not transfer its owner's discoveries.
@@ -815,6 +857,28 @@ Cargo belongs to each owned ship and survives death, reconnects and restarts. Co
 `res://tests/resources_test.gd` checks actual ENet kills, replicated and late-join loot, two-pilot pickup conservation, full and partial holds, client authority, station restrictions, per-resource and sell-all actions, duplicate sales, restart recovery, wallet limits, expiry and failed writes. Run it headlessly or with the renderer to capture the cargo panel and resource boxes at 960 x 600 under `build/validation`. Windows and Linux check scripts include it. Operator-tool tests cover cargo-preserving migration and credential rotation, and reject corrupted cargo without altering the ledger.
 
 Review captures show the [full cargo panel](feedback/resources-full-hold.png), [confirmed sale](feedback/resources-sold.png) and [resource box in space](feedback/resources-in-space.png) (captured before the HUD marker and caption were removed). Prices and capacities still need human balance playtesting.
+
+## Foundry production forecast
+
+Open **Foundry > 24h forecast** to compare current stock, net change and
+projected stock. Each trend shows hourly stock relative to its own peak.
+**Low** means there will be too little for a batch. **Empty** means zero.
+Select any part of a row to see the suggested action and follow the recipe.
+
+Open **Details** for production, consumption and exact forecast times.
+**First full** includes hitting capacity before refining
+in the same minute. **First empty** uses stock after refining. **Now** means
+the bin already meets that condition and a dash means no crossing in 24 hours.
+
+Follow **Inputs** or **Feeds**
+by click or Tab and Enter. Quantities are per unit of output. Sunsteel uses
+virtual Catalyst first, then stored Chalksalt. **Back to modules** returns to
+the same controls. Planning never places an order.
+
+Estimates include pending upgrades and robot replacements and assume no new
+orders. The snapshot omits fractional progress and the shared Frostspar tie
+turn. The estimate starts the current minute with zero carry, the default tie
+turn and current settings. Actual amounts and timings can differ.
 
 ## Refining and resource upgrades
 
