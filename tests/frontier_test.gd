@@ -150,6 +150,14 @@ func check_quality(field: Frontier) -> void:
 	for level in GameSettings.PRESET_NAMES.size():
 		settings.apply_preset(level)
 		field.apply(settings)
+		# Entering the clearance radius swaps materials. The grain must match
+		# across the swap, including after a graphics change in flight.
+		for kind: String in Frontier.ROCKS:
+			for passable in [false, true]:
+				var finish := Frontier.material(kind, passable)
+				check(finish.get_shader_parameter("stone_mask") is Texture2D
+					and finish.get_shader_parameter("close_grain") == (settings.effects_quality >= 2),
+					"%s has the correct close detail on %s" % [kind, GameSettings.PRESET_NAMES[level]])
 		var shown := 0
 		for layer in field.fine:
 			var batch := layer.multimesh
