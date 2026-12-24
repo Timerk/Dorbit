@@ -304,7 +304,7 @@ class ValidationTest(unittest.TestCase):
         for suite in ('windows', 'linux'):
             selected = list(enumerate(runner.commands(suite, 'godot')))
             phases = list(runner.phases(selected, suite, 4, 'balanced'))
-            self.assertEqual([workers for workers, _ in phases], [2, 4])
+            self.assertEqual([workers for workers, _ in phases], [1, 4])
             self.assertEqual({name for _, (name, _) in phases[0][1]},
                              {'combat_effects_test', 'degraded_network_playthrough',
                               'netcode_reconciliation', 'snapshot_interpolation'})
@@ -313,6 +313,19 @@ class ValidationTest(unittest.TestCase):
             self.assertEqual(sorted(group for _, batch in phases for group in batch), selected)
             self.assertEqual(list(runner.phases(selected, suite, 2, 'manifest')), [(2, selected)])
             self.assertEqual(list(runner.phases(selected, suite, 1, 'balanced')), [(1, selected)])
+
+    def test_sensitive_groups_never_run_side_by_side(self):
+        for suite in ('windows', 'linux'):
+            selected = list(enumerate(runner.commands(suite, 'godot')))
+            for count in (1, 2, 4):
+                for shard in runner.partition(selected, suite, count):
+                    for workers in (2, 4):
+                        for size, batch in runner.phases(shard, suite, workers, 'balanced'):
+                            lanes = runner.lanes(batch, size, 'balanced')
+                            self.assertEqual(sorted(item for lane in lanes for item in lane), sorted(batch))
+                            shared = [lane for lane in lanes if any(name in runner.SENSITIVE for _, (name, _) in lane)]
+                            self.assertTrue(size == 1 or len(shared) <= 1, shared)
+            self.assertEqual(runner.lanes(selected, 2, 'manifest'), [[item] for item in selected])
 
     def test_balanced_focused_checks_report_failures_from_either_phase(self):
         with tempfile.TemporaryDirectory() as directory:

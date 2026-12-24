@@ -299,9 +299,11 @@ only when the plan's import, shards and package all succeeded. Releases need bot
 gates. Preview reuses packages only from a run that succeeded as a whole.
 
 Validation uses `DORBIT_TEST_SCHEDULE=balanced`. On Linux, combat effects,
-degraded-network flight, reconciliation and interpolation run first with two
-workers. Once they finish, four workers run the remaining groups. Windows uses
-two workers per runner throughout. Each worker pool starts the longest groups
+degraded-network flight, reconciliation and interpolation run first, one at a
+time. Once they finish, four workers run the remaining groups. Windows uses two
+workers per runner throughout, and keeps those four groups on one of them.
+Running reconciliation beside degraded-network flight starved it of ticks in 5
+of 32 validations on 22 and 24 December 2026 and failed one main build. Each worker pool starts the longest groups
 first. The original UDP port indices, isolated profiles and command order
 inside each group survive scheduling, including settings restarts.
 
