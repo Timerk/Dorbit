@@ -153,8 +153,13 @@ class EvalTest(unittest.TestCase):
         return next(iter(self.trials.values()))
 
     def replay(self, trial, *checks):
+        # CI supplies a checkout-relative engine path. Resolve it before the
+        # child switches to the disposable trial directory.
+        env = os.environ.copy()
+        if env.get("DORBIT_EVAL_ENGINE"):
+            env["DORBIT_EVAL_ENGINE"] = str(Path(env["DORBIT_EVAL_ENGINE"]).resolve())
         subprocess.run([sys.executable, "check.py", *checks], cwd=trial["folder"],
-                       capture_output=True, check=True)
+                       env=env, stdout=subprocess.DEVNULL, check=True)
 
     def answer(self, trial, checks=None):
         key = trial["key"]
