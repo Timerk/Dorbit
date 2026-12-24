@@ -190,6 +190,9 @@ func sightline(sector: Sector, ground: OuterPatrol) -> void:
 		"Scenery clears the line to the selected target")
 	for finish in ground.passable:
 		check(finish.get_shader_parameter("sightline") == ground.focus, "Every passable surface follows the target")
+	for kind: String in OuterPatrol.ROCKS:
+		check(OuterPatrol.surface(kind, false).get_shader_parameter("shell_half") == OuterPatrol.body(kind).get_aabb().size * 0.5,
+			"%s clears as a whole once the camera is inside it" % kind)
 	# A rock right beside the eye must be able to open; a distant one stays cheap.
 	var eye := ground.rocks[0].global_position
 	sector.target = null

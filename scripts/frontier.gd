@@ -159,6 +159,7 @@ static func material(kind: String, passable := false) -> ShaderMaterial:
 		finish.set_shader_parameter("wear", load(ART + kind + "-wear.webp"))
 		finish.set_shader_parameter("relief", load(ART + kind + "-relief.webp"))
 		finish.set_shader_parameter("stone_normal", load(HuntingLane.ART + "basalt-normal.webp"))
+		HuntingLane.fit_shell(finish, body(kind))
 	finish.set_shader_parameter("stone", load(HuntingLane.ART + "basalt-albedo.webp"))
 	finish.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(3) * PI / 180.0).z)
 	finish.set_shader_parameter("haze_color", HAZE)

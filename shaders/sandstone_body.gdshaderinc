@@ -39,7 +39,7 @@ void fragment() {
 		grain += textureGrad(stone, uz, dz.xy, dz.zw).rgb * w.z;
 	}
 #ifdef PASSABLE
-	if (crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, mask.b * 0.7 + grain.r * 0.5, FRAGCOORD.xy)) {
+	if (shell <= screen_grain(FRAGCOORD.xy) || crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, mask.b * 0.7 + grain.r * 0.5, FRAGCOORD.xy)) {
 		discard;
 	}
 #endif

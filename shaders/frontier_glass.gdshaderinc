@@ -19,7 +19,7 @@ void fragment() {
 	vec2 z = TURN_Z * p.xy;
 	float grain = dot(w, vec3(texture(stone, x).g, texture(stone, y).g, texture(stone, z).g));
 #ifdef PASSABLE
-	if (crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, grain + mask.b * 0.26, FRAGCOORD.xy)) {
+	if (shell <= screen_grain(FRAGCOORD.xy) || crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, grain + mask.b * 0.26, FRAGCOORD.xy)) {
 		discard;
 	}
 #endif

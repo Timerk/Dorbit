@@ -169,6 +169,15 @@ func check_target(sector: Sector, field: Frontier) -> void:
 	check(field.focus == Vector4(p.x, p.y, p.z, 1.0), "Target is tracked in world space")
 	for finish: ShaderMaterial in [Frontier.material("structure"), Frontier.material("core", true), Frontier.material("far")]:
 		check(finish.get_shader_parameter("sightline") == field.focus, "The shot clears every passable finish")
+	for kind: String in Frontier.ROCKS:
+		check(Frontier.material(kind, true).get_shader_parameter("shell_half") == Frontier.body(kind).get_aabb().size * 0.5,
+			"%s clears as a whole once the camera is inside it" % kind)
+	# The plates of the far ring stand metres apart. Keep the lens inside the arm's margin.
+	for map in [1, 2, 3]:
+		var near := SectorBackdrop.camera_near(map)
+		var half := tan(deg_to_rad(Pilot.BOOST_FOV) * 0.5)
+		check(near > 0.2 and near * Vector3(half * 16.0 / 9.0, half, 1.0).length() < sector.player.arm.margin,
+			"The M%d near plane separates far plates without cutting into walls" % (map + 1))
 	sector.target = null
 	field._process(0.0)
 	var rock := field.rocks[0]

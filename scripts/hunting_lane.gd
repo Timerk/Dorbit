@@ -182,8 +182,17 @@ static func surface(rock: String, solid: bool) -> ShaderMaterial:
 		finish.shader = preload("res://shaders/basalt.gdshader") if solid else preload("res://shaders/basalt_passable.gdshader")
 		finish.set_shader_parameter("relief", load(ART + rock + "-normal.webp"))
 		finish.set_shader_parameter("wear", load(ART + rock + "-mask.webp"))
+		fit_shell(finish, body(rock))
 		_surfaces[key] = finish
 	return _surfaces[key]
+
+
+## Bounds the shader needs to clear a whole rock once the camera is inside it.
+static func fit_shell(surface: ShaderMaterial, rock: Mesh) -> void:
+	var bounds := rock.get_aabb()
+	surface.set_shader_parameter("shell_center", bounds.get_center())
+	surface.set_shader_parameter("shell_half", bounds.size * 0.5)
+
 
 
 ## Low-detail rock for instanced chips, or for the belt on the horizon.
