@@ -267,7 +267,7 @@ static func append_contacts(sector: Sector, contacts: Array[Dictionary]) -> int:
 			continue
 		if slot < S.SLOTS and not S.located(data, map, slot):
 			continue
-		var tint := FlightHud.CYAN if slot >= S.SLOTS or S.known(data, map, slot) else Color("da9ef9")
+		var tint := FlightHud.CYAN if slot >= S.SLOTS or S.known(data, map, slot) else HudPalette.tint("goal", Color("da9ef9"))
 		if slot == Expedition.SEARCH:
 			tint = FlightHud.AMBER
 		contacts.append({"key": "field%d" % slot, "name": contact_name(data, map, slot),

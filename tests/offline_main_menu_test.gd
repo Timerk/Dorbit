@@ -89,7 +89,7 @@ func run() -> void:
 		await click(client, menu.navigation["settings"])
 		check(client.settings_menu.binding_buttons.size() == GameSettings.ACTIONS.size(), "Offline Controls includes every current binding")
 		var settings := client.settings_menu
-		check(settings.tabs.get_tab_count() == 4 and not settings.tabs.is_tab_hidden(3), "Offline Settings offers a Pilot tab")
+		check(settings.tabs.get_tab_count() == 5 and not settings.tabs.is_tab_hidden(3), "Offline Settings offers a Pilot tab")
 		for tab in settings.tabs.get_tab_count():
 			settings.tabs.current_tab = tab
 			check(settings.reset_progress_button.is_visible_in_tree() == (tab == 3), "Only Pilot offers progress reset on tab %d" % tab)
