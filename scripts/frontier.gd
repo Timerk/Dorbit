@@ -147,6 +147,7 @@ static func material(kind: String, passable := false) -> ShaderMaterial:
 		finish.set_shader_parameter("solid", kind == "spindle")
 		if kind == "orbit":
 			finish.set_shader_parameter("haze_range", Vector2(3500, 32000))
+			finish.set_shader_parameter("layering", 8.0)
 		SurfaceKit.apply(finish)
 	elif kind in ["far", "belt"]:
 		finish.shader = preload("res://shaders/frontier_shards.gdshader")

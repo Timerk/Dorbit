@@ -3,12 +3,26 @@ shader_type spatial;
 #include "res://assets/sector/surfaces/surface_kit.gdshaderinc"
 
 uniform bool solid = false;
+// How far the relief of the distant ring is exaggerated in depth. At 9 km the
+// Compatibility depth buffer has steps of about 18 m and the plates stand 2 m
+// above the hull. Points only slide along their line of sight, so the image and
+// the order of the layers stay the same.
+uniform float layering = 0.0;
 varying flat vec3 across;
 varying flat vec3 vertical;
 void vertex() {
 	PLACE
 	across = kit_across(NORMAL);
 	vertical = kit_up(NORMAL);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	if (layering > 0.0) {
+		vec3 sight = CAMERA_POSITION_WORLD - world_point;
+		vec3 axis = normalize(MODEL_MATRIX[2].xyz);
+		float height = dot(world_point - MODEL_MATRIX[3].xyz, axis) * sign(dot(sight, axis));
+		vec3 eye = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+		VERTEX = mix(VERTEX, eye, height * layering / length(sight));
+	}
+#endif
 }
 
 void fragment() {
