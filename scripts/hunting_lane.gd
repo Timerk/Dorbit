@@ -469,7 +469,7 @@ func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		open_up(camera.global_position)
-		passage.follow(rocks, camera.global_position, delta, passable)
+		passage.follow(rocks, camera.global_transform, delta, passable)
 	if settings and settings.reduce_motion:
 		return
 	if not adopted:

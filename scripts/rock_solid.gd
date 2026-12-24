@@ -94,31 +94,44 @@ static func fill(rock: Mesh) -> PackedByteArray:
 
 ## Remembers the rocks the camera flew through. The shader cannot tell a spire of
 ## the rock just left behind from any other, and the spire would cut across the
-## view the moment the camera is out. So the rock stays away until the ship is clear.
+## view the moment the camera is out. So the rock stays away while the ship flies
+## on ahead. A pilot who turns, stops or backs off is about to look at it, and it
+## returns at once: a wall must not appear in a view that has come to rest.
 class Passage:
 	const FADE_OUT := 0.2
-	const FADE_IN := 0.5
+	const FADE_IN := 0.3
 	const LINGER := 1.5
 	# How far each rock has faded, and the seconds since the camera was in it.
 	var open: Dictionary[MeshInstance3D, Vector2] = {}
+	# The camera's velocity, evened out over the frames between two physics steps.
+	var pace := Vector3.ZERO
+	var last := Vector3.INF
 
-	func follow(rocks: Array[MeshInstance3D], eye: Vector3, delta: float, surfaces: Array[ShaderMaterial]) -> void:
+	func follow(rocks: Array[MeshInstance3D], camera: Transform3D, delta: float, surfaces: Array[ShaderMaterial]) -> void:
+		var eye := camera.origin
+		if last.is_finite() and delta > 0.0:
+			pace = pace.lerp((eye - last) / delta, 1.0 - exp(-15.0 * delta))
+		last = eye
+		var onward := -camera.basis.z.normalized().dot(pace) > maxf(8.0, pace.length() * 0.8)
 		var before := open.size()
 		for rock in rocks:
 			if not rock.material_override or not rock.material_override.has_meta("closed"):
 				continue
 			var share := RockSolid.around(rock, eye)
-			if share >= 0.5 and open.size() < 4 or open.has(rock) and share > 0.05:
+			if share >= 0.5 and open.size() < 4 or open.has(rock) and share > (0.05 if onward else 0.35):
 				open[rock] = Vector2(open.get(rock, Vector2.ZERO).x, 0.0)
 		if before == 0 and open.is_empty():
 			return
 		var passed := PackedVector4Array()
 		for rock: MeshInstance3D in open.keys():
 			var state := open[rock]
-			state.x = move_toward(state.x, 0.0 if state.y > LINGER else 1.0, delta / (FADE_IN if state.y > LINGER else FADE_OUT))
+			var inside := state.y == 0.0
+			state.y = LINGER if not inside and not onward else state.y
+			var back := state.y >= LINGER
+			state.x = move_toward(state.x, 0.0 if back else 1.0, delta / (FADE_IN if back else FADE_OUT))
 			state.y += delta
 			open[rock] = state
-			if state.x <= 0.0 and state.y > LINGER:
+			if state.x <= 0.0 and back:
 				open.erase(rock)
 			else:
 				var at := rock.global_position

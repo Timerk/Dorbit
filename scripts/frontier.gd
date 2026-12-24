@@ -359,7 +359,7 @@ func _process(delta: float) -> void:
 	open_up(camera.global_position)
 	var finishes: Array[ShaderMaterial] = []
 	finishes.assign(surfaces.values())
-	passage.follow(rocks, camera.global_position, delta, finishes)
+	passage.follow(rocks, camera.global_transform, delta, finishes)
 
 
 func open_up(eye: Vector3) -> void:
