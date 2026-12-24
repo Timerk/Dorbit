@@ -16,6 +16,9 @@ ERROR = re.compile(r'SCRIPT ERROR:|Parse Error:|ERROR:')
 # Leave room for 83 disjoint groups below Linux's ephemeral port range.
 PORT_FLOOR = 6000
 PORT_STRIDE = 320
+# These tests check frame-bound cleanup or real-time simulation under packet loss.
+SENSITIVE = {'combat_effects_test', 'degraded_network_playthrough',
+             'netcode_reconciliation', 'snapshot_interpolation'}
 
 
 def commands(suite: str, engine: str) -> list[tuple[str, list[list[str]]]]:
@@ -37,6 +40,50 @@ def port_offset(index: int) -> int:
     """Give each group its own block of the 24678-24967 test ports, below the
     Linux (32768+) and Windows (49152+) ephemeral ranges that client sockets use."""
     return PORT_FLOOR - 24678 + index * PORT_STRIDE
+
+
+def group_seconds(suite: str):
+    seconds = json.loads((ROOT / 'tools/check-times.json').read_text())[suite]
+
+    def estimate(item):
+        _, (name, _) = item
+        # A new group gets a mid-sized estimate until timings are refreshed.
+        return seconds.get(name, 15)
+
+    return estimate
+
+
+def partition(selected, suite: str, count: int):
+    """Assign whole groups to the lightest shard, with stable ties in manifest order."""
+    seconds = group_seconds(suite)
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
+    for item in sorted(selected, key=seconds, reverse=True):
+        index = min(range(count), key=loads.__getitem__)
+        shards[index].append(item)
+        loads[index] += seconds(item)
+    return [sorted(shard) for shard in shards]
+
+
+def phases(selected, suite: str, workers: int, schedule: str):
+    """Keep the original port indices and never split a restart sequence."""
+    if schedule == 'manifest' or workers == 1:
+        yield workers, selected
+        return
+    seconds = group_seconds(suite)
+    sensitive, remaining = [], []
+    for index, group in selected:
+        batch = sensitive if workers > 2 and group[0] in SENSITIVE else remaining
+        batch.append((index, group))
+
+    def priority(item):
+        _, (name, _) = item
+        return -seconds(item), name
+
+    if sensitive:
+        yield min(2, workers), sorted(sensitive, key=priority)
+    if remaining:
+        yield workers, sorted(remaining, key=priority)
 
 
 def run_group(name: str, checks: list[list[str]], profile: Path, offset: int) -> list[dict]:
@@ -73,7 +120,11 @@ def main() -> int:
     parser.add_argument('engine', type=Path)
     parser.add_argument('--suite', choices=['windows', 'linux'], required=True)
     parser.add_argument('--workers', type=int, default=int(os.environ.get('DORBIT_TEST_WORKERS', '1')))
-    parser.add_argument('--groups', nargs='+', help='Run only these complete check groups, in suite order')
+    parser.add_argument('--schedule', choices=['manifest', 'balanced'],
+                        default=os.environ.get('DORBIT_TEST_SCHEDULE', 'manifest'))
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--groups', nargs='+', help='Run only these complete check groups, in suite order')
+    selection.add_argument('--shard', metavar='N/TOTAL', help='Run one balanced shard, numbered from 1')
     args = parser.parse_args()
     if not 1 <= args.workers <= 4:
         parser.error('workers must be between 1 and 4')
@@ -85,29 +136,44 @@ def main() -> int:
         if unknown:
             parser.error(f"Unknown {args.suite} group(s): {', '.join(sorted(unknown))}. See tools/check-suites.json.")
         selected = [(index, group) for index, group in selected if group[0] in args.groups]
+    if args.shard is not None:
+        if not re.fullmatch(r'[1-9][0-9]*/[1-9][0-9]*', args.shard):
+            parser.error('expected --shard N/TOTAL, numbered from 1')
+        number, count = map(int, args.shard.split('/'))
+        if not number <= count <= len(selected):
+            parser.error('shard number must be within the shard count and every shard must have a group')
+        selected = partition(selected, args.suite, count)[number - 1]
     os.environ['DORBIT_TEST_GODOT'] = str(args.engine.resolve())
     started = time.perf_counter()
     results = []
     output_dir = ROOT / 'build/validation'
     output_dir.mkdir(parents=True, exist_ok=True)
     # Keep intentional restart sequences together, with a fresh profile per group.
-    with tempfile.TemporaryDirectory(prefix='dorbit-checks-') as directory, ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futures = [pool.submit(run_group, name, checks, Path(directory) / name, port_offset(index))
-                   for index, (name, checks) in selected]
-        for future in as_completed(futures):
-            group_results = future.result()
-            results.extend(group_results)
-            for result in group_results:
-                print(result['output'], end='' if result['output'].endswith('\n') else '\n', flush=True)
-                print(f'TIMING: {result["command"]}: {result["seconds"]:.2f}s (exit {int(result["failed"])})', flush=True)
+    with tempfile.TemporaryDirectory(prefix='dorbit-checks-') as directory:
+        for workers, batch in phases(selected, args.suite, args.workers, args.schedule):
+            print(f'Running {len(batch)} {args.suite} groups with {workers} workers', flush=True)
+            # Join this pool before increasing concurrency for the next batch.
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = [pool.submit(run_group, name, checks, Path(directory) / name, port_offset(index))
+                           for index, (name, checks) in batch]
+                for future in as_completed(futures):
+                    for result in future.result():
+                        results.append(result)
+                        print(result['output'], end='' if result['output'].endswith('\n') else '\n', flush=True)
+                        print(f'TIMING: {result["command"]}: {result["seconds"]:.2f}s (exit {int(result["failed"])})', flush=True)
+                        if result['failed'] and os.environ.get('GITHUB_ACTIONS') == 'true':
+                            print(f'::error::{args.suite} check failed in {result["group"]}', flush=True)
     duration = round(time.perf_counter() - started, 2)
     label = args.suite
     report = output_dir / f'checks-{args.suite}.json'
+    if args.shard:
+        label += f' shard {args.shard}'
+        report = output_dir / f'checks-{args.suite}-{number}-of-{count}.json'
     if args.groups:
         # Keep before/after evidence without replacing the full validation report.
         label += ' focused'
         report = Path(tempfile.mkdtemp(prefix=f'verify-{args.suite}-', dir=output_dir)) / 'checks.json'
-    report.write_text(json.dumps({'workers': args.workers, 'seconds': duration,
+    report.write_text(json.dumps({'workers': args.workers, 'schedule': args.schedule, 'seconds': duration,
                                   'results': results}, indent=2), encoding='utf-8')
     print(f'Report: {report}')
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
