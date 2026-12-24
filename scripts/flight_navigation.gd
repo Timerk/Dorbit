@@ -374,20 +374,20 @@ func build_contacts() -> Array[Dictionary]:
 	if sector.map_id == 0:
 		result.append({"key": "station", "name": "Outpost 01", "position": Sector.STATION_POSITION, "color": FlightHud.GREEN, "ship": null})
 	for map: int in SectorMaps.links(sector.map_id, sector.open_rift):
-		result.append({"key": "gate%d" % map, "name": SectorMaps.gate_label(map).capitalize() if GalaxyGates.is_arena(map) else "Gate to " + SectorMaps.code(map), "position": SectorMaps.gate_position(sector.map_id, map), "color": SectorMaps.MAPS[map]["color"], "ship": null})
+		result.append({"key": "gate%d" % map, "name": SectorMaps.gate_label(map).capitalize() if GalaxyGates.is_arena(map) else "Gate to " + SectorMaps.code(map), "position": SectorMaps.gate_position(sector.map_id, map), "color": HudPalette.tint("base", SectorMaps.MAPS[map]["color"]), "ship": null})
 	var site := sector.story_site()
 	if not site.is_empty():
-		result.append({"key": "story_" + site["id"], "name": "Objective: " + site["site"], "position": Story.site_position(site), "color": StorySites.GOLD, "ship": null})
+		result.append({"key": "story_" + site["id"], "name": "Objective: " + site["site"], "position": Story.site_position(site), "color": FlightHud.GOLD, "ship": null})
 	for enemy: Alien in sector.aliens.values():
 		if enemy.alive and enemy.visible:
-			result.append({"key": "alien%d" % enemy.alien_id, "name": StationAssault.contact_name(enemy), "position": enemy.position, "color": enemy.tuning()["color"], "ship": enemy})
+			result.append({"key": "alien%d" % enemy.alien_id, "name": StationAssault.contact_name(enemy), "position": enemy.position, "color": HudPalette.tint("hostile", enemy.tuning()["color"]), "ship": enemy})
 	if sector.session.active:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
 			if ship != sector.player and ship.alive and ship.map_id == sector.map_id and not ship.get_meta("docked", false):
 				result.append({"key": "friend%d" % id, "name": friend_label(id), "position": ship.position, "color": FlightHud.CYAN, "ship": ship})
 	if sector.wingman != null and sector.wingman.ship.visible:
-		result.append({"key": "wingman", "name": OfflineWingman.RADAR_NAME, "position": sector.wingman.ship.position, "color": OfflineWingman.COLOR, "ship": sector.wingman.ship, "bot": true})
+		result.append({"key": "wingman", "name": OfflineWingman.RADAR_NAME, "position": sector.wingman.ship.position, "color": HudPalette.tint("friend", OfflineWingman.COLOR), "ship": sector.wingman.ship, "bot": true})
 	field_contacts = FieldJournal.append_contacts(sector, result)
 	field_contacts += preload("res://scripts/side_flight.gd").append_contacts(sector, result)
 	field_contacts += AssaultHud.append_contacts(sector, result)
@@ -451,6 +451,7 @@ func suggested_waypoint(story: Dictionary) -> String:
 func destination() -> Dictionary:
 	var local := sector.player.position - SectorMaps.origin(sector.map_id)
 	if local.length() > Sector.flight_radius(sector.map_id):
+		safe_contact["color"] = FlightHud.RED
 		safe_contact["position"] = SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.flight_radius(sector.map_id) - 50)
 		return safe_contact
 	for contact in contacts():
@@ -615,7 +616,7 @@ func close_overview(resume: bool = true) -> void:
 
 
 func update_contacts() -> void:
-	var state := Vector3i(tabs.current_tab, sector.map_id, GameSettings.binding_revision)
+	var state := Vector3i(tabs.current_tab, sector.map_id, GameSettings.binding_revision + HudPalette.revision)
 	if state != overview_state:
 		# Header text depends only on the tab, current map and bindings.
 		overview_state = state
@@ -623,6 +624,8 @@ func update_contacts() -> void:
 		reset_button.visible = tabs.current_tab == 0
 		overview_legend.text = "Hover to preview a route / Click a sector to navigate / Arrow keys + Enter also select" if tabs.current_tab == 1 else "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots" + (" / Violet: AI wingman bot" if sector.wingman != null else "")
 		overview_hint.text = "Select a sector to plot the next gate. Approach within 50 m to jump." if tabs.current_tab == 1 else "Click a contact to navigate. Drag to rotate / Scroll to zoom"
+		if tabs.current_tab == 0 and not HudPalette.legend().is_empty():
+			overview_legend.text = HudPalette.legend()
 	network_plot.queue_redraw()
 	if tabs.current_tab == 2:
 		journal.refresh()
@@ -1361,6 +1364,9 @@ func draw_sector(canvas: Control) -> void:
 	for contact in entries:
 		var point := plot_point(contact["position"])
 		canvas.draw_circle(point, radius + 1, StationUi.SURFACE, true, -1, true)
+		if HudPalette.symbols:
+			HudPalette.symbol(canvas, HudPalette.contact_role(contact), point, radius, contact["color"])
+			continue
 		canvas.draw_circle(point, radius, contact["color"], true, -1, true)
 	# The wingman and Outpost can be closer than one marker width on launch.
 	canvas.draw_circle(player, radius - 1, StationUi.SURFACE, true, -1, true)
