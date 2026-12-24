@@ -191,8 +191,19 @@ func sightline(sector: Sector, ground: OuterPatrol) -> void:
 	for finish in ground.passable:
 		check(finish.get_shader_parameter("sightline") == ground.focus, "Every passable surface follows the target")
 	for kind: String in OuterPatrol.ROCKS:
-		check(OuterPatrol.surface(kind, false).get_shader_parameter("shell_half") == OuterPatrol.body(kind).get_aabb().size * 0.5,
-			"%s clears as a whole once the camera is inside it" % kind)
+		var began := Time.get_ticks_usec()
+		var cells := RockSolid.fill(OuterPatrol.body(kind))
+		var filled := cells.count(255) / float(cells.size())
+		print("%s: %.2f solid in %.1f ms" % [kind, filled, (Time.get_ticks_usec() - began) / 1000.0])
+		check(filled > 0.2 and filled < 0.8, "%s is solid inside and open around its edges" % kind)
+		check(OuterPatrol.surface(kind, false).get_shader_parameter("rock_volume") == RockSolid.volume(OuterPatrol.body(kind)),
+			"%s hides its far folds behind its own volume" % kind)
+	var ball := SphereMesh.new()
+	var round_cells := RockSolid.fill(ball)
+	var middle := RockSolid.CELLS / 2
+	check(absf(round_cells.count(255) / float(round_cells.size()) - PI / 6.0) < 0.03
+		and round_cells[(middle * RockSolid.CELLS + middle) * RockSolid.CELLS + middle] == 255 and round_cells[0] == 0,
+		"The volume of a sphere matches the sphere")
 	# A rock right beside the eye must be able to open; a distant one stays cheap.
 	var eye := ground.rocks[0].global_position
 	sector.target = null

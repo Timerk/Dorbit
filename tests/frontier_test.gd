@@ -178,8 +178,8 @@ func check_target(sector: Sector, field: Frontier) -> void:
 	for finish: ShaderMaterial in [Frontier.material("structure"), Frontier.material("core", true), Frontier.material("far")]:
 		check(finish.get_shader_parameter("sightline") == field.focus, "The shot clears every passable finish")
 	for kind: String in Frontier.ROCKS:
-		check(Frontier.material(kind, true).get_shader_parameter("shell_half") == Frontier.body(kind).get_aabb().size * 0.5,
-			"%s clears as a whole once the camera is inside it" % kind)
+		check(Frontier.material(kind, true).get_shader_parameter("rock_volume") == RockSolid.volume(Frontier.body(kind)),
+			"%s hides its far folds behind its own volume" % kind)
 	# The plates of the far ring stand metres apart. Keep the lens inside the arm's margin.
 	for map in [1, 2, 3]:
 		var near := SectorBackdrop.camera_near(map)

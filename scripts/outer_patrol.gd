@@ -187,7 +187,8 @@ static func surface(rock: String, solid: bool) -> ShaderMaterial:
 		finish.shader = preload("res://shaders/sandstone.gdshader") if solid else preload("res://shaders/sandstone_passable.gdshader")
 		finish.set_shader_parameter("relief", load(ART + rock + "-normal.webp"))
 		finish.set_shader_parameter("wear", load(ART + rock + "-mask.webp"))
-		HuntingLane.fit_shell(finish, body(rock))
+		if not solid:
+			RockSolid.fit(finish, body(rock))
 		_surfaces[key] = finish
 	return _surfaces[key]
 

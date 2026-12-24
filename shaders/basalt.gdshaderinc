@@ -19,7 +19,8 @@ uniform bool close_grain = true;
 varying vec3 grain_point;
 varying vec3 grain_facing;
 varying vec3 world_point;
-varying flat float shell;
+varying vec3 rock_point;
+varying flat vec4 rock_view;
 
 // Varyings can only be written from vertex() itself.
 #define PLACE \
@@ -27,7 +28,8 @@ varying flat float shell;
 	grain_point = VERTEX * place_size + MODEL_MATRIX[3].xyz * 0.013; \
 	grain_facing = normalize(NORMAL / place_size); \
 	world_point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; \
-	shell = shell_cover(MODEL_MATRIX, CAMERA_POSITION_WORLD);
+	rock_point = VERTEX; \
+	rock_view = rock_eye(MODEL_MATRIX, CAMERA_POSITION_WORLD);
 
 vec3 projection(vec3 facing) {
 	vec3 w = abs(normalize(facing));

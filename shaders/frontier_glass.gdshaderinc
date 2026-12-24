@@ -60,7 +60,8 @@ void fragment() {
 	}
 	float grain = a.r + b.r + c.r;
 #ifdef PASSABLE
-	if (shell <= screen_grain(FRAGCOORD.xy) || crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, grain + mask.b * 0.26, FRAGCOORD.xy)) {
+	if (crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, grain + mask.b * 0.26, FRAGCOORD.xy)
+			|| buried(rock_view, rock_point, distance(world_point, CAMERA_POSITION_WORLD), FRAGCOORD.xy)) {
 		discard;
 	}
 #endif
