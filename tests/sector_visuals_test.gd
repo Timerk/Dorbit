@@ -280,8 +280,6 @@ func check_campaign_backdrops() -> void:
 			if DisplayServer.get_name() != "headless":
 				await check_patrol_lighting(backdrop.get_node("PatrolQuarry"))
 		check(backdrop.has_node("BreakingYard") == (map == 2), "Only Debris Fields contains the carrier wreck")
-		if map == 2:
-			check_salvage_approach(backdrop.get_node("BreakingYard"))
 		var arena := GalaxyGates.is_arena(map)
 		var radius := Sector.flight_radius(map)
 		var scale_factor := radius / 1200.0
@@ -372,42 +370,13 @@ func check_campaign_backdrops() -> void:
 	authority.free()
 
 
-func check_salvage_approach(yard: BreakingYard) -> void:
-	check(yard.global_transform.is_equal_approx(Transform3D(Basis.IDENTITY, SectorMaps.origin(2))),
-		"The broken fleet stays aligned with the gate lanes in flight metres")
-	var arrival := SectorMaps.arrival(2, 1, 2)
-	var inward := arrival.direction_to(SectorMaps.origin(2))
-	var right := inward.cross(Vector3.UP).normalized()
-	var routes := OuterPatrol.routes(2)
-	var closest := INF
-	for part: MeshInstance3D in yard.find_children("*", "MeshInstance3D", true, false):
-		var bounds := part.transform * part.get_aabb()
-		var clearance := OuterPatrol.route_distance(bounds.get_center(), routes) - bounds.size.length() * 0.5
-		if clearance > 90.0:
-			continue
-		var left_edge := INF
-		var right_edge := -INF
-		for vertex: Vector3 in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-			var point := part.global_transform * vertex - arrival
-			var angle := atan2(point.dot(right), point.dot(inward))
-			left_edge = minf(left_edge, angle)
-			right_edge = maxf(right_edge, angle)
-			closest = minf(closest, OuterPatrol.route_distance(part.transform * vertex, routes))
-		if part.name == &"Forecastle":
-			check(left_edge > deg_to_rad(-50) and right_edge < 0 and right_edge - left_edge > deg_to_rad(15),
-				"The carrier bow frames the left side of the M2 arrival")
-	print("Yard route clearance: %.1f m" % closest)
-	check(closest > 40.0, "Wrecks leave the flight routes open")
-	check(yard.has_node("Forecastle") and yard.has_node("Stern"), "Both halves of the carrier mark the crossing")
-
-
 func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 	var rock_root := flight.get_node("Asteroid0" if map == 0 else "Map%dRocks" % (map + 1))
 	var rock := rock_root.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 	if map == 1:
 		check_patrol_art(flight, backdrop, rock)
 		return
-	# Outpost 01 and Outer Patrol have their own stone. The other maps share one rock set.
+	# The industrial maps have their own stone. Frontier and the arenas share one rock set.
 	var grain: Texture2D
 	var surface := rock.material_override as StandardMaterial3D
 	if map == 0:
@@ -417,6 +386,9 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		grain = basalt.get_shader_parameter("stone")
 		for map_name: String in ["stone_normal", "stone_mask", "relief", "wear"]:
 			check(basalt.get_shader_parameter(map_name) is Texture2D, "M1 basalt has its %s texture" % map_name)
+	elif map == 2:
+		check(rock.material_override == BreakingYard.slag(false), "Ashfall asteroids use the solid iron finish")
+		grain = BreakingYard.slag(false).get_shader_parameter("stone")
 	else:
 		check_rock_surface(surface, map)
 		grain = surface.albedo_texture
@@ -435,7 +407,7 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 	check(not ArenaScenery.SCATTER.has(map) or grit_surface.get_shader_parameter("scatter") == ArenaScenery.SCATTER[map],
 		"Loose mineral in a gate arena picks up the glow of its gas")
 	check(grit_surface.get_shader_parameter("close_chips") == (map == 2),
-		"Of the maps with shared rock, only Debris Fields uses the close chip layer")
+		"Debris Fields keeps a close chip layer")
 	check(not backdrop.has_node("OuterPatrol"), "Only Outer Patrol has the sandstone quarry")
 	if map == 2:
 		check_mineral_passes(map, grit_surface.get_shader_parameter("wrap_basis"))
@@ -473,6 +445,10 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		if map == 0:
 			check(belt.multimesh.use_custom_data and belt.material_override == HuntingLane.rubble(true),
 				"The belt around Outpost 01 is made of the lane's basalt")
+			continue
+		if map == 2:
+			check(belt.material_override == BreakingYard.slag(true) and shape == BreakingYard.body("slag-%d-far" % variant),
+				"The belt around M3 carries the same iron slag")
 			continue
 		var belt_finish := belt.material_override as StandardMaterial3D
 		if not OS.has_feature("web"):

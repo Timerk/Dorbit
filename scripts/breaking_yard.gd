@@ -10,35 +10,30 @@ const WRECKS := [
 	["forecastle", Vector3(43, 160, 346), Vector3(48, 78, -12), 1.0],
 	["stern", Vector3(112, 146, 14), Vector3(25, 39, -7), 1.0],
 	# Torn off the drive and thrown back towards the M2 gate.
+	["ribs", Vector3(561, -81, 54), Vector3(-159, 2, 5), 1.4],
 	["bell", Vector3(498, -193, -42), Vector3(26, 13, 18), 1.52],
-	["keel", Vector3(422, -249, 57), Vector3(-20, 33, -26), 0.81],
-	["shell", Vector3(593, -218, 27), Vector3(52, 48, -22), 0.61],
+	["keel", Vector3(448, -241, 13), Vector3(-20, 33, -26), 0.64],
 	["ribs", Vector3(290, -220, 441), Vector3(-22, 4, -31), 1.55],
-	["deck", Vector3(475, -191, 473), Vector3(25, 30, -16), 0.68],
-	["shell", Vector3(250, -291, 556), Vector3(16, 25, -33), 0.85],
 	# A second ship's keel under the run out to M4.
 	["keel", Vector3(-380, -238, 222), Vector3(52, 94, -21), 1.93],
-	["bridge", Vector3(-502, -114, 139), Vector3(-41, 58, 25), 1.34],
-	["shell", Vector3(-311, -170, 143), Vector3(38, 76, -14), 1.16],
 	["ribs", Vector3(-255, -80, -316), Vector3(14, 53, -33), 1.63],
 	["ribs", Vector3(-353, 10, -358), Vector3(33, 66, -22), 1.3],
 	["deck", Vector3(-170, -156, -450), Vector3(10, -33, 14), 2.22],
-	["bell", Vector3(365, -121, -357), Vector3(30, 132, 27), 1.41],
+	# Banks across the east and south horizons, seen on the return to M2.
+	["keel", Vector3(980, 63, 29), Vector3(30, 71, -27), 2.65],
+	["shell", Vector3(977, 14, -96), Vector3(-35, 18, 30), 1.45],
+	["deck", Vector3(-72, 46, 893), Vector3(-36, -24, -17), 3.2],
+	["shell", Vector3(-235, 43, 930), Vector3(30, 4, 36), 1.8],
 	["deck", Vector3(-620, 80, -82), Vector3(23, 67, -33), 1.8],
-	["ribs", Vector3(-570, 42, -118), Vector3(30, 25, 11), 1.45],
+	["ribs", Vector3(-570, 24, -124), Vector3(30, 25, 11), 1.4],
 	["ribs", Vector3(-235, -127, 508), Vector3(-11, 136, 18), 1.85],
-	["deck", Vector3(-290, -97, 626), Vector3(54, 25, -31), 1.91],
-	["deck", Vector3(605, 192, -250), Vector3(48, 41, 13), 1.86],
-	["shell", Vector3(588, 158, -102), Vector3(-43, 11, 45), 1.2],
+	["deck", Vector3(-290, -97, 626), Vector3(33, 25, -31), 1.91],
 ]
 ## Across the surrounding hunting grounds each wreck sheds smaller fragments
 ## along the same axis. Leave windows to the sky between the drifts.
 const DRIFTS := [
 	Vector3(-1030, -180, 640), Vector3(-1380, -490, -670),
-	Vector3(-1450, 420, -1260), Vector3(-380, -340, -1250),
 	Vector3(730, -330, -1290), Vector3(1280, 200, -280),
-	Vector3(1220, -590, 530), Vector3(280, 80, 1200),
-	Vector3(-710, -480, 1680), Vector3(70, -980, -140),
 	Vector3(500, 930, -350), Vector3(-2000, 50, 80),
 	Vector3(-2450, -330, -1750), Vector3(2010, -90, 1070),
 ]
@@ -51,6 +46,8 @@ const DUST := [
 	[Vector3(120, -270, 1390), 2100.0, 740.0, 0.86],
 	[Vector3(-1810, -190, -510), 1620.0, 720.0, 0.68],
 ]
+
+static var _slag: Dictionary[bool, ShaderMaterial] = {}
 
 var flight: Sector
 var alloy := ShaderMaterial.new()
@@ -68,9 +65,14 @@ static func build(parent: Node3D, sector: Sector, settings: GameSettings) -> Bre
 	yard.populate()
 	var grit := parent.get_node("MineralGrit") as MultiMeshInstance3D
 	var surface := grit.material_override as ShaderMaterial
-	surface.set_shader_parameter("scatter", Vector3(0.39, 0.15, 0.082))
-	surface.set_shader_parameter("fresh", Vector3(0.36, 0.22, 0.13))
-	surface.set_shader_parameter("rim", Vector3(0.095, 0.038, 0.018))
+	surface.set_shader_parameter("stone", slag(false).get_shader_parameter("stone"))
+	for i in 3:
+		var belt := parent.get_node("AsteroidBelt%d" % i) as MultiMeshInstance3D
+		belt.multimesh.mesh = body("slag-%d-far" % i)
+		belt.material_override = slag(true)
+	surface.set_shader_parameter("scatter", Vector3(0.16, 0.17, 0.22))
+	surface.set_shader_parameter("fresh", Vector3(0.13, 0.15, 0.18))
+	surface.set_shader_parameter("rim", Vector3(0.047, 0.055, 0.069))
 	if settings:
 		yard.apply(settings)
 	return yard
@@ -80,12 +82,63 @@ static func body(kind: String) -> Mesh:
 	return OuterPatrol.body(kind, ART)
 
 
+static func slag(distant: bool) -> ShaderMaterial:
+	if not _slag.has(distant):
+		var finish := ShaderMaterial.new()
+		finish.shader = preload("res://shaders/yard_slag.gdshader")
+		finish.set_shader_parameter("stone", load(HuntingLane.ART + "basalt-albedo.webp"))
+		finish.set_shader_parameter("relief", load(HuntingLane.ART + "basalt-normal.webp"))
+		finish.set_shader_parameter("weather", load(SurfaceKit.FOLDER + "weather.png"))
+		finish.set_shader_parameter("distant", distant)
+		_slag[distant] = finish
+	return _slag[distant]
+
+
+static func physical_rock(index: int) -> MeshInstance3D:
+	var rock := MeshInstance3D.new()
+	rock.mesh = body("slag-%d" % (index % 3))
+	rock.material_override = slag(false)
+	return rock
+
+
+## The drive housings are physical. They must never crumble on approach.
+static func engine_banks(field: Node3D) -> MultiMesh:
+	var finish := ShaderMaterial.new()
+	finish.shader = preload("res://shaders/yard_alloy.gdshader")
+	finish.set_shader_parameter("physical", true)
+	SurfaceKit.apply(finish)
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = body("bank")
+	batch.instance_count = 8
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = batch
+	node.material_override = finish
+	field.add_child(node)
+	return batch
+
+
 static func warm_probe() -> Node3D:
 	var probe := Node3D.new()
 	var sample := MeshInstance3D.new()
 	sample.mesh = body("deck")
 	probe.add_child(sample)
 	OuterPatrol.dab(sample, preload("res://shaders/yard_alloy.gdshader"))
+	var rock := physical_rock(0)
+	probe.add_child(rock)
+	OuterPatrol.dab(rock, preload("res://shaders/yard_slag.gdshader"))
+	for kind: String in ["slag-0-far", "shard"]:
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.use_colors = kind == "slag-0-far"
+		batch.mesh = body(kind)
+		batch.instance_count = 1
+		batch.set_instance_transform(0, Transform3D.IDENTITY)
+		var sample_batch := MultiMeshInstance3D.new()
+		sample_batch.multimesh = batch
+		probe.add_child(sample_batch)
+		var shader := preload("res://shaders/yard_slag.gdshader") if batch.use_colors else preload("res://shaders/yard_alloy.gdshader")
+		OuterPatrol.dab(sample_batch, shader)
 	return probe
 
 
@@ -114,12 +167,12 @@ func populate() -> void:
 		var roll := Vector3(rng.randf_range(-32, 32), rng.randf_range(0, 360), rng.randf_range(-30, 30))
 		var axis := Basis.from_euler(roll * PI / 180.0)
 		var occupied: Array[Vector4] = []
-		for j in 9:
+		for j in 5:
 			var kind: String = KIT[(i * 3 + j) % KIT.size()]
-			var size := rng.randf_range(1.7, 2.9) if j == 0 else rng.randf_range(0.32, 1.2) / sqrt(j)
-			var radius := 87.0 * size
+			var size := rng.randf_range(2.1, 3.5) if j == 0 else rng.randf_range(0.27, 0.85) / sqrt(j)
+			var radius := 98.0 * size
 			for attempt in 12:
-				var p: Vector3 = DRIFTS[i] + axis * OuterPatrol.within(Vector3.ZERO, Vector3(470, 160, 235), rng)
+				var p: Vector3 = DRIFTS[i] + axis * OuterPatrol.within(Vector3.ZERO, Vector3(345, 137, 211), rng)
 				if OuterPatrol.route_distance(p, routes) < radius + 50.0 or p.length() < radius + 790.0:
 					continue
 				var clear := true
@@ -141,14 +194,14 @@ func populate() -> void:
 ## Pack them into one shadowless draw, interleaved by host for the Low preset.
 func scatter_shards(rng: RandomNumberGenerator, routes: Array[PackedVector3Array]) -> void:
 	var poses: Array[Transform3D] = []
-	for i in 42:
+	for i in 32:
 		for wreck: Array in WRECKS:
 			var centre: Vector3 = wreck[1]
-			var spread := 104.0 * float(wreck[3])
+			var spread := 74.0 * float(wreck[3])
 			if wreck[0] == "forecastle" or wreck[0] == "stern":
 				centre = Vector3(65, 128, 122)
 				spread = 155.0
-			elif i > 24:
+			elif i > 14:
 				continue
 			var at := OuterPatrol.within(centre, Vector3(1.0, 0.75, 1.0) * spread, rng)
 			var radius := lerpf(0.65, 9.5, pow(rng.randf(), 2.2))

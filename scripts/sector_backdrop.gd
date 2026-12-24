@@ -25,7 +25,7 @@ const GRIT_TILT := Vector3(0.31, 0.47, -0.23)
 const COMPATIBILITY_SKY_SOFTNESS: float = 0.45
 const COMPATIBILITY_NEBULA_GAIN: float = 0.84
 const ROCK_TINTS := [
-	Color("a2a3a6"), Color("b69b76"), Color("ad8374"), Color("9395b3"),
+	Color("a2a3a6"), Color("b69b76"), Color("555862"), Color("9395b3"),
 	Color("a28eac"), Color("b4876c"), Color("8caaa8"),
 ]
 # These meshes live in every belt. Reuse them after M1 releases the GLB scenes.
@@ -319,8 +319,7 @@ static func build_structures(root: Node3D, map: int) -> void:
 		derelict(root, Vector3(1350, 180, 1500), Vector3(0.1, -0.6, 0.25), 1.5)
 	elif map == 2:
 		planet_collectors(root, planet_position, radius, 1)
-		human_relay(root, Vector3(-1450, -280, -1500), 1.5)
-		human_ring(root, Vector3(-1800, 500, 2150), 330.0, Vector3(0.3, -0.7, 0.4))
+		OuterPatrol.dress_collectors(root)
 	elif map == 3:
 		# M3 arrivals look toward -X. Turn the open side of the complex away
 		# from the M2 gate, keeping the planet shader's world axes intact.
@@ -466,31 +465,6 @@ static func palette(alien: bool = false) -> Array[Material]:
 	var dark := SectorVisuals.material(Color("10222b") if alien else Color("222b32"))
 	var light := SectorVisuals.material(Color("41cfc5") if alien else Color("ae814c"), true)
 	return [hull, frame, dark, light]
-
-
-static func human_ring(parent: Node3D, location: Vector3, radius: float, rotation: Vector3) -> void:
-	var geometry := Geometry.new()
-	for index in range(40):
-		if index % 10 in [0, 1, 2]:
-			continue # Broken spans expose the original defense structure.
-		var angle := float(index)*TAU/40.0
-		var radial := Vector3(cos(angle), sin(angle), 0)
-		var tangent := Vector3(-sin(angle), cos(angle), 0)
-		var center := radial*radius
-		for depth: float in [-42.0, 42.0]:
-			geometry.tube(center-tangent*radius*0.066+Vector3(0,0,depth), center+tangent*radius*0.066+Vector3(0,0,depth), 7.0, 1)
-		geometry.box(center, Vector3(radius*0.125, 46, 84), 0, Vector3(0,0,angle+PI/2))
-		for rib in range(5):
-			var offset := tangent*(float(rib)-2.0)*radius*0.024
-			geometry.box(center+offset, Vector3(5, 62, 96), 1, Vector3(0,0,angle+PI/2))
-			geometry.box(center+offset+Vector3(0,0,50), Vector3(3, 22, 2), 3, Vector3(0,0,angle+PI/2))
-		geometry.tube(center-tangent*radius*0.062+Vector3(0,0,48), center+tangent*radius*0.062+Vector3(0,0,48), 1.5, 3)
-		geometry.box(center+radial*35, Vector3(32, 50, 36), 2, Vector3(0,0,angle+PI/2))
-		geometry.tube(center-radial*38, center+radial*48, 5.0, 1)
-		if index % 4 == 0:
-			geometry.box(center+radial*75, Vector3(62, 105, 72), 0, Vector3(0,0,angle))
-			geometry.tube(center+radial*85, center+radial*155, 8.0, 2)
-	geometry.finish(parent, "ShatteredDefenses", location, rotation, palette())
 
 
 static func captured_ring(parent: Node3D, location: Vector3, radius: float) -> void:
