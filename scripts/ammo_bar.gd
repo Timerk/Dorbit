@@ -570,7 +570,7 @@ func _draw() -> void:
 		guide.insert(0, guide[0] - Vector2(28, 0) + Vector2(0, -arc * 0.4))
 		guide.append(guide[guide.size() - 1] + Vector2(28, -arc * 0.4))
 		draw_polyline(guide, Color(FlightHud.MUTED, 0.4), 1.0, true)
-	if active == null or slot_editing:
+	if active == null or slot_editing or hud.layout.editing:
 		return
 	var title: String = active.title.text.to_upper()
 	var pixels := 14

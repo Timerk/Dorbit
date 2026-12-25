@@ -110,9 +110,19 @@ func run() -> void:
 	await chord(false, false, true)
 	await capture("hud-editor-1440")
 	check(not sector.settings_menu.pause_panel.visible, "HUD editing never displays the pause menu")
+	check(hud.get_global_rect().position.x >= layout.sidebar.get_global_rect().end.x, "The sidebar leaves every instrument in view")
+	check(is_equal_approx(layout.sidebar.get_global_rect().end.y, hud.size.y), "The editor keeps its action row in view")
+	var course := layout.rect_for("guidance")
+	var handle := layout.header_rect(course).get_center()
+	var offset := Vector2(32, 68)
+	await drag(layout.get_global_transform() * handle, layout.get_global_transform() * (handle + offset))
+	var snapped := (course.position + offset).snapped(Vector2.ONE * HudLayout.GRID)
+	check(layout.rect_for("guidance").position.is_equal_approx(snapped), "A drag in the fitted preview snaps in flight coordinates")
+	layout.entries.erase("guidance")
 	# A sidebar icon selects even a covered panel without altering its saved layout.
 	await click(layout.buttons["ship"].get_global_rect().get_center())
 	check(not layout.sidebar.visible and layout.rail_toggle.visible, "Selecting a covered panel exposes its handles by hiding the sidebar")
+	check(hud.scale == Vector2.ONE and hud.position == Vector2.ZERO, "Hiding the sidebar restores the exact flight canvas")
 	layout.selected_id = "reticle"
 	layout.entries["reticle"] = {"position": Vector2(0.1, 0.9), "scale": 1.2, "visible": true}
 	var reticle := layout.rect_for("reticle")
@@ -164,15 +174,18 @@ func run() -> void:
 	await drag(ammo.buttons["x2"].get_global_rect().get_center(), ammo.buttons["x2"].get_global_rect().get_center() + Vector2(0, -300))
 	var ammo_moved := layout.rect_for("ammo")
 	check(ammo_moved.position.y < ammo_original.position.y - 200 and sector.player.ammo_type == ammo_type, "Dragging an ammo tile moves the whole bar without changing ammunition")
-	await drag(ammo_moved.end - Vector2(8, 8), ammo_moved.end - Vector2(2000, 2000))
+	# The restored ship is on the right, so the sidebar can stay open.
+	# Its fitted canvas transforms both the resize handles and the tiles.
+	var preview := layout.get_global_transform()
+	await drag(preview * (ammo_moved.end - Vector2(8, 8)), preview * (ammo_moved.end - Vector2(2000, 2000)))
 	check(layout.rect_for("ammo").size.is_equal_approx(ammo_original.size * HudLayout.MIN_SCALE), "The entire ammo bar stops shrinking at the HUD minimum")
 	var ammo_minimum := layout.rect_for("ammo")
-	await drag(ammo_minimum.end - Vector2(8, 8), ammo_minimum.end + ammo_original.size * 0.4)
+	await drag(preview * (ammo_minimum.end - Vector2(8, 8)), preview * (ammo_minimum.end + ammo_original.size * 0.4))
 	var ammo_enlarged := layout.rect_for("ammo")
 	check(ammo_enlarged.size.x > ammo_original.size.x and is_equal_approx(ammo_enlarged.size.x / ammo_enlarged.size.y, ammo_original.size.x / ammo_original.size.y), "Resizing the ammo corner grows the whole horizontal bar proportionally")
 	layout.store_rect("ammo", Rect2(Vector2(560, 510), ammo_original.size * 1.4))
 	await process_frame
-	check(ammo.get_global_rect().is_equal_approx(layout.rect_for("ammo")), "Ammo container follows the customized position and proportional scale")
+	check(ammo.get_global_rect().is_equal_approx(preview * layout.rect_for("ammo")), "Ammo container follows the customized position and proportional scale")
 	var previous_tile := Rect2()
 	for kind: String in Ammunition.TYPES:
 		var tile := ammo.buttons[kind].get_global_rect()
@@ -180,7 +193,7 @@ func run() -> void:
 		check(ammo.get_global_rect().grow(0.01).encloses(tile) and (previous_tile == Rect2() or tile.position.x > previous_tile.position.x and absf(tile.position.y - previous_tile.position.y) <= AmmoBar.ARC_SAG * 1.4 + 0.01), "The %s tile stays in the ordered horizontal bar" % kind)
 		previous_tile = tile
 	var ammo_rect := layout.rect_for("ammo")
-	await click(Vector2(ammo_rect.end.x - 12, ammo_rect.position.y - 12))
+	await click(preview * Vector2(ammo_rect.end.x - 12, ammo_rect.position.y - 12))
 	check(not ammo.visible and not layout.shown("ammo"), "Closing ammunition hides all tiles together")
 	layout.sidebar.show()
 	var ammo_scroll := layout.buttons["ammo"].get_parent().get_parent() as ScrollContainer

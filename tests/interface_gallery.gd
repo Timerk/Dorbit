@@ -9,6 +9,7 @@ extends "res://tests/encounter_test.gd"
 ## --ui-part=menus|flight|maps   one part of the tour (default: all)
 
 const OUTPUT := "res://build/validation/interface"
+const ENCOUNTERS := ["arrival-title", "combat-hud", "gate-arena", "gate-arena-sealed", "rescue"]
 
 var tag := "review"
 var pixels := Vector2i(1920, 1080)
@@ -129,7 +130,7 @@ func run() -> void:
 		if not starter:
 			write_pilot()
 		await tour_console()
-	if part in ["", "maps"]:
+	if part in ["", "maps"] or (part == "flight" and any(ENCOUNTERS)):
 		await tour_maps()
 	print("Interface gallery: %d checks, %d failed" % [checks, failures])
 	quit(0 if failures == 0 else 1)
@@ -261,6 +262,8 @@ func tour_maps() -> void:
 	await wait(0.6)
 	var navigation := sector.hud.navigation
 	for map: int in SectorMaps.MAPS:
+		if part == "flight":
+			break
 		var code := SectorMaps.code(map).to_lower()
 		if not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
 			continue
@@ -279,8 +282,11 @@ func tour_maps() -> void:
 		navigation.waypoint_key = "gate%d" % destination
 		navigation.manual_waypoint = true
 		sector.toast_time = 0.0
+		await process_frame
+		await process_frame
 		sector.hud.intro_time = FlightHud.INTRO_TIME
-		await capture("gate-prompt-" + code, 1.2)
+		sector.hud.arrival.age = sector.hud.arrival.TITLE_TIME
+		await capture("gate-prompt-" + code, 0.6)
 		sector.player.position = origin + Vector3(300, 60, 420)
 		sector.player.look_at(origin)
 		await wait(0.2)
@@ -290,5 +296,75 @@ func tour_maps() -> void:
 		navigation.tabs.current_tab = 1
 		await capture("map-network-" + code)
 		navigation.close_overview()
+	if any(ENCOUNTERS):
+		await tour_encounters()
 	sector.queue_free()
 	await process_frame
+
+
+func tour_encounters() -> void:
+	var player := sector.player
+	var hud := sector.hud
+	sector.set_paused(false)
+	player.map_id = 0
+	sector.activate_map(0)
+	player.position = Sector.SPAWN_POSITION
+	await process_frame
+	await process_frame
+	sector.toast_time = 0.0
+	var fov := player.camera.fov
+	for enemy: Alien in sector.world_aliens.values():
+		enemy.set_physics_process(false)
+	if any(["combat-hud", "rescue"]):
+		var enemy := sector.aliens[1]
+		player.position = Vector3(500, 350, 600)
+		enemy.position = player.position + Vector3(14, 5, -78)
+		player.look_at(enemy.position + Vector3(-30, -14, 0))
+		enemy.look_at(player.position)
+		sector.select_target(enemy)
+		sector.auto_fire = true
+		player.shield = 0.0
+		player.hull = player.max_hull * 0.24
+		sector.cargo = {"prometium": sector.cargo_capacity}
+		await wait(1.5)
+		enemy.take_damage(player.laser_damage, player)
+		SectorVisuals.laser(sector, player.global_position, enemy.global_position, false)
+		await capture("combat-hud", 0.12)
+		sector.select_target(null)
+		sector.auto_fire = false
+		sector.cargo.clear()
+		player.alive = false
+		sector.player_respawn = Sector.RESPAWN_SECONDS * 0.6
+		await capture("rescue")
+		player.reset_health()
+		sector.objective_stage = 1
+		await process_frame
+		await process_frame
+	if wanted("arrival-title"):
+		player.map_id = 1
+		player.position = SectorMaps.arrival(1, 0)
+		sector.session.finish_local_jump()
+		player.camera.fov = fov
+		await capture("arrival-title", 1.4)
+		player.map_id = 0
+		sector.activate_map(0)
+		await process_frame
+		await process_frame
+	if any(["gate-arena", "gate-arena-sealed"]):
+		var gate := GalaxyGates.info("vashar")
+		player.map_id = gate["map"]
+		player.position = SectorMaps.arrival(player.map_id, 0)
+		sector.session.finish_local_jump()
+		player.camera.fov = fov
+		var run := {"active": true, "gate": "vashar", "map": player.map_id, "phase": "interval",
+				"wave": 2, "waves": gate["waves"].size(), "lives": gate["lives"],
+				"countdown": GalaxyGates.WAVE_DELAY, "received": Time.get_ticks_msec()}
+		sector.session.combat.gate_summary = run
+		await capture("gate-arena", 4.5)
+		run["phase"] = "fighting"
+		run["wave"] = 3
+		run["countdown"] = -1.0
+		sector.session.prompt_after = 0
+		hud.arrival.age = hud.arrival.TITLE_TIME
+		await capture("gate-arena-sealed")
+		sector.session.combat.gate_summary = {}
