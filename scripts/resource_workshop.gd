@@ -2,6 +2,8 @@ class_name ResourceWorkshop
 extends PanelContainer
 ## Ship refining and station equipment boosts share a console and cargo artwork.
 
+const Stage := preload("res://scripts/product_stage.gd")
+const TREE_ROWS := [["prometium", "endurium", "terbium"], ["prometid", "duranium"], ["promerium"]]
 const SIZE := Vector2(1150, 690)
 const BOOST_TEXT := {
 	"prometid": "Lasers / rockets +15%",
@@ -25,6 +27,21 @@ var boost_icons: Dictionary[String, TextureRect] = {}
 var drop_highlight := ""
 var refine_title: Label
 var recipe: Label
+var tree: Control
+var auto_refined: Dictionary = {}
+var output_stage: Stage
+var output_art: TextureRect
+var maximum_label: Label
+var ingredient_counts: Dictionary[String, Label] = {}
+var current_reserve: Label
+var new_reserve: Label
+var boost_stage: Stage
+var boost_art: TextureRect
+var boost_resource: TextureRect
+var systems: Dictionary[String, TextureRect] = {}
+var boost_name: Label
+var effect_labels: Dictionary[String, Label] = {}
+var boost_blocker: Label
 var refine_amount: SpinBox
 var refine_button: Button
 var upgrade_title: Label
@@ -74,15 +91,57 @@ func art(parent: Node, key: String, minimum: Vector2) -> TextureRect:
 	return image
 
 
+## The tree divides each row across its inputs. Keep the mineral and its
+## counts side by side so the art can use the entire row height.
+func tree_node(key: String) -> Button:
+	var button := StationUi.button(tree, "", func(): select_output(key))
+	button.toggle_mode = true
+	var info: Dictionary = CargoResources.TYPES[key]
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 8
+	row.offset_right = -12
+	row.offset_top = 8
+	row.offset_bottom = -8
+	if key == "promerium":
+		var costs := VBoxContainer.new()
+		costs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		costs.alignment = BoxContainer.ALIGNMENT_CENTER
+		costs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(costs)
+		StationUi.heading(costs, "PER UNIT", 14, StationUi.MUTED).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for ingredient: String in ResourceBoosts.RECIPES[key]:
+			StationUi.text(costs, "%d × %s" % [ResourceBoosts.RECIPES[key][ingredient], CargoResources.TYPES[ingredient]["name"]], 17).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var stage := Stage.new(info["color"])
+	row.add_child(stage)
+	art(stage, key, Vector2.ZERO).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var labels := VBoxContainer.new()
+	labels.alignment = BoxContainer.ALIGNMENT_CENTER
+	labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(labels)
+	if ResourceBoosts.RECIPES.has(key):
+		labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var title := StationUi.heading(labels, info["name"].to_upper(), 16, info["color"])
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var count := StationUi.text(labels, "", 20)
+	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	counts["RefiningTree:" + key] = count
+	return button
+
+
 func card(parent: Node, key: String, action: Callable, minimum: Vector2) -> Button:
 	var button := StationUi.button(parent, "", action)
 	button.custom_minimum_size = minimum
 	button.toggle_mode = true
 	var rows := card_rows(button)
-	var name_label := StationUi.text(rows, CargoResources.TYPES[key]["name"].to_upper(), 18, CargoResources.TYPES[key]["color"])
+	var name_label := StationUi.heading(rows, CargoResources.TYPES[key]["name"].to_upper(), 16, CargoResources.TYPES[key]["color"])
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art(rows, key, Vector2(80, 56)).size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var stage := Stage.new(CargoResources.TYPES[key]["color"])
+	rows.add_child(stage)
+	art(stage, key, Vector2.ZERO).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var count := StationUi.text(rows, "", 17, StationUi.MUTED)
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -103,7 +162,7 @@ func card_rows(button: Button) -> VBoxContainer:
 
 
 func amount_control(parent: Node, caption: String, maximum: Callable) -> SpinBox:
-	StationUi.text(parent, caption, 16, StationUi.MUTED)
+	UiKit.section(parent, caption)
 	var row := HBoxContainer.new()
 	parent.add_child(row)
 	var spin := SpinBox.new()
@@ -126,38 +185,73 @@ func build_refining(parent: Node) -> void:
 	pages["refining"] = body
 	var tree_card := StationUi.card(body)
 	tree_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var tree_rows := StationUi.rows(tree_card, 12)
-	StationUi.heading(tree_rows, "RAW ORE → REFINED RESOURCES", 16, StationUi.MUTED)
-	var tree := Control.new()
+	var tree_rows := StationUi.rows(tree_card, 16)
+	UiKit.section(tree_rows, "Raw ore → Refined resources", "HELD / REQUIRED")
+	tree = Control.new()
 	tree.name = "RefiningTree"
-	tree.custom_minimum_size = Vector2(650, 460)
+	tree.custom_minimum_size = Vector2(636, 422)
 	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tree_rows.add_child(tree)
-	var positions := {
-		"prometium": Vector2(18, 4), "endurium": Vector2(236, 4), "terbium": Vector2(454, 4),
-		"prometid": Vector2(126, 165), "duranium": Vector2(344, 165), "promerium": Vector2(236, 326),
-	}
-	tree.draw.connect(func():
-		for link: Array in [["prometium", "prometid"], ["endurium", "prometid"], ["endurium", "duranium"], ["terbium", "duranium"], ["prometid", "promerium"], ["duranium", "promerium"]]:
-			tree.draw_line(positions[link[0]] + Vector2(82, 132), positions[link[1]] + Vector2(82, 0), StationUi.LINE.lightened(0.25), 2, true))
-	for key: String in positions:
-		var button := card(tree, key, func(): select_output(key), Vector2(164, 132))
-		button.position = positions[key]
-		button.size = Vector2(164, 132)
-		resource_cards[key] = button
-		button.tooltip_text = "Select to refine " + CargoResources.TYPES[key]["name"] if ResourceBoosts.RECIPES.has(key) else "Raw ore collected from alien cargo."
-	StationUi.text(tree_rows, "Violetite is produced in Foundry, not ship refining. Violetite in cargo can boost equipment.", 15, StationUi.MUTED)
+	for layer: Array in TREE_ROWS:
+		for key: String in layer:
+			var button := tree_node(key)
+			resource_cards[key] = button
+			button.tooltip_text = "Select to refine " + CargoResources.TYPES[key]["name"] if ResourceBoosts.RECIPES.has(key) else "Raw ore collected from alien cargo."
+	tree.resized.connect(layout_tree)
+	tree.draw.connect(draw_tree)
+	StationUi.text(tree_rows, "Produce Violetite in the Foundry and transfer it to cargo for equipment boosts.", 16, StationUi.MUTED)
 	var detail := StationUi.card(body)
-	detail.custom_minimum_size.x = 340
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail.size_flags_stretch_ratio = 0.55
+	detail.custom_minimum_size.x = 372
 	var rows := StationUi.rows(detail, 16)
-	refine_title = StationUi.heading(rows, "", 26)
-	refine_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	StationUi.text(rows, "Choose an output, enter an amount, then confirm refining. Ingredients come from this ship's cargo.", 16, StationUi.MUTED)
+	rows.add_theme_constant_override("separation", 6)
+	maximum_label = UiKit.section(rows, "Output")
+	refine_title = StationUi.text(rows, "", 28)
+	refine_title.add_theme_font_override("font", StationUi.BOLD)
+	output_stage = Stage.new(StationUi.AMBER)
+	output_stage.custom_minimum_size.y = 68
+	rows.add_child(output_stage)
+	output_art = art(output_stage, output, Vector2.ZERO)
+	output_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UiKit.section(rows, "Ingredients", "HELD / REQUIRED")
+	for layer: Array in TREE_ROWS.slice(0, 2):
+		for key: String in layer:
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 12)
+			rows.add_child(row)
+			art(row, key, Vector2(32, 32))
+			var label := StationUi.text(row, CargoResources.TYPES[key]["name"], 18)
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ingredient_counts[key] = StationUi.heading(row, "", 16)
+	recipe = StationUi.text(rows, "", 16, Color.WHITE)
 	refine_amount = amount_control(rows, "UNITS TO PRODUCE", func(): return ResourceBoosts.maximum(sector.cargo, output))
-	rows.add_child(HSeparator.new())
-	recipe = StationUi.text(text_area(rows), "", 17)
 	refine_button = StationUi.button(rows, "REFINE", refine)
 	StationUi.primary(refine_button)
+
+
+func layout_tree() -> void:
+	var height := (tree.size.y - 64) / 3.0
+	for index in TREE_ROWS.size():
+		var layer: Array = TREE_ROWS[index]
+		var column := (tree.size.x + 12) / layer.size()
+		for i in layer.size():
+			var button := resource_cards[layer[i]]
+			button.position = Vector2(i * column, index * (height + 32)).round()
+			button.size = Vector2(column - 12, height).floor()
+	tree.queue_redraw()
+
+
+func draw_tree() -> void:
+	for product: String in ResourceBoosts.RECIPES:
+		var target := resource_cards[product]
+		var end := target.position + Vector2(target.size.x / 2, 0)
+		var color := StationUi.AMBER if product == output or auto_refined.has(product) else StationUi.LINE.lightened(0.25)
+		for key: String in ResourceBoosts.RECIPES[product]:
+			var source := resource_cards[key]
+			var start := source.position + source.size * Vector2(0.5, 1)
+			tree.draw_polyline(PackedVector2Array([start, start + Vector2(0, 14), end - Vector2(0, 18), end]), color, 2, true)
+		tree.draw_colored_polygon(PackedVector2Array([end, end + Vector2(-6, -8), end + Vector2(6, -8)]), color)
 
 
 func build_update(parent: Node) -> void:
@@ -173,34 +267,57 @@ func build_update(parent: Node) -> void:
 	var resources := VBoxContainer.new()
 	resources.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(resources)
-	StationUi.heading(resources, "RESOURCE BAR", 16, StationUi.MUTED)
+	UiKit.section(resources, "Boost resource", "IN CARGO")
 	var cards := HBoxContainer.new()
 	cards.name = "UpgradeCards"
-	cards.add_theme_constant_override("separation", 6)
+	cards.add_theme_constant_override("separation", 8)
+	cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	resources.add_child(cards)
 	for key: String in ResourceBoosts.BONUSES:
-		upgrade_cards[key] = card(cards, key, func(): select_resource(key), Vector2(162, 164))
+		upgrade_cards[key] = card(cards, key, func(): select_resource(key), Vector2(144, 156))
+		upgrade_cards[key].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		upgrade_cards[key].tooltip_text = BOOST_TEXT[key] + "\nDrag onto compatible equipment, or select a resource and equipment card."
 		upgrade_cards[key].set_drag_forwarding(func(position: Vector2): return resource_drag(position, key), Callable(), Callable())
-	StationUi.heading(resources, "DROP ON EQUIPMENT · THEN CHOOSE AN AMOUNT", 16, StationUi.MUTED)
+	UiKit.section(resources, "Ship systems", "EFFECT / CURRENT RESERVE")
 	var equipment_row := HBoxContainer.new()
-	equipment_row.add_theme_constant_override("separation", 6)
+	equipment_row.add_theme_constant_override("separation", 8)
+	equipment_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	resources.add_child(equipment_row)
 	for key: String in ["lasers", "rockets", "engines", "shields"]:
 		build_equipment_card(equipment_row, key)
-	StationUi.text(resources, "Drag a resource onto equipment, or select both cards. Confirm the amount on the right.\nOne unit = 10 laser rounds / rockets or 10 minutes. Timers pause when offline.", 16, StationUi.MUTED)
+	StationUi.text(resources, "Drag or select both cards. 1 unit = 10 rounds, 10 rockets or 10 min. Timers pause offline.", 15, StationUi.MUTED)
 	var detail := StationUi.card(columns)
-	detail.custom_minimum_size.x = 340
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail.size_flags_stretch_ratio = 0.55
+	detail.custom_minimum_size.x = 372
 	var rows := StationUi.rows(detail, 16)
+	rows.add_theme_constant_override("separation", 6)
+	boost_name = UiKit.section(rows, "Boost")
 	upgrade_title = StationUi.heading(rows, "", 26)
-	upgrade_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	upgrade_description = StationUi.text(text_area(rows), "", 18)
+	boost_stage = Stage.new(StationUi.AMBER)
+	boost_stage.custom_minimum_size.y = 72
+	rows.add_child(boost_stage)
+	boost_art = TextureRect.new()
+	boost_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	boost_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	boost_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boost_stage.add_child(boost_art)
+	boost_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var inset := StationUi.card(boost_stage)
+	inset.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	inset.offset_left = -72
+	inset.offset_top = -72
+	boost_resource = art(StationUi.rows(inset, 6), resource, Vector2(60, 60))
+	current_reserve = UiKit.stat(rows, "Current reserve", "")
+	new_reserve = UiKit.stat(rows, "After boost", "", FlightHud.GREEN)
+	upgrade_description = StationUi.text(rows, "", 17, Color.WHITE)
 	upgrade_amount = amount_control(rows, "RESOURCE UNITS TO APPLY", func(): return int(sector.cargo.get(resource, 0)))
 	upgrade_amount.get_line_edit().text_changed.connect(clamp_upgrade_input)
 	replace_warning = CheckButton.new()
 	replace_warning.text = "Replace remaining boost"
 	replace_warning.tooltip_text = "The current resource's remaining rounds or time will be discarded."
 	rows.add_child(replace_warning)
+	boost_blocker = StationUi.text(rows, "", 16, FlightHud.RED)
 	upgrade_button = StationUi.button(rows, "APPLY BOOST", upgrade)
 	StationUi.primary(upgrade_button)
 
@@ -208,34 +325,40 @@ func build_update(parent: Node) -> void:
 func build_equipment_card(parent: Node, key: String) -> void:
 	var button := StationUi.button(parent, "", func(): select_group(key))
 	button.toggle_mode = true
-	button.custom_minimum_size = Vector2(162, 194)
+	button.custom_minimum_size = Vector2(144, 180)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	groups[key] = button
 	button.set_drag_forwarding(Callable(), func(position: Vector2, data: Variant): return can_drop_resource(position, data, key), func(position: Vector2, data: Variant): drop_resource(position, data, key))
 	var rows := card_rows(button)
-	var title := StationUi.text(rows, ResourceBoosts.GROUPS[key].to_upper(), 18)
+	var title := StationUi.heading(rows, ResourceBoosts.GROUPS[key].to_upper(), 16)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var picture := Control.new()
-	picture.custom_minimum_size.y = 100
+	var picture := Stage.new(FlightHud.CYAN)
+	picture.custom_minimum_size.y = 62
 	picture.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_child(picture)
-	var image := StationUi.art(picture, {"lasers": "laser", "engines": "engine", "shields": "shield"}.get(key, "laser"), Vector2.ZERO)
-	if key == "rockets":
-		image.texture = load("res://assets/ui/rocket-preview.svg")
+	var model: String = {"lasers": "laser", "engines": "engine", "shields": "shield", "rockets": "r-310"}[key]
+	var image := TextureRect.new()
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.add_child(image)
+	StationUi.show_art(image, model, false)
+	systems[key] = image
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	image.offset_left = 24
-	image.offset_right = -12
-	image.offset_bottom = -12
-	var badge := StationUi.card(picture)
+	var badge := Control.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.add_child(badge)
 	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	badge.offset_left = 0
 	badge.offset_right = 34
 	badge.offset_top = -34
-	badge.offset_bottom = 0
 	boost_icons[key] = art(badge, "prometid", Vector2(30, 30))
+	boost_icons[key].set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	boost_icons[key].texture = null
+	effect_labels[key] = StationUi.heading(rows, "", 16)
+	effect_labels[key].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	effect_labels[key].mouse_filter = Control.MOUSE_FILTER_IGNORE
 	reserve_labels[key] = StationUi.text(rows, "", 17, StationUi.MUTED)
 	reserve_labels[key].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	reserve_labels[key].mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -297,6 +420,7 @@ func select_tab(key: String) -> void:
 func select_output(key: String) -> void:
 	if ResourceBoosts.RECIPES.has(key):
 		output = key
+		tree.queue_redraw()
 		refine_amount.value = 1
 
 
@@ -360,7 +484,7 @@ func fit_window() -> void:
 
 
 func open() -> void:
-	if not StationUi.can_open(sector, false):
+	if not StationUi.can_open(sector):
 		return
 	if sector.main_menu.route_page("refining"):
 		return
@@ -384,37 +508,68 @@ func _process(_delta: float) -> void:
 		return
 	update_upgrade_limit()
 	var blocked := StationUi.blocker(sector)
-	var refining_blocked := StationUi.blocker(sector, false)
-	cargo_summary.text = "CARGO %d / %d" % [CargoResources.units(sector.cargo), sector.cargo_capacity]
-	for key: String in counts:
-		counts[key].text = "CARGO %d" % int(sector.cargo.get(key.get_slice(":", 1), 0))
+	cargo_summary.text = "CARGO  %s / %s" % [UiKit.number(CargoResources.units(sector.cargo)), UiKit.number(sector.cargo_capacity)]
+	refresh_recipe(blocked)
+	refresh_boosts(blocked)
+	status.text = blocked if not blocked.is_empty() else sector.session.combat.station_message
+	status.visible = not status.text.is_empty()
+
+
+func refresh_recipe(blocked: String) -> void:
+	var quantity := int(refine_amount.value)
+	var plan := ResourceBoosts.refining_plan(sector.cargo, output, quantity)
+	if auto_refined != plan["intermediates"]:
+		auto_refined = plan["intermediates"]
+		tree.queue_redraw()
 	for key: String in resource_cards:
 		resource_cards[key].set_pressed_no_signal(key == output)
-	refine_title.text = "REFINE " + CargoResources.TYPES[output]["name"].to_upper()
-	var ingredients: PackedStringArray = []
-	var plan := ResourceBoosts.refining_plan(sector.cargo, output, int(refine_amount.value))
-	for key: String in CargoResources.TYPES:
-		if plan["consumed"].has(key):
-			ingredients.append("%d %s  /  %d held" % [plan["consumed"][key], CargoResources.TYPES[key]["name"], sector.cargo.get(key, 0)])
+		var count := counts["RefiningTree:" + key]
+		var held := int(sector.cargo.get(key, 0))
+		var needed := int(plan["consumed"].get(key, 0))
+		var color := StationUi.MUTED if needed == 0 else (FlightHud.GREEN if held >= needed else FlightHud.RED)
+		count.text = "%s / %s" % [UiKit.number(held), UiKit.number(needed)] if needed > 0 else UiKit.number(held) + " held"
+		if count.get_theme_color("font_color") != color:
+			count.add_theme_color_override("font_color", color)
+		if ingredient_counts.has(key):
+			var figure := ingredient_counts[key]
+			figure.get_parent().visible = needed > 0
+			figure.text = count.text
+			if figure.get_theme_color("font_color") != color:
+				figure.add_theme_color_override("font_color", color)
+	refine_title.text = "%s × %s" % [UiKit.number(quantity), CargoResources.TYPES[output]["name"]]
+	show_resource(output_stage, output_art, output)
 	var intermediates: PackedStringArray = []
-	for key: String in plan["intermediates"]:
-		intermediates.append("%d %s" % [plan["intermediates"][key], CargoResources.TYPES[key]["name"]])
+	for key: String in auto_refined:
+		intermediates.append("%s %s" % [UiKit.number(auto_refined[key]), CargoResources.TYPES[key]["name"]])
 	var maximum := ResourceBoosts.maximum(sector.cargo, output)
-	recipe.text = "CONSUMES\n" + "\n".join(ingredients) + ("\n\nAUTO-REFINES\n" + " + ".join(intermediates) if not intermediates.is_empty() else "") + "\nPRODUCES\n%d %s\nMaximum now: %d" % [int(refine_amount.value), CargoResources.TYPES[output]["name"], maximum]
-	refine_button.text = "REFINE %d UNITS" % int(refine_amount.value)
-	refine_button.disabled = not refining_blocked.is_empty() or int(refine_amount.value) > maximum
-	refine_button.tooltip_text = refining_blocked if not refining_blocked.is_empty() else ("Not enough ingredients." if refine_button.disabled else "Consume these ingredients and add the selected output to cargo.")
+	maximum_label.text = "MAX  " + UiKit.number(maximum)
+	var note := "AUTO-REFINES   " + " + ".join(intermediates) if not intermediates.is_empty() else ""
+	if quantity > maximum:
+		note += ("\n" if not note.is_empty() else "") + "Not enough ingredients."
+	recipe.text = note
+	recipe.modulate = FlightHud.RED if quantity > maximum else StationUi.MUTED
+	recipe.visible = not recipe.text.is_empty()
+	refine_button.text = "REFINE %s %s" % [UiKit.number(quantity), "UNIT" if quantity == 1 else "UNITS"]
+	refine_button.disabled = not blocked.is_empty() or int(refine_amount.value) > maximum
+	refine_button.tooltip_text = blocked if not blocked.is_empty() else ("Not enough ingredients." if refine_button.disabled else "Consume these ingredients and add the selected output to cargo.")
+
+
+func refresh_boosts(blocked: String) -> void:
 	var boosts := sector.player.resource_boosts
 	highlight_drop_targets()
 	for key: String in groups:
 		groups[key].set_pressed_no_signal(key == group)
+		var effect := float(ResourceBoosts.BONUSES[resource].get(key, 0.0))
+		effect_labels[key].text = "+%d%%" % roundi(effect * 100) if effect > 0 else "INCOMPATIBLE"
+		effect_labels[key].modulate = FlightHud.GREEN if effect > 0 else StationUi.MUTED
 	for key: String in upgrade_cards:
 		upgrade_cards[key].set_pressed_no_signal(key == resource)
+		counts["UpgradeCards:" + key].text = UiKit.number(sector.cargo.get(key, 0)) + " held"
 	for key: String in reserve_labels:
 		var left := ResourceBoosts.remaining(boosts, key)
 		var entry: Dictionary = boosts.get(key, {})
-		var remaining_text := "%d rounds" % int(left) if key in ["lasers", "rockets"] else "%d:%02d remaining" % [int(ceil(left)) / 60, int(ceil(left)) % 60]
-		reserve_labels[key].text = remaining_text + "\n+%d%% boost" % roundi(ResourceBoosts.bonus(boosts, key) * 100) if left > 0 else ("0 rounds" if key in ["lasers", "rockets"] else "0:00 remaining")
+		var remaining_text := reserve_text(key, left)
+		reserve_labels[key].text = remaining_text + "\n+%d%% boost" % roundi(ResourceBoosts.bonus(boosts, key) * 100) if left > 0 else remaining_text
 		var active_resource: String = entry.get("resource", "") if left > 0 else ""
 		var icon_path := "res://assets/ui/resources/%s.png" % active_resource
 		if active_resource.is_empty():
@@ -429,14 +584,30 @@ func _process(_delta: float) -> void:
 		replace_warning.button_pressed = false
 		last_replacement = signature
 	replace_warning.visible = replacement
-	upgrade_title.text = ResourceBoosts.GROUPS[group].to_upper() + " +%d%%" % roundi(percent * 100)
+	upgrade_title.text = ResourceBoosts.GROUPS[group].to_upper() + "  +%d%%" % roundi(percent * 100)
 	var amount := int(upgrade_amount.value)
-	upgrade_description.text = "%s\n\n%s\n\n%s" % [CargoResources.TYPES[resource]["name"], ("Adds %d boosted rounds. Each installed laser uses one round per shot; the final volley may be partly boosted." % (amount * 10) if group == "lasers" else "Adds %d minutes at the same bonus." % (amount * 10)), ("WARNING: applying this resource discards the current boost's remaining rounds or time." if replacement else "Applying the same resource extends its reserve. The percentage does not stack.")]
-	if group == "rockets":
-		upgrade_description.text = "%s\n\nAdds %d boosted rockets. Single rockets and each launcher rocket use one round when fired, including misses. A final volley may be partly boosted.\n\n%s" % [CargoResources.TYPES[resource]["name"], amount * 10, ("WARNING: applying this resource discards the current boost's remaining rounds." if replacement else "Applying the same resource extends its reserve. The percentage does not stack.")]
+	var current := ResourceBoosts.remaining(boosts, group)
+	var added := amount * (ResourceBoosts.ROUNDS_PER_UNIT if group in ["lasers", "rockets"] else ResourceBoosts.SECONDS_PER_UNIT)
+	current_reserve.text = reserve_text(group, current)
+	new_reserve.text = reserve_text(group, added + (0.0 if replacement else current)) if percent > 0 and amount > 0 else "-"
+	if boost_art.texture != systems[group].texture:
+		boost_art.texture = systems[group].texture
+		boost_art.material = systems[group].material
+		# The equipment atlas has studio padding that the rocket PNG lacks.
+		boost_art.offset_top = 0 if group == "rockets" else -20
+		boost_art.offset_bottom = 0 if group == "rockets" else 14
+	show_resource(boost_stage, boost_resource, resource)
+	boost_name.text = CargoResources.TYPES[resource]["name"].to_upper()
+	var usage := "Timed boosts pause while offline."
+	if group == "lasers":
+		usage = "Each installed laser uses one round per shot. A final volley may be partly boosted."
+	elif group == "rockets":
+		usage = "Single and launcher shots use boosted rockets even on misses. A final volley may be partly boosted."
+	upgrade_description.modulate = StationUi.MUTED if not replacement else FlightHud.RED
+	upgrade_description.text = usage + "\n" + ("WARNING: Applying this resource discards the remaining boost." if replacement else "The same resource extends the reserve without increasing the bonus.")
 	if percent <= 0:
 		upgrade_title.text = ResourceBoosts.GROUPS[group].to_upper()
-		upgrade_description.text = "%s cannot boost %s.\n\nDrag this resource onto compatible equipment, or choose a different resource." % [CargoResources.TYPES[resource]["name"], ResourceBoosts.GROUPS[group].to_lower()]
+		upgrade_description.text = "%s cannot boost %s. Drag onto compatible equipment or choose another resource." % [CargoResources.TYPES[resource]["name"], ResourceBoosts.GROUPS[group].to_lower()]
 	var reason := blocked
 	if reason.is_empty() and percent <= 0:
 		reason = "That resource cannot boost this equipment."
@@ -444,21 +615,22 @@ func _process(_delta: float) -> void:
 		reason = "Not enough of this resource in cargo."
 	if reason.is_empty() and replacement and not replace_warning.button_pressed:
 		reason = "Confirm replacement to discard the current boost."
+	boost_blocker.text = reason
+	boost_blocker.visible = not reason.is_empty() and blocked.is_empty() and percent > 0 and (not replacement or amount < 1)
 	upgrade_button.disabled = not reason.is_empty()
 	upgrade_button.tooltip_text = reason
 	upgrade_button.text = "REPLACE BOOST" if replacement else "APPLY BOOST"
-	var page_blocker := refining_blocked if page == "refining" else blocked
-	status.text = page_blocker if not page_blocker.is_empty() else sector.session.combat.station_message
 
 
-func text_area(parent: Node) -> VBoxContainer:
-	# Longer recipes scroll inside the detail card instead of resizing the page.
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	parent.add_child(scroll)
-	var rows := VBoxContainer.new()
-	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(rows)
-	return rows
+func show_resource(stage: Stage, image: TextureRect, key: String) -> void:
+	stage.tint = CargoResources.TYPES[key]["color"]
+	var path := "res://assets/ui/resources/%s.png" % key
+	if image.texture.resource_path != path:
+		image.texture = load(path)
+
+
+func reserve_text(key: String, remaining: float) -> String:
+	if key in ["lasers", "rockets"]:
+		return UiKit.number(int(remaining)) + (" round" if remaining == 1 else " rounds")
+	var seconds := ceili(remaining)
+	return "%s:%02d min" % [UiKit.number(seconds / 60), seconds % 60]

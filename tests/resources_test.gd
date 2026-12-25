@@ -107,11 +107,11 @@ func run() -> void:
 	client.shop.cargo_page.show()
 	await settle()
 	await screenshot(client, "resources-full-hold")
-	check(client.shop.sell_all.text.contains("8140 CR") and not client.shop.sell_all.disabled, "Cargo panel displays exact value and enables selling")
-	for reason in ["distance", "speed", "damage", "life"]:
-		ship.position = location if reason == "distance" else combat.records[id]["spawn"]
-		ship.velocity = Vector3(10, 0, 0) if reason == "speed" else Vector3.ZERO
-		ship.time_since_hit = 0 if reason == "damage" else 5
+	check(client.shop.cargo_value.text == "8,140 CR" and client.shop.sell_all.text == "SELL ALL" and not client.shop.sell_all.disabled, "Cargo panel displays exact value and enables selling")
+	ship.position = location
+	ship.velocity = Vector3.ZERO
+	for reason in ["dead", "life"]:
+		ship.alive = reason != "dead"
 		await request(client, 1, "sell", "all", "", "", 99 if reason == "life" else 1)
 		check(store.pilots["pilot0"]["equipment"]["revision"] == 0 and CargoResources.units(store.pilots["pilot0"]["cargo"]["starter"]) == 400, "Server rejects sale for " + reason)
 	ship.time_since_hit = 5
@@ -119,7 +119,8 @@ func run() -> void:
 	check(client.session.combat.station_message.contains("Unknown"), "Unknown resource grants no money")
 	var balance: int = store.pilots["pilot0"]["credits"]
 	await request(client, 1, "sell", "duranium", "", "", 1)
-	check(client.cargo == {"endurium": 399} and store.pilots["pilot0"]["credits"] == balance + 160, "Individual sale credits the exact price and preserves other resources")
+	check(client.cargo == {"endurium": 399} and store.pilots["pilot0"]["credits"] == balance + 160, "Individual sale credits the exact price away from the station and preserves other resources")
+	ship.position = combat.records[id]["spawn"]
 	await request(client, 1, "sell", "duranium", "", "", 1)
 	check(store.pilots["pilot0"]["credits"] == balance + 160, "Duplicate sale pays only once")
 	client.shop.sell_all.pressed.emit()
@@ -217,7 +218,8 @@ func check_resource_shop(server: Sector, client: Sector) -> void:
 		check(shop.sells[resource].get_global_rect().end.x <= shop.get_global_rect().end.x and shop.sells[resource].get_global_rect().end.y <= shop.get_global_rect().end.y, "%s sale control stays inside the shop" % resource)
 	await screenshot(client, "resource-shop")
 	await click_control(client, shop.decreases["seprom"])
-	check(shop.selected["seprom"] == 9 and shop.totals["seprom"].text == "5760 CR", "Real minus-button input updates quantity and exact proceeds")
+	check(shop.held["seprom"].text == "10" and shop.cargo_value.text == UiKit.credits(CargoResources.value(client.cargo)), "The held amount and full hold valuation stay independent of the sale quantity")
+	check(shop.selected["seprom"] == 9 and shop.totals["seprom"].text == "5,760 CR", "Real minus-button input updates quantity and exact proceeds")
 	await click_control(client, shop.increases["seprom"])
 	check(shop.selected["seprom"] == 10 and shop.increases["seprom"].disabled, "Plus button stops at held quantity")
 	await click_control(client, shop.quantities["seprom"])
@@ -242,7 +244,7 @@ func check_resource_shop(server: Sector, client: Sector) -> void:
 	key.pressed = true
 	client.get_viewport().push_input(key)
 	await settle()
-	check(shop.totals["seprom"].text == "1920 CR", "Editable quantity updates the sale total")
+	check(shop.totals["seprom"].text == "1,920 CR", "Editable quantity updates the sale total")
 	client.session.combat.station_pending = true
 	await settle()
 	check(shop.sells["seprom"].disabled and shop.increases["seprom"].disabled and not shop.quantities["seprom"].editable, "Pending server reply blocks quantity changes and further sales")
@@ -253,7 +255,7 @@ func check_resource_shop(server: Sector, client: Sector) -> void:
 		check(store.pilots["pilot0"]["credits"] == 1000 and store.pilots["pilot0"]["cargo"]["starter"] == hold and store.pilots["pilot0"]["equipment"]["revision"] == revision, "Reject malformed or unavailable amount: " + subject)
 	await click_control(client, shop.sells["seprom"])
 	check(client.cargo["seprom"] == 7 and client.credits == 2920 and store.pilots["pilot0"]["cargo"]["starter"]["seprom"] == 7, "Selected-quantity button saves and replicates exactly three sold units")
-	check(shop.selected["seprom"] == 3 and shop.held["seprom"].text == "7 held", "Partial sale preserves the smaller selection and updates held amount")
+	check(shop.selected["seprom"] == 3 and shop.held["seprom"].text == "7", "Partial sale preserves the smaller selection and updates held amount")
 	await request(client, revision + 1, "sell", "seprom:3")
 	check(client.credits == 2920 and client.cargo["seprom"] == 7, "Repeated partial sale cannot pay twice")
 	shop.set_quantity("seprom", 999)

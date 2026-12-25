@@ -230,7 +230,7 @@ func fit_window() -> void:
 
 
 func open() -> void:
-	if not StationUi.can_open(sector, false):
+	if not StationUi.can_open(sector):
 		return
 	if sector.main_menu.route_page("research"):
 		return

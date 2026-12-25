@@ -165,15 +165,43 @@ func tour_console() -> void:
 	await wait(0.5)
 
 
+## Stage the private offer locally without sending a trade request.
+func trade_preview() -> void:
+	var combat := sector.session.combat
+	var previous := combat.trade_state
+	var trade := sector.equipment_menu.trade_menu
+	combat.trade_state = {
+		"partner": "Wingmate", "joined": true, "inviter": true, "other_confirmed": true,
+		"own": {"items": [] if starter else ["store-0", "spare-2"], "credits": 0 if starter else 15000},
+		"other": {"items": [{"model": "rep-1"}, {"model": "sg3n-b01"}], "credits": 2000},
+	}
+	trade.show()
+	trade.refresh()
+	await capture("player-trade")
+	trade.hide()
+	combat.trade_state = previous
+
+
 func tour_pages(menu: MainMenu) -> void:
 	menu.show_home()
 	await capture("overview", 1.2)
 	menu.select_page("hangar")
 	await capture("hangar", 1.2)
+	if wanted("player-trade"):
+		await trade_preview()
 	menu.select_page("quests")
 	var board := sector.hud.quests
 	board.show_story()
 	await capture("quests-story")
+	if not starter and wanted("quests-last-light"):
+		var inventory := sector.session.combat.inventory
+		var saved: Dictionary = inventory["story"]
+		inventory["story"] = {"step": Story.index("old_orders"), "progress": 0}
+		board.show_story()
+		await capture("quests-last-light")
+		check(board.location_chip.text.begins_with("M5 ") and board.story_portrait.texture == StorySites.portrait("vale"), "Last Light has Ana Vale's portrait and chart code")
+		inventory["story"] = saved
+		board.show_story()
 	board.filter_contracts(false)
 	await capture("quests-contracts")
 	if wanted("quests-contracts"):
@@ -184,23 +212,56 @@ func tour_pages(menu: MainMenu) -> void:
 		var aa := RenderPipeline.preview_msaa(board.get_viewport())
 		check(preview.msaa_3d == (Viewport.MSAA_DISABLED if aa == Viewport.MSAA_DISABLED else Viewport.MSAA_4X), "The hunt target respects graphics quality")
 		for entry: QuestBoard.Entry in board.contract_choices.values():
+			if not board.story_scroll.get_global_rect().intersects(entry.get_global_rect()):
+				continue
 			check(entry.still != null and entry.still.render_target_update_mode in [SubViewport.UPDATE_ONCE, SubViewport.UPDATE_DISABLED], "Hunt cards reuse a still frame")
 	board.filter_contracts(true)
 	await capture("quests-my-hunts")
 	board.filter_contracts(false)
 	board.select_contract("heavy")
 	await capture("quests-heavy")
+	for offer: String in board.contract_choices:
+		if offer in ["scout", "sentinel", "heavy"] or not wanted("quests-" + offer):
+			continue
+		board.select_contract(offer)
+		var row := board.contract_choices[offer]
+		board.story_scroll.ensure_control_visible(row)
+		await capture("quests-" + offer)
+		check(row.still != null and board.location_chip.text.begins_with(HuntingContracts.sector_code(offer) + " "), "The %s hunt has a thumbnail and sector" % offer)
 	board.select_contract("scout")
 	board.side.open()
+	if wanted("quests-side"):
+		await process_frame
+		await process_frame
 	await capture("quests-side")
 	if wanted("quests-side"):
 		check(board.contract_preview.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "A hidden hunt target stops rendering")
+		check(board.story_scroll.get_v_scroll_bar().max_value <= maxf(board.story_scroll.size.y, board.offers.get_combined_minimum_size().y) + 1, "The side list clears the previous hunt scroll range")
 	board.show_story()
 	menu.select_page("shop")
 	await capture("shop-weapons")
 	for id: String in sector.shop.categories:
 		sector.shop.select_category(id)
 		await capture("shop-" + id)
+		if id == "ammo" and wanted("shop-bulk"):
+			sector.shop.select_model("x3")
+			sector.shop.set_purchase_quantity(Ammunition.MAX_PURCHASE_BATCHES)
+			await capture("shop-bulk")
+		if id == "ships" and wanted("shop-owned"):
+			sector.shop.select_model("liberator")
+			await capture("shop-owned")
+		if id == "ships" and wanted("shop-longwake"):
+			sector.shop.select_model("piranha")
+			await capture("shop-longwake")
+		if id == "extras" and wanted("shop-controller"):
+			sector.shop.select_model("ammo-cpu")
+			await process_frame
+			sector.shop.grid.get_parent().ensure_control_visible(sector.shop.cards["ammo-cpu"])
+			await capture("shop-controller")
+			sector.shop.select_model("rep-1")
+		if id == "weapons" and wanted("shop-tier"):
+			sector.shop.select_model("lf-3")
+			await capture("shop-tier")
 	sector.shop.select_category("all")
 	menu.select_page("cargo")
 	await capture("cargo")
@@ -208,6 +269,15 @@ func tour_pages(menu: MainMenu) -> void:
 	for tab: String in sector.resource_workshop.tabs:
 		sector.resource_workshop.select_tab(tab)
 		await capture("refining-" + tab)
+		if tab == "refining" and wanted("refining-chain"):
+			sector.resource_workshop.select_output("promerium")
+			sector.resource_workshop.refine_amount.value = 6
+			await capture("refining-chain")
+			sector.resource_workshop.select_output("prometid")
+		if tab == "update" and wanted("refining-engines"):
+			sector.resource_workshop.select_group("engines")
+			await capture("refining-engines")
+			sector.resource_workshop.select_group("lasers")
 	menu.select_page("skylab")
 	await capture("foundry", 1.2)
 	for id: String in ["promeriumRefinery", "storage", "transport"]:

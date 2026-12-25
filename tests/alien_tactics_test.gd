@@ -44,6 +44,11 @@ func run() -> void:
 		pilot.map_id = info.map
 		arena.map_rosters[pilot.map_id] = {}
 		pattern(info.boss)
+	pilot.map_id = SectorMaps.LAST_LIGHT
+	arena.map_rosters[pilot.map_id] = {}
+	needles()
+	grafter()
+	custodian()
 	arena.free()
 	combat.free()
 	session.free()
@@ -271,3 +276,166 @@ func pattern(kind: String) -> void:
 		boss.tick_combat(DT)
 		boss.fly(DT, pilot, Vector3.ZERO)
 	check(pilot.hull == before, "%s cannot track a sidestep through its volley" % kind)
+
+
+func step(ship: Alien, ticks: int, target: Pilot = pilot) -> void:
+	for tick in ticks:
+		ship.tick_combat(DT)
+		ship.fly(DT, target, Vector3.ZERO)
+
+
+func retire(ship: Alien) -> void:
+	arena.map_rosters[ship.map_id].erase(ship.alien_id)
+	ship.free()
+	pilot.velocity = Vector3.ZERO
+	pilot.reset_health()
+
+
+func needles() -> void:
+	var pair: Array[Alien] = [spawn("Needle", 700), spawn("Needle", 701)]
+	pilot.position = pair[0].position + Vector3.FORWARD * 195.0
+	var reach := [Vector2.ZERO, Vector2.ZERO] # Furthest left and right of the line of approach.
+	var opposed := 0
+	for tick in 60 * 10:
+		for index in 2:
+			step(pair[index], 1)
+			var side := pair[index].position.x - pair[index].home_position.x
+			reach[index] = Vector2(minf(reach[index].x, side), maxf(reach[index].y, side))
+		if (pair[0].position.x - pair[0].home_position.x) * (pair[1].position.x - pair[1].home_position.x) < 0.0:
+			opposed += 1
+	for index in 2:
+		check(reach[index].x < -45.0 and reach[index].y > 45.0, "Needle %d sweeps to one flank, then reverses to the other" % index)
+		check(pair[index].life == 0 and pair[index].available(), "A Needle sweep stays inside the leash")
+	check(opposed > 540, "Two Needles work opposite flanks")
+	check(pilot.hull < pilot.max_hull, "Needles fire while they sweep")
+	check(pair[0].position.distance_to(pilot.position) > 100.0, "Needles hold off instead of ramming")
+	for ship in pair:
+		retire(ship)
+
+
+func grafter() -> void:
+	var speeds: Array[float] = []
+	var volleys: Array[int] = []
+	for bare: bool in [false, true]:
+		var ship := spawn("Grafter", 702)
+		pilot.position = ship.position + Vector3.FORWARD * 260.0
+		var shots := [0]
+		ship.fired.connect(func(_from: Vector3, _to: Vector3, _hostile: bool) -> void: shots[0] += 1)
+		if bare:
+			ship.shield = 0.0
+		var top := 0.0
+		for tick in 60 * 4:
+			ship.time_since_hit = 0.0 # Keep the shield from recharging.
+			step(ship, 1)
+			top = maxf(top, ship.velocity.length())
+		speeds.append(top)
+		volleys.append(shots[0])
+		if bare:
+			ship.shield = 1.0
+			step(ship, 60)
+			check(ship.velocity.length() > 12.0, "A recharging Grafter gets its speed back")
+		retire(ship)
+	check(is_equal_approx(speeds[0], 16.0) and is_equal_approx(speeds[1], 8.0), "Breaking the shield halves the Grafter's speed")
+	check(volleys[0] == 5 and volleys[1] == 3, "Breaking the shield halves the Grafter's fire rate")
+	var guard := spawn("Grafter", 703)
+	pilot.position = guard.position + Vector3.FORWARD * 180.0
+	var rock := boulder(guard.position + Vector3.FORWARD * 90.0)
+	step(guard, 1)
+	check(guard.tactics.sidestep > 0.0 and pilot.hull == pilot.max_hull, "A blocked Grafter looks for another angle")
+	rock.free()
+	retire(guard)
+
+
+func boulder(at: Vector3) -> StaticBody3D:
+	var rock := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = SphereShape3D.new()
+	shape.shape.radius = 6.0
+	rock.add_child(shape)
+	rock.position = at
+	arena.add_child(rock)
+	return rock
+
+
+func custodian() -> void:
+	var ship := spawn("Custodian", 704)
+	var home := ship.position
+	pilot.position = home + Vector3.FORWARD * 240.0
+	var shots: Array[int] = []
+	var clock := [0]
+	ship.fired.connect(func(_from: Vector3, _to: Vector3, _hostile: bool) -> void: shots.append(clock[0]))
+	step(ship, 1)
+	check(ship.blooming, "Custodian warns as soon as it has a shot")
+	step(ship, 30) # It may coast to a stop first.
+	var post := ship.position
+	for tick in range(31, 60 * 6):
+		clock[0] = tick
+		step(ship, 1)
+		if ship.blooming:
+			check(ship.position.is_equal_approx(post), "Custodian stands still from warning to last shot")
+		else:
+			check(shots.size() == 3, "Custodian closes after exactly three shots")
+			break
+	check(shots.size() == 3 and absi(shots[0] - 120) <= 1, "The first shot comes two seconds after the warning")
+	check(shots.size() == 3 and absi(shots[2] - shots[0] - 48) <= 2, "The burst keeps its 0.4 second beat")
+	var closed := 0
+	while not ship.blooming and closed < 600:
+		closed += 1
+		step(ship, 1)
+	check(absi(closed - 168) <= 1 and shots.size() == 3, "A 2.8 second reload separates the warnings")
+
+	# Each cancel rule, one shot into the burst.
+	var other := Pilot.new()
+	other.render_enabled = false
+	other.map_id = pilot.map_id
+	other.position = pilot.position + Vector3.RIGHT * 20.0
+	arena.add_child(other)
+	for rule: String in ["cover", "range", "another pilot"]:
+		pilot.position = ship.position + Vector3.FORWARD * 200.0
+		pilot.reset_health()
+		ship.reset_encounter()
+		shots.clear()
+		while shots.is_empty() and clock[0] < 10000:
+			clock[0] += 1
+			step(ship, 1)
+		check(ship.blooming and shots.size() == 1, "Custodian is mid-burst before losing its target to " + rule)
+		var rock: StaticBody3D
+		var target := pilot
+		match rule:
+			"cover": rock = boulder(ship.position + Vector3.FORWARD * 90.0)
+			"range": pilot.position = ship.position + Vector3.FORWARD * 300.0
+			"another pilot": target = other
+		var held := ship.position
+		step(ship, 1, target)
+		check(not ship.blooming, "Custodian closes when it loses its target to " + rule)
+		check(ship.tactics.sidestep == 0.0, "Custodian never hunts for an angle around " + rule)
+		if rule == "cover":
+			step(ship, 120)
+			check(shots.size() == 1 and ship.position.distance_to(held) < 1.0, "Cover keeps a Custodian silent and in place")
+			rock.free()
+		elif rule == "range":
+			pilot.position = ship.position + Vector3.FORWARD * 200.0
+		for tick in 110:
+			step(ship, 1, target)
+		check(shots.size() == 1, "A new two-second warning follows losing a target to " + rule)
+		for tick in 60:
+			step(ship, 1, target)
+		check(shots.size() > 1, "Custodian fires again after that warning")
+	other.free()
+
+	# The leash margin may not drag an open Custodian home.
+	ship.reset_encounter()
+	ship.position = home + Vector3.FORWARD * (float(ship.tuning()["leash"]) - 1.0)
+	pilot.position = ship.position + Vector3.FORWARD * 200.0
+	pilot.reset_health()
+	var edge := ship.position
+	step(ship, 100)
+	check(ship.blooming and ship.position.distance_to(edge) < 0.1, "Custodian holds its burst at the edge of its leash")
+	var life := ship.life
+	step(ship, 1, null)
+	pilot.position = home + Vector3.FORWARD * 3000.0
+	pilot.alive = false
+	step(ship, 1, null)
+	check(ship.returning and not ship.blooming and ship.life == life + 1, "Retreat closes the petals")
+	pilot.alive = true
+	retire(ship)

@@ -7,13 +7,18 @@ uniform float spin = 0.06;
 // Completion bursts drive this from 0 to 1; negative values draw the idle gate.
 instance uniform float burst = -1.0;
 varying float proximity;
+varying float glare;
 
 void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
 	float scale = length(MODEL_MATRIX[0].xyz);
 	vec3 world = center + (INV_VIEW_MATRIX[0].xyz * VERTEX.x + INV_VIEW_MATRIX[1].xyz * VERTEX.y) * scale;
 	// Fade while flying through so the gate never floods the view.
-	proximity = smoothstep(scale * 0.3, scale * 1.2, length(INV_VIEW_MATRIX[3].xyz - center));
+	float eye = length(INV_VIEW_MATRIX[3].xyz - center);
+	proximity = smoothstep(scale * 0.3, scale * 1.2, eye);
+	// Pilots finish large gates from inside them, where the soft core of a
+	// completion burst covers the screen. Only small or distant ones flash.
+	glare = smoothstep(scale * 0.5, scale * 2.0, eye);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 }
 
@@ -34,10 +39,10 @@ void fragment() {
 	vec3 hot = mix(tint.rgb, vec3(1.0, 0.97, 0.88), 0.75);
 	if (burst >= 0.0) {
 		float wave = band(r, mix(0.35, 0.98, burst), 0.035) * (1.0 - burst);
-		float flash = exp(-r * r * 14.0) * pow(1.0 - burst, 3.0);
+		float flash = exp(-r * r * 14.0) * pow(1.0 - burst, 3.0) * glare;
 		ALBEDO = mix(tint.rgb, hot, flash);
-		// Stay readable but restrained for the pilot completing the objective at its center.
-		ALPHA = (wave * 1.4 + flash * 1.2) * mix(0.3, 1.0, proximity);
+		// The ring stays readable but restrained for the pilot at its center.
+		ALPHA = wave * 1.4 * mix(0.3, 1.0, proximity) + flash * 1.2;
 	} else {
 		float hoop = band(r, 0.72, 0.010);
 		float halo = band(r, 0.72, 0.075);

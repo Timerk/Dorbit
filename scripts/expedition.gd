@@ -11,7 +11,19 @@ const SEARCH := 6
 const LEG_COUNT := 3
 const ROUTES_PER_ATTACK := 2
 const ADVANCED := 3
-const SUPPLIES := [{}, {"prometid": 18, "duranium": 12}, {"promerium": 5}, {"seprom": 2}]
+const SUPPLIES := {0: {}, 1: {"prometid": 18, "duranium": 12}, 2: {"promerium": 5}, 3: {"seprom": 2}, S.LAST_LIGHT: {"seprom": 4}}
+
+
+static func empty_stages() -> PackedByteArray:
+	var stages := PackedByteArray()
+	stages.resize(SectorMaps.MAPS.size())
+	return stages
+
+
+# Legacy ledgers have four counters. Extend both only on the first M5 circuit.
+static func counter(data: Dictionary, key: String, map: int) -> int:
+	var slot := S.ledger_slot(map)
+	return int(data[key][slot]) if slot < data[key].size() else 0
 
 
 static func state(equipment: Dictionary) -> Dictionary:
@@ -19,23 +31,25 @@ static func state(equipment: Dictionary) -> Dictionary:
 
 
 static func valid(data: Variant) -> bool:
-	if not data is Dictionary or data.size() != BLANK.size() + int(data.has("memories")) or not Skylab.integer(data.get("memories", 0), 0, 15):
+	if not data is Dictionary or data.size() != BLANK.size() + int(data.has("memories")) or not Skylab.integer(data.get("memories", 0), 0, 31):
 		return false
 	for field in ["archive", "signals"]:
-		if not Skylab.integer(data.get(field), 0, 65535):
+		if not Skylab.integer(data.get(field), 0, 1048575):
 			return false
-	if not Skylab.integer(data.get("intel"), 0, 16) or (int(data["archive"]) & ~int(data["signals"])) != 0:
+	if not Skylab.integer(data.get("intel"), 0, 20) or (int(data["archive"]) & ~int(data["signals"])) != 0:
 		return false
 	for field in ["routes", "repairs"]:
-		if not data.get(field) is Array or data[field].size() != S.HUBS.size():
+		if not data.get(field) is Array or data[field].size() not in [4, S.HUBS.size()]:
 			return false
 		for value: Variant in data[field]:
 			if not Skylab.integer(value, 0, PilotStore.MAX_CREDITS):
 				return false
+	if data["routes"].size() != data["repairs"].size():
+		return false
 	var count := 0
-	for map in S.HUBS.size():
+	for map: int in S.HUBS:
 		var found := S.surveyed(data, map)
-		if found < S.SLOTS and data["routes"][map] > 0:
+		if found < S.SLOTS and counter(data, "routes", map) > 0:
 			return false
 		count += found
 	return count == data["intel"]
@@ -44,22 +58,22 @@ static func valid(data: Variant) -> bool:
 ## Completed missions cannot be spent, traded or undone. No separate shared
 ## save can get ahead of the checkpoint that paid for a construction stage.
 static func stages(pilots: Dictionary) -> PackedByteArray:
-	var result := PackedByteArray([0, 0, 0, 0])
-	var sorties := [0, 0, 0, 0]
-	var repairs := [0, 0, 0, 0]
+	var result := empty_stages()
+	var sorties := {}
+	var repairs := {}
 	var furthest := 0
 	for pilot: Dictionary in pilots.values():
 		var equipment: Dictionary = pilot["equipment"]
 		furthest = maxi(furthest, int(Story.state(equipment)["step"]))
 		var journal := state(equipment)
-		for map in S.HUBS.size():
-			sorties[map] += floori(float(journal["routes"][map]) / LEG_COUNT)
-			repairs[map] += int(journal["repairs"][map])
+		for map: int in S.HUBS:
+			sorties[map] = int(sorties.get(map, 0)) + counter(journal, "routes", map) / LEG_COUNT
+			repairs[map] = int(repairs.get(map, 0)) + counter(journal, "repairs", map)
 	for index in furthest:
 		var step := Story.STEPS[index]
 		if step.has("build"):
 			result[step["map"]] = step["build"]
-	for map in S.HUBS.size():
+	for map: int in S.HUBS:
 		if result[map] == 2 and sorties[map] >= (repairs[map] + 1) * ROUTES_PER_ATTACK:
 			result[map] = 3
 	return result
@@ -70,7 +84,7 @@ static func route_target(data: Dictionary, map: int, stage: int) -> int:
 		return BEACON
 	if stage != 2 or S.surveyed(data, map) < S.SLOTS:
 		return -1
-	var progress := int(data["routes"][map])
+	var progress := counter(data, "routes", map)
 	var leg := progress % LEG_COUNT
 	if leg == 2:
 		return HUB
@@ -141,30 +155,34 @@ static func complete(pilot: Dictionary, map: int, slot: int, stage: int) -> Stri
 	var points := 0
 	var message := ""
 	if slot == SEARCH and not S.recovered(data, map):
-		data["memories"] = int(data.get("memories", 0)) | (1 << map)
+		data["memories"] = int(data.get("memories", 0)) | (1 << S.ledger_slot(map))
 		points = 2
-		credits = 2000 * (map + 1)
+		credits = 2000 * (S.ledger_slot(map) + 1)
 		message = "%s  /  Engineering credit discount now %d%%" % [S.MEMORIES[map][2], S.discount(data)]
 	elif slot < S.SLOTS and slot >= 0 and not S.known(data, map, slot):
 		data["signals"] = int(data["signals"]) | S.bit(map, slot)
 		data["archive"] = int(data["archive"]) | S.bit(map, slot)
 		data["intel"] = int(data["intel"]) + 1
 		points = 2 if S.surveyed(data, map) == S.SLOTS else 1
-		credits = 1000 * (map + 1)
+		credits = 1000 * (S.ledger_slot(map) + 1)
 		message = "Archived %s" % name_for(map, slot)
 		if data["intel"] == ADVANCED:
 			message += "  /  Advanced engineering unlocked"
 	elif slot >= 0 and slot == route_target(data, map, stage):
+		var index := S.ledger_slot(map)
+		if index >= data["routes"].size():
+			data["routes"].append(0)
+			data["repairs"].append(0)
 		if stage == 3:
-			data["repairs"][map] = int(data["repairs"][map]) + 1
-			credits = 5000 * (map + 1)
+			data["repairs"][index] = int(data["repairs"][index]) + 1
+			credits = 5000 * (S.ledger_slot(map) + 1)
 			points = 1
 			message = "Interference cleared  /  %s restored" % S.NAMES[map]
 		else:
-			data["routes"][map] = int(data["routes"][map]) + 1
+			data["routes"][index] = int(data["routes"][index]) + 1
 			if slot == HUB:
 				points = 1
-				credits = 12000 * (map + 1)
+				credits = 12000 * (S.ledger_slot(map) + 1)
 				message = "%s complete" % S.TASKS[map]
 				if not SUPPLIES[map].is_empty():
 					var stock: Dictionary = pilot["skylab"]["inventory"]

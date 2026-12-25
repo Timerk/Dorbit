@@ -14,6 +14,7 @@ const VIEWS := {
 	3: [Vector3(620, 160, -260), Vector3(-200, 80, -130), 46],
 	4: [Vector3(900, 60, 700), Vector3(-330, 190, -400), 55],
 	5: [Vector3(0, 260, 1100), Vector3(0, 175, 0), 52],
+	SectorMaps.LAST_LIGHT: [Vector3(900, 60, 700), Vector3(-170, 80, -480), 55],
 	6: [Vector3(260, 70, 420), Vector3(0, 90, 0), 55],
 }
 
