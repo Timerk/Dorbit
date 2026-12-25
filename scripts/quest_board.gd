@@ -383,6 +383,8 @@ func fit_hunts() -> void:
 	var count := maxi(1, floori(available / (132 + gap)))
 	for row: Entry in contract_choices.values():
 		row.custom_minimum_size.y = maxf(132, floorf(available / count) - gap)
+		# One or two accepted hunts keep their row height instead of splitting the column.
+		row.size_flags_vertical = Control.SIZE_FILL
 
 
 func fit_chapter() -> void:
