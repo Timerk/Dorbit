@@ -30,7 +30,7 @@ func run() -> void:
 			check(chart.map_rect(0).size.y >= 280, "Desktop route cards expand with the available chart height")
 		for map: int in SectorMaps.network_maps():
 			check(Rect2(Vector2.ZERO, chart.size).encloses(chart.map_rect(map)), "Image card remains inside the map canvas")
-			check(chart.PICTURES[map].get_width() >= 720, "Every card uses a detailed sector capture")
+			check(UiKit.sector_art(map).get_width() >= 720, "Every card uses a detailed sector capture")
 			for other: int in SectorMaps.network_maps():
 				if map < other:
 					check(not chart.map_rect(map).intersects(chart.map_rect(other)), "Sector images do not overlap")
@@ -45,6 +45,7 @@ func run() -> void:
 			await capture("connected-map-route-preview")
 		await click_at(chart.get_global_transform() * chart.map_rect(3).get_center())
 		check(navigation.waypoint_key == "gate1" and not navigation.overview.visible and not sector.paused, "Clicking M4 from M1 selects the first gate on its route")
+	check_arena_node(navigation.network_plot)
 	# Keyboard selection follows the same travel action as image-card clicks.
 	await tap_key(KEY_M)
 	navigation.tabs.current_tab = 1
@@ -114,6 +115,19 @@ func run() -> void:
 	print("Connected-map flight replay: %d passed, %d failed" % [checks - failures, failures])
 	sector.free()
 	quit(0 if failures == 0 else 1)
+
+
+## An open galaxy gate hangs off M1 until it closes; in its arena it is home.
+func check_arena_node(chart: Control) -> void:
+	check(chart.nodes() == SectorMaps.network_maps(), "Closed galaxy gates stay off the connected maps")
+	sector.open_rift = 5
+	check(chart.nodes() == [0, 1, 2, 3, 5] and chart.hop(5) == 5 and chart.path(5) == [0, 5], "An open galaxy gate is one jump from M1")
+	for map: int in SectorMaps.network_maps():
+		check(not chart.map_rect(map).intersects(chart.map_rect(5)) and Rect2(Vector2.ZERO, chart.size).encloses(chart.map_rect(map)), "The arena leaves M%d clear" % (map + 1))
+	sector.open_rift = -1
+	sector.map_id = 5
+	check(chart.arena_map() == 5 and chart.path(3) == [5, 0, 1, 3] and chart.hop(3) == 0, "Routes out of an arena start at its exit to M1")
+	sector.map_id = 0
 
 
 func check_map_interactions(map: int) -> void:

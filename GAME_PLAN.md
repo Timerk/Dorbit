@@ -453,7 +453,7 @@ shield and hull figures to the aim point. See [the Orbital layout](docs/hud-desi
 
 The sector overview supports direct clicks on contact markers, names and height lines, with hover feedback. A left click selects on release; holding left mouse and dragging at least six pixels rotates the view horizontally and vertically without selecting. Right-mouse drag also rotates. Mouse wheel zooms around the pointer from 0.6× to 3× without requiring a modifier key, with clipping inside the map panel. Reset view restores the original angle, zoom and center. These controls affect presentation only.
 
-M opens a larger sector overview with a rotatable height projection and contact list. Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 30).
+M opens a full-screen navigation page with a rotatable sector chart and a contact list grouped into places, objective, hostiles and pilots. The chart shows the ground plane with distance rings and the flight limit, height stems, the ship's heading and view cone, and a line to the waypoint; the strip below describes the waypoint or the hovered contact. The chart, list, legend and radar share one icon set (see [Map language](docs/menu-design/composition.md#map-language)). Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 30).
 
 ### Death and recovery
 
@@ -1902,9 +1902,10 @@ The user approved an industrial transit gate with segmented titanium and cobalt
 armor, graphite service recesses, wrapped outer conduits, three illuminated power
 modules and an animated cyan vortex. All eight gates use the same client-only
 model with readable front and rear approaches. Their travel and protection rules
-remain the rules above. The Connected maps tab uses pictures captured from each
-actual campaign background, thin routed bidirectional links, a current-sector
-marker and hover route previews. Mouse selection and arrow keys with Enter set
+remain the rules above. The Connected maps tab shows each sector's captured plate
+with its code, tier and alien types, routed bidirectional links, and markers for
+the current sector, the objective and the next gate. Hover or keyboard focus
+previews a route. An open galaxy gate or the current arena hangs off M1. Mouse selection and arrow keys with Enter set
 the same next-gate waypoint. The four-map topology and unrestricted access remain
 unchanged. Authoring files and visual review are in
 `art/gate-review/README.md` in the art archive.

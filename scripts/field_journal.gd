@@ -13,6 +13,7 @@ var marks: Array[Mark] = []
 var report: Label
 var progress: Array[ColorRect] = []
 var headline: Label
+var perk: Label
 var summary: Label
 var action: Button
 var listen: Button
@@ -53,9 +54,9 @@ class Mark extends Control:
 func build(nav: FlightNavigation) -> void:
 	navigation = nav
 	name = "Discovery journal"
-	add_theme_constant_override("separation", 10)
+	add_theme_constant_override("separation", 12)
 	var left := UI.card(self)
-	left.custom_minimum_size.x = 295
+	left.custom_minimum_size.x = 332
 	var column := UI.rows(left, 12)
 	column.add_theme_constant_override("separation", 5)
 	region = OptionButton.new()
@@ -91,9 +92,10 @@ func build(nav: FlightNavigation) -> void:
 		marks.append(mark)
 		button.clip_text = true
 		rows.append(button)
+	perk = UI.text(column, "", 16, UI.MUTED)
 	var right := UI.card(self)
 	right.size_flags_horizontal = SIZE_EXPAND_FILL
-	var details := UI.rows(right, 12)
+	var details := UI.rows(right, 14)
 	banner = Banner.new()
 	details.add_child(banner)
 	banner.size_flags_vertical = SIZE_EXPAND_FILL
@@ -103,13 +105,15 @@ func build(nav: FlightNavigation) -> void:
 	report = UI.heading(report_row, "", 15, FlightHud.CYAN)
 	report.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	report.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	listen = UI.button(report_row, "Listen", listen_to_record)
+	listen = UI.button(report_row, "LISTEN", listen_to_record)
 	summary = UI.text(details, "", 19)
-	summary.custom_minimum_size.y = 90
+	summary.custom_minimum_size.y = 54
 	summary.add_theme_constant_override("line_spacing", 2)
 	action = UI.button(details, "", navigate)
 	UI.primary(action)
 	action.add_theme_font_size_override("font_size", 19)
+	action.size_flags_horizontal = SIZE_SHRINK_END
+	action.custom_minimum_size.x = 440
 
 
 func open_sector(map: int) -> void:
@@ -124,7 +128,7 @@ func refresh() -> void:
 		return
 	var sector := navigation.sector
 	if listen.visible:
-		listen.text = "Stop" if sector.story_sites.radio.replay_id == StoryRadio.record(page, current) else "Listen"
+		listen.text = "STOP" if sector.story_sites.radio.replay_id == StoryRadio.record(page, current) else "LISTEN"
 	if last_bindings != GameSettings.binding_revision or last_map != sector.map_id or last_stage != sector.construction[page] or last_aegis != sector.construction[0] \
 			or displayed != Expedition.state(sector.session.combat.inventory):
 		select(current)
@@ -155,6 +159,7 @@ func select(slot: int) -> void:
 	last_bindings = GameSettings.binding_revision
 	var count := S.surveyed(displayed, page)
 	sector_info.text = "%d / 4  SURVEYED     ·     %s" % [count, S.STATUS[last_stage].to_upper()]
+	perk.text = "Advanced engineering available" if int(displayed["intel"]) >= Expedition.ADVANCED else "Survey three sites to unlock engineering beyond +5"
 	sector_info.add_theme_color_override("font_color", FlightHud.RED if last_stage == 3 else FlightHud.CYAN)
 	for i in progress.size():
 		progress[i].color = FlightHud.CYAN if S.known(displayed, page, i) else UI.LINE
@@ -228,6 +233,7 @@ func select(slot: int) -> void:
 		title = "Unidentified signal"
 		report.text = "SURVEY    /    %s CR   +   %d RP" % [StationShop.credits_text(1000 * (page + 1)), 2 if count == S.SLOTS - 1 else 1]
 		summary.text = "Stay within 42 m of the signal for three seconds. %s Your receiver detects new signals within %s m." % [Expedition.scan_hint(slot), "1,050" if sector.construction[0] == 2 else "680"]
+	action.text = action.text.to_upper()
 	banner.show_record(page, tag, title)
 
 

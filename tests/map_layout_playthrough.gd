@@ -174,6 +174,7 @@ func run() -> void:
 			var chart := navigation.plot.get_global_rect()
 			check(chart.size.x >= pixels.x * 0.55 and chart.size.y >= pixels.y * 0.55, "Desktop plot fills most of both axes at %d" % pixels.x)
 			check(navigation.plot_radius() >= pixels.y * 0.26, "Sector projection grows with the chart")
+			check(not navigation.plot.changed(), "A still chart is not redrawn")
 			check(navigation.plot_labels()["alien1"].size.y >= 24 and navigation.contact_buttons["alien1"].button_pressed, "Selected destination has a large caption and active contact row")
 		check_crowded_outpost(navigation)
 		for button in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
@@ -215,11 +216,18 @@ func run() -> void:
 		navigation.open_overview()
 		await sync_physics()
 		var alien_position := sector.aliens[1].position
-		# The stem's midpoint falls under the outpost caption at this projection.
-		# Click its exposed lower section to exercise height-line selection.
-		var stem_point := navigation.plot_point(alien_position).lerp(navigation.plot_point(Vector3(alien_position.x, 0, alien_position.z)), 0.8)
+		# Click the stem beyond the marker's own pick radius. The smallest chart
+		# draws this stem shorter than that, so zoom in there as a player would.
+		if pixels.x == 960:
+			navigation.view_zoom = 2.4
+		var marker := navigation.plot_point(alien_position)
+		var stem := navigation.plot_floor(alien_position) - marker
+		var reach := navigation.PLOT_PICK_RADIUS + navigation.map_type_step + 2
+		check(stem.length() > reach, "The height stem is longer than its marker at %d" % pixels.x)
+		var stem_point := marker + stem.limit_length(reach)
 		await click_at(navigation.plot.global_position + stem_point)
 		check(not navigation.overview.visible and navigation.waypoint_key == "alien1", "Height stem selects its destination directly on the map")
+		navigation.reset_view()
 		navigation.open_overview()
 		check(not sector.settings_menu.pause_panel.visible, "Overview owns its menu without pause panel overlay")
 		check(Rect2(Vector2.ZERO, Vector2(pixels)).encloses(navigation.overview.get_global_rect()), "Overview fits %d window" % pixels.x)

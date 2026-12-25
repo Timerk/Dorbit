@@ -271,7 +271,7 @@ this device and work in the browser too. The defaults change nothing.
 | Option | What it does |
 | --- | --- |
 | Color vision | **Red-green friendly** and **Blue-yellow friendly** recolor hostile, friendly, station and objective markers, the radar and the shield and hull bars. Every alien then has the hostile color instead of its type's own; captions still name the type. Station pages follow at the next start. |
-| Symbols beside colors | Adds a diamond to hostiles, a dot to pilots, a square to the station, a ring to gates and sites, and a hollow diamond to objectives, on markers, edge arrows and the sector map. Shield and hull gain symbols and percentages beside the reticle, a critical hull shows a warning triangle, and urgent notices start with "!". Choosing a color option turns this on; you can turn it off again. |
+| Symbols beside colors | Adds a diamond to hostiles, a dot to pilots, a square to the station, a ring to gates and sites, and a hollow diamond to objectives, on markers and edge arrows. The radar and maps always use shapes. Shield and hull gain symbols and percentages beside the reticle, a critical hull shows a warning triangle, and urgent notices start with "!". Choosing a color option turns this on; you can turn it off again. |
 | Text size | 100% to 160% for story radio subtitles, notifications and the sector edge warning, on top of the HUD scale. |
 | Solid background | Puts an opaque panel behind those messages. |
 | Camera shake | 0% to 100%. Combat effects Low still halves the shake and Off removes it. |
@@ -425,7 +425,8 @@ M2 has Skirmishers and Raiders, M3 Marauders and Wardens, and M4 Ravagers and
 Overlords, with increasingly strong encounters and rewards. New aliens use simple
 colored models while combat and loot balance are tested.
 
-Press **M**, then **Connected maps**, to see the network and your current map.
+Press **M**, then **Connected maps**, to see the network, your current map, your
+objective and the threat in each sector. An open galaxy gate appears below M1.
 Click another map to select the next gate on its route. Fly within **50 m** of
 the labeled ring and press **J** to jump (rebindable in Settings). Gates have a
 75 m protected zone and a two-second jump cooldown. Travel keeps ship health,
@@ -444,8 +445,9 @@ The upper-right radar follows your ship: forward is up, left/right match your
 steering, and small arrows show contacts above or below. Green marks Outpost 01,
 cyan marks other pilots, and aliens use their type colors. An amber ring identifies
 your destination on the local radar. Use **− / +** to change range from 250 m to 8 km.
-Press **M** or click Map for a larger sector overview. Click a contact or its row
-to select a destination. Markers, names and height lines are clickable directly
+Press **M** or click Map for the navigation page. Rings on the chart mark real
+distances up to the amber flight limit, and a line leads from your ship to the
+waypoint. Click a contact or its row to select a destination. Markers, names and height lines are clickable directly
 on the map and highlight under the pointer. Hold left mouse and drag to rotate
 horizontally or vertically; a short click selects instead of rotating. Right-mouse
 drag also rotates. **Mouse wheel** zooms around the cursor, from 0.6× to

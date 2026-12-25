@@ -187,6 +187,7 @@ func check_flight() -> void:
 	check(HudPalette.marker_role(enemy, enemy.position, FlightHud.RED) == "hostile" and HudPalette.marker_role(sector.player, Vector3.ZERO, FlightHud.CYAN) == "friend"
 		and HudPalette.marker_role(null, Sector.STATION_POSITION, FlightHud.GREEN) == "base" and HudPalette.marker_role(null, Vector3.ONE, FlightHud.GOLD) == "goal"
 		and HudPalette.marker_role(null, Vector3.ONE, FlightHud.RED) == "warning" and HudPalette.marker_role(null, Vector3.ONE, FlightHud.GREEN) == "gate", "Each marker has its role's shape")
+	check(HudPalette.contact_kind({"key": "alien1", "ship": enemy}) == ("heavy" if HudPalette.heavy(enemy.kind) else "hostile") and HudPalette.heavy("Heavy") and HudPalette.heavy("Mothership") and not HudPalette.heavy("Scout"), "The toughest class of each sector takes the heavy shape")
 	set_options(0, false)
 	var width := hud.context_width()
 	var warning := hud.boundary_rect(100.0)
