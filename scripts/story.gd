@@ -15,11 +15,15 @@ const CHAPTERS: Array[Dictionary] = [
 	{"title": "Ghost Fleet", "label": "Chapter 4", "start": 28},
 	{"title": "The Choir", "label": "Chapter 5", "start": 34},
 	{"title": "The Counterattack", "label": "Chapter 6", "start": 40},
+	{"title": "Passenger Twenty", "label": "Chapter 7", "start": 46},
+	{"title": "The Orchard", "label": "Chapter 8", "start": 52},
+	{"title": "First Rain", "label": "Chapter 9", "start": 58},
 ]
 const CONTACTS := {
 	"vance": {"name": "Commander Rhea Vance", "call": "VANCE"},
 	"brell": {"name": "Chief Engineer Tomas Brell", "call": "BRELL"},
 	"sato": {"name": "Dr. Imani Sato", "call": "SATO"},
+	"vale": {"name": "Port Controller Ana Vale", "call": "VALE"},
 }
 # Objective types: reach/recover complete inside the radius, scan needs `required`
 # seconds inside it, kill counts qualifying kills of `kind`, collect counts fresh loot
@@ -118,7 +122,7 @@ const STEPS: Array[Dictionary] = [
 		"id": "standing_orders", "title": "Standing Orders", "contact": "vance", "type": "contract",
 		"required": 1,
 		"credits": 5000, "research": 3,
-		"objective": "Accept a hunting contract at Outpost 01",
+		"objective": "Accept a hunting contract",
 		"hint": "Open Quests ({contracts}), choose Hunting and accept any contract. Hunts pay credits and research points.",
 		"briefing": "We have a foothold, pilot, and you helped build it. Command wants this sector cleared before we push to the outer gates. Take a hunting contract from the board. Those are your standing orders.",
 		"done": "Welcome to the reclamation, pilot. Vance out.",
@@ -137,7 +141,7 @@ const STEPS: Array[Dictionary] = [
 		"required": 1,
 		"credits": 2000, "research": 1,
 		"objective": "Learn a research skill level",
-		"hint": "At Outpost 01, press {pause_game} and open RESEARCH. Select any unlocked skill and learn it. Each level costs a research point plus refined Foundry stock.",
+		"hint": "Press {pause_game} and open RESEARCH. Select any unlocked skill and learn it. Each level costs a research point plus refined Foundry stock.",
 		"briefing": "Sato here. I have been through the garrison recorder and the Sentinel wreck you left me. Their shields adapt to what hits them. Field intelligence becomes research points, and with Brell's refined stock we can build countermeasures into your ship. Bring the ship home and open the Research console. Pick whichever skill suits you.",
 		"done": "Installed and calibrated, and it applies the moment you launch. Higher levels and later skills need Sunsteel and Violetite, which Brell's deeper refineries make from Emberglass and Jadesteel. Hunts and operations like this one earn more points.",
 	},
@@ -471,6 +475,179 @@ const STEPS: Array[Dictionary] = [
 		"briefing": "Kepler has the voice. Ashfall has the ghosts. Meridian is listening. Fly the signal down the spine of Aegis. On your mark, pilot.",
 		"done": "They turned. The fleet jumped after the decoys. Outpost 01 is safe. We shut down every transmitter, but Vale kept counting. At twenty, she said your name.",
 	},
+	# Chapter 7 / Passenger Twenty
+	{
+		"id": "night_shift", "title": "Night Shift", "contact": "sato", "type": "scan",
+		"map": 0, "position": Vector3(1510, 880, 2050), "radius": 42.0, "site": "Winter garden", "required": 5, "quiet": true,
+		"credits": 6000, "research": 1,
+		"objective": "M1 / Listen under glass",
+		"hint": "At the winter garden, cut fire and drift below 3 m/s.",
+		"briefing": "I called your name back. A light came on in the old seed bank. Get close enough to hear the glass vibrate.",
+		"done": "That's a kettle boiling. I know that whistle. She used to leave it on through the whole night shift.",
+	},
+	{
+		"id": "carbon_copy", "title": "Carbon Copy", "contact": "vale", "type": "recover",
+		"map": 0, "position": Vector3(-1280, 340, -1310), "radius": 26.0, "site": "Launch ledger", "required": 1,
+		"credits": 6200, "research": 0,
+		"objective": "M1 / Lift the ledger",
+		"hint": "Fly through the recorder hoop beside the last escape boat.",
+		"briefing": "Pilot twenty, this is port control. Your boat is thirty years late. Pick up the paper manifest. The digital one was doctored.",
+		"done": "See that blank line? We left it for whoever came back. Your transponder filled it in the moment you answered.",
+	},
+	{
+		"id": "grey_ink", "title": "Grey Ink", "contact": "brell", "type": "scan",
+		"map": 1, "position": Vector3(-1790, 710, 2240), "radius": 45.0, "site": "Bellstone", "required": 6, "align": true,
+		"intercept": 1, "warning": "Brell / Raider on the ridge. Mind the crystal!",
+		"credits": 6900, "research": 1,
+		"objective": "M2 / Read the watermark",
+		"hint": "Hold AIM on Kepler from inside the Bellstone field.",
+		"briefing": "The paper's full of Kepler dust. Bring it to the seam and shine a beam back at the mine. Let's see what they wrote between the lines.",
+		"done": "Nineteen launches. One destination, Last Light. And a receipt for nineteen thousand tonnes of air.",
+	},
+	{
+		"id": "running_start", "title": "Running Start", "contact": "vale", "type": "route",
+		"map": 2, "position": Vector3(1750, -360, 1230), "radius": 55.0, "site": "Ignition rail", "required": 4, "speed": 30,
+		"route": [Vector3(1750, -360, 1670), Vector3(1750, -360, 2120), Vector3(1750, -360, 2530)],
+		"credits": 8000, "research": 1,
+		"objective": "M3 / Pass at 30+ m/s",
+		"hint": "Fly through each ring at 30 m/s or faster. Keep thrust on as you cross.",
+		"briefing": "We had to launch cold. One breath of exhaust and the fleet would have seen us. Run the magnetic rail at speed to wake it up.",
+		"done": "There. Feel that kick? I rode it out in a tug with my knees up under my chin.",
+	},
+	{
+		"id": "tail_lights", "title": "Tail Lights", "contact": "vance", "type": "kill",
+		"map": 3, "kind": "Overlord", "required": 1,
+		"credits": 9500, "research": 2,
+		"objective": "M4 / Down an Overlord",
+		"hint": "Contribute damage to an Overlord in the Frontier. Keep outside 270 m when you can.",
+		"briefing": "One of our decoys broke formation and lit a gate beyond Meridian. The Overlords saw it too. We need a gap in their patrol.",
+		"done": "Their command channel is open. Someone on the far side is begging them to stay away.",
+	},
+	{
+		"id": "customs", "title": "Nothing to Declare", "contact": "vale", "type": "scan",
+		"map": SectorMaps.LAST_LIGHT, "position": Vector3(0, 0, 675), "radius": 52.0, "site": "Customs buoy", "required": 5, "align": true,
+		"credits": 7500, "research": 1,
+		"objective": "M5 / Hail the ark",
+		"hint": "Enter Last Light from M4. Center AIM on the Orchard inside the field.",
+		"briefing": "Take the Last Light gate. Keep your nose on the long axis of the ark. I want to get a good look at you.",
+		"done": "Oh. You've got frost on the inside of your canopy. I used to draw little ships in mine. Welcome to the Orchard.",
+	},
+	# Chapter 8 / The Orchard
+	{
+		"id": "pruning", "title": "Pruning Season", "contact": "vance", "type": "kill",
+		"map": SectorMaps.LAST_LIGHT, "kind": "Needle", "required": 2,
+		"credits": 11000, "research": 1,
+		"objective": "M5 / Destroy Needles",
+		"hint": "Hunt both Needles near the gate approach. Watch your flanks.",
+		"briefing": "Those little cutters have been keeping the vines off the airlocks. They've just put your hull on the work list.",
+		"done": "One blade has a serial number. It's from a colony combine. Who taught these things to farm?",
+	},
+	{
+		"id": "potting_shed", "title": "Potting Shed", "contact": "sato", "type": "recover",
+		"map": SectorMaps.LAST_LIGHT, "position": Vector3(-820, 390, -1120), "radius": 28.0, "site": "Tumbling planter", "required": 1, "drift": true,
+		"credits": 7800, "research": 1,
+		"objective": "M5 / Catch the planter",
+		"hint": "Lead the moving gold hoop above the port side of the ark.",
+		"briefing": "There's a flowerpot turning end over end off the port bow. Get it in the hold before the next cutter finds it.",
+		"done": "An ordinary onion. The roots have grown around a little wedding ring. There's still a pulse in the metal.",
+	},
+	{
+		"id": "pulse_count", "title": "A Show of Hands", "contact": "vale", "type": "scan",
+		"map": SectorMaps.LAST_LIGHT, "position": Vector3(0, 0, -1120), "radius": 48.0, "site": "Voting circuit", "required": 7, "build": 1, "quiet": true,
+		"credits": 8200, "research": 1,
+		"objective": "M5 / Take attendance",
+		"hint": "Stop at the ark entrance. Stay below 3 m/s with lasers silent.",
+		"briefing": "My husband's ring. Put your ear to the hull. I'll ask everyone who's still with us to tap once.",
+		"done": "Six hundred and twelve. Same as yesterday. We ran out of air in year nine. The roots have been breathing for us ever since.",
+	},
+	{
+		"id": "graft_union", "title": "Graft Union", "contact": "brell", "type": "kill",
+		"map": SectorMaps.LAST_LIGHT, "kind": "Grafter", "required": 1,
+		"credits": 12500, "research": 2,
+		"objective": "M5 / Break a Grafter",
+		"hint": "Find a Grafter on either side of the Orchard. Strip its shields and finish the hull.",
+		"briefing": "The air line's pinched shut. A Grafter is welding a second hull right over the valves. Get me one of those cutting heads.",
+		"done": "I've got pressure. And a work order signed by Ana Vale to seal every hatch from the outside.",
+	},
+	{
+		"id": "pressure_test", "title": "Pressure Test", "contact": "vale", "type": "route",
+		"map": SectorMaps.LAST_LIGHT, "position": Vector3(0, 0, -1170), "radius": 50.0, "site": "Pressure collar", "required": 5, "speed": 35,
+		"route": [Vector3(0, 0, -1450), Vector3(0, 0, -1750), Vector3(0, 0, -2050), Vector3(0, 0, -2330)],
+		"credits": 10500, "research": 1,
+		"objective": "M5 / Pass at 35+ m/s",
+		"hint": "Run the five collars down the spine at 35 m/s or faster. Use {boost} if needed.",
+		"briefing": "I signed it. We were carrying a fever. Go fast through the pressure collars and watch what happens to your wake.",
+		"done": "See the gold dust chasing you? That's how it travels. It eats the insulation off a ship in an hour.",
+	},
+	{
+		"id": "yellow_flag", "title": "Yellow Flag", "contact": "sato", "type": "scan",
+		"map": SectorMaps.LAST_LIGHT, "position": Vector3(650, -360, -2580), "radius": 45.0, "site": "Quarantine float", "required": 7, "drift": true,
+		"intercept": 1, "warning": "Sato / Cutter inbound! Keep the sample cold.",
+		"credits": 9800, "research": 2,
+		"objective": "M5 / Sample the dust",
+		"hint": "Match the float's orbit with short strafing bursts. Stay inside its field.",
+		"briefing": "Follow that quarantine float. I need a live sample before we risk taking anything through the gate.",
+		"done": "It dies in fresh water. Ana, your filters have been recycling the same salt for thirty years. We can make it rain.",
+	},
+	# Chapter 9 / First Rain
+	{
+		"id": "snow_line", "title": "Snow Line", "contact": "brell", "type": "recover",
+		"map": 3, "position": Vector3(1520, 530, 1130), "radius": 28.0, "site": "Ice tug", "required": 1,
+		"intercept": 2, "warning": "Brell / Two on the tug. Get that tow hook clear!",
+		"credits": 9500, "research": 1,
+		"objective": "M4 / Recover the tug",
+		"hint": "Cross the hoop at North Ear to take control of the ice tug.",
+		"briefing": "There's a tug full of comet ice up at North Ear. Still has the parking brake on. Bring me the ignition key.",
+		"done": "She's moving. First thing she did was send me thirty years of parking fees.",
+	},
+	{
+		"id": "ballast", "title": "Ballast", "contact": "vance", "type": "route",
+		"map": 3, "position": Vector3(1240, 390, 1050), "radius": 62.0, "site": "Tow lane", "required": 4,
+		"route": [Vector3(880, 340, 940), Vector3(400, 180, 810), Vector3(0, 30, 620)],
+		"credits": 10000, "research": 1,
+		"objective": "M4 / Plot the ice run",
+		"hint": "Descend through the four navigation rings. The tug will copy your course.",
+		"briefing": "Take the tug down the long slope. No sharp turns. The ice weighs more than the rest of the ship put together.",
+		"done": "Tug's through. The ark just woke something up beneath the keel. It's big enough to cut her in half.",
+	},
+	{
+		"id": "old_orders", "title": "Standing Orders", "contact": "vale", "type": "kill",
+		"map": SectorMaps.LAST_LIGHT, "kind": "Custodian", "required": 1,
+		"credits": 25000, "research": 3,
+		"objective": "M5 / Fell the Custodian",
+		"hint": "Look below the Orchard's keel. Bring a wingmate or fight from the edge of laser range.",
+		"briefing": "The Custodian obeys my last order. Nothing in, nothing out. It kept us alive all this time. I'll say goodbye. You take the shot.",
+		"done": "It's folding its tools away. Goodnight, old friend. You can let go now.",
+	},
+	{
+		"id": "thaw", "title": "The Thaw", "contact": "brell", "type": "scan",
+		"map": SectorMaps.LAST_LIGHT, "position": Vector3(0, -850, -990), "radius": 52.0, "site": "Sun mirror", "required": 7, "align": true,
+		"intercept": 1, "warning": "Brell / Needle coming up from below. Break lock if you have to!",
+		"credits": 11000, "research": 1,
+		"objective": "M5 / Focus the mirror",
+		"hint": "From below the ark, hold AIM on the Orchard to melt the ice.",
+		"briefing": "Tilt the sun mirror up towards the Orchard. Easy does it. We want a warm shower, not a steam explosion.",
+		"done": "Water's moving down the pipes. Every last one of those pressure gauges just went green.",
+	},
+	{
+		"id": "cloudburst", "title": "Cloudburst", "contact": "sato", "type": "route",
+		"map": SectorMaps.LAST_LIGHT, "position": Vector3(0, 0, -2540), "radius": 58.0, "site": "Rain valve", "required": 6, "build": 2, "speed": 40,
+		"route": [Vector3(0, 0, -2240), Vector3(0, 0, -1920), Vector3(0, 0, -1600), Vector3(0, 0, -1280), Vector3(0, 0, -960)],
+		"credits": 14000, "research": 2,
+		"objective": "M5 / Pass at 40+ m/s",
+		"hint": "Fly back through the ark toward the gate. Cross each valve at 40 m/s or faster.",
+		"briefing": "Fly the spine back towards home. Each valve opens behind you. I'll count the spores as they fall.",
+		"done": "Zero. Pilot, there are people standing up in there. I can see them holding their hands out.",
+	},
+	{
+		"id": "open_channel", "title": "The First Voice", "contact": "vale", "type": "scan",
+		"map": SectorMaps.LAST_LIGHT, "position": Vector3(0, 0, 655), "radius": 60.0, "site": "Home channel", "required": 6, "quiet": true, "choice": true,
+		"credits": 30000, "research": 4,
+		"objective": "M5 / Choose a channel",
+		"hint": "Stop in the field for 6 s. Face the ark for a private call or the gate for a public broadcast.",
+		"briefing": "I get one call. Point at the ark and I'll call my daughter first. Point at the gate and I'll read all six hundred and twelve names on the open channel.",
+		"done": "This is Ana Vale, port control. Six hundred and twelve souls requesting permission to come home. Pilot twenty, you are clear to land.",
+	},
 ]
 # One introduction per skill. The target card already teaches locking and
 # firing, and the station panels teach their own shortcuts.
@@ -512,7 +689,10 @@ static func state(equipment: Dictionary) -> Dictionary:
 
 
 static func valid(value: Variant) -> bool:
-	if not value is Dictionary or value.size() != 2 or not Skylab.integer(value.get("step"), 0, STEPS.size()):
+	if not value is Dictionary or not Skylab.integer(value.get("step"), 0, STEPS.size()):
+		return false
+	var chose := int(value["step"]) > index("open_channel")
+	if value.size() != 2 + int(chose) or (chose and value.get("channel") not in ["private", "public"]):
 		return false
 	var limit := 0 if int(value["step"]) == STEPS.size() else int(STEPS[int(value["step"])]["required"]) - 1
 	return Skylab.integer(value.get("progress"), 0, limit)
@@ -534,14 +714,19 @@ static func current(story: Dictionary) -> Dictionary:
 
 ## Count one event toward the current step. Returns the next state with any step
 ## reward, or an empty dictionary when the event does not apply.
-static func advance(story: Dictionary, type: String, amount: int = 1, kind: String = "") -> Dictionary:
+static func advance(story: Dictionary, type: String, amount: int = 1, kind: String = "", choice: String = "") -> Dictionary:
 	var step := current(story)
 	if step.is_empty() or step["type"] != type or amount < 1 or (step.has("kind") and step["kind"] != kind):
 		return {}
 	var progress := int(story["progress"]) + amount
 	if progress < int(step["required"]):
 		return {"story": {"step": story["step"], "progress": progress}, "credits": 0, "research": 0, "lab": {}, "finished": {}}
-	return {"story": {"step": int(story["step"]) + 1, "progress": 0}, "credits": step["credits"], "research": step["research"], "lab": step.get("lab", {}), "finished": step}
+	var next := {"step": int(story["step"]) + 1, "progress": 0}
+	if step.has("choice"):
+		if choice not in ["private", "public"]:
+			return {}
+		next["channel"] = choice
+	return {"story": next, "credits": step["credits"], "research": step["research"], "lab": step.get("lab", {}), "finished": step}
 
 
 static func can_skip(story: Dictionary) -> bool:
@@ -638,11 +823,34 @@ static func site(story: Dictionary, map: int, tick: float = 0.0) -> Dictionary:
 static func on_site(step: Dictionary, ship: SpaceShip) -> bool:
 	if not ship.alive or ship.map_id != step["map"] or ship.position.distance_to(site_position(step)) > step["radius"]:
 		return false
+	if step.has("speed"):
+		return ship.velocity.length() >= float(step["speed"])
+	if step.has("choice") and channel(ship).is_empty():
+		return false
 	if step.get("quiet", false):
 		return ship.velocity.length() <= 3.0 and ship.shot_cooldown <= 0.0
 	if step.get("align", false):
 		return -ship.basis.z.dot(ship.position.direction_to(ExpeditionSites.hub(ship.map_id))) >= cos(deg_to_rad(12.0))
 	return true
+
+
+## The transceiver only locks when pointed at one end of the shipping lane.
+static func channel(ship: SpaceShip) -> String:
+	var forward := -ship.basis.z
+	var threshold := cos(deg_to_rad(20.0))
+	if forward.dot(ship.position.direction_to(ExpeditionSites.hub(SectorMaps.LAST_LIGHT))) >= threshold:
+		return "private"
+	if forward.dot(ship.position.direction_to(SectorMaps.gate_position(SectorMaps.LAST_LIGHT, 3))) >= threshold:
+		return "public"
+	return ""
+
+
+static func debrief(step: Dictionary, story: Dictionary) -> String:
+	if not step.has("choice") or not story.has("channel"):
+		return step["done"]
+	if story["channel"] == "private":
+		return "A private line opens. A woman answers on the fourth ring. For a while, neither of them can speak. Then they start laughing.\n" + step["done"]
+	return "On the open channel, ships fall silent for the roll call. At every name, someone on the station answers, Here.\n" + step["done"]
 
 
 static func site_position(step: Dictionary) -> Vector3:
@@ -669,7 +877,8 @@ static func transmission(step: Dictionary, text_key: String = "briefing") -> Str
 
 static func reward_text(credits: int, research: int, lab: Dictionary = {}) -> String:
 	var text := "+%s CR" % StationShop.credits_text(credits)
-	text += (" and +%d research points" % research) if research > 0 else ""
+	if research > 0:
+		text += " and +1 research point" if research == 1 else " and +%d research points" % research
 	return text + (" and %s in Foundry" % CargoResources.describe(lab) if not lab.is_empty() else "")
 
 
@@ -683,7 +892,7 @@ static func completion_notice(finished: Dictionary, story: Dictionary) -> String
 
 ## The same transmission as [contact, text] lines, one per speaker.
 static func completion_lines(finished: Dictionary, story: Dictionary) -> Array:
-	var closing := "%s %s." % [finished["done"], reward_text(finished["credits"], finished["research"], finished.get("lab", {}))]
+	var closing := "%s %s." % [debrief(finished, story), reward_text(finished["credits"], finished["research"], finished.get("lab", {}))]
 	var next := current(story)
 	var step := int(story["step"])
 	if next.is_empty() or step == chapter_start(chapter(step)):

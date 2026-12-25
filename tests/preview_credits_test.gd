@@ -89,17 +89,19 @@ func run() -> void:
 	check(store.pilots["pilot0"]["credits"] == 100000000, "Duplicate grant cannot add credits twice")
 	await request(client, 2, "test_credits", "pilot1")
 	check(store.pilots["pilot0"]["equipment"]["revision"] == 1, "Payload cannot select another pilot or an arbitrary amount")
-	for reason in ["distance", "speed", "damage", "life"]:
-		ship.position = Vector3(0, 0, 400) if reason == "distance" else server.session.combat.records[id]["spawn"]
-		ship.velocity = Vector3(10, 0, 0) if reason == "speed" else Vector3.ZERO
-		ship.time_since_hit = 0 if reason == "damage" else 5
-		await request(client, 2, "test_credits", "", "", "", 99 if reason == "life" else 0)
-		check(store.pilots["pilot0"]["credits"] == 100000000, "Station rejects grant for " + reason)
-	ship.time_since_hit = 5
+	await request(client, 2, "test_credits", "", "", "", 99)
+	check(store.pilots["pilot0"]["credits"] == 100000000, "A request from an earlier ship life grants nothing")
+	# Buying works in flight, at speed and right after a hit.
+	ship.position = Vector3(0, 0, 400)
+	ship.velocity = Vector3(10, 0, 0)
+	ship.time_since_hit = 0
 	client.shop.buys["laser"].pressed.emit()
 	await station_settled(client)
 	await replicate(server)
 	check(client.credits == 99990000 and client.session.combat.inventory["items"].has("purchase-2"), "Granted credits buy real equipment with the next sequence")
+	ship.position = server.session.combat.records[id]["spawn"]
+	ship.velocity = Vector3.ZERO
+	ship.time_since_hit = 5
 	client.shop.test_credits_button.pressed.emit()
 	await station_settled(client)
 	await replicate(server)

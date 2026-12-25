@@ -127,7 +127,7 @@ func run() -> void:
 			if map == 2:
 				focus.y -= 181
 			var approach: Vector3 = [Vector3(190, 185, 825), Vector3(280, 214, 660),
-				Vector3(-399, 209, 548), Vector3(220, 124, 690)][map]
+				Vector3(-399, 209, 548), Vector3(220, 124, 690), Vector3(380, 200, 1550)][ExpeditionSites.ledger_slot(map)]
 			client.player.position = focus + approach
 			client.player.look_at(focus)
 			client.player.sim_rotation = client.player.rotation

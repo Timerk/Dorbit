@@ -38,7 +38,7 @@ static func offer_blocker(pilot: Dictionary, offer: Variant) -> String:
 func available(id: int) -> bool:
 	var session: FlightSession = combat.session
 	return (session.pilot_ids.has(id) and combat.records.has(id) and session.ships.has(id)
-		and session.sector.repair_blocker(session.ships[id]).is_empty())
+		and session.sector.menu_blocker(session.ships[id]).is_empty())
 
 
 func candidates(id: int) -> Array:
@@ -90,7 +90,7 @@ func tick() -> void:
 		for index in range(2):
 			var peer: int = trade["peers"][index]
 			if not available(peer) or combat.records[peer]["life"] != trade["lives"][index]:
-				cancel(id, "Trade cancelled: both pilots must remain at Outpost 01.")
+				cancel(id, "Trade cancelled: a pilot's ship was lost.")
 				break
 			var pilot: Dictionary = combat.session.store.pilots[combat.session.pilot_ids[peer]]
 			if pilot["equipment"]["revision"] != trade["revisions"][index] or not offer_blocker(pilot, trade["offers"][index]).is_empty():
@@ -112,12 +112,12 @@ func request(id: int, action: String, token: String, version: int, payload: Dict
 		else: publish(id, "Trade is no longer active.")
 		return
 	if not available(id) or combat.records[id]["life"] != life:
-		publish(id, "Return to Outpost 01 and wait until station services are available.")
+		publish(id, "Wait for rescue before trading.")
 		return
 	if action == "invite":
 		var peer: Variant = payload.get("peer")
 		if not peer is int or peer == id or not available(peer):
-			publish(id, "Choose another pilot at Outpost 01.")
+			publish(id, "Choose another pilot.")
 			return
 		if trades.has(id) or trades.has(peer):
 			publish(id, "A pilot is already in a trade. Refresh the pilot list.")

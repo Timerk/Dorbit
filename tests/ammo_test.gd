@@ -131,10 +131,11 @@ func run() -> void:
 	enemy.position = remote.position + Vector3(0, 0, -50)
 	await physics_frame
 	check(not remote.try_fire(enemy) and remote.ammo == ammo_before, "Station protection spends no ammo")
-	# Purchases still require station range even when the shop can be opened in flight.
+	# The shop sells anywhere in flight.
 	remote.position = Vector3(0, 200, 0)
 	await station_reply(client, int(combat.inventory["revision"]) + 1, "buy_ammo", "x1:1", "", "", int(remote.get_meta("life", 0)))
-	check(remote.ammo == ammo_before, "Out-of-station purchase is rejected")
+	ammo_before["x1"] += Ammunition.BATCH_SIZE
+	check(remote.ammo == ammo_before, "Ammunition can be bought away from the station")
 	await replicate(server)
 	for kind: String in Ammunition.TYPES:
 		await click(client, client.hud.ammo_bar.buttons[kind])

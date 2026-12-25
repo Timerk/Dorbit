@@ -2,6 +2,12 @@ extends Control
 ## The connected maps: every sector as its own view, the gates between them and
 ## the route to wherever the pilot is looking.
 
+## Left to right in flying order. M3 and M4 share a column, and an open gate
+## arena sits under M1.
+const COLUMN := {0: 0, 1: 1, 2: 2, 3: 2, SectorMaps.LAST_LIGHT: 3}
+## Where a plate's subject sits across its width, when that is off centre.
+const FOCUS := {SectorMaps.LAST_LIGHT: 0.82}
+
 var navigation: FlightNavigation
 var hovered_map := -1
 var keyboard_map := -1
@@ -36,7 +42,7 @@ static func enemies(map: int) -> String:
 
 
 static func threat(map: int) -> String:
-	return "Gate boss" if GalaxyGates.is_arena(map) else "Home" if map == 0 else "Tier %d" % map
+	return "Gate boss" if GalaxyGates.is_arena(map) else "Home" if map == 0 else "Tier %d" % ExpeditionSites.ledger_slot(map)
 
 
 ## The arena worth showing: the one the pilot is in, or the open portal's.
@@ -72,7 +78,7 @@ func shown_map() -> int:
 func map_rect(map: int) -> Rect2:
 	var arena := GalaxyGates.is_arena(map)
 	var gap := 60.0
-	var dimensions := Vector2(size.x * 0.26, minf(size.x * 0.19, (size.y - gap - 24) * 0.5))
+	var dimensions := Vector2(size.x * 0.205, minf(size.x * 0.19, (size.y - gap - 24) * 0.5))
 	var row := 0.0
 	if arena or map == 3:
 		row = 0.5
@@ -81,8 +87,8 @@ func map_rect(map: int) -> Rect2:
 	if row == 0.0:
 		# A sector alone in its column has the height for a larger view.
 		dimensions.y = minf(dimensions.y * 1.4, size.y - 24)
-	var column: float = [0.145, 0.5, 0.855, 0.855][map] if not arena else 0.145
-	return Rect2(Vector2(size.x * column, size.y * 0.5 + row * (dimensions.y + gap)) - dimensions * 0.5, dimensions)
+	var column: int = 0 if arena else COLUMN[map]
+	return Rect2(Vector2(size.x * (0.1145 + 0.257 * column), size.y * 0.5 + row * (dimensions.y + gap)) - dimensions * 0.5, dimensions)
 
 
 func link_points(source: int, destination: int) -> PackedVector2Array:
@@ -215,7 +221,7 @@ func draw_sector(map: int, here: bool, goal: bool, picked: bool, next: bool) -> 
 	var texture := art[map]
 	var fit := maxf(rect.size.x / texture.get_width(), rect.size.y / texture.get_height())
 	var part := rect.size / fit
-	draw_texture_rect_region(texture, rect, Rect2((texture.get_size() - part) * 0.5, part))
+	draw_texture_rect_region(texture, rect, Rect2((texture.get_size() - part) * Vector2(FOCUS.get(map, 0.5), 0.5), part))
 	draw_texture_rect(floor_scrim, rect, false)
 	draw_rect(rect, Color(border, 1.0 if here or picked else 0.55), false, 2 if here or picked else 1)
 	draw_rect(Rect2(rect.position.x, rect.end.y - 4, rect.size.x if here else 72.0, 4), color)
@@ -233,30 +239,35 @@ func draw_sector(map: int, here: bool, goal: bool, picked: bool, next: bool) -> 
 	if next:
 		draw_marker(rect.end.x - 10, y, "gate", "NEXT GATE", FlightHud.AMBER)
 	var small := navigation.map_pixels(16)
-	var title := navigation.map_pixels(25)
-	var base := rect.end.y - 20
-	draw_kinds(Vector2(rect.position.x + pad, base), map, small, rect.size.x - pad * 2)
-	draw_text(StationUi.BOLD, Vector2(rect.position.x + pad, base - small - 9), SectorMaps.MAPS[map]["name"].get_slice(" / ", 1), title, Color.WHITE)
-	var tier := threat(map).to_upper()
-	var font := StationUi.tracked(true, 2)
-	var width := font.get_string_size(tier, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x
-	draw_text(font, Vector2(rect.end.x - pad - width, base - small - 9), tier, small, FlightHud.LABEL if map == 0 else FlightHud.RED)
+	var base := draw_kinds(Vector2(rect.position.x + pad, rect.end.y - 18), map, small, rect.size.x - pad * 2) - small - 8
+	draw_text(StationUi.BOLD, Vector2(rect.position.x + pad, base), SectorMaps.MAPS[map]["name"].get_slice(" / ", 1), navigation.map_pixels(25), Color.WHITE)
+	draw_text(StationUi.tracked(true, 2), Vector2(rect.position.x + pad, base - navigation.map_pixels(25) - 2), threat(map).to_upper(),
+		navigation.map_pixels(15), FlightHud.LABEL if map == 0 else FlightHud.RED)
 
 
-## Which aliens live here: their icon and name.
-func draw_kinds(at: Vector2, map: int, pixels: int, room: float) -> void:
-	var x := at.x
-	var seen_kinds: Array[String] = []
+## Which aliens live here: their icon and name. Narrow cards wrap, growing
+## upwards from `at`. Returns the baseline of the top line.
+func draw_kinds(at: Vector2, map: int, pixels: int, room: float) -> float:
+	var lines: Array[Array] = [[]]
+	var x := 0.0
+	var listed: Array[String] = []
 	for kind: String in SectorMaps.MAPS[map]["aliens"]:
-		if kind in seen_kinds:
+		if kind in listed:
 			continue
-		seen_kinds.append(kind)
-		var width := StationUi.FONT.get_string_size(kind, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
-		if x + 20 + width > at.x + room:
-			break
-		HudPalette.symbol(self, "heavy" if HudPalette.heavy(kind) else "hostile", Vector2(x + 7, at.y - pixels * 0.34), 5, HudPalette.tint("hostile", Alien.TYPES[kind]["color"]))
-		draw_text(StationUi.FONT, Vector2(x + 20, at.y), kind, pixels, FlightHud.INK)
-		x += width + 36
+		listed.append(kind)
+		var width := StationUi.FONT.get_string_size(kind, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 20
+		if x > 0.0 and x + width > room:
+			lines.append([])
+			x = 0.0
+		lines[-1].append([kind, x])
+		x += width + 14
+	var top := at.y - (lines.size() - 1) * (pixels + 5)
+	for line in lines.size():
+		for entry: Array in lines[line]:
+			var spot := Vector2(at.x + entry[1], top + line * (pixels + 5))
+			HudPalette.symbol(self, "heavy" if HudPalette.heavy(entry[0]) else "hostile", spot + Vector2(7, -pixels * 0.34), 5, FlightHud.RED)
+			draw_text(StationUi.FONT, spot + Vector2(20, 0), entry[0], pixels, FlightHud.INK)
+	return top
 
 
 func draw_marker(right: float, top: float, kind: String, caption: String, color: Color) -> float:

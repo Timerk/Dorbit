@@ -194,7 +194,7 @@ func build_contacts() -> Array[Dictionary]:
 		result.append({"key": "story_" + site["id"], "name": "Objective: " + site["site"], "position": Story.site_position(site), "color": FlightHud.GOLD, "ship": null})
 	for enemy: Alien in sector.aliens.values():
 		if enemy.alive and enemy.visible:
-			result.append({"key": "alien%d" % enemy.alien_id, "name": "%s %d" % [enemy.kind, enemy.alien_id % 100 + 1], "position": enemy.position, "color": HudPalette.tint("hostile", enemy.tuning()["color"]), "ship": enemy})
+			result.append({"key": "alien%d" % enemy.alien_id, "name": "%s %d" % [enemy.kind, enemy.alien_id % 100 + 1], "position": enemy.position, "color": FlightHud.RED, "ship": enemy})
 	if sector.session.active:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
@@ -258,6 +258,10 @@ func suggested_waypoint(story: Dictionary) -> String:
 			return "gate%d" % hop
 	elif step.get("type") in Story.POSITIONAL:
 		return "story_" + step["id"]
+	elif step.get("type") == "kill" and sector.map_id == SectorMaps.LAST_LIGHT:
+		for enemy: Alien in sector.aliens.values():
+			if enemy.kind == step["kind"] and enemy.alive and enemy.visible:
+				return "alien%d" % enemy.alien_id
 	return contacts()[0]["key"]
 
 
@@ -548,11 +552,23 @@ func quiet_return_gate(selected: Dictionary) -> bool:
 	return not sector.session.active and sector.objective_stage in [1, 2, 4]
 
 
+## Turning away resets the timer, but the ship is still in the transmitter.
+## Avoid steering toward either answer until the pilot leaves the field.
+func guiding_call(selected: Dictionary) -> bool:
+	if manual_waypoint or sector.autopilot.enabled or sector.map_id != SectorMaps.LAST_LIGHT:
+		return false
+	return (selected.key.begins_with("gate") or selected.key.begins_with("story_")) \
+			and sector.hud.inside_call_field(sector.story_site())
+
+
 func fold_guidance(selected: Dictionary) -> bool:
 	# Don't steer back to the transponder during a search or pick a puzzle
 	# answer for the pilot. An explicitly plotted contact keeps its compass.
-	if selected.get("unguided", false) and not manual_waypoint and not sector.autopilot.enabled:
-		return true
+	if not manual_waypoint and not sector.autopilot.enabled:
+		if selected.get("unguided", false):
+			return true
+		if is_instance_valid(sector.story_sites) and sector.story_sites.scan_seconds > 0.0 and guiding_call(selected):
+			return true
 	if quiet_return_gate(selected):
 		return true
 	var hud := sector.hud
@@ -853,9 +869,28 @@ func compact_guidance(selected: Dictionary) -> bool:
 	return not hud.update_lock_edge(hud.project(target.global_position), behind)
 
 
+## Crossing a hoop and holding a moving sample require different inputs,
+## even when both targets are centered on the compass.
+func objective_hint(site: Dictionary, local: Vector3) -> String:
+	if site.get("drift", false) and local.length() <= site["radius"]:
+		var seconds := mini(floori(sector.story_sites.scan_seconds), int(site["required"]))
+		return "MATCH DRIFT  %d/%d S" % [seconds, site["required"]]
+	# Off-centre approaches can still clear a speed gate. A last-metre
+	# correction can steer a pilot out of an otherwise valid pass.
+	if site.has("speed") and local.z <= 0.0 and Vector2(local.x, local.y).length() < float(site["radius"]) * 0.85:
+		return "HOLD COURSE" if sector.player.velocity.length() >= float(site["speed"]) else "REACH %d M/S" % site["speed"]
+	return turn_hint(local)
+
+
 func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	var hud := sector.hud
 	var rect := guidance_rect()
+	if guiding_call(selected):
+		rect.size.y = 72
+		card(rect, "HOME CHANNEL", FlightHud.GOLD)
+		var hint := "Stop and face the ark or gate for %d s" % sector.story_site()["required"]
+		label_at(self, rect.position + Vector2(18, 61), hint, FlightHud.fit_pixels(hint, 16, 244), FlightHud.GOLD)
+		return
 	var compact := compact_guidance(selected)
 	var short := hud.compact_panel("guidance")
 	var color := FlightHud.RED if selected["key"] == "safe" else FlightHud.AMBER
@@ -871,7 +906,7 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	else:
 		if selected["name"] != guidance_name:
 			guidance_name = selected["name"]
-			guidance_title = "DESTINATION / " + guidance_name.to_upper()
+			guidance_title = guidance_name.to_upper() if guidance_name.begins_with("Objective: ") else "DESTINATION / " + guidance_name.to_upper()
 		card(rect, guidance_title, color)
 	var center := rect.position + Vector2(43, 36 if compact or short else 70)
 	draw_circle(center, 27, hud.tone(Color(0.02, 0.035, 0.045, 0.9)))
@@ -888,7 +923,9 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		draw_circle(dot, 6, hud.tone(Color(color, 0.2)))
 		draw_circle(dot, 3.5, hud.tone(color))
 	var hint := turn_hint(local)
-	if selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
+	if selected["key"].begins_with("story_"):
+		hint = objective_hint(sector.story_site(), local)
+	elif selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
 		hint = "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
 		# The context panel owns the binding. Keep a fallback for custom HUDs.

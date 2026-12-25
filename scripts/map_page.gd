@@ -385,7 +385,7 @@ func describe(contact: Dictionary) -> void:
 	match kind:
 		"base":
 			type = "OUTPOST"
-			note = "Repairs, fitting, trade and hunting contracts within %d m." % Sector.REPAIR_RADIUS
+			note = "Repairs, fitting and quest deliveries within %d m." % Sector.REPAIR_RADIUS
 		"gate":
 			var map := int(key.trim_prefix("gate"))
 			type = "GALAXY GATE" if GalaxyGates.is_arena(map) else "ARENA EXIT" if GalaxyGates.is_arena(sector.map_id) else "GATE"
@@ -454,7 +454,7 @@ func refresh_network() -> void:
 	if map != here:
 		figures.append(["NEXT GATE", SectorMaps.code(plot.hop(map)), FlightHud.AMBER])
 		figures.append(["JUMPS", str(plot.path(map).size() - 1)])
-	var service := "Repairs, fitting, trade and hunting contracts." if map == 0 else "The only way out leads back to Outpost 01." if GalaxyGates.is_arena(map) else "No station."
+	var service := "Repairs, fitting and quest deliveries." if map == 0 else "The only way out leads back to Outpost 01." if GalaxyGates.is_arena(map) else "No station."
 	network_readout.present("gate", SectorMaps.MAPS[map]["color"], "%s  /  %s" % [status, code], SectorMaps.MAPS[map]["name"].get_slice(" / ", 1),
 		"%s. %s" % [Network.enemies(map), service], figures)
 

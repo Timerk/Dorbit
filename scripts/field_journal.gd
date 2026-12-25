@@ -61,10 +61,10 @@ func build(nav: FlightNavigation) -> void:
 	column.add_theme_constant_override("separation", 5)
 	region = OptionButton.new()
 	region.add_theme_font_size_override("font_size", 17)
-	for map in S.HUBS.size():
-		region.add_item(SectorMaps.MAPS[map]["name"])
+	for map: int in S.HUBS:
+		region.add_item(SectorMaps.MAPS[map]["name"], map)
 	column.add_child(region)
-	region.item_selected.connect(open_sector)
+	region.item_selected.connect(func(index: int): open_sector(region.get_item_id(index)))
 	sector_info = UI.heading(column, "", 14, FlightHud.CYAN)
 	var bar := HBoxContainer.new()
 	column.add_child(bar)
@@ -117,8 +117,8 @@ func build(nav: FlightNavigation) -> void:
 
 
 func open_sector(map: int) -> void:
-	page = map if map < S.HUBS.size() else 0
-	region.select(page)
+	page = map if S.HUBS.has(map) else 0
+	region.select(region.get_item_index(page))
 	select(Expedition.HUB)
 
 
@@ -187,12 +187,12 @@ func select(slot: int) -> void:
 	var target := waypoint()
 	var here := sector.map_id == page
 	action.disabled = GalaxyGates.is_arena(sector.map_id)
-	action.text = "Return from the gate arena first" if action.disabled else ("Plot course to M%d" % (page + 1) if not here else "Set waypoint  /  " + contact_name(displayed, page, target))
+	action.text = "Return from the gate arena first" if action.disabled else ("Plot course to M%d" % (S.ledger_slot(page) + 1) if not here else "Set waypoint  /  " + contact_name(displayed, page, target))
 	var title: String
 	var tag: String
 	report.add_theme_color_override("font_color", FlightHud.CYAN)
 	if slot == Expedition.SEARCH:
-		tag = "RETURN ADDRESS   /   FRAGMENT %02d" % (page + 1)
+		tag = "RETURN ADDRESS   /   FRAGMENT %02d" % (S.ledger_slot(page) + 1)
 		report.add_theme_color_override("font_color", UI.AMBER)
 		if S.recovered(displayed, page):
 			title = S.MEMORIES[page][2]
@@ -208,30 +208,31 @@ func select(slot: int) -> void:
 		tag = "RECLAMATION   /   " + S.STATUS[last_stage].to_upper()
 		title = S.NAMES[page]
 		if last_stage == 3:
-			report.text = "REPAIR BEACON    /    %s CR   +   1 RP" % StationShop.credits_text(5000 * (page + 1))
+			report.text = "REPAIR BEACON    /    %s CR   +   1 RP" % StationShop.credits_text(5000 * (S.ledger_slot(page) + 1))
 			report.add_theme_color_override("font_color", FlightHud.RED)
 			summary.text = "Alien interference has cut the link. Slow to 15 m/s within 42 m of the beacon for three seconds to recalibrate it for everyone."
 		elif last_stage != 2:
-			report.text = "CHAPTER %d    /    %s" % [page + 2, str(Story.CHAPTERS[page + 2]["title"]).to_upper()]
+			var chapter := 9 if page == S.LAST_LIGHT else page + 2
+			report.text = "CHAPTER %d    /    %s" % [chapter, str(Story.CHAPTERS[chapter]["title"]).to_upper()]
 			summary.text = "Complete the chapter to bring this relay online for all pilots. Survey the four signals here to open a repeatable field assignment once the relay is working."
 		elif count < S.SLOTS:
 			report.text = "LOCAL RELAY    /    65 M"
 			summary.text = "Press %s near either endpoint to jump between the beacon and this facility. Survey all four sites to open %s." % [GameSettings.binding_text("relay_jump"), S.TASKS[page]]
 		else:
 			title = S.TASKS[page]
-			report.text = "LEG %d OF 3    /    %s CR   +   1 RP" % [int(displayed["routes"][page]) % 3 + 1, StationShop.credits_text(12000 * (page + 1))]
+			report.text = "LEG %d OF 3    /    %s CR   +   1 RP" % [Expedition.counter(displayed, "routes", page) % 3 + 1, StationShop.credits_text(12000 * (S.ledger_slot(page) + 1))]
 			var supply := "Aegis extends signal range to 1,050 m." if page == 0 else "Foundry receives up to %s." % CargoResources.describe(Expedition.SUPPLIES[page])
 			summary.text = "Sample two sites and return here. %s Every second run draws interference until a pilot resets the beacon." % supply
 	elif S.known(displayed, page, slot):
 		var entry: Array = S.CATALOG[page][slot]
 		tag = "FIELD LOG   /   " + str(entry[2]).to_upper()
 		title = entry[0]
-		report.text = "ARCHIVED    /    M%d   ·   RECORD %02d" % [page + 1, slot + 1]
+		report.text = "ARCHIVED    /    M%d   ·   RECORD %02d" % [S.ledger_slot(page) + 1, slot + 1]
 		summary.text = entry[3]
 	else:
 		tag = "UNRESOLVED   /   SIGNATURE %02d" % (slot + 1)
 		title = "Unidentified signal"
-		report.text = "SURVEY    /    %s CR   +   %d RP" % [StationShop.credits_text(1000 * (page + 1)), 2 if count == S.SLOTS - 1 else 1]
+		report.text = "SURVEY    /    %s CR   +   %d RP" % [StationShop.credits_text(1000 * (S.ledger_slot(page) + 1)), 2 if count == S.SLOTS - 1 else 1]
 		summary.text = "Stay within 42 m of the signal for three seconds. %s Your receiver detects new signals within %s m." % [Expedition.scan_hint(slot), "1,050" if sector.construction[0] == 2 else "680"]
 	action.text = action.text.to_upper()
 	banner.show_record(page, tag, title)
