@@ -190,18 +190,12 @@ func draw_prompt(hud: FlightHud, point: Vector2, width: float) -> float:
 	var name_room := room - lead
 	var detail := "Clear the wave to leave" if sealed else threat(destination)
 	if not GalaxyGates.is_arena(hud.sector.map_id):
-		var safe := "GATE PROTECTED"
+		# The gate's state always sits beside its name, so the threat and long
+		# bindings keep the whole second line.
+		var safe := "PROTECTED"
 		var safe_width := FlightHud.label_font.get_string_size(safe, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		# Last Light and long bindings can need the entire second line.
-		# Keep the gate state beside the name when the threat would clip.
-		if FlightHud.fit_pixels(detail, 16, room - safe_width - 10) < 14:
-			safe = "PROTECTED"
-			safe_width = StationUi.FONT.get_string_size(safe, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			hud.text_at(Vector2(rect.end.x - 14 - safe_width, top + 28), safe, 13, FlightHud.GREEN)
-			name_room -= safe_width + 10
-		else:
-			hud.label_at(Vector2(rect.end.x - 14 - safe_width, top + 50), safe, 12, FlightHud.GREEN)
-			room -= safe_width + 10
+		hud.label_at(Vector2(rect.end.x - 14 - safe_width, top + 28), safe, 12, FlightHud.GREEN)
+		name_room -= safe_width + 10
 	hud.title_at(Vector2(left + lead, top + 28), SectorMaps.MAPS[destination]["name"].to_upper(), 23, accent, name_room)
 	hud.text_at(Vector2(left, top + 50), detail, 16, FlightHud.INK, room)
 	hud.fade = previous

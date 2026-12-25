@@ -38,7 +38,9 @@ concept kept in the art archive at `Flight HUD - trial opus 02/A - Orbital.png`.
 sets composition only; values, contacts and rules come from the game. The default
 view has no rectangular cards. Open instruments sit on a soft local shade
 (`FlightHud.backing`), and HUD text carries a faint dark halo, so pearl text stays
-legible over the bright station.
+legible over the bright station. The mission, ship, speed and target figures also
+sit on a quiet graphite pane without an outline (`FlightHud.glass`), which only
+appears with its text. No instrument text is smaller than 12 UI units.
 
 - Ship (lower left): a dial with the equipped ship's hangar art, fine radial ticks
   and a slim metal rim. Three separate segmented sweeps show shield (left, cyan),
@@ -61,7 +63,12 @@ legible over the bright station.
   amber index tabs and a quiet dark face. Contacts keep their exact projection
   (`RADAR_ZOOM` only enlarges the drawing) and their icons by type. A quiet
   column beside it holds the zoom keys, sector code and range, the hostile and
-  ally counts in combat or the legend at rest, and Map.
+  ally counts, and Map. A legend replaces the counts out of combat during the
+  introductory chapters. The range is written only in this column, where no
+  contact can cover it.
+- Destination: heights that round to zero read LEVEL. At a gate, PROTECTED always
+  sits beside the sector's name in the jump prompt. The gate's own billboard shows
+  only while its text is large enough to read.
 - Centre: the aim point is unchanged. Shield (left) and hull (right) arcs flank
   it, filling upward, each marked by the same glyph as on the dial. They show at
   full strength in combat, after a hit and under the hull warning, more quietly
@@ -77,9 +84,16 @@ legible over the bright station.
 - Quickslots: individually chamfered dark keys on a shallow arc with a fine
   guide line. Slanted key numbers, names, quantities, cooldowns and hit areas
   are unchanged. The active key warms to amber, and the active laser's name sits
-  on a short leader above its key.
+  on a short leader above its key. A slot without ammunition is dim with a muted red
+  zero and never glows, even while selected. Launcher and Unload have line icons
+  when no artwork applies. Unassigned slots appear only while assigning and in the
+  HUD editor. The small tiles of short windows drop their names and keep the key,
+  the picture and the count.
 - Customization: every instrument stays independently movable, resizable and
-  hideable. Saved positions are never rewritten. If a saved layout covers the
+  hideable. The editor previews unplaced panels exactly where flight draws them,
+  in the short layout too, and their frames never overlap. Speed owns the corner
+  it nests in, so the ship's frame stops beside it. Placing a panel gives it its
+  full-size form. Saved positions are never rewritten. If a saved layout covers the
   dial (such as an enlarged ship card over the quickslots), the aim-point arcs
   stay visible and add their percentages, with boost below them.
 - Locking a target closes rotated brackets onto it, then holds them with a
@@ -118,7 +132,9 @@ derives its size from the window height: 1.0 at 1080p, 1.33 at 1440p and 2.0 at
 2160p, relative to the 1080p look (1.2 screen pixels per UI unit on the
 1440 x 900 base). On 16:9 screens the project's canvas_items stretch already
 provides this, so the HUD layer adds no scale at Auto; on narrower windows the
-layer makes up the difference. Settings > Graphics > HUD scale offers Auto, 80%,
+layer makes up the difference. Auto also never draws a unit smaller than one screen
+pixel: a 960 x 600 window gets the short layout with readable text rather than a
+shrunken 1440 x 900 one. Settings > Graphics > HUD scale offers Auto, 80%,
 90%, 115% and 130% of the automatic size. Larger steps stop where the HUD would
 have less than 960 x 600 UI units of room. Only the flight HUD layer scales;
 menus keep the window stretch. Text, meters, plates, damage numbers, quickslot

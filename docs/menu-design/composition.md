@@ -59,8 +59,23 @@ icon set, drawn by one function. Shape carries the meaning; colour supports it.
 
 - The map is a full-screen console page rather than a small dialog. The chart is
   the subject; the contact list is grouped (places, objectives, hostiles, pilots).
-- The sector map is a place: its plate art tints the ground, the flight limit and
-  range rings carry real distances, and height stems reach the same plane.
+- Each map page is titled like its tab: Local sector, Connected maps, Discovery
+  journal. The line above names the sector the pilot is in. The footer lists only
+  input that works on the open page.
+- The sector map is a place: its plate art tints the ground and height stems reach
+  that plane. The amber flight limit is centred on the sector, is the strongest line
+  and is named wherever it is in view. Range rings are thin and pale, lie level with the ship, and
+  are centred on YOU at a round step (50 m to 1 km) that suits the zoom; the outermost
+  says "FROM YOU". They fade out before the limit. There is no grid.
+- Markers never cover each other. YOU stays exactly in place; then the waypoint,
+  gates, other places and ships keep theirs in that order, and the rest move aside
+  with a short leader to a dot at the true position. Markers glide as the view turns
+  and captions keep their side. Clicks and hover follow what is drawn. Stems break
+  behind other markers, and the course distance keeps off stems, markers and names.
+- A legend uses the marker's own shape and colour. Its gate ring is divided when the
+  sector's gates have different colours.
+- A gate arena lists few contacts, so its gate's boss, lives, reward and waves fill
+  the rest of the rail, with live progress during a run.
 - Connected maps answers four questions without hovering: where am I, where is my
   objective, what lives there and how dangerous is it, and which gate comes next.
 - A jump always reads in three beats: an in-range prompt at the centre bottom

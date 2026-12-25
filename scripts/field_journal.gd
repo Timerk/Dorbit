@@ -3,6 +3,8 @@ extends HBoxContainer
 
 const S = preload("res://scripts/expedition_sites.gd")
 const UI = preload("res://scripts/station_ui.gd")
+## The search entry's name until its memory is found, in the list and as title.
+const LOST_MEMORY := "Trace a lost memory"
 var navigation: FlightNavigation
 var region: OptionButton
 var rows: Array[Button] = []
@@ -190,7 +192,7 @@ func select(slot: int) -> void:
 			mark.state = Mark.MEMORY
 			button.visible = count >= 2 or S.recovered(displayed, page)
 			button.set_pressed_no_signal(slot == Expedition.SEARCH)
-			button.text = S.MEMORIES[page][2] if S.recovered(displayed, page) else "Trace a lost memory"
+			button.text = S.MEMORIES[page][2] if S.recovered(displayed, page) else LOST_MEMORY
 			continue
 		button.set_pressed_no_signal(i == slot)
 		button.disabled = i < S.SLOTS and not S.located(displayed, page, i)
@@ -223,7 +225,8 @@ func select(slot: int) -> void:
 			action.disabled = true
 			action.text = "Engineering fees reduced by %d%%" % S.discount(displayed)
 		else:
-			title = "A voice between signals"
+			title = LOST_MEMORY
+			line = "A VOICE BETWEEN SIGNALS"
 			pay = "2 RP     5% off engineering fees"
 			summary.text = "%s The waypoint is approximate. Watch the range readout and fly within 20 m of the gold fragments." % S.MEMORIES[page][3]
 	elif slot == Expedition.HUB:
@@ -242,8 +245,7 @@ func select(slot: int) -> void:
 			line = "LOCAL RELAY    /    65 M"
 			summary.text = "Press %s near either endpoint to jump between the beacon and this facility. Survey all four sites to open %s." % [GameSettings.binding_text("relay_jump"), S.TASKS[page]]
 		else:
-			title = S.TASKS[page]
-			line = "LEG %d OF 3" % (Expedition.counter(displayed, "routes", page) % 3 + 1)
+			line = S.TASKS[page].to_upper() + "    /    LEG %d OF 3" % (Expedition.counter(displayed, "routes", page) % 3 + 1)
 			pay = QuestBoard.payout(12000 * (S.ledger_slot(page) + 1), 1)
 			var supply := "Aegis extends signal range to 1,050 m." if page == 0 else "Foundry receives up to %s." % CargoResources.describe(Expedition.SUPPLIES[page])
 			summary.text = "Sample two sites and return here. %s Every second run draws interference until a pilot resets the beacon." % supply

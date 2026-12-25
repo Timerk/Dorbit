@@ -452,9 +452,10 @@ The upper-right radar follows your ship: forward is up, left/right match your
 steering, and small arrows show contacts above or below. Green marks Outpost 01,
 cyan marks other pilots, and aliens use their type colors. An amber ring identifies
 your destination on the local radar. Use **− / +** to change range from 250 m to 8 km.
-Press **M** or click Map for the navigation page. Rings on the chart mark real
-distances up to the amber flight limit, and a line leads from your ship to the
-waypoint. Click a contact or its row to select a destination. Markers, names and height lines are clickable directly
+Press **M** or click Map for the navigation page. Rings around your ship mark
+distances from you, the amber ring is the sector's flight limit, and a line leads
+from your ship to the waypoint. Contacts that would cover each other are drawn
+apart, with a short line to a dot at their true position. Click a contact or its row to select a destination. Markers, names and height lines are clickable directly
 on the map and highlight under the pointer. Hold left mouse and drag to rotate
 horizontally or vertically; a short click selects instead of rotating. Right-mouse
 drag also rotates. **Mouse wheel** zooms around the cursor, from 0.6× to

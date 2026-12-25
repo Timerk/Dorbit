@@ -289,7 +289,7 @@ func default_rect() -> Rect2:
 		return Rect2(Vector2(hud_size.x - 122, 24), Vector2(90, 548))
 	var dimensions := Vector2(745, 80 + ARC_SAG)
 	var x := (hud_size.x - dimensions.x) * 0.5
-	# Keep the editor's full-size placement. In flight, unplaced bars that
+	# Saved placements measure against this full-size bar. Unplaced bars that
 	# cannot fit at full width use the flexible dock in update_geometry().
 	var lift := 0.0 if x >= FULL_ROW_INSET else FlightHud.DIAL.y + 8
 	return Rect2(Vector2(x, hud_size.y - FlightHud.BOTTOM_MARGIN - lift - dimensions.y), dimensions)
@@ -339,24 +339,31 @@ func useful(action: String) -> bool:
 func needs_dock(rect: Rect2) -> bool:
 	var layout := sector.hud.layout
 	var area: Vector2 = get_parent().size
-	return area.x >= HudScale.MIN_UI.x and not config.vertical and not layout.editing \
+	return area.x >= HudScale.MIN_UI.x and not config.vertical \
 		and not layout.placed("ammo") and rect.position.x < FULL_ROW_INSET
+
+
+## The unplaced bar as it sits in flight, for the HUD editor's frame.
+func flight_rect() -> Rect2:
+	return Rect2(position, size) if needs_dock(default_rect()) else default_rect()
 
 
 func update_geometry() -> void:
 	if not is_instance_valid(sector.hud) or not is_instance_valid(sector.hud.layout):
 		return
 	var layout := sector.hud.layout
-	var rect := layout.rect_for("ammo")
+	var rect := layout.rect_for("ammo") if layout.placed("ammo") else default_rect()
 	# Resolve the final local bounds before touching the Control. Resetting to
 	# full width first would resize a docked or tutorial bar twice every frame.
 	var bounds := Rect2(rect.position, default_rect().size)
 	var factor := rect.size.x / bounds.size.x
-	var compact := not config.vertical and tutorial_bar()
+	var tutorial := not config.vertical and tutorial_bar()
+	# Assigning needs every slot; in flight an unassigned one is only clutter.
+	var all := slot_editing or layout.editing
 	var count := 0
 	for index in tiles.size():
 		var tile := tiles[index]
-		tile.visible = not compact or useful(config.slots[index])
+		tile.visible = all or (useful(config.slots[index]) if tutorial else not config.slots[index].is_empty())
 		if tile.visible:
 			count += 1
 	var area: Vector2 = get_parent().size
@@ -395,7 +402,7 @@ func update_geometry() -> void:
 				elif speed.end.y + bounds.size.y <= area.y - 46:
 					bounds.position.y = speed.end.y
 		rect = bounds
-	elif compact:
+	elif count < tiles.size() and not config.vertical:
 		# Shrink to the kept slots and the + button, centred on the full bar.
 		var width := count * 71 + 35.0
 		bounds.position.x += (bounds.size.x - width) * 0.5 * factor
@@ -451,7 +458,7 @@ func state_for(action: String, detailed := false) -> Dictionary:
 		var rockets := ship.rockets
 		if action == "rocket:single":
 			var readiness := "Ready" if rockets.available(rockets.single_type) > 0 else "Empty"
-			return {"name": "Rocket", "icon": icon(rockets.single_type), "count": "%.1fs" % rockets.single_cooldown if rockets.single_cooldown > 0 else readiness, "tooltip": "Fire one selected %s rocket. Independent of laser fire." % Ammunition.ROCKETS[rockets.single_type]["name"] if detailed else ""}
+			return {"name": "Rocket", "icon": icon(rockets.single_type), "depleted": readiness == "Empty" and rockets.single_cooldown <= 0.0, "count": "%.1fs" % rockets.single_cooldown if rockets.single_cooldown > 0 else readiness, "tooltip": "Fire one selected %s rocket. Independent of laser fire." % Ammunition.ROCKETS[rockets.single_type]["name"] if detailed else ""}
 		if action == "rocket:launcher":
 			var dots := ""
 			for index in rockets.capacity:
@@ -460,9 +467,9 @@ func state_for(action: String, detailed := false) -> Dictionary:
 			var launcher_model := "hst-2" if rockets.capacity == 5 else "hst-1"
 			var launcher_name: String = Equipment.MODELS[launcher_model]["name"] if rockets.capacity > 0 else "Launcher"
 			var short_count := "%.1fs" % rockets.launcher_cooldown if rockets.launcher_cooldown > 0 else ("%.1fs" % rockets.load_clock if rockets.loading else "%d/%d" % [rockets.loaded, rockets.capacity])
-			return {"name": launcher_name, "short_name": launcher_name if rockets.capacity > 0 else "Rack", "short_count": short_count if rockets.capacity > 0 else "", "icon": icon(launcher_model) if rockets.capacity > 0 else null, "count": dots + "\n" + status, "compact": "%d/%d %s" % [rockets.loaded, rockets.capacity, "FIRE" if status.begins_with("FIRE ") else status], "available": rockets.capacity > 0, "tooltip": "Load without a target; activate again to fire loaded %s rockets.\n%s / %s" % [Ammunition.ROCKETS[rockets.launcher_type]["name"], dots if rockets.capacity > 0 else "No launcher equipped", status] if detailed else ""}
+			return {"name": launcher_name, "short_name": launcher_name if rockets.capacity > 0 else "Rack", "short_count": short_count if rockets.capacity > 0 else "", "icon": icon(launcher_model) if rockets.capacity > 0 else null, "glyph": "launcher", "count": dots + "\n" + status, "compact": "%d/%d %s" % [rockets.loaded, rockets.capacity, "FIRE" if status.begins_with("FIRE ") else status], "available": rockets.capacity > 0, "tooltip": "Load without a target; activate again to fire loaded %s rockets.\n%s / %s" % [Ammunition.ROCKETS[rockets.launcher_type]["name"], dots if rockets.capacity > 0 else "No launcher equipped", status] if detailed else ""}
 		if action == "rocket:unload":
-			return {"name": "Unload", "count": str(rockets.loaded), "available": rockets.loaded > 0 or rockets.loading, "tooltip": "Unload the launcher and release unfired ammunition."}
+			return {"name": "Unload", "glyph": "unload", "count": str(rockets.loaded), "available": rockets.loaded > 0 or rockets.loading, "tooltip": "Unload the launcher and release unfired ammunition."}
 	if extras.has(action) and extras[action]["state"].is_valid() and extras[action]["command"].is_valid():
 		var value: Variant = extras[action]["state"].call()
 		if value is Dictionary:
@@ -557,7 +564,7 @@ func laser_leader() -> Rect2:
 	if config.vertical or slot_editing or sector.hud.layout.editing:
 		return Rect2()
 	for tile in tiles:
-		if tile.visible and tile.button_pressed and tile.action_id.begins_with("ammo:") and Ammunition.TYPES.has(tile.action_id.trim_prefix("ammo:")):
+		if tile.visible and tile.glowing() and tile.action_id.begins_with("ammo:") and Ammunition.TYPES.has(tile.action_id.trim_prefix("ammo:")):
 			var width := FlightHud.title_font.get_string_size(tile.title.text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 			return get_global_transform() * Rect2(tile.position + Vector2(10, -36), Vector2(width + 28, 36))
 	return Rect2()
@@ -575,7 +582,7 @@ func _draw() -> void:
 		if not tile.visible:
 			continue
 		guide.append(tile.position + Vector2(tile.size.x * 0.5, tile.size.y + 5))
-		if active == null and tile.action_id.begins_with("ammo:") and Ammunition.TYPES.has(tile.action_id.trim_prefix("ammo:")) and tile.button_pressed:
+		if active == null and tile.action_id.begins_with("ammo:") and Ammunition.TYPES.has(tile.action_id.trim_prefix("ammo:")) and tile.glowing():
 			active = tile
 	if guide.size() > 1:
 		guide.insert(0, guide[0] - Vector2(28, 0) + Vector2(0, -arc * 0.4))

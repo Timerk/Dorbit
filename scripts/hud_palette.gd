@@ -147,6 +147,24 @@ static func symbol(canvas: CanvasItem, role: String, at: Vector2, radius: float,
 			canvas.draw_arc(at, radius * 0.85, 0, TAU, 32, color, maxf(1.0, radius * 0.3), true)
 
 
+## The legend's gate ring. Gates take the colour of the sector behind them, so
+## the ring is divided between the colours that are on show.
+static func gate_ring(canvas: CanvasItem, at: Vector2, radius: float, colors: PackedColorArray) -> void:
+	symbol(canvas, "gate", at, radius, colors[0])
+	for index in range(1, colors.size()):
+		var from := -PI * 0.5 + TAU * index / colors.size()
+		canvas.draw_arc(at, radius * 0.85, from, from + TAU / colors.size(), 16, colors[index], maxf(1.0, radius * 0.3), true)
+
+
+## The distinct colours of the gates among `contacts`.
+static func gate_colors(contacts: Array[Dictionary]) -> PackedColorArray:
+	var colors := PackedColorArray()
+	for contact in contacts:
+		if contact_kind(contact) == "gate" and not colors.has(contact["color"]):
+			colors.append(contact["color"])
+	return colors
+
+
 ## The pilot's own heading arrow; `angle` is the direction it points on screen.
 static func arrow(canvas: CanvasItem, at: Vector2, radius: float, angle: float, color: Color) -> void:
 	for layer in 2:

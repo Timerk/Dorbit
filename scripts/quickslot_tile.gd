@@ -2,6 +2,10 @@ class_name QuickslotTile
 extends Button
 ## Drag payloads are accepted only by their own bar, in slot-edit mode.
 
+## The figure of a slot without ammunition: red, but quieter than an alarm.
+static var SPENT: Color:
+	get: return FlightHud.RED.lerp(FlightHud.MUTED, 0.45)
+
 var bar: AmmoBar
 var slot := -1
 var action_id := ""
@@ -17,6 +21,10 @@ var normal_style: StyleBoxFlat
 var empty_style: StyleBoxFlat
 var last_look := ""
 var picker := false
+## The line icon of an action without artwork: "launcher", "unload" or none.
+var glyph := ""
+## No ammunition left for this slot's action.
+var empty := false
 # Values last applied; theme overrides notify even when unchanged, so skip equal states.
 var shown: Array = []
 var font_size := 0
@@ -48,8 +56,8 @@ func _ready() -> void:
 	rows = VBoxContainer.new()
 	add_child(rows)
 	rows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	rows.offset_left = 4
-	rows.offset_right = -4
+	rows.offset_left = 6
+	rows.offset_right = -2
 	rows.offset_top = 2
 	rows.offset_bottom = -2
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -76,6 +84,7 @@ func _ready() -> void:
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.draw.connect(draw_glyph)
 	rows.add_child(art)
 	amount = StationUi.text(rows, "", 13)
 	amount.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -99,12 +108,19 @@ func _ready() -> void:
 func refresh(state: Dictionary, shortcut: String) -> void:
 	var narrow := slot >= 0 and size.x < 60
 	var compact := slot >= 0 and (size.y < 80 or narrow)
+	# The vertical bar's keys are short but wide enough for their names.
+	var tiny := compact and not bar.config.vertical
 	var active: bool = state.get("active", false)
-	var selected: bool = active or (bar.slot_editing and slot >= 0 and slot == bar.selected_slot)
+	var spent: bool = slot >= 0 and state.get("depleted", false)
+	# A selected type without ammunition cannot act, so it does not glow.
+	var selected: bool = (active and not spent) or (bar.slot_editing and slot >= 0 and slot == bar.selected_slot)
 	var locked: bool = not bar.slot_editing and (bar.sector.hud.layout.editing or not state.get("available", true))
 	var count: String = state.get("compact", state.get("count", "")).replace("\n", " ") if compact else state.get("count", "")
 	var depleted: bool = slot >= 0 and not bar.slot_editing and state.get("depleted", false)
-	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, narrow]
+	empty = spent
+	var next := [shortcut, state.get("name", "Empty"), state.get("icon"), count, compact, state.get("color", FlightHud.INK), active, locked, selected, depleted, state.get("glyph", "") if state.get("icon") == null else "", tiny, narrow]
+	if depleted:
+		next[5] = SPENT
 	if narrow:
 		next[1] = state.get("short_name", next[1])
 		next[3] = state.get("short_count", count)
@@ -118,19 +134,26 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	if next == shown and button_pressed == active:
 		return
 	if shown.is_empty() or shown.back() != narrow:
-		rows.offset_left = 2 if narrow else 4
-		rows.offset_right = -rows.offset_left
+		rows.offset_left = 5 if narrow else 6
+		rows.offset_right = -2
 		header.add_theme_constant_override("separation", 1 if narrow else 4)
-		title.add_theme_font_size_override("font_size", 10 if narrow else 12)
 	shown = next
+	glyph = next[10]
 	key_label.text = shortcut
 	title.text = next[1]
+	# A short tile keeps the key, the picture and the count. The name would be
+	# too small to read there, and the tooltip has it.
+	title.visible = not tiny or next[2] == null and glyph.is_empty() and not action_id.is_empty()
 	art.texture = next[2]
-	art.self_modulate = Color(1, 1, 1, 0.4) if depleted else Color.WHITE
+	art.self_modulate = Color(1, 1, 1, 0.34) if depleted else Color(1, 1, 1, 0.55) if locked and not bar.sector.hud.layout.editing else Color.WHITE
+	art.queue_redraw()
 	amount.text = next[3]
-	if font_size != (11 if compact else 13):
-		font_size = 11 if compact else 13
+	if font_size != (12 if compact else 13):
+		font_size = 12 if compact else 13
 		amount.add_theme_font_size_override("font_size", font_size)
+	if rows.get_theme_constant("separation") != (-9 if tiny else 0):
+		# The picture reaches behind the key and the count on a short tile.
+		rows.add_theme_constant_override("separation", -9 if tiny else 0)
 	if font_color != next[5]:
 		font_color = next[5]
 		amount.add_theme_color_override("font_color", font_color)
@@ -144,6 +167,34 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 			add_theme_stylebox_override(style_name, style)
 		if picker and not selected:
 			add_theme_stylebox_override("hover", EquipmentTile.tile_style("hover"))
+
+
+## Whether this is the lit key of the selected ammunition.
+func glowing() -> bool:
+	return button_pressed and not empty
+
+
+## A launcher's tube rack, or a round leaving it, in the line weight of the
+## shield and hull glyphs.
+func draw_glyph() -> void:
+	if glyph.is_empty():
+		return
+	var unit := minf(art.size.x, art.size.y) / 40.0
+	var at := art.size * 0.5
+	var ink := FlightHud.INK
+	var width := maxf(1.4, 1.8 * unit)
+	if glyph == "launcher":
+		for index in 3:
+			var x := at.x + (index - 1) * 10.0 * unit
+			var nose := Vector2(x, at.y - 15 * unit)
+			art.draw_polyline(PackedVector2Array([nose + Vector2(-3.5, 6) * unit, nose, nose + Vector2(3.5, 6) * unit, nose + Vector2(3.5, 17) * unit]), ink, width, true)
+			art.draw_line(nose + Vector2(-3.5, 6) * unit, nose + Vector2(-3.5, 17) * unit, ink, width, true)
+		art.draw_polyline(PackedVector2Array([at + Vector2(-17, 0) * unit, at + Vector2(-17, 13) * unit, at + Vector2(17, 13) * unit, at + Vector2(17, 0) * unit]), ink, width, true)
+		art.draw_line(at + Vector2(-17, 5) * unit, at + Vector2(17, 5) * unit, Color(ink, 0.6), width, true)
+	else:
+		art.draw_polyline(PackedVector2Array([at + Vector2(-15, 3) * unit, at + Vector2(-15, 14) * unit, at + Vector2(15, 14) * unit, at + Vector2(15, 3) * unit]), ink, width, true)
+		art.draw_line(at + Vector2(0, 7) * unit, at + Vector2(0, -14) * unit, ink, width, true)
+		art.draw_polyline(PackedVector2Array([at + Vector2(-7, -7) * unit, at + Vector2(0, -14) * unit, at + Vector2(7, -7) * unit]), ink, width, true)
 
 
 func empty_slot() -> bool:

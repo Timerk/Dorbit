@@ -480,7 +480,10 @@ func gate_run_states(in_flight := false) -> void:
 
 func tour_flight(menu: MainMenu) -> void:
 	# The bay departure hands over the camera before the instruments slide in.
-	await wait(9.0)
+	var limit := Time.get_ticks_msec() + 60000
+	while sector.departure != null and Time.get_ticks_msec() < limit:
+		await process_frame
+	await wait(3.0)
 	sector.set_paused(false)
 	await capture("flight-hud", 1.5)
 	sector.set_paused(true)
