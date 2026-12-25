@@ -97,6 +97,7 @@ static var title_font: FontVariation
 static var italic_digits: FontVariation
 ## Soft radial falloff: a localized dark backing behind open instruments.
 static var soft: GradientTexture2D
+static var vignette: GradientTexture2D
 # Fitted sizes per string: [requested size, width, fitted size], cleared at 256 entries.
 static var fitted: Dictionary[String, Array] = {}
 
@@ -231,6 +232,17 @@ func _ready() -> void:
 		falloff.offsets = PackedFloat32Array([0.0, 0.66, 1.0])
 		falloff.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.9), Color(1, 1, 1, 0)])
 		soft.gradient = falloff
+		vignette = GradientTexture2D.new()
+		vignette.fill = GradientTexture2D.FILL_RADIAL
+		vignette.fill_from = Vector2(0.5, 0.5)
+		vignette.fill_to = Vector2(1.0, 0.5)
+		vignette.width = 512
+		vignette.height = 512
+		var lens := Gradient.new()
+		lens.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+		lens.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0.97), Color(1, 1, 1, 0.72), Color(1, 1, 1, 0.22), Color(1, 1, 1, 0)])
+		lens.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+		vignette.gradient = lens
 	quests = QuestBoard.new()
 	quests.sector = sector
 	add_child(quests)
@@ -475,6 +487,14 @@ static func backing(canvas: CanvasItem, rect: Rect2, strength: float = 0.62) -> 
 	canvas.draw_texture_rect(soft, rect, false, Color(0.008, 0.016, 0.024, strength))
 
 
+## One continuous falloff from each occupied corner, across the full
+## instrument and out into space. A moved panel carries its own shade.
+func corner_shade(id: String, rect: Rect2, corner: Vector2, strength := 0.64) -> void:
+	var center := rect.get_center() if layout.placed(id) else corner
+	var reach := (rect.get_center() - center).abs() + rect.size * 0.5 + Vector2(270, 230)
+	draw_texture_rect(vignette, Rect2(center - reach, reach * 2), false, Color(0.008, 0.016, 0.024, strength * fade))
+
+
 ## Shield outline, the same glyph wherever shield is shown.
 static func shield_glyph(canvas: CanvasItem, at: Vector2, radius: float, color: Color, width: float = 1.6) -> void:
 	var points := PackedVector2Array()
@@ -537,7 +557,6 @@ func sweep(center: Vector2, radius: float, arc: Vector2, filled: float, ghost: f
 ## An open mission header: amber insignia, tracked title and a fine underline
 ## that ends in an angled cut. No plate; a soft backing keeps it legible.
 func insignia_title(rect: Rect2, title: String, accent: Color = AMBER, right_text: String = "", right_color: Color = INK) -> void:
-	backing(self, rect.grow_individual(52, 18, 52, 18), 0.91 * fade)
 	var at := rect.position + Vector2(14, 20)
 	var wing := PackedVector2Array([at + Vector2(-12, -8), at + Vector2(0, -2), at + Vector2(12, -8), at + Vector2(8, 2), at + Vector2(0, 8), at + Vector2(-8, 2)])
 	draw_colored_polygon(wing, tone(Color(accent, 0.9)))
@@ -728,6 +747,7 @@ func draw_story(rect: Rect2) -> void:
 		draw_rect(Rect2(rect.position + Vector2(18, 39), Vector2(244.0 * side.step / total, 2)), tone(SideQuests.TINT))
 		text_at(rect.position + Vector2(18, 66), str(SideQuests.JOBS[side.job].title).to_upper(), 18, SideQuests.TINT, 244)
 		text_at(rect.position + Vector2(18, 90), side.objective, 15, INK, 244)
+		draw_multiline_string_outline(font, rect.position + Vector2(18, 112), side.hint, HORIZONTAL_ALIGNMENT_LEFT, 244, 14, -1, 3, tone(HALO))
 		paragraph(rect.position + Vector2(18, 112), side.hint, 244, 14, INK)
 		return
 	var story := sector.story_state()
@@ -814,6 +834,9 @@ func segments(bar: Rect2, filled: float, ghost: float, color: Color, flash: floa
 
 func draw_objectives() -> void:
 	var rect := objectives_rect()
+	var story := 0.0 if fold_objectives() else story_height()
+	# The small briefing lines need more contrast on the sunlit clouds.
+	corner_shade("objectives", rect, Vector2.ZERO, 0.84 if story > 0 else 0.64)
 	if fold_objectives():
 		var state := sector.story_state()
 		if tracking_side():
@@ -829,9 +852,7 @@ func draw_objectives() -> void:
 				var contract: Dictionary = sector.active_contracts[kind]
 				insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), kind.to_upper() + " HUNT", AMBER, "%d / %d" % [contract.progress, contract.required])
 		return
-	var story := story_height()
 	insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), "OPERATIONS" if story > 0.0 else ("HUNTING CONTRACTS" if sector.session.active else "OBJECTIVE"))
-	backing(self, rect.grow_individual(68, 0, 68, 42), 0.92 * fade)
 	if story > 0.0:
 		draw_story(rect)
 		if sector.active_contracts.is_empty():
@@ -870,7 +891,9 @@ func draw_objectives() -> void:
 				2: objective = bound("%s to fire. Keep the alien ahead and in range.", "fire")
 				3: objective = bound("Return to Outpost 01. Slow down and press %s to repair.", "repair")
 				_: objective = "Encounter complete. Hunt another alien."
-		paragraph(rect.position + Vector2(18, 64), objective, rect.size.x - 36)
+		var at := rect.position + Vector2(18, 64)
+		draw_multiline_string_outline(font, at, objective, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 36, 16, -1, 3, tone(HALO))
+		paragraph(at, objective, rect.size.x - 36)
 
 
 func refresh_control_hints(pixels: int) -> void:
@@ -1354,8 +1377,9 @@ func draw_flight() -> void:
 	if layout.editing:
 		draw_rect(Rect2(-position / scale, size / scale), Color(StationUi.DEEP, 0.84))
 	if navigation.draws_instruments() and layout.begin_draw(self, "radar"):
-		var legend := Rect2(navigation.radar_rect().position + Vector2(-34, -8), Vector2(162, 240))
-		backing(self, legend, 0.87 * fade)
+		# The small legend sits on the inboard edge of the scope.
+		var radar := navigation.radar_rect()
+		corner_shade("radar", radar, Vector2(radar.position.x + 48, 0), 0.80)
 		layout.end_draw(self)
 	if not compact_transmission() and layout.begin_draw(self, "objectives"):
 		draw_objectives()
@@ -1443,7 +1467,7 @@ func draw_flight() -> void:
 			route_gate = story_gate
 		for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
 			var gate := SectorMaps.gate_position(sector.map_id, destination)
-			if player.position.distance_to(gate) <= SectorMaps.JUMP_RADIUS and layout.shown("context") and arrival.progress > 0.0:
+			if player.position.distance_to(gate) <= SectorMaps.JUMP_RADIUS and layout.shown("context") and (arrival.progress > 0.0 or arrival.age < arrival.TITLE_TIME):
 				continue
 			var guidance := destination == route_gate and not player.camera.is_position_behind(gate) and marker_bounds().has_point(project(gate))
 			marker(gate, SectorMaps.gate_label(destination), HudPalette.tint("base", SectorMaps.MAPS[destination]["color"]), false, null, guidance)
@@ -1699,7 +1723,7 @@ func defense_label(hull_fraction: float) -> String:
 ## A single warning above aim. If a ship crosses this position, the
 ## status card carries the warning until the path has stayed clear.
 func defense_rect(view: Vector2) -> Rect2:
-	var extent := Vector2(148, 28) * contact_scale
+	var extent := Vector2(174, 38) * contact_scale
 	# Leave room for the full Destination card even when a lock folds it.
 	var center := Vector2(view.x * 0.5, view.y * 0.22)
 	var rect := Rect2((center - extent * 0.5).round(), extent)
@@ -1725,9 +1749,11 @@ func draw_defense_warning() -> bool:
 	marker_labels.append(rect)
 	var critical := fraction <= HULL_WARNING
 	var accent := RED if critical else CYAN
-	draw_rect(rect.grow(2), DAMAGE_OUTLINE)
-	draw_rect(rect, accent)
-	var origin := rect.position + Vector2(15, 14) * contact_scale
+	var pulse := 0.65 if sector.settings.reduce_motion else 0.5 + 0.5 * sin(clock * TAU * 1.6)
+	message_panel(rect, accent, 0.8 + pulse)
+	var edge := accent.lerp(INK, 0.24 * pulse)
+	draw_rect(Rect2(rect.position + Vector2(0, 7), Vector2(3, rect.size.y - 14)), edge)
+	var origin := rect.position + Vector2(24, 19) * contact_scale
 	var icon := PackedVector2Array()
 	if critical:
 		icon = PackedVector2Array([Vector2(-9, 7), Vector2(0, -9), Vector2(9, 7), Vector2(-9, 7)])
@@ -1735,15 +1761,15 @@ func draw_defense_warning() -> bool:
 		icon = PackedVector2Array([Vector2(-7, -7), Vector2(7, -7), Vector2(6, 3), Vector2(0, 8), Vector2(-6, 3), Vector2(-7, -7)])
 	for index in icon.size():
 		icon[index] = origin + icon[index] * contact_scale
-	draw_polyline(icon, DAMAGE_OUTLINE, 2 * contact_scale, true)
+	draw_polyline(icon, accent, 2 * contact_scale, true)
 	if critical:
-		draw_line(origin + Vector2.UP * 3 * contact_scale, origin + Vector2.DOWN * contact_scale, DAMAGE_OUTLINE, 2 * contact_scale)
-		draw_circle(origin + Vector2.DOWN * 4 * contact_scale, 1.2 * contact_scale, DAMAGE_OUTLINE)
+		draw_line(origin + Vector2.UP * 3 * contact_scale, origin + Vector2.DOWN * contact_scale, accent, 2 * contact_scale)
+		draw_circle(origin + Vector2.DOWN * 4 * contact_scale, 1.2 * contact_scale, accent)
 	else:
 		var slash := Vector2(9, -9) * contact_scale
-		draw_line(origin - slash, origin + slash, DAMAGE_OUTLINE, 2 * contact_scale, true)
-	draw_string(font, rect.position + Vector2(27, 20) * contact_scale, label, HORIZONTAL_ALIGNMENT_CENTER,
-		115 * contact_scale, roundi(17 * contact_scale), DAMAGE_OUTLINE)
+		draw_line(origin - slash, origin + slash, accent, 2 * contact_scale, true)
+	var text_rect := rect.grow_individual(-39 * contact_scale, 0, -10 * contact_scale, 0)
+	arrival.centered(self, text_rect, 25 * contact_scale, label, title_font, roundi(19 * contact_scale), accent.lerp(INK, 0.35))
 	return true
 
 
@@ -1776,7 +1802,7 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	var center := rect.position + Vector2(radius + 6.0, rect.size.y * 0.5)
 	var ring := radius - lerpf(8.0, 13.0, grow)
 	var width := lerpf(6.0, 12.0, grow)
-	backing(self, Rect2(center - Vector2.ONE * radius * 1.3, Vector2.ONE * radius * 2.6), 0.82 * fade)
+	corner_shade("ship", rect, Vector2(0, size.y))
 	# Quiet dark face, then the ship's own art at its centre.
 	draw_circle(center, ring - width * 0.5 - 3.0, tone(Color(0.016, 0.028, 0.038, 0.78)))
 	var art := StationUi.texture(player.ship_model)
@@ -1831,13 +1857,12 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	# Figures: name on a leader from the rim, then aligned shield, hull and boost
 	# rows. Speed nests below them in the dial's lower-right corner.
 	var column := center.x + radius + (12.0 if compact else 16.0)
-	var room := rect.end.x - column
-	# The figures get their own backing; the dial's round one fades out beside them.
-	backing(self, Rect2(column - 46, rect.position.y - 42, rect.end.x - column + 92, rect.size.y + 66), 0.94 * fade)
+	var right := rect.end.x - (10.0 if layout.editing else 0.0)
+	var room := right - column
 	var tag := "" if warning_visible else ship_tag(critical)
 	var name_y := rect.position.y + lerpf(15.0, 26.0, grow)
 	var leader := center + Vector2.from_angle(-PI * 0.28) * radius
-	draw_polyline(PackedVector2Array([leader, Vector2(column - 8, name_y + 7), Vector2(rect.end.x, name_y + 7)]), tone(Color(MUTED, 0.6)), 1.0, true)
+	draw_polyline(PackedVector2Array([leader, Vector2(column - 8, name_y + 7), Vector2(right, name_y + 7)]), tone(Color(MUTED, 0.6)), 1.0, true)
 	if tag.is_empty():
 		title_at(Vector2(column, name_y), ShipCatalog.info(player.ship_model)["name"].to_upper(), 14 if compact else 16, INK, room)
 	else:
@@ -1874,13 +1899,13 @@ func draw_ship_panel(warning_visible: bool) -> void:
 		halo(digits, Vector2(column + 22, row_y), share, -1, pixels)
 		draw_string(digits, Vector2(column + 22, row_y), share, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, tone(lit))
 		# The exact value sits at the right edge of each row.
-		value_at(Vector2(rect.end.x, row_y), exact, 14, INK)
+		value_at(Vector2(right, row_y), exact, 14, INK)
 		row_y += pitch
 	boost_glyph(self, Vector2(column + 7, row_y - figure * 0.36), 7.0, tone(AMBER), 1.8)
 	halo(digits, Vector2(column + 22, row_y), str(ceili(player.energy)), -1, figure)
 	draw_string(digits, Vector2(column + 22, row_y), str(ceili(player.energy)), HORIZONTAL_ALIGNMENT_LEFT, -1, figure, tone(AMBER if player.boosting else Color(INK, 0.92)))
 	var boost_label := label_font.get_string_size("BOOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	label_at(Vector2(rect.end.x - boost_label, row_y), "BOOST", 11, LABEL)
+	label_at(Vector2(right - boost_label, row_y), "BOOST", 11, LABEL)
 
 
 static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
@@ -1914,7 +1939,8 @@ func draw_speed() -> void:
 	var active := mode != "FLIGHT ASSIST"
 	var compact := compact_panel("speed")
 	# An open italic figure on a slanted rule; a soft shade keeps it legible over bright hulls.
-	backing(self, rect.grow_individual(20, 12, 20, 14), 0.9 * fade)
+	if layout.placed("speed") or layout.placed("ship") or not layout.shown("ship"):
+		corner_shade("speed", rect, rect.get_center())
 	var baseline := 25.0 if compact else 34.0
 	var figure := str(roundi(player.velocity.length()))
 	var pixels := 26 if compact else 38
@@ -1946,13 +1972,12 @@ func draw_speed() -> void:
 
 func draw_target_panel() -> void:
 	var rect := target_rect()
+	corner_shade("target", rect, size)
 	if rect.size.y == TARGET_PROMPT_HEIGHT:
-		backing(self, rect.grow_individual(66, 22, 66, 22), 0.94 * fade)
 		label_at(rect.position + Vector2(12, 20), "NO TARGET", 14, INK)
 		draw_line(rect.position + Vector2(12, 27), Vector2(rect.end.x - 6, rect.position.y + 27), tone(Color(MUTED, 0.5)))
 		text_at(rect.position + Vector2(12, 46), bound("%s or %s to lock", "cycle_target", "select_target"), 16, INK, rect.size.x - 20)
 		return
-	backing(self, rect.grow_individual(76, 48, 76, 36), 0.94 * fade)
 	var enemy := sector.target as Alien
 	if not is_instance_valid(enemy) or not enemy.alive:
 		label_at(rect.position + Vector2(12, 20), "NO TARGET", 14, INK)

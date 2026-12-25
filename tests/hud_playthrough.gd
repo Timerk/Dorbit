@@ -56,7 +56,8 @@ func run() -> void:
 		var bar := hud.ammo_bar.get_rect()
 		var prompt := hud.arrival.lower_rect(hud)
 		check(prompt.get_center().x == hud.size.x * 0.5 and prompt.end.y < bar.position.y
-			and prompt.position.y > hud.size.y * 0.5 + 40 and not prompt.intersects(hud.ship_rect()),
+			and prompt.position.y > hud.size.y * 0.5 + 40 and not prompt.intersects(hud.ship_rect())
+			and not prompt.intersects(hud.ammo_bar.laser_leader()),
 			"Gate prompt clears the dial, aim and quickslots at %d" % pixels.x)
 		check(not bar.grow(24).has_point(hud.size * 0.5), "The quickslot bar clears the aiming area at %d" % pixels.x)
 		if pixels == Vector2i(960, 600):
@@ -155,6 +156,7 @@ func check_arrival() -> void:
 	var hud := sector.hud
 	var player := sector.player
 	var travel := hud.arrival
+	check(travel.threat(0) == "Home station", "Home is identified by its station role in both travel readouts")
 	sector.set_paused(false)
 	player.position = SectorMaps.gate_position(0, 1)
 	player.radiation_exposure = 0.0
@@ -186,9 +188,12 @@ func check_arrival() -> void:
 		sector.session.finish_local_jump()
 		await process_frame
 		await process_frame
-		check(travel.age < 0 and (travel.progress == 0 or travel.stabilizing), "Travel to %d waits for the warp flash and withholds the key" % destination)
+		check(travel.age < 0 and travel.progress == 0, "Travel to %d waits for the warp flash and withholds the prompt" % destination)
+		sector.session.prompt_after = 0
 		travel.update(hud, 1.0, true)
 		check(travel.age > 0 and travel.age < travel.TITLE_TIME, "A new crossing to %d introduces the sector" % destination)
+		var can_return := SectorMaps.links(destination, sector.open_rift).has(source)
+		check(travel.progress == 0 and hud.gate_prompt(source, true).is_empty() != can_return, "An active title delays the return prompt without changing gate availability")
 		# Inspect the actual reservation. World captions have already claimed
 		# the remaining space by the end of the draw.
 		await process_frame
@@ -203,6 +208,10 @@ func check_arrival() -> void:
 		travel.update(hud, 4.0, true)
 		await sync_physics()
 		check(travel.age == travel.TITLE_TIME, "Staying at the gate cannot replay the title")
+		if can_return:
+			check(travel.progress == 1 and travel.destination == source, "The return prompt follows the title")
+		else:
+			check(travel.progress == 0, "A collapsed rift has no return prompt")
 		if destination == 4:
 			sector.session.prompt_after = 0
 			sector.session.combat.gate_summary = {"phase": "fighting"}
@@ -220,7 +229,7 @@ func check_arrival() -> void:
 	travel.crossing(hud, outer, home)
 	hud.combat_remaining = 2.0
 	travel.update(hud, 0.5, true)
-	check(travel.age == travel.TITLE_TIME, "Combat cancels the arrival")
+	check(travel.age == travel.TITLE_TIME and travel.progress == 1, "Combat cancels the arrival and leaves the gate prompt available")
 	hud.combat_remaining = 0.0
 	travel.crossing(hud, outer, home)
 	sector.set_paused(true)

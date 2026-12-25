@@ -9,7 +9,8 @@ extends "res://tests/encounter_test.gd"
 ## --ui-part=menus|flight|maps   one part of the tour (default: all)
 
 const OUTPUT := "res://build/validation/interface"
-const ENCOUNTERS := ["arrival-title", "combat-hud", "gate-arena", "gate-arena-sealed", "rescue"]
+const ENCOUNTERS := ["arrival-title", "arrival-title-reduced", "arrival-title-home-reduced",
+		"combat-hud", "combat-hud-stacked", "gate-arena", "gate-arena-sealed", "rescue"]
 
 var tag := "review"
 var pixels := Vector2i(1920, 1080)
@@ -153,10 +154,16 @@ func tour_console() -> void:
 	await wait(1.0)
 	if part != "flight":
 		await tour_pages(menu)
+		# A filtered tour may visit every station page in one frame. Let
+		# outstanding station requests finish before launch is available.
+		limit = Time.get_ticks_msec() + 15000
+		while sector.session.combat.station_pending and Time.get_ticks_msec() < limit:
+			await process_frame
 	sector.session.launch()
 	limit = Time.get_ticks_msec() + 15000
 	while sector.preflight and Time.get_ticks_msec() < limit:
 		await process_frame
+	check(not sector.preflight, "The review pilot launched before the flight captures")
 	await capture("launch", 0.4)
 	if part != "menus":
 		await tour_flight(menu)
@@ -243,6 +250,7 @@ func tour_flight(menu: MainMenu) -> void:
 	navigation.close_overview()
 	await wait(0.2)
 	sector.hud.layout.set_editing(true)
+	check(sector.hud.layout.editing, "The HUD editor opened in flight")
 	await capture("hud-editor")
 	sector.hud.layout.set_editing(false)
 
@@ -265,7 +273,9 @@ func tour_maps() -> void:
 		if part == "flight":
 			break
 		var code := SectorMaps.code(map).to_lower()
-		if not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
+		var bright := "flight-hud-" + code
+		var backdrop := map in [0, 1, 3] and wanted(bright)
+		if not backdrop and not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
 			continue
 		sector.set_paused(false)
 		sector.player.map_id = map
@@ -287,6 +297,10 @@ func tour_maps() -> void:
 		sector.hud.intro_time = FlightHud.INTRO_TIME
 		sector.hud.arrival.age = sector.hud.arrival.TITLE_TIME
 		await capture("gate-prompt-" + code, 0.6)
+		if backdrop:
+			sector.player.position = gate + (origin - gate).normalized() * 430.0
+			sector.player.look_at(gate if map != 1 else origin)
+			await capture(bright)
 		sector.player.position = origin + Vector3(300, 60, 420)
 		sector.player.look_at(origin)
 		await wait(0.2)
@@ -315,7 +329,7 @@ func tour_encounters() -> void:
 	var fov := player.camera.fov
 	for enemy: Alien in sector.world_aliens.values():
 		enemy.set_physics_process(false)
-	if any(["combat-hud", "rescue"]):
+	if any(["combat-hud", "combat-hud-stacked", "rescue"]):
 		var enemy := sector.aliens[1]
 		player.position = Vector3(500, 350, 600)
 		enemy.position = player.position + Vector3(14, 5, -78)
@@ -330,6 +344,16 @@ func tour_encounters() -> void:
 		enemy.take_damage(player.laser_damage, player)
 		SectorVisuals.laser(sector, player.global_position, enemy.global_position, false)
 		await capture("combat-hud", 0.12)
+		if wanted("combat-hud-stacked"):
+			# Check the two alerts together on a pilot's centered notification stack.
+			var options := AccessibilityOptions.new()
+			options.symbols = true
+			options.vision = HudPalette.RED_GREEN
+			HudPalette.apply(options)
+			hud.layout.entries["context"] = {"position": Vector2(0.5, 0.31), "scale": 0.85}
+			await capture("combat-hud-stacked")
+			hud.layout.entries.erase("context")
+			HudPalette.apply(sector.settings.accessibility)
 		sector.select_target(null)
 		sector.auto_fire = false
 		sector.cargo.clear()
@@ -340,12 +364,25 @@ func tour_encounters() -> void:
 		sector.objective_stage = 1
 		await process_frame
 		await process_frame
-	if wanted("arrival-title"):
-		player.map_id = 1
-		player.position = SectorMaps.arrival(1, 0)
+	for label: String in ["arrival-title", "arrival-title-reduced", "arrival-title-home-reduced"]:
+		if not wanted(label):
+			continue
+		var source := 1 if label.contains("home") else 0
+		player.map_id = source
+		sector.activate_map(source)
+		await process_frame
+		await process_frame
+		var reduced := sector.settings.reduce_motion
+		sector.settings.reduce_motion = label.ends_with("reduced")
+		player.map_id = 1 - source
+		player.position = SectorMaps.arrival(player.map_id, source)
 		sector.session.finish_local_jump()
 		player.camera.fov = fov
-		await capture("arrival-title", 1.4)
+		await wait(1.4)
+		hud.arrival.age = hud.arrival.TITLE_TIME * 0.5
+		await capture(label, 0.05)
+		check(hud.arrival.title_rect.has_area() and hud.arrival.progress == 0, "Arrival occupies its own moment in " + label)
+		sector.settings.reduce_motion = reduced
 		player.map_id = 0
 		sector.activate_map(0)
 		await process_frame

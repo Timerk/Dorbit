@@ -163,8 +163,11 @@ func run() -> void:
 	await click(Vector2(ship.end.x - 12, ship.position.y - 12))
 	check(not layout.shown("ship"), "Window close control hides the panel")
 	await click(layout.rail_toggle.get_global_rect().get_center())
+	check(layout.buttons["ship"].icon == layout.hollow and layout.buttons["ship"].tooltip_text.begins_with("Hidden"),
+		"The hollow pip tells the pilot the ship panel can be restored")
 	await click(layout.buttons["ship"].get_global_rect().get_center())
-	check(layout.shown("ship"), "Sidebar icon reopens a closed panel")
+	check(layout.shown("ship") and layout.buttons["ship"].icon == layout.filled and layout.buttons["ship"].tooltip_text.begins_with("Shown"),
+		"The sidebar restores the closed panel and fills its pip")
 	var ammo := hud.ammo_bar
 	layout.selected_id = "ammo"
 	var ammo_original := layout.rect_for("ammo")

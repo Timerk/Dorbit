@@ -4,7 +4,7 @@ extends RefCounted
 const TITLE_TIME := 3.5
 const FLASH_TIME := 0.36
 const PROMPT_TIME := 0.19
-const PROMPT_SIZE := Vector2(394, 86)
+const PROMPT_SIZE := Vector2(388, 64)
 
 var age := TITLE_TIME
 var destination := -1
@@ -45,7 +45,7 @@ func update(hud: FlightHud, delta: float, flying: bool) -> void:
 		age = TITLE_TIME
 	else:
 		age = minf(TITLE_TIME, age + delta)
-	if not hud.layout.shown("context") or sector.session.jump_pending:
+	if age < TITLE_TIME or not hud.layout.shown("context") or sector.session.jump_pending:
 		progress = 0.0
 		return
 	var nearby := -1
@@ -67,7 +67,9 @@ func threat(map: int) -> String:
 	if threats.has(map):
 		return threats[map]
 	var info: Dictionary = SectorMaps.MAPS[map]
-	if map == 0 or GalaxyGates.is_arena(map):
+	if map == 0:
+		threats[map] = info["description"].get_slice(" / ", 0)
+	elif GalaxyGates.is_arena(map):
 		var kinds := PackedStringArray()
 		for kind: String in info["aliens"]:
 			if not kinds.has(kind):
@@ -122,8 +124,7 @@ func draw_title(hud: FlightHud) -> void:
 	var span := rect.size.x * 0.41 * reveal
 	hud.draw_line(Vector2(center.x - span, y), Vector2(center.x + span, y), hud.tone(accent), 1.0)
 	hud.draw_line(Vector2(center.x - 20 * reveal, y), Vector2(center.x + 20 * reveal, y), hud.tone(StationUi.AMBER), 3.0)
-	var detail: String = SectorMaps.MAPS[map]["description"] if map == 0 else threat(map)
-	centered(hud, rect, rect.size.y - 5, detail, StationUi.FONT, 19, FlightHud.INK)
+	centered(hud, rect, rect.size.y - 5, threat(map), StationUi.FONT, 19, FlightHud.INK)
 	hud.fade = 1.0
 
 
@@ -136,11 +137,16 @@ static func centered(hud: FlightHud, rect: Rect2, baseline: float, text: String,
 
 
 func lower_rect(hud: FlightHud) -> Rect2:
-	var bottom := hud.size.y * 0.79
+	var bottom := hud.size.y - 94
+	var x := (hud.size.x - PROMPT_SIZE.x) * 0.5
 	var bar := hud.ammo_bar.get_global_rect()
 	if hud.ammo_bar.visible and bar.position.y > hud.size.y * 0.5:
-		bottom = minf(bottom, bar.position.y - 42)
-	var rect := Rect2(Vector2((hud.size.x - PROMPT_SIZE.x) * 0.5, bottom - PROMPT_SIZE.y).round(), PROMPT_SIZE)
+		bottom = minf(bottom, bar.position.y - 10)
+		# A rebound or compact laser slot may put its leader under the prompt.
+		var leader := hud.ammo_bar.laser_leader()
+		if leader.has_area() and leader.end.x > x and leader.position.x < x + PROMPT_SIZE.x:
+			bottom = minf(bottom, leader.position.y - 5)
+	var rect := Rect2(Vector2(x, bottom - PROMPT_SIZE.y).round(), PROMPT_SIZE)
 	if hud.layout.shown("ship") and rect.grow(6).intersects(hud.layout.rect_for("ship")):
 		rect.position.y = hud.layout.rect_for("ship").position.y - rect.size.y - 8
 	rect.position.y = maxf(hud.size.y * 0.5 + 50, rect.position.y)
@@ -164,27 +170,29 @@ func draw_prompt(hud: FlightHud, point: Vector2, width: float) -> float:
 	var action := FlightHud.RED if sealed else StationUi.AMBER
 	var pulse := 0.0 if hud.sector.settings.reduce_motion or not sealed else 0.25 * sin(hud.clock * TAU)
 	hud.message_panel(rect, action, 0.85 + pulse)
-	var left := rect.position.x + 18
+	var left := rect.position.x + 14
 	var top := rect.position.y
 	if not sealed and not stabilizing:
 		var key := GameSettings.binding_text("jump_gate")
-		var key_width := clampf(StationUi.BOLD.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 24, 50, 116)
-		var cap := Rect2(left, top + 18, key_width, 50)
+		var key_width := clampf(StationUi.BOLD.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x + 16, 42, 94)
+		var cap := Rect2(left, top + 11, key_width, 42)
 		hud.draw_rect(cap, hud.tone(StationUi.AMBER))
 		hud.draw_rect(Rect2(cap.position, Vector2(cap.size.x, 3)), hud.tone(Color("ffc580")))
-		var pixels := FlightHud.fit_font(StationUi.BOLD, key, 25, key_width - 10)
-		hud.draw_string(StationUi.BOLD, cap.position + Vector2(0, 25 + pixels * 0.33), key, HORIZONTAL_ALIGNMENT_CENTER, key_width, pixels, hud.tone(StationUi.DEEP))
-		left = cap.end.x + 18
-	var room := rect.end.x - left - 18
+		var pixels := FlightHud.fit_font(StationUi.BOLD, key, 23, key_width - 10)
+		hud.draw_string(StationUi.BOLD, cap.position + Vector2(0, 21 + pixels * 0.33), key, HORIZONTAL_ALIGNMENT_CENTER, key_width, pixels, hud.tone(StationUi.DEEP))
+		left = cap.end.x + 12
+	var room := rect.end.x - left - 14
 	var label := "EXIT SEALED" if sealed else ("GATE STABILIZING" if stabilizing else "JUMP TO")
 	if sealed and HudPalette.symbols:
 		label = "!  " + label
-	hud.title_at(Vector2(left, top + 21), label, 15, action, room)
+	var lead := FlightHud.title_font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 12
+	hud.title_at(Vector2(left, top + 28), label, 15, action)
+	hud.title_at(Vector2(left + lead, top + 28), SectorMaps.MAPS[destination]["name"].to_upper(), 23, accent, room - lead)
 	if not GalaxyGates.is_arena(hud.sector.map_id):
 		var safe := "GATE PROTECTED"
-		var safe_width := FlightHud.label_font.get_string_size(safe, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-		hud.label_at(Vector2(rect.end.x - 18 - safe_width, top + 21), safe, 14, FlightHud.GREEN)
-	hud.title_at(Vector2(left, top + 50), SectorMaps.MAPS[destination]["name"].to_upper(), 27, accent, room)
-	hud.text_at(Vector2(left, top + 72), "Clear the wave to leave" if sealed else threat(destination), 17, FlightHud.INK, room)
+		var safe_width := FlightHud.label_font.get_string_size(safe, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		hud.label_at(Vector2(rect.end.x - 14 - safe_width, top + 50), safe, 12, FlightHud.GREEN)
+		room -= safe_width + 10
+	hud.text_at(Vector2(left, top + 50), "Clear the wave to leave" if sealed else threat(destination), 16, FlightHud.INK, room)
 	hud.fade = previous
 	return rect.size.y + 8 if placed else 0.0

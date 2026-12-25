@@ -9,14 +9,14 @@ const MIN_SCALE := 0.8
 ## time from the sidebar, without writing visibility changes to the layout.
 const CONDITIONAL := ["netcode", "performance", "autopilot", "radiation", "tutorial", "station"]
 const ITEMS := {
-	"objectives": ["Quests", "quests"], "ship": ["Ship status", "hull"],
-	"target": ["Target status", "damage"], "radar": ["Radar", "overview"],
-	"guidance": ["Destination", "gates"], "speed": ["Speed", "speed"],
-	"controls": ["Control hints", "settings"], "context": ["Notifications", "connection"],
-	"station": ["Station actions", "shop"], "radiation": ["Radiation", "shield"],
-	"reticle": ["Reticle", "damage"], "autopilot": ["Autopilot status", "speed"],
-	"performance": ["Performance", "settings"], "ammo": ["Quickslots", "damage"],
-	"tutorial": ["Control tips", "settings"], "netcode": ["Netcode", "connection"]
+	"objectives": "Quests", "ship": "Ship status",
+	"target": "Target status", "radar": "Radar",
+	"guidance": "Destination", "speed": "Speed",
+	"controls": "Control hints", "context": "Notifications",
+	"station": "Station actions", "radiation": "Radiation",
+	"reticle": "Reticle", "autopilot": "Autopilot status",
+	"performance": "Performance", "ammo": "Quickslots",
+	"tutorial": "Control tips", "netcode": "Netcode"
 }
 # Read-only default, so per-frame layout lookups do not allocate a Dictionary.
 const NO_ENTRY := {}
@@ -40,6 +40,8 @@ var hud: FlightHud
 var editing := false
 var entries: Dictionary = {}
 var sidebar: PanelContainer
+var filled := visibility_pip(true)
+var hollow := visibility_pip(false)
 var buttons: Dictionary[String, Button] = {}
 # The panels this build can edit, in drawing order; the sidebar lists the same ones.
 var panels: Array[String] = []
@@ -55,6 +57,23 @@ var rail_toggle: Button
 ## Transform of the panel being drawn: screen = draw_origin + local * draw_factor.
 var draw_origin := Vector2.ZERO
 var draw_factor := 1.0
+
+
+static func visibility_pip(on: bool) -> GradientTexture2D:
+	var pip := GradientTexture2D.new()
+	pip.width = 16
+	pip.height = 16
+	pip.fill = GradientTexture2D.FILL_RADIAL
+	pip.fill_from = Vector2(0.5, 0.5)
+	pip.fill_to = Vector2(1.0, 0.5)
+	var ink := StationUi.AMBER if on else FlightHud.INK
+	var center := Color(ink, float(on))
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.35, 0.48, 0.58, 0.73])
+	ramp.colors = PackedColorArray([center, center, ink, ink, Color(ink, 0.0)])
+	pip.gradient = ramp
+	return pip
+
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -87,17 +106,13 @@ func _ready() -> void:
 		if id == "netcode" and Sector.browser:
 			continue
 		panels.append(id)
-		var button := StationUi.button(list, ITEMS[id][0].to_upper(), func(): reopen(id))
-		button.icon = load("res://assets/ui/menu/%s.svg" % ITEMS[id][1])
-		button.expand_icon = true
-		button.add_theme_constant_override("icon_max_width", 20)
+		var button := StationUi.button(list, ITEMS[id].to_upper(), func(): reopen(id))
+		button.add_theme_constant_override("h_separation", 10)
 		button.custom_minimum_size.y = 32
 		StationUi.list_entry(button, false, 14)
 		button.toggle_mode = true
 		button.add_theme_color_override("font_pressed_color", StationUi.AMBER)
-		button.add_theme_color_override("icon_pressed_color", StationUi.AMBER)
 		StationUi.inspection_cursor(button)
-		button.tooltip_text = "Show " + ITEMS[id][0]
 		buttons[id] = button
 	var snapping := CheckButton.new()
 	snapping.text = "SNAP TO GRID"
@@ -489,8 +504,14 @@ func _process(_delta: float) -> void:
 		if sidebar.visible and not is_equal_approx(sidebar.size.y, size.y):
 			fit_preview()
 		for id: String in buttons:
-			buttons[id].set_pressed_no_signal(id == selected_id)
-			buttons[id].modulate = Color.WHITE if enabled(id) else FlightHud.MUTED
+			var button := buttons[id]
+			button.set_pressed_no_signal(id == selected_id)
+			var on := enabled(id)
+			var pip := filled if on else hollow
+			if button.icon != pip:
+				button.icon = pip
+				button.modulate = Color.WHITE if on else FlightHud.MUTED
+				button.tooltip_text = ("Shown / Select " if on else "Hidden / Show and select ") + ITEMS[id]
 		queue_redraw()
 
 
@@ -524,7 +545,7 @@ func _draw() -> void:
 		draw_rect(header, accent if selected else Color("1b2933"))
 		draw_rect(Rect2(header.position, Vector2(3, header.size.y)), accent)
 		var face := StationUi.tracked(true, 1)
-		var label: String = ITEMS[id][0].to_upper()
+		var label: String = ITEMS[id].to_upper()
 		if selected and rect.size.x > 216:
 			label += "    %d%%" % roundi(100 * rect.size.x / default_rect(id).size.x)
 		draw_string(face, header.position + Vector2(9, 17), label, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 32, FlightHud.fit_font(face, label, 14, rect.size.x - 32), ink)
