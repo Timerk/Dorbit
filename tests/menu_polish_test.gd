@@ -248,12 +248,12 @@ func check_shop(client: Sector) -> void:
 	await set_balance(client, 4000)
 	await settle(0.2)
 	check(shop.availability.visible and shop.availability.text == "Need 6,000 more CR" and not shop.balance.visible, "A shortfall is stated once (%s / %s)" % [shop.availability.text, shop.balance.text])
-	check(shop.offer_prices["laser"].text.begins_with("!") and shop.offer_prices["laser"].get_theme_color("font_color") == FlightHud.RED, "Unaffordable offers have a symbol and a loss colour")
+	check(shop.offer_prices["laser"].text == "10,000 CR" and shop.offer_prices["laser"].get_theme_color("font_color") == StationUi.MUTED and shop.offer_icons["laser"].modulate == StationUi.MUTED, "Unaffordable offers mute the price and wallet together")
 	var buy := shop.buys["laser"]
 	var fill := (buy.get_theme_stylebox("disabled") as StyleBoxFlat).bg_color
 	check(buy.disabled and contrast(buy.get_theme_color("font_disabled_color"), fill) >= 4.5, "Disabled BUY text keeps at least 4.5:1 contrast (%.1f)" % contrast(buy.get_theme_color("font_disabled_color"), fill))
 	# Affordable: the balance after purchase shows, and nothing is flagged.
 	await set_balance(client, 50000)
 	await settle(0.2)
-	check(shop.offer_prices["laser"].text == "10,000 CR", "Affordable catalog prices lose the shortfall marker")
+	check(shop.offer_prices["laser"].get_theme_color("font_color") == StationUi.AMBER, "Affordable catalog prices turn amber")
 	check(not buy.disabled and shop.balance.visible and shop.balance.text == "After: 40,000 CR" and not shop.availability.visible, "An affordable item shows the balance after purchase (%s)" % shop.balance.text)

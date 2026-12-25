@@ -210,6 +210,15 @@ func tour_pages(menu: MainMenu) -> void:
 		if id == "ships" and wanted("shop-owned"):
 			sector.shop.select_model("liberator")
 			await capture("shop-owned")
+		if id == "ships" and wanted("shop-longwake"):
+			sector.shop.select_model("piranha")
+			await capture("shop-longwake")
+		if id == "extras" and wanted("shop-controller"):
+			sector.shop.select_model("ammo-cpu")
+			await process_frame
+			sector.shop.grid.get_parent().ensure_control_visible(sector.shop.cards["ammo-cpu"])
+			await capture("shop-controller")
+			sector.shop.select_model("rep-1")
 		if id == "weapons" and wanted("shop-tier"):
 			sector.shop.select_model("lf-3")
 			await capture("shop-tier")
@@ -225,6 +234,10 @@ func tour_pages(menu: MainMenu) -> void:
 			sector.resource_workshop.refine_amount.value = 6
 			await capture("refining-chain")
 			sector.resource_workshop.select_output("prometid")
+		if tab == "update" and wanted("refining-engines"):
+			sector.resource_workshop.select_group("engines")
+			await capture("refining-engines")
+			sector.resource_workshop.select_group("lasers")
 	menu.select_page("skylab")
 	await capture("foundry", 1.2)
 	for id: String in ["promeriumRefinery", "storage", "transport"]:

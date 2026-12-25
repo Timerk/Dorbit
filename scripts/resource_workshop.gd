@@ -37,6 +37,8 @@ var current_reserve: Label
 var new_reserve: Label
 var boost_stage: Stage
 var boost_art: TextureRect
+var boost_resource: TextureRect
+var systems: Dictionary[String, TextureRect] = {}
 var boost_name: Label
 var effect_labels: Dictionary[String, Label] = {}
 var boost_blocker: Label
@@ -87,6 +89,46 @@ func art(parent: Node, key: String, minimum: Vector2) -> TextureRect:
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(image)
 	return image
+
+
+## The tree divides each row across its inputs. Keep the mineral and its
+## counts side by side so the art can use the entire row height.
+func tree_node(key: String) -> Button:
+	var button := StationUi.button(tree, "", func(): select_output(key))
+	button.toggle_mode = true
+	var info: Dictionary = CargoResources.TYPES[key]
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 8
+	row.offset_right = -12
+	row.offset_top = 8
+	row.offset_bottom = -8
+	if key == "promerium":
+		var costs := VBoxContainer.new()
+		costs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		costs.alignment = BoxContainer.ALIGNMENT_CENTER
+		costs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(costs)
+		StationUi.heading(costs, "PER UNIT", 14, StationUi.MUTED).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for ingredient: String in ResourceBoosts.RECIPES[key]:
+			StationUi.text(costs, "%d × %s" % [ResourceBoosts.RECIPES[key][ingredient], CargoResources.TYPES[ingredient]["name"]], 17).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var stage := Stage.new(info["color"])
+	row.add_child(stage)
+	art(stage, key, Vector2.ZERO).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var labels := VBoxContainer.new()
+	labels.alignment = BoxContainer.ALIGNMENT_CENTER
+	labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(labels)
+	if ResourceBoosts.RECIPES.has(key):
+		labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var title := StationUi.heading(labels, info["name"].to_upper(), 16, info["color"])
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var count := StationUi.text(labels, "", 20)
+	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	counts["RefiningTree:" + key] = count
+	return button
 
 
 func card(parent: Node, key: String, action: Callable, minimum: Vector2) -> Button:
@@ -147,12 +189,12 @@ func build_refining(parent: Node) -> void:
 	UiKit.section(tree_rows, "Raw ore → Refined resources", "HELD / REQUIRED")
 	tree = Control.new()
 	tree.name = "RefiningTree"
-	tree.custom_minimum_size = Vector2(540, 422)
+	tree.custom_minimum_size = Vector2(636, 422)
 	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tree_rows.add_child(tree)
 	for layer: Array in TREE_ROWS:
 		for key: String in layer:
-			var button := card(tree, key, func(): select_output(key), Vector2(144, 116))
+			var button := tree_node(key)
 			resource_cards[key] = button
 			button.tooltip_text = "Select to refine " + CargoResources.TYPES[key]["name"] if ResourceBoosts.RECIPES.has(key) else "Raw ore collected from alien cargo."
 	tree.resized.connect(layout_tree)
@@ -189,14 +231,14 @@ func build_refining(parent: Node) -> void:
 
 
 func layout_tree() -> void:
-	var column := (tree.size.x + 16) / 3.0
-	var height := (tree.size.y - 72) / 3.0
+	var height := (tree.size.y - 64) / 3.0
 	for index in TREE_ROWS.size():
 		var layer: Array = TREE_ROWS[index]
+		var column := (tree.size.x + 12) / layer.size()
 		for i in layer.size():
 			var button := resource_cards[layer[i]]
-			button.position = Vector2((i + index * 0.5) * column, index * (height + 36)).round()
-			button.size = Vector2(column - 16, height).floor()
+			button.position = Vector2(i * column, index * (height + 32)).round()
+			button.size = Vector2(column - 12, height).floor()
 	tree.queue_redraw()
 
 
@@ -208,7 +250,7 @@ func draw_tree() -> void:
 		for key: String in ResourceBoosts.RECIPES[product]:
 			var source := resource_cards[key]
 			var start := source.position + source.size * Vector2(0.5, 1)
-			tree.draw_polyline(PackedVector2Array([start, start + Vector2(0, 15), end - Vector2(0, 21), end]), color, 2, true)
+			tree.draw_polyline(PackedVector2Array([start, start + Vector2(0, 14), end - Vector2(0, 18), end]), color, 2, true)
 		tree.draw_colored_polygon(PackedVector2Array([end, end + Vector2(-6, -8), end + Vector2(6, -8)]), color)
 
 
@@ -243,7 +285,7 @@ func build_update(parent: Node) -> void:
 	resources.add_child(equipment_row)
 	for key: String in ["lasers", "rockets", "engines", "shields"]:
 		build_equipment_card(equipment_row, key)
-	StationUi.text(resources, "Drag a resource onto a system or select both cards.\nOne unit adds 10 laser rounds, 10 rockets or 10 minutes. Timers pause offline.", 16, StationUi.MUTED)
+	StationUi.text(resources, "Drag or select both cards. 1 unit = 10 rounds, 10 rockets or 10 min. Timers pause offline.", 15, StationUi.MUTED)
 	var detail := StationUi.card(columns)
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail.size_flags_stretch_ratio = 0.55
@@ -255,8 +297,17 @@ func build_update(parent: Node) -> void:
 	boost_stage = Stage.new(StationUi.AMBER)
 	boost_stage.custom_minimum_size.y = 72
 	rows.add_child(boost_stage)
-	boost_art = art(boost_stage, resource, Vector2.ZERO)
+	boost_art = TextureRect.new()
+	boost_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	boost_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	boost_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boost_stage.add_child(boost_art)
 	boost_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var inset := StationUi.card(boost_stage)
+	inset.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	inset.offset_left = -72
+	inset.offset_top = -72
+	boost_resource = art(StationUi.rows(inset, 6), resource, Vector2(60, 60))
 	current_reserve = UiKit.stat(rows, "Current reserve", "")
 	new_reserve = UiKit.stat(rows, "After boost", "", FlightHud.GREEN)
 	upgrade_description = StationUi.text(rows, "", 17, Color.WHITE)
@@ -294,6 +345,7 @@ func build_equipment_card(parent: Node, key: String) -> void:
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	picture.add_child(image)
 	StationUi.show_art(image, model, false)
+	systems[key] = image
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var badge := Control.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -540,7 +592,13 @@ func refresh_boosts(blocked: String) -> void:
 	var added := amount * (ResourceBoosts.ROUNDS_PER_UNIT if group in ["lasers", "rockets"] else ResourceBoosts.SECONDS_PER_UNIT)
 	current_reserve.text = reserve_text(group, current)
 	new_reserve.text = reserve_text(group, added + (0.0 if replacement else current)) if percent > 0 and amount > 0 else "-"
-	show_resource(boost_stage, boost_art, resource)
+	if boost_art.texture != systems[group].texture:
+		boost_art.texture = systems[group].texture
+		boost_art.material = systems[group].material
+		# The equipment atlas has studio padding that the rocket PNG lacks.
+		boost_art.offset_top = 0 if group == "rockets" else -20
+		boost_art.offset_bottom = 0 if group == "rockets" else 14
+	show_resource(boost_stage, boost_resource, resource)
 	boost_name.text = CargoResources.TYPES[resource]["name"].to_upper()
 	var usage := "Timed boosts pause while offline."
 	if group == "lasers":

@@ -3,6 +3,11 @@ extends Control
 
 static var pool: GradientTexture2D
 static var ships: Dictionary[String, AtlasTexture] = {}
+var art_offset := Vector2.ZERO:
+	set(value):
+		if art_offset != value:
+			art_offset = value
+			queue_redraw()
 var tint: Color:
 	set(value):
 		if tint != value:
@@ -28,11 +33,13 @@ func _init(color: Color) -> void:
 
 
 func _draw() -> void:
-	var width := minf(size.x, size.y * 2.5)
-	var origin := (size.x - width) * 0.5
-	draw_texture_rect(pool, Rect2(origin, 0, width, size.y), false, Color(tint, 0.22))
-	draw_texture_rect(pool, Rect2(origin, size.y * 0.74, width, size.y * 0.25), false, Color(tint, 0.18))
-	draw_texture_rect(pool, Rect2(origin + width * 0.12, size.y * 0.79, width * 0.76, size.y * 0.2), false, Color(Color.BLACK, 0.9))
+	var area := size - art_offset
+	draw_set_transform(art_offset)
+	var width := minf(area.x, area.y * 2.5)
+	var origin := (area.x - width) * 0.5
+	draw_texture_rect(pool, Rect2(origin, 0, width, area.y), false, Color(tint, 0.22))
+	draw_texture_rect(pool, Rect2(origin, area.y * 0.74, width, area.y * 0.25), false, Color(tint, 0.18))
+	draw_texture_rect(pool, Rect2(origin + width * 0.12, area.y * 0.79, width * 0.76, area.y * 0.2), false, Color(Color.BLACK, 0.9))
 
 
 ## Hull PNGs use the same camera distance. Retain some scale variation after

@@ -19,7 +19,8 @@ var equipment_page: HBoxContainer
 var cargo_page: VBoxContainer
 var cargo_summary: Label
 var cargo_meter: Control
-var stack_values: Dictionary[String, Label] = {}
+var cargo_units: Label
+var cargo_value: Label
 var stacks: Dictionary[String, Control] = {}
 var last_capacity := -1
 var offer_counts: Dictionary[String, Label] = {}
@@ -113,12 +114,22 @@ func _ready() -> void:
 	cargo_summary = StationUi.heading(StationUi.header_row(page_title), "", 18, StationUi.MUTED)
 	cargo_summary.hide()
 	cargo_meter = Control.new()
-	cargo_meter.custom_minimum_size.y = 12
+	cargo_meter.custom_minimum_size.y = 8
 	cargo_meter.draw.connect(draw_hold)
 	cargo_page.add_child(cargo_meter)
 	build_resource_cards()
-	sell_all = StationUi.button(cargo_page, "", func(): sector.session.combat.request_station("sell", "all"))
+	var sale := HBoxContainer.new()
+	sale.add_theme_constant_override("separation", 24)
+	cargo_page.add_child(sale)
+	cargo_units = UiKit.section(sale, "All cargo")
+	cargo_units.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cargo_value = UiKit.section(sale, "Total value")
+	cargo_value.add_theme_color_override("font_color", StationUi.AMBER)
+	cargo_value.add_theme_font_size_override("font_size", 20)
+	cargo_value.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sell_all = StationUi.button(sale, "SELL ALL", func(): sector.session.combat.request_station("sell", "all"))
 	StationUi.primary(sell_all)
+	sell_all.custom_minimum_size.x = 384
 	cargo_page.hide()
 	status = text(rows, "", 16, StationUi.AMBER)
 	test_credits_button = button(rows, "Preview: +100,000,000 CR", func(): sector.session.combat.request_station("test_credits", ""))
@@ -173,10 +184,9 @@ func build_resource_cards() -> void:
 		var figures := VBoxContainer.new()
 		figures.alignment = BoxContainer.ALIGNMENT_CENTER
 		body.add_child(figures)
-		held[resource] = StationUi.heading(figures, "", 26)
+		held[resource] = StationUi.heading(figures, "", 34)
 		held[resource].horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		stack_values[resource] = StationUi.heading(figures, "", 16, StationUi.MUTED)
-		stack_values[resource].horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		StationUi.heading(figures, "HELD", 15, StationUi.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		var controls := HBoxContainer.new()
 		content.add_child(controls)
 		decreases[resource] = quantity_button(controls, "-", func(): set_quantity(resource, selected[resource] - 1))
@@ -313,12 +323,15 @@ func build_catalog(parent: Node) -> void:
 		footer.add_child(wallet)
 		offer_icons[model] = wallet
 		var cost := text(footer, offer, 18)
-		cost.set_meta("offer", offer)
 		cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cost.add_theme_font_override("font", StationUi.BOLD)
 		offer_prices[model] = cost
-		offer_counts[model] = text(heading if is_ammo else footer, "", 16, StationUi.MUTED)
-		offer_counts[model].autowrap_mode = TextServer.AUTOWRAP_OFF
+		if ShipCatalog.MODELS.has(model):
+			offer_counts[model] = UiKit.chip(heading, "", Color.WHITE)
+			offer_counts[model].mouse_filter = Control.MOUSE_FILTER_IGNORE
+		else:
+			offer_counts[model] = text(heading if is_ammo else footer, "", 16, StationUi.MUTED)
+			offer_counts[model].autowrap_mode = TextServer.AUTOWRAP_OFF
 		cards[model] = card
 	empty_catalog = text(rows, "No items in this category.", 14, FlightHud.MUTED)
 	empty_catalog.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -330,16 +343,17 @@ func accent(model: String) -> Color:
 		return StationUi.TIER_COLORS[tier - 1]
 	if Equipment.MODELS.has(model):
 		return StationUi.accent(model)
-	return catalog().get(model, {}).get("color", FlightHud.CYAN)
+	return catalog().get(model, {}).get("color", Color("9bb9d3"))
 
 
 func update_offers(inventory: Dictionary) -> void:
-	var signature := "%s|%s|%s|%s|%s" % [sector.credits, inventory.get("revision", -1), inventory.get("active_ship", ""), sector.player.ammo, FlightHud.RED]
+	var signature := "%s|%s|%s|%s|%s" % [sector.credits, inventory.get("revision", -1), inventory.get("active_ship", ""), sector.player.ammo, FlightHud.GREEN]
 	if signature == last_offers and is_same(inventory, offer_inventory):
 		return
 	offer_inventory = inventory
 	last_offers = signature
 	var owned := {}
+	var owned_hulls := 0
 	for item: Dictionary in inventory.get("items", {}).values():
 		var id: String = item["model"]
 		owned[id] = int(owned.get(id, 0)) + 1
@@ -347,40 +361,48 @@ func update_offers(inventory: Dictionary) -> void:
 		var cost := offer_prices[id]
 		var unavailable := not supply_blocker(id).is_empty()
 		var short := int(catalog()[id]["price"]) > sector.credits
-		var color := StationUi.MUTED if unavailable else (FlightHud.RED if short else StationUi.AMBER)
+		var color := StationUi.MUTED if unavailable or short else StationUi.AMBER
 		cost.add_theme_color_override("font_color", color)
 		offer_icons[id].modulate = color
-		cost.text = ("!  " if short else "") + str(cost.get_meta("offer"))
 		var count := offer_counts[id]
 		if ShipCatalog.MODELS.has(id):
 			var ship := ShipCatalog.owned_id(inventory, id)
-			count.text = "" if ship.is_empty() else ("Active" if ship == inventory.get("active_ship", "") else "Owned")
+			count.visible = not ship.is_empty()
+			count.text = "" if ship.is_empty() else ("ACTIVE" if ship == inventory.get("active_ship", "") else "OWNED")
+			count.modulate = FlightHud.GREEN
+			cost.get_parent().visible = ship.is_empty()
+			if not ship.is_empty():
+				owned_hulls += 1
 		elif Equipment.MODELS.has(id):
 			count.text = "%s owned" % UiKit.number(owned.get(id, 0))
 		else:
 			count.text = "%s held" % UiKit.number(sector.player.ammo.get(id, 0))
+	catalog_count.text = "%d OF %d OWNED" % [owned_hulls, ShipCatalog.MODELS.size()]
 
 
 func build_product(parent: Node) -> void:
 	product_rows = column(parent, 440)
-	var chips := HBoxContainer.new()
-	chips.add_theme_constant_override("separation", 8)
-	product_rows.add_child(chips)
-	product_kind = UiKit.chip(chips, "")
-	product_rank = UiKit.chip(chips, "")
-	stock = UiKit.chip(chips, "", FlightHud.CYAN)
-	ownership = text(chips, "", 16, StationUi.MUTED)
-	ownership.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ownership.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	product_title = text(product_rows, "", 30)
-	product_title.add_theme_font_override("font", StationUi.BOLD)
-	product_stage = Stage.new(FlightHud.CYAN)
+	product_stage = Stage.new(StationUi.MUTED)
 	product_stage.name = "Showcase"
-	product_stage.custom_minimum_size.y = 194
+	product_stage.custom_minimum_size.y = 272
 	product_rows.add_child(product_stage)
 	product_art = StationUi.art(product_stage, "laser", Vector2.ZERO)
 	product_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	product_art.offset_bottom = -8
+	product_art.offset_bottom = -4
+	# Keep the stage full height behind the name and state, clear of the render.
+	var heading := VBoxContainer.new()
+	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	product_stage.add_child(heading)
+	heading.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 8)
+	heading.add_child(chips)
+	product_kind = UiKit.chip(chips, "")
+	product_rank = UiKit.chip(chips, "")
+	product_title = text(heading, "", 30)
+	product_title.add_theme_font_override("font", StationUi.BOLD)
+	stock = UiKit.chip(heading, "", Color.WHITE)
+	ownership = text(heading, "", 16, StationUi.MUTED)
 	bonus = text(product_rows, "", 19)
 	bonus.add_theme_font_override("font", StationUi.BOLD)
 	summary = text(product_rows, "", 17, StationUi.MUTED)
@@ -522,7 +544,7 @@ func select_category(id: String) -> void:
 	category = id
 	var models := models_in_category(id)
 	grid.get_parent().scroll_vertical = 0
-	catalog_count.text = StationUi.count(models.size(), "product").to_upper()
+	catalog_count.visible = id == "ships" and not cargo_page.visible
 	for key: String in categories:
 		categories[key].set_pressed_no_signal(key == id)
 	for model: String in cards:
@@ -578,6 +600,10 @@ func select_model(model: String) -> void:
 		bonus.text = ""
 		slot_hint = ""
 	product_stage.tint = accent(model)
+	var extra: bool = Equipment.MODELS.get(model, {}).get("kind", "") == "extra"
+	product_art.offset_left = 48 if is_ship else 152
+	product_art.offset_top = 72 if extra else 0
+	product_stage.art_offset = Vector2(product_art.offset_left, product_art.offset_top)
 	var tier := StationUi.tier(model)
 	product_rank.visible = tier > 0
 	product_rank.text = "TIER %d" % tier
@@ -766,7 +792,7 @@ func select_cargo(cargo: bool) -> void:
 	equipment_page.visible = not cargo
 	cargo_page.visible = cargo
 	cargo_summary.visible = cargo
-	catalog_count.visible = not cargo
+	catalog_count.visible = not cargo and category == "ships"
 	page_title.text = "CARGO TRADE" if cargo else "SHOP"
 	if not cargo:
 		link_catalog_focus()
@@ -841,6 +867,8 @@ func refresh() -> void:
 		price.text = ""
 		price.tooltip_text = ""
 	refresh_cargo(blocked)
+	var owned_hull := false
+	var in_stock := false
 	test_credits_button.visible = combat.preview_tools_available
 	test_credits_button.disabled = not blocked.is_empty() or sector.credits >= PilotStore.MAX_CREDITS
 	for model: String in buys:
@@ -859,6 +887,7 @@ func refresh() -> void:
 		availability.add_theme_color_override("font_color", FlightHud.MUTED)
 	elif Ammunition.types().has(selected_model):
 		var for_sale := supply_blocker(selected_model).is_empty()
+		in_stock = sector.player.ammo.get(selected_model, 0) > 0
 		ownership.text = "Shared across ships"
 		delivery = "%s shots to ammunition inventory" % credits_text(purchase_quantity * Ammunition.BATCH_SIZE) if for_sale else "Future quests and special rewards"
 		var remaining := sector.credits - purchase_total(selected_model)
@@ -867,14 +896,15 @@ func refresh() -> void:
 		availability.text = reason if not reason.is_empty() else "Ready to purchase"
 		availability.add_theme_color_override("font_color", FlightHud.RED if not reason.is_empty() else FlightHud.GREEN)
 	elif ShipCatalog.MODELS.has(selected_model):
-		var owned := ShipCatalog.owned_id(inventory, selected_model)
+		owned_hull = not ShipCatalog.owned_id(inventory, selected_model).is_empty()
+		in_stock = owned_hull
 		ownership.text = ""
 		delivery = "Empty hull to hangar\nActivate and fit in Ship equipment."
 		var remaining := sector.credits - ShipCatalog.price(selected_model)
-		balance.text = "" if not owned.is_empty() else after_text(remaining)
+		balance.text = "" if owned_hull else after_text(remaining)
 		var reason := purchase_blocker(selected_model)
 		availability.text = reason if not reason.is_empty() else "Ready to purchase"
-		availability.add_theme_color_override("font_color", FlightHud.MUTED if not owned.is_empty() else (FlightHud.RED if not reason.is_empty() else FlightHud.GREEN))
+		availability.add_theme_color_override("font_color", FlightHud.MUTED if owned_hull else (FlightHud.RED if not reason.is_empty() else FlightHud.GREEN))
 	else:
 		var for_sale := Equipment.purchase_blocker(selected_model).is_empty()
 		delivery = ("1 item to storage" if purchase_quantity == 1 else "%d items to storage" % purchase_quantity) if for_sale else "Not available"
@@ -886,7 +916,8 @@ func refresh() -> void:
 					stored += 1
 				else:
 					installed += 1
-		ownership.text = "%s in storage    %s installed" % [UiKit.number(stored), UiKit.number(installed)]
+		in_stock = stored + installed > 0
+		ownership.text = "%s in storage\n%s installed" % [UiKit.number(stored), UiKit.number(installed)]
 		var remaining := sector.credits - purchase_total(selected_model)
 		balance.text = after_text(remaining) if for_sale else ""
 		var reason := purchase_blocker(selected_model)
@@ -896,9 +927,12 @@ func refresh() -> void:
 	status.visible = not status.text.is_empty() and (not StationUi.offline_preview(sector) or cargo_page.visible)
 	availability.visible = not selected_model.is_empty() and not purchase_blocker(selected_model).is_empty()
 	balance.visible = not balance.text.is_empty()
-	stock.text = offer_counts[selected_model].text.to_upper() if not selected_model.is_empty() else ""
-	if ShipCatalog.MODELS.has(selected_model) and stock.text.is_empty():
+	price.get_parent().visible = not owned_hull
+	if ShipCatalog.MODELS.has(selected_model) and not owned_hull:
 		stock.text = "NOT OWNED"
+	else:
+		stock.text = offer_counts[selected_model].text.to_upper() if not selected_model.is_empty() else ""
+	stock.modulate = FlightHud.GREEN if in_stock else StationUi.MUTED
 	stock.visible = not stock.text.is_empty()
 	ownership.visible = not ShipCatalog.MODELS.has(selected_model)
 	product_title.tooltip_text = description + "\n" + bonus.text + "\n" + slot_hint + "\n" + delivery
@@ -908,7 +942,10 @@ func refresh() -> void:
 
 func refresh_cargo(blocked: String) -> void:
 	var total := CargoResources.value(sector.cargo)
-	cargo_summary.text = "%s / %s UNITS    %s" % [UiKit.number(CargoResources.units(sector.cargo)), UiKit.number(sector.cargo_capacity), UiKit.credits(total)]
+	var units := CargoResources.units(sector.cargo)
+	cargo_summary.text = "%s / %s UNITS    %s FREE" % [UiKit.number(units), UiKit.number(sector.cargo_capacity), UiKit.number(maxi(0, sector.cargo_capacity - units))]
+	cargo_units.text = UiKit.number(units) + (" UNIT" if units == 1 else " UNITS")
+	cargo_value.text = UiKit.credits(total)
 	if last_cargo != sector.cargo or last_capacity != sector.cargo_capacity:
 		last_capacity = sector.cargo_capacity
 		cargo_meter.queue_redraw()
@@ -922,8 +959,7 @@ func refresh_cargo(blocked: String) -> void:
 		var info: Dictionary = CargoResources.TYPES[resource]
 		var amount := int(sector.cargo.get(resource, 0))
 		var proceeds := selected[resource] * int(info["price"])
-		held[resource].text = UiKit.number(amount) + " held"
-		stack_values[resource].text = UiKit.credits(amount * int(info["price"]))
+		held[resource].text = UiKit.number(amount)
 		stacks[resource].modulate = Color.WHITE if amount > 0 else Color(0.625, 0.68, 0.73)
 		totals[resource].text = UiKit.credits(proceeds)
 		quantities[resource].editable = blocked.is_empty() and amount > 0
@@ -931,8 +967,8 @@ func refresh_cargo(blocked: String) -> void:
 		increases[resource].disabled = not blocked.is_empty() or selected[resource] >= amount
 		sells[resource].disabled = not blocked.is_empty() or selected[resource] == 0 or proceeds > PilotStore.MAX_CREDITS - sector.credits
 		sells[resource].tooltip_text = blocked if not blocked.is_empty() else ("Sale exceeds the credit limit." if proceeds > PilotStore.MAX_CREDITS - sector.credits else "Sell %d units of %s." % [selected[resource], info["name"]])
-	sell_all.text = "SELL ALL    +" + UiKit.credits(total) if total > 0 else "SELL ALL    /    HOLD EMPTY"
+	sell_all.text = "SELL ALL" if total > 0 else "SELL ALL    /    HOLD EMPTY"
 	if total > PilotStore.MAX_CREDITS - sector.credits:
-		sell_all.text = "SELL ALL    /    CREDIT LIMIT EXCEEDED"
+		sell_all.text = "CREDIT LIMIT EXCEEDED"
 	sell_all.disabled = not blocked.is_empty() or total == 0 or total > PilotStore.MAX_CREDITS - sector.credits
 	sell_all.tooltip_text = blocked if not blocked.is_empty() else ("Sale exceeds the credit limit." if total > PilotStore.MAX_CREDITS - sector.credits else "Sell every resource in the active ship.")

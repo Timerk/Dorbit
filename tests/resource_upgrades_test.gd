@@ -158,6 +158,7 @@ func run() -> void:
 		await screenshot(client, "refining-%d" % dimensions.x)
 		await click(client, menu.tabs["update"])
 		await click(client, menu.groups["rockets"])
+		check(menu.boost_art.texture == menu.systems["rockets"].texture and menu.boost_resource.texture.resource_path.ends_with(menu.resource + ".png"), "Boost preview pairs the selected system with its resource")
 		check(not menu.upgrade_button.disabled and menu.upgrade_description.text.contains("boosted rockets"), "Rocket preview enables compatible resources")
 		var held := client.cargo.duplicate(true)
 		await drag_resource(client, "promerium", "rockets")
