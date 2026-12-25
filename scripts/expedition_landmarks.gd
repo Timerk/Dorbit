@@ -24,7 +24,12 @@ var stage: int
 var signal_color: Color
 var mount := Transform3D.IDENTITY
 var batches := [[], [], [], []]
-## Outer Patrol wears the plated machinery finish. See patrol_works.gdshader.
+## Both industrial sectors use the same metre-scale machinery finish.
+const ASHFALL := {
+	FRAME: Color("343f50"), VOID: Color("171b22"), STEEL: Color("73849d"),
+	IVORY: Color("a6a7a4"), RUST: Color("5e3931"), BRASS: Color("79614e"),
+}
+var ashfall := false
 var worked := false
 
 
@@ -46,7 +51,8 @@ static func build(parent: Node3D, map_id: int, stage: int, visuals: bool) -> voi
 static func decorate(parent: Node3D, map_id: int, stage: int) -> void:
 	var yard := ExpeditionLandmarks.new()
 	yard.stage = stage
-	yard.worked = map_id == 1
+	yard.worked = map_id in [1, 2]
+	yard.ashfall = map_id == 2
 	yard.signal_color = [FIRE, LAMP, ICE, Color("ff263e80")][stage]
 	match map_id:
 		0: yard._watch()
@@ -169,6 +175,8 @@ static func boxes(map_id: int) -> Array[AABB]:
 
 # The working frame lets each assembly use simple coordinates, including its details.
 func _part(p: Vector3, size: Vector3, paint: Color, shape := BLOCK, rot := Basis.IDENTITY) -> void:
+	if ashfall:
+		paint = ASHFALL.get(paint, paint)
 	batches[shape].append([mount * Transform3D(rot.scaled_local(size), p), paint])
 
 
@@ -182,6 +190,8 @@ func _finish(parent: Node3D) -> void:
 	if worked:
 		surface.shader = preload("res://shaders/patrol_works.gdshader")
 		SurfaceKit.apply(surface)
+		if ashfall:
+			surface.set_shader_parameter("dust_color", Color("60585a"))
 	else:
 		surface.shader = preload("res://shaders/expedition_panel.gdshader")
 		surface.set_shader_parameter("panels", load("res://assets/sector/gantry-panel-albedo.png"))

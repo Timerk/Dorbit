@@ -13,6 +13,7 @@ uniform vec4 nebula_warm : source_color = vec4(0.12, 0.38, 0.54, 1.0);
 uniform vec4 nebula_light : source_color = vec4(0.22, 0.55, 0.68, 1.0);
 uniform vec3 cloud_offset = vec3(5.0, 1.0, 9.0);
 uniform sampler2D nebula_panorama : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool yard_glow = false;
 uniform bool tidal_dust = false;
 uniform float panorama_rotation = 0.0;
 uniform vec3 sun_direction = vec3(-0.49, 0.5, 0.71);
@@ -142,6 +143,17 @@ void sky() {
 		vec2 aim = (SCREEN_UV - vec2(0.5, 0.54)) * vec2(1.35, 1.0);
 		float focus = smoothstep(0.06, 0.48, length(aim));
 		background += nebula * poles * corridor * mix(0.52, 1.0, focus);
+		if (yard_glow) {
+			// A single patch of backlit dust behind the split in the keel.
+			float behind = pow(max(dot(d, normalize(vec3(-0.94, 0.38, 0.03))), 0.0), 9.0);
+			background = vec3(0.003, 0.003, 0.007) + nebula * poles * (0.43 + 1.29 * behind);
+			background += vec3(0.070, 0.024, 0.009) * behind * (0.3 + swell + glow);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+			// Preserve the oxide veil opposite the bright end of the yard.
+			float haze = smoothstep(0.26, 0.84, glow + 0.65 * swell);
+			background += vec3(0.105, 0.027, 0.012) * (0.25 + haze) * (1.0 - behind);
+#endif
+		}
 		if (tidal_dust) {
 			background = vec3(0.002, 0.006, 0.014) + painted * 0.70 * nebula_gain;
 		}

@@ -39,7 +39,8 @@ static func decorate(parent: Node3D, map_id: int, slot: int) -> void:
 	var art := SurveyArt.new()
 	var id := map_id * 4 + slot
 	art.kit.mount.origin = ORIGIN
-	art.kit.worked = map_id == 1
+	art.kit.worked = map_id in [1, 2]
+	art.kit.ashfall = map_id == 2
 	match id:
 		0: art._boats()
 		1: art._tooth()
