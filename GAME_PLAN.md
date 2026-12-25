@@ -604,6 +604,12 @@ tier glow and rank badge, and the product pane compares the item with what is
 fitted. The docked console holds flight-key hints until launch.
 Equipment tiers now share a consistent colour across the lights, paint
 stripes and rank badge. Stripe and pip counts show rank without relying on hue.
+On 2026-12-25 the user requested a polish pass over every menu, the flight
+interface and the maps, keeping the game's identity. All pages now follow one
+[composition guide](docs/menu-design/composition.md): a clear lead element per
+page, one meaning per colour, artwork staged on shared surfaces, and layouts
+that hold from 960 x 600 upward. The change is presentation only; prices,
+rules and progression stay as they were.
 
 The [approved flight HUD](docs/hud-design/README.md) omits the full-width header,
 uses a shared small top margin for contracts/radar, and aligns ship, destination

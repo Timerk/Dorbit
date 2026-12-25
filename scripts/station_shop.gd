@@ -584,7 +584,7 @@ func select_model(model: String) -> void:
 		bonus.text = "%dx laser damage\n%s" % [Ammunition.types()[model]["multiplier"], "Special reward ammunition" if model == "x4" else "100 shots per batch"]
 		slot_hint = "Select with keys 1-4 or the flight ammo bar."
 	elif is_ship:
-		description = "Each hull has its own fitting and cargo. Activate it in the Hangar."
+		description = "Each hull has its own fitting and cargo."
 		var entry := ShipCatalog.info(model)
 		bonus.text = "%s hull\n%d m/s base cruise\n%s cargo units" % [credits_text(int(entry["hull"])), entry["speed"] * ShipCatalog.SPEED_SCALE, UiKit.number(entry["cargo"])]
 		slot_hint = "%d laser / %d shared generator / %s" % [entry["lasers"], entry["generators"], StationUi.count(int(entry["extras"]), "extra slot")]
@@ -773,7 +773,7 @@ func purchase_blocker(model: String) -> String:
 	if not reason.is_empty():
 		return reason
 	if ShipCatalog.MODELS.has(model) and not ShipCatalog.owned_id(sector.session.combat.inventory, model).is_empty():
-		return "Already owned. Activate in Ship equipment."
+		return "You own this hull. Activate it in the Hangar."
 	if not ShipCatalog.MODELS.has(model) and purchase_quantity < 1:
 		return "Enter a whole quantity from 1 to %d." % purchase_quantity_limit(model)
 	if Ammunition.types().has(model) and purchase_quantity * Ammunition.BATCH_SIZE > Ammunition.MAX_SHOTS - int(sector.player.ammo[model]):
@@ -877,6 +877,8 @@ func refresh() -> void:
 		buys[model].text = "BUY %s SHOTS" % credits_text(purchase_quantity * Ammunition.BATCH_SIZE) if Ammunition.types().has(model) and model != "x4" else "BUY"
 		if ShipCatalog.MODELS.has(model) and ShipCatalog.price(model) == 0:
 			buys[model].text = "CLAIM HULL"
+		if ShipCatalog.MODELS.has(model) and not ShipCatalog.owned_id(inventory, model).is_empty():
+			buys[model].text = "OWNED"
 		buys[model].disabled = not reason.is_empty()
 		buys[model].tooltip_text = reason if not reason.is_empty() else "Buy %d × %s" % [1 if ShipCatalog.MODELS.has(model) else purchase_quantity, catalog()[model]["name"]]
 	if selected_model.is_empty():
@@ -899,7 +901,7 @@ func refresh() -> void:
 		owned_hull = not ShipCatalog.owned_id(inventory, selected_model).is_empty()
 		in_stock = owned_hull
 		ownership.text = ""
-		delivery = "Empty hull to hangar\nActivate and fit in Ship equipment."
+		delivery = "Empty hull to hangar\nActivate and fit it in the Hangar."
 		var remaining := sector.credits - ShipCatalog.price(selected_model)
 		balance.text = "" if owned_hull else after_text(remaining)
 		var reason := purchase_blocker(selected_model)

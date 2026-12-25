@@ -280,7 +280,7 @@ func run() -> void:
 	shop.select_model("phoenix")
 	check(shop.price.text == "Free hull" and shop.buys["phoenix"].text == "CLAIM HULL" and not shop.buys["phoenix"].disabled, "Pinhole can be claimed without spending credits")
 	shop.select_model("liberator")
-	check(shop.product_title.text == "Waymark" and shop.bonus.text.contains("116,000 hull") and shop.product_title.tooltip_text.contains("4 laser / 6 shared generator / 2 extra slots") and shop.buys["liberator"].disabled, "Owned Waymark shows its model and stats and blocks another purchase")
+	check(shop.product_title.text == "Waymark" and shop.bonus.text.contains("116,000 hull") and shop.product_title.tooltip_text.contains("4 laser / 6 shared generator / 2 extra slots") and shop.buys["liberator"].disabled and shop.buys["liberator"].text == "OWNED", "Owned Waymark shows its model and stats and blocks another purchase")
 	check(shop.offer_counts["liberator"].text == "ACTIVE" and not shop.offer_prices["liberator"].is_visible_in_tree() and not shop.price.is_visible_in_tree(), "Active hull has an ownership badge instead of a second purchase price")
 	await capture(client, "shop-ships")
 	shop.categories["weapons"].pressed.emit()
