@@ -116,9 +116,12 @@ def sources(case=None):
         return text[text.index(start):text.index(end, text.index(start))].rstrip() + "\n"
 
     cargo = read("cargo_resources")
+    hunts = read("hunting_contracts")
     modules = {
         "ammunition": read("ammunition"),
-        "hunting_contracts": read("hunting_contracts"),
+        # The station needs the offers and hunt rules, but has no sector map.
+        "hunting_contracts": section("hunting_contracts", "class_name", "static func sector_code(") + "\n" +
+                             hunts[hunts.index("static func accept("):],
         "research": section("research", "class_name", "static func format_value"),
         "cargo_resources": section("cargo_resources", "class_name", "const LOOT") + "\n" +
                            cargo[cargo.index("static func describe"):],

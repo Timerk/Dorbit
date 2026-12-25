@@ -458,6 +458,13 @@ class EvalTest(unittest.TestCase):
                          dict(facts=True, conclusion=False, reasoning=True, evidence=True, protocol=False))
         self.assertEqual(report["control"]["audited"], 0)
 
+    def test_station_fixture_keeps_hunt_rules_without_sector_maps(self):
+        hunts = repository.sources()["scripts/hunting_contracts.gd"]
+        self.assertNotIn("SectorMaps", hunts)
+        self.assertIn("const OFFERS", hunts)
+        for name in ("accept", "valid_collection", "after_kill", "settle"):
+            self.assertIn(f"static func {name}(", hunts)
+
     def test_repository_pairs_have_identical_isolated_sources(self):
         fingerprints = {}
         for client in ("codex", "claude"):
