@@ -29,6 +29,7 @@ static func decorate(parent: Node3D, map: int, stage: int) -> void:
 
 func _layout(map: int, stage: int) -> void:
 	yard.stage = stage
+	yard.worked = map == 1
 	yard.signal_color = [Hull.FIRE, Hull.LAMP, Hull.ICE, RED][stage]
 	match map:
 		0: _observatories()

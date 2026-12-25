@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cetyukxeasi16"
-path="res://.godot/imported/patrol-strata.glb-40d9b9834cc28ed1a242092724441eff.scn"
+uid="uid://cn3e0xdqdcu35"
+path="res://.godot/imported/terraces.glb-80c57e2e5f2d2778a7ca18492f60fbb5.scn"
 
 [deps]
 
-source_file="res://assets/sector/patrol-strata.glb"
-dest_files=["res://.godot/imported/patrol-strata.glb-40d9b9834cc28ed1a242092724441eff.scn"]
+source_file="res://assets/sector/patrol/terraces.glb"
+dest_files=["res://.godot/imported/terraces.glb-80c57e2e5f2d2778a7ca18492f60fbb5.scn"]
 
 [params]
 
