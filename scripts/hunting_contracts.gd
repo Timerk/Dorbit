@@ -3,11 +3,28 @@ extends RefCounted
 ## Concurrent hunts. Saved runs keep their own objective and reward across tuning changes.
 ## Runs accepted before research existed pay the current offer's research points.
 
+const MAX_ACTIVE := 3
 const OFFERS: Dictionary = {
 	"scout": {"type": "scout", "required": 3, "reward": 900, "research": 1},
 	"sentinel": {"type": "sentinel", "required": 2, "reward": 4500, "research": 2},
 	"heavy": {"type": "heavy", "required": 1, "reward": 30000, "research": 4},
+	"skirmisher": {"type": "skirmisher", "required": 4, "reward": 6000, "research": 2},
+	"raider": {"type": "raider", "required": 2, "reward": 10500, "research": 3},
+	"marauder": {"type": "marauder", "required": 4, "reward": 18000, "research": 3},
+	"warden": {"type": "warden", "required": 2, "reward": 31000, "research": 4},
+	"ravager": {"type": "ravager", "required": 3, "reward": 42000, "research": 4},
+	"overlord": {"type": "overlord", "required": 2, "reward": 60000, "research": 5},
+	"needle": {"type": "needle", "required": 3, "reward": 72000, "research": 5},
+	"grafter": {"type": "grafter", "required": 2, "reward": 85000, "research": 5},
+	"custodian": {"type": "custodian", "required": 1, "reward": 100000, "research": 6},
 }
+
+
+static func sector_code(offer: String) -> String:
+	for map: int in SectorMaps.GATES:
+		if offer.capitalize() in SectorMaps.MAPS[map]["aliens"]:
+			return SectorMaps.code(map)
+	return ""
 
 
 static func accept(offer: String) -> Dictionary:
@@ -45,7 +62,7 @@ static func after_kill(contract: Dictionary, alien_type: String) -> Dictionary:
 
 
 static func valid_collection(value: Variant) -> bool:
-	if not value is Dictionary or value.size() > OFFERS.size():
+	if not value is Dictionary or value.size() > MAX_ACTIVE:
 		return false
 	for kind: Variant in value:
 		if not kind is String or not OFFERS.has(kind) or not valid(value[kind]) or value[kind].is_empty() or value[kind]["type"] != kind:

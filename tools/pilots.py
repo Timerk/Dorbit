@@ -125,15 +125,23 @@ STORY_REQUIRED = (
     1, 6, 4, 4, 1, 6,
     1, 7, 3, 6, 5, 7,
     2, 4, 7, 6, 6, 3,
+    5, 1, 6, 4, 1, 5,
+    2, 1, 7, 1, 5, 7,
+    1, 4, 1, 7, 6, 6,
 )
 STORY_STEPS = len(STORY_REQUIRED)
 
 
 def valid_story(data: object) -> bool:
-    if (not isinstance(data, dict) or data.keys() != {"step", "progress"}
+    if (not isinstance(data, dict) or data.keys() - {"channel"} != {"step", "progress"}
             or not whole(data["step"], 0, STORY_STEPS)):
         return False
     step = int(data["step"])
+    if step == STORY_STEPS:
+        if data.get("channel") not in ("private", "public"):
+            return False
+    elif "channel" in data:
+        return False
     return whole(data["progress"], 0, 0 if step == STORY_STEPS else STORY_REQUIRED[step] - 1)
 
 
@@ -150,17 +158,19 @@ def valid_side_quests(data: object) -> bool:
 
 def valid_expedition(data: object) -> bool:
     if (not isinstance(data, dict) or data.keys() - {"memories"} != {"signals", "archive", "intel", "routes", "repairs"}
-            or not whole(data.get("memories", 0), 0, 15)
-            or not whole(data["signals"], 0, 65535) or not whole(data["archive"], 0, 65535)
-            or not whole(data["intel"], 0, 16)):
+            or not whole(data.get("memories", 0), 0, 31)
+            or not whole(data["signals"], 0, 1048575) or not whole(data["archive"], 0, 1048575)
+            or not whole(data["intel"], 0, 20)):
         return False
     archive = int(data["archive"])
     if archive & ~int(data["signals"]) or archive.bit_count() != data["intel"]:
         return False
     for counters in (data["routes"], data["repairs"]):
-        if (not isinstance(counters, list) or len(counters) != 4
+        if (not isinstance(counters, list) or len(counters) not in (4, 5)
                 or not all(whole(value, 0, 2_000_000_000) for value in counters)):
             return False
+    if len(data["routes"]) != len(data["repairs"]):
+        return False
     # Each map needs all four survey bits before its first route.
     return all(count == 0 or (archive >> (4 * index)) & 0xF == 0xF
                for index, count in enumerate(data["routes"]))

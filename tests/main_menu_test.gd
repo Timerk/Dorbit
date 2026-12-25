@@ -306,7 +306,8 @@ func run() -> void:
 	await settle() # The server drops commands from an old life without a reply.
 	check(not server.session.commands.has(id), "Old flight commands remain rejected after quitting")
 	await click(client, menu.navigation["shop"])
-	check(menu.home.visible and not client.shop.visible and menu.notice.text.contains("five seconds"), "Recent damage keeps the overview visible with a station-service explanation")
+	check(client.shop.visible, "The shop opens despite recent damage")
+	await click(client, menu.navigation["overview"])
 	server.session.combat.tick(2.0)
 	await replicate(server)
 	check(ship.time_since_hit == 5 and ship.shot_cooldown == 0 and ship.shield == 350, "Station cooldown expires in the menu without an instant shield refill")

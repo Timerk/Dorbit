@@ -24,6 +24,11 @@ const NOZZLES := {
 	"Warden": {"color": Color("ff6a26"), "reach": 9.0, "ports": [[1.372, -0.154, 4.52, 0.55], [-1.372, -0.154, 4.52, 0.55]]},
 	"Ravager": {"color": Color("8b4dff"), "reach": 13.0, "ports": [[1.273, 0.099, 5.95, 0.42], [-1.273, 0.099, 5.95, 0.42], [0.0, -0.57, 5.99, 0.23]]},
 	"Overlord": {"color": Color("ff45c4"), "reach": 9.0, "ports": [[2.393, -1.338, 6.2, 0.52], [-2.393, -1.338, 6.2, 0.52], [2.393, 0.697, 6.2, 0.52], [-2.393, 0.697, 6.2, 0.52]]},
+	# Last Light's machines burn at the fixed stern lens of the seed chamber. The engine
+	# pods on their cutters turn with the arms, where this fixed layout cannot follow.
+	"Needle": {"color": Color("ff8c24"), "reach": 14.0, "ports": [[0.0, 0.0, 2.59, 0.392]]},
+	"Grafter": {"color": Color("ff8c24"), "reach": 9.0, "ports": [[0.0, -0.413, 2.53, 0.445]]},
+	"Custodian": {"color": Color("ff8c24"), "reach": 8.0, "ports": [[0.102, 0.087, 2.11, 0.348]]},
 	"Shardling": {"color": Color("a65cff"), "reach": 18.0, "ports": [[0.0, -0.788, 2.75, 0.18]]},
 	"Spireguard": {"color": Color("a65cff"), "reach": 16.0, "ports": [[0.0, 0.0, 3.05, 0.2]]},
 	"Mothership": {"color": Color("ff3d86"), "reach": 7.0, "ports": [[1.361, -0.508, 3.83, 0.3], [0.0, -0.508, 3.83, 0.3], [-1.361, -0.508, 3.83, 0.3]]},

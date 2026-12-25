@@ -165,11 +165,30 @@ func tour_console() -> void:
 	await wait(0.5)
 
 
+## Stage the private offer locally without sending a trade request.
+func trade_preview() -> void:
+	var combat := sector.session.combat
+	var previous := combat.trade_state
+	var trade := sector.equipment_menu.trade_menu
+	combat.trade_state = {
+		"partner": "Wingmate", "joined": true, "inviter": true, "other_confirmed": true,
+		"own": {"items": [] if starter else ["store-0", "spare-2"], "credits": 0 if starter else 15000},
+		"other": {"items": [{"model": "rep-1"}, {"model": "sg3n-b01"}], "credits": 2000},
+	}
+	trade.show()
+	trade.refresh()
+	await capture("player-trade")
+	trade.hide()
+	combat.trade_state = previous
+
+
 func tour_pages(menu: MainMenu) -> void:
 	menu.show_home()
 	await capture("overview", 1.2)
 	menu.select_page("hangar")
 	await capture("hangar", 1.2)
+	if wanted("player-trade"):
+		await trade_preview()
 	menu.select_page("quests")
 	var board := sector.hud.quests
 	board.show_story()
@@ -184,6 +203,25 @@ func tour_pages(menu: MainMenu) -> void:
 	for id: String in sector.shop.categories:
 		sector.shop.select_category(id)
 		await capture("shop-" + id)
+		if id == "ammo" and wanted("shop-bulk"):
+			sector.shop.select_model("x3")
+			sector.shop.set_purchase_quantity(Ammunition.MAX_PURCHASE_BATCHES)
+			await capture("shop-bulk")
+		if id == "ships" and wanted("shop-owned"):
+			sector.shop.select_model("liberator")
+			await capture("shop-owned")
+		if id == "ships" and wanted("shop-longwake"):
+			sector.shop.select_model("piranha")
+			await capture("shop-longwake")
+		if id == "extras" and wanted("shop-controller"):
+			sector.shop.select_model("ammo-cpu")
+			await process_frame
+			sector.shop.grid.get_parent().ensure_control_visible(sector.shop.cards["ammo-cpu"])
+			await capture("shop-controller")
+			sector.shop.select_model("rep-1")
+		if id == "weapons" and wanted("shop-tier"):
+			sector.shop.select_model("lf-3")
+			await capture("shop-tier")
 	sector.shop.select_category("all")
 	menu.select_page("cargo")
 	await capture("cargo")
@@ -191,6 +229,15 @@ func tour_pages(menu: MainMenu) -> void:
 	for tab: String in sector.resource_workshop.tabs:
 		sector.resource_workshop.select_tab(tab)
 		await capture("refining-" + tab)
+		if tab == "refining" and wanted("refining-chain"):
+			sector.resource_workshop.select_output("promerium")
+			sector.resource_workshop.refine_amount.value = 6
+			await capture("refining-chain")
+			sector.resource_workshop.select_output("prometid")
+		if tab == "update" and wanted("refining-engines"):
+			sector.resource_workshop.select_group("engines")
+			await capture("refining-engines")
+			sector.resource_workshop.select_group("lasers")
 	menu.select_page("skylab")
 	await capture("foundry", 1.2)
 	for id: String in ["promeriumRefinery", "storage", "transport"]:

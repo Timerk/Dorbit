@@ -22,11 +22,11 @@ const SET_PIECE := [
 	["flake", Vector3(-290, -227, -297), Vector3(0, -77, -10), 80.0],
 	["reed", Vector3(-354, -177, -470), Vector3(-15, -100, 19), 0.87],
 	# The opposite lip frames the gate when the pilot looks back.
-	["shell", Vector3(-233, 41, 622), Vector3(5, 96, -25), 102.0],
-	["lancet", Vector3(-231, 132, 645), Vector3(10, -83, 16), 92.0],
-	["lancet", Vector3(-268, 43, 582), Vector3(-18, -57, 14), 63.0],
-	["nodule", Vector3(-270, -1, 630), Vector3(40, 42, -28), 61.0],
-	["reed", Vector3(-246, 78, 618), Vector3(-8, -90, 10), 0.83],
+	["shell", Vector3(-165, 41, 604), Vector3(5, 96, -25), 102.0],
+	["lancet", Vector3(-163, 132, 627), Vector3(10, -83, 16), 92.0],
+	["lancet", Vector3(-200, 43, 564), Vector3(-18, -57, 14), 63.0],
+	["nodule", Vector3(-202, -1, 612), Vector3(40, 42, -28), 61.0],
+	["reed", Vector3(-178, 78, 600), Vector3(-8, -90, 10), 0.83],
 	# A split shell near the M3 run, flanked by two leaning blades.
 	["shell", Vector3(301, -175, -706), Vector3(0, 35, -15), 133.0],
 	["lancet", Vector3(355, -120, -711), Vector3(15, 58, 14), 125.0],
@@ -46,8 +46,8 @@ const SET_PIECE := [
 	# splintered edge frames the opposite side of the southern opening.
 	["shell", Vector3(-170, 322, 562), Vector3(-17, 44, -33), 126.0],
 	["reed", Vector3(-179, 342, 541), Vector3(-8, 41, -21), 0.93],
-	["lancet", Vector3(251, -112, 571), Vector3(-11, 119, 32), 139.0],
-	["flake", Vector3(263, -172, 553), Vector3(-41, 101, -19), 93.0],
+	["lancet", Vector3(286, -112, 591), Vector3(-11, 119, 32), 139.0],
+	["flake", Vector3(298, -172, 573), Vector3(-41, 101, -19), 93.0],
 ]
 # Each group has one dominant break with a trail of smaller shells and ash.
 # Centre, spread, radius of leading piece, number of large pieces.
