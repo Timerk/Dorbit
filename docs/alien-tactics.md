@@ -2,6 +2,8 @@
 
 ## Telegraphed attacks and the evasive burst
 
+These numbers predate longer leashes, hunting and pursuit speeds (#330) and Last Light (#312). Aliens now close on a pilot who stays out of range, so the kiting rows need a new run.
+
 These runs compare the tactics build described further below (before) with telegraphed attacks and the evasive burst (after). Kiting won all 736 encounters before and loses 64 now: every Siegebreaker and Ascendant duel. Holding still costs 1.5–1.6 times as much health as skilled flying against each M1 type.
 
 Reacting is what pays, and it pays most at long range. The skirmishing pilot flies the same course as the kiting pilot but answers each lock. It loses 1.6% instead of 10.6% against a Sentinel and 3.8% instead of 20.4% against a Heavy, and it wins 735 of 736 encounters. Range is still an advantage, but a pilot now has to fly for it.
@@ -145,6 +147,20 @@ $engine = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win
 The two 2,944-encounter runs use seeds 74123–74154, 18 single types, five groups and four strategies. Each seed varies pilot position, strafe direction, alien yaw and patrol time. The pilot turns toward opponents in list order and holds laser fire, re-engaging after a return. A lone Scout faces the starter Waymark. Other trials use a Longspan with 13 Ward VI and two Vector VI generators. The first enemy's hull determines the laser fitting and ammo in `fit()`. Boss trials use Pulse IV.
 
 The simulator runs fixed 60 Hz steps for up to 65 simulated seconds inside a physics frame. It invokes production targeting, flight, collision, radiation, firing, shield and damage methods. The empty range omits scenery, progression, rescues, rockets, respawns and wave management. Boss duels isolate the boss. The separate [gate integration test](../tests/galaxy_gates_test.gd) exercises real clients, waves, phase notices, escort launches and rewards. The [tactics checks](../tests/alien_tactics_test.gd) exercise cover, coordination, authority, recovery windows and phase changes.
+
+## Pursuit speed
+
+On 24 December a playtest found aliens too slow for the pilot's ship. Ordinary types now fly about a third faster and sprint at a pilot who hits them from beyond their range. The tables above predate this change. The runs below use the same simulator with eight seeds, a 150-second limit and two pilots that stay near the alien's home. "Backs off" retreats in an arc at cruise speed. "Boosts" does the same and boosts whenever the alien gets within 15 m of its weapon range. Cells show wins and mean health missing, before → after.
+
+| Ship and opponent | Backs off | Boosts |
+| --- | ---: | ---: |
+| Starter Waymark, Scout | 8, 3% → 8, 10% | 8, 2% → 8, 4% |
+| Starter Waymark, Sentinel | 8, 13% → 0, 100% | 8, 9% → 8, 77% |
+| Starter Waymark, Heavy | 8, 30% → 0, 100% | 8, 22% → 0, 100% |
+| Upgraded Waymark, Sentinel | 8, 13% → 8, 44% | 8, 8% → 8, 8% |
+| Upgraded Waymark, Heavy | 8, 27% → 0, 100% | 8, 16% → 8, 43% |
+
+The upgraded Waymark carries four Tern I lasers, four Ward II shields and two Vector II generators. These bots fly simple patterns, so the numbers compare builds rather than predict a person's results.
 
 ## Ten simultaneous pilots
 

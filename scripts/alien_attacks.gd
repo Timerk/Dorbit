@@ -226,9 +226,10 @@ func launch(ship: Alien, data: Dictionary) -> void:
 		finish(ship, RECOVERY)
 
 
-## Distance a charge can cover along `direction` before the home leash.
+## Distance a charge can cover along `direction` before the alien must turn home.
+## That limit is farther out while it hunts a pilot.
 func room(ship: Alien, direction: Vector3) -> float:
-	var reach := float(ship.tuning()["leash"]) - 25.0
+	var reach := ship.tether() - 25.0
 	var offset := ship.position - ship.home_position
 	var along := offset.dot(direction)
 	return maxf(0.0, -along + sqrt(maxf(0.0, along * along + reach * reach - offset.length_squared())))

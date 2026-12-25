@@ -2,6 +2,7 @@
 
 - [Launch and controls](#launch-and-controls)
 - [Connections and multiplayer](#connections-and-multiplayer), [offline mode](#offline-mode) and [browser controls](#browser-controls)
+- [Accessibility](#accessibility) and [crash reports](#crash-reports)
 - [Flight HUD](#flight-hud), [sector environment](#sector-environment) and [navigation](#navigation-and-radiation)
 - [Story prologue](#story-prologue-operation-foothold), [story chapter 1](#story-chapter-1-operation-groundwork), [reclamation and surveys](#reclamation-and-surveys) and [hunting contracts](#hunting-contracts)
 - [Station equipment](#station-equipment), [Engineering](#engineering), [quickslots](#quickslots), [extras](#extras), [laser ammunition](#laser-ammunition) and [rockets](#manual-rockets-and-launchers)
@@ -132,7 +133,7 @@ The client remembers the last successfully connected address and UDP port on thi
 
 Other living pilots have cyan markers with shield and hull bars and current/maximum values. Hull turns red at 30% or below. Their health reflects server state, including repairs. Markers disappear on destruction and return on respawn.
 
-Each alien kill splits its credit pool among connected pilots who damaged that alien in its current life; integer shares differ by at most one credit. Dead contributors remain eligible while connected. Spectators receive no reward. Each contributor receives one kill. Leash returns reset contribution eligibility while preserving hull damage and shield charge; returning aliens cannot be damaged. Hull resets after 30 continuous seconds without engagement, a provisional playtesting delay. Shields follow the pilot regeneration rules: six seconds without a hit, then one twelfth of maximum capacity per second. Returning home does not refill either pool. Station protection blocks combat in both directions. Repairs and the up-to-10-credit rescue fee are charged to the requesting pilot's saved server balance. Credits are capped at 2 billion.
+Each alien kill splits its credit pool among connected pilots who damaged that alien in its current life; integer shares differ by at most one credit. Dead contributors remain eligible while connected. Spectators receive no reward. Each contributor receives one kill. An alien you hit from out of its range sprints after you past its leash, up to twice that distance from home. Boost to open the gap again. Leash returns reset contribution eligibility while preserving hull damage and shield charge. Returning aliens cannot be damaged until they are back inside their leash; from there they fly home as an ordinary patrol, and you can resume the fight. An alien you out-range holds at its leash rather than following you out. Hull resets after 30 continuous seconds without engagement, a provisional playtesting delay. Shields follow the pilot regeneration rules: six seconds without a hit, then one twelfth of maximum capacity per second. Returning home does not refill either pool. Station protection blocks combat in both directions. Repairs and the up-to-10-credit rescue fee are charged to the requesting pilot's saved server balance. Credits are capped at 2 billion.
 
 Credits survive disconnects and server restarts. Ship position, health, kills and encounter objectives reset on a new connection. Offline mode, started with `--offline` after Godot's `--` separator or `Dorbit.exe -- --offline`, and the browser build play single-player with saved progress; see [offline mode](#offline-mode). It opens the main menu docked at Outpost 01: START launches, and the Esc menu's Quit to main menu docks again. During flight, use **Esc > Ship menus**, or **B** (Shop), **I** (Hangar), **C** (Quests) and **F7** (Connection). These open the same header and sidebar without docking. **Resume flight** or **Esc** closes the menus; START is shown only on the preflight Overview. The offline pilot is separate from every dedicated server's wallets and credentials. The listen-host mode remains a development fixture with temporary wallets.
 
@@ -263,6 +264,49 @@ VSync and the network simulator. F7, F8, F10, F5 and F6 do nothing there.
 `Sector.browser` holds the check, so `tests/browser_menus_test.gd` can exercise
 the browser menus and fullscreen handling on desktop.
 
+## Accessibility
+
+**Settings > Accessibility** holds the options below. They apply at once, save on
+this device and work in the browser too. The defaults change nothing.
+
+| Option | What it does |
+| --- | --- |
+| Color vision | **Red-green friendly** and **Blue-yellow friendly** recolor hostile, friendly, station and objective markers, the radar and the shield and hull bars. Every alien then has the hostile color instead of its type's own; captions still name the type. Station pages follow at the next start. |
+| Symbols beside colors | Adds a diamond to hostiles, a dot to pilots, a square to the station, a ring to gates and sites, and a hollow diamond to objectives, on markers, edge arrows and the sector map. Shield and hull gain symbols and percentages beside the reticle, a critical hull shows a warning triangle, and urgent notices start with "!". Choosing a color option turns this on; you can turn it off again. |
+| Text size | 100% to 160% for story radio subtitles, notifications and the sector edge warning, on top of the HUD scale. |
+| Solid background | Puts an opaque panel behind those messages. |
+| Camera shake | 0% to 100%. Combat effects Low still halves the shake and Off removes it. |
+
+HUD scale and Reduce motion are under **Graphics > Interface**, and the volume of
+story dialogue is under **Audio**.
+
+`res://tests/accessibility_test.gd` checks the colors against simulated protanopia,
+deuteranopia and tritanopia. With a renderer it also saves plain and simulated
+captures as `build/validation/accessibility-*.png`. Nobody with a color vision
+deficiency has reviewed the palettes yet.
+
+## Crash reports
+
+If the Windows game ends without a normal quit, the next start offers to open a
+report folder. **Nothing is sent anywhere.** The folder is
+`%APPDATA%\Godot\app_userdata\Dorbit\crash-reports\<date and time>`; the latest five
+are kept. Each holds:
+
+- `log.txt`: the log of the session that ended, including the engine's crash trace
+  when it wrote one.
+- `report.txt`: the game build, network protocol, engine, renderer, graphics card,
+  Windows version and your graphics and interface settings.
+
+Pilot credentials, server addresses, your Windows account and computer names, email
+addresses and paths outside the game are replaced with placeholders. Read both files
+before you share them all the same. Dismissing the offer keeps the folder.
+
+Quitting from a menu, F10 and closing the window never cause an offer. Ending the game
+in Task Manager, a power cut or shutting Windows down while it runs do. Dedicated
+servers, the browser build, headless runs and runs from source do not write reports;
+add `++ --crash-reports` to try it from source. `res://tests/crash_reports_test.gd`
+covers real and forced exits and the removal of private details.
+
 ## Flight HUD
 
 The flight HUD follows the menu's graphite panels, amber accents and Rajdhani
@@ -375,12 +419,19 @@ Blender is only required to regenerate assets, not to run, build or deploy the g
 
 ## Navigation and radiation
 
-The shared universe now has four maps: **M1 / Outpost 01** (the existing station),
-**M2 / Outer Patrol**, **M3 / Debris Fields** and **M4 / Frontier**. Gates connect
-M1–M2, M2–M3, M2–M4 and M3–M4 in both directions. All maps are open from the start.
-M2 has Skirmishers and Raiders, M3 Marauders and Wardens, and M4 Ravagers and
-Overlords, with increasingly strong encounters and rewards. New aliens use simple
-colored models while combat and loot balance are tested.
+Five sectors are open from the start. Fly from **M1 / Outpost 01** to
+**M2 / Outer Patrol**. From there you can reach both **M3 / Debris Fields**
+and **M4 / Frontier**, which also connect to each other. The Frontier has the
+only gate to **M5 / Last Light**. Every route works in both directions.
+M2 has Skirmishers and Raiders, M3 Marauders and Wardens, and M4 Ravagers
+and Overlords. Last Light is the hardest connected sector.
+
+On arrival in Last Light, the Orchard lies straight ahead. The central lane
+is clear for cruise. Two Needles sweep past your flanks on either side of
+the approach. Grafters guard the lifeboat racks. Keep hitting a Grafter once
+its shield breaks to slow its attacks. Below the keel, the Custodian opens
+its blades and turns amber two seconds before a three-shot burst. Boost
+beyond 270 m or get behind cover to interrupt it.
 
 Press **M**, then **Connected maps**, to see the network and your current map.
 Click another map to select the next gate on its route. Fly within **50 m** of
@@ -541,14 +592,14 @@ The granted stock covers a first research level, which also costs one of the pro
 
 ## Reclamation and surveys
 
-**C > Story** continues from Groundwork with 30 missions across five chapters.
+**C > Story** continues from Groundwork with 48 missions across eight chapters.
 The [briefing board](sector-art/mission-briefing.jpg) opens at your current
 mission. Select a completed row to reread the transmission and its closing line.
 Existing pilots resume at their saved step. The new chapters require playing each
-mission. All four sectors are open from the start, including for pilots just
+mission. All five sectors are open from the start, including for pilots just
 joining an advanced server.
 
-Vance, Brell and Sato speak over the radio while you fly. Open a menu to
+Vance, Brell, Sato and Vale speak over the radio while you fly. Open a menu to
 pause a briefing, then return to flight to hear the rest. An interceptor
 warning can interrupt the speaker. Your controls and mission timers keep
 working during dialogue. Read the transmission for rewards and key bindings.
@@ -575,12 +626,30 @@ lose contact. Silent listening missions don't call in reinforcements.
 | 4 · Ghost Fleet | M3 · Ashfall Shipyards | An empty berth and a disputed launch record |
 | 5 · The Choir | M4 · Meridian Relay | A human signal inside an alien transmission |
 | 6 · The Counterattack | Across the network | The cost of answering the signal |
+| 7 · Passenger Twenty | M1 to M5 | A missing name on the evacuation manifest |
+| 8 · The Orchard | M5 · Last Light | An ark that locked its own hatches |
+| 9 · First Rain | M4 and M5 | A tug full of comet ice and one call home |
+
+Pilots who finished **Clear to Depart** resume with **Night Shift**. On a
+speed run, hold forward thrust through the gold rings. Boost or engage
+cruise if your ship falls short of the speed on the mission card. You keep
+every successful crossing.
+
+Before you leave the Outpost in a larger ship, check your hull. Changing
+ships keeps your current hit points. Repair near the station to fill the
+extra capacity. In **Yellow Flag**, release cruise after the fifth collar
+and turn toward the quarantine float. Match its sideways motion and stay
+within 45 m for seven seconds. Watch for a Needle on the approach.
+
+For the last call, stop in the field and hold
+your nose on **Private** or **Public** for six seconds without firing.
+Turning away resets the timer. Your choice stays in the completed mission.
 
 On approach, look for the open ring of [Aegis Array](sector-art/aegis-array.webp),
 the twin rock clamps of [Kepler Excavation](sector-art/kepler-excavation.webp),
 the cranes below the flight path at [Ashfall Shipyards](sector-art/ashfall-shipyards.webp)
 and the paired violet cores of [Meridian Relay](sector-art/meridian-relay.webp).
-These flight views show all four facilities after restoration.
+These flight views show the four original facilities after restoration.
 
 Fly through route markers in order. When a rescue pod drifts, match its movement
 to stay in the scan field. For alignment, turn the nose toward **AIM**. For silent
@@ -590,7 +659,7 @@ alignment interrupts a scan.
 **N** opens the [discovery journal](sector-art/discovery-journal.webp) in flight. Choose the first unidentified signal,
 set a waypoint and press **P**. Hold inside the violet field for three seconds
 within 42 m. The journal and flight prompt tell you whether to brake to 15 m/s,
-aim at the source or drift quietly. Each of the 16 personal records pays credits
+aim at the source or drift quietly. Each of the 20 personal records pays credits
 and 1 RP, with a second RP for the last record in each sector. One record can
 point to the next. You can also find signals out of order by passing within
 680 m, or 1,050 m when Aegis is operational.
@@ -599,19 +668,20 @@ point to the next. You can also find signals out of order by passing within
 sector, choose **Trace a lost memory**. Autopilot takes you to the search
 area. Check the clue, watch the distance readout and fly through the spinning
 gold fragments within 20 m. You can also stumble on them before you have
-a clue. Each of the four memories grants credits, 2 RP and a permanent
-5% reduction in Engineering credit fees, up to 20%. The discount belongs to
+a clue. Each of the five memories grants credits, 2 RP and a permanent
+5% reduction in Engineering credit fees, up to 25%. The discount belongs to
 the pilot and leaves material costs unchanged.
 
-**Rebuilding is shared.** Chapters 2 through 5 each start construction and then restore
-a facility. Watch its machinery and the matching hardware on Outpost 01 change.
+**Rebuilding is shared.** Chapters 2 through 5 each restore a facility.
+Watch its machinery and the matching hardware on Outpost 01 change.
+Chapters 8 and 9 restore the Orchard's local relay.
 When online, press **L** within 65 m of the facility or local beacon to jump
 between them out of combat. Use **J** for the separate gates between sectors.
 Each pilot keeps their own story, discoveries and rewards.
 
 After all four local discoveries and commissioning, select the facility in the
 journal to plot a repeatable assignment. Sample two sites and return to the hub.
-A full circuit pays 1 RP and 12,000 to 48,000 CR. Kepler, Ashfall and Meridian also
+A full circuit pays 1 RP and 12,000 to 60,000 CR. Kepler, Ashfall, Meridian and the Orchard also
 send refined stock to the Foundry up to available capacity. Every second circuit
 completed across the server jams that facility. Any pilot can restore service
 and earn a reward by holding within 42 m of its local beacon at 15 m/s or less
@@ -650,7 +720,10 @@ see what became of the bells. Resolve all three to unlock the final entry.
 
 ## Hunting contracts
 
-Press C at Outpost 01 to accept repeatable hunts: 3 Scouts for 900 credits, 2 Sentinels for 4,500, and 1 Heavy for 30,000. They also award 1, 2 and 4 research points. All three can run together, with one active run of each offer. The final qualifying kill automatically pays its reward in flight and clears that hunt. The board and flight HUD track all active hunts. C or Esc returns to flight.
+Press **C** at Outpost 01 to choose from twelve repeatable hunts. You can
+carry three different hunts at once. The board shows the sector, target,
+credit reward and research points for each. The final qualifying kill pays
+the reward in flight and frees the slot. C or Esc returns to flight.
 
 Accepting or abandoning a hunt requires the same position, speed and damage cooldown as repairs. Each eligible contributor earns a full kill of matching progress after acceptance, separately from split kill credits. Death preserves progress. Abandonment costs nothing and removes only the selected hunt. Completed or abandoned offers can be accepted again at the station. Counts and rewards need playtesting.
 
@@ -702,11 +775,22 @@ and current screenshots.
 ## Engineering
 
 At Outpost 01, open **Hangar > Engineering** and select an installed or stored
-laser, shield or engine. The [upgrade preview](sector-art/engineering.jpg)
-compares the current stat with the next level. **Held** shows your credit
-balance and Foundry stock. **Cost** shows what this upgrade consumes. The
-first upgrade permanently specializes that copy. Other copies of the same model
-can follow a different path.
+laser, shield or engine. Choose **Plan ranks** and select any future rank
+through +10, including locked ranks. Compare what each path adds to the item.
+**Total cost** covers every step from your current rank. **Missing** shows
+how many credits and materials you still need.
+
+Open **Details** for exact stats, holdings and Foundry recipes. Fitted copies
+show their effect on the whole ship. Stored copies affect only the item until
+you fit it. **Summary** returns to the same rank. **Back to gear** returns to
+the slots and inventory.
+
+Run the matching refineries in Foundry and leave the materials in storage.
+Each lost memory cuts credit fees by 5% up to 20%, with rounding at each step.
+
+The left card always quotes **one level**. Choose the path there and check the
+rank and specialization on **Upgrade**. The first purchase permanently sets
+that copy's path. Planning spends nothing and never changes the choice.
 
 | Equipment | First choice | Second choice |
 | --- | --- | --- |
@@ -714,8 +798,8 @@ can follow a different path.
 | Shield | Capacity stores more charge | Recovery improves regeneration |
 | Engine | Cruise improves normal and boost speeds | Sprint adds more speed during boost |
 
-Every purchase guarantees one level up to +10. Pay with credits, Prometid and
-Duranium from Foundry storage. Promerium joins the cost at +4 and Seprom at +6.
+Every purchase guarantees one level up to +10. Pay with credits, Emberglass and
+Jadesteel from Foundry storage. Sunsteel joins the cost at +4 and Violetite at +6.
 Archive three different survey sites to unlock purchases from +6 onward.
 The level and specialization follow the item through refitting, storage and
 trading. Trading for an upgraded copy does not transfer its owner's discoveries.
@@ -822,6 +906,28 @@ Cargo belongs to each owned ship and survives death, reconnects and restarts. Co
 `res://tests/resources_test.gd` checks actual ENet kills, replicated and late-join loot, two-pilot pickup conservation, full and partial holds, client authority, station restrictions, per-resource and sell-all actions, duplicate sales, restart recovery, wallet limits, expiry and failed writes. Run it headlessly or with the renderer to capture the cargo panel and resource boxes at 960 x 600 under `build/validation`. Windows and Linux check scripts include it. Operator-tool tests cover cargo-preserving migration and credential rotation, and reject corrupted cargo without altering the ledger.
 
 Review captures show the [full cargo panel](feedback/resources-full-hold.png), [confirmed sale](feedback/resources-sold.png) and [resource box in space](feedback/resources-in-space.png) (captured before the HUD marker and caption were removed). Prices and capacities still need human balance playtesting.
+
+## Foundry production forecast
+
+Open **Foundry > 24h forecast** to compare current stock, net change and
+projected stock. Each trend shows hourly stock relative to its own peak.
+**Low** means there will be too little for a batch. **Empty** means zero.
+Select any part of a row to see the suggested action and follow the recipe.
+
+Open **Details** for production, consumption and exact forecast times.
+**First full** includes hitting capacity before refining
+in the same minute. **First empty** uses stock after refining. **Now** means
+the bin already meets that condition and a dash means no crossing in 24 hours.
+
+Follow **Inputs** or **Feeds**
+by click or Tab and Enter. Quantities are per unit of output. Sunsteel uses
+virtual Catalyst first, then stored Chalksalt. **Back to modules** returns to
+the same controls. Planning never places an order.
+
+Estimates include pending upgrades and robot replacements and assume no new
+orders. The snapshot omits fractional progress and the shared Frostspar tie
+turn. The estimate starts the current minute with zero carry, the default tie
+turn and current settings. Actual amounts and timings can differ.
 
 ## Refining and resource upgrades
 

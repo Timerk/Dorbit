@@ -84,6 +84,35 @@ agreed within 0.02 ms.
 | Station and field | 7.00 | 7.74 | 1.73 | 2.03 |
 | Wreck | 5.87 | 6.97 | 1.48 | 1.66 |
 
+## M2 Outer Patrol, 22 December 2026
+
+M2 exceeds three targets above on purpose, because its rocks fill the view at close
+range. The shared stone set, the bench relief and the pit wall relief are 2048 px.
+The collector has 40,000 triangles, the hauler 27,000 and the cutter 18,500, each in
+one draw surface with imported LODs. Rocks beyond 1,350 m drop to a cheaper surface,
+and only rocks near the hull or the line of fire pay for the material that can
+crumble. The browser export halves every texture in `assets/sector/patrol/`.
+
+`tests/m2_patrol_gallery.gd -- --gallery-timing=3 --gallery-preset=ultra` measures
+fixed views at 2560 x 1440. Before and after ran alternately, twice each, on an
+RX 6800 with the Cinematic renderer and no combat. Values are GPU ms, 10th percentile.
+Other work shared the GPU; repeats agreed within 0.15 ms on Ultra and 0.05 ms on Low.
+
+| View | Ultra before | Ultra after | Low before | Low after |
+| --- | ---: | ---: | ---: | ---: |
+| Arrival from M1 | 4.72 | 6.35 | 1.28 | 1.71 |
+| Lane to the centre | 4.68 | 5.76 | 1.33 | 1.66 |
+| Patrol area, towards the planet | 4.48 | 5.43 | 1.26 | 1.54 |
+| Patrol area, west | 4.47 | 5.41 | 1.30 | 1.49 |
+| Patrol area, east | 4.59 | 5.34 | 1.36 | 1.65 |
+| Return to the M1 gate | 4.54 | 5.52 | 1.40 | 1.59 |
+| Kepler Excavation | 4.84 | 5.16 | 1.04 | 1.10 |
+| Mineral vein | 3.97 | 3.97 | 0.96 | 0.94 |
+
+M2 also moves the camera's near plane from 0.05 to 0.3 m. Compatibility's 24-bit
+depth buffer otherwise cannot separate plates a few metres apart on the quarry,
+which then flicker in flight.
+
 ## Cinematic renderer, 10 December 2026
 
 `tests/render_benchmark.gd` flies a fixed 8-second loop around the station and the
@@ -96,7 +125,8 @@ frame intervals.
 The only available machine was an AMD Ryzen 7 5700U laptop with Radeon Vega 8
 integrated graphics, 16 GB shared RAM, a 1920 × 1080 screen and Vulkan 1.3.260.
 This is **not** the RX 7600 reference PC, so the 1440p, 60 FPS target remains
-unverified. Its window cannot exceed 1440 × 900, so the "1440p-class" rows render
+unverified; [docs/render-benchmark.md](docs/render-benchmark.md) explains how someone who
+has one can measure it. Its window cannot exceed 1440 × 900, so the "1440p-class" rows render
 the 3D view at 2560 × 1600 inside that window (3D render scale 1.78, bilinear).
 That is 11% more 3D pixels than 2560 × 1440. FSR 2 cannot supersample, so Ultra
 uses TAA in those rows.

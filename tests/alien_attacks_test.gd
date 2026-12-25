@@ -31,6 +31,7 @@ func run() -> void:
 	timing()
 	dodging()
 	charge()
+	pursuit()
 	await cover()
 	fairness()
 	burst()
@@ -93,7 +94,7 @@ func roster() -> void:
 	for kind: String in Alien.TYPES:
 		var info := Attacks.info(kind)
 		if info.is_empty():
-			check(kind == "Shardling", "%s has a telegraphed attack" % kind)
+			check(kind == "Shardling" or kind in Alien.Tactics.ORCHARD, "%s has a telegraphed attack" % kind)
 			continue
 		check(info["wind_up"] + Attacks.LOCK >= 1.2, "%s warns for at least 1.2 seconds" % kind)
 		check(info["reach"] > 285.0, "%s threatens a pilot kiting beyond its lasers" % kind)
@@ -159,6 +160,25 @@ func charge() -> void:
 	check(scout.position.distance_to(from) > 120.0 and stages().count("hit") == 1, "The charge flies through a pilot who stays and hits once")
 	check(scout.position.distance_to(scout.home_position) < scout.tuning()["leash"], "The charge ends inside the leash")
 	retire(scout)
+
+
+## A hunting alien arrives at pursuit speed, often beyond its leash.
+func pursuit() -> void:
+	for past_leash: bool in [false, true]:
+		var enemy := spawn("Scout", 270.0)
+		if past_leash:
+			enemy.home_position = enemy.position + Vector3.BACK * (float(enemy.tuning()["leash"]) + 60.0)
+		enemy.time_since_hit = 0.0
+		enemy.velocity = Vector3.FORWARD * float(enemy.tuning()["pursuit"])
+		enemy.attack.cooldown = 0.0
+		check(until(enemy, "lock") >= 0, "A hunting Scout attacks %s its leash" % ("past" if past_leash else "inside"))
+		var held := enemy.position
+		for tick in 60:
+			if enemy.attack.charging():
+				break
+			step(enemy)
+		check(enemy.attack.charging() and enemy.position.distance_to(held) < 1.0, "A pursuer has stopped by the time its line is drawn")
+		retire(enemy)
 
 
 func cover() -> void:

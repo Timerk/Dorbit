@@ -18,6 +18,7 @@ const RECORDER_GATE_RADIUS := 7.0
 const BEAM_HALF_HEIGHT := 260.0
 # Contact portraits for the dialogue box and Story tab, loaded on first use.
 const PORTRAITS := {
+	"vale": "res://assets/ui/portraits/vale.png",
 	"vance": "res://assets/ui/portraits/vance.png",
 	"brell": "res://assets/ui/portraits/brell.png",
 	"sato": "res://assets/ui/portraits/sato.png",
@@ -47,6 +48,8 @@ var beacon_lit := false
 var seen_step := -1
 var seen_progress := 0
 var scan_seconds := 0.0
+var channel := ""
+var spores: Node3D
 var comm := ""
 # The current transmission as [contact, text] lines for the portrait dialogue box.
 var comm_lines: Array = []
@@ -205,6 +208,55 @@ func burst(location: Vector3, radius: float) -> void:
 	tween.tween_callback(flash.queue_free)
 
 
+## The seal breaks at the first collar. Let the pilot see the contamination
+## travel with the exhaust until the quarantine sample is collected.
+func update_spores(story: Dictionary) -> void:
+	var exhaust := sector.player.exhaust
+	var active := sector.map_id == SectorMaps.LAST_LIGHT and sector.player.alive and not sector.preflight and is_instance_valid(exhaust)
+	if active:
+		var mission: String = Story.current(story).get("id", "")
+		active = mission == "yellow_flag" or (mission == "pressure_test" and story["progress"] > 0)
+	if is_instance_valid(spores):
+		if active and spores.get_parent() == exhaust:
+			return
+		spores.queue_free()
+		spores = null
+	if not active:
+		return
+	spores = Node3D.new()
+	spores.name = "OrchardSpores"
+	exhaust.add_child(spores)
+	var fleck := SphereMesh.new()
+	fleck.radial_segments = 6
+	fleck.rings = 2
+	fleck.radius = 0.046
+	fleck.height = 0.092
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.vertex_color_use_as_albedo = true
+	fleck.material = material
+	var ramp := Gradient.new()
+	ramp.colors = PackedColorArray([Color(1.0, 0.74, 0.18, 0.0), Color(1.8, 1.17, 0.24), Color(1.0, 0.6, 0.08, 0.0)])
+	ramp.offsets = PackedFloat32Array([0.0, 0.18, 1.0])
+	for nozzle in exhaust.nozzles:
+		var dust := CPUParticles3D.new()
+		dust.mesh = fleck
+		dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dust.local_coords = true
+		dust.position = Vector3(nozzle.x, nozzle.y, nozzle.z)
+		dust.amount = 22 if sector.settings.reduce_motion else 63
+		dust.lifetime = 1.15
+		dust.direction = Vector3.BACK
+		dust.spread = 27.0
+		dust.gravity = Vector3.UP * 0.6
+		dust.initial_velocity_min = 2.8
+		dust.initial_velocity_max = 6.5
+		dust.scale_amount_min = 0.32
+		dust.color_ramp = ramp
+		spores.add_child(dust)
+
+
 func _process(delta: float) -> void:
 	var held := sector.paused or sector.departure != null or sector.preflight or not sector.player.alive
 	# Hold transmissions while menus cover the HUD, such as a step finished in Skylab.
@@ -219,6 +271,7 @@ func _process(delta: float) -> void:
 			# Protect it from a same-frame story update until it has been drawn.
 			comm_unseen = true
 	var story := sector.story_state()
+	update_spores(story)
 	if story.is_empty():
 		# A session ended; drop transmissions so the next pilot starts clean.
 		if seen_step >= 0:
@@ -250,6 +303,11 @@ func _process(delta: float) -> void:
 	var location := Story.site_position(step)
 	var player := sector.player
 	var inside := Story.on_site(step, player)
+	if step.has("choice"):
+		var next := Story.channel(player)
+		if next != channel:
+			channel = next
+			scan_seconds = 0.0
 	var previous := scan_seconds
 	scan_seconds = scan_seconds + delta if inside and step["type"] == "scan" else 0.0
 	if not held and step["type"] == "scan":

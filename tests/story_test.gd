@@ -33,10 +33,18 @@ func check_story_card_routes() -> void:
 
 func run_rules() -> void:
 	check_story_card_routes()
+	var finale := {"step": Story.index("open_channel"), "progress": 0}
+	check(Story.current({"step": 46, "progress": 0})["id"] == "night_shift", "Returning pilots resume at Passenger Twenty")
+	check(Story.advance(finale, "scan", 6).is_empty(), "An unselected home channel cannot close the campaign")
+	for channel in ["private", "public"]:
+		var ending: Dictionary = Story.advance(finale, "scan", 6, "", channel)["story"]
+		check(Story.complete(ending) and Story.valid(JSON.parse_string(JSON.stringify(ending))), "Channel persists at the end of the campaign")
+		check(Story.advance(ending, "scan", 6, "", channel).is_empty(), "The final call pays once")
+		check(Story.debrief(Story.current(finale), ending).contains("laughing" if channel == "private" else "roll call"), "The log keeps the chosen ending")
 	var story := Story.empty()
-	check(Story.valid(story) and Story.STEPS.size() == 46, "An empty story is valid and the seven chapters have 46 steps")
-	check(Story.CHAPTERS.size() == 7 and Story.chapter_end(0) == 10 and Story.chapter_end(1) == 16, "The prologue has ten steps and chapter 1 has six")
-	check(Story.chapter(9) == 0 and Story.chapter(10) == 1 and Story.chapter(16) == 2 and Story.chapter(Story.STEPS.size()) == 6, "Steps and a finished story map to their chapters")
+	check(Story.valid(story) and Story.STEPS.size() == 64, "An empty story is valid and the ten chapters have 64 steps")
+	check(Story.CHAPTERS.size() == 10 and Story.chapter_end(0) == 10 and Story.chapter_end(1) == 16, "The prologue has ten steps and chapter 1 has six")
+	check(Story.chapter(9) == 0 and Story.chapter(10) == 1 and Story.chapter(16) == 2 and Story.chapter(Story.STEPS.size()) == 9, "Steps and a finished story map to their chapters")
 	for invalid: Variant in [null, {"step": 0}, {"step": Story.STEPS.size() + 1, "progress": 0}, {"step": 3, "progress": 2}, {"step": 0, "progress": -1}, {"step": 16, "progress": 1}, {"step": 0, "progress": 0, "extra": 1}]:
 		check(not Story.valid(invalid), "Malformed story state is rejected: %s" % JSON.stringify(invalid))
 	check(Story.valid({"step": 3, "progress": 1}) and Story.valid({"step": 10, "progress": 0}) and Story.valid({"step": 16, "progress": 0}), "Partial kills, a finished prologue and a legacy Groundwork save are valid")
@@ -194,7 +202,7 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	await station_settled(pilot)
 	await replicate(server)
 	check(saved(server, pilot)["step"] == 12 and Research.level(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating") == 1 and Research.state(store.pilots[pilot_id]["equipment"])["points"] == points, "Learning a level with the granted stock completes Countermeasures and refunds its point")
-	check(pilot.session.combat.station_message.ends_with("Countermeasures complete: +2,000 CR and +1 research points."), "The research confirmation reports the step reward")
+	check(pilot.session.combat.station_message.ends_with("Countermeasures complete: +2,000 CR and +1 research point."), "The research confirmation reports the step reward")
 	await process_frame
 	var sites := pilot.story_sites
 	check(sites.comm_lines.size() == 2 and sites.comm_lines[0][0] == "brell" and sites.comm_lines[1][0] == "sato" and sites.comm_queue.size() == 1, "Research behind the menu queues its transmission after Brell's unseen one")
@@ -230,6 +238,14 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 func run() -> void:
 	run_rules()
 	var server := make_sector("StoryServer", true, CONTRACT_PORT)
+	# Random patrols can kill the stationary pilot or block the mission Scout.
+	# Clear old homes inside the station exclusion zone before rerolling M1,
+	# since each placement checks every other patrol's home.
+	server.spawn_rng.seed = 84021
+	for patrol: Alien in server.aliens.values():
+		patrol.home_position = Sector.STATION_POSITION
+	for patrol: Alien in server.aliens.values():
+		server.relocate_alien(patrol)
 	for step: Dictionary in Story.STEPS.slice(0, Story.chapter_start(2)):
 		if step["type"] in Story.POSITIONAL:
 			check(site_clear(server, Story.site_position(step)), "%s site is inside safe space and clear of obstacles" % step["title"])

@@ -221,6 +221,27 @@ class PreviewReuseTest(unittest.TestCase):
             self.artifacts = [artifact | {"name": artifact["name"].replace("a" * 40, SHA)} for artifact in self.artifacts]
             self.assertEqual(ci.reusable_preview(SHA)["prefix"], "Dorbit")
 
+    def test_validation_reuse_follows_the_package_job_that_uploaded(self):
+        """A shard can fail and pass on rerun while the package from attempt 1 stays valid."""
+        self.source.update(workflow_id=2, event="push", head_sha=SHA)
+        self.artifacts = [artifact | {"name": artifact["name"].replace("Preview-", "Dorbit-")} for artifact in self.artifacts]
+        jobs = {}
+        original = self.api
+        def api(path):
+            if "/workflows/1/runs?" in path:
+                return {"workflow_runs": []}
+            if "/workflows/2/runs?" in path:
+                return {"workflow_runs": [self.source]}
+            if "/attempts/" in path:
+                return {"total_count": len(jobs), "jobs": [{"name": name, "conclusion": value} for name, value in jobs.items()]}
+            return original(path)
+        packages = {"linux-package": "success", "windows-package": "success"}
+        for gates, uploads, reused in (("failure", packages, True), ("success", {}, True), ("failure", {}, False),
+                                       ("success", packages | {"windows-package": "failure"}, False)):
+            jobs = {"linux-server": gates, "windows": gates} | uploads
+            with self.subTest(jobs=jobs), patch.dict(os.environ, self.env), patch.object(ci, "api", side_effect=api):
+                self.assertEqual(ci.reusable_preview(SHA)["run"], "100" if reused else "")
+
     def test_selection_freezes_head_and_emits_reuse_outputs(self):
         original = self.api
         def api(path):

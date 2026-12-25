@@ -261,28 +261,72 @@ tools and its test inputs, and release publishing, which gets only
 authoring sources live outside the repository. Linux packaging still archives
 the complete revision from Git.
 
-Validation checks the exact Linux release staged by `git archive` once. Packaging
-still runs the full server suite before publishing a release; it does not reuse a
-success result from the working checkout. Godot setup verifies the pinned archive
+Every Linux test and package job works on the exact release staged by `git archive`.
+By default `tools/deploy-server.sh` runs the full server suite before packaging.
+Validation sets `DORBIT_RELEASE_CHECK` to split that work: `N/TOTAL` tests one
+shard and publishes nothing, `import` packages without repeating the suite. Godot setup verifies the pinned archive
 again before extracting the staging executable.
 
-Linux and Windows cache derived resources and a per-asset manifest in
-`.ci/import-cache`, alongside the existing pinned tool caches. OS/engine-specific
-fallbacks are validated against source, import settings, hook dependencies,
-project context and output hashes before seeding `.godot/imported`. Changed
-resources reimport; unchanged resources are reused. Script/class indexes and
-editor state are regenerated. PR
-validation saves caches in GitHub's isolated PR merge-ref scope; main builds
-cannot restore those caches. Preview build jobs run with `cache-mode: read` and
-restore-only actions, so PR code cannot write caches into the dispatch's main
-scope. Preview retains its existing exact-input cache path while its workflow is
-being updated separately; changed import inputs may still require a cold import.
+Linux, Windows and Web cache `assets/aliens/` imports in `.ci/alien-import-cache`
+and everything else in `.ci/import-cache`. Adding an unrelated sector texture
+keeps the alien key stable. Both keys include the project context and all
+dependencies of their own resources, including references across directories.
+The general cache can still restore a combined v2 manifest during migration.
+The helper validates inputs and output hashes before seeding `.godot/imported`,
+then Godot rebuilds script and editor indexes. Each successful job can save
+both caches in its own scope. Preview uses restore-only actions with
+`cache-mode: read`. Local import sharing still uses one manifest.
 
-Validation uses two test workers with separate settings profiles and UDP port
-offsets. Restart checks remain sequential in one group. Local check helpers
-default to one worker; set `DORBIT_TEST_WORKERS=2` to use two. Documentation-only
-PRs retain successful validation checks while skipping game builds. Superseded
-runs cancel only for the same PR; every main push still builds its paired release.
+Web caches only the two no-threads templates. When upgrading Godot, verify the
+upstream template archive and update both extracted ZIP digests in
+[`web-pages.yml`](../.github/workflows/web-pages.yml). CI verifies the ZIPs on
+every build. Shader recording logs each load and retry separately. Pull requests
+record one play to prove that the page flies and its extension list matches.
+Deployments record three, because each extra play only adds rarer variants.
+
+### Test scheduling
+
+`tools/ci-changes.py` picks one of three plans. `docs` skips the game jobs. `warm`
+starts two Linux shards, four Windows shards and both package jobs at once.
+`import` applies to `assets/ships/`, `assets/aliens/`, `project.godot`,
+`tools/import_*` and every main push. It first imports once per platform and saves
+the caches, so the other jobs do not each repeat a cold import. An unexpected cache
+miss under `warm` still repeats it, which costs runner time rather than waiting time.
+
+Package jobs no longer wait for tests, so a package can exist for a revision whose
+suite fails. The required `linux-server` and `windows` jobs are gates. Each passes
+only when the plan's import, shards and package all succeeded. Releases need both
+gates. Preview reuses packages only from a run that succeeded as a whole.
+
+Validation uses `DORBIT_TEST_SCHEDULE=balanced`. On Linux, combat effects,
+degraded-network flight, reconciliation and interpolation run first, one at a
+time. Once they finish, four workers run the remaining groups. Windows uses two
+workers per runner throughout, and keeps those four groups on one of them.
+Running reconciliation beside degraded-network flight starved it of ticks in 5
+of 32 validations on 22 and 24 December 2026 and failed one main build. Each worker pool starts the longest groups
+first. The original UDP port indices, isolated profiles and command order
+inside each group survive scheduling, including settings restarts.
+
+The scheduler assigns the longest remaining group to the shard with the lowest
+estimated total. Shards restore caches read-only. A failure leaves the other
+shards running for diagnostics. Only the import and package jobs save caches.
+
+[`check-times.json`](../tools/check-times.json) contains per-platform estimates
+from eleven Windows and ten Linux validations on 22 December 2026. To refresh,
+sum all command durations within each group per run, take the median across
+successful runs on the same platform and round to whole seconds (minimum one).
+Unlisted groups get 15 seconds. Estimates determine placement and order only.
+
+Local checks default to one worker in manifest order. To reproduce CI, set
+`DORBIT_TEST_SCHEDULE=balanced` and `DORBIT_TEST_WORKERS` to 2 on Windows or
+4 on Linux. For one Windows shard use `./tools/dev.ps1 check --shard 1/4`, for
+Linux `bash tools/server.sh check --shard 1/2`.
+Shard reports have distinct names under `build/validation/` and leave the full
+report intact. To compare with the previous schedule, use
+`DORBIT_TEST_SCHEDULE=manifest` and `DORBIT_TEST_WORKERS=2`. Preview still uses
+the latter schedule. Documentation-only PRs keep their required checks while
+skipping game builds. Superseded runs cancel only for the same PR. Every main
+push still builds its paired release.
 
 Both check helpers print `TIMING:` lines and append command durations and results
 to the GitHub run summary, including failed checks. This separates the initial

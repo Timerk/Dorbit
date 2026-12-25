@@ -24,6 +24,13 @@ var stage: int
 var signal_color: Color
 var mount := Transform3D.IDENTITY
 var batches := [[], [], [], []]
+## Both industrial sectors use the same metre-scale machinery finish.
+const ASHFALL := {
+	FRAME: Color("343f50"), VOID: Color("171b22"), STEEL: Color("73849d"),
+	IVORY: Color("a6a7a4"), RUST: Color("5e3931"), BRASS: Color("79614e"),
+}
+var ashfall := false
+var worked := false
 
 
 static func build(parent: Node3D, map_id: int, stage: int, visuals: bool) -> void:
@@ -44,12 +51,16 @@ static func build(parent: Node3D, map_id: int, stage: int, visuals: bool) -> voi
 static func decorate(parent: Node3D, map_id: int, stage: int) -> void:
 	var yard := ExpeditionLandmarks.new()
 	yard.stage = stage
+	yard.worked = map_id in [1, 2]
+	yard.ashfall = map_id == 2
 	yard.signal_color = [FIRE, LAMP, ICE, Color("ff263e80")][stage]
 	match map_id:
 		0: yard._watch()
 		1: yard._mine(parent)
 		2: yard._dock()
-		3: yard._choir()
+		3:
+			Frontier.spindles(parent, boxes(3))
+			yard._choir()
 	yard._finish(parent)
 	yard._work_lights(parent, map_id)
 
@@ -78,8 +89,8 @@ func _work_lights(parent: Node3D, map_id: int) -> void:
 					size = 48.0
 				3:
 					p = Vector3(side*157, 18, face*82)
-					tint = LILAC
-					size = 111.0
+					tint = Color("35a996")
+					size = 88.0
 			var light := OmniLight3D.new()
 			light.position = p
 			light.omni_range = size*1.35
@@ -140,11 +151,34 @@ static func boxes(map_id: int) -> Array[AABB]:
 				for i in 4:
 					result.append(_bounds(Vector3(side * (157 + 76 * i), 18 + 35 * i, -59 * i),
 						Vector3(60, 690 - 126 * i, 75)))
+		SectorMaps.LAST_LIGHT:
+			# The open centre carries the rescue route. Solid sections cover the
+			# keel, gantries, command deck and the two ranks of suspended boats.
+			for side: int in [-1, 1]:
+				result.append(_bounds(Y * side * 260, Vector3(166, 115, 1060)))
+				result.append(_bounds(X * side * 210, Vector3(42, 42, 850)))
+				for row in 2:
+					var root := Vector3(157 * side, 147 + row * 96, 263 - 526 * row)
+					result.append(_bounds(root + X * side * 345, Vector3(760, 56, 96)))
+					for slot in 7:
+						if row == 0 and slot == (5 if side > 0 else 2):
+							continue
+						var drop := 65.0 + 34.0 * ((slot + row) % 3)
+						result.append(_bounds(root + Vector3(side * (157 + slot * 82), -drop - 80, 0), Vector3(58, 174, 58)))
+			result.append(_bounds(Vector3(0, 368, 167), Vector3(140, 108, 341)))
+			for bay in 3:
+				var radius := 240.0 if bay == 1 else 208.0
+				for i in 16:
+					var angle := TAU * i / 16
+					var p := Vector3(cos(angle) * radius, sin(angle) * radius, (bay - 1) * 405)
+					result.append(_bounds(p, Vector3(69, 69, 74)))
 	return result
 
 
 # The working frame lets each assembly use simple coordinates, including its details.
 func _part(p: Vector3, size: Vector3, paint: Color, shape := BLOCK, rot := Basis.IDENTITY) -> void:
+	if ashfall:
+		paint = ASHFALL.get(paint, paint)
 	batches[shape].append([mount * Transform3D(rot.scaled_local(size), p), paint])
 
 
@@ -155,11 +189,17 @@ func _beam(a: Vector3, b: Vector3, width: float, paint: Color, shape := BLOCK) -
 
 func _finish(parent: Node3D) -> void:
 	var surface := ShaderMaterial.new()
-	surface.shader = preload("res://shaders/expedition_panel.gdshader")
-	surface.set_shader_parameter("panels", load("res://assets/sector/gantry-panel-albedo.png"))
-	surface.set_shader_parameter("weather", load("res://assets/sector/freighter-panel-albedo.png"))
-	surface.set_shader_parameter("plating", load("res://assets/sector/outpost-01_pearl.png"))
-	surface.set_shader_parameter("relief", load("res://assets/sector/outpost-01_normal.png"))
+	if worked:
+		surface.shader = preload("res://shaders/patrol_works.gdshader")
+		SurfaceKit.apply(surface)
+		if ashfall:
+			surface.set_shader_parameter("dust_color", Color("60585a"))
+	else:
+		surface.shader = preload("res://shaders/expedition_panel.gdshader")
+		surface.set_shader_parameter("panels", load("res://assets/sector/gantry-panel-albedo.png"))
+		surface.set_shader_parameter("weather", load("res://assets/sector/freighter-panel-albedo.png"))
+		surface.set_shader_parameter("plating", load("res://assets/sector/outpost-01_pearl.png"))
+		surface.set_shader_parameter("relief", load("res://assets/sector/outpost-01_normal.png"))
 	surface.set_shader_parameter("fault", 1.0 if stage == 3 else 0.0)
 	for id in batches.size():
 		var parts: Array = batches[id]
@@ -321,9 +361,6 @@ func _clamp(index: int) -> void:
 
 func _mine(parent: Node3D) -> void:
 	# Two ore bodies held by a common processing trestle.
-	# Source asteroids rely on triplanar texture projection, like the outer belt.
-	var ore := SectorVisuals.asteroid_surface(1, 2)
-	ore.uv1_scale = Vector3.ONE * 1.65
 	for s: int in [-1, 1]:
 		mount = Transform3D.IDENTITY
 		_truss(Vector3(-286, -201, s*26), Vector3(286, -201, s*26), Y*22, 24, BRASS)
@@ -339,12 +376,10 @@ func _mine(parent: Node3D) -> void:
 					_beam(rail+X*edge+Z*s*4, rail+X*edge+Y*43+Z*s*4, 4, BRASS)
 				_part(rail+Y*43+Z*s*6, Vector3(30, 2, 1), LAMP)
 			_part(rail-Y*37, Vector3(25, 9, 8), VOID if j%4 else STEEL)
-		var rock := (load("res://assets/sector/asteroid-%d.glb" % (1+s)) as PackedScene).instantiate() as Node3D
+		var rock := OuterPatrol.physical_rock(1+s, 1.0)
 		rock.position = Vector3(s*289, -65, 0)
-		rock.scale = Vector3(188, 193, 184)
-		rock.rotation = Vector3(0.6, s*1.1, 0.3)
-		for mesh in rock.find_children("*", "MeshInstance3D", true, false):
-			mesh.material_override = ore
+		rock.scale = Vector3(148, 138, 138)
+		rock.rotation = Vector3(0.12, s*1.1, 0.1)
 		parent.add_child(rock)
 		var base := Transform3D(Basis.IDENTITY, X*s*289)
 		mount = base
@@ -595,31 +630,13 @@ func _choir() -> void:
 			var h := 342-i*63
 			var base := Transform3D(Basis.IDENTITY, center)
 			mount = base
-			var energy := LILAC if stage == 0 else signal_color
+			var energy := Frontier.NODE if stage == 0 else signal_color
 			if i > 0:
 				energy = Color(energy * 0.56, energy.a)
 			var scale := 1.0-i*0.14
-			# Narrow satellite reeds leave daylight between the two lead voices.
-			# Heights and socket centres stay aligned with the pulse animation.
-			var shell := JADE if i == 0 else Color("24243f")
-			for end: int in [-1, 1]:
-				var root := Y*end*0.22*h
-				var tip := Y*end*h
-				_beam(root, tip, 63*scale, GLASS if i == 0 else shell, SPIRE)
-				_beam(root, Y*end*0.07*h, 59*scale, shell, SPIRE)
-				for j in 6:
-					mount = base * Transform3D(Basis(Y, j*TAU/6), Vector3.ZERO)
-					var joint := root + Z*(42*scale)
-					_beam(joint, tip, 16*scale, shell if j%2 or i > 0 else JADE, SPIRE)
-					_beam(joint, Z*(31*scale)+Y*end*14, 11*scale, GLASS if i == 0 else shell, SHOULDER)
-					_beam(joint+Z*6, tip, 4*scale, energy if i == 0 or j%3 == 0 else shell, SPIRE)
-					if j%2 == 0:
-						_beam(joint, joint+Z*20+Y*end*h*0.42, 11, GLASS, SPIRE)
-				mount = base
-				for j in 6:
-					var d := (68-j*5)*scale
-					_part(root+Y*end*j*10, Vector3(d, 3, d), energy if j == 0 else shell, BARREL)
-				_beam(Vector3.ZERO, Y*end*0.15*h, 40*scale, energy, SPIRE)
+			# The sockets and waveguides surround the solid growth. Refits attach
+			# to the same stalk, so the survey and signal positions never move.
+			var shell := Frontier.PLATE
 			for j in 3:
 				_part(Y*(j-1)*15, Vector3(89*scale, 3, 89*scale), shell, BARREL)
 			# Thin, nested waveguides frame the suspended crystal without filling the bore.
@@ -649,26 +666,26 @@ func _choir() -> void:
 			if i < 3:
 				for j: int in [-1, 0, 1]:
 					var p := Y*j*h*0.39
-					_beam(p, Vector3(s*76, 35, -59)+p*0.8, 2 if j == 0 else 5, energy if j == 0 else GLASS)
+					_beam(p, Vector3(s*76, 35, -59)+p*0.8, 2 if j == 0 else 5, energy if j == 0 else Frontier.BARK)
 			if i == 0:
 				_iris(energy, s)
 
 
-# A suspended violet core, visible from both sides of the lead resonators.
+# A suspended lit core, visible from both sides of the lead resonators.
 func _iris(energy: Color, side: int) -> void:
 	for end in [-1, 1]:
 		var base := mount
 		mount *= Transform3D(Basis(X, end*PI/2), Z*end*39)
-		_part(Y*5, Vector3(79, 24, 79), GLASS, SHOULDER)
+		_part(Y*5, Vector3(79, 24, 79), Frontier.BARK, SHOULDER)
 		_part(Y*17, Vector3(54, 6, 54), VOID, BARREL)
 		_part(Y*21, Vector3(43, 3, 43), energy, BARREL)
-		_part(Y*23, Vector3(36, 4, 36), GLASS, BARREL)
-		_part(Y*32, Vector3(28, 18, 28), LILAC, SPIRE)
+		_part(Y*23, Vector3(36, 4, 36), Frontier.BARK, BARREL)
+		_part(Y*32, Vector3(28, 18, 28), energy, SPIRE)
 		for j in 12:
 			var r := Basis(Y, j*TAU/12)
 			var root := r*X*35
 			var tip := r*Vector3(48, 31, side*19)
-			_beam(root, tip, 12, JADE, SPIRE)
+			_beam(root, tip, 12, Frontier.PLATE, SPIRE)
 			_beam(root+Y*8, tip+Y*3, 3, energy, SPIRE)
 			_part(r*X*29+Y*18, Vector3(6, 6, 9), STEEL, BLOCK, r)
 		mount = base

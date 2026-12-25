@@ -17,6 +17,7 @@ const CRUISE_BRAKING := 64
 const ATTACK_LOCKED := 128
 const RETURNING := 4
 const ENGAGED := 8
+const BLOOMING := 16
 const MAX_PACKET_BYTES := 1200
 const HEADER_BYTES := 20
 const PUBLIC_PLAYER := 0
@@ -135,7 +136,8 @@ static func player_profile(data: Dictionary) -> Array:
 static func alien_entry(data: Dictionary, revision: int) -> PackedByteArray:
 	var buffer := StreamPeerBuffer.new()
 	buffer.put_u16(data["id"])
-	buffer.put_u8((ALIVE if data["alive"] else 0) | (RETURNING if data["returning"] else 0) | (ENGAGED if data["engaged"] else 0))
+	var flags := (ALIVE if data["alive"] else 0) | (RETURNING if data["returning"] else 0) | (ENGAGED if data["engaged"] else 0)
+	buffer.put_u8(flags | (BLOOMING if data.get("blooming", false) else 0))
 	buffer.put_u16(revision)
 	buffer.put_u8(data["map"])
 	buffer.put_u32(data["encounter"])
@@ -377,7 +379,8 @@ static func decode_entry(key: Vector2i, entry: PackedByteArray, result: Dictiona
 		buffer.seek(2)
 		var flags := buffer.get_u8()
 		var data := {"id": key.y, "profile": buffer.get_u16(), "alive": flags & ALIVE != 0, "returning": flags & RETURNING != 0,
-			"engaged": flags & ENGAGED != 0, "map": buffer.get_u8(), "encounter": buffer.get_u32()}
+			"engaged": flags & ENGAGED != 0, "blooming": flags & BLOOMING != 0,
+			"map": buffer.get_u8(), "encounter": buffer.get_u32()}
 		get_public_pose(buffer, data)
 		data["since_hit"] = buffer.get_u16() / HIT_TIME_SCALE
 		data["respawn"] = buffer.get_float()

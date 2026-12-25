@@ -9,13 +9,14 @@ const PORT := 24921
 ## Largest simulation error at a reconciliation without added delay or loss.
 ## Straight flight replays exactly (0 m); turning leaves float-rounding
 ## differences of a few millimetres (measured p95 0.004 m, max 0.035 m). An
-## isolated server starvation tick costs one tick of motion (under 1.5 m at
-## boost speed), which smoothing hides.
-const CLEAN_MAX_ERROR := 1.5
+## isolated server starvation tick costs one tick of motion (1.8 m
+## during an evasive burst), which smoothing hides.
+const CLEAN_MAX_ERROR := 2.0
 const CLEAN_P95_ERROR := 0.02
 ## Bounds at 150 ± 30 ms round trip with 5% loss in both directions. Measured
 ## p95 0.005 m and max 0.63 m (one catch-up drop) over 12 seconds.
-const DEGRADED_MAX_ERROR := 3.0
+## Two starved ticks during an evasive burst cost 3.6 m.
+const DEGRADED_MAX_ERROR := 4.0
 const DEGRADED_P95_ERROR := 0.25
 # An evasive burst in each half must replay exactly like ordinary flight.
 # Scripted input cycle: [seconds, actions, yaw radians per second].

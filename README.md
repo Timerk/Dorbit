@@ -1,6 +1,6 @@
 # Dorbit
 
-An original space shooter built with Godot 4. Explore four occupied sectors, trace the fate of a missing fleet and restore the infrastructure around Outpost 01. Fly solo offline or join other pilots on a dedicated Linux server.
+An original space shooter built with Godot 4. Explore five connected sectors, trace the fate of a missing fleet and restore the infrastructure around Outpost 01. Fly solo offline or join other pilots on a dedicated Linux server.
 
 [Reclamation and surveys](docs/PLAYING.md#reclamation-and-surveys) · [Equipment Engineering](docs/PLAYING.md#engineering) · [Flight controls](docs/PLAYING.md#navigation-and-radiation)
 
@@ -27,7 +27,7 @@ An original space shooter built with Godot 4. Explore four occupied sectors, tra
 
 ## Project status
 
-Milestones 1 and 2 have passed user playtesting. Milestone 3 has a dedicated server with provisioned pilot identities, persistent credits, hunting contracts, and station equipment purchases and fitting. The sector supports independent Scout, Sentinel and Heavy hunts. Outpost 01 has an original nebula/starfield background, a shaded planet, textured asteroid models and an industrial station. Combat uses procedural glowing lasers, shield ripples and hull sparks.
+Milestones 1 and 2 have passed user playtesting. Milestone 3 has a dedicated server with provisioned pilot identities, persistent credits, hunting contracts, and station equipment purchases and fitting. The hunt board covers all twelve permanent alien types across the five sectors. Pilots can run three hunts at once. Outpost 01 has an original nebula/starfield background, a shaded planet, textured asteroid models and an industrial station. Combat uses procedural glowing lasers, shield ripples and hull sparks.
 
 - [Development workflow](AGENTS.md)
 - Blender sources, model reviews and concept art are kept outside the repository; see [Art sources](AGENTS.md#art-sources)
@@ -52,7 +52,7 @@ for offline or multiplayer play. See the [player guide](docs/PLAYING.md) to get 
 ### Current compatibility
 
 The current network schema is **32** (`FlightSession.NETWORK_SCHEMA`), including
-four-map membership, transfers, Twin Tidal Docks collision and launch positions,
+five-map membership, Custodian attack cues, transfers, Twin Tidal Docks collision and launch positions,
 local relays, shared construction, cruise and evasive-burst prediction, campaign interceptors,
 telegraphed alien attacks,
 owner-only pilot progress and batched binary world snapshots. Clients and servers must use
@@ -62,7 +62,7 @@ and combat journal. Update the provisioning tool alongside the server and back u
 the entire data directory before upgrading. See [Saves, backups and recovery](#saves-backups-and-recovery)
 for migration and rollback instructions.
 
-The server supports **ten client pilots**, with no host player. It controls movement, boost, twenty roaming aliens across four maps, up to two campaign interceptors per map, gates, damage, repairs, rewards, destruction and respawning. It keeps running when the last player leaves.
+The server supports **ten client pilots**, with no host player. It controls movement, boost, 25 roaming aliens across five maps, up to two campaign interceptors per map, gates, damage, repairs, rewards, destruction and respawning. It keeps running when the last player leaves.
 
 See the [deployment guide](DEPLOYMENT.md) for VPS setup, releases and preview servers.
 The [player guide](docs/PLAYING.md#connections-and-multiplayer) covers joining and reconnecting.
@@ -265,8 +265,8 @@ takes about three minutes, or longer when a play has to be retried. Set
 `DORBIT_CHROME` to choose the browser, and pass `--loads N` to change the number
 of plays. Every wait is bounded; when recording fails, the script removes the
 record and fails, or with `--optional` warns and succeeds.
-The Pages workflow builds and records on pull requests without deploying, and
-deploys from `main` with `--optional`.
+The Pages workflow builds and records one play on pull requests without
+deploying, and deploys from `main` with three plays and `--optional`.
 
 While the game downloads, the page compiles those programs in a background
 WebGL context with `KHR_parallel_shader_compile`. This fills the browser's
@@ -435,8 +435,11 @@ Use the [player guide](docs/PLAYING.md) and the check commands in [Validation](#
 ### Agent evaluation
 
 Use `$eval-dorbit` in Codex or `/eval-dorbit` in Claude Code to prepare and
-score six offline tasks covering rewards, targeting, progression, performance
-and a small UI edit. The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
+score six recorded tasks, three focused Godot probes or three advanced coding
+tasks. The advanced suite covers multiplayer input, contract payouts and
+multi-file combat changes. It runs candidate code inside the candidate's
+disposable sandbox and requires patch review.
+The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
 can pair each task with a copy of `verify-dorbit` from a local Git revision.
 Candidates run in separate sessions. CI tests the grader without calling models.
 

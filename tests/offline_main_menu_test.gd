@@ -78,7 +78,7 @@ func run() -> void:
 				client.resource_workshop.select_tab("refining")
 			elif page == "quests":
 				client.hud.quests.select_contract("heavy")
-				check(client.hud.quests.contract_title.text == "Heavy hunt" and client.hud.quests.contract_accept.disabled, "Offline quest selection works while acceptance is disabled")
+				check(client.hud.quests.contract_title.text == "M1  /  Heavy hunt" and client.hud.quests.contract_accept.disabled, "Offline quest selection works while acceptance is disabled")
 				client.hud.quests.act_on_contract("accept")
 				client.hud.quests.filter_contracts(true)
 				check(client.hud.quests.contract_empty.visible, "Offline Active quests tab shows the empty state")
@@ -89,7 +89,7 @@ func run() -> void:
 		await click(client, menu.navigation["settings"])
 		check(client.settings_menu.binding_buttons.size() == GameSettings.ACTIONS.size(), "Offline Controls includes every current binding")
 		var settings := client.settings_menu
-		check(settings.tabs.get_tab_count() == 4 and not settings.tabs.is_tab_hidden(3), "Offline Settings offers a Pilot tab")
+		check(settings.tabs.get_tab_count() == 5 and not settings.tabs.is_tab_hidden(3), "Offline Settings offers a Pilot tab")
 		for tab in settings.tabs.get_tab_count():
 			settings.tabs.current_tab = tab
 			check(settings.reset_progress_button.is_visible_in_tree() == (tab == 3), "Only Pilot offers progress reset on tab %d" % tab)

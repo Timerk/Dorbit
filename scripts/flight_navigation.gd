@@ -87,8 +87,13 @@ class NetworkPlot extends Control:
 	var navigation: FlightNavigation
 	var hovered_map := -1
 	var keyboard_map := -1
-	const POINTS := [Vector2(0.155, 0.5), Vector2(0.47, 0.5), Vector2(0.8, 0.26), Vector2(0.8, 0.74)]
-	const PICTURES := [preload("res://assets/ui/maps/m1.png"), preload("res://assets/ui/maps/m2.png"), preload("res://assets/ui/maps/m3.png"), preload("res://assets/ui/maps/m4.png")]
+	const POINTS := {0: Vector2(0.128, 0.5), 1: Vector2(0.376, 0.5), 2: Vector2(0.624, 0.26),
+		3: Vector2(0.624, 0.74), SectorMaps.LAST_LIGHT: Vector2(0.872, 0.74)}
+	const PICTURES := {
+		0: preload("res://assets/ui/maps/m1.png"), 1: preload("res://assets/ui/maps/m2.png"),
+		2: preload("res://assets/ui/maps/m3.png"), 3: preload("res://assets/ui/maps/m4.png"),
+		SectorMaps.LAST_LIGHT: preload("res://assets/ui/maps/m5.png"),
+	}
 
 	func _ready() -> void:
 		focus_mode = Control.FOCUS_ALL
@@ -102,15 +107,14 @@ class NetworkPlot extends Control:
 			queue_redraw())
 
 	func map_rect(map: int) -> Rect2:
-		var dimensions := Vector2(size.x * 0.245, minf(size.x * 0.17, (size.y - 76) * 0.46))
+		var dimensions := Vector2(size.x * 0.208, minf(size.x * 0.17, (size.y - 76) * 0.46))
 		return Rect2(size * POINTS[map] - dimensions * 0.5, dimensions)
 
 	func link_points(source: int, destination: int) -> PackedVector2Array:
 		var a := map_rect(source)
 		var b := map_rect(destination)
 		if source == 2 and destination == 3:
-			var rail := a.end.x + 24
-			return PackedVector2Array([Vector2(a.end.x, a.get_center().y), Vector2(rail, a.get_center().y), Vector2(rail, b.get_center().y), Vector2(b.end.x, b.get_center().y)])
+			return PackedVector2Array([Vector2(a.get_center().x, a.end.y), Vector2(b.get_center().x, b.position.y)])
 		var start := Vector2(a.end.x, a.get_center().y)
 		var end := Vector2(b.position.x, b.get_center().y)
 		var rail := (start.x + end.x) * 0.5
@@ -169,16 +173,18 @@ class NetworkPlot extends Control:
 			crop.x = minf(crop.x, crop.y*picture.size.x/picture.size.y)
 			draw_texture_rect_region(texture, picture, Rect2((texture.get_size()-crop)*0.5,crop))
 			draw_rect(Rect2(picture.position,Vector2(picture.size.x,27 + step * 2)), Color(0.015,0.03,0.045,0.75))
-			navigation.label_at(self, picture.position+Vector2(9,19 + step * 1.5), "M%d" % (map+1), 18 + step, color)
-			var status := "YOU ARE HERE" if map == current else "HOME / STATION" if map == 0 else "TIER %d" % map
+			navigation.label_at(self, picture.position+Vector2(9,19 + step * 1.5), SectorMaps.code(map), 18 + step, color)
+			var status := "YOU ARE HERE" if map == current else "HOME / STATION" if map == 0 else "TIER %d" % ExpeditionSites.ledger_slot(map)
+			if picture.size.x < 165:
+				status = "HERE" if map == current else "HOME" if map == 0 else status
 			var status_width := navigation.font.get_string_size(status,HORIZONTAL_ALIGNMENT_LEFT,-1,13 + step).x
 			navigation.label_at(self, Vector2(picture.end.x-status_width-9,picture.position.y+18 + step * 1.5),status,13 + step,border if map == current else FlightHud.INK)
 			draw_rect(Rect2(Vector2(rect.position.x+1,rect.end.y-footer),Vector2(rect.size.x-2,footer - 1)),Color("101e28"))
 			var name: String = SectorMaps.MAPS[map]["name"].get_slice(" / ",1)
-			navigation.label_at(self, Vector2(rect.position.x+10,rect.end.y-15 - step * 0.5),name,20 + step,FlightHud.INK)
+			navigation.label_at(self, Vector2(rect.position.x+10,rect.end.y-15 - step * 0.5),name,mini(20 + step, floori((rect.size.x - 19) * 20 / navigation.font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x)),FlightHud.INK)
 			if map == current:
 				draw_line(Vector2(rect.position.x,rect.end.y),rect.end,color,3)
-		navigation.label_at(self, Vector2(18, size.y-14), "RECLAMATION SECTORS  /  4 OPEN MAPS",14 + step,FlightHud.MUTED)
+		navigation.label_at(self, Vector2(18, size.y-14), "RECLAMATION SECTORS  /  5 OPEN MAPS",14 + step,FlightHud.MUTED)
 		var legend := "CONNECTED GATES / TWO-WAY"
 		var width := navigation.font.get_string_size(legend,HORIZONTAL_ALIGNMENT_LEFT,-1,14 + step).x
 		navigation.label_at(self, Vector2(size.x-width-18,size.y-14),legend,14 + step,FlightHud.MUTED)
@@ -206,7 +212,9 @@ class NetworkPlot extends Control:
 			if event.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
 				if keyboard_map < 0:
 					keyboard_map = navigation.sector.map_id
-				keyboard_map = posmod(keyboard_map + (-1 if event.keycode in [KEY_LEFT,KEY_UP] else 1),SectorMaps.network_maps().size())
+				var maps := SectorMaps.network_maps()
+				var direction := -1 if event.keycode in [KEY_LEFT, KEY_UP] else 1
+				keyboard_map = maps[posmod(maps.find(keyboard_map) + direction, maps.size())]
 				hovered_map = -1
 				queue_redraw()
 				accept_event()
@@ -374,20 +382,20 @@ func build_contacts() -> Array[Dictionary]:
 	if sector.map_id == 0:
 		result.append({"key": "station", "name": "Outpost 01", "position": Sector.STATION_POSITION, "color": FlightHud.GREEN, "ship": null})
 	for map: int in SectorMaps.links(sector.map_id, sector.open_rift):
-		result.append({"key": "gate%d" % map, "name": SectorMaps.gate_label(map).capitalize() if GalaxyGates.is_arena(map) else "Gate to " + SectorMaps.code(map), "position": SectorMaps.gate_position(sector.map_id, map), "color": SectorMaps.MAPS[map]["color"], "ship": null})
+		result.append({"key": "gate%d" % map, "name": SectorMaps.gate_label(map).capitalize() if GalaxyGates.is_arena(map) else "Gate to " + SectorMaps.code(map), "position": SectorMaps.gate_position(sector.map_id, map), "color": HudPalette.tint("base", SectorMaps.MAPS[map]["color"]), "ship": null})
 	var site := sector.story_site()
 	if not site.is_empty():
-		result.append({"key": "story_" + site["id"], "name": "Objective: " + site["site"], "position": Story.site_position(site), "color": StorySites.GOLD, "ship": null})
+		result.append({"key": "story_" + site["id"], "name": "Objective: " + site["site"], "position": Story.site_position(site), "color": FlightHud.GOLD, "ship": null})
 	for enemy: Alien in sector.aliens.values():
 		if enemy.alive and enemy.visible:
-			result.append({"key": "alien%d" % enemy.alien_id, "name": "%s %d" % [enemy.kind, enemy.alien_id % 100 + 1], "position": enemy.position, "color": enemy.tuning()["color"], "ship": enemy})
+			result.append({"key": "alien%d" % enemy.alien_id, "name": "%s %d" % [enemy.kind, enemy.alien_id % 100 + 1], "position": enemy.position, "color": FlightHud.RED, "ship": enemy})
 	if sector.session.active:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
 			if ship != sector.player and ship.alive and ship.map_id == sector.map_id and not ship.get_meta("docked", false):
 				result.append({"key": "friend%d" % id, "name": friend_label(id), "position": ship.position, "color": FlightHud.CYAN, "ship": ship})
 	if sector.wingman != null and sector.wingman.ship.visible:
-		result.append({"key": "wingman", "name": OfflineWingman.RADAR_NAME, "position": sector.wingman.ship.position, "color": OfflineWingman.COLOR, "ship": sector.wingman.ship, "bot": true})
+		result.append({"key": "wingman", "name": OfflineWingman.RADAR_NAME, "position": sector.wingman.ship.position, "color": HudPalette.tint("friend", OfflineWingman.COLOR), "ship": sector.wingman.ship, "bot": true})
 	field_contacts = FieldJournal.append_contacts(sector, result)
 	field_contacts += preload("res://scripts/side_flight.gd").append_contacts(sector, result)
 	return result
@@ -444,12 +452,17 @@ func suggested_waypoint(story: Dictionary) -> String:
 			return "gate%d" % hop
 	elif step.get("type") in Story.POSITIONAL:
 		return "story_" + step["id"]
+	elif step.get("type") == "kill" and sector.map_id == SectorMaps.LAST_LIGHT:
+		for enemy: Alien in sector.aliens.values():
+			if enemy.kind == step["kind"] and enemy.alive and enemy.visible:
+				return "alien%d" % enemy.alien_id
 	return contacts()[0]["key"]
 
 
 func destination() -> Dictionary:
 	var local := sector.player.position - SectorMaps.origin(sector.map_id)
 	if local.length() > Sector.flight_radius(sector.map_id):
+		safe_contact["color"] = FlightHud.RED
 		safe_contact["position"] = SectorMaps.origin(sector.map_id) + local.normalized() * (Sector.flight_radius(sector.map_id) - 50)
 		return safe_contact
 	for contact in contacts():
@@ -614,7 +627,7 @@ func close_overview(resume: bool = true) -> void:
 
 
 func update_contacts() -> void:
-	var state := Vector3i(tabs.current_tab, sector.map_id, GameSettings.binding_revision)
+	var state := Vector3i(tabs.current_tab, sector.map_id, GameSettings.binding_revision + HudPalette.revision)
 	if state != overview_state:
 		# Header text depends only on the tab, current map and bindings.
 		overview_state = state
@@ -622,6 +635,8 @@ func update_contacts() -> void:
 		reset_button.visible = tabs.current_tab == 0
 		overview_legend.text = "Hover to preview a route / Click a sector to navigate / Arrow keys + Enter also select" if tabs.current_tab == 1 else "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots" + (" / Violet: AI wingman bot" if sector.wingman != null else "")
 		overview_hint.text = "Select a sector to plot the next gate. Approach within 50 m to jump." if tabs.current_tab == 1 else "Click a contact to navigate. Drag to rotate / Scroll to zoom"
+		if tabs.current_tab == 0 and not HudPalette.legend().is_empty():
+			overview_legend.text = HudPalette.legend()
 	network_plot.queue_redraw()
 	if tabs.current_tab == 2:
 		journal.refresh()
@@ -629,7 +644,7 @@ func update_contacts() -> void:
 		overview_hint.text = "Choose a signal for sampling instructions. Two records in a sector reveal a search area."
 		overview_legend.text = "%s  Cruise with thrust    /    %s  Autopilot    /    %s  Local relay    /    %s  Journal" % [GameSettings.binding_text("cruise"), GameSettings.binding_text("autopilot"), GameSettings.binding_text("relay_jump"), GameSettings.binding_text("field_journal")]
 		var intel := int(journal.displayed["intel"])
-		info.text = "%d / 16 records     ·     %s" % [intel, "Advanced engineering available" if intel >= 3 else "Survey three sites to unlock engineering beyond +5"]
+		info.text = "%d / 20 records     ·     %s" % [intel, "Advanced engineering available" if intel >= 3 else "Survey three sites to unlock engineering beyond +5"]
 		set_info_color(FlightHud.CYAN)
 		return
 	var current := contacts()
@@ -834,11 +849,23 @@ func quiet_return_gate(selected: Dictionary) -> bool:
 	return not sector.session.active and sector.objective_stage in [1, 2, 4]
 
 
+## Turning away resets the timer, but the ship is still in the transmitter.
+## Avoid steering toward either answer until the pilot leaves the field.
+func guiding_call(selected: Dictionary) -> bool:
+	if manual_waypoint or sector.autopilot.enabled or sector.map_id != SectorMaps.LAST_LIGHT:
+		return false
+	return (selected.key.begins_with("gate") or selected.key.begins_with("story_")) \
+			and sector.hud.inside_call_field(sector.story_site())
+
+
 func fold_guidance(selected: Dictionary) -> bool:
 	# Don't steer back to the transponder during a search or pick a puzzle
 	# answer for the pilot. An explicitly plotted contact keeps its compass.
-	if selected.get("unguided", false) and not manual_waypoint and not sector.autopilot.enabled:
-		return true
+	if not manual_waypoint and not sector.autopilot.enabled:
+		if selected.get("unguided", false):
+			return true
+		if is_instance_valid(sector.story_sites) and sector.story_sites.scan_seconds > 0.0 and guiding_call(selected):
+			return true
 	if quiet_return_gate(selected):
 		return true
 	var hud := sector.hud
@@ -1163,9 +1190,28 @@ func compact_guidance(selected: Dictionary) -> bool:
 	return not hud.update_lock_edge(hud.project(target.global_position), behind)
 
 
+## Crossing a hoop and holding a moving sample require different inputs,
+## even when both targets are centered on the compass.
+func objective_hint(site: Dictionary, local: Vector3) -> String:
+	if site.get("drift", false) and local.length() <= site["radius"]:
+		var seconds := mini(floori(sector.story_sites.scan_seconds), int(site["required"]))
+		return "MATCH DRIFT  %d/%d S" % [seconds, site["required"]]
+	# Off-centre approaches can still clear a speed gate. A last-metre
+	# correction can steer a pilot out of an otherwise valid pass.
+	if site.has("speed") and local.z <= 0.0 and Vector2(local.x, local.y).length() < float(site["radius"]) * 0.85:
+		return "HOLD COURSE" if sector.player.velocity.length() >= float(site["speed"]) else "REACH %d M/S" % site["speed"]
+	return turn_hint(local)
+
+
 func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	var hud := sector.hud
 	var rect := guidance_rect()
+	if guiding_call(selected):
+		rect.size.y = 72
+		card(rect, "HOME CHANNEL", FlightHud.GOLD)
+		var hint := "Stop and face the ark or gate for %d s" % sector.story_site()["required"]
+		label_at(self, rect.position + Vector2(18, 61), hint, FlightHud.fit_pixels(hint, 16, 244), FlightHud.GOLD)
+		return
 	var compact := compact_guidance(selected)
 	var short := hud.compact_panel("guidance")
 	var color := FlightHud.RED if selected["key"] == "safe" else FlightHud.AMBER
@@ -1181,7 +1227,7 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 	else:
 		if selected["name"] != guidance_name:
 			guidance_name = selected["name"]
-			guidance_title = "DESTINATION / " + guidance_name.to_upper()
+			guidance_title = guidance_name.to_upper() if guidance_name.begins_with("Objective: ") else "DESTINATION / " + guidance_name.to_upper()
 		card(rect, guidance_title, color)
 	var center := rect.position + Vector2(43, 36 if compact or short else 70)
 	draw_circle(center, 27, hud.tone(Color(0.02, 0.035, 0.045, 0.9)))
@@ -1198,7 +1244,9 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		draw_circle(dot, 6, hud.tone(Color(color, 0.2)))
 		draw_circle(dot, 3.5, hud.tone(color))
 	var hint := turn_hint(local)
-	if selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
+	if selected["key"].begins_with("story_"):
+		hint = objective_hint(sector.story_site(), local)
+	elif selected["key"] == "station" and local.length() <= Sector.REPAIR_RADIUS:
 		hint = "AT OUTPOST 01"
 	elif selected["key"].begins_with("gate") and local.length() <= SectorMaps.JUMP_RADIUS:
 		# The context panel owns the binding. Keep a fallback for custom HUDs.
@@ -1360,6 +1408,9 @@ func draw_sector(canvas: Control) -> void:
 	for contact in entries:
 		var point := plot_point(contact["position"])
 		canvas.draw_circle(point, radius + 1, StationUi.SURFACE, true, -1, true)
+		if HudPalette.symbols:
+			HudPalette.symbol(canvas, HudPalette.contact_role(contact), point, radius, contact["color"])
+			continue
 		canvas.draw_circle(point, radius, contact["color"], true, -1, true)
 	# The wingman and Outpost can be closer than one marker width on launch.
 	canvas.draw_circle(player, radius - 1, StationUi.SURFACE, true, -1, true)

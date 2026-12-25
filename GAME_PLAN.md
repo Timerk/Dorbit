@@ -131,19 +131,22 @@ On 2026-12-22 the user approved changing the rule that pilots always out-range a
 
 After the enlarged alien models made fights feel cramped, the user requested longer attack ranges and a clearer, but not trivial, margin by which pilots out-range aliens. A first pass at least doubled the ranges, which playtesting found slightly too large, so every range was then reduced by 30%. Pilot lasers reach 310 m, up from the original 170 m. Alien weapon ranges stay 40–105 m shorter than pilot lasers: starter Scouts and Skirmishers leave the widest margin, and the gap narrows by tier to 40 m for Overlords. Originally Scouts trailed by 50 m, Sentinels by 15 m and Heavies by 5 m, while Wardens, Ravagers and Overlords out-ranged pilots.
 
-| Type | Weapon range | Gap to pilot lasers | Detection | Home leash |
-| --- | --- | --- | --- | --- |
-| Scout | 205 m | 105 m | 230 m | 210 m |
-| Skirmisher | 210 m | 100 m | 240 m | 225 m |
-| Sentinel | 235 m | 75 m | 250 m | 230 m |
-| Raider | 235 m | 75 m | 260 m | 240 m |
-| Heavy | 245 m | 65 m | 285 m | 210 m |
-| Marauder | 245 m | 65 m | 275 m | 250 m |
-| Warden | 255 m | 55 m | 285 m | 260 m |
-| Ravager | 260 m | 50 m | 295 m | 265 m |
-| Overlord | 270 m | 40 m | 310 m | 275 m |
+| Type | Weapon range | Gap to pilot lasers | Detection | Home leash | Speed | Pursuit speed |
+| --- | --- | --- | --- | --- | --- | --- |
+| Scout | 205 m | 105 m | 230 m | 315 m | 38 m/s | 60 m/s |
+| Skirmisher | 210 m | 100 m | 240 m | 340 m | 38 m/s | 62 m/s |
+| Sentinel | 235 m | 75 m | 250 m | 345 m | 24 m/s | 38 m/s |
+| Raider | 235 m | 75 m | 260 m | 360 m | 30 m/s | 46 m/s |
+| Heavy | 245 m | 65 m | 285 m | 315 m | 16 m/s | 32 m/s |
+| Marauder | 245 m | 65 m | 275 m | 375 m | 32 m/s | 50 m/s |
+| Warden | 255 m | 55 m | 285 m | 390 m | 22 m/s | 40 m/s |
+| Ravager | 260 m | 50 m | 295 m | 400 m | 30 m/s | 48 m/s |
+| Overlord | 270 m | 40 m | 310 m | 415 m | 18 m/s | 28 m/s |
+| Needle | 260 m | 50 m | 300 m | 430 m | 43 m/s | 64 m/s |
+| Grafter | 265 m | 45 m | 310 m | 420 m | 16 m/s | 32 m/s |
+| Custodian | 270 m | 40 m | 310 m | 415 m | 11 m/s | 24 m/s |
 
-Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Leashes let an alien hit from maximum laser range close to its own range before being forced home. Combat maneuvers reserve braking distance inside the leash while the pilot is within reach. This keeps flanking and close passes from clearing contributions. A fleeing attacker can still draw the alien past its leash. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, maneuvers and leashes need human playtesting.
+Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Playtesting found the original leashes, close to detection range, too short: out-ranging an alien regularly dragged it home. At the user's request leashes are now 1.5 times those values, and combat maneuvers reserve braking distance inside the leash while the pilot is within the longer of detection and the pilot's longest weapon reach (lasers or rockets) of it. Flanking and close passes therefore cannot clear contributions. Playtesting on 2026-12-24 found that aliens then sat at their leash while pilots shot them from out of range. An alien that has been hit now hunts its attacker past the leash and stays vulnerable while it does. The hunt ends at twice the leash, or once the attacker is beyond detection and has landed no hit for five seconds. The alien then returns and its contributions reset. The next playtest found aliens too slow compared to pilot ships: a starter Waymark cleared Map 1 almost unharmed. Ordinary alien speeds rose by about a third. An alien hunting a pilot beyond 90% of its weapon range now flies at its pursuit speed, and so does one returning to its leash. Scouts in pursuit outpace the starter Waymark's 41 m/s cruise, Sentinels nearly match it and Heavies lag behind. Boost still opens a gap on every type. Gate aliens keep their speeds. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, maneuvers and leashes need human playtesting.
 
 ### Alien combat tactics
 
@@ -155,6 +158,7 @@ The user selected more intelligent enemies, with difficulty coming from behavior
 | M2 | Skirmishers weave above and below a wide flank. Raiders reverse their hook across the pilot's wake. |
 | M3 | Marauders close on the pilot's projected course. Wardens move ahead of crossings along their perimeter. |
 | M4 | Ravagers stagger dives and peel vertically toward support. Overlords cover the fight from high or low ground. |
+| M5 | Two Needles sweep opposite flanks and reverse after each pass. A Grafter whose shield breaks moves and fires at half speed until it recharges. The Custodian stops and opens its petals for two seconds, then fires three shots. Cover, distance or a closer wingmate cancels its burst, and it never moves for a better angle. |
 | Vashar | Shardlings make diagonal passes while Spireguards climb or dive to cover crossings. |
 | Korrath | Husks drive close before breaking off. Bulwarks steadily advance to hold a shorter firing line. |
 | Sylith | Wisps spiral into their runs while Veilcasters slowly circle the line of approach. |
@@ -177,7 +181,7 @@ The user asked for enemy attacks that a pilot can see, hear and dodge, and for o
 | Lance | Sentinel, Raider (2 shots), Spireguard, Veilcaster (2), Mothership (2), Ascendant (3) | Change course after the lock |
 | Fan | Heavy and Bulwark (3 bolts), Warden (3), Overlord and Siegebreaker (5) | Climb or dive; the bolts spread level with the horizon |
 
-The aim leads the pilot's present course, including a steady circle, so holding still, flying straight and orbiting evenly are all hit. A pilot outside an alien's lasers draws its attack twice as soon. An alien that nobody has damaged readies its attack four times slower, so a pilot flying past a guard has about six seconds to leave. Only one alien at a time winds up against a pilot, and one volley hits a pilot at most once. Damage is 3–10 times one of that alien's laser hits. The three gate bosses use theirs only against pilots beyond their lasers, because their phases already demand movement up close. Shardlings have none. Tutorial interceptors keep their four-second grace period. Rocks, stations and structures stop every telegraphed attack, and an alien does not wind up without a clear line. Docked and station-protected pilots cannot be hit. Killing or driving off the alien also removes its bolts.
+The aim leads the pilot's present course, including a steady circle, so holding still, flying straight and orbiting evenly are all hit. A pilot outside an alien's lasers draws its attack twice as soon. An alien that nobody has damaged readies its attack four times slower, so a pilot flying past a guard has about six seconds to leave. Only one alien at a time winds up against a pilot, and one volley hits a pilot at most once. Damage is 3–10 times one of that alien's laser hits. The three gate bosses use theirs only against pilots beyond their lasers, because their phases already demand movement up close. Shardlings have none, and the Last Light machines keep their own patterns, such as the Custodian's bloom. A hunting alien brakes to aim, and its charge may use the longer hunting distance. Tutorial interceptors keep their four-second grace period. Rocks, stations and structures stop every telegraphed attack, and an alien does not wind up without a clear line. Docked and station-protected pilots cannot be hit. Killing or driving off the alien also removes its bolts.
 
 **X** (rebindable) starts the evasive burst: 0.3 s sideways at 55 m/s above cruise speed, along the held strafe or climb direction, or to starboard without one. It costs 25 of 100 boost energy and recovers in 2.5 s. An arc under the aim point shows its readiness. It is not available during cruise. It gives no invulnerability: the ship simply is not where the shot goes. Movement alone can also avoid an attack.
 
@@ -324,7 +328,7 @@ Milestone 3 now includes multiple simultaneous aliens in the current sector. Thi
 - Each kill splits that type's credit pool equally among connected pilots who damaged that alien in its current life. Contributors awaiting rescue remain eligible; disconnected pilots are removed. Integer remainders go in ascending peer-ID order. Persistence commits the shares before clients see them.
 - Killing or resetting one alien must leave other encounters, contributions and active fire intact. Player rescue also leaves encounters independent.
 - Station protection is a 120 m sphere. Aliens cannot attack protected pilots. Protected pilots cannot damage aliens.
-- Exceeding the home leash, or losing all eligible targets after engagement, starts a return. Contributions reset and the life number advances, while current hull, shield charge and the last-hit shield delay are preserved through retreat and arrival home. Hull resets only after 30 continuous seconds without engagement; acquiring a target or taking damage restarts that delay. Alien shields regenerate by the same rules as pilot shields: after six seconds without a hit, they recover one twelfth of maximum capacity per second. The hull delay remains a provisional playtesting value. Returning aliens reject damage and cannot attack until they reach home. If direct flight is blocked, a separate 30-second server timeout places them at home so a rock cannot strand an invulnerable slot. Old fire commands cannot cross a reset or respawn. Death and respawn still restore full health.
+- Exceeding the home leash, or losing all eligible targets after engagement, starts a return. Contributions reset and the life number advances, while current hull, shield charge and the last-hit shield delay are preserved through retreat and arrival home. Hull resets only after 30 continuous seconds without engagement; acquiring a target or taking damage restarts that delay. Alien shields regenerate by the same rules as pilot shields: after six seconds without a hit, they recover one twelfth of maximum capacity per second. The hull delay remains a provisional playtesting value. Returning aliens reject damage and cannot attack. At the user's request the return ends once they are back inside their leash, less their braking distance, and they then fly home as an ordinary patrol, so pilots can resume the fight by attacking or approaching them; the resumed fight starts a fresh set of contributions. Losing every target while inside the leash therefore resets the encounter without a visible return. If direct flight is blocked, a separate 30-second server timeout places them at home so a rock cannot strand an invulnerable slot. Old fire commands cannot cross a reset or respawn. Death and respawn still restore full health.
 - Joining clients receive every alien's current identity, transform, health, life, engagement/return state and respawn countdown. Snapshot ordering is tracked per entity.
 - Left click selects the visible alien intersected by the camera ray. Tab selects the available on-screen alien closest to the mouse cursor each time, using screen center while right-mouse steering captures the cursor. Selection has no combat-range limit. Repeated Tab over the same enemy retains the lock and fire intent; Tab with no on-screen candidate preserves an existing lock. Locks persist through distance, camera turns and a living alien's return home until manual retargeting or deselection. Target death, player rescue and disconnect clear the lock. Encounter resets stop automatic fire without clearing a living target, so stale fire cannot cross lives. Weapon range, firing arc, protection and line of sight still decide whether lasers fire.
 - Names and numbered markers distinguish contacts. Scouts have smaller amber-accented hulls, Sentinels retain the reference shape with red accents, and Heavies use larger purple-accented hulls with an extra armor block.
@@ -333,9 +337,9 @@ Provisional tuning lives in `Alien.TYPES`, `Sector.ALIEN_KINDS` and `Sector.MAP_
 
 | Type | Count | Hull / shield | Speed | Laser damage / interval | Weapon range | Detection | Home leash | Credits | Respawn |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Scout | 2 | 1,000 / 500 | 29 m/s | 1,500 / 0.85 s | 205 m | 230 m | 210 m | 300 | 10 s |
-| Sentinel | 2 | 4,000 / 2,000 | 18 m/s | 5,000 / 0.75 s | 235 m | 250 m | 230 m | 1,500 | 12 s |
-| Heavy | 1 | 10,000 / 5,000 | 12 m/s | 12,000 / 0.9 s | 245 m | 285 m | 210 m | 10,000 | 18 s |
+| Scout | 2 | 1,000 / 500 | 38 m/s | 1,500 / 0.85 s | 205 m | 230 m | 315 m | 300 | 10 s |
+| Sentinel | 2 | 4,000 / 2,000 | 24 m/s | 5,000 / 0.75 s | 235 m | 250 m | 345 m | 1,500 | 12 s |
+| Heavy | 1 | 10,000 / 5,000 | 16 m/s | 12,000 / 0.9 s | 245 m | 285 m | 315 m | 10,000 | 18 s |
 
 Home coordinates are server-selected random points throughout the safe sphere, with clearance for the entire home leash plus 35 m, station detection/protection, asteroids and other homes. IDs 0 and 3 remain Sentinels, 1 and 2 Scouts, and 4 Heavy. Patrols stay within 18 m horizontally and 8 m vertically of home before engagement. Returning living aliens keep their current home; a death chooses a new home on respawn. Timers never create extra nodes. Clients and late joiners receive authoritative homes and transforms.
 
@@ -456,6 +460,13 @@ complete the finish; see [the current layout](docs/hud-design/README.md#orbital-
 On 2026-12-11 the HUD gained resolution-aware scaling: Auto keeps the HUD the same share of
 the screen height (1.0 at 1080p, 1.33 at 1440p, 2.0 at 2160p), and a Graphics HUD scale
 setting offers 80%, 90%, 115% and 130% steps. Only the flight HUD layer scales.
+On 2026-12-22 Settings gained an Accessibility page: red-green and blue-yellow friendly
+palettes, optional shapes beside every colour-coded marker, bar and alert, a text size and
+an opaque background for radio subtitles and messages, and camera shake as its own strength.
+The defaults keep the approved look. `HudPalette` owns FlightHud's role colours; new
+information coded by colour should use a role from it and a shape or label as well.
+Desktop clients also write a local, redacted crash report after an unclean exit and offer
+its folder at the next start. Nothing is sent; see [playing Dorbit](docs/PLAYING.md#crash-reports).
 Lasers are hit-scan, so there is no lead indicator. Presentation reads authoritative health
 only and changes no tuning, rules or protocol.
 On 2026-12-17 the user requested a visual redesign trial of the flight HUD that keeps the
@@ -906,6 +917,12 @@ raw collectors, four refineries and Catalyst. Exact recipes are 20 Cinderite +
 10 Jadesteel + one catalyst → Sunsteel; 10 Sunsteel → Violetite. Catalyst supplies
 virtual throughput, consumed before real Chalksalt. Virtual support never becomes
 stock, cargo or saleable ore. Lower Catalyst limits throughput rather than upgrades.
+
+The read-only Foundry forecast opens with stock trends and supply warnings.
+Its detail view shows production, consumption, stock
+and storage limits over 24 hours from the latest snapshot. Pilots can trace
+recipes in both directions and inspect bottlenecks and suggested upgrades.
+Estimates have no effect on authoritative industry or orders.
 
 Independent ore capacities, deterministic power admission, proportional shared
 Frostspar allocation, manual controls and blockers constrain production. Concurrent
@@ -1371,10 +1388,12 @@ approach the former four-map allocation after visiting all of them. First visits
 use a brief gate-transit cover while geometry and the first frame render. All map
 colliders, gate range/protection data, arrival positions and alien populations
 exist from startup, including on dedicated servers, which build no visual scenery.
-Each distant asteroid belt uses three 160-instance batches of 320-triangle
-meshes; M1's belt uses the hunting lane's distant rocks, up to 900 triangles.
-Foreground rocks use Godot's imported mesh LODs. The maps beyond M1 reuse
-the same three 512 px compressed, mipmapped material maps. All seven keep the
+Each distant asteroid belt uses three instanced batches. M1 and M2 use their
+own distant rocks with up to 900 triangles. M3 uses 320-triangle iron slag.
+Frontier shows 73 sharp 80-triangle shards per batch, and every other batch has
+160 instances. The gate arenas share three 320-triangle meshes and three
+compressed, mipmapped 512 px material maps. Foreground rocks use Godot's
+imported mesh LODs. All seven maps keep the
 existing 512 px sky radiance cubemap.
 
 ## Art and tools
@@ -1409,6 +1428,38 @@ along the line to the selected target, so it never looks solid at contact. Low
 keeps every large rock and the wreck but draws half the loose stone and no wreck
 lights. See [the lane's art](assets/sector/lane/README.md).
 
+Outer Patrol is a working quarry in orbit, taken over by the aliens. Terraced
+sandstone carries the bucket wheel and its haul roads, a cutter still grips the
+ledge beside the M1 gate, and a broken ore hauler lies on the bench across the
+lane. Rock banks ring the hunting grounds and thin into amber dust, with open sky
+between them. Teal stays reserved for aliens: their sculpted collectors hang over
+the planet, and enemies stand out against the brown stone. M2's 24 physical
+asteroids, the mineral vein and Kepler's ore bodies share the sandstone inside
+unchanged colliders. Everything else is client scenery without collision. It
+stays at least 40 m off the straight runs between gates, Kepler, the relay and the
+survey sites, and it crumbles near the hull and along the line to the selected
+target. Low keeps every large rock and machine but draws half the rubble. See
+[the quarry's art](assets/sector/patrol/README.md).
+
+In Debris Fields the pilot enters Ashfall's breaking yard beside an exposed
+rib arch. A carrier about 600 m long has broken across its flight decks.
+An alien cutter grips the bow, and the crossing from the M4 gate to the relay
+passes through the gap to the drive section. Loose plates, engine parts and
+torn frames gather around the hunting grounds in red dust. The wrecks stay
+at least 40 m from straight flight routes and clear the pilot's hull and line
+of fire to a selected target. Low keeps the wrecks and halves the splinters.
+The eight physical drive banks and 24 iron slag asteroids retain their original
+collision shapes. See [the yard's art](assets/sector/yard/README.md).
+
+On Frontier a snapped ivory ring rises from ash-coated volcanic glass. Black
+roots grip its recessed service deck. The broken arcs above the planet share
+the same hull and docking collars. Silver light shines through the ash behind
+the span, with teal concentrated in the growths and the Meridian Relay. The
+24 asteroids, ten field reeds and eight resonators retain their physical hulls.
+The span and loose glass stay at least 40 m from straight flight routes and
+clear the camera and selected target. Low keeps the landmarks and thins the
+small shards. See [Frontier art](assets/sector/frontier/README.md).
+
 Blender supplies three asteroid families with narrow fracture bevels, deep impact
 craters and shared basalt, regolith and mineral seam maps. Derelict freighters
 have exposed frames, stained paneling, emergency lights and a sheared radiator. An external
@@ -1439,7 +1490,7 @@ Autopilot aims to stop 50 m from the marker and can choose a clear alternative
 when the radial endpoint is inside the structure. Clients and servers share
 the same station collision manifest. The authority assigns launch and rescue
 positions above the crossbeam and checks for returning pilots before release.
-Twin Tidal Docks introduced network schema 28. Campaign builds used schema 30 to distinguish the new docks from the earlier campaign preview. Saves are unchanged.
+Twin Tidal Docks introduced network schema 28. The earlier Reclamation builds used schema 30 to distinguish the new docks from the earlier campaign preview. Saves are unchanged.
 
 The selected ship lifts off the deck and banks right into open space.
 The desktop shot hands over to the live chase camera. Flight input skips it
@@ -1695,7 +1746,8 @@ uses Compatibility; the dedicated server stays headless.
   The warm-up sweep keeps the player's soft-shadow filter, because changing it
   makes Forward+ discard every compiled pipeline.
 - The RX 7600 60 FPS target at 1440p still needs measurement on that hardware;
-  see `PERFORMANCE.md` for the integrated-GPU results.
+  see `PERFORMANCE.md` for the integrated-GPU results and
+  `docs/render-benchmark.md` for the steps a friend with the card can follow.
 
 Brightness, dust density, cloud density, streak length, flare strength and explosion
 intensity remain visual playtesting settings. `tests/visual_gallery.gd` renders a fixed set of in-flight
@@ -1901,7 +1953,7 @@ the Galaxy Gates alien-wave challenges.
 
 The user approved the campaign map concepts (`art/map-background-concepts/README.md` in the art archive) for implementation. Their history follows the reclamation story proposed in [PR #76](https://github.com/Timerk/Dorbit/pull/76): these were human sectors lost to an alien invasion, with Outpost 01 now supporting the return.
 
-The first visual implementation gives M1 an inhabited planet with bombardment scars, a shattered orbital defense ring and distant human supply staging. M2 has an occupied desert planet with alien orbital collectors and a damaged human receiver. M3 has alien salvage machinery attached to a human carrier wreck, plus a scarred colony moon and abandoned communications infrastructure. M4 has a larger extraction complex attached to a captured human orbital ring and alien relay structures. Blue, amber, rust-red and violet nebula palettes distinguish the maps.
+The first visual implementation gives M1 an inhabited planet with bombardment scars, a shattered orbital defense ring and distant human supply staging. M2 has an occupied desert planet with alien orbital collectors above a captured human quarry. M3 has alien salvage machinery attached to a human carrier wreck, with iron slag and the stripped engine banks of Ashfall Shipyards below it. M4 has a larger extraction complex attached to a captured human orbital ring and alien relay structures. Blue, amber, rust-red and ash-grey skies distinguish the maps.
 
 The backgrounds are decorative client scenery outside the flight boundary. Planet surfaces show ruined settlement grids, scorched sites and terraced excavation areas. Alien collectors share segmented dark armor and teal seams; their extraction streams animate cosmetically. Existing gates, obstacle geometry, station services, enemy populations, progression and map access remain as implemented. The scenery depicts a fixed post-arrival home sector and occupied outer sectors. Campaign-driven restoration, mining interactions and station construction stages require separate implementation.
 
@@ -2360,6 +2412,10 @@ Engineering upgrades individual equipment copies up to +10 with guaranteed
 results, credits and refined Foundry materials. Exploration unlocks advanced
 engineering. Pilots choose specializations, and upgrades stay with an item
 through fitting, storage and player trades. Personal research stays separate.
+Before committing, pilots can compare both paths in the Hangar and preview any
+future rank, including locked ranks. The read-only plan summarizes item gains,
+cumulative costs, shortages and survey locks. Pilots can open the details for
+fitted ship effects and Foundry recipes. Each purchase advances one rank.
 The current build has 46 story steps including the original 16. The four
 restoration chapters have two construction milestones each. The finale crosses
 the network. A pilot can encounter 16 discoveries independently of the campaign.
@@ -2449,6 +2505,39 @@ scripts in `art/audio/story/roll_call/`.
 
 The optional side_quests field in schema 8 uses the existing inventory and
 station messages. Difficulty and payouts remain provisional.
+
+## Last Light expansion · 2026-12-22
+
+Last Light continues the campaign after Clear to Depart. Returning pilots at
+step 46 resume at Night Shift. The 18 new missions bring the campaign to 64.
+Passenger Twenty takes the pilot through the original sectors to meet port
+controller Ana Vale. The Orchard investigates an evacuation ark and its
+caretakers. First Rain brings water to the ark. In its final transmission the
+pilot chooses who hears Vale first by facing the ark or the gate. The debrief
+keeps the choice. Both outcomes pay the same reward. Fast routes require a
+minimum crossing speed and keep each successful checkpoint.
+
+M5 connects directly to the Frontier and is open to everyone. Its 8 km playable
+diameter, protected transit gate and cruise drive follow the connected sectors.
+Two Needles flank the approach, two Grafters work the lifeboat racks and one
+Custodian guards the keel. The Custodian signals its three-shot burst with
+an amber charge that pilots can interrupt by breaking sight or range.
+Hunts now cover all twelve permanent patrol types with three concurrent slots.
+
+Four new field recordings and a fifth lost memory bring the totals to 20
+records and five memories. Each memory reduces Engineering fees by 5% up to
+25%. The Orchard starts restoration at A Show of Hands. Cloudburst brings the
+shared relay online and enables Seed exchange for pilots with the local chart.
+The new radio performances use the existing offline production tools and a
+new synthetic voice for Ana Vale. The two endings share the spoken sign-off
+and have distinct written epilogues.
+
+Network schema 31 introduced this: it keeps arena identities 4–6 and assigns Last Light map ID 7.
+Survey bits and field counters use the fifth connected slot. Schema 8 reads
+the original four counters and extends them on first field work in Last Light.
+A completed First Rain stores the selected channel. Back up the entire ledger
+before upgrading. Older builds cannot read the new progress. Economy, encounter
+difficulty and performance with a full roster still require playtesting.
 
 ## Open decisions
 
