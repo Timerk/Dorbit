@@ -333,7 +333,7 @@ func build_detail() -> void:
 		upgrade_values[key] = [cell(upgrade_grid, "", Color.WHITE), cell(upgrade_grid, "", Color.WHITE)]
 	var builds := HBoxContainer.new()
 	upgrade_rows.add_child(builds)
-	instant = StationUi.button(builds, "Instant build", func(): command("build_instant"))
+	instant = StationUi.button(builds, "INSTANT BUILD", func(): command("build_instant"))
 	build = StationUi.button(builds, "Build", func(): command("upgrade"))
 	instant.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	build.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -346,7 +346,7 @@ func build_detail() -> void:
 	var job_actions := HBoxContainer.new()
 	upgrade_rows.add_child(job_actions)
 	finish = StationUi.button(job_actions, "Finish now", func(): command("finish_upgrade"))
-	cancel = StationUi.button(job_actions, "Cancel upgrade", func(): cancel_dialog.popup_centered())
+	cancel = StationUi.button(job_actions, "CANCEL UPGRADE", func(): cancel_dialog.popup_centered())
 	StationUi.primary(finish)
 	finish.add_theme_font_size_override("font_size", 17)
 	finish.size_flags_horizontal = Control.SIZE_EXPAND_FILL
