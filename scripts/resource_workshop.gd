@@ -58,7 +58,7 @@ func _ready() -> void:
 	StationUi.frame(self, SIZE)
 	var rows := StationUi.rows(self, 16)
 	rows.add_theme_constant_override("separation", 10)
-	var header := StationUi.header_row(StationUi.header(rows, "REFINING & UPGRADES", "STATION"))
+	var header := StationUi.header_row(StationUi.header(rows, "REFINING & UPGRADES", "INDUSTRY"))
 	cargo_summary = StationUi.heading(header, "", 17, StationUi.MUTED)
 	cargo_summary.size_flags_vertical = Control.SIZE_SHRINK_END
 	var tab_row := HBoxContainer.new()

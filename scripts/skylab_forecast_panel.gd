@@ -44,7 +44,7 @@ func _ready() -> void:
 			_set_details(false)
 			result = null)
 	var body := StationUi.rows(self, 14)
-	var header := StationUi.header(body, "Production forecast", "FOUNDRY   /   NEXT 24 HOURS", 32)
+	var header := StationUi.header(body, "PRODUCTION FORECAST", "FOUNDRY   /   NEXT 24 HOURS", 32)
 	var line := StationUi.header_row(header)
 	line.add_theme_constant_override("separation", 14)
 	_state = StationUi.heading(line, "", 15, StationUi.MUTED)

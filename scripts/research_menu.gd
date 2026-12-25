@@ -49,7 +49,7 @@ func _ready() -> void:
 	StationUi.frame(self, SIZE)
 	var rows := StationUi.rows(self, 16)
 	rows.add_theme_constant_override("separation", 10)
-	var header := StationUi.header_row(StationUi.header(rows, "RESEARCH", "PILOT SKILLS"))
+	var header := StationUi.header_row(StationUi.header(rows, "RESEARCH", "INDUSTRY"))
 	summary = StationUi.heading(header, "", 17, StationUi.MUTED)
 	summary.size_flags_vertical = Control.SIZE_SHRINK_END
 	summary.mouse_filter = Control.MOUSE_FILTER_PASS

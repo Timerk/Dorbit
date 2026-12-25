@@ -98,7 +98,7 @@ func _ready() -> void:
 	StationUi.frame(self, Vector2(1150, 690))
 	var rows := padded_rows(self, 16)
 	rows.add_theme_constant_override("separation", 10)
-	page_title = StationUi.header(rows, "SHOP", "STATION")
+	page_title = StationUi.header(rows, "SHOP", "SHIP")
 	catalog_count = StationUi.heading(StationUi.header_row(page_title), "", 17, StationUi.MUTED)
 	equipment_page = HBoxContainer.new()
 	equipment_page.add_theme_constant_override("separation", 16)
