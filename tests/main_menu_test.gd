@@ -179,7 +179,8 @@ func run() -> void:
 	await click(client, menu.navigation["connection"])
 	check(client.session.menu.visible, "Connection management remains accessible")
 	check(not menu.start_button.is_visible_in_tree(), "Connection does not expose Start")
-	client.session.back_button.pressed.emit()
+	check(not client.session.connection_footer.is_visible_in_tree(), "The console supplies Connection navigation")
+	await press(client, KEY_ESCAPE)
 	await settle()
 	check(menu.home.visible and not client.session.menu.visible and client.paused, "Connection Back returns to overview")
 	await click(client, menu.navigation["shop"])
@@ -282,6 +283,11 @@ func run() -> void:
 		check(client.settings_menu.main_menu_button.visible and Rect2(Vector2.ZERO, Vector2(dimensions)).encloses(client.settings_menu.pause_panel.get_global_rect()), "Quit to main menu fits the flight menu at %s" % dimensions)
 		var pause := client.settings_menu.pause_panel.get_global_rect()
 		check(pause.size.x >= 500 and pause.size.y <= 450 and client.settings_menu.resume_button.get_global_rect().size.y >= 36, "Connected flight menu has readable proportions at %s" % dimensions)
+		var flight := client.settings_menu
+		check(flight.flight_state.text.contains("CONTINUES") and flight.flight_plate.kicker.text.contains(SectorMaps.code(client.map_id)), "The online flight menu identifies the live sector at %s" % dimensions)
+		check(flight.flight_objective.text == client.hud.story_card_objective(client.story_state(), client.map_id, client.story_sites.scan_seconds), "The menu follows the HUD objective")
+		check(flight.flight_values[0].text.begins_with("50,000 / ") and flight.flight_values[1].text.begins_with("350 / "), "The flight menu reports damage from the server")
+		check(pause.encloses(flight.flight_plate.get_global_rect()) and flight.resume_button.get_global_rect().end.x < flight.flight_plate.global_position.x, "Sector artwork fits beside Resume")
 		await capture(client, "quit-to-menu-%d" % dimensions.x)
 	client.auto_fire = true
 	client.select_target(client.alien)

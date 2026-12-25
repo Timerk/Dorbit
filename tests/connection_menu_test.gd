@@ -11,6 +11,7 @@ func run() -> void:
 	session.open_menu()
 	await wait_until(func(): return session.join_button.has_focus())
 	check(session.join_button.has_focus(), "Connection menu focuses Connect for keyboard access")
+	check(session.connection_footer.is_visible_in_tree(), "Standalone Connection retains navigation")
 	for state: String in ["normal", "hover", "pressed", "focus"]:
 		var font_color := session.join_button.get_theme_color("font_" + ("color" if state == "normal" else state + "_color")).srgb_to_linear()
 		var background := session.join_button.get_theme_stylebox("normal" if state == "focus" else state) as StyleBoxFlat
@@ -65,8 +66,8 @@ func run() -> void:
 	check(not client.settings_menu.panel.visible, "Server loss dismisses settings so reconnect remains accessible")
 	session.join("127.0.0.1", test_port(24689))
 	# The menu refreshes its labels in _process, after join returns.
-	await wait_until(func(): return session.leave_button.text == "Cancel connection" and session.status_label.text.contains("10 seconds"))
-	check(session.leave_button.text == "Cancel connection" and session.leave_button.has_focus(), "Connecting offers a focused cancel button")
+	await wait_until(func(): return session.leave_button.text == "CANCEL CONNECTION" and session.status_label.text.contains("10 seconds"))
+	check(session.leave_button.text == "CANCEL CONNECTION" and session.leave_button.has_focus(), "Connecting offers a focused cancel button")
 	check(session.status_label.text.contains("UDP %d" % test_port(24689)) and session.status_label.text.contains("10 seconds"), "Connecting identifies endpoint and actual timeout")
 	session.leave_button.pressed.emit()
 	await wait_until(func(): return not session.connecting and session.address.editable)
@@ -112,6 +113,7 @@ func check_solo() -> void:
 	check(session.address.has_focus() and session.port_field.is_visible_in_tree() and session.join_button.is_visible_in_tree() and session.host_button.is_visible_in_tree(), "Online options focus the address and expose server actions")
 	check(menu.content_rect().grow(1).encloses(session.menu.get_global_rect()), "Online options fit the small console")
 	check(session.address.get_global_rect().end.x < session.port_field.get_global_rect().position.x, "Address and UDP port have separate editing space")
+	check(session.join_button.get_global_rect().end.y < session.host_button.get_global_rect().position.y, "Connect precedes the development host action")
 	session.address.text = " "
 	session.join_button.pressed.emit()
 	await settle()

@@ -185,8 +185,9 @@ func check_flight_pages(client: Sector, prefix: String) -> void:
 	client.settings_menu.close()
 	await settle()
 	check(menu.visible and client.session.menu.visible and client.paused, "%s Connection Settings Back restores the shared Connection page" % prefix)
-	await click(client, client.session.back_button)
-	check(not client.paused and not menu.visible and not client.session.menu.visible, "%s Connection Back resumes flight" % prefix)
+	check(not client.session.connection_footer.is_visible_in_tree(), "%s console hides redundant session navigation" % prefix)
+	await press(client, KEY_ESCAPE)
+	check(not client.paused and not menu.visible and not client.session.menu.visible, "%s Escape from Connection resumes flight" % prefix)
 	check(client.player.position == position and client.player.hull == hull and client.credits == credits and client.session.combat.inventory == inventory and not client.session.combat.station_pending, "%s flight browsing preserves position, health, wallet and fitting without a station request" % prefix)
 
 

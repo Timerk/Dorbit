@@ -525,7 +525,7 @@ server. Fitting and launch preserve current health, charge and cooldowns. Esc an
 screen Back actions return to the console without launching. Start closes station
 pages and launches the selected hull at the existing station spawn. Reconnection
 requires a fresh explicit launch; saved progression is retained. Menus opened
-after launch use the same header, sidebar, artwork and page layouts. Esc > Ship
+after launch use the same header, sidebar, artwork and page layouts. Esc > All
 menus opens the console without docking; B, I, C and F7 open Shop, Hangar, Quests
 and Connection in that shared layout. Resume flight or Esc closes the console.
 Start appears only on the preflight Overview. Flight Overview retains its ship
@@ -576,8 +576,8 @@ pause menu uses the same header with a left-aligned list of entries. The
 Ctrl + Alt HUD editor sidebar and the quickslot item picker share this finish;
 quickslot tiles on the flight bar keep the HUD style.
 On 2026-10-15 the user extended the finish to Overview, the header and the
-navigation rail. The header shows the open page beside the brand. The rail
-uses tracked labels and marks the open page with an amber edge glow. Overview
+navigation rail. The header shows Preflight or In flight beside the brand.
+The rail groups pages by purpose and marks the open page with an amber edge glow. Overview
 shades the hangar art behind its text and uses a chamfered specifications card
 and Start button.
 On 2026-12-10 the user requested an AAA front-end finish for the docked console,

@@ -125,6 +125,7 @@ func run() -> void:
 	menu.begin_binding("forward")
 	await tap_key(KEY_S)
 	check(sector.settings.bindings.forward == KEY_S and sector.settings.bindings.backward == KEY_W, "Conflicting keys swap without leaving either action unbound")
+	check(menu.binding_help.visible and menu.binding_help.text.contains("Move backward") and menu.binding_help.text.contains("Move forward"), "The swap confirmation names both actions")
 	menu.begin_binding("steer")
 	var mouse := InputEventMouseButton.new()
 	mouse.button_index = MOUSE_BUTTON_MIDDLE
@@ -137,6 +138,7 @@ func run() -> void:
 	await process_frame
 	check(sector.settings.bindings.steer == -MOUSE_BUTTON_MIDDLE and not player.steering, "Mouse binding capture does not capture flight cursor")
 	menu.master.value = 35
+	check(menu.slider_values[menu.master].text == "35%", "Master volume has a live value cell")
 	menu.effects.value = 45
 	menu.music.value = 51
 	menu.ambience.value = 29

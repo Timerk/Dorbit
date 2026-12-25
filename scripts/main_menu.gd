@@ -51,6 +51,9 @@ var page_name: Label
 var header_accent: ColorRect
 var wallet_chip: Panel
 var sidebar_rule: ColorRect
+var rail_groups: Dictionary[String, Label] = {}
+var research_pip: ColorRect
+var shown_points := -1
 var stat_dividers: Array[ColorRect] = []
 var home_shade: TextureRect
 var title_shade: TextureRect
@@ -130,9 +133,11 @@ func _ready() -> void:
 	sidebar = Panel.new()
 	sidebar.add_theme_stylebox_override("panel", edge(Color("0a1014"), "right"))
 	canvas.add_child(sidebar)
-	var kicker := label(sidebar, "STATION", 12, Color("60717e"), true)
-	kicker.add_theme_font_override("font", StationUi.tracked(true, 4))
-	kicker.position = Vector2(34, 8)
+	var groups := {"overview": "SHIP", "refining": "INDUSTRY", "quests": "OPERATIONS", "settings": "SYSTEM"}
+	for group: String in groups:
+		var kicker := label(sidebar, groups[group], 14, MUTED, true)
+		kicker.add_theme_font_override("font", StationUi.tracked(true, 3))
+		rail_groups[group] = kicker
 	# The open page's amber edge glow glides between rail entries.
 	rail_glow = Panel.new()
 	rail_glow.name = "RailGlow"
@@ -301,7 +306,7 @@ func rail_button(text: String, icon_name: String, action: Callable) -> Button:
 
 
 func build_navigation() -> void:
-	for entry: Array in [["overview", "OVERVIEW"], ["hangar", "HANGAR"], ["quests", "QUESTS"], ["shop", "SHOP"], ["cargo", "CARGO TRADE"], ["refining", "REFINING"], ["skylab", "FOUNDRY"], ["research", "RESEARCH"], ["gates", "GALAXY GATES"], ["settings", "SETTINGS"], ["connection", "CONNECTION"]]:
+	for entry: Array in [["overview", "OVERVIEW"], ["hangar", "HANGAR"], ["shop", "SHOP"], ["cargo", "CARGO TRADE"], ["refining", "REFINING"], ["skylab", "FOUNDRY"], ["research", "RESEARCH"], ["quests", "QUESTS"], ["gates", "GALAXY GATES"], ["settings", "SETTINGS"], ["connection", "CONNECTION"]]:
 		var page: String = entry[0]
 		# The browser build only plays offline and cannot reach a server.
 		if page == "connection" and Sector.browser:
@@ -312,6 +317,12 @@ func build_navigation() -> void:
 		button.add_theme_stylebox_override("pressed", rail_style("selected"))
 		button.add_theme_stylebox_override("hover_pressed", rail_style("hover"))
 		navigation[page] = button
+	research_pip = ColorRect.new()
+	research_pip.hide()
+	research_pip.color = AMBER
+	research_pip.size = Vector2(6, 6)
+	research_pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	navigation.research.add_child(research_pip)
 
 
 func build_home() -> void:
@@ -400,7 +411,7 @@ func build_home() -> void:
 	ship_title.add_theme_color_override("font_outline_color", Color("091016"))
 	ship_status = label(home, "", 14, AMBER, true)
 	ship_status.add_theme_font_override("font", StationUi.tracked(true, 4))
-	ship_ready = label(home, "READY IN HANGAR", 13, Color("a7e277"), true)
+	ship_ready = label(home, "READY IN HANGAR", 14, Color("a7e277"), true)
 	ship_ready.add_theme_font_override("font", StationUi.tracked(true, 2))
 	var ready_chip := StyleBoxFlat.new()
 	ready_chip.bg_color = Color(Color("a7e277"), 0.1)
@@ -454,10 +465,10 @@ func build_home() -> void:
 		var artwork := icon(cell, entry[0], MUTED)
 		artwork.position = Vector2(12, 18)
 		artwork.size = Vector2(28, 28)
-		var value := label(cell, "—", 24, INK, true)
+		var value := label(cell, "—", 22 if entry[0] == "cargo" else 24, INK, true)
 		value.position = Vector2(50, 9)
 		stat_values[entry[0]] = value
-		var caption := label(cell, entry[1].to_upper(), 13, MUTED, true)
+		var caption := label(cell, entry[1].to_upper(), 14, MUTED, true)
 		caption.add_theme_font_override("font", StationUi.tracked(true, 2))
 		caption.position = Vector2(50, 39)
 	start_button = Button.new()
@@ -596,34 +607,22 @@ func fit_panel(panel: Control, _preferred: Vector2) -> void:
 
 
 func build_wingman_toggle() -> void:
-	wingman_toggle = Button.new()
-	wingman_toggle.toggle_mode = true
-	wingman_toggle.add_theme_font_override("font", StationUi.tracked(true, 3))
-	wingman_toggle.add_theme_font_size_override("font_size", 18)
-	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-		var on := state in ["pressed", "hover_pressed"]
-		# A graphite card with a slate border; on, an amber edge marks the active wingman.
-		var style := StationUi.chamfer(Color(0.035, 0.055, 0.065, 0.94), AMBER.darkened(0.3) if state.begins_with("hover") else LINE, 0, 12)
-		if state == "focus":
-			style.bg_color = Color.TRANSPARENT
-			style.border_color = Color("ffe1a3")
-		style.set_border_width_all(2 if state == "focus" else 1)
-		if on:
-			style.bg_color = Color(0.07, 0.07, 0.06, 0.94)
-			style.border_width_left = 3
-			style.border_color = AMBER if state == "hover_pressed" else Color(AMBER, 0.55)
-		style.content_margin_bottom = 18
+	wingman_toggle = CheckButton.new()
+	wingman_toggle.theme = StationUi.page_theme()
+	wingman_toggle.accessibility_name = "AI wingman"
+	for state: String in ["normal", "pressed", "hover", "hover_pressed", "focus"]:
+		var fill := Color("172129") if state.begins_with("hover") else Color("0d151b")
+		var style := StationUi.chamfer(Color.TRANSPARENT if state == "focus" else fill, AMBER if state == "focus" else LINE, 0, 10)
+		style.content_margin_right = 16
 		wingman_toggle.add_theme_stylebox_override(state, style)
-	for state: String in ["font_color", "font_hover_color", "font_focus_color"]:
-		wingman_toggle.add_theme_color_override(state, INK)
-	for state: String in ["font_pressed_color", "font_hover_pressed_color"]:
-		wingman_toggle.add_theme_color_override(state, AMBER)
 	wingman_toggle.tooltip_text = "An AI escort launches with you, holds formation and engages aliens near you.\nIt is a bot. Connect to a server to fly with other pilots."
 	wingman_toggle.toggled.connect(set_wingman)
 	home.add_child(wingman_toggle)
-	wingman_caption = label(wingman_toggle, "AI ESCORT FLIES AT YOUR SIDE", 11, MUTED, true)
-	wingman_caption.add_theme_font_override("font", StationUi.tracked(true, 2))
-	wingman_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var title := label(wingman_toggle, "AI WINGMAN", 18, INK, true)
+	title.add_theme_font_override("font", StationUi.tracked(true, 2))
+	title.position = Vector2(16, 5)
+	wingman_caption = label(wingman_toggle, "AI ESCORT FLIES AT YOUR SIDE", 14, MUTED, true)
+	wingman_caption.add_theme_font_override("font", StationUi.tracked(true, 1))
 
 
 ## Saves the switch; the wingman tells the offline server on its next frame.
@@ -658,12 +657,17 @@ func layout() -> void:
 	sidebar_rule.position = Vector2(18, sidebar.size.y - (70 if resume_button.visible else 38) - exit_space)
 	sidebar_rule.size = Vector2(SIDEBAR_WIDTH - 36, 1)
 	resume_button.size = Vector2(SIDEBAR_WIDTH - 36, 32)
-	var row_height := (sidebar.size.y - (81 if sector.preflight else 113) - exit_space) / navigation.size()
-	var index := 0
+	var group_height := 32.0
+	var row_height := (sidebar_rule.position.y - group_height * rail_groups.size() - 20) / navigation.size()
+	var top := 8.0
 	for page: String in navigation:
-		navigation[page].position = Vector2(1, 30 + index * row_height)
+		if rail_groups.has(page):
+			rail_groups[page].position = Vector2(34, top + 8)
+			top += group_height
+		navigation[page].position = Vector2(1, top)
 		navigation[page].size = Vector2(SIDEBAR_WIDTH - 2, row_height)
-		index += 1
+		top += row_height
+	research_pip.position = Vector2(SIDEBAR_WIDTH - 26, row_height * 0.5 - 3)
 	for i in exit_buttons.size():
 		var button := exit_buttons[i]
 		button.position = Vector2(18, sidebar.size.y - 92 + i * 32)
@@ -676,8 +680,6 @@ func layout() -> void:
 	page_scrim.position = home.position
 	page_scrim.size = home.size
 	page_scrim.visible = selected_page != "overview"
-	# Connection has a single opaque form. Leave the hangar visible beside it.
-	page_scrim.self_modulate.a = 0.38 if selected_page == "connection" else 1.0
 	hints.visible = page_scrim.visible and selected_page != "skylab"
 	hints.position = Vector2(SIDEBAR_WIDTH + 28, canvas.size.y - 44)
 	hints.size = Vector2(canvas.size.x - SIDEBAR_WIDTH - 56, 28)
@@ -713,8 +715,8 @@ func layout() -> void:
 	wingman_toggle.visible = sector.preflight and sector.wingman != null and sector.wingman.available()
 	wingman_toggle.position = start_button.position - Vector2(0, 66)
 	wingman_toggle.size = Vector2(start_button.size.x, 56)
-	wingman_caption.position = Vector2(0, 31)
-	wingman_caption.size = Vector2(wingman_toggle.size.x, 18)
+	wingman_caption.position = Vector2(16, 29)
+	wingman_caption.size = Vector2(wingman_toggle.size.x - 84, 18)
 	notice.position = Vector2(24, home.size.y - 38)
 	notice.size = Vector2(home.size.x - 48, 36)
 	vignette.position = home.position
@@ -760,9 +762,6 @@ func _process(delta: float) -> void:
 	if wingman_toggle.visible:
 		if wingman_toggle.button_pressed != sector.settings.offline_wingman:
 			wingman_toggle.set_pressed_no_signal(sector.settings.offline_wingman)
-		var caption := "AI WINGMAN: ON" if sector.settings.offline_wingman else "AI WINGMAN: OFF"
-		if wingman_toggle.text != caption:
-			wingman_toggle.text = caption
 	start_button.disabled = not ready or not sector.player.alive or sector.session.combat.station_pending
 	# An open tooltip keeps its original text until the pointer moves.
 	var launch_caption := "SOLO ENCOUNTER" if offline else "LAUNCH FROM OUTPOST 01"
@@ -783,10 +782,16 @@ func _process(delta: float) -> void:
 			navigation[page].disabled = not ready or (not offline and not sector.player.alive)
 	update_wallet()
 	watch_station()
-	var current := navigation.get(selected_page) as Button
-	StationUi.set_text(page_name, current.text if current else "")
+	StationUi.set_text(page_name, "PREFLIGHT" if sector.preflight else "IN FLIGHT")
+	var inventory := sector.session.combat.inventory
+	var points := int(inventory.research.points) if ready and not offline and inventory.has("research") else 0
+	if shown_points != points:
+		shown_points = points
+		research_pip.visible = points > 0
+		navigation.research.tooltip_text = StationUi.count(points, "unspent research point") if points > 0 else ""
 	StationUi.set_text(ship_status, ("OFFLINE PREVIEW" if offline else "ACTIVE SHIP") if ready and sector.player.alive else ("RESCUE IN %d s" % ceili(sector.player_respawn) if ready else ("LOADING PILOT" if sector.session.local else "WAITING FOR SERVER")))
 	ship_ready.visible = ready and sector.player.alive
+	StationUi.set_text(ship_ready, "READY IN HANGAR" if sector.preflight else str(SectorMaps.MAPS[sector.map_id].name).to_upper())
 	StationUi.set_text(notice, sector.toast if sector.toast_time > 0 else sector.session.combat.station_message)
 	notice.visible = not notice.text.is_empty()
 	ship_art.visible = ready
@@ -803,7 +808,7 @@ func _process(delta: float) -> void:
 		StationUi.set_text(stat_values["shield"], StationShop.credits_text(int(stats["shield"])))
 		StationUi.set_text(stat_values["damage"], preload("res://scripts/engineering_panel.gd").number(stats["damage"]))
 		StationUi.set_text(stat_values["speed"], "%s m/s" % preload("res://scripts/engineering_panel.gd").number(stats["speed"]))
-		StationUi.set_text(stat_values["cargo"], "%d / %d" % [CargoResources.units(sector.cargo), sector.cargo_capacity])
+		StationUi.set_text(stat_values["cargo"], "%s / %s" % [UiKit.number(CargoResources.units(sector.cargo)), UiKit.number(sector.cargo_capacity)])
 	for panel: Control in [sector.gate_menu, sector.shop, sector.equipment_menu, sector.resource_workshop, sector.research_menu, sector.hud.quests]:
 		if panel.visible:
 			fit_panel(panel, Vector2(1150, 690))

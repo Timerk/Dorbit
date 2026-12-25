@@ -64,6 +64,8 @@ var profile_revisions: Dictionary[Vector2i, Array] = {}
 var host_port: int = PORT
 var menu: PanelContainer
 var signal_panel: Control
+var connection_footer: HBoxContainer
+var connected_chip := false
 var session_heading: Label
 var online_options: Button
 var server_fields: VBoxContainer
@@ -166,35 +168,42 @@ func build_menu() -> void:
 	var page := StationUi.rows(menu, 16)
 	page.add_theme_constant_override("separation", 10)
 	StationUi.header(page, "CONNECTION", "SYSTEM")
-	var body := CenterContainer.new()
+	var body := VBoxContainer.new()
+	body.alignment = BoxContainer.ALIGNMENT_CENTER
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(body)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 0)
-	StationUi.card(body).add_child(columns)
-	signal_panel = Control.new()
-	signal_panel.custom_minimum_size = Vector2(360, 380)
-	signal_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	signal_panel.draw.connect(draw_signal_panel)
-	columns.add_child(signal_panel)
-	var rows := StationUi.rows(columns, 30)
-	rows.custom_minimum_size.x = 540
+	var card := StationUi.card(body)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	card.add_child(columns)
+	var plate := UiKit.plate(columns, 392)
+	plate.custom_minimum_size.x = 480
+	plate.focus.x = 0.73
+	plate.show_art(UiKit.sector_art(0), "HOME SECTOR  /  M1", str(SectorMaps.MAPS[0].name).get_slice(" / ", 1), SectorMaps.MAPS[0].color)
+	signal_panel = plate
+	var rows := StationUi.rows(columns, 24)
+	rows.custom_minimum_size.x = 520
 	rows.alignment = BoxContainer.ALIGNMENT_CENTER
 	rows.add_theme_constant_override("separation", 16)
-	StationUi.heading(rows, "SESSION STATUS", 16, StationUi.MUTED)
-	session_heading = StationUi.heading(rows, "", 32, StationUi.AMBER)
-	status_label = StationUi.text(rows, "", 21)
-	var rule := ColorRect.new()
-	rule.color = StationUi.LINE
-	rule.custom_minimum_size.y = 1
-	rows.add_child(rule)
+	var status_row := HBoxContainer.new()
+	rows.add_child(status_row)
+	var heading := StationUi.heading(status_row, "SESSION", 24)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	session_heading = UiKit.chip(status_row, "")
+	status_label = StationUi.text(rows, "", 19)
+	rows.add_child(HSeparator.new())
 	online_options = add_button(rows, "Online options", show_online_options)
 	StationUi.primary(online_options)
 	online_options.custom_minimum_size.y = 56
 	server_fields = VBoxContainer.new()
 	server_fields.add_theme_constant_override("separation", 12)
 	rows.add_child(server_fields)
-	StationUi.heading(server_fields, "SERVER ADDRESS", 16, StationUi.MUTED)
+	var captions := HBoxContainer.new()
+	captions.add_theme_constant_override("separation", 12)
+	server_fields.add_child(captions)
+	StationUi.heading(captions, "SERVER ADDRESS", 15, StationUi.MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	StationUi.heading(captions, "UDP PORT", 15, StationUi.MUTED).custom_minimum_size.x = 144
 	var endpoint := HBoxContainer.new()
 	endpoint.add_theme_constant_override("separation", 12)
 	server_fields.add_child(endpoint)
@@ -206,53 +215,35 @@ func build_menu() -> void:
 	address.text = preferences.address
 	endpoint.add_child(address)
 	port_field = SpinBox.new()
-	port_field.custom_minimum_size.x = 190
+	port_field.custom_minimum_size.x = 144
 	port_field.get_line_edit().accessibility_name = "UDP port"
 	port_field.min_value = 1
 	port_field.max_value = 65535
 	port_field.value = preferences.port
-	port_field.prefix = "UDP port: "
 	endpoint.add_child(port_field)
-	host_button = add_button(server_fields, "Host encounter (development)", host_from_menu)
-	host_button.visible = not sector.client_only
 	join_button = add_button(server_fields, "Connect", connect_from_menu)
 	StationUi.primary(join_button)
+	host_button = add_button(server_fields, "Host encounter (development)", host_from_menu)
+	host_button.visible = not sector.client_only
+	host_button.add_theme_color_override("font_color", StationUi.MUTED)
+	host_button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	leave_button = add_button(rows, "Disconnect", func(): disconnect_session("Connection cancelled." if connecting else "Disconnected. You can connect again when ready."))
 	leave_button.custom_minimum_size.y = 48
 	address.text_submitted.connect(func(_text: String): connect_from_menu())
 	port_field.get_line_edit().text_submitted.connect(func(_text: String): connect_from_menu.call_deferred())
 	preference_label = StationUi.text(rows, "Could not save this connection for the next launch.", 16, FlightHud.RED)
-	var footer := HBoxContainer.new()
-	footer.add_theme_constant_override("separation", 8)
-	rows.add_child(footer)
-	back_button = add_button(footer, "Back", func(): menu.hide(); sector.set_paused(false))
-	add_button(footer, "Settings", func(): sector.settings_menu.open(true))
-	add_button(footer, "Quit to desktop", func(): get_tree().quit()).visible = not Sector.browser
+	connection_footer = HBoxContainer.new()
+	connection_footer.add_theme_constant_override("separation", 8)
+	rows.add_child(connection_footer)
+	back_button = add_button(connection_footer, "Back", func(): menu.hide(); sector.set_paused(false))
+	add_button(connection_footer, "Settings", func(): sector.settings_menu.open(true))
+	add_button(connection_footer, "Quit to desktop", func(): get_tree().quit()).visible = not Sector.browser
 	menu.hide()
-
-
-## Echo the rail's radio glyph on a graduated dial. Decorative only, not a ping meter.
-func draw_signal_panel() -> void:
-	var center := signal_panel.size * 0.5
-	var amber := StationUi.AMBER
-	var line := StationUi.LINE
-	signal_panel.draw_rect(Rect2(Vector2.ONE, signal_panel.size - Vector2.ONE * 2), Color(StationUi.DEEP, 0.72))
-	signal_panel.draw_line(Vector2(signal_panel.size.x, 0), signal_panel.size, line)
-	for radius: float in [72.0, 108.0, 144.0]:
-		signal_panel.draw_circle(center, radius, line, false, 1.0, true)
-	for tick in 72:
-		var direction := Vector2.from_angle(TAU * tick / 72.0)
-		var major := tick % 6 == 0
-		signal_panel.draw_line(center + direction * 144, center + direction * (132 if major else 139), StationUi.MUTED if major else line, 2.0, true)
-	for angle: float in [0.0, PI]:
-		for radius: float in [36.0, 72.0, 108.0]:
-			signal_panel.draw_arc(center, radius, angle - 0.8, angle + 0.8, 48, amber, 5.0, true)
-	signal_panel.draw_circle(center, 23, Color(amber, 0.13))
-	signal_panel.draw_circle(center, 11, amber, true, -1.0, true)
 
 
 func layout_menu() -> void:
 	signal_panel.visible = is_instance_valid(sector.main_menu) and sector.main_menu.visible
+	connection_footer.visible = not signal_panel.visible
 	if signal_panel.visible:
 		sector.main_menu.fit_panel(menu, Vector2(500, 430))
 		return
@@ -268,7 +259,10 @@ func layout_menu() -> void:
 
 
 func add_button(parent: Node, title: String, action: Callable) -> Button:
-	var button := StationUi.button(parent, title, action)
+	var button := StationUi.button(parent, title.to_upper(), action)
+	button.add_theme_font_override("font", StationUi.tracked(true, 1))
+	button.add_theme_font_size_override("font_size", 16)
+	button.custom_minimum_size.y = 40
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return button
 
@@ -288,7 +282,10 @@ func open_menu() -> void:
 	if local:
 		online_options.grab_focus()
 	elif active:
-		back_button.grab_focus()
+		if connection_footer.visible:
+			back_button.grab_focus()
+		else:
+			sector.main_menu.navigation.connection.grab_focus()
 	elif connecting:
 		leave_button.grab_focus()
 	else:
@@ -326,6 +323,14 @@ func refresh_connection_menu() -> void:
 	leave_button.visible = busy
 	leave_button.disabled = not busy
 	var description := status
+	var connected := active and not local and not connecting
+	if connected_chip != connected:
+		connected_chip = connected
+		var tint := FlightHud.GREEN if connected else StationUi.MUTED
+		session_heading.add_theme_color_override("font_color", tint)
+		var style := session_heading.get_theme_stylebox("normal") as StyleBoxFlat
+		style.bg_color = Color(tint, 0.1)
+		style.border_color = Color(tint, 0.55)
 	if local:
 		session_heading.text = "SOLO  /  OFFLINE"
 		description = "Loading your offline pilot..."
@@ -337,7 +342,9 @@ func refresh_connection_menu() -> void:
 		if not online_notice.is_empty():
 			description += "\n" + online_notice
 	else:
-		session_heading.text = "OFFLINE PREVIEW" if offline_main_menu() else "ONLINE PLAY"
+		session_heading.text = "OFFLINE PREVIEW" if offline_main_menu() else "DISCONNECTED"
+		if active or connecting:
+			session_heading.text = "CONNECTING" if connecting else "CONNECTED"
 		if active and multiplayer.is_server():
 			session_heading.text = "HOSTING"
 		elif not attempted_address.is_empty():
@@ -349,13 +356,14 @@ func refresh_connection_menu() -> void:
 	StationUi.set_text(status_label, description)
 	preference_label.visible = preferences.save_failed and not local
 	host_button.visible = not sector.client_only
-	join_button.text = "Connect again" if not local and not attempted_address.is_empty() else "Connect"
-	leave_button.text = "Cancel connection" if connecting else "Disconnect"
+	join_button.text = "CONNECT AGAIN" if not local and not attempted_address.is_empty() else "CONNECT"
+	leave_button.text = "CANCEL CONNECTION" if connecting else "DISCONNECT"
 	host_button.disabled = busy
 	join_button.disabled = busy
 	address.editable = not busy
 	port_field.editable = not busy
 	back_button.disabled = sector.client_only and not active
+	back_button.tooltip_text = "Connect to a server to continue." if back_button.disabled else ""
 
 
 func connect_from_menu() -> void:

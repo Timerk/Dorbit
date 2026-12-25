@@ -143,8 +143,14 @@ func tour_console() -> void:
 	root.add_child(sector)
 	current_scene = sector
 	sector.show_performance = false
-	await capture("boot", 1.6)
 	var menu := sector.main_menu
+	if wanted("boot"):
+		# Let the underline settle even on slow shader-compilation frames.
+		await process_frame
+		root.size = pixels
+		DisplayServer.window_set_size(pixels)
+		menu.fx.boot.snap_motion()
+		await capture("boot", 0.25)
 	var limit := Time.get_ticks_msec() + 90000
 	while Time.get_ticks_msec() < limit and (menu.fx.boot.running or sector.session.combat.inventory.is_empty() or not sector.session.received_snapshot):
 		await process_frame
@@ -212,6 +218,13 @@ func trade_preview() -> void:
 func tour_pages(menu: MainMenu) -> void:
 	menu.show_home()
 	await capture("overview", 1.2)
+	check(menu.research_pip.visible == (not starter), "The rail marks only unspent research points")
+	if wanted("overview-wingman-off"):
+		var wingman := sector.settings.offline_wingman
+		sector.settings.offline_wingman = false
+		await capture("overview-wingman-off")
+		check(not menu.wingman_toggle.button_pressed, "Wingman switch reflects the offline preference")
+		sector.settings.offline_wingman = wingman
 	menu.select_page("hangar")
 	await capture("hangar", 1.2)
 	var hangar := sector.equipment_menu
@@ -362,9 +375,42 @@ func tour_pages(menu: MainMenu) -> void:
 			continue
 		tabs.current_tab = index
 		await capture("settings-" + tabs.get_tab_title(index).to_lower())
+		if tabs.get_tab_title(index) == "CONTROLS" and wanted("settings-listening"):
+			sector.settings_menu.begin_binding("fire")
+			await capture("settings-listening")
+			sector.settings_menu.pending_action = ""
+			sector.settings_menu.sync_controls()
+		if tabs.get_tab_title(index) == "GRAPHICS" and wanted("settings-advanced"):
+			# Filtered tours may skip the first capture and its layout pass.
+			await wait(0.3)
+			var scroll := tabs.get_tab_control(index) as ScrollContainer
+			scroll.ensure_control_visible(sector.settings_menu.graphics_toggles.film_effects)
+			scroll.scroll_vertical += 28
+			await capture("settings-advanced")
+			scroll.scroll_vertical = 0
+		if tabs.get_tab_title(index) in ["GRAPHICS", "CONTROLS"] and wanted("settings-" + tabs.get_tab_title(index).to_lower() + "-end"):
+			await wait(0.3)
+			var scroll := tabs.get_tab_control(index) as ScrollContainer
+			scroll.scroll_vertical = ceili(scroll.get_v_scroll_bar().max_value)
+			await capture("settings-" + tabs.get_tab_title(index).to_lower() + "-end")
+			check(not sector.settings_menu.scroll_fade.visible, "No lower fade at the end of a tab")
+			scroll.scroll_vertical = 0
+		if tabs.get_tab_title(index) == "ACCESSIBILITY" and wanted("settings-symbols"):
+			var options := sector.settings.accessibility
+			var previous := Vector2i(options.vision, int(options.symbols))
+			options.vision = HudPalette.RED_GREEN
+			options.symbols = true
+			sector.settings_menu.accessibility.sync()
+			await capture("settings-symbols")
+			options.vision = previous.x
+			options.symbols = bool(previous.y)
+			sector.settings_menu.accessibility.sync()
 	tabs.current_tab = 0
 	menu.select_page("connection")
 	await capture("connection")
+	if wanted("connection-server"):
+		sector.session.show_online_options()
+		await capture("connection-server")
 	menu.show_home()
 
 
@@ -435,10 +481,11 @@ func tour_maps() -> void:
 		if part == "flight":
 			break
 		var code := SectorMaps.code(map).to_lower()
+		var menu_m5 := map == SectorMaps.LAST_LIGHT and wanted("flight-menu-m5")
 		var bright := "flight-hud-" + code
 		var backdrop := map in [0, 1, 3] and wanted(bright)
 		var last_light := map == 3 and wanted("gate-prompt-m4-to-m5")
-		if not last_light and not backdrop and not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
+		if not menu_m5 and not last_light and not backdrop and not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
 			continue
 		sector.set_paused(false)
 		sector.player.map_id = map
@@ -460,6 +507,11 @@ func tour_maps() -> void:
 		sector.hud.intro_time = FlightHud.INTRO_TIME
 		sector.hud.arrival.age = sector.hud.arrival.TITLE_TIME
 		await capture("gate-prompt-" + code, 0.6)
+		if menu_m5:
+			sector.set_paused(true)
+			await capture("flight-menu-m5")
+			check(sector.settings_menu.flight_plate.title.text == "Last Light", "Flight menu uses the M5 plate")
+			sector.set_paused(false)
 		if backdrop:
 			sector.player.position = gate + (origin - gate).normalized() * 430.0
 			sector.player.look_at(gate if map != 1 else origin)
