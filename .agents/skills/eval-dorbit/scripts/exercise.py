@@ -19,6 +19,8 @@ func _initialize():
 
 
 def run(root, names):
+    # Windows TEMP can use an 8.3 alias. Compare canonical paths during cleanup.
+    root = root.resolve(strict=True)
     config = json.loads((root / "exercise.json").read_text(encoding="utf-8"))
     if not names or len(set(names)) != len(names) or not set(names) <= set(config["checks"]):
         raise SystemExit("Use python check.py --list and choose distinct check names.")
