@@ -1361,10 +1361,11 @@ approach the former four-map allocation after visiting all of them. First visits
 use a brief gate-transit cover while geometry and the first frame render. All map
 colliders, gate range/protection data, arrival positions and alien populations
 exist from startup, including on dedicated servers, which build no visual scenery.
-Each distant asteroid belt uses three 160-instance batches of 320-triangle
-meshes; the belts of M1 and M2 use their own distant rocks, up to 900 triangles.
-Foreground rocks use Godot's imported mesh LODs. The maps beyond M2 reuse
-the same three 512 px compressed, mipmapped material maps. All seven keep the
+Each distant asteroid belt uses three 160-instance batches. The first two
+maps use distant rocks up to 900 triangles. M3 uses 320-triangle iron slag.
+Frontier and the arenas share three 320-triangle meshes and three compressed,
+mipmapped 512 px material maps. Foreground rocks use Godot's imported mesh
+LODs. All seven maps keep the
 existing 512 px sky radiance cubemap.
 
 ## Art and tools
@@ -1411,6 +1412,16 @@ stays at least 40 m off the straight runs between gates, Kepler, the relay and t
 survey sites, and it crumbles near the hull and along the line to the selected
 target. Low keeps every large rock and machine but draws half the rubble. See
 [the quarry's art](assets/sector/patrol/README.md).
+
+In Debris Fields the pilot enters Ashfall's breaking yard beside an exposed
+rib arch. A carrier about 600 m long has broken across its flight decks.
+An alien cutter grips the bow, and the crossing from the M4 gate to the relay
+passes through the gap to the drive section. Loose plates, engine parts and
+torn frames gather around the hunting grounds in red dust. The wrecks stay
+at least 40 m from straight flight routes and clear the pilot's hull and line
+of fire to a selected target. Low keeps the wrecks and halves the splinters.
+The eight physical drive banks and 24 iron slag asteroids retain their original
+collision shapes. See [the yard's art](assets/sector/yard/README.md).
 
 Blender supplies three asteroid families with narrow fracture bevels, deep impact
 craters and shared basalt, regolith and mineral seam maps. Derelict freighters
@@ -1905,7 +1916,7 @@ the Galaxy Gates alien-wave challenges.
 
 The user approved the campaign map concepts (`art/map-background-concepts/README.md` in the art archive) for implementation. Their history follows the reclamation story proposed in [PR #76](https://github.com/Timerk/Dorbit/pull/76): these were human sectors lost to an alien invasion, with Outpost 01 now supporting the return.
 
-The first visual implementation gives M1 an inhabited planet with bombardment scars, a shattered orbital defense ring and distant human supply staging. M2 has an occupied desert planet with alien orbital collectors above a captured human quarry. M3 has alien salvage machinery attached to a human carrier wreck, plus a scarred colony moon and abandoned communications infrastructure. M4 has a larger extraction complex attached to a captured human orbital ring and alien relay structures. Blue, amber, rust-red and violet nebula palettes distinguish the maps.
+The first visual implementation gives M1 an inhabited planet with bombardment scars, a shattered orbital defense ring and distant human supply staging. M2 has an occupied desert planet with alien orbital collectors above a captured human quarry. M3 has alien salvage machinery attached to a human carrier wreck, with iron slag and the stripped engine banks of Ashfall Shipyards below it. M4 has a larger extraction complex attached to a captured human orbital ring and alien relay structures. Blue, amber, rust-red and violet nebula palettes distinguish the maps.
 
 The backgrounds are decorative client scenery outside the flight boundary. Planet surfaces show ruined settlement grids, scorched sites and terraced excavation areas. Alien collectors share segmented dark armor and teal seams; their extraction streams animate cosmetically. Existing gates, obstacle geometry, station services, enemy populations, progression and map access remain as implemented. The scenery depicts a fixed post-arrival home sector and occupied outer sectors. Campaign-driven restoration, mining interactions and station construction stages require separate implementation.
 

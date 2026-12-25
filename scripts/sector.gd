@@ -1192,15 +1192,21 @@ func build_map_visuals(map: int) -> void:
 		rocks.position = SectorMaps.origin(map)
 		add_child(rocks)
 		map_scenery[map].append(rocks)
-		var surfaces := SectorVisuals.asteroid_surfaces(map)
+		var surfaces: Array[StandardMaterial3D] = []
+		if map not in [1, 2]:
+			surfaces = SectorVisuals.asteroid_surfaces(map)
 		for index in map_terrain[map].get_child_count():
 			var body := map_terrain[map].get_child(index) as StaticBody3D
 			var radius := (body.get_child(0).shape as SphereShape3D).radius
-			var model := OuterPatrol.physical_rock(index, radius) if map == 1 else SectorVisuals.asteroid_model(index % 3)
+			var model: Node3D
+			match map:
+				1: model = OuterPatrol.physical_rock(index, radius)
+				2: model = BreakingYard.physical_rock(index)
+				_: model = SectorVisuals.asteroid_model(index % 3)
 			model.position = body.position
 			model.scale = Vector3.ONE * radius
 			model.rotation = Vector3(index*0.71, index*1.13, index*0.37)
-			if map != 1:
+			if map not in [1, 2]:
 				SectorVisuals.apply_surface(model, surfaces[index % 3])
 			rocks.add_child(model)
 	if not GalaxyGates.is_arena(map):

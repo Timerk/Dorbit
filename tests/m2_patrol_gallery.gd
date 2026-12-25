@@ -49,7 +49,14 @@ var preset := 3
 var resolution := Vector2i(2560, 1440)
 var only: PackedStringArray = []
 var step := 1.0 / 60.0
-var origin := SectorMaps.origin(MAP)
+# The yard gallery shares the camera, capture and frame-time runner.
+var map_id := MAP
+var views := VIEWS
+var timed := TIMED
+var timing_settle := 90
+var combat_views := ["patrol", "patrol-west", "return"]
+var legs := [[Vector3(0, -77, 860), Vector3(0, 0, 0)], [Vector3(-60, 0, -40), Vector3(-2040, -460, -1360)]]
+var origin: Vector3
 
 
 func _initialize() -> void:
@@ -92,6 +99,7 @@ func pose(position: Vector3, look: Vector3, settle: int = 14) -> void:
 
 
 func run() -> void:
+	origin = SectorMaps.origin(map_id)
 	if DisplayServer.get_name() == "headless":
 		push_error("The patrol gallery requires a rendered window")
 		quit(1)
@@ -116,8 +124,8 @@ func run() -> void:
 	sector.hud.visible = "--gallery-hud" in OS.get_cmdline_user_args()
 	print("Patrol gallery: %s, %s" % [GameSettings.active_renderer(), GameSettings.PRESET_NAMES[preset]])
 	await frames(30)
-	sector.player.map_id = MAP
-	sector.activate_map(MAP)
+	sector.player.map_id = map_id
+	sector.activate_map(map_id)
 	for enemy: Alien in sector.aliens.values():
 		enemy.set_physics_process(false)
 		enemy.position = origin + Vector3(0, 900, 900)
@@ -132,7 +140,7 @@ func run() -> void:
 		await pose(Vector3(p[0], p[1], p[2]), Vector3(p[3], p[4], p[5]))
 		await capture("pose")
 	else:
-		for view: Array in VIEWS:
+		for view: Array in views:
 			if not only.is_empty() and not view[0] in only:
 				continue
 			await pose(view[1], view[2])
@@ -144,10 +152,10 @@ func run() -> void:
 	quit(0)
 
 
-## Skirmishers and a Raider at common fighting ranges, in three directions.
+## Three enemies at common fighting ranges, in three directions.
 func combat() -> void:
-	for turn: String in ["patrol", "patrol-west", "return"]:
-		var view: Array = VIEWS[index_of(turn)]
+	for turn: String in combat_views:
+		var view: Array = views[index_of(turn)]
 		await pose(view[1], view[2])
 		var eye := sector.player.camera.global_transform
 		var foes: Array[Alien] = [sector.aliens.values()[0], sector.aliens.values()[1], sector.aliens.values()[3]]
@@ -161,16 +169,15 @@ func combat() -> void:
 
 
 func index_of(label: String) -> int:
-	for i in VIEWS.size():
-		if VIEWS[i][0] == label:
+	for i in views.size():
+		if views[i][0] == label:
 			return i
 	return 0
 
 
-## A cruise from the gate through the patrol area, then the run to Kepler. One
+## A cruise from the gate through the hunting grounds. Capture one
 ## still each second, or each --gallery-interval, at the hull's own speed.
 func fly_past() -> void:
-	var legs := [[Vector3(0, -77, 860), Vector3(0, 0, 0)], [Vector3(-60, 0, -40), Vector3(-2040, -460, -1360)]]
 	var index := 0
 	var spacing := 82.0 * float(option("interval", "1.0"))
 	for leg: Array in legs:
@@ -202,9 +209,9 @@ func timing() -> void:
 		root.size = resolution
 		Engine.max_fps = 0
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-		for label: String in TIMED:
-			var view: Array = VIEWS[index_of(label)]
-			await pose(view[1], view[2], 90)
+		for label: String in timed:
+			var view: Array = views[index_of(label)]
+			await pose(view[1], view[2], timing_settle)
 			var times: Array[float] = []
 			var drawing: Array[float] = []
 			var before := Time.get_ticks_usec()
