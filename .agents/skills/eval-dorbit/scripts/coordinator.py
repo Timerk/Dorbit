@@ -31,6 +31,10 @@ def dispatch(trial, names, engine):
         raise ValueError("Choose check names from python check.py --list")
     if "originals" in trial:
         hashes = {}
+        if isinstance(catalog.get("regression"), dict):
+            config = folder / "exercise.json"
+            if config.is_symlink() or hashlib.sha256(config.read_bytes()).hexdigest() != trial["files"]["exercise.json"]:
+                raise ValueError("Original project configuration changed")
         for source in trial["originals"]:
             path = folder / source
             if path.resolve().parent != folder.resolve() / Path(source).parent:
@@ -86,6 +90,10 @@ def service(batch, plan, engine):
                 names = json.loads(safe_read(request))
                 rows = dispatch(trial, names, engine)
                 output = "\n".join(f"[{r['check']}] {r['observation']}" for r in rows)
+                for row in rows:
+                    value = row["observation"]
+                    if isinstance(value, dict) and "receipts" in value:
+                        output += "\nReceipts " + json.dumps({row["check"]: value["receipts"]})
                 response = {"output": output}
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 rows = []

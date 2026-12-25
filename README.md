@@ -437,9 +437,11 @@ Use `$eval-dorbit` in Codex or `/eval-dorbit` in Claude Code to prepare and
 score recorded tasks, focused Godot probes, advanced repairs, multi-file
 engineering incidents or repository-level integrations. The `repository`
 suite covers hunt settlement, research resets and ammunition purchases
-across a disposable station project. Each repair needs a regression test
-that fails before the change and passes afterward. A separate sandbox
-checks randomized journeys after blind patch review.
+across a disposable station project. The harder `campaign` suite adds
+competing saves, all-or-nothing orders and longer missions through combat,
+resupply and research. Both suites run the submitted regression against
+the untouched and edited application with one command. A separate sandbox
+rechecks the test and randomized journeys after blind patch review.
 The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
 can pair each task with a copy of `verify-dorbit` from a local Git revision.
 Candidates run in separate sessions. CI tests the grader without calling models.

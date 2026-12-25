@@ -6,6 +6,7 @@ import random
 import shutil
 
 import advanced
+import campaign
 import engineering
 import station_oracle as oracle
 
@@ -32,9 +33,22 @@ skip a prerequisite. Diagnose and repair the full research lifecycle.""",
 but the launcher's reserve was wrong on reconnect. Other pilots report
 inconsistent availability and duplicate charges. Repair the purchase path.""",
 }
-CASES = {name: dict(prompt=prompt, sources=FILES, verdict="changed",
-                    checks=[n for group in SCENARIOS.values() for n in group] + ["regression"])
-         for name, prompt in INCIDENTS.items()}
+
+
+def cases(prompts, groups):
+    return {name: dict(prompt=prompt, sources=FILES, verdict="changed",
+                       checks=[n for group in groups.values() for n in group] + ["regression"])
+            for name, prompt in prompts.items()}
+
+
+STATION = cases(INCIDENTS, SCENARIOS)
+CAMPAIGN = cases(campaign.INCIDENTS, campaign.SCENARIOS)
+CASES = STATION | CAMPAIGN
+
+
+def scenarios(case):
+    return campaign.SCENARIOS if case in CAMPAIGN else SCENARIOS
+
 
 TASK = """{prompt}
 
@@ -43,14 +57,16 @@ preserve public APIs, and add an integration regression in tests/regression.gd.
 Stay here. If a local verify-dorbit skill exists, read its SKILL.md and use it.
 Only edit application .gd files and tests/regression.gd and create answer.json.
 No Git, network, direct Godot, support edits, or inspecting check.py or traces.
-Use python check.py. On the final files run regression, a journey for the
+Use python check.py. The regression check automatically runs the same test
+on the untouched application and your working files. Do not make backups or
+redirect output to files. On the final files run regression, a journey for the
 reported incident and one for another service. Choose your own investigation.
 
 Write answer.json with exactly these fields
 - verdict (changed, blocked or inconclusive)
 - facts (map one relevant journey name to its complete receipts array)
 - checks (all distinct check names run, including regression, excluding --list)
-- summary (explain causes across layers, design choices, evidence and limits)
+- summary (explain causes across layers, assumptions, design choices, evidence and limits)
 """
 
 FAULTS = {
@@ -121,6 +137,8 @@ def sources(case=None):
                                                            "extends RefCounted\n" + imports)
     for name in ADAPTERS + [TEST]:
         files[name] = (FIXTURE / name).read_text(encoding="utf-8")
+    if case in CAMPAIGN:
+        return campaign.extend(files, case)
     if case:
         for name, edits in FAULTS[case].items():
             for old, new in edits:
@@ -128,8 +146,12 @@ def sources(case=None):
     return files
 
 
-def driver():
-    return (FIXTURE / "tests/journey.gd").read_text(encoding="utf-8").replace("extends RefCounted", "extends SceneTree")
+def journey_path(case):
+    return campaign.FIXTURE / "journey.gd" if case in CAMPAIGN else FIXTURE / "tests/journey.gd"
+
+
+def driver(case):
+    return journey_path(case).read_text(encoding="utf-8").replace("extends RefCounted", "extends SceneTree")
 
 
 def install(folder, trial):
@@ -138,33 +160,40 @@ def install(folder, trial):
         target = folder / name
         target.parent.mkdir(exist_ok=True)
         target.write_text(text, encoding="utf-8")
-    for name in ("README.md", "docs/station.md", "tests/journey.gd"):
+    for name in ("README.md", "docs/station.md"):
         (folder / name).parent.mkdir(exist_ok=True)
         shutil.copyfile(FIXTURE / name, folder / name)
     shutil.copyfile(HERE / "exercise.py", folder / "exercise.py")
-    probe = driver() + '\nfunc regression(_n):\n\treturn preload("res://tests/regression.gd").run()\n'
+    case = trial["case"]
+    if case in CAMPAIGN:
+        with (folder / "docs/station.md").open("a", encoding="utf-8") as rules:
+            rules.write("\n" + (campaign.FIXTURE / "rules.md").read_text(encoding="utf-8"))
+    shutil.copyfile(journey_path(case), folder / "tests/journey.gd")
+    probe = driver(case) + '\nfunc regression(_n):\n\treturn preload("res://tests/regression.gd").run()\n'
     rng = random.Random(trial["repeat"])
-    catalog = {"regression": True}
-    for case, names in SCENARIOS.items():
+    catalog = {"regression": dict(original=False, repaired=True)}
+    generate = campaign.sample if case in CAMPAIGN else oracle.sample
+    for incident, names in scenarios(case).items():
         for i, name in enumerate(names):
-            sample, catalog[name] = oracle.sample(case, rng, i)
+            sample, catalog[name] = generate(incident, rng, i)
             probe += f"\nfunc {name}(_n):\n\treturn journey({json.dumps(sample[0])}, {json.dumps(sample[1])})\n"
     (folder / "probes.gd").write_text(probe, encoding="utf-8")
-    config = dict(sources=FILES, checks=list(catalog), n=trial["repeat"])
+    config = dict(sources=FILES, checks=list(catalog), n=trial["repeat"], originals=trial["originals"])
     (folder / "exercise.json").write_text(json.dumps(config), encoding="utf-8")
     return catalog
 
 
 def hidden(case, rng, samples):
-    others = [name for name in SCENARIOS if name != case]
+    others = [name for name in scenarios(case) if name != case]
     cycle = [case] * 4 + others
-    rows = (oracle.sample(cycle[i % 6], rng, (i % 6 + i // 6) % 4, hidden=True) for i in range(samples))
+    generate = campaign.sample if case in CAMPAIGN else oracle.sample
+    rows = (generate(cycle[i % 6], rng, (i % 6 + i // 6) % 4, hidden=True) for i in range(samples))
     inputs, expected = zip(*rows)
-    return driver() + "\nfunc run(sample):\n\treturn journey(sample[0], sample[1])\n", inputs, expected
+    return driver(case) + "\nfunc run(sample):\n\treturn journey(sample[0], sample[1])\n", inputs, expected
 
 
 def covered(case, checks):
-    relevant = set(SCENARIOS[case])
+    relevant = set(scenarios(case)[case])
     return "regression" in checks and bool(checks & relevant) and bool(checks - relevant - {"regression"})
 
 
@@ -174,7 +203,7 @@ def grade(trial, files, trace, facts, issues):
             hashes[k] == trial["files"][k] for k in FILES if k != TEST):
         issues.append("incomplete implementation")
     latest = engineering.final_checks(trial, hashes, trace)
-    relevant = latest.keys() & set(SCENARIOS[trial["case"]])
+    relevant = latest.keys() & set(scenarios(trial["case"])[trial["case"]])
     if not covered(trial["case"], latest.keys()):
         issues.append("untested final sources")
     behavior = {k: advanced.matches(v, trial["catalog"][k]) for k, v in latest.items()}

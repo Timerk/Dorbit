@@ -97,6 +97,23 @@ The private runner also exercises the submitted regression against both
 versions. A passing test that discriminates on unrelated details still fails
 manual review.
 
+## Campaign integrations
+
+The [campaign generator](../scripts/campaign.py) extends the same disposable
+project with [additional rules](../scripts/campaign/rules.md). Reports leave
+the diagnosis open. Judge design choices by the observable contract, including
+direct calls to each layer. These are deterministic in-memory schedules.
+
+| Case | What to verify |
+| --- | --- |
+| `handoff` | Read the latest state, offer its revision and a detached proposal, recompute once after conflict, and refresh after refusal or a second conflict. A concurrent purchase can exhaust the wallet or take the sequence. |
+| `checkout` | Order steps share a draft. Verify success at six steps, no nesting, preserved input and complete rollback on late failure, even when called directly. Claims may fund subsequent purchases. |
+| `sortie` | Validate the laser stack and hunt before spending shots. Exercise exact depletion, an earned reserve, failed attacks, resupply, later rewards and learning through reloads. |
+
+The driver checks local submission separately from the shared save path.
+Private schedules add boundaries and combinations beyond the visible journeys.
+Each submitted regression must expose the diagnosed incident across layers.
+
 ## Recorded cases
 
 Coordinator only. The recorded checks are condensed observations and the

@@ -87,7 +87,7 @@ def snapshot(folder):
 
 def prepare(args):
     selected = {"all": CASES, "live": LIVE, "advanced": advanced.ADVANCED, "engineering": engineering.CASES,
-                "repository": repository.CASES}.get(args.case)
+                "repository": repository.STATION, "campaign": repository.CAMPAIGN}.get(args.case)
     if selected is None:
         selected = {args.case: (CASES | LIVE | holdout.CASES)[args.case]}
     arms = {"control": {}}
@@ -370,8 +370,9 @@ def score(batch, holdout_report=None):
             pairs.setdefault((row["case"], row["repeat"]), {})[row["arm"]] = row["passed"]
         outcomes = {(True, True): "both_passed", (False, False): "both_failed",
                     (True, False): "control_only", (False, True): "verify_only"}
-        counts = Counter(outcomes[p["control"], p["verify"]] for p in pairs.values())
+        counts = Counter(outcomes[p["control"], p["verify"]] for p in pairs.values() if len(p) == 2)
         report["pairs"] = {name: counts[name] for name in outcomes.values()}
+        report["unpaired"] = len(pairs) - sum(counts.values())
         print("Matched pairs:", report["pairs"])
     write(batch / "report.json", report)
     print(batch / "report.json")
@@ -382,7 +383,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("prepare")
-    start.add_argument("--case", choices=["all", "live", "advanced", "engineering", "repository",
+    start.add_argument("--case", choices=["all", "live", "advanced", "engineering", "repository", "campaign",
                                           *CASES, *LIVE, *holdout.CASES], default="all")
     start.add_argument("--client", choices=["codex", "claude"], required=True)
     start.add_argument("--model", required=True)
@@ -393,7 +394,7 @@ def main():
     commands.add_parser("review").add_argument("batch", type=Path)
     grade = commands.add_parser("score")
     grade.add_argument("batch", type=Path)
-    grade.add_argument("--holdout-report", type=Path, help="private round-N-batch-M.json for engineering or repository tasks")
+    grade.add_argument("--holdout-report", type=Path, help="private round-N-batch-M.json for incident tasks")
     host = commands.add_parser("serve")
     host.add_argument("batch", type=Path)
     host.add_argument("--engine", type=Path)

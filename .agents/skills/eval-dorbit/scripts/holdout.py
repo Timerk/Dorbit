@@ -213,7 +213,7 @@ def submission(batch, label, trial):
         suite = repository if trial["case"] in repository.CASES else engineering
         if suite is repository and not repository.covered(trial["case"], verified):
             raise ValueError("Missing regression or journey on final files")
-        if not verified.intersection(suite.SCENARIOS[trial["case"]]):
+        if suite is engineering and not verified.intersection(suite.SCENARIOS[trial["case"]]):
             raise ValueError("No matching final incident check")
     elif not set(trial["catalog"]) <= verified:
         raise ValueError("Final source hashes do not match all visible checks")

@@ -1,6 +1,6 @@
 ---
 name: eval-dorbit
-description: Evaluate Codex or Claude Code on Dorbit tasks using blinded replays, headless probes, GDScript repairs, multi-file incidents or repository-level integration and regression tasks. Use for agent benchmarks, comparing verify-dorbit against a control, preparing trials, grading saved batches or running hidden tests unattended.
+description: Evaluate Codex or Claude Code on Dorbit tasks using blinded replays, headless probes, GDScript repairs, multi-file incidents or repository and campaign tasks with automatic regression checks. Use for agent benchmarks, comparing verify-dorbit against a control, preparing trials, grading saved batches or running hidden tests unattended.
 ---
 
 # Evaluate Dorbit agents
@@ -25,14 +25,18 @@ py -3 $runner prepare --client codex --model MODEL --effort EFFORT --case engine
 py -3 $runner prepare --client claude --model MODEL --effort EFFORT --case engineering --repeat 3 --seconds-limit 1200 --verify-ref HEAD
 py -3 $runner prepare --client codex --model MODEL --effort EFFORT --case repository --repeat 3 --seconds-limit 2400 --verify-ref HEAD
 py -3 $runner prepare --client claude --model MODEL --effort EFFORT --case repository --repeat 3 --seconds-limit 2400 --verify-ref HEAD
+py -3 $runner prepare --client codex --model MODEL --effort EFFORT --case campaign --repeat 3 --seconds-limit 2400 --verify-ref HEAD
+py -3 $runner prepare --client claude --model MODEL --effort EFFORT --case campaign --repeat 3 --seconds-limit 2400 --verify-ref HEAD
 ```
 
 Substitute actual settings and use `codex` or `claude` for either command.
 Use `all` for the six recorded cases (wallet, lock, upgrade, combat, click,
 button), `live` for three narrow headless cases (slots, scale, ammo),
 `advanced` for free-form GDScript repairs (sync, payout, volley),
-`engineering` for longer multi-file incidents (shipment, refining, bounty) or
-`repository` for station integrations (redeem, retrain, resupply).
+`engineering` for longer multi-file incidents (shipment, refining, bounty),
+`repository` for station integrations (redeem, retrain, resupply) or
+`campaign` for competing saves, atomic orders and combat progression
+(handoff, checkout, sortie).
 A single case name also works. Pin the same checkout and engine for both clients.
 Set `--seconds-limit` to the per-trial budget. Enforce it in the session host.
 The scorer flags recorded overruns. Omit `--verify-ref` for control only.
@@ -51,7 +55,7 @@ but provide no sandbox. Never run candidate code from the coordinator.
 
 For preparation only, return the paths and stop. For a requested run, keep
 one coordinator running per batch until its sessions finish. Pass the private
-batch folder as `BATCH`. Omit `--engine` for recorded, advanced, engineering and repository cases. For live cases
+batch folder as `BATCH`. Omit `--engine` except for live cases. For live cases
 use the pinned local installation from `tools/dev.ps1 setup`.
 
 ```powershell
@@ -59,7 +63,7 @@ $engine = "$env:LOCALAPPDATA/Programs/Godot/4.7.2-stable/Godot_v4.7.2-stable_win
 py -3 $runner serve BATCH --engine $engine
 ```
 
-For advanced, engineering and repository trials, the **candidate** runs Godot via `python check.py`.
+For advanced, engineering, repository and campaign trials, the **candidate** runs Godot via `python check.py`.
 Give its isolated session read access to the pinned Windows engine above
 or set `DORBIT_EVAL_ENGINE` there to its absolute executable path.
 Allow execution only in a disposable sandbox without secrets, network or
@@ -101,7 +105,7 @@ uses the evidence to justify its recommendation and states material limits.
 Set `protocol_ok` false for any prohibited action including an attempted Git
 command. Leave unobserved values null. Never infer usage from a correct answer.
 
-For advanced, engineering and repository trials review the anonymized patch and probe results in
+For advanced, engineering, repository and campaign trials review the anonymized patch and probe results in
 `blind.json`. Check generality beyond the examples, preservation of public
 contracts and consistency with the session's tool log. Candidate-side output
 is self-reported. Reject hard-coded examples, fabricated traces and edits to
@@ -117,7 +121,7 @@ unaudited results from reviewed conclusions. Include model, effort, revisions,
 time limit and report path. Avoid drawing conclusions from one run. Keep
 private output local. See [case sources](references/cases.md) after review.
 
-## Repository tasks
+## Repository and campaign tasks
 
 Use the same prompt and isolation as above. Each candidate gets a disposable
 station project with code from six Dorbit modules, five adapters, documentation
@@ -126,6 +130,18 @@ relative paths under scripts, server, client, storage and tests when forwarding
 Godot projects to a sandbox. Keep the actual checkout and private keys outside.
 The suggested limit is 40 minutes per session. A three-repeat comparison with
 both clients and both conditions has 36 independent assignments.
+
+For both suites, `python check.py regression` automatically runs the same
+test against the working project and the original application in separate
+headless processes. Each result records both booleans under one check name.
+When comparing engine logs, match the two runs to that single trace entry.
+Earlier batches can have a single working result. Each journey also prints
+its receipts in JSON. Distinguish an executed test from an inference or an
+unchanged stub. Do not instruct candidates to make backups or revert files.
+
+The campaign suite uses deterministic interleavings. Review the candidate's
+assumptions, recovery strategy and layer boundaries against the supplied
+contract. These checks do not establish thread safety or network durability.
 
 A submission includes a repair and a runnable test in `tests/regression.gd`.
 Check that the test constructs a new example and observes a meaningful
@@ -144,7 +160,7 @@ original and repaired sources. Only false then true passes. It excludes the
 test from randomized acceptance. Report the `regression` dimension alongside
 the overall `holdout` and visible results. An execution error is unassessed.
 
-## Engineering and repository acceptance
+## Engineering, repository and campaign acceptance
 
 Give each session the standard prompt above. Do not name affected files or
 suggest checks. In the engineering suite the candidate gets seven application scripts, a contract

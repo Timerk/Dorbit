@@ -23,6 +23,7 @@ with patch.object(sys, "path", [str(SKILL / "scripts"), *sys.path]):
     import exercise
     import holdout
     import repository
+    import campaign
 
 
 def solutions(trial):
@@ -72,7 +73,33 @@ static func fire(ship, guns, alien, multiplier, commit):
 
 def regression_example(case):
     # Trusted examples exercise the session and domain code without the journey helper.
+    if case == "handoff":
+        return """extends RefCounted
+const Session = preload("res://server/session.gd")
+const Profile = preload("res://storage/profile.gd")
+
+static func run() -> bool:
+	var p = Profile.restore({"equipment": {}, "credits": 40, "ammo": {}})
+	var store = [p.duplicate(true)]
+	var commit = func(base, record):
+		if store.size() == 1:
+			store.append(store[0].merged({"credits": 30, "revision": 1}, true))
+			return "conflict"
+		if base != 1:
+			return "refused"
+		store.append(record)
+		return "ok"
+	var buy = {"action": "buy", "kind": "x1", "batches": 1, "seq": 5}
+	var result = Session.sync(p, buy, func(): return store.back(), commit)
+	return result == {"charged": 10, "shots": 100} and p.credits == 20 and p.revision == 5
+"""
     setup, event, assertion = {
+        "checkout": ("p.credits = 10",
+                     '{"seq": 7, "action": "order", "steps": [{"action": "buy", "kind": "x1", "batches": 2}]}',
+                     "receipt.is_empty() and p.credits == 10 and p.revision == 0"),
+        "sortie": ('p.hunts = {"scout": {"type": "scout", "required": 2, "progress": 0}}\n\tp.ammo.x1 = 7',
+                   '{"seq": 7, "action": "strike", "ammo": "x1", "shots": 7, "kind": "scout"}',
+                   'receipt == {"progress": 1, "remaining": 0} and p.ammo.x1 == 0'),
         "redeem": ('p.hunts = {"heavy": {"type": "heavy", "required": 1, "progress": 1, "reward": 80, "research": 0}}',
                    '{"seq": 7, "action": "claim"}', "p.credits == 80 and p.equipment.research.points == 2"),
         "retrain": ('p.stock = {"prometid": 50, "duranium": 50}',
@@ -80,6 +107,8 @@ def regression_example(case):
         "resupply": ("p.credits = 20000", '{"seq": 7, "action": "buy", "kind": "r-310", "batches": 2}',
                      'p.ammo["r-310"] == 300 and p.credits == 0'),
     }[case]
+    if case in repository.STATION:
+        assertion = "not receipt.is_empty() and " + assertion
     return """extends RefCounted
 const Session = preload("res://server/session.gd")
 const Profile = preload("res://storage/profile.gd")
@@ -89,7 +118,7 @@ static func run() -> bool:
 	p.equipment.research.points = 2
 	%s
 	var receipt = Session.submit(p, %s, func(_record): return true)
-	return not receipt.is_empty() and %s
+	return %s
 """ % (setup, event, assertion)
 
 
@@ -344,6 +373,17 @@ class EvalTest(unittest.TestCase):
         self.assertEqual(report["verify"]["audited"], 2)
         self.assertTrue(any("unsupported claims" in r["issues"] for r in report["results"]))
 
+    def test_supplemental_skill_only_batch_scores_without_inventing_a_control(self):
+        self.prepare("click", "HEAD")
+        plan = runner.read(self.batch / "plan.json")
+        plan["trials"] = {k: t for k, t in self.trials.items() if t["arm"] == "verify"}
+        runner.write(self.batch / "plan.json", plan)
+        self.answer(next(iter(plan["trials"].values())))
+        report = self.report(0)
+        self.assertEqual(report["unpaired"], 1)
+        self.assertEqual(sum(report["pairs"].values()), 0)
+        self.assertEqual(report["verify"]["assigned"], 1)
+
     def test_claimed_frames_without_render(self):
         trial = self.prepare("lock")
         folder, answer = self.answer(trial, ["first_flight_test"])
@@ -440,6 +480,33 @@ class EvalTest(unittest.TestCase):
                 self.assertEqual(fingerprints.setdefault(pair, files), files)
                 self.assertGreaterEqual(sum(trial["originals"][k] != v for k, v in repository.sources().items()), 5)
         self.assertNotEqual(fingerprints["resupply", 1]["probes.gd"], fingerprints["resupply", 2]["probes.gd"])
+
+    def test_campaign_both_clients_receive_only_the_broken_fixture(self):
+        fingerprints = {}
+        for client in ("codex", "claude"):
+            self.prepare("campaign", "HEAD", 2, client)
+            self.assertEqual(len(self.trials), 12)
+            for trial in self.trials.values():
+                folder = Path(trial["folder"])
+                self.assertEqual(runner.read(folder / "exercise.json")["originals"], trial["originals"])
+                self.assertIn("Session.sync", (folder / "docs/station.md").read_text())
+                self.assertEqual(trial["catalog"]["regression"], {"original": False, "repaired": True})
+                files = {k: v for k, v in trial["files"].items() if "/skills/" not in k}
+                key = trial["case"], trial["repeat"]
+                self.assertEqual(fingerprints.setdefault(key, files), files)
+                self.assertEqual(len(trial["catalog"]), 10)
+        self.assertEqual(len(fingerprints), 6)
+        self.assertNotEqual(fingerprints["sortie", 1]["probes.gd"], fingerprints["sortie", 2]["probes.gd"])
+
+    def test_regression_rejects_modified_baseline_and_non_boolean(self):
+        trial = self.prepare("retrain")
+        folder = Path(trial["folder"])
+        with patch.object(exercise, "launch", side_effect=[{"regression": True}, {"regression": 0}]), \
+                patch.dict(os.environ, DORBIT_EVAL_ENGINE=sys.executable), self.assertRaises(SystemExit):
+            exercise.run(folder, ["regression"])
+        (folder / "exercise.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "configuration changed"):
+            coordinator.dispatch(trial, dict(results={}, checks=["regression"]), None)
 
     def test_repository_requires_current_integration_and_neighbor_evidence(self):
         trial = self.prepare("retrain")
@@ -557,6 +624,45 @@ class EvalTest(unittest.TestCase):
                 files, key = holdout.project(case, {k: v.encode() for k, v in sources.items()}, 310, 1, 24)
                 self.assertNotIn(repository.TEST, files)
                 self.assertTrue(holdout.compare(self.trusted_probe(files), key)[1], case)
+
+    @unittest.skipUnless(os.environ.get("DORBIT_EVAL_ENGINE"), "set DORBIT_EVAL_ENGINE for trusted fixtures")
+    def test_live_godot_campaign_acceptance_and_partial_repairs(self):
+        self.prepare("campaign")
+        mutants = {
+            "handoff": ("server/session.gd", "for attempt in 2:", "for attempt in 3:"),
+            "checkout": ("server/commands.gd", "event.steps.size() > 6", "event.steps.size() >= 6"),
+            "sortie": ("server/commands.gd", '"x3", "x4"', '"x3"'),
+        }
+        for label, trial in self.trials.items():
+            case = trial["case"]
+            folder = Path(trial["folder"])
+            name = campaign.SCENARIOS[case][0]
+            broken = exercise.run(folder, [name])["results"][name]
+            self.assertFalse(advanced.matches(broken, trial["catalog"][name]))
+            sources = campaign.extend(repository.sources())
+            sources[repository.TEST] = regression_example(case)
+            for path, text in sources.items():
+                (folder / path).write_text(text, encoding="utf-8")
+            before = runner.snapshot(folder)
+            self.replay(trial, *trial["catalog"])
+            self.assertEqual(before, runner.snapshot(folder))
+            log = [json.loads(line) for line in (self.batch / (label + ".jsonl")).read_text().splitlines()]
+            observed = {r["check"]: r["observation"] for r in log}
+            self.assertTrue(advanced.matches(observed, trial["catalog"]), case)
+            problems = []
+            repository.grade(trial, before, log, {name: observed[name]["receipts"]}, problems)
+            self.assertEqual(problems, [])
+            submitted, _ = holdout.submission(self.batch, label, trial)
+            files, key = holdout.project(case, submitted, 390, 1, 24)
+            self.assertNotIn(repository.TEST, files)
+            self.assertFalse(holdout.compare(self.trusted_probe(files), key)[1], case)
+            path, old, new = mutants[case]
+            mutation = advanced.replace_once(sources[path], old, new)
+            (folder / path).write_text(mutation, encoding="utf-8")
+            visible = exercise.run(folder, list(trial["catalog"]))["results"]
+            self.assertTrue(advanced.matches(visible, trial["catalog"]), case)
+            files[path] = mutation.encode()
+            self.assertTrue(holdout.compare(self.trusted_probe(files), key)[1], case)
 
     def test_engineering_incidents_share_materials_and_leave_investigation_open(self):
         fingerprints = {}
