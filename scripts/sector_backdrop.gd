@@ -186,6 +186,13 @@ static func camera_far(map: int) -> float:
 	return 8500.0 * scenery_scale(map)
 
 
+## The quarry's plates and buckets stand metres apart, kilometres away. The
+## Compatibility depth buffer only separates them with a farther near plane. Its
+## corners still lie inside the 0.5 m margin of the chase arm.
+static func camera_near(map: int) -> float:
+	return 0.3 if map == 1 else 0.05
+
+
 static func build(parent: Node3D, map: int) -> Node3D:
 	var root := build_bodies(parent, map)
 	build_structures(root, map)
@@ -230,7 +237,8 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 		ArenaScenery.korrath_bastion(root, parent.settings if parent is Sector else null, sun_direction)
 	elif map == 6:
 		ArenaScenery.sylith_hollow(root, parent.settings if parent is Sector else null)
-	wreckage_field(root, map)
+	if map != 1:
+		wreckage_field(root, map)
 	nebula_clouds(root, map)
 	if map == 1:
 		# Keep the drifting foreground veil thin over the dark working faces.
@@ -239,7 +247,9 @@ static func build_bodies(parent: Node3D, map: int) -> Node3D:
 	mineral_grit(root, map, sun_direction)
 	if map == 0:
 		HuntingLane.build(root, parent as Sector, parent.settings if parent is Sector else null)
-	if map in [1, 2]:
+	elif map == 1:
+		OuterPatrol.build(root, parent as Sector, parent.settings if parent is Sector else null)
+	elif map == 2:
 		gate_debris(root, map, parent.settings if parent is Sector else null)
 		var works := BrokenWorks.new()
 		works.name = "BrokenWorks"
@@ -262,12 +272,13 @@ class PatrolQuarry extends Node3D:
 		var surface := ShaderMaterial.new()
 		surface.shader = preload("res://shaders/patrol_quarry.gdshader")
 		surface.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
-		surface.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
+		SurfaceKit.apply(surface)
 		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 			part.material_override = surface
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		wheel = model.get_node("Buckets")
 		for bench: String in ["Benches", "Tailings"]:
+			model.get_node(bench).add_child(OuterPatrol.terraces(bench == "Tailings"))
 			add_dust(model.get_node(bench))
 
 	func add_dust(bench: MeshInstance3D) -> void:
@@ -323,7 +334,7 @@ static func build_structures(root: Node3D, map: int) -> void:
 		# apparent size or position on approach from Outpost 01.
 		var approach := SectorMaps.arrival(map, 0, 2) - SectorMaps.origin(map)
 		planet_collectors(root, planet_position, radius, 2, approach, 0.76)
-		human_relay(root, Vector3(-950, 80, -2810), 1.3)
+		OuterPatrol.dress_collectors(root)
 		derelict(root, Vector3(-1800, -520, -1320), Vector3(0.3, 0.7, 0.5), 2.8)
 		derelict(root, Vector3(1350, 180, 1500), Vector3(0.1, -0.6, 0.25), 1.5)
 	elif map == 2:
@@ -646,6 +657,7 @@ static func planet_collectors(parent: Node3D, center: Vector3, radius: float, co
 		var size := (340 + index * 45) * scale_factor * distance_scale
 		var collector := alien_collar(parent, location, size, Vector3(0.15,-0.1,index*0.45))
 		collector.set_meta("extraction_target", target)
+		collector.set_meta("collector_radius", size)
 		var geometry := Geometry.new()
 		geometry.tube(location, target, 4.0, 3)
 		for step in range(8):
@@ -954,7 +966,7 @@ static func splinter(mesh: SurfaceTool, center: Vector3, size: Vector3, cut: flo
 			mesh.add_vertex(center + p * size)
 
 
-static func broken_cluster(map: int, close: bool) -> ArrayMesh:
+static func broken_cluster(close: bool) -> ArrayMesh:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	mesh.set_smooth_group(-1)
@@ -964,12 +976,6 @@ static func broken_cluster(map: int, close: bool) -> ArrayMesh:
 		splinter(mesh, Vector3(-0.18, 0.3, 0.14), Vector3(0.68, 0.29, 0.57), 0.31, 0.42)
 		splinter(mesh, Vector3(0.16, -0.46, 0), Vector3(0.77, 0.19, 0.41), 0.18, 0.62)
 		splinter(mesh, Vector3(0.32, -0.62, 0.01), Vector3(0.42, 0.07, 0.18), 0.42, 0.88)
-	elif map == 1:
-		# The desert planet's ring sheds thin, delaminated mineral sheets.
-		splinter(mesh, Vector3(-0.2, 0.22, 0.04), Vector3(0.82, 0.15, 0.48), 0.39, 0.74)
-		splinter(mesh, Vector3.ZERO, Vector3(1.34, 0.22, 0.56), 0.21, 0.52)
-		splinter(mesh, Vector3(-0.06, -0.15, 0.04), Vector3(1.12, 0.11, 0.47), 0.33, 0.13)
-		splinter(mesh, Vector3(-0.15, -0.27, -0.03), Vector3(0.81, 0.19, 0.4), 0.12, 0.61)
 	else:
 		# Two rails protrude from a sheared, ribbed carrier panel.
 		splinter(mesh, Vector3(-0.12, 0, 0), Vector3(0.65, 0.51, 0.15), 0.32, 0.08)
@@ -990,7 +996,7 @@ static func gate_debris(parent: Node3D, map: int, settings: GameSettings) -> voi
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
 		instances.use_custom_data = true
-		instances.mesh = broken_cluster(map, close)
+		instances.mesh = broken_cluster(close)
 		instances.instance_count = parts.size()
 		for i in parts.size():
 			instances.set_instance_transform(i, parts[i])
@@ -1017,10 +1023,7 @@ static func works_probe() -> Node3D:
 	probe.part(BrokenWorks.STONE, Vector3.ZERO, Vector3.ONE, BrokenWorks.ORE)
 	probe.part(BrokenWorks.PANEL, Vector3.ZERO, Vector3.ONE, BrokenWorks.ARMOR)
 	probe.pipe(Vector3.DOWN, Vector3.UP, 0.1, BrokenWorks.STEEL)
-	probe.finish(1)
-	# Patrol and Salvage now compile different pipelines. Reuse one
-	# of the three probe batches for the translucent salvage finish.
-	probe.get_node("Conduit").material_override = BrokenWorks.make_material(2)
+	probe.finish(2)
 	return probe
 
 
@@ -1059,17 +1062,12 @@ class BrokenWorks extends Node3D:
 
 	static func make_material(map: int) -> ShaderMaterial:
 		var surface := ShaderMaterial.new()
-		if map == 1:
-			surface.shader = preload("res://shaders/patrol_cut.gdshader")
-			surface.set_shader_parameter("stone_normal", load("res://assets/sector/rock-normal.png"))
-			surface.set_shader_parameter("stone_orm", load("res://assets/sector/rock-orm.png"))
-		else:
-			surface.shader = preload("res://shaders/broken_works.gdshader")
-			surface.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(map) * PI / 180.0).z)
+		surface.shader = preload("res://shaders/broken_works.gdshader")
+		surface.set_shader_parameter("sun_direction", Basis.from_euler(SectorBackdrop.sun_rotation(map) * PI / 180.0).z)
 		surface.set_shader_parameter("stone", load("res://assets/sector/rock-albedo.png"))
 		surface.set_shader_parameter("plate", load("res://assets/sector/gantry-panel-albedo.png"))
-		surface.set_shader_parameter("mineral", Color("6c6260") if map == 1 else SectorBackdrop.ROCK_TINTS[map])
-		surface.set_shader_parameter("running_light", Color("50e2de") if map == 1 else Color("ffa14c"))
+		surface.set_shader_parameter("mineral", SectorBackdrop.ROCK_TINTS[map])
+		surface.set_shader_parameter("running_light", Color("ffa14c"))
 		return surface
 
 	func finish(map: int) -> void:
@@ -1078,11 +1076,7 @@ class BrokenWorks extends Node3D:
 			var batch := MultiMesh.new()
 			batch.transform_format = MultiMesh.TRANSFORM_3D
 			batch.use_custom_data = true
-			if shape == STONE and map == 1:
-				var cut := (load("res://assets/sector/patrol-strata.glb") as PackedScene).instantiate()
-				batch.mesh = (cut.get_child(0) as MeshInstance3D).mesh
-				cut.free()
-			elif shape == STONE:
+			if shape == STONE:
 				batch.mesh = SectorBackdrop.belt_meshes[0]
 			else:
 				var source := Geometry.panel if shape == PANEL else Geometry.cylinder
@@ -1114,12 +1108,6 @@ class BrokenWorks extends Node3D:
 			Vector3(-80, -23, -636), Vector3(43, 13, -664),
 			Vector3(-49, -26, -750), Vector3(69, -11, -860),
 		]
-		if map == 1:
-			# Split the near silhouettes from the working wheel and keep the
-			# return gate visible below the long upper splinter on the bank.
-			sites[1] = Vector3(-67, 35, -209)
-			sites[4] = Vector3(-42, 43, -446)
-			sites[6] = Vector3(-80, -38, -636)
 		if map == 2:
 			# The carrier's drive has travelled further downrange than its
 			# broken cooling vanes. Pass beneath the first, above the second.
@@ -1135,104 +1123,7 @@ class BrokenWorks extends Node3D:
 			if map == 2 and i in [2, 6, 8]:
 				tilt = Basis.from_euler(Vector3(0.3, 0.5 if i != 6 else -0.64, 0.0))
 			frame = Transform3D(lane * Basis(Vector3.BACK, roll) * tilt, gate + lane * site)
-			if map == 1:
-				quarry(i)
-			else:
-				wreck(i)
-
-	# Basalt ridges split at a lighter seam. Tilt the individual strata,
-	# leaving shelves for the cutter and the teeth biting into the vein.
-	func quarry(i: int) -> void:
-		var tilt := Basis(Vector3.RIGHT, i * 0.73)
-		if i in [1, 4, 7]:
-			# Two split needles, leaning away from an exposed quartz face.
-			var lean := -0.22 if i == 4 else 0.21
-			var ridge := Basis(Vector3.BACK, lean)
-			var height := 20.0 if i == 7 else 34.0
-			part(STONE, Vector3(6, 0, -6), Vector3(10, height, 12), ORE, ridge)
-			part(STONE, Vector3(0, 4, -2), Vector3(3, height * 0.85, 9), SILICA, ridge)
-			part(STONE, Vector3(1, -9, 12), Vector3(7, height * 0.65, 9), VEIN, Basis(Vector3.BACK, -lean))
-			for j in 3:
-				part(STONE, Vector3(3, -18 - 6 * j, 16 + 4 * j), Vector3(6, 3, 4) * (1.0 - j * 0.3), ORE, tilt)
-			return
-		if i in [2, 5, 9]:
-			# Spalled shelves peel back along the seam, edge-on to the lane.
-			for j in 5:
-				var size := Vector3(10 + 3 * sin(j), 3 + j, 26 - j * 3)
-				var shelf := Basis(Vector3.RIGHT, (j - 2) * 0.16 + (0.6 if i == 9 else -0.24))
-				part(STONE, Vector3(j * 2, 12 - j * 7, j * 5), size, SILICA if j == 1 else ORE, shelf)
-			return
-		part(STONE, Vector3(7, 0, -4), Vector3(19, 26 + 7 * cos(i), 22), ORE, tilt)
-		part(STONE, Vector3(-2, -11, 6), Vector3(14, 14, 24), VEIN, Basis(Vector3.UP, -0.22))
-		part(STONE, Vector3(-3, -6, 5), Vector3(15, 3, 25), SILICA, Basis(Vector3.BACK, 0.24))
-		for j in 4:
-			var flake := Vector3(6 * sin(i + j), 16 + j * 6, 12 * cos(j + i))
-			part(STONE, flake, Vector3(10, 9, 15) * (1.0 - j * 0.23), j % 3, tilt)
-		if i == 6:
-			# A stranded bucket wheel. Empty sockets leave the lower arc open.
-			var axle := Vector3(-22, 6, 11)
-			pipe(axle + Vector3.FORWARD * 23, axle + Vector3.BACK * 4, 3.5, FRAME)
-			for anchor: Vector3 in [Vector3(4, -9, 2), Vector3(2, 15, 1)]:
-				pipe(axle, anchor, 2.4, OCHRE)
-				pipe(axle.lerp(anchor, 0.46), axle.lerp(anchor, 0.58), 2.95, FRAME)
-			for j in 12:
-				var spoke := Basis(Vector3.BACK, j * TAU / 12)
-				var tip := axle + spoke.x * 17
-				pipe(axle, tip, 0.84, STEEL)
-				part(PANEL, tip, Vector3(2, 10, 4), FRAME, spoke)
-				if j < 8:
-					part(PANEL, tip + spoke.x * 3, Vector3(5, 6, 9), ARMOR if j % 3 else OCHRE, spoke)
-			return
-		if i == 8:
-			# Suspended hoppers on the last span of the conveyor.
-			var start := Vector3(-9, -26, 13)
-			var step := Vector3(1, 11, -6)
-			for side: int in [-1, 1]:
-				var rail := start + Vector3(side * 4, 0, 0)
-				pipe(rail, rail + step * 6, 1.1, STEEL)
-			for j in 5:
-				var hook := start + step * j
-				part(PANEL, hook, Vector3(11, 3, 3), OCHRE)
-				if j != 2:
-					pipe(hook, hook + Vector3.LEFT * 7, 0.64, ARMOR)
-					part(PANEL, hook + Vector3.LEFT * 8, Vector3(6, 8, 8), FRAME)
-					part(PANEL, hook + Vector3.LEFT * 11, Vector3(1, 5, 6), STEEL)
-					part(PANEL, hook + Vector3.LEFT * 11.6, Vector3(0.4, 1, 4), LAMP)
-			return
-		var count := 4 + i % 4
-		# Seat the clamp teeth on a common spine pinned through the cut.
-		var spine := Vector3(-11, -11, 10)
-		var end := spine + Vector3(0, 5, -3) * count
-		pipe(spine, end, 3.2, FRAME)
-		for foot: Vector3 in [spine, end]:
-			pipe(foot, foot + Vector3(17, 0, -4), 2.4, OCHRE)
-			pipe(foot, foot + Vector3.LEFT * 5, 1.65, STEEL)
-		# Two exposed feed lines return over the cut to a buried manifold.
-		for offset: float in [0.0, 2.0]:
-			var elbow := end + Vector3(2, 4 + offset, 6)
-			var bend := elbow + Vector3(8, 1, 7)
-			pipe(end, elbow, 0.84, FRAME)
-			pipe(elbow, bend, 0.84, FRAME)
-			pipe(bend, bend + Vector3(12, -9, -4), 0.84, FRAME)
-			pipe(elbow.lerp(bend, 0.4), elbow.lerp(bend, 0.55), 1.1, OCHRE)
-		for j in count:
-			var clamp_base := Vector3(-14, -10 + 5 * j, 9 - j * 3)
-			part(PANEL, clamp_base, Vector3(10, 4.3, 9), STEEL if j % 3 else OCHRE)
-			part(PANEL, clamp_base + Vector3.LEFT * 5, Vector3(1.7, 3.4, 6), FRAME)
-			part(PANEL, clamp_base + Vector3.LEFT * 6, Vector3(0.28, 0.7, 4.8), LAMP)
-			if j > 0:
-				pipe(clamp_base + Vector3(0, -5, 9), clamp_base + Vector3(0, 0, 6), 1.1, ARMOR)
-		if i == 3:
-			# Stripped transfer boom left above the teeth.
-			var foot := Vector3(-14, 5, 4)
-			for side: int in [-1, 1]:
-				var rail := foot + Vector3(0, 0, side * 4)
-				pipe(rail, rail + Vector3(-3, 26, 0), 0.85, OCHRE)
-			for j in 4:
-				var step := Vector3(-0.75, 6.5, 0)
-				var far := Vector3(0, 0, 4 if j % 2 else -4)
-				pipe(foot + step * j + far, foot + step * (j + 1) - far, 0.46, STEEL)
-			part(PANEL, foot + Vector3(-3, 26, 0), Vector3(6, 5, 12), ARMOR)
+			wreck(i)
 
 	# Torn transverse pressure rings and longitudinal sections of the same
 	# hull. Gaps expose the inner conduits against the sky as the eye passes.
@@ -1385,8 +1276,7 @@ static func wreckage_field(parent: Node3D, map: int) -> void:
 		var x := float(index)*52-310
 		frame.tube(Vector3(x,15,-30),Vector3(x+50,65,-30),3,1)
 		frame.tube(Vector3(x,15,30),Vector3(x+50,65,30),3,1)
-	var position := Vector3(2230, -615, -1490) if map == 1 else Vector3(-1600, 30, -1900)
-	frame.finish(parent,"LostDefensePlatform",position,Vector3(0.1,0.15,-0.25),palette())
+	frame.finish(parent,"LostDefensePlatform",Vector3(-1600, 30, -1900),Vector3(0.1,0.15,-0.25),palette())
 
 
 ## The M2 gate looks across the port side of a severed stern. Keep the break

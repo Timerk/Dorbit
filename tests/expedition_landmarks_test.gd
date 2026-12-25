@@ -33,11 +33,11 @@ func _check_lighting(yard: Node3D, map: int) -> void:
 	if map == 1:
 		var rocks := 0
 		for child in yard.get_children():
-			for mesh: MeshInstance3D in child.find_children("*", "MeshInstance3D", true, false):
+			if child is MeshInstance3D and child.name.begins_with("Sandstone"):
 				rocks += 1
-				var ore := mesh.material_override as StandardMaterial3D
-				if not ore or not ore.uv1_triplanar or not ore.normal_enabled:
-					push_error("Extraction rock lost its projected relief")
+				var ore := child.material_override as ShaderMaterial
+				if not ore or ore.shader != preload("res://shaders/sandstone.gdshader") or not ore.get_shader_parameter("relief") is Texture2D:
+					push_error("Extraction rock lost its sculpted relief")
 					failures += 1
 		if rocks < 2:
 			push_error("Missing captured asteroid")
@@ -97,7 +97,10 @@ func _run() -> void:
 								for j in batch.instance_count:
 									_check(batch.get_instance_transform(j) * batch.mesh.get_aabb(), map)
 						elif node != body:
-							for mesh in node.find_children("*", "MeshInstance3D", true, false):
+							var parts: Array[Node] = node.find_children("*", "MeshInstance3D", true, false)
+							if node.name.begins_with("Sandstone"):
+								parts.append(node)
+							for mesh in parts:
 								var rock_bounds := AABB(mesh.global_position, Vector3.ZERO)
 								for vertex in mesh.mesh.get_faces():
 									rock_bounds = rock_bounds.expand(mesh.global_transform * vertex)

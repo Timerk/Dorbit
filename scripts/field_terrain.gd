@@ -68,16 +68,14 @@ static func _veins(field: Node3D, visuals: bool) -> void:
 	var batches: Array[MultiMesh] = []
 	if visuals:
 		for variant in 3:
-			var source := (load("res://assets/sector/asteroid-%d.glb" % variant) as PackedScene).instantiate()
 			var batch := MultiMesh.new()
 			batch.transform_format = MultiMesh.TRANSFORM_3D
-			batch.mesh = (source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+			batch.mesh = OuterPatrol.body(OuterPatrol.PHYSICAL[variant])
 			batch.instance_count = VEINS.size()*RADII.size()/3
-			source.free()
 			batches.append(batch)
 			var node := MultiMeshInstance3D.new()
 			node.multimesh = batch
-			node.material_override = SectorVisuals.asteroid_surface(1, variant)
+			node.material_override = OuterPatrol.surface(OuterPatrol.PHYSICAL[variant], true)
 			field.add_child(node)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 32377

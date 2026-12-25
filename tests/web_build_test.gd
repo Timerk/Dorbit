@@ -184,6 +184,11 @@ func check_reducer() -> void:
 	var surface_path := "res://assets/aliens/scout-surface.png"
 	var surface := reducer.customize(load(surface_path), surface_path) as Texture2D
 	check(surface != null and surface.get_width() == Reducer.MAX_MODEL_TEXTURE, "Baked alien surfaces shrink to the web limit")
+	for relief: Array in [["bench-normal.webp", 1024], ["boulder-a-normal.webp", 512], ["sandstone-albedo.webp", 1024]]:
+		var sculpted := load(OuterPatrol.ART + str(relief[0])) as Texture2D
+		var half := reducer.customize(sculpted, OuterPatrol.ART + str(relief[0])) as Texture2D
+		check(half != null and half.get_width() == relief[1] and half.get_image().get_format() == sculpted.get_image().get_format()
+			and half.get_image().has_mipmaps(), "%s ships at half size in its own format" % relief[0])
 	check(reducer.customize(albedo) == first, "A shared texture is encoded only once per export")
 	var shrunk_normal := reducer.customize(normal) as PortableCompressedTexture2D
 	check(shrunk_normal != null and shrunk_normal.get_image().get_format() == normal.get_image().get_format(), "Normal maps stay two-channel")

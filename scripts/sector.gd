@@ -1196,11 +1196,12 @@ func build_map_visuals(map: int) -> void:
 		for index in map_terrain[map].get_child_count():
 			var body := map_terrain[map].get_child(index) as StaticBody3D
 			var radius := (body.get_child(0).shape as SphereShape3D).radius
-			var model := SectorVisuals.asteroid_model(index % 3)
+			var model := OuterPatrol.physical_rock(index, radius) if map == 1 else SectorVisuals.asteroid_model(index % 3)
 			model.position = body.position
 			model.scale = Vector3.ONE * radius
 			model.rotation = Vector3(index*0.71, index*1.13, index*0.37)
-			SectorVisuals.apply_surface(model, surfaces[index % 3])
+			if map != 1:
+				SectorVisuals.apply_surface(model, surfaces[index % 3])
 			rocks.add_child(model)
 	if not GalaxyGates.is_arena(map):
 		var field := site_node(self, "Field%d" % map, Vector3.ZERO)
@@ -1261,6 +1262,7 @@ func activate_map(map: int) -> void:
 	SectorBackdrop.activate(self, map)
 	RenderPipeline.configure_planet_light(self, SectorBackdrop.THEMES[map])
 	player.camera.far = SectorBackdrop.camera_far(map)
+	player.camera.near = SectorBackdrop.camera_near(map)
 
 
 # Shows an Outpost 01 galaxy gate only while the server reports its run open.

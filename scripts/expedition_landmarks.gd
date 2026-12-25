@@ -24,6 +24,8 @@ var stage: int
 var signal_color: Color
 var mount := Transform3D.IDENTITY
 var batches := [[], [], [], []]
+## Outer Patrol wears the plated machinery finish. See patrol_works.gdshader.
+var worked := false
 
 
 static func build(parent: Node3D, map_id: int, stage: int, visuals: bool) -> void:
@@ -44,6 +46,7 @@ static func build(parent: Node3D, map_id: int, stage: int, visuals: bool) -> voi
 static func decorate(parent: Node3D, map_id: int, stage: int) -> void:
 	var yard := ExpeditionLandmarks.new()
 	yard.stage = stage
+	yard.worked = map_id == 1
 	yard.signal_color = [FIRE, LAMP, ICE, Color("ff263e80")][stage]
 	match map_id:
 		0: yard._watch()
@@ -155,11 +158,15 @@ func _beam(a: Vector3, b: Vector3, width: float, paint: Color, shape := BLOCK) -
 
 func _finish(parent: Node3D) -> void:
 	var surface := ShaderMaterial.new()
-	surface.shader = preload("res://shaders/expedition_panel.gdshader")
-	surface.set_shader_parameter("panels", load("res://assets/sector/gantry-panel-albedo.png"))
-	surface.set_shader_parameter("weather", load("res://assets/sector/freighter-panel-albedo.png"))
-	surface.set_shader_parameter("plating", load("res://assets/sector/outpost-01_pearl.png"))
-	surface.set_shader_parameter("relief", load("res://assets/sector/outpost-01_normal.png"))
+	if worked:
+		surface.shader = preload("res://shaders/patrol_works.gdshader")
+		SurfaceKit.apply(surface)
+	else:
+		surface.shader = preload("res://shaders/expedition_panel.gdshader")
+		surface.set_shader_parameter("panels", load("res://assets/sector/gantry-panel-albedo.png"))
+		surface.set_shader_parameter("weather", load("res://assets/sector/freighter-panel-albedo.png"))
+		surface.set_shader_parameter("plating", load("res://assets/sector/outpost-01_pearl.png"))
+		surface.set_shader_parameter("relief", load("res://assets/sector/outpost-01_normal.png"))
 	surface.set_shader_parameter("fault", 1.0 if stage == 3 else 0.0)
 	for id in batches.size():
 		var parts: Array = batches[id]
@@ -321,9 +328,6 @@ func _clamp(index: int) -> void:
 
 func _mine(parent: Node3D) -> void:
 	# Two ore bodies held by a common processing trestle.
-	# Source asteroids rely on triplanar texture projection, like the outer belt.
-	var ore := SectorVisuals.asteroid_surface(1, 2)
-	ore.uv1_scale = Vector3.ONE * 1.65
 	for s: int in [-1, 1]:
 		mount = Transform3D.IDENTITY
 		_truss(Vector3(-286, -201, s*26), Vector3(286, -201, s*26), Y*22, 24, BRASS)
@@ -339,12 +343,10 @@ func _mine(parent: Node3D) -> void:
 					_beam(rail+X*edge+Z*s*4, rail+X*edge+Y*43+Z*s*4, 4, BRASS)
 				_part(rail+Y*43+Z*s*6, Vector3(30, 2, 1), LAMP)
 			_part(rail-Y*37, Vector3(25, 9, 8), VOID if j%4 else STEEL)
-		var rock := (load("res://assets/sector/asteroid-%d.glb" % (1+s)) as PackedScene).instantiate() as Node3D
+		var rock := OuterPatrol.physical_rock(1+s, 1.0)
 		rock.position = Vector3(s*289, -65, 0)
-		rock.scale = Vector3(188, 193, 184)
-		rock.rotation = Vector3(0.6, s*1.1, 0.3)
-		for mesh in rock.find_children("*", "MeshInstance3D", true, false):
-			mesh.material_override = ore
+		rock.scale = Vector3(148, 138, 138)
+		rock.rotation = Vector3(0.12, s*1.1, 0.1)
 		parent.add_child(rock)
 		var base := Transform3D(Basis.IDENTITY, X*s*289)
 		mount = base

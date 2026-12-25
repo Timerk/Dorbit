@@ -406,7 +406,10 @@ func check_salvage_approach(backdrop: Node3D) -> void:
 func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 	var rock_root := flight.get_node("Asteroid0" if map == 0 else "Map%dRocks" % (map + 1))
 	var rock := rock_root.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-	# Outpost 01 has its own modelled basalt. The other maps share one rock set.
+	if map == 1:
+		check_patrol_art(flight, backdrop, rock)
+		return
+	# Outpost 01 and Outer Patrol have their own stone. The other maps share one rock set.
 	var grain: Texture2D
 	var surface := rock.material_override as StandardMaterial3D
 	if map == 0:
@@ -433,12 +436,13 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		"Local fragments reuse the sector rock grain")
 	check(not ArenaScenery.SCATTER.has(map) or grit_surface.get_shader_parameter("scatter") == ArenaScenery.SCATTER[map],
 		"Loose mineral in a gate arena picks up the glow of its gas")
-	check(grit_surface.get_shader_parameter("close_chips") == (map in [1, 2]),
-		"Only Outer Patrol and Debris Fields use the close chip layer")
-	check(backdrop.has_node("SplitCrags") == (map in [1, 2]) and backdrop.has_node("StrippedDebris") == (map in [1, 2])
-		and backdrop.has_node("BrokenWorks") == (map in [1, 2]),
-		"Only the occupied mineral fields have loose debris along gate lanes")
-	if map in [1, 2]:
+	check(grit_surface.get_shader_parameter("close_chips") == (map == 2),
+		"Of the maps with shared rock, only Debris Fields uses the close chip layer")
+	check(backdrop.has_node("SplitCrags") == (map == 2) and backdrop.has_node("StrippedDebris") == (map == 2)
+		and backdrop.has_node("BrokenWorks") == (map == 2),
+		"Only Debris Fields has loose wreckage along its gate lanes")
+	check(not backdrop.has_node("OuterPatrol"), "Only Outer Patrol has the sandstone quarry")
+	if map == 2:
 		for layer: Node3D in [backdrop.get_node("SplitCrags"), backdrop.get_node("StrippedDebris"), backdrop.get_node("BrokenWorks")]:
 			check(layer.global_transform.is_equal_approx(Transform3D(Basis.IDENTITY, SectorMaps.origin(map))),
 				"%s stays aligned with the gate lane in flight metres" % layer.name)
@@ -490,6 +494,34 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 			and belt_finish.roughness_texture == surface.roughness_texture
 			and belt_finish.metallic_texture == surface.metallic_texture,
 			"Belt rocks retain the shared detail normal and packed mineral finish")
+
+
+## Outer Patrol draws its rocks, loose grit and belt in quarried sandstone.
+## tests/outer_patrol_test.gd covers the composed scenery itself.
+func check_patrol_art(flight: Sector, backdrop: Node3D, rock: MeshInstance3D) -> void:
+	var stone := rock.material_override as ShaderMaterial
+	check(stone != null and stone.shader == preload("res://shaders/sandstone.gdshader"), "M2 asteroids use the solid sandstone finish")
+	for map_name: String in ["stone", "stone_normal", "stone_mask", "relief", "wear"]:
+		check(stone.get_shader_parameter(map_name) is Texture2D, "M2 sandstone has its %s texture" % map_name)
+	check(rock.mesh.get_faces().size() <= 5000 * 3, "Foreground rock geometry fits its authoring budget")
+	check(backdrop.has_node("OuterPatrol") and not backdrop.has_node("BrokenWorks") and not backdrop.has_node("SplitCrags"),
+		"The composed quarry replaces the generic lane debris")
+	var grit := backdrop.get_node("MineralGrit") as MultiMeshInstance3D
+	var loose := grit.material_override as ShaderMaterial
+	check(grit.multimesh.mesh.get_faces().size() <= 100 * 3 and grit.multimesh.instance_count == SectorBackdrop.GRIT_GROUPS * 3
+		and grit.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "Loose sandstone shares one bounded shadowless batch")
+	check(loose.get_shader_parameter("stone") == stone.get_shader_parameter("stone") and loose.get_shader_parameter("mineral") == OuterPatrol.GRIT
+		and loose.get_shader_parameter("close_chips"), "Loose slivers come from the same amber stone")
+	check(grit.global_position == SectorMaps.origin(1) and grit.global_basis.is_equal_approx(Basis.IDENTITY)
+		and grit.custom_aabb.has_point(Vector3.RIGHT * Sector.MAP_RADIUS), "The slivers follow the sector to its flight boundary")
+	check((flight.get_node("Sun") as DirectionalLight3D).basis.z.is_equal_approx(loose.get_shader_parameter("sun_direction"))
+		and (flight.get_node("Sun") as DirectionalLight3D).basis.z.is_equal_approx(stone.get_shader_parameter("sun_direction")),
+		"Sandstone and slivers face the sector sun")
+	check_mineral_passes(1, loose.get_shader_parameter("wrap_basis"))
+	for variant in 3:
+		var belt := backdrop.get_node("AsteroidBelt%d" % variant) as SectorBackdrop.BeltLayer
+		check(belt.multimesh.instance_count == 160 and belt.multimesh.mesh.get_faces().size() <= 320 * 3
+			and belt.material_override == OuterPatrol.rubble(true), "The belt around M2 is made of the same stone")
 
 
 func check_rock_surface(surface: StandardMaterial3D, map: int) -> void:
@@ -572,8 +604,6 @@ func check_lane_passes(flight: Sector, map: int, layer: SectorBackdrop.GateDebri
 
 
 func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) -> void:
-	check((works.material.shader == preload("res://shaders/patrol_cut.gdshader")) == (map == 1),
-		"Only Outer Patrol masks overlapping cutter parts during fades")
 	var source := SectorBackdrop.BrokenWorks.new()
 	source.populate(map)
 	var pivots := {}
@@ -603,7 +633,7 @@ func check_works(flight: Sector, map: int, works: SectorBackdrop.BrokenWorks) ->
 	for layer: MultiMeshInstance3D in probe.get_children():
 		warm = warm or (layer.material_override as ShaderMaterial).shader == works.material.shader
 	check(warm and BrowserWarmup.probe_factories.count(SectorBackdrop.works_probe) == 1,
-		"M%d warms its actual cutter shader behind the menu" % (map + 1))
+		"M%d warms its actual wreck shader behind the menu" % (map + 1))
 	probe.free()
 	var prior := flight.target
 	flight.target = flight.map_rosters[map].values()[0]
@@ -775,12 +805,22 @@ func check_collector_clearance(backdrop: Node3D, map: int) -> void:
 		var reach := 0.0
 		for part: MeshInstance3D in child.get_children():
 			var bounds: AABB = machine.transform * part.transform * part.get_aabb()
-			check(bounds.position.z > foreground, "Collector clears planet and dust on map %d" % map)
 			# Bound actual vertices so rotated panels don't inflate the clearance envelope.
 			var transform := machine.transform * part.transform
 			transform.origin -= machine.position
+			var gap := bounds.position.z - foreground
+			var limb := INF
 			for vertex: Vector3 in part.mesh.get_faces():
 				reach = maxf(reach, (transform * vertex).length())
+				if gap < 0.0:
+					# The stem reaches back past the limb's front plane. Measure
+					# to the sphere and to the tilted disc themselves.
+					var point := transform * vertex + machine.position
+					limb = minf(limb, point.distance_to(orbit.to_local(planet.global_position)) - (planet.mesh as SphereMesh).radius * planet.scale.x)
+					if ring != null:
+						var across := ring.transform.affine_inverse() * point
+						limb = minf(limb, maxf(absf(across.y), Vector2(across.x, across.z).length() - (ring.mesh as PlaneMesh).size.x * 0.5))
+			check(limb > 15.0, "Collector clears planet and dust on map %d" % map)
 		for other: Node3D in collectors:
 			check(machine.position.distance_to(other.position) > reach + collectors[other],
 				"Collector claws have independent clearance on map %d" % map)
@@ -907,11 +947,13 @@ func check_patrol_lighting(quarry: SectorBackdrop.PatrolQuarry) -> void:
 	swatch.material_override = quarry.wheel.material_override
 	swatch.position.x = -32.0
 	view.add_child(swatch)
-	var works := SectorBackdrop.BrokenWorks.new()
-	works.frame.origin.x = 32.0
-	works.part(SectorBackdrop.BrokenWorks.PANEL, Vector3.ZERO, Vector3(32, 32, 2), SectorBackdrop.BrokenWorks.STEEL)
-	works.finish(1)
-	view.add_child(works)
+	var plate := MeshInstance3D.new()
+	plate.mesh = quad
+	var cutter := OuterPatrol.machine("cutter", 0.3)
+	plate.material_override = cutter.material_override
+	cutter.free()
+	plate.position.x = 32.0
+	view.add_child(plate)
 	await RenderingServer.frame_post_draw
 	var lit := view.get_texture().get_image()
 	sun.visible = false
@@ -1012,8 +1054,8 @@ func check_background_bounds(node: Node, origin: Vector3, flight_radius: float, 
 			"Planet dust ring stays outside safe space")
 		check(node.global_position.distance_to(origin) + radius + flight_radius < camera_far,
 			"Planet dust ring stays in camera range from the opposite boundary")
-	elif node is HuntingLane:
-		# Deliberately inside safe space; hunting_lane_test covers its clearances.
+	elif node is HuntingLane or node is OuterPatrol:
+		# Deliberately inside safe space; their own tests cover the clearances.
 		return
 	elif node is MeshInstance3D:
 		var bounds: AABB = node.global_transform * node.get_aabb()
