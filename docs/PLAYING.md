@@ -1008,7 +1008,7 @@ playtesting; the test exercises transactions rather than travel time.
 
 ## Preview test credits
 
-On a preview server with test tools enabled, press **B** at Outpost 01 and choose
+On a preview server with test tools enabled, press **B** and choose
 **Preview: +100,000,000 CR**. You can repeat this when you need another
 shopping budget, without disconnecting or restarting the server. Credits save
 immediately, can buy normal equipment, and survive reconnects and restarts.
