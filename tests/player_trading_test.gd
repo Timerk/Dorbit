@@ -352,6 +352,7 @@ func run() -> void:
 		await capture(left, "player-trade-%d" % dimensions.x)
 	var toggle := menu.own_items.get_child(1) as CheckButton
 	await click(left, toggle)
+	check(menu.own_status.text == "UNSENT" and menu.own_total.text == menu.offer_total(menu.selected.size(), int(menu.credits.value)), "Trade totals track unsent local selections")
 	check(menu.dirty and menu.confirm_button.disabled, "Unsent item edits block confirmation")
 	await click(left, toggle)
 	await click(left, menu.update_button)

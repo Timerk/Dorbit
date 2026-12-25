@@ -18,6 +18,9 @@ var credits: SpinBox
 var other_credits: Label
 var own_status: Label
 var other_status: Label
+var own_total: Label
+var other_total: Label
+var rules: Label
 var status: Label
 var update_button: Button
 var confirm_button: Button
@@ -35,12 +38,13 @@ func _ready() -> void:
 	# The Hangar attaches the input blocker before this panel so it stays behind
 	# the controls for both drawing and input, without deferred orphan nodes.
 	visibility_changed.connect(func(): shade.visible = visible)
-	theme = StationUi.menu_theme()
-	StationUi.frame(self, Vector2(880, 610))
+	StationUi.frame(self, Vector2(1024, 688))
 	get_viewport().size_changed.connect(fit_window)
 	var rows := StationUi.rows(self, 18)
-	StationUi.header(rows, "PLAYER TRADE", "OUTPOST 01", 30)
-	partner = StationUi.text(rows, "Choose a pilot at Outpost 01.", 19)
+	var header := StationUi.header(rows, "PLAYER TRADE", "OUTPOST 01", 32)
+	partner = StationUi.text(StationUi.header_row(header), "Choose a pilot at Outpost 01.", 21)
+	partner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	partner.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var selection := HBoxContainer.new()
 	rows.add_child(selection)
 	pilots = OptionButton.new()
@@ -48,6 +52,7 @@ func _ready() -> void:
 	selection.add_child(pilots)
 	invite_button = StationUi.button(selection, "INVITE", invite)
 	refresh_button = StationUi.button(selection, "REFRESH PILOTS", func(): sector.session.combat.request_trade("snapshot"))
+	StationUi.primary(invite_button)
 	columns = HBoxContainer.new()
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_theme_constant_override("separation", 16)
@@ -56,21 +61,28 @@ func _ready() -> void:
 		var card := StationUi.card(columns)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.size_flags_stretch_ratio = 1.0
-		var content := StationUi.rows(card, 12)
-		StationUi.heading(content, "YOUR OFFER" if own else "THEIR OFFER", 20)
+		var content := StationUi.rows(card, 16)
+		var heading := HBoxContainer.new()
+		content.add_child(heading)
+		var title := StationUi.heading(heading, "YOUR OFFER" if own else "THEIR OFFER", 20)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var confirmation := UiKit.chip(heading, "Reviewing", Color.WHITE)
 		if own:
 			credits = SpinBox.new()
 			credits.min_value = 0
 			credits.max_value = PilotStore.MAX_CREDITS
 			credits.step = 1
 			credits.suffix = " CR"
+			credits.get_line_edit().select_all_on_focus = true
 			content.add_child(credits)
 			credits.value_changed.connect(func(_value: float): mark_dirty())
 			StationUi.text(content, "Select up to %d stored items." % PlayerTrading.MAX_ITEMS, 15, StationUi.MUTED)
 		else:
-			other_credits = StationUi.text(content, "0 CR", 22, StationUi.AMBER)
+			other_credits = UiKit.stat(content, "Credits", "0 CR", StationUi.AMBER, 22)
+			other_credits.get_parent().custom_minimum_size.y = 40
 			StationUi.text(content, "Review every item before confirming.", 15, StationUi.MUTED)
 		var scroll := ScrollContainer.new()
+		scroll.follow_focus = true
 		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		content.add_child(scroll)
@@ -78,30 +90,35 @@ func _ready() -> void:
 		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		list.add_theme_constant_override("separation", 6)
 		scroll.add_child(list)
-		var confirmation := StationUi.text(content, "Not confirmed", 17, StationUi.MUTED)
+		var total := UiKit.section(content, "Total")
 		if own:
+			own_total = total
 			own_items = list
 			own_status = confirmation
 		else:
+			other_total = total
 			other_items = list
 			other_status = confirmation
-	StationUi.text(rows, "Both pilots must confirm. Updating either offer clears both confirmations.", 16, StationUi.MUTED)
+	rules = StationUi.text(rows, "Both pilots must confirm. Updating either offer clears both confirmations.", 16, StationUi.MUTED)
 	status = StationUi.text(rows, "", 16, StationUi.AMBER)
 	var buttons := HBoxContainer.new()
 	rows.add_child(buttons)
+	StationUi.button(buttons, "CANCEL / CLOSE", close)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(spacer)
 	update_button = StationUi.button(buttons, "UPDATE OFFER", update_offer)
 	confirm_button = StationUi.button(buttons, "CONFIRM TRADE", confirm)
 	StationUi.primary(confirm_button)
 	# Mouse presses and focused ui_accept both begin with button_down.
 	confirm_button.button_down.connect(arm_confirmation)
-	StationUi.button(buttons, "CANCEL / CLOSE", close)
 	fit_window()
 	hide()
 	shade.hide()
 
 
 func fit_window() -> void:
-	StationUi.centered(self, Vector2(880, 610))
+	StationUi.centered(self, Vector2(1024, 688 if columns.visible else 230))
 
 
 func open() -> void:
@@ -225,6 +242,8 @@ func refresh() -> void:
 			if not item["ship"].is_empty(): continue
 			var check := CheckButton.new()
 			check.text = item_text(item)
+			check.custom_minimum_size.y = 46
+			check.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			check.icon = StationUi.texture(item["model"])
 			check.expand_icon = true
 			check.add_theme_constant_override("icon_max_width", 42)
@@ -236,24 +255,33 @@ func refresh() -> void:
 				mark_dirty())
 			own_items.add_child(check)
 		if own_items.get_child_count() == 0:
-			StationUi.text(own_items, "No stored equipment. Remove fitted items in the Hangar first.", 16, StationUi.MUTED)
+			UiKit.empty(own_items, "No stored equipment", "Remove fitted items in the Hangar first.")
 		clear_rows(other_items)
 		for item: Dictionary in state.get("other", {}).get("items", []):
 			var row := HBoxContainer.new()
 			other_items.add_child(row)
-			StationUi.art(row, item["model"], Vector2(42, 42)).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			var picture := TextureRect.new()
+			picture.custom_minimum_size = Vector2(50, 50)
+			picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			row.add_child(picture)
+			picture.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			StationUi.show_art(picture, item["model"], false)
 			var label := StationUi.text(row, item_text(item), 17)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			label.tooltip_text = ShipEquipment.EngineeringPanel.bonus(item)
 		if other_items.get_child_count() == 0:
-			StationUi.text(other_items, "No items offered", 16, StationUi.MUTED)
-		other_credits.text = StationShop.credits_text(state.get("other", {}).get("credits", 0)) + " CR"
+			UiKit.empty(other_items, "No items offered", "Check the credit offer above.")
+		other_credits.text = UiKit.credits(state.get("other", {}).get("credits", 0))
+		other_total.text = offer_total(state.get("other", {}).get("items", []).size(), state.get("other", {}).get("credits", 0))
 		last_state = state
 		last_revision = revision
 		rebuilding = false
 	partner.text = "Trading with %s" % state["partner"] if active else "Choose a pilot at Outpost 01."
 	pilots.get_parent().visible = not active
 	columns.visible = active
+	rules.visible = active
+	own_total.text = offer_total(selected.size(), int(credits.value))
 	var waiting := combat.trade_pending or combat.station_pending
 	var blocked := StationUi.blocker(sector)
 	invite_button.disabled = waiting or pilots.item_count == 0 or not blocked.is_empty()
@@ -266,15 +294,21 @@ func refresh() -> void:
 	confirm_button.visible = active and (joined or not state["inviter"])
 	confirm_button.text = "ACCEPT INVITATION" if not joined else "CONFIRM TRADE"
 	confirm_button.disabled = waiting or dirty or state.get("confirmed", false) or not blocked.is_empty()
-	own_status.text = "Confirmed" if state.get("confirmed", false) else "Not confirmed"
-	other_status.text = "Confirmed" if state.get("other_confirmed", false) else "Not confirmed"
-	own_status.modulate = Color("a7e277") if state.get("confirmed", false) else Color.WHITE
-	other_status.modulate = Color("a7e277") if state.get("other_confirmed", false) else Color.WHITE
-	var hint := "Update your offer to send these changes." if dirty else ("Waiting for invitation acceptance." if active and not joined else "")
+	own_status.text = "UNSENT" if dirty else ("CONFIRMED" if state.get("confirmed", false) else "UNCONFIRMED")
+	other_status.text = "CONFIRMED" if state.get("other_confirmed", false) else "UNCONFIRMED"
+	own_status.modulate = StationUi.AMBER if dirty else (FlightHud.GREEN if state.get("confirmed", false) else StationUi.MUTED)
+	other_status.modulate = FlightHud.GREEN if state.get("other_confirmed", false) else StationUi.MUTED
+	var hint := "Update your offer to send these changes." if dirty else ("Waiting for invitation acceptance." if active and not joined and state["inviter"] else "")
+	update_button.tooltip_text = "Change the credits or stored items to update your offer." if not dirty else hint
 	if state.get("confirmed", false): hint = "Waiting for the other pilot. Cancel to withdraw your confirmation."
 	if selected.size() > PlayerTrading.MAX_ITEMS: hint = "Select at most %d items." % PlayerTrading.MAX_ITEMS
 	status.text = blocked if not blocked.is_empty() else (combat.trade_message if not combat.trade_message.is_empty() else hint)
 	status.visible = not status.text.is_empty()
+	confirm_button.tooltip_text = status.text if confirm_button.disabled else ""
+
+
+func offer_total(count: int, amount: int) -> String:
+	return "%s   /   %s" % [StationUi.count(count, "item").to_upper(), UiKit.credits(amount)]
 
 
 func _process(_delta: float) -> void:

@@ -131,7 +131,7 @@ func run() -> void:
 	await settle()
 	await click(client, menu.resource_cards["prometid"])
 	await click(client, menu.refine_amount.get_parent().get_child(1))
-	check(menu.refine_amount.value == 2 and menu.recipe.text.contains("40 Cinderite"), "Max quantity previews the exact batch ingredients before confirmation")
+	check(menu.refine_amount.value == 2 and menu.ingredient_counts["prometium"].text == "40 / 40", "Max quantity previews the exact batch ingredients before confirmation")
 	client.session.combat.station_message = "" # Capture the current recipe without earlier rejection feedback.
 	await screenshot(client, "refining-ready")
 	await screenshot(client, "refining-in-flight")
@@ -154,7 +154,7 @@ func run() -> void:
 		check(menu.visible and client.main_menu.content_rect().encloses(menu.get_global_rect()), "Refining fits the shared menu at %s" % dimensions)
 		await click(client, menu.tabs["refining"])
 		await click(client, menu.resource_cards["promerium"])
-		check(menu.output == "promerium" and menu.refine_button.disabled, "Real recipe selection previews unavailable ingredients without consuming cargo")
+		check(menu.output == "promerium" and menu.refine_button.text == "REFINE 1 UNIT" and menu.refine_button.disabled, "Real recipe selection previews unavailable ingredients without consuming cargo")
 		await screenshot(client, "refining-%d" % dimensions.x)
 		await click(client, menu.tabs["update"])
 		await click(client, menu.groups["rockets"])
@@ -377,7 +377,7 @@ func run() -> void:
 	menu.select_tab("refining")
 	menu.select_output("promerium")
 	await settle()
-	check(not menu.refine_button.disabled and menu.recipe.text.contains("200 Frostspar") and menu.recipe.text.contains("AUTO-REFINES") and menu.recipe.text.contains("10 Emberglass + 10 Jadesteel"), "Raw-only cargo enables Promerium and previews both intermediate steps")
+	check(not menu.refine_button.disabled and menu.ingredient_counts["endurium"].text == "200 / 200" and menu.recipe.text.contains("AUTO-REFINES") and menu.recipe.text.contains("10 Emberglass + 10 Jadesteel"), "Raw-only cargo enables Promerium and previews both intermediate steps")
 	await click(client, menu.refine_amount.get_parent().get_child(1))
 	check(menu.refine_amount.value == 1, "Refining Max includes automatically produced intermediates")
 	for dimensions: Vector2i in [Vector2i(960, 600), Vector2i(1440, 900)]:
