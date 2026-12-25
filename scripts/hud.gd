@@ -885,7 +885,7 @@ func draw_objectives() -> void:
 			else:
 				value_at(Vector2(rect.end.x - 18, row.y), progress, pixels, INK)
 				var share := HudMeter.fraction(contract["progress"], contract["required"])
-				draw_rect(Rect2(row + Vector2(108, -5), Vector2(rect.size.x - 224, 3)), tone(Color(LINE, 0.8)))
+				draw_rect(Rect2(row + Vector2(108, -5), Vector2(rect.size.x - 224, 3)), tone(Color(MUTED, 0.4)))
 				draw_rect(Rect2(row + Vector2(108, -5), Vector2((rect.size.x - 224) * share, 3)), tone(AMBER))
 			row.y += 34
 			if row.y < rect.end.y:
