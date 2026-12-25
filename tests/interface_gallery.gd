@@ -152,8 +152,12 @@ func tour_console() -> void:
 		DisplayServer.window_set_size(pixels)
 		menu.fx.boot.snap_motion()
 		await capture("boot", 0.25)
-	var limit := Time.get_ticks_msec() + 90000
-	while Time.get_ticks_msec() < limit and (menu.fx.boot.running or sector.session.combat.inventory.is_empty() or not sector.session.received_snapshot):
+	# A slow preset sweep can outlive the boot screen and cover the menu footer.
+	var limit := Time.get_ticks_msec() + 240000
+	while menu.fx.boot.running or sector.session.combat.inventory.is_empty() or not sector.session.received_snapshot or sector.browser_warmup.busy():
+		if Time.get_ticks_msec() >= limit:
+			check(false, "Timed out waiting for offline graphics and pilot before menu captures")
+			return
 		await process_frame
 	check(not sector.session.combat.inventory.is_empty(), "The offline pilot loads")
 	root.size = pixels
@@ -238,6 +242,10 @@ func tour_pages(menu: MainMenu) -> void:
 	await capture("hangar", 1.2)
 	var hangar := sector.equipment_menu
 	if wanted("hangar-ships") and not starter:
+		# A filtered tour may have skipped the Hangar capture. The embedded
+		# list takes its scale from the selector when it opens.
+		if not wanted("hangar"):
+			await wait(1.2)
 		hangar.ship_choice.show_popup()
 		await capture("hangar-ships")
 		hangar.ship_choice.get_popup().hide()
