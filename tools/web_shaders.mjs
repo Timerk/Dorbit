@@ -332,6 +332,7 @@ export async function capture(directory, options = {}) {
 		for (let load = 0; load < settings.loads; load++) {
 			let before_play = 0;
 			for (let attempt = 1; ; attempt++) {
+				const started = Date.now();
 				try {
 					before_play = await play(`Play ${load + 1}`);
 					break;
@@ -341,6 +342,8 @@ export async function capture(directory, options = {}) {
 					// A fresh load usually flies.
 					if (!err.retry || attempt >= settings.attempts) throw err;
 					console.error(`${err.message}\nReloading (attempt ${attempt + 1} of ${settings.attempts}).`);
+				} finally {
+					console.error(`TIMING: shader load ${load + 1}, attempt ${attempt}: ${((Date.now() - started) / 1000).toFixed(2)}s`);
 				}
 			}
 			const record = JSON.parse(await evaluate('JSON.stringify(window.__dorbitRecord)'));

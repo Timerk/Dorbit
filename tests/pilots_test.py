@@ -136,6 +136,18 @@ class ProvisioningTest(unittest.TestCase):
         for step, progress in [(46, 1), (47, 0), (-1, 0), (False, 0), (3.5, 0), (3, True), (3, 0.5)]:
             self.assertFalse(pilots.valid_story({"step": step, "progress": progress}))
 
+    def test_side_quests(self):
+        state = {"tracked": 2, "steps": [2, 5, 1], "endings": [2, 0, 0]}
+        equipment = pilots.starter_equipment()
+        equipment["side_quests"] = state
+        self.assertTrue(pilots.valid_equipment(equipment))
+        for change in ({"tracked": 0}, {"tracked": -2}, {"steps": [1, 0, 1]},
+                       {"steps": [2, 6, 1]}, {"steps": [2, 0, True]}, {"endings": [2, 3, 0]},
+                       {"endings": []}, {"extra": 0}):
+            with self.subTest(change=change):
+                equipment["side_quests"] = state | change
+                self.assertFalse(pilots.valid_equipment(equipment))
+
     def test_expedition(self):
         state = {"signals": 255.0, "archive": 241.0, "intel": 5.0,
                  "routes": [0, 2_000_000_000, 0, 0], "repairs": [1.0, 0, 0, 0]}

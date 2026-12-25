@@ -17,7 +17,9 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      build: ${{ steps.changes.outputs.build }}
+      # docs skips the game builds, import warms the caches once before the
+      # other jobs start, and warm starts every job at once.
+      plan: ${{ steps.changes.outputs.plan }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -29,6 +31,11 @@ jobs:
             /tests/verify_progression_test.py
             /scripts/flight_session.gd
             /.agents/skills/eval-dorbit/scripts/
+            /scripts/ammunition.gd
+            /scripts/input_buffer.gd
+            /scripts/hunting_contracts.gd
+            /scripts/quickslots.gd
+            /scripts/hud_scale.gd
             /docs/feedback/eval-dorbit/
             /tests/eval_dorbit_test.py
             /tools/
@@ -52,42 +59,127 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 tools/ci-changes.py
 
-  linux-server:
-    needs: changes
-    env:
-      DORBIT_TEST_WORKERS: 2
+
+  hygiene:
     runs-on: ubuntu-latest
-    # Validate the exact release copy once, including a cold import on cache misses.
-    timeout-minutes: 50
     steps:
+      # Blob sizes need the complete checkout, so keep this off the critical path.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Test repository hygiene
         run: python3 -m unittest discover -s tests -p 'repo_hygiene_test.py' -v
-      - name: Documentation-only validation
-        if: needs.changes.outputs.build != 'true'
+
+  # A cold import takes several minutes. When its inputs change, do it once per
+  # platform and let the test and package jobs restore the result.
+  imports:
+    needs: changes
+    if: needs.changes.outputs.plan == 'import'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: python3 }
+          - { os: windows-latest, python: python }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env:
+      DORBIT_ALIEN_IMPORT_CACHE: .ci/alien-import-cache
+    defaults:
+      run:
         shell: bash
-        run: echo "Documentation-only PR; game builds skipped." >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: needs.changes.outputs.build == 'true'
-        with:
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Only the package jobs save the tools, after adding their export templates.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: runner.os == 'Linux'
+        with: &linux-tools
           path: .tools/godot-linux
           key: godot-linux-4.7.2-v2
-      - name: Set up pinned Linux Godot
-        if: needs.changes.outputs.build == 'true'
-        run: bash tools/server.sh setup
-      - name: Compute import inputs
-        if: needs.changes.outputs.build == 'true'
-        id: import-key
-        run: echo "key=$(python3 tools/import-cache.py key)" >> "$GITHUB_OUTPUT"
-      - name: Cache imported Linux assets
-        if: needs.changes.outputs.build == 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: runner.os == 'Windows'
+        with: &windows-tools
+          path: |
+            .tools/godot
+            .tools/templates
+          key: godot-windows-4.7.2-v1
+      - id: import-key
+        run: ${{ matrix.python }} tools/import-cache.py keys >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: &imports
           path: .ci/import-cache
           key: imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.key }}
           restore-keys: imports-v2-${{ runner.os }}-godot-4.7.2-
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: &alien-imports
+          path: .ci/alien-import-cache
+          key: alien-imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.aliens }}
+          restore-keys: alien-imports-v2-${{ runner.os }}-godot-4.7.2-
+      - name: Import and validate changed assets
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            helper=(pwsh -NoProfile -File tools/dev.ps1)
+          else
+            helper=(bash tools/server.sh)
+          fi
+          "${helper[@]}" setup
+          ${{ matrix.python }} tools/import-cache.py prepare
+          "${helper[@]}" import
+          ${{ matrix.python }} tools/import-cache.py capture
+
+  linux-tests:
+    needs: [changes, imports]
+    # The import stage is skipped when every job can start from existing caches.
+    if: &game-build >-
+      !cancelled() && contains(fromJSON('["warm", "import"]'), needs.changes.outputs.plan) &&
+      contains(fromJSON('["success", "skipped"]'), needs.imports.result)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      DORBIT_TEST_WORKERS: 4
+      DORBIT_TEST_SCHEDULE: balanced
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Only the package job may publish caches or a release.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *linux-tools
+      - run: bash tools/server.sh setup
+      - id: import-key
+        run: python3 tools/import-cache.py keys >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *imports
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *alien-imports
+      - name: Test Linux groups in the staged release copy
+        env:
+          DORBIT_RELEASE_CHECK: ${{ matrix.shard }}/${{ strategy.job-total }}
+          DORBIT_VALIDATED_IMPORT_CACHE: ${{ github.workspace }}/.ci/import-cache
+          DORBIT_ALIEN_IMPORT_CACHE: ${{ github.workspace }}/.ci/alien-import-cache
+        run: bash tools/deploy-server.sh "$GITHUB_SHA"
+
+  linux-package:
+    needs: [changes, imports]
+    if: *game-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *linux-tools
+      - name: Set up pinned Linux Godot
+        run: bash tools/server.sh setup
+      - name: Compute import inputs
+        id: import-key
+        run: python3 tools/import-cache.py keys >> "$GITHUB_OUTPUT"
+      - name: Cache imported Linux assets
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *imports
+      - name: Cache imported Linux alien assets
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *alien-imports
       - name: Test deployment safety
-        if: needs.changes.outputs.build == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y age
@@ -95,83 +187,95 @@ jobs:
           python3 -m unittest discover -s tests -p 'recovery_backup_test.py' -v
           python3 -m unittest discover -s tests -p 'ci_deploy_test.py' -v
           python3 -m unittest discover -s tests -p 'ci_packaging_test.py' -v
-      - name: Package checked Linux release
-        if: needs.changes.outputs.build == 'true'
+      - name: Package Linux release while its suite runs in linux-tests
         env:
+          DORBIT_RELEASE_CHECK: import
           DORBIT_VALIDATED_IMPORT_CACHE: ${{ github.workspace }}/.ci/import-cache
+          DORBIT_ALIEN_IMPORT_CACHE: ${{ github.workspace }}/.ci/alien-import-cache
         run: |
           bash tools/deploy-server.sh "$GITHUB_SHA"
           tar -czf server.tar.gz -C "build/server-releases/$GITHUB_SHA" .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: needs.changes.outputs.build == 'true'
         with:
           name: Dorbit-Linux-${{ github.sha }}-${{ github.run_attempt }}
           path: server.tar.gz
           if-no-files-found: error
           compression-level: 0
-  windows:
-    needs: changes
+
+  windows-tests:
+    needs: [changes, imports]
+    if: *game-build
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       DORBIT_TEST_WORKERS: 2
+      DORBIT_TEST_SCHEDULE: balanced
+      DORBIT_ALIEN_IMPORT_CACHE: .ci/alien-import-cache
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
-      - name: Documentation-only validation
-        if: needs.changes.outputs.build != 'true'
-        shell: bash
-        run: echo "Documentation-only PR; game builds skipped." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: needs.changes.outputs.build == 'true'
+      # Only the package job may publish caches or a playable build.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *windows-tools
+      - id: import-key
+        run: python tools/import-cache.py keys >> $env:GITHUB_OUTPUT
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *imports
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *alien-imports
+      - run: ./tools/dev.ps1 setup
+      - run: python tools/import-cache.py prepare
+      - name: Import and test Windows groups
+        run: ./tools/dev.ps1 check --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  windows-package:
+    needs: [changes, imports]
+    if: *game-build
+    env:
+      DORBIT_ALIEN_IMPORT_CACHE: .ci/alien-import-cache
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Test background launcher
-        if: needs.changes.outputs.build == 'true'
         run: python -m unittest discover -s tests -p background_test.py
       - name: Test local offline launcher
-        if: needs.changes.outputs.build == 'true'
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/local_launcher_test.ps1
       - name: Cache pinned Godot tools
-        if: needs.changes.outputs.build == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            .tools/godot
-            .tools/templates
-          key: godot-windows-4.7.2-v1
+        with: *windows-tools
       - name: Compute import inputs
-        if: needs.changes.outputs.build == 'true'
         id: import-key
         shell: pwsh
-        run: '"key=$(python tools/import-cache.py key)" >> $env:GITHUB_OUTPUT'
+        run: python tools/import-cache.py keys >> $env:GITHUB_OUTPUT
       - name: Cache imported Windows assets
-        if: needs.changes.outputs.build == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: .ci/import-cache
-          key: imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.key }}
-          restore-keys: imports-v2-${{ runner.os }}-godot-4.7.2-
+        with: *imports
+      - name: Cache imported Windows alien assets
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *alien-imports
       - name: Set up Godot
-        if: needs.changes.outputs.build == 'true'
         shell: pwsh
         run: ./tools/dev.ps1 setup
       - name: Seed validated imports
-        if: needs.changes.outputs.build == 'true'
         run: python tools/import-cache.py prepare
-      - name: Import and test the encounter
-        if: needs.changes.outputs.build == 'true'
-        shell: pwsh
-        run: ./tools/dev.ps1 check
+      - name: Validate headless evaluation cases against the pinned engine
+        env:
+          DORBIT_EVAL_ENGINE: .tools/godot/Godot_v4.7.2-stable_win64.exe
+        run: python -m unittest discover -s tests -p eval_dorbit_test.py -k live_godot -v
       - name: Export Windows build
-        if: needs.changes.outputs.build == 'true'
         shell: pwsh
         run: |
           ./tools/dev.ps1 build
           [IO.File]::WriteAllText("$PWD/build/windows/REVISION", "$env:GITHUB_SHA`n")
           Compress-Archive -Path build/windows/* -DestinationPath windows.zip
       - name: Capture successful imports
-        if: needs.changes.outputs.build == 'true'
         run: python tools/import-cache.py capture
       - name: Upload playable build
-        if: needs.changes.outputs.build == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Dorbit-Windows-${{ github.sha }}-${{ github.run_attempt }}
@@ -179,8 +283,42 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # Branch protection requires these two names. Packages upload before the suite
+  # finishes, so nothing may consume one until its gate has passed.
+  linux-server:
+    needs: [changes, hygiene, imports, linux-tests, linux-package]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require complete Linux validation
+        env:
+          STATE: >-
+            ${{ needs.changes.result }}/${{ needs.hygiene.result }}/${{ needs.changes.outputs.plan }}/${{
+            needs.imports.result }}/${{ needs.linux-tests.result }}/${{ needs.linux-package.result }}
+        run: &gate |
+          case "$STATE" in
+            success/success/docs/skipped/skipped/skipped)
+              echo "Documentation-only PR; game builds skipped." >> "$GITHUB_STEP_SUMMARY" ;;
+            success/success/warm/skipped/success/success|success/success/import/success/success/success) ;;
+            *) echo "::error::Unexpected validation state $STATE"; exit 1 ;;
+          esac
+
+  windows:
+    needs: [changes, hygiene, imports, windows-tests, windows-package]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require complete Windows validation
+        env:
+          STATE: >-
+            ${{ needs.changes.result }}/${{ needs.hygiene.result }}/${{ needs.changes.outputs.plan }}/${{
+            needs.imports.result }}/${{ needs.windows-tests.result }}/${{ needs.windows-package.result }}
+        run: *gate
+
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.linux-server.result == 'success' && needs.windows.result == 'success'
     needs: [linux-server, windows]
     runs-on: ubuntu-latest
     permissions:
