@@ -12,6 +12,7 @@ var engineering_button: Button
 var ship_card: PanelContainer
 var ship_stats: Label
 var storage_count: Label
+var count_badge := StationUi.chamfer(Color("19262f"), StationUi.LINE, 0, 4)
 var detail: Label
 var selection_cue: Label
 var preview: Label
@@ -43,7 +44,11 @@ var next_hull_path := ""
 var next_hull: PackedScene
 var ship_choice: OptionButton
 var hull_readout: Label
-var hull_meter: Control
+var hull_meter: UiKit.Meter
+var repair_note: Label
+var active_chip: Label
+var ship_thumbnails: Dictionary[String, Texture2D] = {}
+var stat_deltas: Dictionary[String, Label] = {}
 var retained_fraction := 0.0
 var preview_ship := ""
 var preview_hp := -1.0
@@ -77,12 +82,28 @@ func _ready() -> void:
 	engineering_button.tooltip_text = "Upgrade one fitted or stored laser, shield or engine."
 	ship_choice = OptionButton.new()
 	StationUi.inspection_cursor(ship_choice)
-	ship_choice.custom_minimum_size = Vector2(260, 48)
+	ship_choice.custom_minimum_size = Vector2(340, 56)
+	ship_choice.fit_to_longest_item = false
+	ship_choice.clip_text = true
+	ship_choice.add_theme_constant_override("icon_max_width", 56)
+	ship_choice.add_theme_constant_override("h_separation", 14)
+	ship_choice.add_theme_font_size_override("font_size", 20)
+	ship_choice.get_popup().add_theme_constant_override("v_separation", 12)
+	ship_choice.get_popup().max_size = Vector2i(0, 480)
+	ship_choice.get_popup().about_to_popup.connect(refresh_choices)
+	ship_choice.get_popup().popup_hide.connect(restore_choice)
+	active_chip = UiKit.chip(ship_choice, "Active", FlightHud.CYAN)
+	active_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	active_chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	active_chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	active_chip.grow_vertical = Control.GROW_DIRECTION_BOTH
+	active_chip.offset_left = -36
+	active_chip.offset_right = -36
 	ship_choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(ship_choice)
 	activate_button = StationUi.button(header, "ACTIVE", activate_selected)
 	StationUi.primary(activate_button)
-	activate_button.custom_minimum_size.x = 174
+	activate_button.custom_minimum_size.x = 150
 	activate_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 14)
@@ -101,12 +122,14 @@ func _ready() -> void:
 	ship_art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ship_rows.add_child(ship_art)
-	hull_meter = Control.new()
-	hull_meter.custom_minimum_size.y = 5
-	hull_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ship_rows.add_child(hull_meter)
-	hull_meter.draw.connect(draw_condition)
-	hull_readout = StationUi.text(ship_rows, "", 21)
+	hull_meter = UiKit.meter(ship_rows, FlightHud.CYAN)
+	var condition := HBoxContainer.new()
+	ship_rows.add_child(condition)
+	hull_readout = StationUi.text(condition, "", 18)
+	hull_readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	repair_note = StationUi.text(condition, "", 16, StationUi.AMBER)
+	repair_note.autowrap_mode = TextServer.AUTOWRAP_OFF
+	repair_note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hull_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hull_readout.autowrap_mode = TextServer.AUTOWRAP_OFF
 	hull_readout.add_theme_font_override("font", StationUi.BOLD)
@@ -117,11 +140,11 @@ func _ready() -> void:
 	equipment_panels.add_theme_constant_override("separation", 8)
 	body.add_child(equipment_panels)
 	var fitting := StationUi.card(equipment_panels)
-	fitting.custom_minimum_size.x = 360
+	fitting.custom_minimum_size.x = 382
 	fitting.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var fitting_rows := StationUi.rows(fitting, 9)
 	fitting_rows.add_theme_constant_override("separation", 6)
-	fitting_title = StationUi.heading(fitting_rows, "ACTIVE EQUIPMENT", 20)
+	fitting_title = StationUi.heading(fitting_rows, "ACTIVE EQUIPMENT", 17)
 	var fitting_scroll := ScrollContainer.new()
 	fitting_scroll.follow_focus = true
 	fitting_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -130,6 +153,7 @@ func _ready() -> void:
 	slot_rows = VBoxContainer.new()
 	slot_rows.add_theme_constant_override("separation", 4)
 	slot_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slot_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	fitting_scroll.add_child(slot_rows)
 	rebuild_slots(starter_model)
 	var actions := HBoxContainer.new()
@@ -167,7 +191,11 @@ func _ready() -> void:
 	drop_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	drop_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	browse_shop = StationUi.button(drop_strip, "BROWSE SHOP", func(): sector.main_menu.select_page("shop"))
-	storage_count = StationUi.heading(storage_rows, "INVENTORY", 20)
+	count_badge.set_content_margin_all(0)
+	count_badge.content_margin_left = 8
+	count_badge.content_margin_right = 8
+	storage_count = UiKit.section(storage_rows, "Inventory", "", FlightHud.INK)
+	storage_count.add_theme_stylebox_override("normal", count_badge)
 	storage_filter = OptionButton.new()
 	storage_filter.add_item("All equipment")
 	for title: String in STORAGE_CATEGORIES.values():
@@ -278,7 +306,15 @@ func _ready() -> void:
 			line.custom_minimum_size.y = StationUi.BOLD.get_height(24)
 			line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			line.resized.connect(fit_stat.bind(line))
-		StationUi.heading(values, entry[1].to_upper(), 17, StationUi.MUTED)
+		var caption := HBoxContainer.new()
+		values.add_child(caption)
+		StationUi.heading(caption, entry[1].to_upper(), 15, StationUi.MUTED)
+		var delta := StationUi.text(caption, "", 15)
+		delta.autowrap_mode = TextServer.AUTOWRAP_OFF
+		delta.clip_text = true
+		delta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		delta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		stat_deltas[entry[0]] = delta
 		stat_notes[entry[0]] = StationUi.text(values, "", 17, StationUi.MUTED)
 		stat_notes[entry[0]].autowrap_mode = TextServer.AUTOWRAP_OFF
 		stat_notes[entry[0]].clip_text = true
@@ -290,6 +326,13 @@ func toggle_engineering() -> void:
 	engineering.panel.visible = not engineering.panel.visible
 	ship_card.visible = not engineering.panel.visible
 	engineering_button.text = "SHOW SHIP" if engineering.panel.visible else "ENGINEERING"
+	# Upgrading is the primary action while the bench is open.
+	if engineering.panel.visible:
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			activate_button.remove_theme_stylebox_override(state)
+			activate_button.remove_theme_color_override("font_color" if state == "normal" else "font_" + state + "_color")
+	else:
+		StationUi.primary(activate_button)
 	if engineering.panel.visible:
 		sector.session.combat.request_lab()
 		engineering.refresh()
@@ -322,27 +365,37 @@ func rebuild_slots(model_id: String) -> void:
 		child.queue_free()
 	slots.clear()
 	slot_headers.clear()
-	# Give the starter's launcher and two extras one row. Expanded racks
-	# keep the full four-column grid and can scroll to additional rows.
-	var shared_row: HBoxContainer
-	for kind: String in ["laser", "generator", "launcher", "extra"]:
+	# Two rows per rack, even on Longspan. Keep the launcher and extras side by side.
+	var shared_row := HBoxContainer.new()
+	shared_row.add_theme_constant_override("separation", 16)
+	shared_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var title := {"laser": "Lasers", "generator": "Generators", "launcher": "Launcher", "extra": "Extras"}
+	for kind: String in title:
 		var section := slot_rows
-		if kind == "launcher" and available.values().count("extra") <= 2:
-			shared_row = HBoxContainer.new()
-			shared_row.add_theme_constant_override("separation", 6)
-			slot_rows.add_child(shared_row)
-		if shared_row != null:
+		var count: int = available.values().count(kind)
+		if kind == "launcher":
+			# Keep the last focus border inside the scaled clip, including
+			# the lower-right corner on an expanded rack.
+			var inset := MarginContainer.new()
+			inset.add_theme_constant_override("margin_right", 2)
+			inset.add_theme_constant_override("margin_bottom", 4)
+			inset.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			inset.size_flags_stretch_ratio = 1.35
+			slot_rows.add_child(inset)
+			inset.add_child(shared_row)
+		if kind in ["launcher", "extra"]:
 			section = VBoxContainer.new()
 			section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			section.size_flags_stretch_ratio = 1.0 if kind == "launcher" else 1.5
 			section.add_theme_constant_override("separation", 4)
 			shared_row.add_child(section)
-		var count: int = available.values().count(kind)
-		var header := StationUi.heading(section, "", 16, Color("f4c778") if kind == "laser" else FlightHud.CYAN)
-		slot_headers[kind] = header
-		header.draw.connect(draw_capacity.bind(header, count))
+		var color := Color("f4c778") if kind in ["laser", "launcher"] else FlightHud.CYAN
+		slot_headers[kind] = UiKit.section(section, title[kind], "", color)
 		var group := GridContainer.new()
-		group.columns = 4
-		group.add_theme_constant_override("h_separation", 6)
+		group.columns = count if count <= 5 else ceili(count / 2.0)
+		group.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		group.size_flags_stretch_ratio = 2 if count > 5 else 1
+		group.add_theme_constant_override("h_separation", 4)
 		group.add_theme_constant_override("v_separation", 4)
 		section.add_child(group)
 		for slot: String in available:
@@ -352,27 +405,11 @@ func rebuild_slots(model_id: String) -> void:
 			tile.screen = self
 			tile.slot = slot
 			tile.compact = true
+			tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			tile.focus_entered.connect(reveal_tile.bind(tile, slot_rows.get_parent()), CONNECT_DEFERRED)
 			group.add_child(tile)
 			slots[slot] = tile
-	# Leave clearance below the last row when the shared menu scales its scroll
-	# area; rounding must not clip the bottom tiles at minimum window size.
-	var bottom_clearance := Control.new()
-	bottom_clearance.custom_minimum_size.y = 6
-	slot_rows.add_child(bottom_clearance)
-
-
-func draw_capacity(header: Label, count: int) -> void:
-	# Keep the meter inside the existing heading, even on high-capacity hulls.
-	var width := minf(96, header.size.x - header.get_minimum_size().x - 12)
-	if count == 0 or width < count * 4:
-		return
-	var step := minf(16, width / count)
-	var used: int = header.get_meta("used", 0)
-	for index in count:
-		var color := header.get_theme_color("font_color") if index < used else StationUi.LINE
-		header.draw_rect(Rect2(header.size.x - step * (count - index), floorf(header.size.y / 2) - 2, step - 2, 4), color)
 
 
 func update_capacity(data: Dictionary) -> void:
@@ -382,9 +419,36 @@ func update_capacity(data: Dictionary) -> void:
 		for slot: String in kinds:
 			if kinds[slot] == kind and not slots[slot].item_id.is_empty():
 				used += 1
-		var header := slot_headers[kind]
-		header.set_meta("used", used)
-		header.text = "%sS   %d / %d" % [kind.to_upper(), used, kinds.values().count(kind)]
+		slot_headers[kind].text = "%d / %d" % [used, kinds.values().count(kind)]
+
+
+## Bound both axes so a taller thumbnail cannot move the deck when browsing.
+func thumbnail(model: String) -> Texture2D:
+	if not ship_thumbnails.has(model):
+		var source := StationUi.texture(model).get_image()
+		if source.is_compressed():
+			source.decompress()
+		var portrait := source.get_region(source.get_used_rect())
+		var fit := minf(56.0 / portrait.get_width(), 42.0 / portrait.get_height())
+		portrait.resize(roundi(portrait.get_width() * fit), roundi(portrait.get_height() * fit), Image.INTERPOLATE_LANCZOS)
+		ship_thumbnails[model] = ImageTexture.create_from_image(portrait)
+	return ship_thumbnails[model]
+
+
+func refresh_choices() -> void:
+	var data := inventory()
+	var popup := ship_choice.get_popup()
+	for index in owned_ships.size():
+		var id := owned_ships[index]
+		var stats := fitting_stats.get_stats(data, id)
+		var hp := minf(sector.player.hull, stats["hull"])
+		var active := "   ACTIVE" if id == data["active_ship"] else ""
+		popup.set_item_text(index, "%s%s    ·    Hull %s / %s" % [ShipCatalog.info(stats["model"])["name"], active, UiKit.number(roundi(hp)), UiKit.number(roundi(stats["hull"]))])
+
+
+func restore_choice() -> void:
+	if ship_choice.selected >= 0:
+		ship_choice.text = ShipCatalog.info(inventory()["ships"][owned_ships[ship_choice.selected]])["name"]
 
 
 func update_ship_preview() -> void:
@@ -410,18 +474,18 @@ func update_ship_preview() -> void:
 	var percent := "<1%" if hp > 0 and hp < maximum * 0.01 else "%d%%" % floori(100.0 * (hp / maximum))
 	var line := "%s  %s / %s  %s%s" % [
 		"Hull" if id == data["active_ship"] else "Hull on switch",
-		StationShop.credits_text(roundi(hp)), StationShop.credits_text(roundi(maximum)),
+		UiKit.number(roundi(hp)), UiKit.number(roundi(maximum)),
 		percent, "  CRITICAL" if critical else ""]
 	hull_readout.text = line
 	hull_readout.add_theme_color_override("font_color", FlightHud.RED if critical else FlightHud.INK)
 	retained_fraction = clampf(hp / maximum, 0, 1)
-	hull_meter.queue_redraw()
+	hull_meter.share = retained_fraction
+	hull_meter.color = FlightHud.RED if critical else FlightHud.CYAN
+	active_chip.visible = id == data["active_ship"]
+	activate_button.visible = not active_chip.visible
+	ship_choice.text = ShipCatalog.info(model)["name"]
+	repair_note.visible = active_chip.visible and hp < maximum
 
-
-func draw_condition() -> void:
-	var color := FlightHud.RED if retained_fraction <= FlightHud.HULL_WARNING else FlightHud.CYAN
-	hull_meter.draw_rect(Rect2(Vector2.ZERO, hull_meter.size), StationUi.LINE)
-	hull_meter.draw_rect(Rect2(0, 0, hull_meter.size.x * retained_fraction, hull_meter.size.y), color)
 
 
 func activate_selected() -> void:
@@ -464,7 +528,9 @@ func refresh_inventory() -> void:
 	owned_ships.clear()
 	for id: String in data["ships"]:
 		owned_ships.append(id)
-		ship_choice.add_item(ShipCatalog.info(data["ships"][id])["name"] + (" (active)" if id == data["active_ship"] else ""))
+		var model := ShipCatalog.canonical(data["ships"][id])
+		ship_choice.add_icon_item(thumbnail(model), ShipCatalog.info(model)["name"])
+		ship_choice.get_popup().set_item_icon_max_width(owned_ships.size() - 1, 54)
 		if id == data["active_ship"]:
 			ship_choice.select(owned_ships.size() - 1)
 	preview_ship = ""
@@ -530,10 +596,11 @@ func refresh_storage() -> void:
 	for category: String in STORAGE_CATEGORIES:
 		if not groups.has(category):
 			continue
-		var heading := StationUi.text(storage_groups, "%s / %d" % [STORAGE_CATEGORIES[category].to_upper(), groups[category].size()], 16, FlightHud.CYAN)
+		var heading := UiKit.section(storage_groups, STORAGE_CATEGORIES[category], UiKit.number(groups[category].size()), FlightHud.CYAN)
+		heading.add_theme_stylebox_override("normal", count_badge)
 		heading.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
 		var grid := GridContainer.new()
-		grid.columns = 3
+		grid.columns = mini(3, groups[category].size())
 		grid.add_theme_constant_override("h_separation", 6)
 		grid.add_theme_constant_override("v_separation", 6)
 		storage_groups.add_child(grid)
@@ -546,11 +613,11 @@ func refresh_storage() -> void:
 			tile.focus_entered.connect(reveal_tile.bind(tile, storage_groups.get_parent()), CONNECT_DEFERRED)
 			grid.add_child(tile)
 			stored[id] = tile
-	storage_count.text = "INVENTORY / %d" % total if filter_category == "all" else "INVENTORY / %d OF %d" % [stored.size(), total]
+	storage_count.text = UiKit.number(total) if filter_category == "all" else "%s OF %s" % [UiKit.number(stored.size()), UiKit.number(total)]
 	equipment_panels.vertical = total == 0
 	drop_strip.visible = total == 0
 	storage_filter.visible = total > 0
-	storage_count.visible = total > 0
+	storage_count.get_parent().visible = total > 0
 	empty_storage.visible = total > 0 and stored.is_empty()
 	browse_shop.visible = total == 0 and is_instance_valid(sector.main_menu) and sector.main_menu.visible
 	(storage_groups.get_parent() as ScrollContainer).visible = not stored.is_empty()
@@ -633,16 +700,23 @@ func update_stats() -> void:
 		after = values if proposed_stats.is_empty() else ResourceBoosts.stats(proposed_stats, boosts)
 	var new_capacity := int(after.get("cargo", capacity))
 	var used := CargoResources.units(sector.cargo)
-	var shield := StationShop.credits_text(int(values["shield"]))
+	for key: String in stat_deltas:
+		var delta := float(new_capacity - capacity) if key == "cargo" else float(after[key]) - float(values[key])
+		var label := stat_deltas[key]
+		var difference := "" if is_zero_approx(delta) else ("+" if delta > 0 else "-") + EngineeringPanel.number(absf(delta))
+		if label.text != difference:
+			label.text = difference
+			label.add_theme_color_override("font_color", FlightHud.GREEN if delta > 0 else FlightHud.RED)
+	var shield := UiKit.number(int(values["shield"]))
 	var absorption := roundi(values["absorption"] * 100)
 	var new_absorption := roundi(after["absorption"] * 100)
-	var maximum := StationShop.credits_text(int(values["hull"]))
-	display_stat("hull", maximum, "%s to %s" % [maximum, StationShop.credits_text(int(after["hull"]))] if values["hull"] != after["hull"] else "", compare)
-	display_stat("shield", shield, "%s to %s" % [shield, StationShop.credits_text(int(after["shield"]))] if values["shield"] != after["shield"] else "", compare)
+	var maximum := UiKit.number(int(values["hull"]))
+	display_stat("hull", maximum, "%s to %s" % [maximum, UiKit.number(int(after["hull"]))] if values["hull"] != after["hull"] else "", compare)
+	display_stat("shield", shield, "%s to %s" % [shield, UiKit.number(int(after["shield"]))] if values["shield"] != after["shield"] else "", compare)
 	display_stat("damage", EngineeringPanel.number(values["damage"]), "%s to %s" % [EngineeringPanel.number(values["damage"]), EngineeringPanel.number(after["damage"])] if values["damage"] != after["damage"] else "", compare)
 	display_stat("speed", "%s m/s" % EngineeringPanel.number(values["speed"]), "%s to %s m/s" % [EngineeringPanel.number(values["speed"]), EngineeringPanel.number(after["speed"])] if values["speed"] != after["speed"] else "", compare)
-	display_stat("cargo", str(capacity) if compare else "%d / %d" % [used, capacity], "%d to %d" % [capacity, new_capacity] if capacity != new_capacity else "", compare)
-	StationUi.set_text(stat_notes["cargo"], "Capacity" if compare else ("%d used" % used if capacity != new_capacity else ""))
+	display_stat("cargo", UiKit.number(capacity) if compare else "%s / %s" % [UiKit.number(used), UiKit.number(capacity)], "%s to %s" % [UiKit.number(capacity), UiKit.number(new_capacity)] if capacity != new_capacity else "", compare)
+	StationUi.set_text(stat_notes["cargo"], "Capacity" if compare else ("%s used" % UiKit.number(used) if capacity != new_capacity else ""))
 	StationUi.set_text(stat_notes["shield"], "%d to %d%% absorbed" % [absorption, new_absorption] if absorption != new_absorption else "%d%% absorption" % absorption)
 	StationUi.set_text(stat_notes["speed"], "%s to %s m/s boost" % [EngineeringPanel.number(values["boost"]), EngineeringPanel.number(after["boost"])] if values["boost"] != after["boost"] else "%s m/s boost" % EngineeringPanel.number(values["boost"]))
 	if compare:
@@ -852,6 +926,9 @@ func _process(_delta: float) -> void:
 	refresh_inventory()
 	update_ship_preview()
 	stage_neighbour()
+	if repair_note.visible:
+		repair_note.text = ("Repair after launch  ·  " if sector.preflight else "Repair  ·  ") + UiKit.credits(sector.repair_cost())
+		repair_note.tooltip_text = "Launch before requesting repairs." if sector.preflight else "Repair at Outpost 01 when stationary and out of combat."
 	if engineering.panel.visible:
 		engineering.refresh()
 	var blocked := StationUi.blocker(sector)

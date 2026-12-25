@@ -11,12 +11,78 @@ class OreAmount extends LineEdit:
 	func apply() -> void:
 		if not valid_amount(): text = "0"
 
+## Keep the plate footprint independent of live state and upgrade countdowns.
+class ModulePlate extends Button:
+	var level: Label
+	var status: Label
+	var progress: UiKit.Meter
+	var transport := false
+
+	func _init(id: String) -> void:
+		transport = id == "transport"
+		toggle_mode = true
+		custom_minimum_size = Vector2(214, 56)
+		for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+			var active := state != "normal"
+			var surface := StationUi.chamfer(Color("251e16f5") if active else Color("091218ed"), StationUi.AMBER if active else Color("465965"), 0, 8)
+			surface.border_width_left = 3 if active else 1
+			add_theme_stylebox_override(state, surface)
+		StationUi.inspection_cursor(self)
+		var rows := VBoxContainer.new()
+		rows.mouse_filter = MOUSE_FILTER_IGNORE
+		rows.add_theme_constant_override("separation", 0)
+		add_child(rows)
+		rows.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		rows.offset_left = 12
+		rows.offset_top = 5
+		rows.offset_right = -12
+		var title := StationUi.text(rows, Skylab.MODULES[id], 18)
+		title.add_theme_font_override("font", StationUi.BOLD)
+		title.autowrap_mode = TextServer.AUTOWRAP_OFF
+		var line := HBoxContainer.new()
+		line.mouse_filter = MOUSE_FILTER_IGNORE
+		rows.add_child(line)
+		level = StationUi.text(line, "", 15, StationUi.MUTED)
+		level.autowrap_mode = TextServer.AUTOWRAP_OFF
+		level.size_flags_horizontal = SIZE_EXPAND_FILL
+		status = StationUi.heading(line, "", 14)
+		status.add_theme_font_override("font", StationUi.tracked(true, 1))
+		progress = UiKit.meter(rows, StationUi.AMBER, 3)
+		accessibility_name = Skylab.MODULES[id]
+
+	func refresh(module: Dictionary, at: int, shipping: bool) -> void:
+		var job: Variant = module["upgrade"]
+		var state := "RUNNING"
+		var tint := FlightHud.CYAN
+		progress.visible = job != null
+		if job != null:
+			state = "UPGRADING"
+			tint = StationUi.AMBER
+			progress.share = float(at - job["startedAt"]) / (job["finishesAt"] - job["startedAt"])
+		elif module["state"] in ["disabled", "unbuilt"]:
+			state = "UNBUILT" if module["level"] == 0 else "IDLE"
+			tint = StationUi.MUTED
+		elif not module["blockers"].is_empty():
+			state = "BLOCKED"
+			tint = FlightHud.RED
+		elif transport:
+			state = "IN FLIGHT" if shipping else "IDLE"
+			tint = FlightHud.CYAN if shipping else StationUi.MUTED
+		if status.text != state or status.get_theme_color("font_color") != tint:
+			status.text = state
+			status.add_theme_color_override("font_color", tint)
+		var target := " → %d" % job["targetLevel"] if job != null else ""
+		level.text = "Lv %d%s  ·  %s P" % [module["level"], target, UiKit.number(module["power"])]
+		accessibility_description = level.text + " " + state
+		tooltip_text = "Completed level, instantaneous power and productivity. Select the label or station module for details.\nProductivity  %.0f%%" % module["productivity"]
+
+
 var sector: Sector
 var art: SkylabPreview
 var canvas: Control
 var ore_strip: HBoxContainer
 var ore_labels: Dictionary = {}
-var buttons: Dictionary = {}
+var buttons: Dictionary[String, ModulePlate] = {}
 var stock_bars: Dictionary = {}
 var detail: PanelContainer
 var tabs: TabContainer
@@ -24,6 +90,8 @@ var selected := "basic"
 var snapshot: Dictionary = {}
 var received_at := 0
 var refresh_clock := 0.0
+var last_snapshot: Dictionary = {}
+var last_second := -1
 var power_label: Label
 var status: Label
 var detail_title: Label
@@ -33,6 +101,16 @@ var overview: GridContainer
 var overview_values: Dictionary = {}
 var flow: VBoxContainer
 var flow_cards: Dictionary = {}
+var comparison: Label
+var inspect_upgrade: Button
+var stock_meters: Dictionary[String, UiKit.Meter] = {}
+var next_output: Label
+var cargo_meter: UiKit.Meter
+var cargo_amount: Label
+var transport_duration: Label
+var transport_stock: Dictionary[String, Label] = {}
+var fee: Label
+var cancel_note: Label
 var upgrade_info: Label
 var upgrade_grid: GridContainer
 var upgrade_values: Dictionary = {}
@@ -63,6 +141,7 @@ var preview_reset: Button
 var reset_dialog: ConfirmationDialog
 var forecast: SkylabForecastPanel
 var forecast_button: Button
+var forecast_primary: Dictionary = {}
 var station: Control
 
 
@@ -72,7 +151,7 @@ func _ready() -> void:
 	station = rows.get_parent()
 	rows.add_theme_constant_override("separation", 0)
 	ore_strip = HBoxContainer.new()
-	ore_strip.add_theme_constant_override("separation", 0)
+	ore_strip.add_theme_constant_override("separation", 4)
 	rows.add_child(ore_strip)
 	for resource: String in Skylab.RESOURCES:
 		var cell := StationUi.card(ore_strip)
@@ -81,15 +160,15 @@ func _ready() -> void:
 		content.add_theme_constant_override("separation", 3)
 		var header := HBoxContainer.new()
 		content.add_child(header)
-		mineral(header, resource, Vector2(25, 27))
-		var name_label := StationUi.text(header, CargoResources.TYPES[resource]["name"], 16)
+		mineral(header, resource, Vector2(34, 34))
+		var name_label := StationUi.text(header, CargoResources.TYPES[resource]["name"], 18)
 		name_label.add_theme_font_override("font", StationUi.BOLD)
 		name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-		ore_labels[resource] = StationUi.text(content, "", 15, StationUi.MUTED)
+		ore_labels[resource] = StationUi.text(content, "", 16, FlightHud.INK)
 		ore_labels[resource].autowrap_mode = TextServer.AUTOWRAP_OFF
 		var bar := ProgressBar.new()
 		bar.show_percentage = false
-		bar.custom_minimum_size.y = 4
+		bar.custom_minimum_size.y = 6
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var fill := StyleBoxFlat.new()
 		fill.bg_color = CargoResources.TYPES[resource]["color"]
@@ -108,17 +187,7 @@ func _ready() -> void:
 			var chosen := art.module_at(event.position)
 			if not chosen.is_empty(): select_module(chosen))
 	for id: String in Skylab.MODULES:
-		var button := Button.new()
-		button.toggle_mode = true
-		StationUi.inspection_cursor(button)
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.add_theme_font_size_override("font_size", 16)
-		button.custom_minimum_size = Vector2(174, 42)
-		for state: String in ["normal", "pressed", "disabled"]:
-			var surface := StationUi.style(Color("0b1115", .62), Color.TRANSPARENT)
-			surface.set_content_margin_all(4)
-			button.add_theme_stylebox_override(state, surface)
-		button.tooltip_text = "Completed level, instantaneous power and productivity. Select the label or station module for details."
+		var button := ModulePlate.new(id)
 		button.pressed.connect(func(): select_module(id))
 		canvas.add_child(button)
 		buttons[id] = button
@@ -129,16 +198,19 @@ func _ready() -> void:
 	power_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	status = StationUi.text(footer, "", 15, StationUi.MUTED)
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	forecast_button = StationUi.button(footer, "24h forecast", show_forecast)
+	forecast_button = StationUi.button(footer, "24H FORECAST", show_forecast)
 	forecast_button.custom_minimum_size.x = 178
 	forecast_button.disabled = true
 	StationUi.primary(forecast_button)
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		forecast_primary[state] = forecast_button.get_theme_stylebox(state)
 	preview_max = StationUi.button(footer, "Preview: Max Foundry", func(): sector.session.combat.request_lab("test_skylab_max"))
 	preview_max.tooltip_text = "Sets every module to its final level and fills storage on an authorized preview server."
 	preview_reset = StationUi.button(footer, "Preview: Reset Foundry", func(): reset_dialog.popup_centered())
 	preview_reset.tooltip_text = "Returns every module and stock to the starting values on an authorized preview server."
-	StationUi.button(footer, "Refresh", func(): sector.session.combat.request_lab())
+	StationUi.button(footer, "REFRESH", func(): sector.session.combat.request_lab())
 	build_detail()
+	detail.visibility_changed.connect(detail_visibility_changed)
 	forecast = SkylabForecastPanel.new()
 	add_child(forecast)
 	forecast.back.connect(func():
@@ -158,6 +230,17 @@ func _ready() -> void:
 	hide()
 
 
+func detail_visibility_changed() -> void:
+	for state: String in forecast_primary:
+		var color := "font_color" if state == "normal" else "font_" + state + "_color"
+		if detail.visible:
+			forecast_button.remove_theme_stylebox_override(state)
+			forecast_button.remove_theme_color_override(color)
+		else:
+			forecast_button.add_theme_stylebox_override(state, forecast_primary[state])
+			forecast_button.add_theme_color_override(color, StationUi.SURFACE)
+
+
 func mineral(parent: Node, resource: String, dimensions := Vector2(28, 28)) -> void:
 	var image := TextureRect.new()
 	image.texture = load("res://assets/ui/resources/%s.png" % resource)
@@ -174,8 +257,10 @@ func page(title: String) -> VBoxContainer:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	tabs.add_child(scroll)
-	var rows := StationUi.rows(scroll, 10)
+	var rows := StationUi.rows(scroll, 8)
+	(rows.get_parent() as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 6)
 	return rows
 
 
@@ -197,25 +282,29 @@ func cell(parent: Node, text: String, color := StationUi.MUTED) -> Label:
 
 func build_detail() -> void:
 	detail = PanelContainer.new()
-	StationUi.frame(detail, Vector2(488, 610))
+	StationUi.frame(detail, Vector2(540, 610))
 	canvas.add_child(detail)
 	var rows := StationUi.rows(detail, 6)
 	var heading := HBoxContainer.new()
 	rows.add_child(heading)
-	detail_title = StationUi.text(heading, "", 25, StationUi.AMBER)
+	detail_title = StationUi.text(heading, "", 28)
 	detail_title.add_theme_font_override("font", StationUi.BOLD)
 	detail_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	StationUi.button(heading, "Close", func(): detail.hide())
+	StationUi.button(heading, "CLOSE", func(): detail.hide(); buttons[selected].grab_focus())
 	tabs = TabContainer.new()
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rows.add_child(tabs)
 	info_rows = page("Info")
+	comparison = UiKit.section(info_rows, "Module", "", StationUi.AMBER)
 	info = StationUi.text(info_rows, "", 17)
 	info.custom_minimum_size.x = 408
 	overview = grid(info_rows, 3)
 	flow = VBoxContainer.new()
 	info_rows.add_child(flow)
+	next_output = UiKit.stat(info_rows, "Base output / hour", "")
 	build_transport()
+	inspect_upgrade = StationUi.button(info_rows, "VIEW UPGRADE", func(): tabs.current_tab = 1; tabs.get_tab_bar().grab_focus())
+	StationUi.primary(inspect_upgrade)
 	var upgrade_rows := page("Upgrade")
 	upgrade_info = StationUi.text(upgrade_rows, "", 17)
 	upgrade_info.custom_minimum_size.x = 408
@@ -231,6 +320,8 @@ func build_detail() -> void:
 	build = StationUi.button(builds, "Build", func(): command("upgrade"))
 	instant.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	build.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	StationUi.primary(build)
+	build.add_theme_font_size_override("font_size", 17)
 	progress = ProgressBar.new()
 	progress.custom_minimum_size.y = 28
 	progress.show_percentage = true
@@ -239,9 +330,11 @@ func build_detail() -> void:
 	upgrade_rows.add_child(job_actions)
 	finish = StationUi.button(job_actions, "Finish now", func(): command("finish_upgrade"))
 	cancel = StationUi.button(job_actions, "Cancel upgrade", func(): cancel_dialog.popup_centered())
+	StationUi.primary(finish)
+	finish.add_theme_font_size_override("font_size", 17)
 	finish.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	StationUi.text(upgrade_rows, "Canceling forfeits paid credits and raw ore.", 15, StationUi.MUTED)
+	cancel_note = StationUi.text(upgrade_rows, "Canceling forfeits paid credits and raw ore.", 15, StationUi.MUTED)
 	build_robots(page("Productivity"))
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 16)
@@ -295,39 +388,48 @@ func build_robots(rows: VBoxContainer) -> void:
 
 func build_transport() -> void:
 	transport_rows = VBoxContainer.new()
-	transport_rows.add_theme_constant_override("separation", 6)
+	transport_rows.add_theme_constant_override("separation", 3)
 	info_rows.add_child(transport_rows)
-	transport_info = StationUi.text(transport_rows, "", 17)
-	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 12)
-	transport_rows.add_child(body)
-	var inputs := grid(body, 3)
+	UiKit.section(transport_rows, "Foundry", "→   SHIP CARGO", StationUi.AMBER)
+	cargo_amount = UiKit.stat(transport_rows, "Cargo after delivery", "")
+	cargo_meter = UiKit.meter(transport_rows, FlightHud.CYAN)
+	var inputs := grid(transport_rows, 4)
 	inputs.add_theme_constant_override("v_separation", 2)
-	inputs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inputs.add_child(Control.new())
+	cell(inputs, "RESOURCE")
+	cell(inputs, "IN STOCK").horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cell(inputs, "SEND").horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for resource: String in Skylab.RESOURCES:
 		mineral(inputs, resource, Vector2(22, 24))
-		cell(inputs, CargoResources.TYPES[resource]["name"])
+		cell(inputs, CargoResources.TYPES[resource]["name"], FlightHud.INK)
+		var stock := cell(inputs, "")
+		stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		transport_stock[resource] = stock
 		var amount := OreAmount.new()
 		amount.value = 0
-		amount.custom_minimum_size = Vector2(80, 26)
+		amount.custom_minimum_size = Vector2(112, 26)
 		amount.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		amount.add_theme_font_size_override("font_size", 16)
 		var input_style := StationUi.style(Color("111a20"), StationUi.LINE)
 		input_style.set_content_margin_all(3)
 		amount.add_theme_stylebox_override("normal", input_style)
-		amount.add_theme_stylebox_override("focus", input_style)
+		var focused := input_style.duplicate() as StyleBoxFlat
+		focused.border_color = FlightHud.CYAN
+		amount.add_theme_stylebox_override("focus", focused)
 		inputs.add_child(amount)
 		amounts[resource] = amount
-	var actions := VBoxContainer.new()
-	actions.custom_minimum_size.x = 150
-	body.add_child(actions)
-	var route := StationUi.text(actions, "FOUNDRY\n↓\nSHIP CARGO", 21, StationUi.AMBER)
-	route.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	route.custom_minimum_size.y = 92
-	instant_send = StationUi.button(actions, "Instant send", func(): dispatch(true))
-	StationUi.text(actions, "125,000 CR\nFlat fee · any amount", 16, StationUi.MUTED)
-	send = StationUi.button(actions, "Send", func(): dispatch(false))
-	finish_send = StationUi.button(transport_rows, "Deliver now · 125,000 CR", func(): command("finish_shipment"))
+	transport_duration = UiKit.stat(transport_rows, "Standard delivery", "")
+	fee = UiKit.stat(transport_rows, "Instant delivery  ·  Flat fee", "")
+	transport_info = StationUi.text(transport_rows, "", 16, StationUi.AMBER)
+	var actions := HBoxContainer.new()
+	transport_rows.add_child(actions)
+	instant_send = StationUi.button(actions, "INSTANT SEND", func(): dispatch(true))
+	instant_send.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	send = StationUi.button(actions, "SEND", func(): dispatch(false))
+	send.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	StationUi.primary(send)
+	finish_send = StationUi.button(transport_rows, "", func(): command("finish_shipment"))
+	StationUi.primary(finish_send)
 
 
 func open() -> void:
@@ -367,11 +469,15 @@ func server_time() -> int:
 
 static func duration(seconds: int) -> String:
 	seconds = maxi(0, seconds)
-	return "%dh %02dm %02ds" % [int(seconds / 3600), int(seconds / 60) % 60, seconds % 60]
+	return "%sh %02dm %02ds" % [UiKit.number(int(seconds / 3600)), int(seconds / 60) % 60, seconds % 60]
 
 
 func money(value: int) -> String:
-	return StationShop.credits_text(value) + " CR"
+	return UiKit.credits(value)
+
+
+func signed(value: float) -> String:
+	return ("+" if value >= 0 else "") + UiKit.number(roundi(value))
 
 
 func command(action: String, payload: Dictionary = {}) -> void:
@@ -412,6 +518,10 @@ func rebuild_info() -> void:
 	for node: Node in flow.get_children(): flow.remove_child(node); node.queue_free()
 	overview_values.clear()
 	flow_cards.clear()
+	stock_meters.clear()
+	comparison.get_parent().visible = selected != "transport"
+	overview.visible = selected in ["basic", "solar", "xeno", "storage"]
+	flow.visible = not overview.visible and selected != "transport"
 	transport_rows.visible = selected == "transport"
 	info.visible = selected != "transport"
 	if selected == "basic":
@@ -441,37 +551,53 @@ func rebuild_info() -> void:
 	elif selected == "storage":
 		for title: String in ["RESOURCE", "STOCK / CAPACITY", "NET / H"]: cell(overview, title, StationUi.AMBER)
 		for resource: String in Skylab.RESOURCES:
-			cell(overview, CargoResources.TYPES[resource]["name"])
-			overview_values[resource] = [cell(overview, "", Color.WHITE), cell(overview, "")]
+			var row := HBoxContainer.new()
+			overview.add_child(row)
+			mineral(row, resource, Vector2(32, 32))
+			cell(row, CargoResources.TYPES[resource]["name"], FlightHud.INK)
+			var column := VBoxContainer.new()
+			column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			overview.add_child(column)
+			var amount := cell(column, "", Color.WHITE)
+			amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			stock_meters[resource] = UiKit.meter(column, CargoResources.TYPES[resource]["color"], 4)
+			var rate := cell(overview, "")
+			rate.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			overview_values[resource] = [amount, rate]
 	elif selected == "xeno":
 		for title: String in ["CATALYST SUPPORT", "ACTIVE", "INACTIVE"]: cell(overview, title, StationUi.AMBER)
 		for key: String in ["Catalyst / hour", "Real Chalksalt / output", "Power"]:
 			cell(overview, key)
 			overview_values[key] = [cell(overview, "", Color.WHITE), cell(overview, "")]
 	elif Skylab.RECIPES.has(selected) or Skylab.COLLECTORS.has(selected):
-		var sources := HBoxContainer.new()
-		flow.add_child(sources)
 		if Skylab.RECIPES.has(selected):
-			for resource: String in Skylab.RECIPES[selected]: flow_card(sources, resource, "input")
-			if selected == "promeriumRefinery": flow_card(sources, "xenomit", "catalyst")
-		var convert := StationUi.text(flow, "↓   REFINING   ↓" if Skylab.RECIPES.has(selected) else "COLLECTION", 22, StationUi.AMBER)
-		convert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var output := HBoxContainer.new()
-		flow.add_child(output)
-		flow_card(output, Skylab.OUTPUT.get(selected, Skylab.COLLECTORS.get(selected, "")), "output")
+			UiKit.section(flow, "Inputs", "PER OUTPUT    /    PER HOUR")
+			for resource: String in Skylab.RECIPES[selected]:
+				flow_card(resource, "input")
+			if selected == "promeriumRefinery":
+				flow_card("xenomit", "catalyst")
+		UiKit.section(flow, "Output", "GROSS    /    NET PER HOUR")
+		flow_card(Skylab.OUTPUT.get(selected, Skylab.COLLECTORS.get(selected, "")), "output")
 
 
-func flow_card(parent: Node, resource: String, role: String) -> void:
-	var card := StationUi.card(parent)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var rows := StationUi.rows(card, 6)
-	mineral(rows, resource, Vector2(48, 48))
-	var name_label := StationUi.text(rows, CargoResources.TYPES[resource]["name"], 20, CargoResources.TYPES[resource]["color"])
-	name_label.add_theme_font_override("font", StationUi.BOLD)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var value := StationUi.text(rows, "", 16)
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+func flow_card(resource: String, role: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	StationUi.card(flow).add_child(row)
+	mineral(row, resource, Vector2(44, 44))
+	var title := cell(row, CargoResources.TYPES[resource]["name"], CargoResources.TYPES[resource]["color"])
+	title.add_theme_font_override("font", StationUi.BOLD)
+	title.add_theme_font_size_override("font_size", 20)
+	var value := cell(row, "", FlightHud.INK)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var margin := Control.new()
+	margin.custom_minimum_size.x = 2
+	row.add_child(margin)
 	flow_cards[resource] = {"label": value, "role": role}
+	if role == "output":
+		var amount := UiKit.stat(flow, "Storage", "")
+		flow_cards[resource]["amount"] = amount
+		stock_meters[resource] = UiKit.meter(flow, CargoResources.TYPES[resource]["color"])
 
 
 func layout() -> void:
@@ -491,14 +617,23 @@ func layout() -> void:
 		var button: Button = buttons[id]
 		# Labels follow the drawn image, not the canvas shape, so they stay beside
 		# their modules in wide browser windows and tall desktop windows alike.
-		var label := art.caption_rect(id, Vector2(174, 42).max(button.get_combined_minimum_size()))
+		var label := art.caption_rect(id, button.get_combined_minimum_size())
 		button.size = label.size
 		button.position = label.position
 		connectors[id] = Vector2(label.end.x if label.get_center().x < art.point(id).x else label.position.x, label.get_center().y)
 	art.set_connectors(connectors, selected if detail.visible else "")
 	detail.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	detail.size = Vector2(488, minf(610, canvas.size.y - 16))
-	detail.position = Vector2(canvas.size.x - detail.size.x - 14, 12)
+	var height := 646.0
+	if tabs.current_tab == 1:
+		height = 416.0 if progress.visible else (524.0 if build.visible else 280.0)
+	elif tabs.current_tab == 0:
+		if selected == "xeno" or Skylab.COLLECTORS.has(selected):
+			height = 464.0
+		elif selected == "storage":
+			height = 616.0
+	detail.size = Vector2(540, minf(height, canvas.size.y - 24))
+	var left := art.point(selected).x > canvas.size.x * 0.5
+	detail.position = Vector2(12 if left else canvas.size.x - detail.size.x - 12, 12)
 
 
 func _process(delta: float) -> void:
@@ -510,23 +645,25 @@ func _process(delta: float) -> void:
 		sector.session.combat.request_lab()
 	if snapshot.is_empty(): status.text = "Waiting for Foundry snapshot..."; return
 	if forecast.visible: return
-	for resource: String in Skylab.RESOURCES:
-		ore_labels[resource].text = "%s / %s" % [StationShop.credits_text(int(snapshot["inventory"][resource])), StationShop.credits_text(int(snapshot["capacities"][resource]))]
-		stock_bars[resource].max_value = snapshot["capacities"][resource]
-		stock_bars[resource].value = snapshot["inventory"][resource]
-		ore_labels[resource].tooltip_text = "Separate capacity · Last-minute net: %+.1f / hour" % snapshot["net_per_hour"][resource]
+	var at := server_time()
+	if not is_same(last_snapshot, snapshot) or at != last_second:
+		last_second = at
+		last_snapshot = snapshot
+		for resource: String in Skylab.RESOURCES:
+			ore_labels[resource].text = "%s / %s" % [UiKit.number(snapshot["inventory"][resource]), UiKit.number(snapshot["capacities"][resource])]
+			stock_bars[resource].max_value = snapshot["capacities"][resource]
+			stock_bars[resource].value = snapshot["inventory"][resource]
+			ore_labels[resource].tooltip_text = "Separate capacity · Last-minute net: %s / hour" % signed(snapshot["net_per_hour"][resource])
+		for id: String in buttons:
+			buttons[id].refresh(snapshot["modules"][id], at, snapshot["shipment"] != null)
 	for id: String in buttons:
-		var module: Dictionary = snapshot["modules"][id]
-		var level := "Lv %d" % module["level"]
-		if module["upgrade"] != null: level += " → %d" % module["upgrade"]["targetLevel"]
-		buttons[id].text = "%s\n%s · %d P%s" % [Skylab.MODULES[id], level, module["power"], " · %.0f%%" % module["productivity"] if Skylab.RECIPES.has(id) else ""]
 		buttons[id].set_pressed_no_signal(detail.visible and selected == id)
 	var preview := not StationUi.offline_preview(sector) and sector.session.combat.preview_tools_available
 	preview_max.visible = preview
 	preview_reset.visible = preview
 	preview_max.disabled = sector.session.combat.station_pending
 	preview_reset.disabled = sector.session.combat.station_pending
-	power_label.text = "POWER %d / %d" % [snapshot["power"]["demand"], snapshot["power"]["capacity"]]
+	power_label.text = "POWER %s / %s" % [UiKit.number(snapshot["power"]["demand"]), UiKit.number(snapshot["power"]["capacity"])]
 	power_label.tooltip_text = "Power is instantaneous capacity. All Foundry purchases use credits."
 	status.text = StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.session.combat.station_message
 	if status.text.is_empty(): status.text = "Ore settles each minute · Rates show the last completed minute"
@@ -546,13 +683,26 @@ func update_detail() -> void:
 	info.add_theme_color_override("font_color", StationUi.MUTED if reasons.is_empty() else StationUi.AMBER)
 	module_level.text = "Lv %d" % module["level"]
 	if module["upgrade"] != null: module_level.text += " → %d" % module["upgrade"]["targetLevel"]
-	module_power.text = "%d P" % module["power"]
-	module_power.tooltip_text = "Instantaneous power demand · Missing: %d" % module["missing_power"]
+	module_power.text = "%s P" % UiKit.number(module["power"])
+	module_power.tooltip_text = "Instantaneous power demand · Missing: %s" % UiKit.number(module["missing_power"])
 	module_productivity.text = "%.0f%%" % module["productivity"] if Skylab.RECIPES.has(selected) or Skylab.COLLECTORS.has(selected) else ""
 	module_productivity.tooltip_text = "Production effectiveness, separate from construction progress."
 	enable.text = "ON" if module["enabled"] else "OFF"
 	enable.disabled = blocked or selected == "basic" or module["level"] == 0
 	enable.tooltip_text = "Basic is always on." if selected == "basic" else "Toggle output and power. Construction and robot expiry continue."
+	var entry: Dictionary = module["next"]
+	var level := "LEVEL %d" % module["level"]
+	next_output.get_parent().visible = not entry.is_empty() and not flow_cards.is_empty()
+	if not entry.is_empty():
+		level += " → %d" % entry["level"]
+		if not flow_cards.is_empty():
+			var base := roundi(Skylab.table(selected, module["level"])["rate_per_hour"])
+			next_output.text = "%s → %s" % [UiKit.number(base), UiKit.number(roundi(entry["rate_per_hour"]))]
+	comparison.text = level
+	inspect_upgrade.visible = not entry.is_empty()
+	inspect_upgrade.text = "VIEW PROGRESS" if module["upgrade"] != null else "VIEW UPGRADE"
+	for resource: String in stock_meters:
+		stock_meters[resource].share = float(snapshot["inventory"][resource]) / maxi(1, snapshot["capacities"][resource])
 	update_info(module)
 	update_upgrade(module, blocked, wallet, at)
 	if Skylab.COLLECTORS.has(selected): update_robots(blocked, wallet, at)
@@ -567,19 +717,19 @@ func update_info(module: Dictionary) -> void:
 			overview_values[id][0].value = item["level"]
 			overview_values[id][1].text = "%d%s" % [item["level"], " → %d" % item["upgrade"]["targetLevel"] if item["upgrade"] != null else ""]
 	elif selected == "solar":
-		info.text += " · Total demand %d / %d capacity" % [snapshot["power"]["demand"], snapshot["power"]["capacity"]]
+		info.text += " · Total demand %s / %s capacity" % [UiKit.number(snapshot["power"]["demand"]), UiKit.number(snapshot["power"]["capacity"])]
 		for id: String in overview_values:
 			var item: Dictionary = snapshot["modules"][id]
-			overview_values[id][0].text = str(item["power"])
+			overview_values[id][0].text = UiKit.number(item["power"])
 			overview_values[id][1].text = "No power" if "blocked-no-power" in item["blockers"] else ("On" if item["enabled"] else "Off")
 	elif selected == "storage":
 		info.text += " · Independent capacity for each resource"
 		for resource: String in overview_values:
-			overview_values[resource][0].text = "%s / %s" % [StationShop.credits_text(int(snapshot["inventory"][resource])), StationShop.credits_text(int(snapshot["capacities"][resource]))]
-			overview_values[resource][1].text = "%+.0f" % snapshot["net_per_hour"][resource]
+			overview_values[resource][0].text = "%s / %s" % [UiKit.number(int(snapshot["inventory"][resource])), UiKit.number(int(snapshot["capacities"][resource]))]
+			overview_values[resource][1].text = signed(snapshot["net_per_hour"][resource])
 	elif selected == "xeno":
 		info.text += "\nVirtual catalyst supports Sunsteel; it creates no stored Chalksalt."
-		overview_values["Catalyst / hour"][0].text = "%.0f" % module["nominal_per_hour"]
+		overview_values["Catalyst / hour"][0].text = UiKit.number(roundi(module["nominal_per_hour"]))
 		overview_values["Catalyst / hour"][1].text = "0"
 		overview_values["Real Chalksalt / output"][0].text = "0 if covered"
 		overview_values["Real Chalksalt / output"][1].text = "1"
@@ -590,17 +740,21 @@ func update_info(module: Dictionary) -> void:
 		for resource: String in flow_cards:
 			var card: Dictionary = flow_cards[resource]
 			if card["role"] == "input":
-				card["label"].text = "%d per output\n%.0f / hour" % [Skylab.RECIPES[selected][resource], gross * Skylab.RECIPES[selected][resource]]
-			elif card["role"] == "catalyst": card["label"].text = "1 catalyst\nVirtual first"
+				var per_unit: int = Skylab.RECIPES[selected][resource]
+				card["label"].text = "%d    /    %s" % [per_unit, UiKit.number(roundi(gross * per_unit))]
+			elif card["role"] == "catalyst":
+				card["label"].text = "1   /   Virtual first"
 			else:
-				card["label"].text = "Gross %.0f / h\nNet %+.0f / h" % [gross, snapshot["net_per_hour"][resource]]
-		info.text += "\nNominal output %.0f / hour" % module["nominal_per_hour"]
-		if selected == "promeriumRefinery": info.text += " · Virtual catalyst or Chalksalt"
+				card["label"].text = "%s    /    %s" % [UiKit.number(roundi(gross)), signed(snapshot["net_per_hour"][resource])]
+				card["amount"].text = "%s / %s" % [UiKit.number(snapshot["inventory"][resource]), UiKit.number(snapshot["capacities"][resource])]
+		info.text += "  ·  Nominal output %s / hour" % UiKit.number(roundi(module["nominal_per_hour"]))
+		if selected == "promeriumRefinery": info.text += "\nVirtual catalyst or Chalksalt"
 
 
 func update_upgrade(module: Dictionary, blocked: bool, wallet: int, at: int) -> void:
 	var job: Variant = module["upgrade"]
 	var entry: Dictionary = module["next"]
+	cancel_note.visible = job != null
 	progress.visible = job != null
 	upgrade_grid.visible = job == null and not entry.is_empty()
 	build.visible = job == null and not entry.is_empty()
@@ -613,7 +767,7 @@ func update_upgrade(module: Dictionary, blocked: bool, wallet: int, at: int) -> 
 		var price := Skylab.speed_price(job, int(entry["instant_credits"]), at)
 		upgrade_info.text = "Completed: %d → Target: %d\nRemaining: %s\nComplete this construction now for %s." % [module["level"], job["targetLevel"], duration(job["finishesAt"] - at), money(price)]
 		progress.value = clampf(100.0 * (at - job["startedAt"]) / (job["finishesAt"] - job["startedAt"]), 0, 100)
-		finish.text = "Finish · " + money(price)
+		finish.text = "FINISH · " + money(price)
 		finish.disabled = blocked or wallet < price
 		return
 	if entry.is_empty(): upgrade_info.text = module["upgrade_blocker"]; return
@@ -621,26 +775,28 @@ func update_upgrade(module: Dictionary, blocked: bool, wallet: int, at: int) -> 
 	var total := ordinary + int(entry["instant_credits"])
 	upgrade_values["credits"][0].text = money(total)
 	upgrade_values["credits"][1].text = money(ordinary)
+	upgrade_values["credits"][0].modulate = StationUi.AMBER if wallet >= total else FlightHud.RED
+	upgrade_values["credits"][1].modulate = StationUi.AMBER if wallet >= ordinary else FlightHud.RED
 	upgrade_values["time"][0].text = "0:00"
 	upgrade_values["time"][1].text = duration(int(entry["duration"]))
 	var enough := true
 	for resource: String in ["prometium", "endurium", "terbium"]:
 		var cost := int(entry["ores"].get(resource, 0))
 		for label: Label in upgrade_values[resource]:
-			label.text = str(cost)
-			label.add_theme_color_override("font_color", Color.WHITE if snapshot["inventory"][resource] >= cost else StationUi.AMBER)
+			label.text = UiKit.number(cost)
+			label.add_theme_color_override("font_color", Color.WHITE if snapshot["inventory"][resource] >= cost else FlightHud.RED)
 		enough = enough and snapshot["inventory"][resource] >= cost
-	upgrade_info.text = "Next level: %d · Power %d → %d" % [entry["level"], module["power"], entry["power"]]
-	if selected == "solar": upgrade_info.text += "\nCapacity %d → %d power" % [snapshot["power"]["capacity"], entry["solar_capacity"]]
+	upgrade_info.text = "Level %d → %d  ·  Power %s → %s" % [module["level"], entry["level"], UiKit.number(module["power"]), UiKit.number(entry["power"])]
+	if selected == "solar": upgrade_info.text += "\nCapacity %s → %s power" % [UiKit.number(snapshot["power"]["capacity"]), UiKit.number(entry["solar_capacity"])]
 	elif selected == "storage": upgrade_info.text += "\nIndependent capacities increase for all eight ores."
-	elif float(entry["rate_per_hour"]) > 0: upgrade_info.text += "\nOutput %.0f → %.0f / hour" % [module["nominal_per_hour"], entry["rate_per_hour"]]
+	elif float(entry["rate_per_hour"]) > 0: upgrade_info.text += "\nBase output %s → %s / hour" % [UiKit.number(roundi(Skylab.table(selected, module["level"])["rate_per_hour"])), UiKit.number(roundi(entry["rate_per_hour"]))]
 	var reason: String = module["upgrade_blocker"]
 	if reason.contains("Basic"): reason = "Requires Basic level %d. Upgrade Basic and wait for completion." % entry["level"]
 	elif reason.is_empty() and not enough: reason = "Insufficient lab ore."
 	elif reason.is_empty() and wallet < ordinary: reason = "Insufficient credits."
 	if not reason.is_empty(): upgrade_info.text += "\n" + reason
-	build.text = "Build · " + money(ordinary)
-	instant.text = "Instant · " + money(total)
+	build.text = "BUILD · " + money(ordinary)
+	instant.text = "INSTANT · " + money(total)
 	build.disabled = blocked or not module["upgrade_blocker"].is_empty() or not enough or wallet < ordinary
 	instant.disabled = build.disabled or wallet < total
 	instant.tooltip_text = "Includes ordinary construction plus %s acceleration. The same raw ore is required." % money(int(entry["instant_credits"]))
@@ -654,7 +810,7 @@ func update_robots(blocked: bool, wallet: int, at: int) -> void:
 		boost += 4 if robot["kind"] == "advanced" else 1
 		expiries.append("%s · %s" % ["Advanced" if robot["kind"] == "advanced" else "Standard", duration(robot["expiresAt"] - at)])
 	robot_summary.text = "Bonus +%d%% · Active %d / 12" % [boost, robots["active"].size()]
-	robot_info.text = "Queue: %d standard · %d advanced" % [robots["credit"], robots["advanced"]]
+	robot_info.text = "Queue: %s standard · %s advanced" % [UiKit.number(robots["credit"]), UiKit.number(robots["advanced"])]
 	if not robots["active"].is_empty():
 		var next_expiry := 10_000_000_000
 		for robot: Dictionary in robots["active"]: next_expiry = mini(next_expiry, int(robot["expiresAt"]))
@@ -674,17 +830,38 @@ func update_transport(blocked: bool, wallet: int, at: int) -> void:
 	for resource: String in amounts:
 		requested += int(amounts[resource].value)
 		enough = enough and amounts[resource].valid_amount() and amounts[resource].value <= snapshot["inventory"][resource]
-		amounts[resource].tooltip_text = "Lab stock: %s" % StationShop.credits_text(int(snapshot["inventory"][resource]))
+		transport_stock[resource].text = UiKit.number(int(snapshot["inventory"][resource]))
+		amounts[resource].tooltip_text = "Lab stock: %s" % transport_stock[resource].text
 	var free := maxi(0, sector.cargo_capacity - CargoResources.units(sector.cargo))
 	var shipment: Variant = snapshot["shipment"]
 	var seconds := maxi(int(Skylab.data()["policies"]["minimum_shipment_seconds"]), requested * int(Skylab.data()["policies"]["seconds_per_cargo_unit"]))
 	if snapshot["premium"]: seconds = ceili(seconds * .5)
-	transport_info.text = "Free cargo %d / %d · Requested %d\nNormal arrival: %s" % [free, sector.cargo_capacity, requested, duration(seconds)]
-	if shipment != null: transport_info.text = "In flight to %s · Arrival in %s\n%s" % [shipment["recipientId"], duration(shipment["arrivesAt"] - at), CargoResources.describe(shipment["manifest"])]
+	var price := int(Skylab.data()["policies"]["instant_shipment_credits"])
+	var eventual := sector.cargo_capacity - free + requested
+	cargo_amount.text = "%s / %s    ·    %s free now" % [UiKit.number(eventual), UiKit.number(sector.cargo_capacity), UiKit.number(free)]
+	cargo_meter.share = float(eventual) / maxi(1, sector.cargo_capacity)
+	cargo_meter.color = FlightHud.RED if requested > free else FlightHud.CYAN
+	transport_duration.text = duration(seconds) + "   /   Free"
+	fee.text = money(price)
+	fee.modulate = StationUi.AMBER if wallet >= price else FlightHud.RED
+	if shipment != null:
+		var manifest := PackedStringArray()
+		for resource: String in shipment["manifest"]:
+			manifest.append("%s × %s" % [CargoResources.TYPES[resource]["name"], UiKit.number(shipment["manifest"][resource])])
+		transport_info.text = "In flight to %s · Arrival in %s\n%s" % [shipment["recipientId"], duration(shipment["arrivesAt"] - at), ", ".join(manifest)]
+	elif not enough:
+		transport_info.text = "Enter whole amounts within Foundry stock."
+	elif requested > free:
+		transport_info.text = "Requested %s exceeds free cargo space." % UiKit.number(requested)
+	elif requested == 0:
+		transport_info.text = "Enter an amount to ship."
+	else:
+		transport_info.text = "%s %s requested" % [UiKit.number(requested), "unit" if requested == 1 else "units"]
 	var transport: Dictionary = snapshot["modules"]["transport"]
 	if not transport["blockers"].is_empty(): transport_info.text += "\n" + ", ".join(transport["blockers"])
 	send.disabled = blocked or shipment != null or requested < 1 or requested > free or not enough or not transport["enabled"] or "blocked-no-power" in transport["blockers"]
-	instant_send.disabled = send.disabled or wallet < int(Skylab.data()["policies"]["instant_shipment_credits"])
-	instant_send.tooltip_text = "Delivers this manifest immediately for a flat 125,000 CR. Normal stock and free-cargo limits apply."
+	instant_send.disabled = send.disabled or wallet < price
+	instant_send.tooltip_text = "Delivers this manifest immediately for a flat %s. Normal stock and free-cargo limits apply." % money(price)
 	finish_send.visible = shipment != null
-	finish_send.disabled = blocked or wallet < int(Skylab.data()["policies"]["instant_shipment_credits"])
+	finish_send.text = "DELIVER NOW  ·  " + money(price)
+	finish_send.disabled = blocked or wallet < price

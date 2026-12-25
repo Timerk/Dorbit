@@ -170,6 +170,27 @@ func tour_pages(menu: MainMenu) -> void:
 	await capture("overview", 1.2)
 	menu.select_page("hangar")
 	await capture("hangar", 1.2)
+	var hangar := sector.equipment_menu
+	if wanted("hangar-ships") and not starter:
+		hangar.ship_choice.show_popup()
+		await capture("hangar-ships")
+		hangar.ship_choice.get_popup().hide()
+	if wanted("hangar-picker") and not starter:
+		hangar.ship_choice.select(hangar.owned_ships.find("bigboy-1"))
+		await capture("hangar-picker")
+		hangar.ship_choice.select(hangar.owned_ships.find("vengeance-1"))
+	if any(["engineering", "engineering-empty", "engineering-planner", "engineering-details"]):
+		hangar.toggle_engineering()
+		await capture("engineering-empty")
+		hangar.select_item(hangar.slots["laser1"].item_id)
+		hangar.engineering.refresh()
+		await capture("engineering")
+		hangar.engineering.toggle_plan()
+		await capture("engineering-planner")
+		hangar.engineering.planner.show_details(true)
+		await capture("engineering-details")
+		hangar.toggle_engineering()
+		hangar.select_item("")
 	menu.select_page("quests")
 	var board := sector.hud.quests
 	board.show_story()
@@ -195,7 +216,12 @@ func tour_pages(menu: MainMenu) -> void:
 	await capture("foundry", 1.2)
 	for id: String in ["promeriumRefinery", "storage", "transport"]:
 		sector.skylab_menu.select_module(id)
+		if id == "transport" and not starter:
+			sector.skylab_menu.amounts["prometium"].value = 250
 		await capture("foundry-" + id)
+		if id == "promeriumRefinery":
+			sector.skylab_menu.tabs.current_tab = 1
+			await capture("foundry-upgrade")
 	sector.skylab_menu.show_forecast()
 	await capture("foundry-forecast")
 	menu.select_page("research")

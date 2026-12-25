@@ -3,6 +3,7 @@ extends RefCounted
 
 const MATERIALS := ["credits", "prometid", "duranium", "promerium", "seprom"]
 const Rules := Equipment.Engineering
+const Planner := preload("res://scripts/engineering_planner.gd")
 const DESCRIPTIONS := {
 	"Power": "Increase damage against all targets.",
 	"Hunter": "Gain a larger damage bonus against aliens only.",
@@ -14,13 +15,13 @@ const DESCRIPTIONS := {
 
 var screen: ShipEquipment
 var panel: PanelContainer
-var planner := preload("res://scripts/engineering_planner.gd").new()
+var planner := Planner.new()
 var plan_button: Button
 var title: Label
-var track: Array[ColorRect] = []
 var hint: Label
 var paths: Array[Button] = []
 var preview: Label
+var quote: Label
 var art: TextureRect
 var rank: Label
 var change: HBoxContainer
@@ -34,7 +35,7 @@ var fee_label: Label
 var next_cost: Label
 var rack: HBoxContainer
 var empty: VBoxContainer
-var level_bar: HBoxContainer
+var level_bar: UiKit.Meter
 var max_art: TextureRect
 var notice: Label
 var buy: Button
@@ -52,7 +53,7 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	panel.custom_minimum_size.x = 320
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_stretch_ratio = 1.3
-	var rows := StationUi.rows(panel, 12)
+	var rows := StationUi.rows(panel, 16)
 	rows.add_theme_constant_override("separation", 5)
 	var heading := HBoxContainer.new()
 	rows.add_child(heading)
@@ -69,10 +70,10 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	empty.add_child(samples)
 	for model in ["laser", "shield", "engine"]:
 		var sample := StationUi.art(samples, model, Vector2(70, 96))
+		StationUi.show_art(sample, model, false)
 		sample.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var prompt := StationUi.text(empty, "Select a laser, shield or engine", 22)
-	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	StationUi.text(empty, "Choose a fitted or stored item to compare its upgrades. The specialization stays with that copy through refitting and trade.", 17, StationUi.MUTED)
+	var prompt := UiKit.empty(empty, "Select a laser, shield or engine", "Choose a fitted or stored item to compare its upgrades. The specialization stays with that copy through refitting and trade.")
+	prompt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	max_art = StationUi.art(rows, "laser", Vector2(140, 138))
 	max_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	max_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -93,14 +94,8 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	title = StationUi.text(identity, "", 28)
 	title.add_theme_font_override("font", StationUi.BOLD)
 	hint = StationUi.text(identity, "", 18, StationUi.MUTED)
-	level_bar = HBoxContainer.new()
-	rows.add_child(level_bar)
-	for i in Rules.MAX_LEVEL:
-		var pip := ColorRect.new()
-		pip.custom_minimum_size.y = 5
-		pip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		level_bar.add_child(pip)
-		track.append(pip)
+	level_bar = UiKit.meter(rows, StationUi.AMBER)
+	level_bar.steps = Rules.MAX_LEVEL
 	var options := HBoxContainer.new()
 	rows.add_child(options)
 	for i in 2:
@@ -110,20 +105,17 @@ func build(owner: ShipEquipment, body: Control) -> void:
 		StationUi.tab(button)
 		StationUi.inspection_cursor(button)
 		paths.append(button)
-	change = HBoxContainer.new()
-	change.add_theme_constant_override("separation", 10)
-	rows.add_child(change)
-	metric = StationUi.text(change, "", 19)
-	metric.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	before = UiKit.stat(rows, "", "", FlightHud.INK, 19)
+	change = before.get_parent()
+	metric = change.get_child(0)
 	metric.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	before = StationUi.heading(change, "", 20, StationUi.MUTED)
-	before.add_theme_font_override("font", StationUi.FONT)
 	before.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var arrow := StationUi.text(change, "→", 20, StationUi.MUTED)
 	arrow.autowrap_mode = TextServer.AUTOWRAP_OFF
 	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	preview = StationUi.heading(change, "", 24, Color("a7e277"))
+	preview = StationUi.heading(change, "", 24, FlightHud.GREEN)
 	preview.add_theme_font_override("font", StationUi.BOLD)
+	quote = UiKit.section(rows, "Upgrade", "", StationUi.AMBER)
 	costs = GridContainer.new()
 	costs.columns = 4
 	costs.add_theme_constant_override("v_separation", 4)
@@ -181,8 +173,8 @@ func show_costs(bill: Dictionary, credits: int, stock: Dictionary, discount: int
 		var have: int = credits if i == 0 else stock.get(key, 0)
 		for j in costs.columns:
 			costs.get_child((i + 1) * costs.columns + j).visible = need > 0
-		held[i].text = "—" if i > 0 and stock.is_empty() else StationShop.credits_text(have)
-		required[i].text = StationShop.credits_text(need)
+		held[i].text = "—" if i > 0 and stock.is_empty() else UiKit.number(have)
+		required[i].text = UiKit.number(need)
 		required[i].add_theme_color_override("font_color", FlightHud.CYAN if have >= need else FlightHud.RED)
 
 
@@ -208,7 +200,7 @@ func stat_value(item: Dictionary) -> String:
 func choose(index: int) -> void:
 	if not paths[index].is_visible_in_tree() or current_id != screen.selected_item:
 		return
-	path = paths[index].text
+	path = paths[index].get_meta("specialization")
 	paths[index].set_pressed_no_signal(true)
 	refresh()
 
@@ -300,12 +292,12 @@ func refresh() -> void:
 	last_inventory = inventory
 	last_display = display.duplicate(true)
 	plan_button.visible = can_advance
-	for i in track.size():
-		track[i].color = StationUi.AMBER if i < level else (FlightHud.CYAN if i == level else StationUi.LINE)
+	level_bar.share = float(level) / Rules.MAX_LEVEL
 	for i in paths.size():
 		paths[i].visible = available and level == 0
 		if available:
-			paths[i].text = options[i]
+			paths[i].set_meta("specialization", options[i])
+			paths[i].text = options[i].to_upper()
 			paths[i].tooltip_text = DESCRIPTIONS[options[i]]
 			paths[i].set_pressed_no_signal(path == options[i])
 	empty.visible = not available
@@ -314,13 +306,13 @@ func refresh() -> void:
 	level_bar.visible = available
 	max_art.visible = available and not can_advance
 	art.visible = can_advance
-	art.custom_minimum_size.x = 168 if planner.panel.visible else 112
+	art.custom_minimum_size.x = 168 if planner.panel.visible else 144
 	rack.queue_redraw()
 	rack.size_flags_vertical = Control.SIZE_EXPAND_FILL if can_advance else Control.SIZE_FILL
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if can_advance else HORIZONTAL_ALIGNMENT_CENTER
 	rank.horizontal_alignment = title.horizontal_alignment
 	hint.horizontal_alignment = title.horizontal_alignment
-	for control: Control in [change, costs, notice, buy]:
+	for control: Control in [change, quote.get_parent(), costs, notice, buy]:
 		control.visible = can_advance
 	buy.disabled = not can_advance
 	if not available:
@@ -341,13 +333,14 @@ func refresh() -> void:
 	target = str(level + 1)
 	var proposed := item.duplicate()
 	proposed.merge({"specialization": path, "level": level + 1}, true)
+	quote.text = "RANK +%d → +%s" % [level, target]
 	show_change(item, proposed)
 	show_costs(Rules.cost(item, inventory), credits, stock, discount)
 	if blocked.is_empty() and stock.is_empty():
 		blocked = "Foundry stock unavailable."
 	if blocked.is_empty():
 		blocked = Rules.blocker(inventory, item, path, credits, stock)
-	notice.text = blocked if not blocked.is_empty() else ("Surveys for +6     %d / 3" % intel if intel < 3 else "Advanced engineering unlocked")
+	notice.text = blocked if not blocked.is_empty() else ("Guaranteed   /   Surveys for +6     %d / 3" % intel if intel < 3 else "Guaranteed   /   Advanced engineering unlocked")
 	notice.visible = not planner.panel.visible or not blocked.is_empty()
 	notice.add_theme_color_override("font_color", FlightHud.RED if not blocked.is_empty() else StationUi.MUTED)
 	buy.text = "UPGRADE TO +%s   /   %s" % [target, path.to_upper()]
@@ -357,7 +350,7 @@ func refresh() -> void:
 
 
 static func number(value: float) -> String:
-	return String.num(value, 2).trim_suffix(".0")
+	return Planner.number(value)
 
 
 static func bonus(item: Dictionary) -> String:

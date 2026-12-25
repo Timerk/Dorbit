@@ -11,28 +11,29 @@ var caption: Label
 var artwork: TextureRect
 var last_display: Array = []
 var is_target := false
+var tier := 0
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(72, 56 if compact else 72)
+	custom_minimum_size = Vector2(36, 36) if compact else Vector2(68, 61)
 	StationUi.inspection_cursor(self)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 0)
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	rows.offset_left = 6
-	rows.offset_right = -6
-	rows.offset_top = 1 if compact else 5
-	rows.offset_bottom = -2 if compact else -5
+	rows.offset_left = 3
+	rows.offset_right = -3
+	rows.offset_top = 2
+	rows.offset_bottom = -5 if compact else -2
 	add_child(rows)
 	artwork = TextureRect.new()
 	artwork.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	artwork.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	artwork.custom_minimum_size.y = 32 if compact else 42
+	artwork.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	artwork.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	artwork.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_child(artwork)
-	caption = StationUi.text(rows, "", 12)
+	caption = StationUi.text(rows, "", 14)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.autowrap_mode = TextServer.AUTOWRAP_OFF
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -60,6 +61,8 @@ func refresh() -> void:
 	last_display = display
 	queue_redraw()
 	rank_badge.text = "+%d" % item["level"] if item.has("level") else ""
+	tier = StationUi.tier(item.get("model", ""))
+	caption.visible = item.is_empty() or not compact
 	if item.is_empty():
 		var kind: String = screen.slots_kind(slot)
 		artwork.texture = null
@@ -75,7 +78,7 @@ func refresh() -> void:
 		var model: String = item["model"]
 		artwork.show()
 		caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		caption.add_theme_font_size_override("font_size", 16)
+		caption.add_theme_font_size_override("font_size", 14)
 		artwork.modulate = Color.WHITE
 		StationUi.show_art(artwork, model, false)
 		var info: Dictionary = Equipment.MODELS[model]
@@ -101,6 +104,11 @@ func set_target(enabled: bool) -> void:
 
 
 func _draw() -> void:
+	if tier > 0:
+		var color := StationUi.TIER_COLORS[tier - 1]
+		var y := size.y - 9 if compact else 4.0
+		for i in tier:
+			draw_rect(Rect2(size.x - (12 if compact else 8) - i * 5, y, 3, 5), color)
 	# Inset marks survive clipping at the edge of either scroll container.
 	if is_target:
 		draw_rect(Rect2(Vector2(2, 2), size - Vector2(5, 6)), Color(FlightHud.CYAN, 0.09))
@@ -135,6 +143,7 @@ func _get_drag_data(_position: Vector2) -> Variant:
 	screen.select_item(item_id)
 	var preview := TextureRect.new()
 	preview.texture = artwork.texture
+	preview.material = artwork.material
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	preview.custom_minimum_size = Vector2(72, 72)

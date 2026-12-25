@@ -60,6 +60,8 @@ func run() -> void:
 	await click(client, menu.build)
 	check(server.session.store.pilots["pilot0"]["skylab"]["modules"]["basic"]["upgrade"] != null, "Upgrade button saves a real server job")
 	check(menu.progress.visible and menu.upgrade_info.text.contains("Target: 2"), "Construction shows completed and target levels separately")
+	var basic := menu.buttons["basic"]
+	check(basic.status.text == "UPGRADING" and basic.progress.visible, "The selected plate also shows a live construction meter")
 	await capture(client, "skylab-upgrade-960")
 	menu.select_module("prometiumCollector")
 	menu.tabs.current_tab = 2
@@ -79,6 +81,7 @@ func run() -> void:
 	check(menu.send.disabled and menu.instant_send.disabled, "Transport fields block fractional cargo before requesting payment")
 	menu.amounts["prometium"].value = 10
 	await settle()
+	check(menu.cargo_meter.share > 0 and menu.cargo_amount.text.contains("10 /"), "Transport previews the manifest against cargo capacity")
 	await click(client, menu.forecast_button)
 	await click(client, menu.forecast.back_button)
 	check(menu.amounts["prometium"].value == 10 and server.session.store.pilots["pilot0"]["skylab"]["shipment"] == null, "Leaving a pending forecast preserves the manifest without sending")

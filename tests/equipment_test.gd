@@ -220,15 +220,18 @@ func check_inventory_layout(client: Sector, fitted_lasers: int) -> void:
 	await settle()
 	fitting.select_item("layout-1")
 	fitting.inspect_tile(fitting.slots["generator15"])
-	for viewport_size: Vector2i in [Vector2i(2560, 1440), Vector2i(960, 600)]:
+	for viewport_size: Vector2i in [Vector2i(2560, 1440), Vector2i(1920, 1080), Vector2i(1440, 900), Vector2i(960, 600)]:
 		client.get_viewport().size = viewport_size
 		await settle()
+		for tile: EquipmentTile in fitting.slots.values():
+			check(fittings.get_global_rect().grow(1).encloses(tile.get_global_rect()), "Longspan %s fits without scrolling at %s" % [tile.slot, viewport_size])
+		check(fitting.stat_deltas["shield"].text == "+1,000", "The proposed increase has a signed, grouped delta")
 		var line := fitting.comparisons["shield"]
 		var width := StationUi.BOLD.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.get_theme_font_size("font_size")).x
 		check(line.is_visible_in_tree() and line.text == "121,000 to 122,000" and width <= line.size.x, "Six-digit shield changes fit the stat cell at %s" % viewport_size)
 	fitting.select_item("expander")
 	fitting.inspect_tile(fitting.slots["extra1"])
-	check(fitting.comparisons["cargo"].text == "1500 to 3000" and fitting.stat_notes["cargo"].text == "%d used" % CargoResources.units(client.cargo), "A cargo proposal retains the current load")
+	check(fitting.comparisons["cargo"].text == "1,500 to 3,000" and fitting.stat_notes["cargo"].text == "%d used" % CargoResources.units(client.cargo), "A cargo proposal retains the current load")
 	fitting.select_item("")
 	combat.inventory = committed
 	await settle()
