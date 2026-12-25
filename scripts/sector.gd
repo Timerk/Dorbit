@@ -1202,11 +1202,12 @@ func build_map_visuals(map: int) -> void:
 			match map:
 				1: model = OuterPatrol.physical_rock(index, radius)
 				2: model = BreakingYard.physical_rock(index)
+				3: model = Frontier.physical_rock(index)
 				_: model = SectorVisuals.asteroid_model(index % 3)
 			model.position = body.position
 			model.scale = Vector3.ONE * radius
 			model.rotation = Vector3(index*0.71, index*1.13, index*0.37)
-			if map not in [1, 2]:
+			if map not in [1, 2, 3]:
 				SectorVisuals.apply_surface(model, surfaces[index % 3])
 			rocks.add_child(model)
 	if not GalaxyGates.is_arena(map):
