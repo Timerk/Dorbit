@@ -185,6 +185,7 @@ func trade_preview() -> void:
 func tour_pages(menu: MainMenu) -> void:
 	menu.show_home()
 	await capture("overview", 1.2)
+	check(menu.research_pip.visible == (not starter), "The rail marks only unspent research points")
 	menu.select_page("hangar")
 	await capture("hangar", 1.2)
 	if wanted("player-trade"):
@@ -263,6 +264,14 @@ func tour_pages(menu: MainMenu) -> void:
 			await capture("settings-listening")
 			sector.settings_menu.pending_action = ""
 			sector.settings_menu.sync_controls()
+		if tabs.get_tab_title(index) == "GRAPHICS" and wanted("settings-advanced"):
+			# Filtered tours may skip the first capture and its layout pass.
+			await wait(0.3)
+			var scroll := tabs.get_tab_control(index) as ScrollContainer
+			scroll.ensure_control_visible(sector.settings_menu.graphics_toggles.film_effects)
+			scroll.scroll_vertical += 28
+			await capture("settings-advanced")
+			scroll.scroll_vertical = 0
 		if tabs.get_tab_title(index) == "ACCESSIBILITY" and wanted("settings-symbols"):
 			var options := sector.settings.accessibility
 			var previous := Vector2i(options.vision, int(options.symbols))
@@ -327,7 +336,8 @@ func tour_maps() -> void:
 	var navigation := sector.hud.navigation
 	for map: int in SectorMaps.MAPS:
 		var code := SectorMaps.code(map).to_lower()
-		if not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
+		var last_light := map == SectorMaps.LAST_LIGHT and wanted("flight-menu-m5")
+		if not last_light and not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
 			continue
 		sector.set_paused(false)
 		sector.player.map_id = map
@@ -346,6 +356,11 @@ func tour_maps() -> void:
 		sector.toast_time = 0.0
 		sector.hud.intro_time = FlightHud.INTRO_TIME
 		await capture("gate-prompt-" + code, 1.2)
+		if last_light:
+			sector.set_paused(true)
+			await capture("flight-menu-m5")
+			check(sector.settings_menu.flight_plate.title.text == "Last Light", "Flight menu uses the M5 plate")
+			sector.set_paused(false)
 		sector.player.position = origin + Vector3(300, 60, 420)
 		sector.player.look_at(origin)
 		await wait(0.2)

@@ -95,7 +95,8 @@ func _ready() -> void:
 	resume_button = button(pause_rows, "RESUME FLIGHT", func(): sector.set_paused(false))
 	StationUi.primary(resume_button)
 	StationUi.inspection_cursor(resume_button)
-	ship_menus_button = entry(pause_rows, "Ship menus", func(): sector.main_menu.show_home())
+	ship_menus_button = entry(pause_rows, "All menus", func(): sector.main_menu.show_home())
+	ship_menus_button.tooltip_text = "Every console page opens in flight. Change ships or equipment at Outpost 01."
 	entry(pause_rows, "Settings", func(): open())
 	entry(pause_rows, "Multiplayer session", sector.session.open_menu).visible = not Sector.browser
 	main_menu_button = entry(pause_rows, "Quit to main menu", sector.session.quit_to_menu, true)
@@ -115,9 +116,9 @@ func _ready() -> void:
 	tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	for state: String in ["selected", "unselected", "hovered", "focus"]:
 		var style := StationUi.tab_style(state)
-		style.content_margin_left = 52
-		style.content_margin_right = 52
-		tabs.get_tab_bar().add_theme_stylebox_override("tab_" + state, style)
+		style.content_margin_left = 36
+		style.content_margin_right = 36
+		tabs.add_theme_stylebox_override("tab_" + state, style)
 	rows.add_child(tabs)
 	build_controls(page("Controls"))
 	build_audio(page("Audio"))
@@ -436,7 +437,7 @@ func slider_row(rows: VBoxContainer, title: String, help: String) -> HSlider:
 	track.add_theme_constant_override("separation", 16)
 	field(rows, title, track, help)
 	track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	track.get_parent().custom_minimum_size.y = 44
+	track.get_parent().custom_minimum_size.y = 42
 	var slider := HSlider.new()
 	slider.max_value = 100.0
 	slider.step = 1.0
@@ -487,6 +488,8 @@ func build_controls(rows: VBoxContainer) -> void:
 	var columns := binding_grid(rows)
 	var flight := section(columns, "MOVEMENT")
 	var systems := section(columns, "SHIP SYSTEMS")
+	for group: VBoxContainer in [flight, systems]:
+		group.add_theme_constant_override("separation", 3)
 	var slots := binding_grid(section(rows, "QUICKSLOTS"))
 	for action: String in GameSettings.ACTIONS:
 		if action.begins_with("quickslot_"):
@@ -532,7 +535,7 @@ func add_binding(group: Container, action: String) -> void:
 
 
 func build_audio(page_rows: VBoxContainer) -> void:
-	var rows := section(page_rows, "VOLUME")
+	var rows := section(page_rows, "VOLUME", 12)
 	rows.add_theme_constant_override("separation", 4)
 	master = audio_fader(rows, "Master volume", "master", "Overall level for all game audio.")
 	music = audio_fader(rows, "Music", "music", "Background score.")
@@ -542,7 +545,7 @@ func build_audio(page_rows: VBoxContainer) -> void:
 	ambience = audio_fader(rows, "Environment", "ambience", "Station, sector, gate and alien ambience.")
 	ambience.tooltip_text = "Adjust station, sector, gate and alien ambience within the effects mix."
 	build_dialogue(rows)
-	rows = section(page_rows, "OUTPUT")
+	rows = section(page_rows, "OUTPUT", 12)
 	rows.add_theme_constant_override("separation", 4)
 	night_mode = checkbox(rows, "Night mode", func(value: bool):
 		sector.audio.night_mode = value
@@ -777,10 +780,10 @@ func sync_filtering_status() -> void:
 		filtering_status.text = "Restart to apply %dx filtering (currently %dx)." % [1 << requested, 1 << active]
 
 
-func section(parent: Node, title: String) -> VBoxContainer:
+func section(parent: Node, title: String, padding: int = 16) -> VBoxContainer:
 	var card := StationUi.card(parent)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var rows := StationUi.rows(card)
+	var rows := StationUi.rows(card, padding)
 	rows.add_theme_constant_override("separation", 6)
 	UiKit.section(rows, title, "", StationUi.AMBER)
 	return rows
