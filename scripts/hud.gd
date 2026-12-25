@@ -37,14 +37,14 @@ const NOTICE_SLIDE := 0.32
 ## Seconds a notice may be absent and still keep its entrance state.
 const NOTICE_GAP := 0.25
 ## Notice ids drawn as red, pulsing alerts.
-const ALERTS := ["disconnected", "cargo_full", "exit_sealed"]
+const ALERTS := ["disconnected", "cargo_full"]
 const SEGMENTS := 10
 ## Orbital ship instrument in the lower left: a dial with the ship's art and
 ## separate shield, hull and boost sweeps, with aligned figures beside it.
 const DIAL := Vector2(364, 236)
 const DIAL_COMPACT := Vector2(280, 112)
 const DIAL_MARGIN := 22.0
-const HALO := Color(0.0, 0.012, 0.022, 0.72)
+const HALO := Color(0.0, 0.012, 0.022, 0.96)
 ## Lines a target readout's fire status may wrap to; long German messages need four.
 const STATUS_LINES := 4
 ## Speed readout, and how far it reaches right of the dial's left edge.
@@ -97,6 +97,7 @@ static var title_font: FontVariation
 static var italic_digits: FontVariation
 ## Soft radial falloff: a localized dark backing behind open instruments.
 static var soft: GradientTexture2D
+static var vignette: GradientTexture2D
 # Fitted sizes per string: [requested size, width, fitted size], cleared at 256 entries.
 static var fitted: Dictionary[String, Array] = {}
 
@@ -155,6 +156,7 @@ var control_hints_state := Vector3i(-1, -1, -1)
 ## Glass backplates behind this canvas's panels; the navigation canvas has its own.
 var plates: HudPlates
 var feedback := HudFeedback.new()
+var arrival := preload("res://scripts/sector_arrival.gd").new()
 var ship_shield := HudMeter.new()
 var shield_depleted := false
 var defense_blocked_until := 0.0
@@ -230,6 +232,17 @@ func _ready() -> void:
 		falloff.offsets = PackedFloat32Array([0.0, 0.66, 1.0])
 		falloff.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.9), Color(1, 1, 1, 0)])
 		soft.gradient = falloff
+		vignette = GradientTexture2D.new()
+		vignette.fill = GradientTexture2D.FILL_RADIAL
+		vignette.fill_from = Vector2(0.5, 0.5)
+		vignette.fill_to = Vector2(1.0, 0.5)
+		vignette.width = 512
+		vignette.height = 512
+		var lens := Gradient.new()
+		lens.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+		lens.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0.97), Color(1, 1, 1, 0.72), Color(1, 1, 1, 0.22), Color(1, 1, 1, 0)])
+		lens.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+		vignette.gradient = lens
 	quests = QuestBoard.new()
 	quests.sector = sector
 	add_child(quests)
@@ -292,6 +305,15 @@ func _process(delta: float) -> void:
 	# Launch, rescue and every jump replay the instrument entrance.
 	var key := Vector3i(int(flying), sector.map_id, int(player.get_meta("life", 0)))
 	if key != flight_key:
+		arrival.crossing(self, flight_key, key)
+		if flight_key.y != key.y:
+			# The gate has its own billboard above the aperture. At close range
+			# it projects through the compass, where the HUD already names it.
+			var gates := sector.get_node_or_null("Map%dGates" % (key.y + 1))
+			if gates != null:
+				for sign: Label3D in gates.find_children("*", "Label3D", true, false):
+					sign.visibility_range_begin = 100.0
+					sign.visibility_range_begin_margin = 4.0
 		combat_remaining = 0.0
 		if flying and (flight_key.x != 1 or flight_key.y != key.y or flight_key.z != key.z):
 			intro_time = 0.0
@@ -300,6 +322,7 @@ func _process(delta: float) -> void:
 				meter.primed = false
 		flight_key = key
 	if sector.paused and not layout.editing:
+		arrival.update(self, delta, false)
 		# Health keeps its baseline while paused, so resuming shows no lump of damage.
 		for alien_id: int in sector.aliens:
 			feedback.remember(sector.aliens[alien_id])
@@ -324,6 +347,7 @@ func _process(delta: float) -> void:
 		combat_remaining = 3.0
 	else:
 		combat_remaining = maxf(0.0, combat_remaining - delta)
+	arrival.update(self, delta, flying)
 	ship_boost.update(player.energy, 100.0, delta)
 	# Full strength in a fight or under hull warning; a quiet reminder of damage otherwise.
 	var core_goal := 0.0
@@ -364,7 +388,7 @@ func resume_from_bay() -> void:
 
 ## Entrance progress (0 to 1) for one panel, eased; the editor shows everything.
 func reveal(id: String) -> float:
-	if layout.editing or intro_time >= INTRO_TIME:
+	if layout.editing or sector.settings.reduce_motion or intro_time >= INTRO_TIME:
 		return 1.0
 	var order := INTRO_ORDER.find(id)
 	var delay := (order if order >= 0 else INTRO_ORDER.size()) * INTRO_STEP
@@ -463,6 +487,14 @@ static func backing(canvas: CanvasItem, rect: Rect2, strength: float = 0.62) -> 
 	canvas.draw_texture_rect(soft, rect, false, Color(0.008, 0.016, 0.024, strength))
 
 
+## One continuous falloff from each occupied corner, across the full
+## instrument and out into space. A moved panel carries its own shade.
+func corner_shade(id: String, rect: Rect2, corner: Vector2, strength := 0.64) -> void:
+	var center := rect.get_center() if layout.placed(id) else corner
+	var reach := (rect.get_center() - center).abs() + rect.size * 0.5 + Vector2(270, 230)
+	draw_texture_rect(vignette, Rect2(center - reach, reach * 2), false, Color(0.008, 0.016, 0.024, strength * fade))
+
+
 ## Shield outline, the same glyph wherever shield is shown.
 static func shield_glyph(canvas: CanvasItem, at: Vector2, radius: float, color: Color, width: float = 1.6) -> void:
 	var points := PackedVector2Array()
@@ -525,7 +557,6 @@ func sweep(center: Vector2, radius: float, arc: Vector2, filled: float, ghost: f
 ## An open mission header: amber insignia, tracked title and a fine underline
 ## that ends in an angled cut. No plate; a soft backing keeps it legible.
 func insignia_title(rect: Rect2, title: String, accent: Color = AMBER, right_text: String = "", right_color: Color = INK) -> void:
-	backing(self, rect.grow_individual(18, 10, 30, 14), 0.72 * fade)
 	var at := rect.position + Vector2(14, 20)
 	var wing := PackedVector2Array([at + Vector2(-12, -8), at + Vector2(0, -2), at + Vector2(12, -8), at + Vector2(8, 2), at + Vector2(0, 8), at + Vector2(-8, 2)])
 	draw_colored_polygon(wing, tone(Color(accent, 0.9)))
@@ -724,6 +755,7 @@ func draw_story(rect: Rect2) -> void:
 		draw_rect(Rect2(rect.position + Vector2(18, 39), Vector2(244.0 * side.step / total, 2)), tone(SideQuests.TINT))
 		text_at(rect.position + Vector2(18, 66), str(SideQuests.JOBS[side.job].title).to_upper(), 18, SideQuests.TINT, 244)
 		text_at(rect.position + Vector2(18, 90), side.objective, 15, INK, 244)
+		draw_multiline_string_outline(font, rect.position + Vector2(18, 112), side.hint, HORIZONTAL_ALIGNMENT_LEFT, 244, 14, -1, 3, tone(HALO))
 		paragraph(rect.position + Vector2(18, 112), side.hint, 244, 14, INK)
 		return
 	var story := sector.story_state()
@@ -810,6 +842,9 @@ func segments(bar: Rect2, filled: float, ghost: float, color: Color, flash: floa
 
 func draw_objectives() -> void:
 	var rect := objectives_rect()
+	var story := 0.0 if fold_objectives() else story_height()
+	# The small briefing lines need more contrast on the sunlit clouds.
+	corner_shade("objectives", rect, Vector2.ZERO, 0.84 if story > 0 else 0.64)
 	if fold_objectives():
 		var state := sector.story_state()
 		if tracking_side():
@@ -825,9 +860,7 @@ func draw_objectives() -> void:
 				var contract: Dictionary = sector.active_contracts[kind]
 				insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), kind.to_upper() + " HUNT", AMBER, "%d / %d" % [contract.progress, contract.required])
 		return
-	var story := story_height()
 	insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), "OPERATIONS" if story > 0.0 else ("HUNTING CONTRACTS" if sector.session.active else "OBJECTIVE"))
-	backing(self, rect.grow_individual(20, -36, 28, 16), 0.8 * fade)
 	if story > 0.0:
 		draw_story(rect)
 		if sector.active_contracts.is_empty():
@@ -852,7 +885,7 @@ func draw_objectives() -> void:
 			else:
 				value_at(Vector2(rect.end.x - 18, row.y), progress, pixels, INK)
 				var share := HudMeter.fraction(contract["progress"], contract["required"])
-				draw_rect(Rect2(row + Vector2(108, -5), Vector2(rect.size.x - 224, 3)), tone(Color(LINE, 0.8)))
+				draw_rect(Rect2(row + Vector2(108, -5), Vector2(rect.size.x - 224, 3)), tone(Color(MUTED, 0.4)))
 				draw_rect(Rect2(row + Vector2(108, -5), Vector2((rect.size.x - 224) * share, 3)), tone(AMBER))
 			row.y += 34
 			if row.y < rect.end.y:
@@ -866,7 +899,9 @@ func draw_objectives() -> void:
 				2: objective = bound("%s to fire. Keep the alien ahead and in range.", "fire")
 				3: objective = bound("Return to Outpost 01. Slow down and press %s to repair.", "repair")
 				_: objective = "Encounter complete. Hunt another alien."
-		paragraph(rect.position + Vector2(18, 64), objective, rect.size.x - 36)
+		var at := rect.position + Vector2(18, 64)
+		draw_multiline_string_outline(font, at, objective, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 36, 16, -1, 3, tone(HALO))
+		paragraph(at, objective, rect.size.x - 36)
 
 
 func refresh_control_hints(pixels: int) -> void:
@@ -913,11 +948,14 @@ func draw_controls() -> void:
 		draw_line(point + Vector2(3, 7), point + Vector2(key_width - 3, 7), tone(Color(MUTED, 0.45)))
 		text_at(point + Vector2(7 - trim, 0), hint[0], pixels)
 		point.x += key_width + gap
-		text_at(point, hint[2], pixels, MUTED)
+		backing(self, Rect2(point - Vector2(12, 24), Vector2(hint[3] + 24, 38)), 0.88 * fade)
+		text_at(point, hint[2], pixels, LABEL)
 		point.x += hint[3] + spacing
 
 
 func show_toast() -> bool:
+	if arrival.age < arrival.TITLE_TIME and sector.toast == FlightSession.arrival_notice(sector.map_id):
+		return false
 	# The notice and the rack snapshot can arrive in either order. Match the
 	# quickslot whenever the server confirms completion or cancellation.
 	if sector.toast == RocketWeapons.LOADING_NOTICE:
@@ -1043,6 +1081,7 @@ func draw_context() -> void:
 		return
 	var point := Vector2(SIDE_MARGIN, objectives_rect().end.y + 12)
 	var width := context_width()
+	point.y += arrival.draw_prompt(self, point, width)
 	if compact_transmission():
 		var card := draw_compact_transmission(width)
 		marker_labels.append(layout.to_screen(card))
@@ -1085,11 +1124,6 @@ func draw_context() -> void:
 	if not navigation.survey_notice.is_empty():
 		messages.append(navigation.survey_notice)
 		ids.append("survey")
-	for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
-		var prompt := gate_prompt(destination)
-		if not prompt.is_empty():
-			messages.append(prompt)
-			ids.append("jump%d" % destination)
 	var run := gate_status()
 	if not run.is_empty():
 		messages.append(run)
@@ -1111,7 +1145,7 @@ func draw_context() -> void:
 	if sector.client_only and not sector.session.active:
 		messages.append("DISCONNECTED / " + sector.session.status)
 		ids.append("disconnected")
-	if layout.editing and messages.is_empty():
+	if layout.editing and messages.is_empty() and not (is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0):
 		messages.append("Notifications appear here.")
 		ids.append("preview")
 	if HudPalette.symbols:
@@ -1121,8 +1155,11 @@ func draw_context() -> void:
 	var notice_px := message_px(16)
 	var notice_heights: Array[float] = []
 	var stack_height := 0.0
-	for message in messages:
-		var height := font.get_multiline_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, width - 28, notice_px).y + 16
+	var arena_run: bool = not run.is_empty() and GalaxyGates.is_arena(sector.map_id) and sector.session.combat.gate_summary["phase"] != "victory"
+	for index in messages.size():
+		var height := font.get_multiline_string_size(messages[index], HORIZONTAL_ALIGNMENT_LEFT, width - 28, notice_px).y + 16
+		if arena_run and ids[index] == "gate_run":
+			height = notice_px * 3 + 22
 		notice_heights.append(height)
 		stack_height += height + 8
 	if not messages.is_empty():
@@ -1134,16 +1171,22 @@ func draw_context() -> void:
 		var rect := Rect2(point, Vector2(width, notice_heights[index]))
 		# Enter from the nearer edge. Alerts keep a soft pulse.
 		var age := notice_age(id)
-		var settle := ease(age, 0.3)
+		var settle := 1.0 if sector.settings.reduce_motion else ease(age, 0.3)
 		var alert: bool = ALERTS.has(id)
 		var accent := RED if alert else AMBER
+		var wave := arena_run and id == "gate_run"
+		if wave:
+			accent = HudPalette.tint("base", SectorMaps.MAPS[sector.map_id]["color"])
 		fade = context_fade * settle
 		var slide := 40.0 if point.x > size.x * 0.5 else -40.0
 		var shown_rect := Rect2(rect.position + Vector2(slide * (1.0 - settle), 0), rect.size)
-		var glow := 0.5 + (1.0 - age) * 1.2 + (0.25 + 0.25 * sin(clock * TAU) if alert else 0.0)
+		var glow := 0.75 if sector.settings.reduce_motion else 0.5 + (1.0 - age) * 1.2 + (0.25 + 0.25 * sin(clock * TAU) if alert else 0.0)
 		message_panel(shown_rect, accent, glow)
 		draw_rect(Rect2(shown_rect.position + Vector2(0, 6), Vector2(3, shown_rect.size.y - 12)), tone(accent))
-		paragraph(shown_rect.position + Vector2(16, notice_px + 4), message, width - 28, notice_px, INK if not alert else RED.lerp(INK, 0.35))
+		if wave:
+			draw_wave_status(shown_rect, message, notice_px, accent)
+		else:
+			paragraph(shown_rect.position + Vector2(16, notice_px + 4), message, width - 28, notice_px, INK if not alert else RED.lerp(INK, 0.35))
 		marker_labels.append(layout.to_screen(shown_rect))
 		point.y = rect.end.y + 8
 	fade = context_fade
@@ -1339,17 +1382,21 @@ func draw_flight() -> void:
 	if navigation.autopilot_status.visible:
 		marker_labels.append(navigation.autopilot_status.get_rect().grow(3))
 	draw_damage_vignette()
+	if layout.editing:
+		draw_rect(Rect2(-position / scale, size / scale), Color(StationUi.DEEP, 0.84))
+	if navigation.draws_instruments() and layout.begin_draw(self, "radar"):
+		# The small legend sits on the inboard edge of the scope.
+		var radar := navigation.radar_rect()
+		corner_shade("radar", radar, Vector2(radar.position.x + 48, 0), 0.80)
+		layout.end_draw(self)
 	if not compact_transmission() and layout.begin_draw(self, "objectives"):
 		draw_objectives()
 		layout.end_draw(self)
 	draw_context()
-	draw_gate_countdown()
 	draw_performance()
 	if netcode.visible:
 		marker_labels.append(layout.rect_for("netcode"))
-	if layout.begin_draw(self, "speed"):
-		draw_speed()
-		layout.end_draw(self)
+	if layout.shown("speed"):
 		marker_labels.append(layout.rect_for("speed"))
 	# A target locked before First Contact shows its card as feedback for that lock.
 	var locked := is_instance_valid(sector.target) and not layout.editing
@@ -1381,7 +1428,14 @@ func draw_flight() -> void:
 		warning.position += reveal_offset(layout.rect_for("radiation"), reveal("radiation"))
 		marker_labels.append(warning)
 	draw_tutorial()
+	arrival.draw_title(self)
+	draw_gate_countdown()
 	cards_reserved = marker_labels.size()
+	if layout.editing:
+		draw_instruments(center, false, false)
+		if remaining != INF:
+			draw_boundary_warning(remaining)
+		return
 	reserve_player_hull()
 	combat_contact = primary_threat()
 	# Reserve space for the locked contact ahead of scenery and loot labels.
@@ -1431,6 +1485,8 @@ func draw_flight() -> void:
 			route_gate = story_gate
 		for destination: int in SectorMaps.links(sector.map_id, sector.open_rift):
 			var gate := SectorMaps.gate_position(sector.map_id, destination)
+			if player.position.distance_to(gate) <= SectorMaps.JUMP_RADIUS and layout.shown("context") and (arrival.progress > 0.0 or arrival.age < arrival.TITLE_TIME):
+				continue
 			var guidance := destination == route_gate and not player.camera.is_position_behind(gate) and marker_bounds().has_point(project(gate))
 			marker(gate, SectorMaps.gate_label(destination), HudPalette.tint("base", SectorMaps.MAPS[destination]["color"]), false, null, guidance)
 	for alien_id: int in sector.aliens:
@@ -1450,8 +1506,24 @@ func draw_flight() -> void:
 	# All projected hulls and brackets have claimed their space. Reserve
 	# the warning before captions and damage numbers choose a position.
 	var warning_visible := draw_defense_warning()
+	draw_instruments(center, idle_dot, warning_visible)
+	# Reserve the lock and navigation first. Routine captions can take the
+	# other side of a ship instead of pushing a confirmed hit out of view.
+	draw_pending_captions(true)
+	if not player.alive:
+		draw_rescue(center)
+	if sector.paused:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.012, 0.025, 0.88))
+	if remaining != INF:
+		draw_boundary_warning(remaining)
+
+
+func draw_instruments(center: Vector2, idle_dot: bool, warning_visible: bool) -> void:
 	if layout.begin_draw(self, "ship"):
 		draw_ship_panel(warning_visible)
+		layout.end_draw(self)
+	if layout.begin_draw(self, "speed"):
+		draw_speed()
 		layout.end_draw(self)
 	# The flight core keeps its radius when the pilot enlarges the reticle,
 	# but hides with it.
@@ -1460,15 +1532,6 @@ func draw_flight() -> void:
 	if layout.begin_draw(self, "reticle"):
 		draw_reticle(center, idle_dot)
 		layout.end_draw(self)
-	# Reserve the lock and navigation first. Routine captions can take the
-	# other side of a ship instead of pushing a confirmed hit out of view.
-	draw_pending_captions(true)
-	if not player.alive:
-		draw_rescue(center)
-	if sector.paused and not layout.editing:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.012, 0.025, 0.88))
-	if remaining != INF:
-		draw_boundary_warning(remaining)
 
 
 ## Keep the center open on the hull. Only the outer tips light during automatic fire.
@@ -1637,11 +1700,11 @@ func draw_rescue(center: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.015, 0.025, 0.04, 0.65))
 	var rect := Rect2(center - Vector2(210, 74), Vector2(420, 132))
 	draw_style_box(background, rect)
-	var pulse := 0.5 + 0.5 * sin(clock * TAU * 0.7)
+	var pulse := 1.0 if sector.settings.reduce_motion else 0.5 + 0.5 * sin(clock * TAU * 0.7)
 	draw_rect(Rect2(rect.position, Vector2(rect.size.x, 3)), Color(RED, 0.6 + 0.4 * pulse))
 	var title := "RESCUE INBOUND"
-	var title_width := StationUi.BOLD.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x
-	draw_string(StationUi.BOLD, Vector2(center.x - title_width * 0.5, rect.position.y + 48), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 32, RED)
+	var title_width := title_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x
+	draw_string(title_font, Vector2(center.x - title_width * 0.5, rect.position.y + 48), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 32, RED)
 	var caption := "Returning to the outpost in %d..." % ceili(sector.player_respawn)
 	var caption_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	text_at(Vector2(center.x - caption_width * 0.5, rect.position.y + 80), caption, 18)
@@ -1678,7 +1741,7 @@ func defense_label(hull_fraction: float) -> String:
 ## A single warning above aim. If a ship crosses this position, the
 ## status card carries the warning until the path has stayed clear.
 func defense_rect(view: Vector2) -> Rect2:
-	var extent := Vector2(148, 28) * contact_scale
+	var extent := Vector2(174, 38) * contact_scale
 	# Leave room for the full Destination card even when a lock folds it.
 	var center := Vector2(view.x * 0.5, view.y * 0.22)
 	var rect := Rect2((center - extent * 0.5).round(), extent)
@@ -1704,9 +1767,11 @@ func draw_defense_warning() -> bool:
 	marker_labels.append(rect)
 	var critical := fraction <= HULL_WARNING
 	var accent := RED if critical else CYAN
-	draw_rect(rect.grow(2), DAMAGE_OUTLINE)
-	draw_rect(rect, accent)
-	var origin := rect.position + Vector2(15, 14) * contact_scale
+	var pulse := 0.65 if sector.settings.reduce_motion else 0.5 + 0.5 * sin(clock * TAU * 1.6)
+	message_panel(rect, accent, 0.8 + pulse)
+	var edge := accent.lerp(INK, 0.24 * pulse)
+	draw_rect(Rect2(rect.position + Vector2(0, 7), Vector2(3, rect.size.y - 14)), edge)
+	var origin := rect.position + Vector2(24, 19) * contact_scale
 	var icon := PackedVector2Array()
 	if critical:
 		icon = PackedVector2Array([Vector2(-9, 7), Vector2(0, -9), Vector2(9, 7), Vector2(-9, 7)])
@@ -1714,15 +1779,15 @@ func draw_defense_warning() -> bool:
 		icon = PackedVector2Array([Vector2(-7, -7), Vector2(7, -7), Vector2(6, 3), Vector2(0, 8), Vector2(-6, 3), Vector2(-7, -7)])
 	for index in icon.size():
 		icon[index] = origin + icon[index] * contact_scale
-	draw_polyline(icon, DAMAGE_OUTLINE, 2 * contact_scale, true)
+	draw_polyline(icon, accent, 2 * contact_scale, true)
 	if critical:
-		draw_line(origin + Vector2.UP * 3 * contact_scale, origin + Vector2.DOWN * contact_scale, DAMAGE_OUTLINE, 2 * contact_scale)
-		draw_circle(origin + Vector2.DOWN * 4 * contact_scale, 1.2 * contact_scale, DAMAGE_OUTLINE)
+		draw_line(origin + Vector2.UP * 3 * contact_scale, origin + Vector2.DOWN * contact_scale, accent, 2 * contact_scale)
+		draw_circle(origin + Vector2.DOWN * 4 * contact_scale, 1.2 * contact_scale, accent)
 	else:
 		var slash := Vector2(9, -9) * contact_scale
-		draw_line(origin - slash, origin + slash, DAMAGE_OUTLINE, 2 * contact_scale, true)
-	draw_string(font, rect.position + Vector2(27, 20) * contact_scale, label, HORIZONTAL_ALIGNMENT_CENTER,
-		115 * contact_scale, roundi(17 * contact_scale), DAMAGE_OUTLINE)
+		draw_line(origin - slash, origin + slash, accent, 2 * contact_scale, true)
+	var text_rect := rect.grow_individual(-39 * contact_scale, 0, -10 * contact_scale, 0)
+	arrival.centered(self, text_rect, 25 * contact_scale, label, title_font, roundi(19 * contact_scale), accent.lerp(INK, 0.35))
 	return true
 
 
@@ -1755,7 +1820,7 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	var center := rect.position + Vector2(radius + 6.0, rect.size.y * 0.5)
 	var ring := radius - lerpf(8.0, 13.0, grow)
 	var width := lerpf(6.0, 12.0, grow)
-	backing(self, Rect2(center - Vector2.ONE * radius * 1.3, Vector2.ONE * radius * 2.6), 0.82 * fade)
+	corner_shade("ship", rect, Vector2(0, size.y))
 	# Quiet dark face, then the ship's own art at its centre.
 	draw_circle(center, ring - width * 0.5 - 3.0, tone(Color(0.016, 0.028, 0.038, 0.78)))
 	var art := StationUi.texture(player.ship_model)
@@ -1810,13 +1875,12 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	# Figures: name on a leader from the rim, then aligned shield, hull and boost
 	# rows. Speed nests below them in the dial's lower-right corner.
 	var column := center.x + radius + (12.0 if compact else 16.0)
-	var room := rect.end.x - column
-	# The figures get their own backing; the dial's round one fades out beside them.
-	backing(self, Rect2(column - 22, rect.position.y - 6, rect.end.x - column + 46, rect.size.y + 12), 0.9 * fade)
+	var right := rect.end.x - (10.0 if layout.editing else 0.0)
+	var room := right - column
 	var tag := "" if warning_visible else ship_tag(critical)
 	var name_y := rect.position.y + lerpf(15.0, 26.0, grow)
 	var leader := center + Vector2.from_angle(-PI * 0.28) * radius
-	draw_polyline(PackedVector2Array([leader, Vector2(column - 8, name_y + 7), Vector2(rect.end.x, name_y + 7)]), tone(Color(MUTED, 0.6)), 1.0, true)
+	draw_polyline(PackedVector2Array([leader, Vector2(column - 8, name_y + 7), Vector2(right, name_y + 7)]), tone(Color(MUTED, 0.6)), 1.0, true)
 	if tag.is_empty():
 		title_at(Vector2(column, name_y), ShipCatalog.info(player.ship_model)["name"].to_upper(), 14 if compact else 16, INK, room)
 	else:
@@ -1846,16 +1910,20 @@ func draw_ship_panel(warning_visible: bool) -> void:
 			shield_glyph(self, glyph_at, 7.0, tone(color), 1.6)
 		else:
 			hull_glyph(self, glyph_at, 7.5, tone(color), 1.5)
-		halo(digits, Vector2(column + 22, row_y), percent(entry[1], entry[2]), -1, figure)
-		draw_string(digits, Vector2(column + 22, row_y), percent(entry[1], entry[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, figure, tone(lit))
+		var exact := number(entry[1])
+		var available := room - 30 - digits.get_string_size(exact, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var share := percent(entry[1], entry[2])
+		var pixels := fit_font(digits, share, figure, available)
+		halo(digits, Vector2(column + 22, row_y), share, -1, pixels)
+		draw_string(digits, Vector2(column + 22, row_y), share, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, tone(lit))
 		# The exact value sits at the right edge of each row.
-		value_at(Vector2(rect.end.x, row_y), number(entry[1]), 12, Color(INK, 0.66))
+		value_at(Vector2(right, row_y), exact, 14, INK)
 		row_y += pitch
 	boost_glyph(self, Vector2(column + 7, row_y - figure * 0.36), 7.0, tone(AMBER), 1.8)
 	halo(digits, Vector2(column + 22, row_y), str(ceili(player.energy)), -1, figure)
 	draw_string(digits, Vector2(column + 22, row_y), str(ceili(player.energy)), HORIZONTAL_ALIGNMENT_LEFT, -1, figure, tone(AMBER if player.boosting else Color(INK, 0.92)))
 	var boost_label := label_font.get_string_size("BOOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	label_at(Vector2(rect.end.x - boost_label, row_y), "BOOST", 11, LABEL)
+	label_at(Vector2(right - boost_label, row_y), "BOOST", 11, LABEL)
 
 
 static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
@@ -1889,7 +1957,8 @@ func draw_speed() -> void:
 	var active := mode != "FLIGHT ASSIST"
 	var compact := compact_panel("speed")
 	# An open italic figure on a slanted rule; a soft shade keeps it legible over bright hulls.
-	backing(self, rect.grow_individual(20, 12, 20, 14), 0.9 * fade)
+	if layout.placed("speed") or layout.placed("ship") or not layout.shown("ship"):
+		corner_shade("speed", rect, rect.get_center())
 	var baseline := 25.0 if compact else 34.0
 	var figure := str(roundi(player.velocity.length()))
 	var pixels := 26 if compact else 38
@@ -1921,22 +1990,21 @@ func draw_speed() -> void:
 
 func draw_target_panel() -> void:
 	var rect := target_rect()
+	corner_shade("target", rect, size)
 	if rect.size.y == TARGET_PROMPT_HEIGHT:
-		backing(self, rect.grow_individual(16, 8, 16, 8), 0.6 * fade)
-		label_at(rect.position + Vector2(12, 20), "NO TARGET", 12, LABEL)
+		label_at(rect.position + Vector2(12, 20), "NO TARGET", 14, INK)
 		draw_line(rect.position + Vector2(12, 27), Vector2(rect.end.x - 6, rect.position.y + 27), tone(Color(MUTED, 0.5)))
 		text_at(rect.position + Vector2(12, 46), bound("%s or %s to lock", "cycle_target", "select_target"), 16, INK, rect.size.x - 20)
 		return
-	backing(self, rect.grow_individual(16, 10, 16, 12), 0.66 * fade)
 	var enemy := sector.target as Alien
 	if not is_instance_valid(enemy) or not enemy.alive:
-		label_at(rect.position + Vector2(12, 20), "NO TARGET", 13, LABEL)
+		label_at(rect.position + Vector2(12, 20), "NO TARGET", 14, INK)
 		draw_line(rect.position + Vector2(12, 27), Vector2(rect.end.x - 6, rect.position.y + 27), tone(Color(MUTED, 0.5)))
 		var row := rect.position + Vector2(12, 50)
-		text_at(row, bound("%s or %s to lock", "cycle_target", "select_target"), 16, INK, rect.size.x - 20)
-		text_at(row + Vector2(0, 22), "1 ALIEN DESTROYED" if sector.kills == 1 else "%d ALIENS DESTROYED" % sector.kills, 15, MUTED, rect.size.x - 20)
+		text_at(row, bound("%s or %s to lock", "cycle_target", "select_target"), 18, INK, rect.size.x - 20)
+		text_at(row + Vector2(0, 22), "1 ALIEN DESTROYED" if sector.kills == 1 else "%d ALIENS DESTROYED" % sector.kills, 15, LABEL, rect.size.x - 20)
 		if rect.size.y > READOUT_COMPACT.y:
-			text_at(row + Vector2(0, 44), bound("%s / Choose a contact on the map", "sector_map"), 15, MUTED, rect.size.x - 20)
+			text_at(row + Vector2(0, 44), bound("%s / Choose a contact on the map", "sector_map"), 15, LABEL, rect.size.x - 20)
 		return
 	target_readout(rect, enemy, 1.0, rect.size.y < READOUT.y)
 
@@ -2325,7 +2393,7 @@ func draw_leader_readout(symbol: Rect2, anchor: Vector2, caption: String, color:
 	var reveal_amount := 1.0 if sector.settings.reduce_motion else settle
 	var previous := fade
 	fade *= reveal_amount
-	backing(self, rect.grow_individual(14, 8, 14, 10), 0.6 * fade)
+	backing(self, rect.grow_individual(48, 28, 48, 28), 0.86 * fade)
 	# Leader: from the bracket's near upper corner, angled up to the name rule.
 	var rule_y := rect.position.y + 26 * unit
 	var near_x := rect.position.x if side > 0 else rect.end.x
@@ -2879,10 +2947,28 @@ func gate_status() -> String:
 		var wave := "WAVE %d OF %d" % [run["wave"], run["waves"]]
 		if gate_countdown() >= 0.0:
 			wave = "WAVE %d IN %d s" % [int(run["wave"]) + 1, ceili(gate_countdown())]
-		return "%s / %s / %d LIVES" % [title, wave, run["lives"]]
+		return "%s / %s / %s" % [title, wave, "1 LIFE" if run["lives"] == 1 else "%d LIVES" % run["lives"]]
 	if sector.map_id == 0 and run.get("open", false):
 		return "%s OPEN NEAR OUTPOST 01 / %d LIVES" % [title, run["lives"]] if run["lives"] > 0 else "%s OPEN / NO LIVES LEFT" % title
 	return ""
+
+
+## Separate lives from the changing wave text so the last word never wraps.
+func draw_wave_status(rect: Rect2, status: String, pixels: int, accent: Color) -> void:
+	var run := sector.session.combat.gate_summary
+	var left := rect.position.x + 16
+	var width := rect.size.x - 32
+	var top := rect.position.y + pixels + 6
+	var lives := status.get_slice(" / ", 2)
+	var room := width - digits.get_string_size(lives, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x - 12
+	title_at(Vector2(left, top), status.get_slice(" / ", 0), pixels, accent, room)
+	value_at(Vector2(left + width, top), lives, pixels, INK)
+	text_at(Vector2(left, top + pixels * 1.45), status.get_slice(" / ", 1), pixels + 2, INK, width)
+	var pitch := (width + 4) / int(run["waves"])
+	for index in int(run["waves"]):
+		var active: bool = run["phase"] == "fighting" and index == int(run["wave"]) - 1
+		var color := AMBER if active else (accent if index < int(run["wave"]) else LINE)
+		draw_rect(Rect2(left + index * pitch, rect.end.y - 13, pitch - 4, 4), tone(color))
 
 
 ## Seconds until the next gate wave, counted down locally from the last
@@ -2900,23 +2986,22 @@ func gate_countdown() -> float:
 func draw_gate_countdown() -> void:
 	var seconds := gate_countdown()
 	var run: Dictionary = sector.session.combat.gate_summary
-	if seconds < 0.0 or sector.map_id != int(run.get("map", -1)):
+	if seconds < 0.0 or sector.map_id != int(run.get("map", -1)) or not sector.player.alive or sector.paused:
 		return
 	var definition := GalaxyGates.info(run["gate"])
-	var glow: Color = definition["glow"]
+	var glow := HudPalette.tint("base", definition["glow"])
 	var title := "WAVE %d OF %d" % [int(run["wave"]) + 1, int(run["waves"])]
 	if int(run["wave"]) + 1 == int(run["waves"]):
 		title = "FINAL WAVE / " + definition["boss_title"]
 	var number := str(ceili(seconds))
-	var center := Vector2(size.x * 0.5, size.y * 0.3)
-	var title_width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
-	var number_width := font.get_string_size(number, HORIZONTAL_ALIGNMENT_LEFT, -1, 84).x
-	var box := Rect2(center - Vector2(maxf(title_width, 220) * 0.5 + 28, 70), Vector2(maxf(title_width, 220) + 56, 150))
-	panel(box, glow, 1.2)
-	draw_rect(Rect2(box.position + Vector2(12, 0), Vector2(box.size.x - 24, 2)), glow)
-	text_at(Vector2(center.x - title_width * 0.5, box.position.y + 36), title, 26, glow)
-	text_at(Vector2(center.x - number_width * 0.5, box.position.y + 118), number, 84, INK)
+	var box := arrival.upper_rect(self, Vector2(332 if title.begins_with("FINAL") else 272, 68))
+	if not box.has_area():
+		return # The live wave and countdown remain in the run notice.
+	backing(self, box.grow_individual(64, 18, 64, 18), 0.96)
+	var divider_x := box.position.x + 82
+	draw_line(Vector2(divider_x, box.position.y + 9), Vector2(divider_x, box.end.y - 9), glow, 2.0)
+	arrival.centered(self, Rect2(box.position, Vector2(78, 68)), 52, number, digits, 54, INK)
+	title_at(box.position + Vector2(98, 30), title, 21, glow, box.size.x - 104)
 	var caption := "WAITING FOR PILOTS" if run.get("paused", false) else "ALIENS INCOMING"
-	var caption_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	text_at(Vector2(center.x - caption_width * 0.5, box.end.y - 8), caption, 14, Color(INK, 0.7))
+	label_at(box.position + Vector2(98, 52), caption, 14, INK, box.size.x - 104)
 	marker_labels.append(box)
