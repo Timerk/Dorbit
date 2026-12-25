@@ -65,8 +65,8 @@ func run() -> void:
 	check(not client.settings_menu.panel.visible, "Server loss dismisses settings so reconnect remains accessible")
 	session.join("127.0.0.1", test_port(24689))
 	# The menu refreshes its labels in _process, after join returns.
-	await wait_until(func(): return session.leave_button.text == "Cancel connection" and session.status_label.text.contains("10 seconds"))
-	check(session.leave_button.text == "Cancel connection" and session.leave_button.has_focus(), "Connecting offers a focused cancel button")
+	await wait_until(func(): return session.leave_button.text == "CANCEL CONNECTION" and session.status_label.text.contains("10 seconds"))
+	check(session.leave_button.text == "CANCEL CONNECTION" and session.leave_button.has_focus(), "Connecting offers a focused cancel button")
 	check(session.status_label.text.contains("UDP %d" % test_port(24689)) and session.status_label.text.contains("10 seconds"), "Connecting identifies endpoint and actual timeout")
 	session.leave_button.pressed.emit()
 	await wait_until(func(): return not session.connecting and session.address.editable)

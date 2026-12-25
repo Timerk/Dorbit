@@ -214,7 +214,7 @@ func check_audio_keyboard() -> void:
 	# The saved profile started muted. Leave it unmuted just for the preview.
 	await tap_key(KEY_TAB)
 	var preview := root.gui_get_focus_owner()
-	check(preview is Button and preview.text == "Test sound" and page.get_global_rect().encloses(preview.get_global_rect()), "Test sound is visible and keyboard accessible")
+	check(preview is Button and preview.text == "TEST SOUND" and page.get_global_rect().encloses(preview.get_global_rect()), "TEST SOUND is visible and keyboard accessible")
 	await tap_key(KEY_ENTER)
 	check(sector.audio.last_played.has("ui_confirm"), "Enter plays the preview")
 	menu.mute.button_pressed = true

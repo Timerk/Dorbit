@@ -211,9 +211,27 @@ func tour_pages(menu: MainMenu) -> void:
 			continue
 		tabs.current_tab = index
 		await capture("settings-" + tabs.get_tab_title(index).to_lower())
+		if tabs.get_tab_title(index) == "CONTROLS" and wanted("settings-listening"):
+			sector.settings_menu.begin_binding("fire")
+			await capture("settings-listening")
+			sector.settings_menu.pending_action = ""
+			sector.settings_menu.sync_controls()
+		if tabs.get_tab_title(index) == "ACCESSIBILITY" and wanted("settings-symbols"):
+			var options := sector.settings.accessibility
+			var previous := Vector2i(options.vision, int(options.symbols))
+			options.vision = HudPalette.RED_GREEN
+			options.symbols = true
+			sector.settings_menu.accessibility.sync()
+			await capture("settings-symbols")
+			options.vision = previous.x
+			options.symbols = bool(previous.y)
+			sector.settings_menu.accessibility.sync()
 	tabs.current_tab = 0
 	menu.select_page("connection")
 	await capture("connection")
+	if wanted("connection-server"):
+		sector.session.show_online_options()
+		await capture("connection-server")
 	menu.show_home()
 
 

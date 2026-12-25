@@ -25,6 +25,7 @@ const STALL := 6.0
 const STALL_STEP := 0.25
 const TIP_SECONDS := 3.2
 const BAR_WIDTH := 560.0
+const HANGAR_LIGHT := Color(0.82, 0.88, 0.96, 0.46)
 ## Engine metadata GameBoot leaves when it drew this screen before the sector.
 const HANDOFF := "dorbit_boot_handoff"
 
@@ -82,7 +83,7 @@ func _ready() -> void:
 	scene.texture = preload("res://assets/ui/menu/hangar-background.png")
 	scene.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	scene.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	scene.modulate = Color(0.5, 0.56, 0.64, 0.13)
+	scene.modulate = HANGAR_LIGHT
 	scene.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(scene)
 	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -115,7 +116,7 @@ func _ready() -> void:
 	brand_font = FontVariation.new()
 	brand_font.base_font = StationUi.BOLD
 	brand_font.spacing_glyph = 12
-	brand = text("DORBIT", 120, FlightHud.INK)
+	brand = text("DORBIT", 120, Color.WHITE)
 	brand.add_theme_font_override("font", brand_font)
 	rule = ColorRect.new()
 	rule.color = AMBER
@@ -124,7 +125,7 @@ func _ready() -> void:
 	kicker = text("PILOT CONSOLE", 18, Color("93a5b5"))
 	kicker.add_theme_font_override("font", StationUi.tracked(true, 8))
 	track = ColorRect.new()
-	track.color = Color("1c272e")
+	track.color = Color("34434b")
 	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(track)
 	fill_glow = ColorRect.new()
@@ -135,12 +136,12 @@ func _ready() -> void:
 	fill.color = AMBER
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fill)
-	status = text("", 15, Color("93a5b5"))
+	status = text("", 17, FlightHud.INK)
 	status.add_theme_font_override("font", StationUi.tracked(true, 3))
-	percent = text("", 15, AMBER)
+	percent = text("", 17, AMBER)
 	percent.add_theme_font_override("font", StationUi.tracked(true, 2))
 	percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	tip = text("", 17, Color("b4c1cc"))
+	tip = text("", 19, FlightHud.INK)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -151,6 +152,9 @@ func text(content: String, font_size: int, color: Color) -> Label:
 	value.add_theme_font_override("font", StationUi.BOLD)
 	value.add_theme_font_size_override("font_size", font_size)
 	value.add_theme_color_override("font_color", color)
+	value.add_theme_color_override("font_shadow_color", Color("03070bf0"))
+	value.add_theme_constant_override("shadow_outline_size", 6)
+	value.add_theme_constant_override("shadow_offset_y", 2)
 	value.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(value)
 	return value
@@ -185,12 +189,18 @@ func start() -> void:
 		warmup.show_sweep_label = false
 	fade_tween = MenuMotion.stop(fade_tween)
 	reveal_tween = MenuMotion.stop(reveal_tween)
+	scene.modulate = HANGAR_LIGHT
 	modulate.a = 1.0
 	show()
 	# GameBoot drew this same screen while the sector loaded: continue it
 	# (bar, tip, light sweep) instead of replaying the brand reveal.
 	if Engine.has_meta(HANDOFF):
 		var handoff := take_handoff()
+		# Fade up from GameBoot's darker exposure without moving the logo or bar.
+		reveal_tween = MenuMotion.tween(self)
+		if reveal_tween != null:
+			scene.modulate = Color(0.5, 0.56, 0.64, 0.13)
+			reveal_tween.tween_property(scene, "modulate", HANGAR_LIGHT, 0.5)
 		tip_index = int(handoff.get("tip", tip_index)) % tips().size()
 		tip.text = tips()[tip_index]
 		brand.modulate.a = 1.0
@@ -211,7 +221,7 @@ func start() -> void:
 		kicker.modulate.a = 1.0
 		return
 	# The brand condenses into place while the amber rule draws out from its centre.
-	brand.modulate.a = 0.0
+	brand.modulate.a = 0.4
 	brand_font.spacing_glyph = 34
 	rule.scale.x = 0.0
 	kicker.modulate.a = 0.0
@@ -377,6 +387,7 @@ func console_in_use() -> bool:
 ## Ends the brand reveal and any fade at once, for Reduce motion.
 func snap_motion() -> void:
 	reveal_tween = MenuMotion.stop(reveal_tween)
+	scene.modulate = HANGAR_LIGHT
 	brand.modulate.a = 1.0
 	brand_font.spacing_glyph = 12
 	rule.scale.x = 1.0
@@ -417,7 +428,7 @@ func layout() -> void:
 	fill_glow.size = Vector2(fill.size.x, bar.size.y + 6 * factor)
 	for value: Label in [status, percent]:
 		value.scale = Vector2.ONE * factor
-		value.size = Vector2(BAR_WIDTH * 0.5, 24)
+		value.size = Vector2(BAR_WIDTH * (0.8 if value == status else 0.5), 24)
 	status.position = bar.position - Vector2(0, 30) * factor
 	percent.position = Vector2(bar.end.x - BAR_WIDTH * 0.5 * factor, bar.position.y - 30 * factor)
 	tip.scale = Vector2.ONE * factor
