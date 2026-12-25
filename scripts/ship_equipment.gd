@@ -20,6 +20,7 @@ var status: Label
 var storage_panel: PanelContainer
 var equipment_panels: BoxContainer
 var drop_strip: HBoxContainer
+var drop_label: Label
 var browse_shop: Button
 var storage_groups: VBoxContainer
 var storage_filter: OptionButton
@@ -39,6 +40,7 @@ var fitting_stats := Equipment.StatsCache.new()
 var ship_title: Label
 var ship_art: ShipHangarPreview
 var fitting_title: Label
+var fitting_lock: Label
 var stats_title: Label
 var next_hull_path := ""
 var next_hull: PackedScene
@@ -57,6 +59,7 @@ var owned_ships: Array[String] = []
 var slot_rows: VBoxContainer
 var slot_headers: Dictionary[String, Label] = {}
 var targets_enabled := false
+var fitting_locked := false
 var inspected: Button
 var current_slot_model: String = ""
 var specifications: PanelContainer
@@ -144,7 +147,12 @@ func _ready() -> void:
 	fitting.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var fitting_rows := StationUi.rows(fitting, 9)
 	fitting_rows.add_theme_constant_override("separation", 6)
-	fitting_title = StationUi.heading(fitting_rows, "ACTIVE EQUIPMENT", 17)
+	var rack_header := HBoxContainer.new()
+	fitting_rows.add_child(rack_header)
+	fitting_title = StationUi.heading(rack_header, "ACTIVE EQUIPMENT", 17)
+	fitting_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fitting_lock = UiKit.chip(rack_header, "View only", StationUi.AMBER)
+	fitting_lock.hide()
 	var fitting_scroll := ScrollContainer.new()
 	fitting_scroll.follow_focus = true
 	fitting_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -186,7 +194,7 @@ func _ready() -> void:
 	var storage_rows := StationUi.rows(storage_panel, 8)
 	drop_strip = HBoxContainer.new()
 	storage_rows.add_child(drop_strip)
-	var drop_label := StationUi.text(drop_strip, "Drop here to store", 18, StationUi.MUTED)
+	drop_label = StationUi.text(drop_strip, "Drop here to store", 18, StationUi.MUTED)
 	drop_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	drop_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	drop_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -425,10 +433,7 @@ func update_capacity(data: Dictionary) -> void:
 ## Bound both axes so a taller thumbnail cannot move the deck when browsing.
 func thumbnail(model: String) -> Texture2D:
 	if not ship_thumbnails.has(model):
-		var source := StationUi.texture(model).get_image()
-		if source.is_compressed():
-			source.decompress()
-		var portrait := source.get_region(source.get_used_rect())
+		var portrait := StationShop.Stage.hull(model, StationUi.texture(model)).get_image()
 		var fit := minf(56.0 / portrait.get_width(), 42.0 / portrait.get_height())
 		portrait.resize(roundi(portrait.get_width() * fit), roundi(portrait.get_height() * fit), Image.INTERPOLATE_LANCZOS)
 		ship_thumbnails[model] = ImageTexture.create_from_image(portrait)
@@ -485,7 +490,6 @@ func update_ship_preview() -> void:
 	activate_button.visible = not active_chip.visible
 	ship_choice.text = ShipCatalog.info(model)["name"]
 	repair_note.visible = active_chip.visible and hp < maximum
-
 
 
 func activate_selected() -> void:
@@ -724,7 +728,7 @@ func update_stats() -> void:
 		return
 	var bonuses := ""
 	if values["npc_damage"] > 0.0:
-		bonuses = "+%.2f damage against aliens" % values["npc_damage"]
+		bonuses = "+%s damage against aliens" % EngineeringPanel.number(values["npc_damage"])
 	if values["regen_bonus"] > 0.0:
 		bonuses += ("   /   " if not bonuses.is_empty() else "") + "+%.2f%% shield regeneration" % (values["regen_bonus"] * 100)
 	StationUi.set_text(ship_stats, bonuses)
@@ -761,6 +765,8 @@ func update_detail() -> void:
 	var item: Dictionary = items.get(id, {})
 	if item.is_empty():
 		detail.text = "Drag to rotate   /   Scroll to zoom   /   Double-click to reset" if stored.is_empty() else "Drag to fit or store   /   Shift-click to equip"
+		if fitting_locked:
+			detail.text = "Select equipment to inspect it."
 		detail.modulate = StationUi.MUTED
 		return
 	var location: String = "INVENTORY" if item["ship"].is_empty() else item["slot"].to_upper()
@@ -844,11 +850,11 @@ func show_proposal(id: String, slot: String) -> bool:
 	if proposed_stats["damage"] != values["damage"]:
 		summary += "   /   %s damage" % EngineeringPanel.number(proposed_stats["damage"])
 	if proposed_stats["npc_damage"] != values["npc_damage"]:
-		summary += "   /   +%.2f alien damage" % proposed_stats["npc_damage"]
+		summary += "   /   +%s alien damage" % EngineeringPanel.number(proposed_stats["npc_damage"])
 	if proposed_stats["regen_bonus"] != values["regen_bonus"]:
 		summary += "   /   +%.2f%% shield regeneration" % (proposed_stats["regen_bonus"] * 100)
 	if proposed_stats["launcher_capacity"] != values["launcher_capacity"]:
-		summary += "   /   %d rockets per volley" % proposed_stats["launcher_capacity"]
+		summary += "   /   %s per volley" % StationUi.count(proposed_stats["launcher_capacity"], "rocket")
 	StationUi.set_text(preview, summary)
 	update_stats()
 	return true
@@ -927,18 +933,26 @@ func _process(_delta: float) -> void:
 	update_ship_preview()
 	stage_neighbour()
 	if repair_note.visible:
-		repair_note.text = ("Repair after launch  ·  " if sector.preflight else "Repair  ·  ") + UiKit.credits(sector.repair_cost())
-		repair_note.tooltip_text = "Launch before requesting repairs." if sector.preflight else "Repair at Outpost 01 when stationary and out of combat."
+		repair_note.text = "Repair  ·  " + UiKit.credits(sector.repair_cost())
+		var reason_text := sector.repair_blocker()
+		repair_note.tooltip_text = reason_text if not reason_text.is_empty() else ("Launch before requesting repairs." if sector.preflight else "Repair at Outpost 01 when stationary and out of combat.")
 	if engineering.panel.visible:
 		engineering.refresh()
 	var blocked := StationUi.blocker(sector, true)
+	var trade_blocked := StationUi.blocker(sector)
+	var locked := not blocked.is_empty() and trade_blocked.is_empty()
+	if fitting_locked != locked:
+		fitting_locked = locked
+		fitting_lock.visible = locked
+		drop_label.text = "No stored equipment" if locked else "Drop here to store"
+		status.size_flags_stretch_ratio = 2 if locked else 1
+		update_detail()
 	if not blocked.is_empty() and not preview.text.is_empty():
 		clear_proposal()
 	update_stats()
 	if targets_enabled != (not selected_item.is_empty() and blocked.is_empty()):
 		update_targets()
 	activate_button.disabled = not blocked.is_empty() or ship_choice.selected < 0 or owned_ships[ship_choice.selected] == inventory()["active_ship"]
-	var trade_blocked := StationUi.blocker(sector)
 	trade_button.disabled = not trade_blocked.is_empty()
 	trade_button.text = "TRADE INVITATION" if not combat.trade_state.is_empty() and not combat.trade_state["joined"] and not combat.trade_state["inviter"] else "PLAYER TRADE"
 	trade_button.tooltip_text = trade_blocked if not trade_blocked.is_empty() else "Exchange stored equipment and credits with another pilot."
@@ -954,3 +968,4 @@ func _process(_delta: float) -> void:
 	var redundant := selection_cue.visible and status.text == "Fitting saved."
 	status.visible = not preview.visible and not status.text.is_empty() and not redundant
 	status.tooltip_text = status.text
+	detail.tooltip_text = detail.text

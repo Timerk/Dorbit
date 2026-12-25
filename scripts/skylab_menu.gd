@@ -146,7 +146,7 @@ var station: Control
 
 
 func _ready() -> void:
-	StationUi.frame(self, Vector2(1150, 760))
+	StationUi.frame(self, Vector2(1150, 790))
 	var rows := StationUi.rows(self, 0)
 	station = rows.get_parent()
 	rows.add_theme_constant_override("separation", 0)
@@ -407,22 +407,25 @@ func build_transport() -> void:
 		transport_stock[resource] = stock
 		var amount := OreAmount.new()
 		amount.value = 0
-		amount.custom_minimum_size = Vector2(112, 26)
+		amount.custom_minimum_size = Vector2(112, 30)
 		amount.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		amount.add_theme_font_size_override("font_size", 16)
 		var input_style := StationUi.style(Color("111a20"), StationUi.LINE)
-		input_style.set_content_margin_all(3)
+		input_style.set_content_margin_all(2)
+		amount.add_theme_stylebox_override("read_only", input_style)
 		amount.add_theme_stylebox_override("normal", input_style)
 		var focused := input_style.duplicate() as StyleBoxFlat
 		focused.border_color = FlightHud.CYAN
 		amount.add_theme_stylebox_override("focus", focused)
 		inputs.add_child(amount)
 		amounts[resource] = amount
-	transport_duration = UiKit.stat(transport_rows, "Standard delivery", "")
-	fee = UiKit.stat(transport_rows, "Instant delivery  ·  Flat fee", "")
 	transport_info = StationUi.text(transport_rows, "", 16, StationUi.AMBER)
-	var actions := HBoxContainer.new()
-	transport_rows.add_child(actions)
+	var actions := grid(transport_rows, 2)
+	actions.add_theme_constant_override("v_separation", 3)
+	fee = cell(actions, "", Color.WHITE)
+	transport_duration = cell(actions, "")
+	for label: Label in [fee, transport_duration]:
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	instant_send = StationUi.button(actions, "INSTANT SEND", func(): dispatch(true))
 	instant_send.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	send = StationUi.button(actions, "SEND", func(): dispatch(false))
@@ -516,6 +519,7 @@ func select_module(id: String) -> void:
 func rebuild_info() -> void:
 	for node: Node in overview.get_children(): overview.remove_child(node); node.queue_free()
 	for node: Node in flow.get_children(): flow.remove_child(node); node.queue_free()
+	overview.add_theme_constant_override("v_separation", 4)
 	overview_values.clear()
 	flow_cards.clear()
 	stock_meters.clear()
@@ -549,7 +553,10 @@ func rebuild_info() -> void:
 			cell(overview, Skylab.MODULES[id])
 			overview_values[id] = [cell(overview, "", Color.WHITE), cell(overview, "")]
 	elif selected == "storage":
-		for title: String in ["RESOURCE", "STOCK / CAPACITY", "NET / H"]: cell(overview, title, StationUi.AMBER)
+		for title: String in ["RESOURCE", "STOCK / CAPACITY", "NET / H"]:
+			var heading := cell(overview, title, StationUi.AMBER)
+			if title != "RESOURCE":
+				heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		for resource: String in Skylab.RESOURCES:
 			var row := HBoxContainer.new()
 			overview.add_child(row)
@@ -604,7 +611,7 @@ func layout() -> void:
 	if not visible: return
 	# Fill the navigation content area, retaining readable logical UI dimensions.
 	var area := sector.main_menu.content_rect()
-	var minimum := Vector2(1150, 760).max(get_combined_minimum_size())
+	var minimum := Vector2(1150, 790).max(get_combined_minimum_size())
 	var factor := minf(area.size.x / minimum.x, area.size.y / minimum.y)
 	if not forecast.visible: factor = minf(1.0, factor)
 	set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -625,12 +632,14 @@ func layout() -> void:
 	detail.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	var height := 646.0
 	if tabs.current_tab == 1:
-		height = 416.0 if progress.visible else (524.0 if build.visible else 280.0)
+		height = 416.0 if progress.visible else (548.0 if build.visible else 280.0)
 	elif tabs.current_tab == 0:
-		if selected == "xeno" or Skylab.COLLECTORS.has(selected):
+		if selected == "transport":
+			height = 680.0 if finish_send.visible else 650.0
+		elif selected == "xeno" or Skylab.COLLECTORS.has(selected):
 			height = 464.0
 		elif selected == "storage":
-			height = 616.0
+			height = 636.0
 	detail.size = Vector2(540, minf(height, canvas.size.y - 24))
 	var left := art.point(selected).x > canvas.size.x * 0.5
 	detail.position = Vector2(12 if left else canvas.size.x - detail.size.x - 12, 12)
@@ -837,12 +846,12 @@ func update_transport(blocked: bool, wallet: int, at: int) -> void:
 	var seconds := maxi(int(Skylab.data()["policies"]["minimum_shipment_seconds"]), requested * int(Skylab.data()["policies"]["seconds_per_cargo_unit"]))
 	if snapshot["premium"]: seconds = ceili(seconds * .5)
 	var price := int(Skylab.data()["policies"]["instant_shipment_credits"])
-	var eventual := sector.cargo_capacity - free + requested
+	var eventual := CargoResources.units(sector.cargo) + requested
 	cargo_amount.text = "%s / %s    ·    %s free now" % [UiKit.number(eventual), UiKit.number(sector.cargo_capacity), UiKit.number(free)]
 	cargo_meter.share = float(eventual) / maxi(1, sector.cargo_capacity)
 	cargo_meter.color = FlightHud.RED if requested > free else FlightHud.CYAN
 	transport_duration.text = duration(seconds) + "   /   Free"
-	fee.text = money(price)
+	fee.text = "Flat fee  ·  " + money(price)
 	fee.modulate = StationUi.AMBER if wallet >= price else FlightHud.RED
 	if shipment != null:
 		var manifest := PackedStringArray()

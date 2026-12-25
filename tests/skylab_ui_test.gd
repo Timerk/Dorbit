@@ -81,6 +81,8 @@ func run() -> void:
 	check(menu.send.disabled and menu.instant_send.disabled, "Transport fields block fractional cargo before requesting payment")
 	menu.amounts["prometium"].value = 10
 	await settle()
+	var manifest := menu.tabs.get_child(0) as ScrollContainer
+	check(manifest.get_global_rect().grow(1).encloses(menu.send.get_global_rect()) and manifest.scroll_vertical == 0, "The complete transport form fits before dispatch at minimum size")
 	check(menu.cargo_meter.share > 0 and menu.cargo_amount.text.contains("10 /"), "Transport previews the manifest against cargo capacity")
 	await click(client, menu.forecast_button)
 	await click(client, menu.forecast.back_button)

@@ -159,10 +159,29 @@ func tour_console() -> void:
 	await capture("launch", 0.4)
 	if part != "menus":
 		await tour_flight(menu)
+	if part != "flight" and wanted("hangar-away"):
+		await away_hangar(menu)
 	sector.queue_free()
 	for authority in root.find_children("OfflineAuthority*", "SubViewport", false, false):
 		(authority as OfflineAuthority).stop()
 	await wait(0.5)
+
+
+## Move the disposable pilot outside service range after the flight captures.
+func away_hangar(menu: MainMenu) -> void:
+	var server := sector.session.local_authority.server
+	var ship := server.session.ships[sector.multiplayer.get_unique_id()]
+	ship.position = Sector.STATION_POSITION + Vector3.UP * 400
+	ship.velocity = Vector3.ZERO
+	ship.hull = ship.max_hull * 0.72
+	await wait(0.6)
+	menu.select_page("hangar")
+	var hangar := sector.equipment_menu
+	var tile := hangar.slots["laser1"]
+	hangar.select_item(tile.item_id)
+	tile.grab_focus()
+	await capture("hangar-away", 1.2)
+	check(hangar.fitting_lock.is_visible_in_tree() and hangar.remove_button.disabled and not hangar.trade_button.disabled, "Flight browsing keeps trade available but requires the outpost to refit")
 
 
 ## Stage the private offer locally without sending a trade request.
@@ -196,6 +215,12 @@ func tour_pages(menu: MainMenu) -> void:
 		hangar.ship_choice.select(hangar.owned_ships.find("bigboy-1"))
 		await capture("hangar-picker")
 		hangar.ship_choice.select(hangar.owned_ships.find("vengeance-1"))
+	if wanted("hangar-proposal") and not starter:
+		hangar.select_item("store-1")
+		hangar.slots["generator9"].grab_focus()
+		await capture("hangar-proposal")
+		hangar.slots["generator9"].release_focus()
+		hangar.select_item("")
 	if any(["engineering", "engineering-empty", "engineering-planner", "engineering-details"]):
 		hangar.toggle_engineering()
 		await capture("engineering-empty")

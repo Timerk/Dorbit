@@ -137,6 +137,12 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
+func _get_tooltip(_at: Vector2) -> String:
+	if screen.fitting_locked:
+		return tooltip_text.replace(" / Shift-click to equip", "").replace(" Drag compatible equipment here.", "")
+	return tooltip_text
+
+
 func _get_drag_data(_position: Vector2) -> Variant:
 	if item_id.is_empty() or not StationUi.blocker(screen.sector, true).is_empty():
 		return null
