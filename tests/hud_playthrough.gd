@@ -54,6 +54,11 @@ func run() -> void:
 		check(is_equal_approx(hud.ship_rect().end.y, hud.target_rect().end.y), "Ship and target retain their bottom edge")
 		# Wrapped slots can use the space between the hints and speed readout.
 		var bar := hud.ammo_bar.get_rect()
+		var prompt := hud.arrival.lower_rect(hud)
+		check(prompt.get_center().x == hud.size.x * 0.5 and prompt.end.y < bar.position.y
+			and prompt.position.y > hud.size.y * 0.5 + 40 and not prompt.intersects(hud.ship_rect())
+			and not prompt.intersects(hud.ammo_bar.laser_leader()),
+			"Gate prompt clears the dial, aim and quickslots at %d" % pixels.x)
 		check(not bar.grow(24).has_point(hud.size * 0.5), "The quickslot bar clears the aiming area at %d" % pixels.x)
 		if pixels == Vector2i(960, 600):
 			check(bar.end.y == hud.size.y - 16 and not bar.intersects(hud.layout.rect_for("controls")), "Wrapped slots clear the compact hint row")
@@ -134,6 +139,7 @@ func run() -> void:
 	await capture("hud-rescue-960")
 	check(not navigation.map_button.visible and not navigation.autopilot_status.visible, "Rescue hides live navigation actions")
 	player.reset_health()
+	await check_arrival()
 	sector.client_only = true
 	sector.session.status = "Connection lost. Reconnect from the menu."
 	await capture("hud-disconnected-960")
@@ -144,3 +150,94 @@ func run() -> void:
 	print("HUD replay: %d passed, %d failed" % [checks - failures, failures])
 	sector.free()
 	quit(0 if failures == 0 else 1)
+
+
+func check_arrival() -> void:
+	var hud := sector.hud
+	var player := sector.player
+	var travel := hud.arrival
+	check(travel.threat(0) == "Home station", "Home is identified by its station role in both travel readouts")
+	check(travel.threat(SectorMaps.LAST_LIGHT) == "Tier 4  /  Needles, Grafters and the Custodian",
+		"M5 uses its connected-sector tier and threat despite its later network ID")
+	sector.set_paused(false)
+	player.position = SectorMaps.gate_position(0, 1)
+	player.radiation_exposure = 0.0
+	await sync_physics()
+	sector.settings.reduce_motion = true
+	travel.update(hud, 0.01, true)
+	check(travel.progress == 1 and travel.destination == 1 and not travel.sealed, "Reduced motion shows the gate action immediately")
+	hud.layout.entries["context"] = {"visible": false}
+	travel.update(hud, 0.01, true)
+	check(travel.progress == 0 and not hud.gate_prompt(1, true).is_empty(), "Hidden notifications leave the jump key to guidance")
+	hud.layout.entries["context"] = {"visible": true, "position": Vector2(0.7, 0.65), "scale": 0.85}
+	await process_frame
+	await process_frame
+	var placed := hud.layout.rect_for("context")
+	check(travel.prompt_rect.position.is_equal_approx(placed.position) and is_equal_approx(travel.prompt_rect.size.x, placed.size.x),
+		"A customized gate prompt follows the position and scale of Notifications")
+	hud.layout.entries.clear()
+	sector.settings.reduce_motion = false
+	player.position = Sector.SPAWN_POSITION
+	travel.update(hud, travel.PROMPT_TIME * 0.5, true)
+	check(is_equal_approx(travel.progress, 0.5), "Leaving a gate eases out the prompt")
+	travel.update(hud, travel.PROMPT_TIME, true)
+	check(travel.progress == 0, "Leaving a gate clears the prompt")
+	sector.settings.reduce_motion = true
+	for destination in [1, 3, SectorMaps.LAST_LIGHT, 3, 1, 0, 4, 0]:
+		var source := sector.map_id
+		player.map_id = destination
+		player.position = SectorMaps.arrival(destination, source)
+		sector.session.finish_local_jump()
+		await process_frame
+		await process_frame
+		check(travel.age < 0 and travel.progress == 0, "Travel to %d waits for the warp flash and withholds the prompt" % destination)
+		sector.session.prompt_after = 0
+		travel.update(hud, 1.0, true)
+		check(travel.age > 0 and travel.age < travel.TITLE_TIME, "A new crossing to %d introduces the sector" % destination)
+		var can_return := SectorMaps.links(destination, sector.open_rift).has(source)
+		check(travel.progress == 0 and hud.gate_prompt(source, true).is_empty() != can_return, "An active title delays the return prompt without changing gate availability")
+		# Inspect the actual reservation. World captions have already claimed
+		# the remaining space by the end of the draw.
+		await process_frame
+		await process_frame
+		var title := travel.title_rect
+		check(title.has_area() and not title.intersects(hud.navigation.guidance_rect()) and not title.intersects(hud.navigation.radar_rect())
+			and not title.intersects(hud.objectives_rect()) and title.end.y < hud.size.y * 0.5 - 60, "Title to %d clears the instruments and aim at minimum size: %s" % [destination, title])
+		hud.marker_labels.assign([hud.navigation.guidance_rect(), hud.navigation.radar_rect(), hud.objectives_rect()])
+		hud.marker_labels.append(Rect2(320, 100, 320, 150))
+		check(not travel.upper_rect(hud, Vector2(296, 96)).has_area(), "An obstructing tutorial takes precedence over a title")
+		hud.marker_labels.pop_back()
+		travel.update(hud, 4.0, true)
+		await sync_physics()
+		check(travel.age == travel.TITLE_TIME, "Staying at the gate cannot replay the title")
+		if can_return:
+			check(travel.progress == 1 and travel.destination == source, "The return prompt follows the title")
+		else:
+			check(travel.progress == 0, "A collapsed rift has no return prompt")
+		if destination == 4:
+			sector.session.prompt_after = 0
+			sector.session.combat.gate_summary = {"phase": "fighting"}
+			travel.update(hud, 0.1, true)
+			check(travel.sealed and travel.destination == 0, "A fighting arena seals the return prompt")
+			sector.session.combat.gate_summary = {}
+	var home := Vector3i(1, 0, 3)
+	var outer := Vector3i(1, 1, 4)
+	player.position = Sector.SPAWN_POSITION
+	travel.crossing(hud, outer, home)
+	check(travel.age == travel.TITLE_TIME, "A rescue to the home berth does not introduce M1")
+	travel.crossing(hud, home, Vector3i(1, 0, 4))
+	check(travel.age == travel.TITLE_TIME, "A relay or respawn in the same sector cannot replay an arrival")
+	player.position = SectorMaps.arrival(0, 1)
+	travel.crossing(hud, outer, home)
+	hud.combat_remaining = 2.0
+	travel.update(hud, 0.5, true)
+	check(travel.age == travel.TITLE_TIME and travel.progress == 1, "Combat cancels the arrival and leaves the gate prompt available")
+	hud.combat_remaining = 0.0
+	travel.crossing(hud, outer, home)
+	sector.set_paused(true)
+	travel.update(hud, 0.5, true)
+	sector.set_paused(false)
+	check(travel.age == travel.TITLE_TIME, "Closing a menu cannot replay an arrival")
+	sector.settings.reduce_motion = false
+	sector.session.prompt_after = 0
+	player.position = Sector.SPAWN_POSITION
