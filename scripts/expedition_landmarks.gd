@@ -151,6 +151,27 @@ static func boxes(map_id: int) -> Array[AABB]:
 				for i in 4:
 					result.append(_bounds(Vector3(side * (157 + 76 * i), 18 + 35 * i, -59 * i),
 						Vector3(60, 690 - 126 * i, 75)))
+		SectorMaps.LAST_LIGHT:
+			# The open centre carries the rescue route. Solid sections cover the
+			# keel, gantries, command deck and the two ranks of suspended boats.
+			for side: int in [-1, 1]:
+				result.append(_bounds(Y * side * 260, Vector3(166, 115, 1060)))
+				result.append(_bounds(X * side * 210, Vector3(42, 42, 850)))
+				for row in 2:
+					var root := Vector3(157 * side, 147 + row * 96, 263 - 526 * row)
+					result.append(_bounds(root + X * side * 345, Vector3(760, 56, 96)))
+					for slot in 7:
+						if row == 0 and slot == (5 if side > 0 else 2):
+							continue
+						var drop := 65.0 + 34.0 * ((slot + row) % 3)
+						result.append(_bounds(root + Vector3(side * (157 + slot * 82), -drop - 80, 0), Vector3(58, 174, 58)))
+			result.append(_bounds(Vector3(0, 368, 167), Vector3(140, 108, 341)))
+			for bay in 3:
+				var radius := 240.0 if bay == 1 else 208.0
+				for i in 16:
+					var angle := TAU * i / 16
+					var p := Vector3(cos(angle) * radius, sin(angle) * radius, (bay - 1) * 405)
+					result.append(_bounds(p, Vector3(69, 69, 74)))
 	return result
 
 

@@ -769,7 +769,7 @@ func purchase_blocker(model: String) -> String:
 		return "Connect to a persistent server."
 	if sector.session.combat.station_pending:
 		return "Waiting for server..."
-	var reason := sector.repair_blocker()
+	var reason := sector.menu_blocker()
 	if not reason.is_empty():
 		return reason
 	if ShipCatalog.MODELS.has(model) and not ShipCatalog.owned_id(sector.session.combat.inventory, model).is_empty():

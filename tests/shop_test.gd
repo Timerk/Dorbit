@@ -301,11 +301,18 @@ func run() -> void:
 	await replicate(server)
 	client.player.time_since_hit = 0
 	await settle()
-	check(shop.buys["laser"].disabled and not shop.purchase_blocker("laser").is_empty(), "Damage while browsing disables purchases")
+	check(not shop.buys["laser"].disabled, "Purchases stay available after damage")
 	client.player.time_since_hit = 5
 	client.player.position = Vector3(0, 0, 400)
 	await settle()
-	check(shop.buys["laser"].disabled, "Leaving station range disables purchases")
+	check(shop.visible and not shop.buys["laser"].disabled, "Purchases stay available away from the station")
+	await press(client, KEY_I)
+	var hangar := client.equipment_menu
+	hangar.select_item("starter-laser")
+	await settle()
+	check(hangar.visible and hangar.remove_button.disabled and hangar.status.text == "Move within 120 m of Outpost 01 to refit.", "The hangar opens in flight but explains where equipment can change")
+	await capture(client, "hangar-in-flight")
+	await press(client, KEY_B)
 	client.player.position = Sector.SPAWN_POSITION
 	await press(client, KEY_C)
 	check(client.hud.quests.visible and not shop.visible and client.paused, "C switches to contracts without overlapping screens")

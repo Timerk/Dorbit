@@ -29,6 +29,8 @@ uniform float paint_gain = 1.0;
 uniform float wear = 1.0;
 uniform vec4 bare_metal : source_color = vec4(0.62, 0.61, 0.59, 1.0);
 uniform vec4 vein_glow : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+// Vertex pigment of the Orchard machines; alpha marks lenses. See orchard_machine.gdshader.
+uniform bool vertex_paint = false;
 uniform vec3 uv_scale = vec3(1.0);
 uniform vec3 uv_offset = vec3(0.0);
 
@@ -158,6 +160,10 @@ void fragment() {
 		shine = clamp(mix(roughness + (0.62 - tone) * 0.45, 0.36, bare * 0.8), 0.06, 1.0);
 		metal = mix(metallic, 0.62, bare);
 		shade = finish.r;
+	}
+	if (vertex_paint) {
+		base.rgb = COLOR.a > 0.75 ? vec3(0.035, 0.94, 0.31) : pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
+		veins = COLOR.a > 0.25 ? base.rgb * 1.2 : vec3(0.0);
 	}
 	// Soot spreads from the break in patches and never quite covers the paint.
 	float soot = clamp(charring * 1.5 - (0.35 + 0.9 * coarse) * smoothstep(0.0, 0.22, near) - grain * 0.12, 0.0, 1.0);

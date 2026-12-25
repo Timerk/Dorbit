@@ -484,7 +484,7 @@ func fit_window() -> void:
 
 
 func open() -> void:
-	if not StationUi.can_open(sector, false):
+	if not StationUi.can_open(sector):
 		return
 	if sector.main_menu.route_page("refining"):
 		return
@@ -508,16 +508,14 @@ func _process(_delta: float) -> void:
 		return
 	update_upgrade_limit()
 	var blocked := StationUi.blocker(sector)
-	var refining_blocked := StationUi.blocker(sector, false)
 	cargo_summary.text = "CARGO  %s / %s" % [UiKit.number(CargoResources.units(sector.cargo)), UiKit.number(sector.cargo_capacity)]
-	refresh_recipe(refining_blocked)
+	refresh_recipe(blocked)
 	refresh_boosts(blocked)
-	var page_blocker := refining_blocked if page == "refining" else blocked
-	status.text = page_blocker if not page_blocker.is_empty() else sector.session.combat.station_message
+	status.text = blocked if not blocked.is_empty() else sector.session.combat.station_message
 	status.visible = not status.text.is_empty()
 
 
-func refresh_recipe(refining_blocked: String) -> void:
+func refresh_recipe(blocked: String) -> void:
 	var quantity := int(refine_amount.value)
 	var plan := ResourceBoosts.refining_plan(sector.cargo, output, quantity)
 	if auto_refined != plan["intermediates"]:
@@ -552,8 +550,8 @@ func refresh_recipe(refining_blocked: String) -> void:
 	recipe.modulate = FlightHud.RED if quantity > maximum else StationUi.MUTED
 	recipe.visible = not recipe.text.is_empty()
 	refine_button.text = "REFINE %s %s" % [UiKit.number(quantity), "UNIT" if quantity == 1 else "UNITS"]
-	refine_button.disabled = not refining_blocked.is_empty() or int(refine_amount.value) > maximum
-	refine_button.tooltip_text = refining_blocked if not refining_blocked.is_empty() else ("Not enough ingredients." if refine_button.disabled else "Consume these ingredients and add the selected output to cargo.")
+	refine_button.disabled = not blocked.is_empty() or int(refine_amount.value) > maximum
+	refine_button.tooltip_text = blocked if not blocked.is_empty() else ("Not enough ingredients." if refine_button.disabled else "Consume these ingredients and add the selected output to cargo.")
 
 
 func refresh_boosts(blocked: String) -> void:

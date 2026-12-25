@@ -3,15 +3,15 @@ extends Node
 ## an intermittent event and two world emitters.
 
 const BANK := "res://assets/audio/space/"
-const SECTORS := ["home", "patrol", "debris", "frontier", "rift", "bastion", "hollow"]
-const LAYERS := ["corridor", "ranging", "salvage", "undertow", "constellation", "press", "whisper"]
+const SECTORS := ["home", "patrol", "debris", "frontier", "rift", "bastion", "hollow", "hollow"]
+const LAYERS := ["corridor", "ranging", "salvage", "undertow", "constellation", "press", "whisper", "rainpipes"]
 const TRAFFIC := ["gantry", "dispatch", "shuttle", "handoff", "relay"]
 const PASSING := ["freighter", "courier"]
-const CALLS := ["chatter", "skitter", "forge", "siren", "fracture", "bellow", "veil"]
-const REPLIES := ["cluck", "ratchet", "scrape", "keening", "shiver", "anvil", "vespers"]
-const APPROACH := ["trill", "clatter", "gnash", "moan", "splinter", "roar", "spiral"]
-const RETREAT := ["coo", "rattle", "clink", "fathom", "tinkle", "grunt", "sigh"]
-const EVENTS := ["convoy", "beacon", "dust", "echoes", "glass", "foundry", "aurora"]
+const CALLS := ["chatter", "skitter", "forge", "siren", "fracture", "bellow", "veil", "skitter"]
+const REPLIES := ["cluck", "ratchet", "scrape", "keening", "shiver", "anvil", "vespers", "vespers"]
+const APPROACH := ["trill", "clatter", "gnash", "moan", "splinter", "roar", "spiral", "trill"]
+const RETREAT := ["coo", "rattle", "clink", "fathom", "tinkle", "grunt", "sigh", "clink"]
+const EVENTS := ["convoy", "beacon", "dust", "echoes", "glass", "foundry", "aurora", "glass"]
 
 var bed := AudioStreamPlayer.new()
 var outgoing := AudioStreamPlayer.new()

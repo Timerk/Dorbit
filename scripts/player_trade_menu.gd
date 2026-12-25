@@ -42,7 +42,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(fit_window)
 	var rows := StationUi.rows(self, 18)
 	var header := StationUi.header(rows, "PLAYER TRADE", "OUTPOST 01", 32)
-	partner = StationUi.text(StationUi.header_row(header), "Choose a pilot at Outpost 01.", 21)
+	partner = StationUi.text(StationUi.header_row(header), "Choose a pilot.", 21)
 	partner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	partner.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var selection := HBoxContainer.new()
@@ -277,7 +277,7 @@ func refresh() -> void:
 		last_state = state
 		last_revision = revision
 		rebuilding = false
-	partner.text = "Trading with %s" % state["partner"] if active else "Choose a pilot at Outpost 01."
+	partner.text = "Trading with %s" % state["partner"] if active else "Choose a pilot."
 	pilots.get_parent().visible = not active
 	columns.visible = active
 	rules.visible = active

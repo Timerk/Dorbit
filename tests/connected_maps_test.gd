@@ -79,14 +79,14 @@ func run() -> void:
 	var arena_slots := 0
 	for gate_id: String in GalaxyGates.ORDER:
 		arena_slots += GalaxyGates.pool_kinds(gate_id).size()
-	check(server.world_aliens.size() == 20 + arena_slots and server.map_rosters.size() == 4 + GalaxyGates.ORDER.size(), "Four bounded maps contain five alien slots each, plus the dormant gate arena pools")
+	check(server.world_aliens.size() == 25 + arena_slots and server.map_rosters.size() == 5 + GalaxyGates.ORDER.size(), "Five bounded maps contain five alien slots each, plus the dormant gate arena pools")
 	var gates := 0
 	for map: int in SectorMaps.GATES:
 		for destination: int in SectorMaps.GATES[map]:
 			gates += 1
 			check(SectorMaps.GATES[destination].has(map), "Every gate has a reciprocal return gate")
 			check(SectorMaps.GATES[map][destination].length() + SectorMaps.PROTECTION_RADIUS < Sector.MAP_RADIUS, "Gate protection remains inside safe space")
-	check(gates == 8 and not SectorMaps.GATES[0].has(2) and not SectorMaps.GATES[0].has(3), "Approved topology contains exactly eight gates")
+	check(gates == 10 and not SectorMaps.GATES[0].has(2) and not SectorMaps.GATES[0].has(3), "Approved topology contains exactly ten gates")
 	for enemy: Alien in server.world_aliens.values():
 		if GalaxyGates.is_arena(enemy.map_id):
 			check(not enemy.alive, "Gate arena aliens stay dormant without a run")
@@ -249,6 +249,8 @@ func run() -> void:
 	first.session.snapshot({}, old_alien, 999999, old_visit)
 	check(first.alien.position == current_alien, "Returning to M1 still rejects packets from the initial M1 visit")
 	await travel(server, first, 1)
+	await travel(server, first, 3)
+	await travel(server, first, SectorMaps.LAST_LIGHT)
 	await travel(server, first, 3)
 	ship.take_damage(ship.max_hull + ship.max_shield + 1, null)
 	combat.records[id]["respawn"] = 0.001

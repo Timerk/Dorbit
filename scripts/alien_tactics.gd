@@ -5,6 +5,12 @@ extends RefCounted
 const RUNNERS := ["Scout", "Shardling", "Husk", "Wisp"]
 const GUARDS := ["Heavy", "Warden", "Overlord", "Spireguard", "Bulwark", "Veilcaster"]
 const BOSSES := ["Mothership", "Siegebreaker", "Ascendant"]
+# Last Light's defence machines keep their own standoff patterns. See orchard().
+const ORCHARD := ["Needle", "Grafter", "Custodian"]
+const STANDOFF := 0.75
+const CUSTODIAN_WARNING := 2.0
+const CUSTODIAN_RELOAD := 2.8
+const CUSTODIAN_SHOTS := 3
 const RUN_PERIOD := 8.0
 const FORMATION_INTERVAL := 0.25
 
@@ -23,6 +29,9 @@ var sweep_axis := Vector3.ZERO
 var sidestep := 0.0
 var braced := false
 var realign := 0.0
+var pace := 1.0 # Scales flight speed and fire rate.
+var burst_target := 0
+var burst_shots := 0
 
 
 # Share timing only with other attackers of the same pilot. The lowest live
@@ -82,6 +91,8 @@ func steer(ship: Alien, pilot: Pilot, delta: float) -> Vector3:
 	can_fire = true
 	if ship.kind in BOSSES:
 		return boss(ship, offset, lead, right, up)
+	if ship.kind in ORCHARD:
+		return orchard(ship, forward, distance, right, up, delta)
 	# Out of range, intercept the pilot instead of orbiting an empty position.
 	# Keep the approach narrow against a retreating pilot.
 	var approach := forward * maxf(0.0, distance - reach * 0.72)
@@ -181,6 +192,45 @@ func run_pass(ship: Alien, offset: Vector3, right: Vector3, up: Vector3, crossin
 		aim = flank.normalized()
 		can_fire = false
 	return flank * 85.0 + screen.limit_length(55.0) + forward * maxf(distance - 150.0, 0.0)
+
+
+# Close to the standoff, but hold rather than retreat when a pilot rushes in.
+func orchard(ship: Alien, forward: Vector3, distance: float, right: Vector3, up: Vector3, delta: float) -> Vector3:
+	var hold := minf(ship.laser_range * STANDOFF, distance)
+	var advance := forward * (distance - hold)
+	var side := 1.0 if ship.alien_id % 2 == 0 else -1.0
+	# A Grafter without its shield limps and reloads at half rate.
+	pace = 0.5 if ship.kind == "Grafter" and ship.shield <= 0.0 else 1.0
+	if ship.kind == "Custodian":
+		# Cover answers its burst, so it never moves for a better angle.
+		return Vector3.ZERO if ship.blooming else advance
+	if sidestep > 0.0:
+		sidestep -= delta
+		return right * side * 75.0 + up * 35.0 + advance * 0.25
+	if ship.kind == "Needle":
+		# Adjacent slots peel opposite ways. Reverse after a pass to stay inside the leash.
+		return advance - right * side * cos(ship.patrol_time * 0.7) * minf(90.0, hold)
+	return advance - right * sin(ship.patrol_time * 0.6) * 25.0
+
+
+# The Custodian opens its petals for two seconds, then fires three shots.
+# Returns whether it stays open; Alien.blooming replicates that to pilots.
+func burst(ship: Alien, pilot: Pilot) -> bool:
+	if not ship.blooming and ship.shot_cooldown > 0.0:
+		return false
+	# Losing the sight line or switching pilots cancels even a partially fired burst.
+	if (ship.blooming and pilot.get_instance_id() != burst_target) or not ship.firing_blocker(pilot).is_empty():
+		return false
+	if not ship.blooming:
+		burst_target = pilot.get_instance_id()
+		burst_shots = 0
+		ship.shot_cooldown = CUSTODIAN_WARNING
+	elif ship.try_fire(pilot):
+		burst_shots += 1
+		if burst_shots == CUSTODIAN_SHOTS:
+			ship.shot_cooldown = CUSTODIAN_RELOAD
+			return false
+	return true
 
 
 func warning(kind: String) -> String:
