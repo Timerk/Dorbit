@@ -40,7 +40,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(fit_window)
 	var rows := StationUi.rows(self, 18)
 	StationUi.header(rows, "PLAYER TRADE", "OUTPOST 01", 30)
-	partner = StationUi.text(rows, "Choose a pilot at Outpost 01.", 19)
+	partner = StationUi.text(rows, "Choose a pilot.", 19)
 	var selection := HBoxContainer.new()
 	rows.add_child(selection)
 	pilots = OptionButton.new()
@@ -251,7 +251,7 @@ func refresh() -> void:
 		last_state = state
 		last_revision = revision
 		rebuilding = false
-	partner.text = "Trading with %s" % state["partner"] if active else "Choose a pilot at Outpost 01."
+	partner.text = "Trading with %s" % state["partner"] if active else "Choose a pilot."
 	pilots.get_parent().visible = not active
 	columns.visible = active
 	var waiting := combat.trade_pending or combat.station_pending

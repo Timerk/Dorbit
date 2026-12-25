@@ -185,9 +185,11 @@ func play_groundwork(server: Sector, pilot: Sector) -> void:
 	await process_frame
 	check(pilot.story_sites.comm_lines.size() == 2 and pilot.story_sites.comm_lines[1][0] == "sato", "Sato briefs the research step")
 	server.session.ships[id].position = Vector3(0, 0, 400)
+	server.session.ships[id].alive = false
 	pilot.session.combat.request_station("research", "reinforced_plating")
 	await station_settled(pilot)
-	check(saved(server, pilot)["step"] == 11, "Research follows station service rules")
+	check(saved(server, pilot)["step"] == 11, "Research waits for rescue")
+	server.session.ships[id].alive = true
 	station(server, pilot)
 	var points: int = Research.state(store.pilots[pilot_id]["equipment"])["points"]
 	pilot.session.combat.request_station("research", "reinforced_plating")

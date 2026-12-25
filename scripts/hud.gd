@@ -850,7 +850,7 @@ func draw_objectives() -> void:
 			if row.y < rect.end.y:
 				draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), tone(LINE))
 	else:
-		var objective := "No active hunts. Choose contracts at Outpost 01 [C]."
+		var objective := "No active hunts. Choose contracts [C]."
 		if not sector.session.active:
 			match sector.objective_stage:
 				0: objective = bound("Leave the outpost. %s to fly forward.", "forward")
@@ -1087,7 +1087,7 @@ func draw_context() -> void:
 		messages.append(run)
 		ids.append("gate_run")
 	if CargoResources.units(sector.cargo) >= sector.cargo_capacity:
-		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
+		messages.append("CARGO FULL / SELL IN SHOP [B]")
 		ids.append("cargo_full")
 	if show_toast():
 		messages.append(sector.toast)

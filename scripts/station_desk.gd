@@ -3,6 +3,9 @@ extends RefCounted
 ## Server-side station and Skylab requests for one SessionCombat. The RPC entry
 ## points stay on SessionCombat: their signatures are part of the protocol fingerprint.
 
+## Everything else in the menus works anywhere in flight.
+const FITTING_ACTIONS: Array[String] = ["fit", "switch_ship"]
+
 # The owning SessionCombat. Typed as Node because the RPC compatibility test
 # recompiles SessionCombat's source without its class_name.
 var combat: Node
@@ -17,16 +20,12 @@ func station_request(id: int, sequence: int, action: String, subject: String, sh
 	var session: FlightSession = combat.session
 	var records: Dictionary[int, Dictionary] = combat.records
 	var active_ship: Pilot = session.ships[id]
-	var blocker := ("" if active_ship.alive else "Wait for rescue.") if action == "refine" else session.sector.repair_blocker(active_ship)
+	var blocker := session.sector.menu_blocker(active_ship)
+	if action in FITTING_ACTIONS:
+		blocker = session.sector.station_blocker("to change equipment", active_ship)
+	elif action == "story_deliver" or (action == "side_quest" and ship in ["1", "2"]):
+		blocker = session.sector.station_blocker("to complete this quest", active_ship)
 	var pilot_id := session.pilot_ids[id]
-	var fitting: Dictionary = session.store.pilots[pilot_id]["equipment"]
-	var item: Dictionary = fitting["items"].get(subject, {})
-	# Fitted automation settings are available in flight; fitting and purchases
-	# still use station rules. Ownership, life and settings remain authoritative.
-	if (action == "configure_extra" and session.ships[id].alive and not item.is_empty()
-			and item.get("ship", "") == fitting["active_ship"]
-			and Equipment.MODELS[item["model"]].get("family", "") in ["repair-auto", "ammo", "generators"]):
-		blocker = ""
 	if records[id]["life"] != life:
 		blocker = "Ship changed. Review your fitting after rescue."
 	if blocker.is_empty() and action in ["gate_assemble", "gate_preview"]:
@@ -60,7 +59,10 @@ func station_request(id: int, sequence: int, action: String, subject: String, sh
 			if not remote.repair_auto and not remote.repair_requested:
 				remote.robot_repairing = false
 		else:
+			# A purchase in flight must not switch off a running repair robot.
+			var repairing := active_ship.repair_requested and not action in FITTING_ACTIONS
 			combat.apply_equipment(id)
+			active_ship.repair_requested = repairing and active_ship.repair_seconds > 0.0
 	if previous_ship != pilot["equipment"]["active_ship"]:
 		session.ships[id].rockets.unload()
 		# Switching is not a repair. Keep absolute hull/shield charge (clamped by

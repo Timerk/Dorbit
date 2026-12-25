@@ -1016,6 +1016,18 @@ func read_cruise() -> bool:
 	return autopilot.cruise if autopilot.enabled else Input.is_action_pressed("cruise")
 
 
+## Menus and their transactions work anywhere while the ship is alive.
+func menu_blocker(ship: Pilot = null) -> String:
+	return "" if (player if ship == null else ship).alive else "Wait for rescue."
+
+
+## Changing equipment or ships and handing in quests need Outpost 01 itself,
+## under the same conditions as repairs.
+func station_blocker(purpose: String, ship: Pilot = null) -> String:
+	return repair_blocker(ship).replace("for station services.", purpose + ".").replace("to repair.", purpose + ".") \
+		.replace("Repairs available", "Outpost services available")
+
+
 func repair_blocker(ship: Pilot = null) -> String:
 	if ship == null:
 		ship = player

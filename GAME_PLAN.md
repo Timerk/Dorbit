@@ -525,8 +525,15 @@ after launch use the same header, sidebar, artwork and page layouts. Esc > Ship
 menus opens the console without docking; B, I, C and F7 open Shop, Hangar, Quests
 and Connection in that shared layout. Resume flight or Esc closes the console.
 Start appears only on the preflight Overview. Flight Overview retains its ship
-statistics without Start. Station service checks and the running multiplayer
-world remain unchanged.
+statistics without Start. The multiplayer world keeps running.
+
+On 2026-12-25 the user asked for every menu to work away from the station.
+Buying, selling, contracts, quests, research, engineering, refining, boosts,
+galaxy gates and player trading now need only a living ship. Fitting or removing
+equipment and switching ships still use the station rules: within 120 m of
+Outpost 01, at most 8 m/s and five seconds clear of damage. So do quest
+deliveries and side quest outcomes, which send the pilot to the outpost.
+Repairs are unchanged.
 
 Offline mode uses the same docked flow against its in-process server, described
 under [offline mode](#offline-mode). Only when that server cannot start, as
@@ -610,7 +617,7 @@ The first Milestone 3 equipment slice added fittings for the Waymark starter. It
 - The Waymark starter has four laser slots, six shared generator slots and two extra slots for ship utilities. A generator slot accepts either a shield generator or an engine.
 - Lasers add damage, shield generators add shield capacity, and engines add speed. Damage, capacity and speed bonuses stack by addition. Shield absorption is the capacity-weighted average of installed shield generators, never the sum of their percentages. Hull and base movement belong to the ship; empty slots never prevent flight.
 - New pilots receive one laser, one shield generator and one engine installed. Existing saves receive the same starter fitting exactly once, retaining credits and unrelated progression fields.
-- Press B near the station for the shop and I for a separate ship equipment screen. Both use the repair checks: alive, within 120 m, speed at most 8 m/s, and at least five seconds since damage. The server checks every action again.
+- Press B for the shop and I for a separate ship equipment screen, anywhere in flight. Changing equipment or ships uses the repair checks: alive, within 120 m, speed at most 8 m/s, and at least five seconds since damage. The server checks every action again.
 - The shop has category navigation, a scrollable two-column item catalog, a selected-item preview and a purchase summary. Weapons contain lasers; generators have shield and engine submenus. The core catalog lists five lasers, seven shields and six engines. Tern V and Ward IV are available as gate rewards and can be previewed in the shop. Ships lists all twelve modeled base hulls with stats, credits and ownership. Selecting categories or items never purchases anything. Equipment uses the same artwork as inventory; ships use their saved model renders.
 - The shop shows visual item cards, prices and credits, and delivers equipment to inventory and empty hulls to the hangar. The equipment screen shows the active ship's model preview and an owned-ship selector on the left, its actual laser and shared generator slots in the middle, and scrollable storage inventory on the right. Activate an owned hull for free at the station; switching preserves absolute hull, shield charge, boost energy and cooldowns, clamped to the new fitting. Drag items to compatible empty slots to install them, or back to inventory to remove them. Selecting an item and clicking an empty slot, plus a removal button, also supports keyboard use. Occupied slots require removal first.
 - Storage groups items in order: weapons, shield generators, speed generators, then extras. A category filter or All equipment view reduces crowding without changing ownership. Shift + left click on a stored item installs it in the first compatible empty slot on the active ship; shields and speed generators use the same shared generator pool. This works in the docked main menu's Hangar before Start and in the station equipment screen during flight. Back and Esc return docked pilots to the overview without launching; Start preserves the prepared fitting. Full slots leave the item in storage with an explanation. Extras accept the utilities described below.
@@ -637,9 +644,8 @@ clears both confirmations; delayed confirmations cannot accept changed terms.
 After confirming, that pilot's editors lock; Cancel withdraws the trade, while a
 partner's offer update unlocks both sides for another review.
 The server checks ownership, quantities, credit limits, the reviewed inventories
-and both pilots' station eligibility. Both must remain alive on M1, within 120 m
-of Outpost 01, moving at most 8 m/s and five seconds clear of damage. Docked
-preflight pilots can trade. Offers go only to the two participants, with the
+and that both pilots stay alive. They can trade from anywhere, including
+docked before launch. Offers go only to the two participants, with the
 counterparty seeing only offered equipment and credits.
 
 The final confirmation saves both wallets, both inventories and both request
@@ -647,13 +653,12 @@ revisions together before publishing success. Incoming equipment gets a new
 recipient-local ID and retains its instance settings. The existing save schema 8
 needs no migration. New trade RPC signatures change the protocol fingerprint,
 requiring matching client/server builds. Cancelling, closing the trade window,
-disconnecting, changing ship life or station eligibility, or changing an
+disconnecting, changing ship life, or changing an
 inventory cancels the exchange without transferring anything. Invitations and
 offers expire after two minutes without accepted activity, and are discarded on
 server restart. Completed trades survive reconnects and restarts; duplicate
 confirmations cannot repeat them. Failed persistence stops progression under the
-existing save-failure policy. The item cap, station-only restriction and timeout
-remain playtesting settings.
+existing save-failure policy. The item cap and timeout remain playtesting settings.
 
 ### Extras equipment
 
@@ -829,7 +834,7 @@ Living ships collect automatically within 12 m. The nearest ship with free capac
 
 The Waymark holds 400 units; every resource uses one unit. Capacity is defined by ship model for future ship types, and cargo belongs to each individual owned ship. The approved header-free flight HUD retains a cargo FULL warning; routine usage moves to the existing station cargo page, alongside resource quantities, prices and total sale value. Collected cargo survives death, reconnects and server restarts. A future death penalty needs a separate decision.
 
-Press B at Outpost 01 and choose Trade raw materials. Eight horizontal ore cards use generated high-resolution transparent mineral renders in the supplied reference colors, with unit prices, held amounts, minus/plus and editable quantity controls, sale totals and Sell buttons. Select a quantity of one resource or sell all active-ship cargo. Sales use the station restrictions: alive, within 120 m, at most 8 m/s and five seconds since damage. The server validates the selected amount and saves cargo removal, credit payment and the transaction sequence together before confirming success. Duplicate and stale requests cannot pay twice. A sale that exceeds the wallet limit leaves all cargo intact. Cargo collection also commits before removing units from space; a save failure stops progression.
+Press B and choose Trade raw materials. Eight horizontal ore cards use generated high-resolution transparent mineral renders in the supplied reference colors, with unit prices, held amounts, minus/plus and editable quantity controls, sale totals and Sell buttons. Select a quantity of one resource or sell all active-ship cargo. Sales work anywhere while the ship is alive. The server validates the selected amount and saves cargo removal, credit payment and the transaction sequence together before confirming success. Duplicate and stale requests cannot pay twice. A sale that exceeds the wallet limit leaves all cargo intact. Cargo collection also commits before removing units from space; a save failure stops progression.
 
 Save schema 3 adds validated per-ship cargo. Versions 1 and 2 migrate once to empty holds while retaining credits, equipment, contracts and unrelated progression. The operator provisioning tool preserves cargo when rotating credentials. Older servers cannot read schema 3; rollback requires a pre-migration ledger backup.
 
@@ -866,7 +871,7 @@ The same resource adds rounds or duration without changing its percentage. A dif
 
 The user chose timers that count only while online. They count with that hull active, including station menus and rescue; inactive hulls and disconnected pilots retain their time. The server checkpoints durations every five seconds and flushes them on disconnect, shutdown and successful station actions. Abrupt termination can restore up to five seconds of unused duration. Weapon-round consumption saves before damage, so consumed rounds cannot return after restart.
 
-The user requested ship refining anywhere because its ingredients come from the active ship's cargo. Refining is available outside outpost range, while moving and immediately after damage. It still requires a connected living ship, the current ship life, sufficient ingredients, successful persistence and sequence protection. The Update tab retains station service checks for equipment boosts. Save schema 5 adds validated per-ship boost reserves and migrates schemas 1–4 while preserving progression; provisioning and credential rotation preserve boosts. Rollback needs a pre-migration backup. These resource actions were introduced in network schema 10; current schema 21 requires matching clients and servers. Offline mode refines and boosts through its in-process server; only the storage-failure preview disables these actions. Balance and timer feel need human playtesting; Rocket weapons and Foundry are implemented below.
+The user requested ship refining anywhere because its ingredients come from the active ship's cargo. Refining is available outside outpost range, while moving and immediately after damage. It still requires a connected living ship, the current ship life, sufficient ingredients, successful persistence and sequence protection. The Update tab follows the same rule for equipment boosts. Save schema 5 adds validated per-ship boost reserves and migrates schemas 1–4 while preserving progression; provisioning and credential rotation preserve boosts. Rollback needs a pre-migration backup. These resource actions were introduced in network schema 10; current schema 21 requires matching clients and servers. Offline mode refines and boosts through its in-process server; only the storage-failure preview disables these actions. Balance and timer feel need human playtesting; Rocket weapons and Foundry are implemented below.
 
 ### Persistent Foundry industry
 
@@ -979,7 +984,7 @@ each time, capped at the 2,000,000,000-credit wallet maximum from the 16th reset
 onward. Resets that would leave cargo or a Foundry shipment above the reduced
 Cargo Compression capacity are refused.
 
-Learning and resetting use station service rules and the economy request
+Learning and resetting work anywhere and use the economy request
 sequence; research changes apply immediately to the flying ship. Research lives in
 the pilot's saved equipment record, absent meaning nothing researched, so save
 schema 8 is unchanged. Network schema 21 requires matching builds. Bounty Claims
@@ -1773,7 +1778,7 @@ Completion criteria:
 
 ### First station hunting contracts
 
-Each pilot can run the Scout, Sentinel and Heavy hunting contracts together, with one active run per offer. Press C at Outpost 01 to accept hunts or abandon individual contracts. These station actions use the repair restrictions: alive, within 120 m, at most 8 m/s, and five seconds since the last hit. Opening the board stops local controls while the shared world continues. The flight HUD shows every active hunt.
+Each pilot can run the Scout, Sentinel and Heavy hunting contracts together, with one active run per offer. Press C anywhere to accept hunts or abandon individual contracts while the ship is alive. Opening the board stops local controls while the shared world continues. The flight HUD shows every active hunt.
 
 The contract board follows the supplied Mission Control reference: hunting and active-contract tabs, a selectable hunt list beside the station uplink image, and a detail pane with briefing, objective progress and credit reward. Selecting a hunt previews it; a separate footer button accepts or abandons the selected run. The footer shows remaining contract slots and explains blocked station actions. The existing three hunts, concurrent acceptance and automatic payouts remain the scope.
 
@@ -1787,7 +1792,7 @@ Counts and rewards are provisional values for short hunting trips. Accepted cont
 
 Only qualifying kills after acceptance count. The existing encounter contribution rules decide eligibility, including connected contributors awaiting rescue. Every eligible pilot with a matching contract earns one full kill of progress, independently of the split kill-credit pool. Death preserves all contracts and progress. The final qualifying kill automatically grants the fixed hunting reward once and clears that run, wherever the pilot is. Other hunts remain active.
 
-A full wallet keeps the completed contract until it can receive the entire reward, then pays automatically when there is room. Abandonment clears only the selected run without charging credits. A cleared offer can be accepted again at the station. The server saves kill progress, kill-credit shares, automatic rewards and cleared runs together before publishing them. Contracts and pending rewards survive reconnects and server restarts. Stale abandonment requests identify their original accepted run. Existing single-contract saves migrate with their accepted terms and progress intact; completed legacy hunts pay automatically.
+A full wallet keeps the completed contract until it can receive the entire reward, then pays automatically when there is room. Abandonment clears only the selected run without charging credits. A cleared offer can be accepted again from anywhere. The server saves kill progress, kill-credit shares, automatic rewards and cleared runs together before publishing them. Contracts and pending rewards survive reconnects and server restarts. Stale abandonment requests identify their original accepted run. Existing single-contract saves migrate with their accepted terms and progress intact; completed legacy hunts pay automatically.
 
 Hunting quests do not require returning to the station for payment. Future resource-collection or special-item quests may require station delivery; those quest types are outside this slice. This slice depends on persistent pilots and the multiple-alien sector. It adds no timers, daily limits, chains, party missions or mission scripting framework. Equipment and ship purchases are implemented separately, as described above.
 
