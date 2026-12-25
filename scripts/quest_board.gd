@@ -240,7 +240,7 @@ func toggle_contracts() -> void:
 		hide()
 		sector.set_paused(false)
 		return
-	var blocker := sector.repair_blocker()
+	var blocker := sector.menu_blocker()
 	if not StationUi.offline_preview(sector) and not blocker.is_empty():
 		sector.notify(blocker)
 		return
@@ -275,8 +275,8 @@ func update_contract_panel() -> void:
 	contract_back.visible = not sector.main_menu.visible
 	if not sector.main_menu.visible:
 		StationUi.centered(self, Vector2(1150, 690))
-	var blocker := StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.repair_blocker()
-	contract_status.text = blocker.replace("to repair.", "to manage contracts.").replace("Repairs available", "Contract actions available")
+	var blocker := StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.menu_blocker()
+	contract_status.text = blocker
 	contract_status.visible = not blocker.is_empty()
 	contract_slots.text = "%d / %d active" % [sector.active_contracts.size(), HuntingContracts.MAX_ACTIVE]
 	story_tab.set_pressed_no_signal(story_view)
@@ -428,6 +428,8 @@ func update_story_panel(blocker: String) -> void:
 	story_deliver.visible = current and step["type"] == "deliver"
 	var status := blocker
 	if story_deliver.visible:
+		if status.is_empty():
+			status = sector.station_blocker("to deliver cargo")
 		var needed := CargoResources.describe({step["resource"]: step["required"]})
 		story_deliver.text = "DELIVER " + needed.to_upper()
 		if status.is_empty() and int(sector.cargo.get(step["resource"], 0)) < int(step["required"]):
@@ -436,6 +438,6 @@ func update_story_panel(blocker: String) -> void:
 	story_skip.visible = Story.can_skip(story)
 	story_skip.text = "CONFIRM SKIP / PAY REMAINING REWARDS" if story_skip_chapter == chapter else "SKIP " + str(Story.CHAPTERS[chapter]["label"]).to_upper()
 	story_skip.disabled = not blocker.is_empty() or pending
-	contract_status.text = status.replace("to repair.", "to manage quests.").replace("Repairs available", "Quest actions available")
+	contract_status.text = status
 	contract_status.visible = not status.is_empty()
 	story_deliver.tooltip_text = contract_status.text

@@ -717,7 +717,7 @@ func contract_request(life: int, action: String, offer: String, run: String) -> 
 func contract_action(id: int, life: int, action: String, offer: String, run: String) -> bool:
 	if not multiplayer.is_server() or not records.has(id) or records[id]["life"] != life:
 		return false
-	var blocker := session.sector.repair_blocker(session.ships[id])
+	var blocker := session.sector.menu_blocker(session.ships[id])
 	if not blocker.is_empty():
 		message(id, blocker)
 		return false

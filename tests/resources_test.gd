@@ -108,10 +108,10 @@ func run() -> void:
 	await settle()
 	await screenshot(client, "resources-full-hold")
 	check(client.shop.sell_all.text.contains("8140 CR") and not client.shop.sell_all.disabled, "Cargo panel displays exact value and enables selling")
-	for reason in ["distance", "speed", "damage", "life"]:
-		ship.position = location if reason == "distance" else combat.records[id]["spawn"]
-		ship.velocity = Vector3(10, 0, 0) if reason == "speed" else Vector3.ZERO
-		ship.time_since_hit = 0 if reason == "damage" else 5
+	ship.position = location
+	ship.velocity = Vector3.ZERO
+	for reason in ["dead", "life"]:
+		ship.alive = reason != "dead"
 		await request(client, 1, "sell", "all", "", "", 99 if reason == "life" else 1)
 		check(store.pilots["pilot0"]["equipment"]["revision"] == 0 and CargoResources.units(store.pilots["pilot0"]["cargo"]["starter"]) == 400, "Server rejects sale for " + reason)
 	ship.time_since_hit = 5
@@ -119,7 +119,8 @@ func run() -> void:
 	check(client.session.combat.station_message.contains("Unknown"), "Unknown resource grants no money")
 	var balance: int = store.pilots["pilot0"]["credits"]
 	await request(client, 1, "sell", "duranium", "", "", 1)
-	check(client.cargo == {"endurium": 399} and store.pilots["pilot0"]["credits"] == balance + 160, "Individual sale credits the exact price and preserves other resources")
+	check(client.cargo == {"endurium": 399} and store.pilots["pilot0"]["credits"] == balance + 160, "Individual sale credits the exact price away from the station and preserves other resources")
+	ship.position = combat.records[id]["spawn"]
 	await request(client, 1, "sell", "duranium", "", "", 1)
 	check(store.pilots["pilot0"]["credits"] == balance + 160, "Duplicate sale pays only once")
 	client.shop.sell_all.pressed.emit()
