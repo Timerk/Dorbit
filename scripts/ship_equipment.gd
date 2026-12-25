@@ -118,6 +118,10 @@ func _ready() -> void:
 	StationUi.frame(self, Vector2(1150, 690))
 	get_viewport().size_changed.connect(fit_window)
 	var rows := StationUi.rows(self, 10)
+	# Keep the lift tall on short pages without squeezing the specification strip.
+	var page_margin := rows.get_parent() as MarginContainer
+	page_margin.add_theme_constant_override("margin_top", 4)
+	page_margin.add_theme_constant_override("margin_bottom", 4)
 	rows.add_theme_constant_override("separation", 8)
 	var starter_model := ShipCatalog.canonical("pathfinder")
 	ship_title = StationUi.header(rows, ShipCatalog.info(starter_model)["name"].to_upper(), "HANGAR")
