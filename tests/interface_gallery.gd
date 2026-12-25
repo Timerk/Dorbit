@@ -7,6 +7,7 @@ extends "res://tests/encounter_test.gd"
 ## --ui-only=shop,map   keeps captures whose name contains any of these
 ## --ui-pilot=starter   a new pilot instead of the established one
 ## --ui-part=menus|flight|maps   one part of the tour (default: all)
+## --ui-vision=1|2      a color-vision palette with symbols on the maps
 
 const OUTPUT := "res://build/validation/interface"
 const ENCOUNTERS := ["arrival-title", "arrival-title-reduced", "arrival-title-home-reduced", "arrival-title-m5",
@@ -477,6 +478,10 @@ func tour_maps() -> void:
 	DisplayServer.window_set_size(pixels)
 	await wait(0.6)
 	var navigation := sector.hud.navigation
+	var options := AccessibilityOptions.new()
+	options.vision = int(option("vision", "0"))
+	options.symbols = options.vision > 0
+	HudPalette.apply(options)
 	for map: int in SectorMaps.MAPS:
 		if part == "flight":
 			break
@@ -485,7 +490,7 @@ func tour_maps() -> void:
 		var bright := "flight-hud-" + code
 		var backdrop := map in [0, 1, 3] and wanted(bright)
 		var last_light := map == 3 and wanted("gate-prompt-m4-to-m5")
-		if not menu_m5 and not last_light and not backdrop and not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
+		if not menu_m5 and not last_light and not backdrop and not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code, "map-hover-" + code, "map-route-" + code, "map-rift-" + code]):
 			continue
 		sector.set_paused(false)
 		sector.player.map_id = map
@@ -532,11 +537,31 @@ func tour_maps() -> void:
 		await capture("map-local-" + code)
 		navigation.tabs.current_tab = 1
 		await capture("map-network-" + code)
+		if any(["map-hover-" + code, "map-route-" + code, "map-rift-" + code]):
+			await tour_map_states(navigation, code)
 		navigation.close_overview()
 	if any(ENCOUNTERS):
 		await tour_encounters()
 	sector.queue_free()
 	await process_frame
+
+
+## Pointer states, the route preview and an open galaxy gate.
+func tour_map_states(navigation: FlightNavigation, code: String) -> void:
+	navigation.network_plot.hovered_map = 2 if sector.map_id == 3 else 3
+	await capture("map-route-" + code)
+	navigation.network_plot.hovered_map = -1
+	if sector.map_id == 0:
+		sector.open_rift = 6
+		navigation.contact_cache_map = -1
+		await capture("map-rift-" + code)
+		sector.open_rift = -1
+		navigation.contact_cache_map = -1
+	navigation.tabs.current_tab = 0
+	var foes := navigation.contacts().filter(func(contact: Dictionary): return contact["ship"] is Alien)
+	navigation.plot.hovered_key = foes[-1]["key"] if not foes.is_empty() else ""
+	await capture("map-hover-" + code)
+	navigation.plot.hovered_key = ""
 
 
 func tour_encounters() -> void:

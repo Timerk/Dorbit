@@ -41,23 +41,39 @@ static func tint(role: String, own: Color) -> Color:
 	return own if vision == STANDARD else PALETTES[vision][role]
 
 
-## Names the sector map's markers when they differ from its usual colours.
-static func legend() -> String:
-	if symbols:
-		return "White: you / Diamond: aliens / Dot: pilots / Square: outpost / Ring: gates and sites / Hollow diamond: objective"
-	return ["", "White: you / Red: aliens / Blue: pilots / Pale blue: outpost and gates / Yellow: objective",
-		"White: you / Red: aliens / Aqua: pilots / Dark teal: outpost and gates / Cream: objective"][vision]
+## The toughest class in each sector, drawn as a heavy contact.
+static var heavies: Dictionary[String, bool] = {}
+## One reusable outline per number of sides, so drawing allocates nothing.
+static var outlines: Dictionary[int, PackedVector2Array] = {}
 
 
-static func contact_role(contact: Dictionary) -> String:
+## Which icon a navigation contact takes on the radar, the chart and its lists.
+static func contact_kind(contact: Dictionary) -> String:
 	var key: String = contact["key"]
-	if key.begins_with("alien"):
-		return "hostile"
+	if contact["ship"] is Alien:
+		return "heavy" if heavy((contact["ship"] as Alien).kind) else "hostile"
 	if key == "station":
 		return "base"
-	if key.begins_with("story_"):
+	if key == "safe":
+		return "warning"
+	if key.begins_with("story_") or key.begins_with("side"):
 		return "goal"
+	if key.begins_with("field"):
+		return "signal" if contact.get("unsurveyed", false) else "site"
+	if contact.get("bot", false):
+		return "wingman"
 	return "friend" if contact["ship"] != null else "gate"
+
+
+static func heavy(kind: String) -> bool:
+	if heavies.is_empty():
+		for map: int in SectorMaps.MAPS:
+			var toughest := ""
+			for name: String in SectorMaps.MAPS[map]["aliens"]:
+				if toughest.is_empty() or Alien.TYPES[name]["hull"] > Alien.TYPES[toughest]["hull"]:
+					toughest = name
+			heavies[toughest] = true
+	return heavies.has(kind)
 
 
 static func marker_role(ship: SpaceShip, location: Vector3, color: Color) -> String:
@@ -70,35 +86,89 @@ static func marker_role(ship: SpaceShip, location: Vector3, color: Color) -> Str
 	return "base" if location == Sector.STATION_POSITION else "gate"
 
 
-## The radar's shapes: a diamond for hostiles, a dot for pilots, a square for
-## the outpost, a ring for gates and sites, and a hollow diamond for objectives.
+## The shared icon set. Shape carries the meaning: a square for the outpost, a
+## ring for gates, a filled diamond for hostiles with a second outline for heavy
+## ones, a hollow diamond for objectives, a dot for pilots, a framed dot for the
+## wingman, a hexagon for field sites, with a dot until surveyed, and corner
+## brackets for the waypoint.
 static func symbol(canvas: CanvasItem, role: String, at: Vector2, radius: float, color: Color) -> void:
 	var inside := Color(INSIDE, color.a)
+	var edge := minf(2.0, radius * 0.4)
 	match role:
+		"you":
+			arrow(canvas, at, radius, -PI * 0.5, color)
 		"hostile", "goal":
-			polygon(canvas, at, radius * 1.25, 4, inside, 2.0)
+			polygon(canvas, at, radius * 1.25, 4, inside, edge)
 			polygon(canvas, at, radius * 1.25, 4, color)
 			if role == "goal":
 				polygon(canvas, at, radius * 0.6, 4, inside)
+		"heavy":
+			polygon(canvas, at, radius * 1.75, 4, inside, edge)
+			polygon(canvas, at, radius * 1.75, 4, color)
+			polygon(canvas, at, radius * 1.4, 4, inside)
+			polygon(canvas, at, radius, 4, color)
 		"warning":
-			polygon(canvas, at, radius * 1.3, 3, inside, 2.0)
+			polygon(canvas, at, radius * 1.3, 3, inside, edge)
 			polygon(canvas, at, radius * 1.3, 3, color)
 			canvas.draw_line(at - Vector2(0, radius * 0.6), at + Vector2(0, radius * 0.1), inside, maxf(1.5, radius * 0.25))
 			canvas.draw_circle(at + Vector2(0, radius * 0.42), maxf(0.8, radius * 0.14), inside)
 		"base":
 			var square := Rect2(at, Vector2.ZERO).grow(radius * 0.85)
-			canvas.draw_rect(square.grow(1.5), inside)
+			canvas.draw_rect(square.grow(edge * 0.75), inside)
 			canvas.draw_rect(square, color)
+			if radius >= 9.0:
+				# Large enough to read as a structure: a frame around its core.
+				canvas.draw_rect(square.grow(-radius * 0.2), inside)
+				canvas.draw_rect(square.grow(-radius * 0.42), color)
 		"friend":
-			canvas.draw_circle(at, radius + 1.5, inside, true, -1, true)
+			canvas.draw_circle(at, radius + edge * 0.75, inside, true, -1, true)
 			canvas.draw_circle(at, radius, color, true, -1, true)
+		"wingman":
+			var frame := Rect2(at, Vector2.ZERO).grow(radius * 1.05)
+			canvas.draw_rect(frame.grow(edge * 0.75), inside)
+			canvas.draw_rect(frame, color, false, maxf(1.0, radius * 0.24))
+			canvas.draw_circle(at, radius * 0.55, color, true, -1, true)
+		"site", "signal":
+			polygon(canvas, at, radius * 1.1, 6, inside, edge)
+			polygon(canvas, at, radius * 1.1, 6, color)
+			polygon(canvas, at, radius * 0.78, 6, inside)
+			if role == "signal":
+				canvas.draw_circle(at, radius * 0.36, color, true, -1, true)
+		"waypoint":
+			var arm := radius * 0.5
+			var width := maxf(1.0, radius * 0.15)
+			for index in 4:
+				var out := Vector2(1 if index % 2 else -1, 1 if index > 1 else -1)
+				var corner := at + out * radius
+				canvas.draw_line(corner + Vector2(out.x * width * 0.5, 0), corner - Vector2(out.x * arm, 0), color, width)
+				canvas.draw_line(corner, corner - Vector2(0, out.y * arm), color, width)
 		_:
-			canvas.draw_circle(at, radius + 1.5, inside, true, -1, true)
-			canvas.draw_arc(at, radius * 0.85, 0, TAU, 24, color, maxf(1.5, radius * 0.35), true)
+			canvas.draw_circle(at, radius + edge * 0.75, inside, true, -1, true)
+			canvas.draw_arc(at, radius * 0.85, 0, TAU, 32, color, maxf(1.0, radius * 0.3), true)
+
+
+## The pilot's own heading arrow; `angle` is the direction it points on screen.
+static func arrow(canvas: CanvasItem, at: Vector2, radius: float, angle: float, color: Color) -> void:
+	for layer in 2:
+		var size := radius * 1.35 if layer == 0 else radius
+		var points := outline(4)
+		points[0] = at + Vector2(size * 1.25, 0).rotated(angle)
+		points[1] = at + Vector2(-size * 0.95, size * 0.9).rotated(angle)
+		points[2] = at + Vector2(-size * 0.45, 0).rotated(angle)
+		points[3] = at + Vector2(-size * 0.95, -size * 0.9).rotated(angle)
+		canvas.draw_colored_polygon(points, Color(INSIDE, color.a) if layer == 0 else color)
+
+
+static func outline(sides: int) -> PackedVector2Array:
+	if not outlines.has(sides):
+		var points := PackedVector2Array()
+		points.resize(sides)
+		outlines[sides] = points
+	return outlines[sides]
 
 
 static func polygon(canvas: CanvasItem, at: Vector2, radius: float, sides: int, color: Color, margin: float = 0.0) -> void:
-	var points := PackedVector2Array()
+	var points := outline(sides)
 	for index in sides:
-		points.append(at + Vector2.from_angle(-PI * 0.5 + index * TAU / sides) * (radius + margin))
+		points[index] = at + Vector2.from_angle(-PI * 0.5 + index * TAU / sides) * (radius + margin)
 	canvas.draw_colored_polygon(points, color)

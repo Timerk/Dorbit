@@ -14,6 +14,7 @@ const RADAR_ZOOM := 1.45
 const RADAR_CENTER := Vector2(RADAR_SIZE.x - 104, RADAR_SIZE.y * 0.5)
 const SWEEP_SECONDS := 3.2
 const SWEEP_TRAIL := 1.1
+const RADAR_LEGEND := [["waypoint", "WAYPOINT"], ["base", "OUTPOST"], ["gate", "GATE"], ["hostile", "HOSTILE"]]
 var sector: Sector
 var range_index: int = 1
 var manual_waypoint := false
@@ -24,9 +25,9 @@ var waypoint_key := "station":
 		manual_waypoint = false
 var guided_step := -1
 var last_target: SpaceShip
-var overview: PanelContainer
+var overview: MapPage
 var overview_shared: bool = false
-var plot: SectorPlot
+var plot: MapChart
 var contact_list: VBoxContainer
 var contact_buttons: Dictionary[String, Button] = {}
 var range_less: Button
@@ -38,18 +39,27 @@ var view_yaw: float = -0.55
 var view_pitch: float = atan2(0.55, 0.7)
 var view_zoom: float = 1.0
 var view_offset := Vector2.ZERO
+## The opening view of the chart, under the pilot's own zoom and pan: the
+## middle of what is listed, relative to the sector, and its enlargement over
+## the full flight limit. Fixed while the map is open, so moving ships do not
+## make it breathe.
+var frame_center := Vector3.ZERO
+var frame_zoom := 1.0
+var frame_points := PackedVector3Array()
+var frame_map := -1
+## The view angles as a rotation, rebuilt when they change.
+var view_basis := Basis.IDENTITY
+var view_angles := Vector2.INF
 var font: Font = StationUi.FONT
-var info: Label
-var overview_title: Label
-var overview_hint: Label
-var overview_legend: Label
 var back_button: Button
 var sidebar: PanelContainer
-var contact_heading: Label
 var map_type_step := 0
 var tabs: TabContainer
-var network_plot: NetworkPlot
+var network_plot: MapNetwork
 const FieldJournal := preload("res://scripts/field_journal.gd")
+const MapPage := preload("res://scripts/map_page.gd")
+const MapChart := preload("res://scripts/map_chart.gd")
+const MapNetwork := preload("res://scripts/map_network.gd")
 var journal: FieldJournal
 var field_contacts := 0
 var guided_side := -1
@@ -62,7 +72,6 @@ var contact_cache_map := -1
 var contact_builds := 0
 var contact_buttons_build := -1
 var safe_contact := {"key": "safe", "name": "Safe space", "position": Vector3.ZERO, "color": FlightHud.RED, "ship": null}
-var sector_style := StationUi.style(StationUi.SURFACE, FlightHud.LINE)
 var radar_title := ""
 var radar_title_state := Vector2i(-1, -1)
 var blips: Dictionary[String, RadarBlip] = {}
@@ -71,209 +80,14 @@ var last_scan := -1.0
 var guidance_name := ""
 var guidance_title := ""
 var overview_state := Vector3i(-1, -1, -1)
-var info_color := Color.TRANSPARENT
 var radar_buttons: Array[Button] = []
 var range_buttons: Array[Button] = []
 var drew_instruments := true
 var plates: HudPlates
 var sweep_points := PackedVector2Array()
 var sweep_colors := PackedColorArray()
-var icon_points := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 ## The forward view cone: centre plus an arc of points.
 var cone_points := PackedVector2Array()
-
-
-class NetworkPlot extends Control:
-	var navigation: FlightNavigation
-	var hovered_map := -1
-	var keyboard_map := -1
-	const POINTS := {0: Vector2(0.128, 0.5), 1: Vector2(0.376, 0.5), 2: Vector2(0.624, 0.26),
-		3: Vector2(0.624, 0.74), SectorMaps.LAST_LIGHT: Vector2(0.872, 0.74)}
-	const PICTURES := {
-		0: preload("res://assets/ui/maps/m1.png"), 1: preload("res://assets/ui/maps/m2.png"),
-		2: preload("res://assets/ui/maps/m3.png"), 3: preload("res://assets/ui/maps/m4.png"),
-		SectorMaps.LAST_LIGHT: preload("res://assets/ui/maps/m5.png"),
-	}
-
-	func _ready() -> void:
-		focus_mode = Control.FOCUS_ALL
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		mouse_exited.connect(func():
-			hovered_map = -1
-			tooltip_text = ""
-			queue_redraw())
-		focus_exited.connect(func():
-			keyboard_map = -1
-			queue_redraw())
-
-	func map_rect(map: int) -> Rect2:
-		var dimensions := Vector2(size.x * 0.208, minf(size.x * 0.17, (size.y - 76) * 0.46))
-		return Rect2(size * POINTS[map] - dimensions * 0.5, dimensions)
-
-	func link_points(source: int, destination: int) -> PackedVector2Array:
-		var a := map_rect(source)
-		var b := map_rect(destination)
-		if source == 2 and destination == 3:
-			return PackedVector2Array([Vector2(a.get_center().x, a.end.y), Vector2(b.get_center().x, b.position.y)])
-		var start := Vector2(a.end.x, a.get_center().y)
-		var end := Vector2(b.position.x, b.get_center().y)
-		var rail := (start.x + end.x) * 0.5
-		return PackedVector2Array([start, Vector2(rail, start.y), Vector2(rail, end.y), end])
-
-	func route_edges(destination: int) -> Array[Vector2i]:
-		var result: Array[Vector2i] = []
-		var source := navigation.sector.map_id
-		while destination >= 0 and source != destination:
-			var hop := SectorMaps.first_hop(source, destination)
-			if hop < 0:
-				break
-			result.append(Vector2i(mini(source, hop), maxi(source, hop)))
-			source = hop
-		return result
-
-	func select_map(map: int) -> void:
-		var hop := SectorMaps.first_hop(navigation.sector.map_id, map)
-		if hop >= 0:
-			navigation.choose_contact("gate%d" % hop)
-
-	func _draw() -> void:
-		var current := navigation.sector.map_id
-		var selected := hovered_map if hovered_map >= 0 else keyboard_map
-		var route := route_edges(selected)
-		draw_rect(Rect2(Vector2.ZERO, size), Color("09131b"))
-		for x in range(24, int(size.x), 32):
-			for y in range(20, int(size.y), 32):
-				draw_circle(Vector2(x,y), 0.7, Color("263944"))
-		for source: int in SectorMaps.GATES:
-			for destination: int in SectorMaps.GATES[source]:
-				if source < destination:
-					var points := link_points(source, destination)
-					var highlighted := route.has(Vector2i(source, destination))
-					var color := FlightHud.AMBER if highlighted else Color("657e8d")
-					if highlighted:
-						draw_polyline(points, Color(color, 0.12), 7, true)
-					draw_polyline(points, color, 1.5, true)
-					for port: Vector2 in [points[0], points[-1]]:
-						draw_circle(port, 3.5, color)
-		var step := navigation.map_type_step
-		var footer := 40 + step * 2
-		for map: int in SectorMaps.network_maps():
-			var rect := map_rect(map)
-			var color: Color = SectorMaps.MAPS[map]["color"]
-			var border := FlightHud.AMBER if selected == map else color if map == current else Color("405767")
-			draw_rect(Rect2(rect.position+Vector2(4,6), rect.size), Color(0,0,0,0.45))
-			if map == current or map == selected:
-				draw_rect(rect.grow(4), Color(border,0.12))
-			draw_rect(rect, border)
-			var picture := Rect2(rect.position+Vector2.ONE*2, rect.size-Vector2(4,footer + 2))
-			# Crop, rather than stretch, the actual rendered sector view.
-			var texture: Texture2D = PICTURES[map]
-			var crop := texture.get_size()
-			crop.y = minf(crop.y, crop.x*picture.size.y/picture.size.x)
-			crop.x = minf(crop.x, crop.y*picture.size.x/picture.size.y)
-			draw_texture_rect_region(texture, picture, Rect2((texture.get_size()-crop)*0.5,crop))
-			draw_rect(Rect2(picture.position,Vector2(picture.size.x,27 + step * 2)), Color(0.015,0.03,0.045,0.75))
-			navigation.label_at(self, picture.position+Vector2(9,19 + step * 1.5), SectorMaps.code(map), 18 + step, color)
-			var status := "YOU ARE HERE" if map == current else "HOME / STATION" if map == 0 else "TIER %d" % ExpeditionSites.ledger_slot(map)
-			if picture.size.x < 165:
-				status = "HERE" if map == current else "HOME" if map == 0 else status
-			var status_width := navigation.font.get_string_size(status,HORIZONTAL_ALIGNMENT_LEFT,-1,13 + step).x
-			navigation.label_at(self, Vector2(picture.end.x-status_width-9,picture.position.y+18 + step * 1.5),status,13 + step,border if map == current else FlightHud.INK)
-			draw_rect(Rect2(Vector2(rect.position.x+1,rect.end.y-footer),Vector2(rect.size.x-2,footer - 1)),Color("101e28"))
-			var name: String = SectorMaps.MAPS[map]["name"].get_slice(" / ",1)
-			navigation.label_at(self, Vector2(rect.position.x+10,rect.end.y-15 - step * 0.5),name,mini(20 + step, floori((rect.size.x - 19) * 20 / navigation.font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x)),FlightHud.INK)
-			if map == current:
-				draw_line(Vector2(rect.position.x,rect.end.y),rect.end,color,3)
-		navigation.label_at(self, Vector2(18, size.y-14), "RECLAMATION SECTORS  /  5 OPEN MAPS",14 + step,FlightHud.MUTED)
-		var legend := "CONNECTED GATES / TWO-WAY"
-		var width := navigation.font.get_string_size(legend,HORIZONTAL_ALIGNMENT_LEFT,-1,14 + step).x
-		navigation.label_at(self, Vector2(size.x-width-18,size.y-14),legend,14 + step,FlightHud.MUTED)
-
-	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventMouseMotion:
-			hovered_map = -1
-			for map: int in SectorMaps.network_maps():
-				if map_rect(map).has_point(event.position):
-					hovered_map = map
-			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hovered_map >= 0 and hovered_map != navigation.sector.map_id else Control.CURSOR_ARROW
-			tooltip_text = ""
-			if hovered_map >= 0:
-				var hop := SectorMaps.first_hop(navigation.sector.map_id,hovered_map)
-				tooltip_text = SectorMaps.MAPS[hovered_map]["description"]
-				if hop >= 0:
-					tooltip_text += "\nSet waypoint to " + SectorMaps.MAPS[hop]["name"]
-			queue_redraw()
-		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			for map: int in SectorMaps.network_maps():
-				if map_rect(map).has_point(event.position):
-					select_map(map)
-					accept_event()
-		elif event is InputEventKey and event.pressed:
-			if event.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
-				if keyboard_map < 0:
-					keyboard_map = navigation.sector.map_id
-				var maps := SectorMaps.network_maps()
-				var direction := -1 if event.keycode in [KEY_LEFT, KEY_UP] else 1
-				keyboard_map = maps[posmod(maps.find(keyboard_map) + direction, maps.size())]
-				hovered_map = -1
-				queue_redraw()
-				accept_event()
-			elif event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] and keyboard_map >= 0:
-				select_map(keyboard_map)
-				accept_event()
-
-
-class SectorPlot extends Control:
-	var navigation: FlightNavigation
-	var drag_button: int = MOUSE_BUTTON_NONE
-	var drag_distance: float = 0.0
-	var dragged: bool = false
-	var hovered_key := ""
-
-	func _ready() -> void:
-		mouse_exited.connect(func():
-			hovered_key = ""
-			tooltip_text = ""
-			queue_redraw())
-
-	func _draw() -> void:
-		navigation.draw_sector(self)
-
-	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventMouseButton:
-			if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-				if event.pressed:
-					navigation.zoom_plot(event.position, 1.2 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.2)
-				accept_event()
-			elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
-				if event.pressed and drag_button == MOUSE_BUTTON_NONE:
-					drag_button = event.button_index
-					drag_distance = 0.0
-					dragged = false
-					hovered_key = ""
-					tooltip_text = ""
-				elif not event.pressed and drag_button == event.button_index:
-					var select := drag_button == MOUSE_BUTTON_LEFT and not dragged
-					drag_button = MOUSE_BUTTON_NONE
-					if select:
-						navigation.pick_contact(event.position)
-				accept_event()
-		elif event is InputEventMouseMotion:
-			if drag_button != MOUSE_BUTTON_NONE:
-				drag_distance += event.relative.length()
-				dragged = dragged or drag_distance >= 6.0
-				if dragged:
-					navigation.view_yaw += event.relative.x * 0.008
-					navigation.view_pitch = clampf(navigation.view_pitch + event.relative.y * 0.008, -1.4, 1.4)
-			else:
-				hovered_key = navigation.contact_at(event.position)
-				mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not hovered_key.is_empty() else Control.CURSOR_ARROW
-				tooltip_text = ""
-				for contact in navigation.contacts():
-					if contact["key"] == hovered_key:
-						tooltip_text = "%s / click to navigate" % contact["name"]
-			queue_redraw()
-			accept_event()
 
 
 func _ready() -> void:
@@ -459,6 +273,12 @@ func suggested_waypoint(story: Dictionary) -> String:
 	return contacts()[0]["key"]
 
 
+## Where the tracked job or the story leads, or -1 without a place to go.
+func objective_map() -> int:
+	var side := SideQuests.state(sector.session.combat.inventory)
+	return SideQuests.destination(side) if side.tracked >= 0 else int(Story.current(sector.story_state()).get("map", -1))
+
+
 func destination() -> Dictionary:
 	var local := sector.player.position - SectorMaps.origin(sector.map_id)
 	if local.length() > Sector.flight_radius(sector.map_id):
@@ -517,85 +337,18 @@ static func turn_hint(relative: Vector3) -> String:
 
 
 func build_overview() -> void:
-	overview = PanelContainer.new()
-	StationUi.frame(overview, Vector2(880, 550))
+	overview = MapPage.new()
 	add_child(overview)
-	var rows := StationUi.rows(overview, 16)
-	var header := HBoxContainer.new()
-	rows.add_child(header)
-	overview_title = StationUi.text(header, "SECTOR OVERVIEW / OUTPOST 01", 22, FlightHud.AMBER)
-	overview_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reset_button = StationUi.button(header, "Reset view", reset_view)
-	back_button = StationUi.button(header, "Back to flight [M / Esc]", close_overview)
-	rows.add_child(HSeparator.new())
-	overview_hint = StationUi.text(rows, "Click a contact to navigate. Drag to rotate / Scroll to zoom", 16, FlightHud.MUTED)
-	var body := HBoxContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tabs = TabContainer.new()
-	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rows.add_child(tabs)
-	body.name = "Local sector"
-	tabs.add_child(body)
-	network_plot = NetworkPlot.new()
-	network_plot.name = "Connected maps"
-	network_plot.navigation = self
-	network_plot.custom_minimum_size = Vector2(810, 360)
-	tabs.add_child(network_plot)
-	journal = FieldJournal.new()
-	journal.build(self)
-	tabs.add_child(journal)
-	sidebar = StationUi.card(body)
-	# Leave room for the site, range and scrollbar at the smallest map size.
-	sidebar.custom_minimum_size.x = 260
-	var left := StationUi.rows(sidebar, 12)
-	contact_heading = StationUi.text(left, "CONTACTS / SET WAYPOINT", 16, FlightHud.AMBER)
-	left.add_child(HSeparator.new())
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left.add_child(scroll)
-	contact_list = VBoxContainer.new()
-	contact_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(contact_list)
-	plot = SectorPlot.new()
-	plot.navigation = self
-	plot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	plot.custom_minimum_size = Vector2(550, 280)
-	plot.mouse_filter = Control.MOUSE_FILTER_STOP
-	plot.clip_contents = true
-	body.add_child(plot)
-	info = StationUi.text(rows, "", 16, FlightHud.AMBER)
-	overview_legend = StationUi.text(rows, "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots", 14, FlightHud.MUTED)
-	overview.hide()
+	overview.build(self)
 
 
 func layout_overview() -> void:
-	# Keep native text and pointer coordinates. Limit chart width on ultrawide displays.
-	var screen := get_viewport_rect().size
-	var preferred := Vector2(minf(screen.x * 0.8, screen.y * 1.5), screen.y * 0.84).round()
-	var minimum := Vector2(1100, 700) if tabs.current_tab == 1 else Vector2(880, 550)
-	if tabs.current_tab == 2:
-		minimum = Vector2(1140, 688).min(screen - Vector2(32, 32))
-	var step := clampi(roundi((minf(screen.x / 1.6, screen.y) - 600) / 200.0), 0, 6) * 2
-	if step != map_type_step:
-		map_type_step = step
-		sidebar.custom_minimum_size.x = 260 + 18 * step
-		overview_title.add_theme_font_size_override("font_size", 22 + 2 * step)
-		overview_hint.add_theme_font_size_override("font_size", 16 + step)
-		overview_legend.add_theme_font_size_override("font_size", 14 + step)
-		contact_heading.add_theme_font_size_override("font_size", 16 + step)
-		info.add_theme_font_size_override("font_size", 16 + 2 * step)
-		tabs.get_tab_bar().add_theme_font_size_override("font_size", 17 + step)
-		for button: Button in [back_button, reset_button]:
-			button.add_theme_font_size_override("font_size", 18 + step)
-		for button: Button in contact_buttons.values():
-			size_contact(button)
-	StationUi.centered(overview, preferred.max(minimum))
+	overview.fit()
 
 
-func size_contact(button: Button) -> void:
-	button.add_theme_font_size_override("font_size", 16 + map_type_step)
-	button.custom_minimum_size.y = 34 + map_type_step * 3
+## Type grows with the map page; `base` is its size at the 1440 x 900 base.
+func map_pixels(base: int) -> int:
+	return maxi(12, base - 4 + map_type_step)
 
 
 func open_overview(show_journal: bool = false) -> void:
@@ -604,6 +357,8 @@ func open_overview(show_journal: bool = false) -> void:
 	sector.set_paused(true)
 	plot.drag_button = MOUSE_BUTTON_NONE
 	plot.hovered_key = ""
+	plot.listed_key = ""
+	overview_state = Vector3i(-1, -1, -1)
 	overview_shared = sector.session.active
 	if show_journal:
 		journal.open_sector(sector.map_id)
@@ -612,6 +367,7 @@ func open_overview(show_journal: bool = false) -> void:
 		tabs.current_tab = 0
 	overview.show()
 	layout_overview()
+	hold_frame()
 	update_contacts()
 	if show_journal:
 		journal.rows[Expedition.HUB].grab_focus()
@@ -627,64 +383,21 @@ func close_overview(resume: bool = true) -> void:
 
 
 func update_contacts() -> void:
-	var state := Vector3i(tabs.current_tab, sector.map_id, GameSettings.binding_revision + HudPalette.revision)
-	if state != overview_state:
-		# Header text depends only on the tab, current map and bindings.
+	var tab := tabs.current_tab
+	var state := Vector3i(tab, sector.map_id, GameSettings.binding_revision + HudPalette.revision)
+	var entered := state != overview_state
+	if entered:
 		overview_state = state
-		overview_title.text = ("STAR SYSTEM / " if tabs.current_tab == 1 else "SECTOR OVERVIEW / ") + SectorMaps.MAPS[sector.map_id]["name"]
-		reset_button.visible = tabs.current_tab == 0
-		overview_legend.text = "Hover to preview a route / Click a sector to navigate / Arrow keys + Enter also select" if tabs.current_tab == 1 else "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots" + (" / Violet: AI wingman bot" if sector.wingman != null else "")
-		overview_hint.text = "Select a sector to plot the next gate. Approach within 50 m to jump." if tabs.current_tab == 1 else "Click a contact to navigate. Drag to rotate / Scroll to zoom"
-		if tabs.current_tab == 0 and not HudPalette.legend().is_empty():
-			overview_legend.text = HudPalette.legend()
-	network_plot.queue_redraw()
-	if tabs.current_tab == 2:
-		journal.refresh()
-		overview_title.text = "DISCOVERY JOURNAL"
-		overview_hint.text = "Choose a signal for sampling instructions. Two records in a sector reveal a search area."
-		overview_legend.text = "%s  Cruise with thrust    /    %s  Autopilot    /    %s  Local relay    /    %s  Journal" % [GameSettings.binding_text("cruise"), GameSettings.binding_text("autopilot"), GameSettings.binding_text("relay_jump"), GameSettings.binding_text("field_journal")]
-		var intel := int(journal.displayed["intel"])
-		info.text = "%d / 20 records     ·     %s" % [intel, "Advanced engineering available" if intel >= 3 else "Survey three sites to unlock engineering beyond +5"]
-		set_info_color(FlightHud.CYAN)
-		return
-	var current := contacts()
-	if contact_builds != contact_buttons_build:
-		for key: String in contact_buttons.keys():
-			if not has_contact(key):
-				contact_buttons[key].queue_free()
-				contact_buttons.erase(key)
-		contact_buttons_build = contact_builds
-	for contact in current:
-		var key: String = contact["key"]
-		if not contact_buttons.has(key):
-			var button := StationUi.button(contact_list, "", func(): choose_contact(key))
-			StationUi.list_entry(button, false, 16)
-			size_contact(button)
-			# Long contact names trim instead of widening the fixed sidebar.
-			button.remove_theme_font_override("font")
-			button.clip_text = true
-			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			button.toggle_mode = true
-			contact_buttons[key] = button
-		if contact_buttons[key].get_theme_color("font_color") != contact["color"]:
-			contact_buttons[key].add_theme_color_override("font_color", contact["color"])
-		var distance := sector.player.position.distance_to(contact["position"])
-		var caption := "%s / %.0f m" % [contact["name"], distance]
-		contact_buttons[key].tooltip_text = caption
-		# Gold already identifies the objective in the map legend.
-		contact_buttons[key].text = caption.trim_prefix("Objective: ")
-		contact_buttons[key].set_pressed_no_signal(key == waypoint_key)
-	var selected := destination()
-	info.text = "Waypoint: %s / %.0f m%s" % [selected["name"], sector.player.position.distance_to(selected["position"]), " / RADIATION: return to safety first" if selected["key"] == "safe" else ""]
-	set_info_color(FlightHud.RED if selected["key"] == "safe" else FlightHud.AMBER)
-	if tabs.current_tab == 1:
-		info.text = SectorMaps.MAPS[sector.map_id]["description"]
-
-
-func set_info_color(color: Color) -> void:
-	if color != info_color:
-		info_color = color
-		info.add_theme_color_override("font_color", color)
+		overview.refresh_frame()
+	if tab == 2:
+		overview.refresh_journal()
+	elif tab == 1:
+		if network_plot.changed() or entered:
+			overview.refresh_network()
+			network_plot.queue_redraw()
+	elif plot.changed() or entered:
+		overview.refresh_sector()
+		plot.queue_redraw()
 
 
 func update_survey(delta: float) -> void:
@@ -749,7 +462,6 @@ func _process(delta: float) -> void:
 			close_overview()
 		else:
 			update_contacts()
-			plot.queue_redraw()
 	var layout := sector.hud.layout
 	var radar := layout.rect_for("radar")
 	var factor := radar.size.x / radar_rect().size.x
@@ -1110,37 +822,29 @@ func draw_radar() -> void:
 			var tip := center + direction * (SCOPE - 3.0)
 			var side := direction.orthogonal() * 4
 			draw_colored_polygon(PackedVector2Array([tip, tip - direction * 8 + side, tip - direction * 8 - side]), hud.tone(selected["color"]))
-	icon_points[0] = center + Vector2(0, -7)
-	icon_points[1] = center + Vector2(5, 5)
-	icon_points[2] = center + Vector2(0, 3)
-	icon_points[3] = center + Vector2(-5, 5)
-	draw_colored_polygon(icon_points, hud.tone(Color.WHITE))
+	HudPalette.arrow(self, center, 5.0, -PI * 0.5, hud.tone(Color.WHITE))
 	if selected_point != Vector2.INF:
 		if selected_point.distance_squared_to(center) < 16 * 16:
 			draw_circle(selected_point, 4.0, hud.tone(Color("0b1821")))
 		contact_icon(selected_point, selected, hud.tone(selected["color"]))
-		draw_arc(selected_point, 7.0 + pulse, 0, TAU, 24, hud.tone(FlightHud.AMBER), 1.5 * hair, true)
+		HudPalette.symbol(self, "waypoint", selected_point, 5.6 + 0.6 * pulse, hud.tone(FlightHud.AMBER))
 	draw_set_transform(layout.draw_origin, 0, Vector2.ONE * layout.draw_factor)
 	if hud.combat_focus():
 		# Exact counts stay legible even when multiple blips share a bearing.
-		diamond(origin + Vector2(12, 101), 4.5, hud.tone(FlightHud.RED))
+		HudPalette.symbol(self, "hostile", origin + Vector2(12, 101), 3.6, hud.tone(FlightHud.RED))
 		label_at(self, origin + Vector2(24, 107), "HOSTILES", 12, FlightHud.RED)
 		canvas_value(origin + Vector2(24, 128), str(foes), 18, FlightHud.RED.lerp(FlightHud.INK, 0.2))
-		draw_circle(origin + Vector2(12, 144), 3.5, hud.tone(FlightHud.CYAN))
+		HudPalette.symbol(self, "friend", origin + Vector2(12, 144), 3.5, hud.tone(FlightHud.CYAN))
 		label_at(self, origin + Vector2(24, 150), "ALLIES", 12, FlightHud.CYAN)
 		canvas_value(origin + Vector2(24, 171), str(allies), 18, FlightHud.CYAN.lerp(FlightHud.INK, 0.2))
 		return
-	label_at(self, origin + Vector2(6, 100), "↑↓  HEIGHT", 12, FlightHud.MUTED)
-	draw_arc(origin + Vector2(11, 115), 4, 0, TAU, 20, hud.tone(FlightHud.AMBER), 1.5, true)
-	label_at(self, origin + Vector2(22, 119), "WAYPOINT", 12, FlightHud.MUTED)
-	draw_rect(Rect2(origin + Vector2(8, 131), Vector2(6, 6)), hud.tone(FlightHud.GREEN))
-	label_at(self, origin + Vector2(22, 138), "GATE / BASE", 12, FlightHud.MUTED)
-	diamond(origin + Vector2(11, 153), 4.0, hud.tone(FlightHud.RED))
-	label_at(self, origin + Vector2(22, 157), "HOSTILE", 12, FlightHud.MUTED)
+	label_at(self, origin + Vector2(6, 98), "↑↓  HEIGHT", 12, FlightHud.MUTED)
+	for index in 4:
+		var row := origin + Vector2(11, 111 + index * 18)
+		HudPalette.symbol(self, RADAR_LEGEND[index][0], row, 5.0 if index == 0 else 4.0, hud.tone([FlightHud.AMBER, FlightHud.GREEN, FlightHud.GREEN, FlightHud.RED][index]))
+		label_at(self, row + Vector2(11, 5), RADAR_LEGEND[index][1], 12, FlightHud.MUTED)
 
 
-## Radar icons: diamonds for aliens and objectives, squares for the outpost,
-## rings for gates, dots for pilots and a framed square for the AI wingman.
 ## Half the chase camera's horizontal field of view, for the radar's view cone.
 func view_half_angle() -> float:
 	var camera := sector.player.camera
@@ -1149,32 +853,16 @@ func view_half_angle() -> float:
 	return clampf(atan(tan(deg_to_rad(camera.fov) * 0.5) * aspect), 0.3, 1.3)
 
 
+## The shared map icons, at the sizes separate_blips() keeps apart.
 func contact_icon(point: Vector2, contact: Dictionary, color: Color) -> void:
-	var key: String = contact["key"]
-	if key.begins_with("alien"):
-		diamond(point, 3.0, color)
-	elif key == "station":
-		draw_rect(Rect2(point - Vector2(3, 3), Vector2(6, 6)), color)
-	elif key.begins_with("gate"):
-		draw_arc(point, 3.5, 0, TAU, 16, color, 1.5, true)
-	elif key.begins_with("field"):
-		draw_arc(point, 4, 0, TAU, 6, color, 1.5, true)
-	elif key.begins_with("story_"):
-		diamond(point, 5.0, color)
-		diamond(point, 2.0, Color(0.02, 0.035, 0.045, color.a))
-	else:
-		draw_circle(point, 2.5, color)
-	if contact.get("bot", false):
-		# A square frame sets the AI wingman apart from human pilots.
-		draw_rect(Rect2(point - Vector2(5, 5), Vector2(10, 10)), color, false, 1.5)
-
-
-func diamond(point: Vector2, radius: float, color: Color) -> void:
-	icon_points[0] = point + Vector2(0, -radius)
-	icon_points[1] = point + Vector2(radius, 0)
-	icon_points[2] = point + Vector2(0, radius)
-	icon_points[3] = point + Vector2(-radius, 0)
-	draw_colored_polygon(icon_points, color)
+	var kind := HudPalette.contact_kind(contact)
+	var radius := 2.5
+	match kind:
+		"goal": radius = 4.0
+		"gate", "site": radius = 3.8
+		"base": radius = 3.6
+		"wingman": radius = 4.6
+	HudPalette.symbol(self, kind, point, radius, color)
 
 
 ## A visible lock already carries its identity and range. Retain the compass,
@@ -1269,20 +957,31 @@ func canvas_value(point: Vector2, text: String, pixels: int, color: Color) -> vo
 
 
 func plot_point(location: Vector3) -> Vector2:
-	var rotated := Basis(Vector3.RIGHT, view_pitch) * Basis(Vector3.UP, view_yaw) * (location - SectorMaps.origin(sector.map_id))
-	var scale := plot_radius() / Sector.flight_radius(sector.map_id) * view_zoom
-	return plot.size * 0.5 + view_offset + Vector2(rotated.x, -rotated.y * 0.89) * scale
+	if view_angles != Vector2(view_yaw, view_pitch):
+		view_angles = Vector2(view_yaw, view_pitch)
+		view_basis = Basis(Vector3.RIGHT, view_pitch) * Basis(Vector3.UP, view_yaw)
+	var limit := Sector.flight_radius(sector.map_id)
+	var rotated := view_basis * (location - SectorMaps.origin(sector.map_id) - frame_center) / limit
+	# The near side of the disc opens towards the viewer.
+	var depth := 1.0 / maxf(1.0 - rotated.z / PLOT_LENS, 0.25)
+	return plot.size * 0.5 + view_offset + Vector2(rotated.x, -rotated.y) * (depth * plot_radius() * frame_zoom * view_zoom)
 
 
+## Out to the whole flight limit, in to three times the opening view.
 func zoom_plot(point: Vector2, factor: float) -> void:
-	var next_zoom := clampf(view_zoom * factor, 0.6, 3.0)
+	var next_zoom := clampf(view_zoom * factor, 0.6 / frame_zoom, 3.0)
 	# Keep the position under the cursor stable while zooming.
 	view_offset = point - plot.size * 0.5 - (point - plot.size * 0.5 - view_offset) * (next_zoom / view_zoom)
 	view_zoom = next_zoom
 	plot.queue_redraw()
 
 
+## Back to the opening view.
 func reset_view() -> void:
+	if frame_map != sector.map_id:
+		frame_points.clear()
+		frame_center = Vector3.ZERO
+		frame_zoom = 1.0
 	view_yaw = -0.55
 	view_pitch = atan2(0.55, 0.7)
 	view_zoom = 1.0
@@ -1290,15 +989,72 @@ func reset_view() -> void:
 	plot.queue_redraw()
 
 
+## Open on what the list holds now, and keep that frame until the map closes.
+func hold_frame() -> void:
+	frame_map = sector.map_id
+	frame_points.clear()
+	var origin := SectorMaps.origin(sector.map_id)
+	var spots: Array[Vector3] = [sector.player.position]
+	for contact in contacts():
+		spots.append(contact["position"])
+	for spot in spots:
+		frame_points.append(spot - origin)
+		frame_points.append(Vector3(spot.x - origin.x, 0, spot.z - origin.z))
+	reset_view()
+	fit_frame()
+
+
+## Center and enlarge the held frame until it fills the chart at the default
+## angles, with room for names. Runs again when the chart changes size.
+func fit_frame() -> void:
+	var view := [view_yaw, view_pitch, view_zoom, view_offset]
+	frame_center = Vector3.ZERO
+	frame_zoom = 1.0
+	if frame_points.is_empty() or plot.size.x < 200.0 or plot.size.y < 150.0:
+		return
+	reset_view()
+	var limit := Sector.flight_radius(sector.map_id)
+	var origin := SectorMaps.origin(sector.map_id)
+	var margin := Vector2(plot.size.x * 0.13, 30.0 + map_type_step * 1.5)
+	var room := Rect2(margin.x, plot_header() + margin.y, plot.size.x - margin.x * 2.0, plot.size.y - plot_header() - margin.y * 2.0)
+	# The perspective shifts with the center, so settle in a few steps.
+	for step in 8:
+		var box := Rect2(plot_point(origin + frame_points[0]), Vector2.ZERO)
+		for point in frame_points:
+			box = box.expand(plot_point(origin + point))
+		var miss := box.get_center() - room.get_center()
+		frame_center += view_basis.inverse() * Vector3(miss.x, -miss.y, 0) * (limit / (plot_radius() * frame_zoom))
+		frame_zoom = clampf(frame_zoom * minf(room.size.x / maxf(box.size.x, 1.0), room.size.y / maxf(box.size.y, 1.0)), 1.0, maxf(1.0, limit / FRAME_LEAST))
+	view_yaw = view[0]
+	view_pitch = view[1]
+	view_zoom = view[2]
+	view_offset = view[3]
+
+
 # Reserve the full pick radius even before hover so the highlight never moves a label.
 const PLOT_PICK_RADIUS := 16.0
 
 
+## Viewing distance of the chart, in sector radii.
+const PLOT_LENS := 3.4
+## The opening view never closes in further than this many metres around.
+const FRAME_LEAST := 1000.0
+const PLOT_INSET := 6.0
+
+
+## The largest sector whose ground disc stays inside the chart at this tilt.
 func plot_radius() -> float:
-	if map_type_step == 0:
-		return minf(plot.size.x, plot.size.y) * 0.44
-	# Keep the sector origin centered and the upper pole below the chart title.
-	return minf(plot.size.x * 0.46, (plot.size.y * 0.5 - 42 - map_type_step * 2) / 0.89)
+	var tilt := maxf(sin(absf(view_pitch)), 0.5)
+	var near := tilt / (1.0 - cos(view_pitch) / PLOT_LENS)
+	return minf(plot.size.x * 0.4, (plot.size.y * 0.5 - 16) / near)
+
+
+func plot_header() -> float:
+	return 36.0 + map_type_step * 1.5
+
+
+func plot_pixels() -> int:
+	return 12 + map_type_step
 
 
 func plot_floor(position: Vector3) -> Vector2:
@@ -1310,7 +1066,7 @@ func place_plot_label(point: Vector2, caption: String, occupied: Array[Rect2]) -
 	var bounds := Rect2(Vector2(3, top), plot.size - Vector2(6, top + 3))
 	if not Rect2(Vector2.ZERO, plot.size).has_point(point):
 		return Rect2()
-	var width := ceilf(font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 12 + map_type_step).x) + 4 + map_type_step
+	var width := ceilf(font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, plot_pixels()).x) + PLOT_INSET * 2
 	var height := 18.0 + map_type_step * 1.5
 	var gap := PLOT_PICK_RADIUS + map_type_step + 1
 	if width > bounds.size.x:
@@ -1338,7 +1094,9 @@ func plot_labels(include_player: bool = false) -> Dictionary[String, Rect2]:
 	for contact in entries:
 		var position: Vector3 = contact["position"]
 		occupied.append(Rect2(plot_point(position), Vector2.ZERO).grow(PLOT_PICK_RADIUS + map_type_step))
-		occupied.append(Rect2(plot_floor(position), Vector2.ZERO).grow(3))
+		# Keep the stem and its ground point readable and clickable too.
+		var ground := plot_floor(position)
+		occupied.append(Rect2(ground, Vector2.ZERO).expand(plot_point(position)).grow(3))
 	# Keep the shared list in its original order (station and gates before ships).
 	for waypoint_pass: bool in [true, false]:
 		for contact in entries:
@@ -1352,88 +1110,6 @@ func plot_labels(include_player: bool = false) -> Dictionary[String, Rect2]:
 			if include_player and you.has_area():
 				labels["you"] = you
 	return labels
-
-
-func draw_plot_label(canvas: Control, rect: Rect2, caption: String, color: Color, selected := false) -> void:
-	# Mask grid and height lines behind the text.
-	canvas.draw_rect(rect, Color("352619") if selected else StationUi.SURFACE)
-	if selected:
-		canvas.draw_rect(rect, FlightHud.AMBER, false, 1)
-	var inset := Vector2(2 + map_type_step * 0.5, 13 + map_type_step)
-	label_at(canvas, rect.position + inset, caption, 12 + map_type_step, FlightHud.INK if selected else color)
-
-
-func plot_leader(canvas: Control, point: Vector2, rect: Rect2, color: Color) -> void:
-	# A displaced name can be closer to a neighbour than to its own marker.
-	var end := point.clamp(rect.position + Vector2(5, 2), rect.end - Vector2(5, 2))
-	if point.distance_squared_to(end) > 24 * 24:
-		canvas.draw_line(point, end, Color(color, 0.74), 1.0, true)
-
-
-func draw_sector(canvas: Control) -> void:
-	canvas.draw_style_box(sector_style, Rect2(Vector2.ZERO, canvas.size))
-	var header := 40 + map_type_step * 2
-	var radius := 6 + map_type_step * 0.5
-	canvas.draw_line(Vector2(2, 2), Vector2(2, header - 2), FlightHud.AMBER, 3)
-	canvas.draw_line(Vector2(14, header), Vector2(canvas.size.x - 14, header), FlightHud.LINE)
-	var ring := PackedVector2Array()
-	for step in range(65):
-		var angle := step * TAU / 64
-		ring.append(plot_point(SectorMaps.origin(sector.map_id) + Vector3(cos(angle), 0, sin(angle)) * Sector.flight_radius(sector.map_id)))
-	canvas.draw_polyline(ring, Color(FlightHud.AMBER, 0.48), 1.5, true)
-	for axis in [Vector3.RIGHT, Vector3.FORWARD]:
-		var meridian := PackedVector2Array()
-		for step in range(65):
-			var angle := step * TAU / 64
-			meridian.append(plot_point(SectorMaps.origin(sector.map_id) + (axis * cos(angle) + Vector3.UP * sin(angle)) * Sector.flight_radius(sector.map_id)))
-		canvas.draw_polyline(meridian, Color(FlightHud.MUTED, 0.24), 1, true)
-	for fraction in [-0.5, 0.0, 0.5]:
-		var extent := sqrt(1 - fraction * fraction) * Sector.flight_radius(sector.map_id)
-		var center := SectorMaps.origin(sector.map_id)
-		canvas.draw_line(plot_point(center + Vector3(-extent, 0, fraction * Sector.flight_radius(sector.map_id))), plot_point(center + Vector3(extent, 0, fraction * Sector.flight_radius(sector.map_id))), Color(FlightHud.MUTED, 0.15))
-		canvas.draw_line(plot_point(center + Vector3(fraction * Sector.flight_radius(sector.map_id), 0, -extent)), plot_point(center + Vector3(fraction * Sector.flight_radius(sector.map_id), 0, extent)), Color(FlightHud.MUTED, 0.15))
-	var player := plot_point(sector.player.position)
-	var labels := plot_labels(true)
-	var entries := contacts()
-	if labels.has("you"):
-		plot_leader(canvas, player, labels["you"], FlightHud.INK)
-	for contact in entries:
-		var floor_point := plot_floor(contact["position"])
-		var point := plot_point(contact["position"])
-		var color: Color = contact["color"]
-		canvas.draw_line(floor_point, point, Color(color, 0.6), 1.5)
-		canvas.draw_circle(floor_point, 2, Color(color, 0.4))
-		if labels.has(contact["key"]):
-			plot_leader(canvas, point, labels[contact["key"]], color)
-	for contact in entries:
-		var point := plot_point(contact["position"])
-		canvas.draw_circle(point, radius + 1, StationUi.SURFACE, true, -1, true)
-		if HudPalette.symbols:
-			HudPalette.symbol(canvas, HudPalette.contact_role(contact), point, radius, contact["color"])
-			continue
-		canvas.draw_circle(point, radius, contact["color"], true, -1, true)
-	# The wingman and Outpost can be closer than one marker width on launch.
-	canvas.draw_circle(player, radius - 1, StationUi.SURFACE, true, -1, true)
-	canvas.draw_circle(player, radius - 3, Color.WHITE, true, -1, true)
-	# A nearby marker must not paint over the selection or hover ring.
-	if labels.has("you"):
-		draw_plot_label(canvas, labels["you"], "YOU", FlightHud.INK)
-	for contact in entries:
-		var point := plot_point(contact["position"])
-		var color: Color = contact["color"]
-		var selected: bool = contact["key"] == waypoint_key
-		if selected:
-			canvas.draw_arc(point, 10 + map_type_step, 0, TAU, 48, Color(FlightHud.AMBER, 0.18), 6, true)
-			canvas.draw_arc(point, 10 + map_type_step, 0, TAU, 48, FlightHud.AMBER, 2, true)
-		if contact["key"] == plot.hovered_key:
-			canvas.draw_arc(point, 13 + map_type_step, 0, TAU, 48, FlightHud.INK, 1.5, true)
-		if labels.has(contact["key"]):
-			draw_plot_label(canvas, labels[contact["key"]], contact["name"], color, selected)
-	var baseline := 27 + map_type_step * 1.5
-	label_at(canvas, Vector2(14, baseline), "2.4 km SECTOR / HEIGHT VIEW", 16 + map_type_step, FlightHud.AMBER)
-	var zoom := "ZOOM  %d%%" % roundi(view_zoom * 100)
-	var width := font.get_string_size(zoom, HORIZONTAL_ALIGNMENT_LEFT, -1, 16 + map_type_step).x
-	label_at(canvas, Vector2(canvas.size.x - 14 - width, baseline), zoom, 16 + map_type_step, FlightHud.MUTED)
 
 
 func contact_at(point: Vector2) -> String:

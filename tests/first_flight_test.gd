@@ -647,7 +647,8 @@ func run() -> void:
 		var font := rendezvous.get_theme_font("font")
 		var width := font.get_string_size(rendezvous.text, HORIZONTAL_ALIGNMENT_LEFT, -1, rendezvous.get_theme_font_size("font_size")).x
 		var padding := rendezvous.get_theme_stylebox("normal").get_minimum_size().x
-		check(rendezvous.text.contains("Rendezvous") and rendezvous.text.ends_with(" m") and width + padding <= rendezvous.size.x, "The rendezvous name and distance fit inside the map contact button")
+		var distance: String = rendezvous.get("distance")
+		check(rendezvous.text.contains("Rendezvous") and distance.ends_with(" m") and width + padding <= rendezvous.size.x, "The rendezvous name and distance fit inside the map contact button")
 	navigation.close_overview()
 	# Complete the first step for real: the server sees the ship at the rendezvous.
 	ship.position = Story.site_position(Story.STEPS[0])

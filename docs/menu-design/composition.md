@@ -53,7 +53,8 @@ icon set, drawn by one function. Shape carries the meaning; colour supports it.
 | Alien | Filled diamond; larger with a second outline for heavy classes |
 | Objective | Gold hollow diamond |
 | Pilot, wingman | Cyan dot; the wingman dot sits in a square frame |
-| Field site, signal | Hexagon outline |
+| Field site | Hexagon outline |
+| Unsurveyed site, search area | Hexagon outline around a dot |
 | Waypoint | Amber brackets around the icon and an amber line from you |
 
 - The map is a full-screen console page rather than a small dialog. The chart is

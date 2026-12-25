@@ -445,4 +445,8 @@ static func binding_label(action: String) -> String:
 			MOUSE_BUTTON_MIDDLE: return "MMB"
 			MOUSE_BUTTON_XBUTTON1: return "Mouse 4"
 			MOUSE_BUTTON_XBUTTON2: return "Mouse 5"
-	return event.as_text_physical_keycode() if event is InputEventKey else event.as_text()
+	if event is InputEventKey:
+		var key: String = event.as_text_physical_keycode()
+		# The keyboard's own name for it, as every menu shows it.
+		return "Esc" if key == "Escape" else key
+	return event.as_text()
