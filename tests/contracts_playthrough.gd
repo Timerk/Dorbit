@@ -106,7 +106,7 @@ func run() -> void:
 	check(sector.hud.quests.contract_selected.is_empty() and sector.hud.quests.contract_empty.visible and not sector.hud.quests.contract_accept.visible, "Empty active tab has no actionable selection")
 	sector.hud.quests.contract_tabs[0].pressed.emit()
 	await click_button(sector.hud.quests.contract_choices["heavy"])
-	check(sector.active_contracts.is_empty() and sector.hud.quests.contract_selected == "heavy" and sector.hud.quests.contract_reward.text == "Reward    30,000 CR    +    4 RP" and sector.hud.quests.contract_objective.text == "Destroy 1 Heavy", "Selecting a hunt only changes briefing and reward, without accepting")
+	check(sector.active_contracts.is_empty() and sector.hud.quests.contract_selected == "heavy" and sector.hud.quests.contract_reward.text == "30,000 CR     4 RP" and sector.hud.quests.contract_objective.text == "Destroy 1 Heavy", "Selecting a hunt only changes briefing and reward, without accepting")
 	sector.hud.quests.contract_choices["scout"].grab_focus()
 	await press(KEY_ENTER)
 	check(sector.hud.quests.contract_selected == "scout", "Keyboard activation selects a hunt without accepting it")
@@ -140,7 +140,7 @@ func run() -> void:
 	sector.active_contracts["heavy"]["reward"] = 321
 	sector.active_contracts["heavy"]["progress"] = 2
 	sector.hud.quests.update_contract_panel()
-	check(sector.hud.quests.contract_progress.share == 0.5 and sector.hud.quests.contract_progress.steps == 4 and sector.hud.quests.contract_reward.text == "Reward    321 CR    +    4 RP", "Detail view uses accepted progress, objective and reward terms")
+	check(sector.hud.quests.contract_progress.share == 0.5 and sector.hud.quests.contract_progress.steps == 4 and sector.hud.quests.contract_reward.text == "321 CR     4 RP", "Detail view uses accepted progress, objective and reward terms")
 	sector.active_contracts["heavy"]["progress"] = 4
 	sector.hud.quests.update_contract_panel()
 	check(sector.hud.quests.contract_choices["heavy"].state.text == "REWARD PENDING" and "wallet full" in sector.hud.quests.contract_reward.text, "Completed pending reward remains visible and cannot be reaccepted")

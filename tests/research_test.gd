@@ -161,6 +161,7 @@ func run() -> void:
 	await process_frame
 	check(menu.nodes["shield_capacitors"].button_pressed and not menu.nodes["reinforced_plating"].button_pressed, "Selecting a locked skill moves the highlight")
 	check(menu.learn_button.disabled and menu.prerequisite.visible and menu.prerequisite.text.contains("Reinforced Plating"), "The locked detail names the required skill")
+	check(menu.material_rows["prometid"].is_visible_in_tree() and menu.material_need["prometid"].text == "50" and not menu.material_rows["seprom"].visible, "Inspector lists only minerals used at the next level")
 	check(menu.held_amounts.text.get_slice("\n", 1) == "4", "The detail shows the synchronized point balance")
 	menu.nodes["reinforced_plating"].pressed.emit()
 	await process_frame

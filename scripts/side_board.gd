@@ -19,6 +19,7 @@ var requested_revision := 0
 func build(owner: QuestBoard, tabs: HBoxContainer, offers: VBoxContainer, right: VBoxContainer) -> void:
 	board = owner
 	flight_log = UI.button(board.story_listen.get_parent(), "Flight log", listen.bind(true))
+	board.style_audio(flight_log)
 	tab = UI.button(tabs, "Side quests", open)
 	tabs.move_child(tab, 1)
 	tab.toggle_mode = true
@@ -44,7 +45,7 @@ func disarm() -> void:
 func close() -> void:
 	visible = false
 	disarm()
-	board.contract_reward.show()
+	board.reward_row.show()
 	tab.set_pressed_no_signal(false)
 	for button in rows + choices:
 		button.hide()
@@ -97,7 +98,7 @@ func submit(command: String) -> void:
 
 static func payment(job: int, choice: int) -> String:
 	var reward := Q.reward(job, choice)
-	return "%s   +   %d RP" % [UiKit.credits(reward.x), reward.y]
+	return QuestBoard.payout(reward.x, reward.y)
 
 
 func refresh(blocker: String) -> void:
@@ -116,12 +117,12 @@ func refresh(blocker: String) -> void:
 	board.contract_abandon.hide()
 	var radio := board.sector.story_sites.radio
 	var current := Dialogue.panel(selected, data)
-	board.story_listen.text = "Stop" if radio.replay_id == current[0] else "Listen"
+	board.story_listen.text = "STOP" if radio.replay_id == current[0] else "LISTEN"
 	board.story_listen.disabled = combat.inventory.is_empty() or not radio.enabled()
 	board.story_listen.tooltip_text = "Enable story dialogue in Audio settings" if board.story_listen.disabled else "Play this message"
 	flight_log.visible = data.steps[selected] > 0
 	flight_log.disabled = board.story_listen.disabled
-	flight_log.text = "Stop" if radio.replay_id == Dialogue.flight(selected, 0) else "Flight log"
+	flight_log.text = "STOP" if radio.replay_id == Dialogue.flight(selected, 0) else "FLIGHT LOG"
 	flight_log.tooltip_text = board.story_listen.tooltip_text if flight_log.disabled else "Replay recovered transmissions"
 	var done := 0
 	for i in rows.size():
@@ -164,13 +165,15 @@ func refresh(blocker: String) -> void:
 		board.contract_objective.text = "Resolved   /   " + entry.choices[ending - 1]
 		board.story_briefing.text = entry.after[ending - 1]
 		board.story_tip.text = Dialogue.epilogue(data) if done == Q.JOBS.size() else "Roll Call   /   Resolve all three cases to read the last entry."
-		board.contract_reward.text = "Paid   /   " + payment(selected, ending)
+		board.reward_title.text = "PAID"
+		board.contract_reward.text = payment(selected, ending)
 	else:
 		board.contract_objective.text = entry.task
 		board.story_briefing.text = entry.brief
 		board.story_tip.text = entry.tip
-		board.contract_reward.text = "Choose at debrief   /   " + payment(selected, 1) + "   or   " + payment(selected, 2)
-	board.contract_reward.visible = not ready
+		board.reward_title.text = "REWARD AT DEBRIEF"
+		board.contract_reward.text = payment(selected, 1) + "      or      " + payment(selected, 2)
+	board.reward_row.visible = not ready
 	if waiting and int(combat.inventory.get("revision", 0)) > requested_revision:
 		waiting = false
 	board.contract_status.text = blocker if not blocker.is_empty() else (combat.station_message if waiting else "")

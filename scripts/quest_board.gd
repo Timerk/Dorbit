@@ -18,11 +18,14 @@ var location_chip: Label
 var threat: Label
 var objective_state: Label
 var body: HBoxContainer
+var reward_row: HBoxContainer
+var reward_title: Label
 var contract_reward: Label
 var contract_slots: Label
-var contract_empty: VBoxContainer
+var contract_empty: PanelContainer
 var contract_accept: Button
 var contract_abandon: Button
+var preview_slot: Control
 var contract_preview: ContractPreview
 var contract_back: Button
 var story_tab: Button
@@ -40,6 +43,7 @@ var story_banner: UiKit.Plate
 var story_contact: Label
 var story_listen: Button
 var story_briefing: Label
+var speaker_gap: Control
 var story_speaker: HBoxContainer
 var story_portrait: TextureRect
 var story_tip: Label
@@ -49,16 +53,37 @@ var story_skip: Button
 var story_skip_chapter := -1
 
 
-## The hunt and side lists share a two-line entry with a state and a count.
+## The hero renders at display resolution. Cards keep their first frame on the GPU.
+class TargetPreview extends ContractPreview:
+	static func quality(source: Viewport) -> Viewport.MSAA:
+		return Viewport.MSAA_DISABLED if RenderPipeline.preview_msaa(source) == Viewport.MSAA_DISABLED else Viewport.MSAA_4X
+
+	func _ready() -> void:
+		super()
+		custom_minimum_size = Vector2.ZERO
+		visibility_changed.connect(sync_rendering)
+		sync_rendering()
+
+	func sync_rendering() -> void:
+		if not is_visible_in_tree():
+			viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			return
+		viewport.msaa_3d = quality(get_viewport())
+		viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+
+
+## The hunt and side lists share a state chip, location and count.
 class Entry extends Button:
 	var state: Label
 	var description: Label
 	var count: Label
 	var emblem: TextureRect
+	var still: SubViewport
 
 	func _init(title: String, portrait: Texture2D) -> void:
 		toggle_mode = true
-		custom_minimum_size.y = 96
+		custom_minimum_size.y = 116
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
 		StationUi.inspection_cursor(self)
 		var row := HBoxContainer.new()
 		add_child(row)
@@ -68,45 +93,50 @@ class Entry extends Button:
 		emblem.texture = portrait
 		emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		emblem.custom_minimum_size = Vector2(48, 48)
+		emblem.custom_minimum_size = Vector2(108, 88) if portrait == null else Vector2(80, 80)
 		emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(emblem)
-		if portrait == null:
-			emblem.draw.connect(draw_target)
 		var content := VBoxContainer.new()
 		content.alignment = BoxContainer.ALIGNMENT_CENTER
 		content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(content)
-		var top := HBoxContainer.new()
-		content.add_child(top)
-		var name_label := StationUi.text(top, title, 19)
+		content.add_theme_constant_override("separation", 4)
+		var name_label := StationUi.text(content, title, 22)
 		name_label.add_theme_font_override("font", StationUi.BOLD)
-		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		state = UiKit.chip(top, "", Color.WHITE)
+		description = StationUi.text(content, "", 17, StationUi.DISABLED_INK)
 		var bottom := HBoxContainer.new()
 		content.add_child(bottom)
-		description = StationUi.text(bottom, "", 17, StationUi.DISABLED_INK)
-		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		count = StationUi.text(bottom, "", 17)
-		count.autowrap_mode = TextServer.AUTOWRAP_OFF
+		state = UiKit.chip(bottom, "", Color.WHITE)
+		count = StationUi.text(bottom, "", 18)
+		count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		for child: Control in find_children("*", "Control", true, false):
 			child.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	func draw_target() -> void:
-		var center := emblem.size * 0.5
-		emblem.draw_arc(center, 16, 0, TAU, 48, Color(Color.WHITE, 0.65), 2, true)
-		var diamond := PackedVector2Array()
-		for i in 4:
-			var dir := Vector2.from_angle(PI * 0.5 * i)
-			emblem.draw_line(center + dir * 12, center + dir * 22, Color.WHITE, 2, true)
-			diamond.append(center + dir * 7)
-		emblem.draw_colored_polygon(diamond, Color.WHITE)
+	func show_target(kind: String) -> void:
+		if still != null or not is_visible_in_tree() or DisplayServer.get_name() == "headless":
+			return
+		var scene := ContractPreview.new()
+		emblem.add_child(scene)
+		scene.show_kind(kind)
+		# A SubViewportContainer resets the update mode on draw. Let the
+		# thumbnail own the viewport directly so it renders just once.
+		still = scene.viewport
+		still.reparent(emblem)
+		scene.queue_free()
+		still.size = Vector2i(emblem.custom_minimum_size * 2)
+		still.msaa_3d = TargetPreview.quality(get_viewport())
+		still.render_target_update_mode = SubViewport.UPDATE_ONCE
+		emblem.texture = still.get_texture()
 
 	func update(status: String, line: String, figure: String) -> void:
-		if emblem.texture == null:
-			emblem.self_modulate = FlightHud.RED
 		StationUi.set_text(state, status.to_upper())
-		state.self_modulate = StationUi.DISABLED_INK if status == "Available" else FlightHud.CYAN
+		state.self_modulate = StationUi.DISABLED_INK
+		if status in ["Active", "Tracking", "Resolved"]:
+			state.self_modulate = FlightHud.GREEN
+		elif status in ["Reward pending", "Decision pending"]:
+			state.self_modulate = StationUi.AMBER
 		StationUi.set_text(description, line)
 		StationUi.set_text(count, figure)
 		accessibility_description = "%s, %s, %s" % [status, line, figure]
@@ -118,6 +148,18 @@ func add_entry(parent: Node, title: String, action: Callable, portrait: Texture2
 	entry.pressed.connect(action)
 	parent.add_child(entry)
 	return entry
+
+
+func show_target(kind: String) -> void:
+	contract_preview.show_kind(kind)
+	var display_scale := preview_slot.get_global_transform_with_canvas().get_scale() * get_viewport().get_final_transform().get_scale()
+	var pixels := (preview_slot.size * display_scale).round().max(Vector2(2, 2))
+	contract_preview.size = pixels
+	contract_preview.scale = preview_slot.size / pixels
+
+
+static func payout(credits: int, points: int) -> String:
+	return UiKit.credits(credits) + ("     %s RP" % UiKit.number(points) if points > 0 else "")
 
 
 func show_plate(map: int, kicker: String, title: String) -> void:
@@ -166,6 +208,7 @@ func _ready() -> void:
 	var offers := VBoxContainer.new()
 	offers.add_theme_constant_override("separation", 8)
 	offers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	offers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(offers)
 	for offer: String in HuntingContracts.OFFERS:
 		contract_choices[offer] = add_entry(offers, offer.capitalize() + " hunt", select_contract.bind(offer))
@@ -173,7 +216,9 @@ func _ready() -> void:
 			if offer.capitalize() in SectorMaps.MAPS[map]["aliens"]:
 				hunt_maps[offer] = map
 				break
-	contract_empty = UiKit.empty(rows, "No active hunts", "Choose a contract in Hunting to start a hunt.")
+	contract_empty = StationUi.card(rows)
+	contract_empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UiKit.empty(contract_empty, "No active hunts", "Choose a contract in Hunting to start a hunt.")
 	for index in Story.STEPS.size():
 		var number := Story.chapter(index)
 		if index == Story.chapter_start(number):
@@ -199,12 +244,14 @@ func _ready() -> void:
 	story_banner = UiKit.plate(right, 144)
 	story_banner.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	contract_title = story_banner.title
-	contract_preview = ContractPreview.new()
-	story_banner.add_child(contract_preview)
-	contract_preview.custom_minimum_size.y = 0
-	contract_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	contract_preview.anchor_left = 0.28
-	story_banner.move_child(contract_preview, 0)
+	preview_slot = Control.new()
+	preview_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	story_banner.add_child(preview_slot)
+	preview_slot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	preview_slot.anchor_left = 0.28
+	story_banner.move_child(preview_slot, 0)
+	contract_preview = TargetPreview.new()
+	preview_slot.add_child(contract_preview)
 	location_chip = UiKit.chip(story_banner, "", Color.WHITE)
 	location_chip.position = Vector2(20, 16)
 	threat = StationUi.text(story_banner.column, "", 18)
@@ -213,6 +260,8 @@ func _ready() -> void:
 	objective_state = UiKit.section(right, "Objective")
 	contract_objective = StationUi.text(right, "", 22)
 	contract_progress = UiKit.meter(right, StationUi.AMBER, 8)
+	speaker_gap = Control.new()
+	right.add_child(speaker_gap)
 	story_speaker = HBoxContainer.new()
 	story_speaker.add_theme_constant_override("separation", 16)
 	right.add_child(story_speaker)
@@ -232,17 +281,24 @@ func _ready() -> void:
 	story_contact.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story_contact.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	story_listen = StationUi.button(speaker_row, "Listen", listen_to_story)
-	story_listen.add_theme_color_override("font_disabled_color", StationUi.DISABLED_INK)
+	style_audio(story_listen)
 	story_briefing = StationUi.text(transmission, "", 19)
 	story_tip = StationUi.text(right, "", 17, Color("b0c1ce"))
 	right.add_child(HSeparator.new())
-	contract_reward = StationUi.text(right, "", 20, StationUi.AMBER)
+	reward_row = HBoxContainer.new()
+	reward_row.add_theme_constant_override("separation", 16)
+	right.add_child(reward_row)
+	reward_title = StationUi.heading(reward_row, "REWARD", 15, StationUi.MUTED)
+	contract_reward = StationUi.text(reward_row, "", 20, StationUi.AMBER)
+	contract_reward.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	contract_reward.add_theme_font_override("font", StationUi.BOLD)
 	contract_slots.tooltip_text = "Hunts pay automatically. Finish side quests at the station to choose a reward."
 	contract_accept = StationUi.button(right, "ACCEPT HUNT", func(): act_on_contract("accept"))
 	StationUi.primary(contract_accept)
 	contract_abandon = StationUi.button(right, "ABANDON HUNT", func(): act_on_contract("abandon"))
-	StationUi.primary(contract_abandon)
+	contract_abandon.custom_minimum_size = Vector2(220, 48)
+	contract_abandon.size_flags_horizontal = Control.SIZE_SHRINK_END
+	contract_abandon.add_theme_font_override("font", StationUi.tracked())
 	story_deliver = StationUi.button(right, "DELIVER", func(): act_on_story("story_deliver"))
 	StationUi.primary(story_deliver)
 	story_skip = StationUi.button(right, "SKIP PROLOGUE", func(): act_on_story("story_skip"))
@@ -252,6 +308,12 @@ func _ready() -> void:
 	side.build(self, tabs, offers, right)
 	hidden.connect(side.disarm)
 	hide()
+
+
+func style_audio(button: Button) -> void:
+	button.add_theme_font_override("font", StationUi.tracked())
+	button.add_theme_font_size_override("font_size", 15)
+	button.add_theme_color_override("font_disabled_color", StationUi.DISABLED_INK)
 
 
 func select_contract(offer: String) -> void:
@@ -383,7 +445,9 @@ func update_contract_panel() -> void:
 	threat.visible = not story_view and not side.visible
 	story_contact.self_modulate = FlightHud.CYAN
 	story_speaker.visible = story_view or side.visible
+	speaker_gap.visible = story_speaker.visible
 	story_tip.visible = story_view or side.visible
+	objective_state.self_modulate = Color.WHITE
 	if story_view:
 		update_story_panel(blocker)
 		return
@@ -405,6 +469,7 @@ func update_contract_panel() -> void:
 		button.visible = not contract_active_only or not current.is_empty()
 		if button.visible:
 			visible_offers.append(offer)
+			button.show_target(offer.capitalize())
 		var status := "Available"
 		var kills := UiKit.number(listed_terms["required"]) + (" kill" if listed_terms["required"] == 1 else " kills")
 		if not current.is_empty():
@@ -427,7 +492,7 @@ func update_contract_panel() -> void:
 	var kind := contract_selected.capitalize()
 	var target: Dictionary = Alien.TYPES[kind]
 	contract_preview.show()
-	contract_preview.show_kind(kind)
+	show_target(kind)
 	show_plate(hunt_maps[contract_selected], "HUNTING CONTRACT", kind + " hunt")
 	threat.text = "%s damage per shot   /   %d m range" % [UiKit.number(target["damage"]), target["range"]]
 	var required := int(terms["required"])
@@ -438,7 +503,8 @@ func update_contract_panel() -> void:
 	contract_progress.show()
 	contract_progress.steps = required if required <= 50 else 0
 	contract_progress.share = float(progress) / required
-	contract_reward.text = "Reward    %s    +    %s RP" % [UiKit.credits(terms["reward"]), UiKit.number(HuntingContracts.research_reward(terms))]
+	reward_title.text = "REWARD"
+	contract_reward.text = payout(terms["reward"], HuntingContracts.research_reward(terms))
 	if HuntingContracts.ready(current):
 		contract_reward.text += "    /    Reward pending: wallet full"
 	contract_accept.visible = current.is_empty()
@@ -492,7 +558,7 @@ func update_story_panel(blocker: String) -> void:
 			continue
 		var state := "COMPLETE" if index < reached else ("CURRENT" if index == reached else "LOCKED")
 		StationUi.set_text(story_states[index], state)
-		var ink := FlightHud.CYAN if index < reached else (StationUi.AMBER if index == reached else StationUi.MUTED)
+		var ink := FlightHud.GREEN if index < reached else (StationUi.AMBER if index == reached else StationUi.MUTED)
 		if story_states[index].get_theme_color("font_color") != ink:
 			story_states[index].add_theme_color_override("font_color", ink)
 		story_choices[index].text = "%d. %s" % [index - Story.chapter_start(Story.chapter(index)) + 1, Story.STEPS[index]["title"]]
@@ -500,33 +566,34 @@ func update_story_panel(blocker: String) -> void:
 		story_choices[index].set_pressed_no_signal(index == story_selected)
 	var step: Dictionary = Story.STEPS[story_selected]
 	var current := story_selected == reached
-	objective_state.text = "CURRENT" if current else "COMPLETE"
 	var section := Story.chapter(story_selected)
 	var location: int = step.get("map", 0)
 	show_plate(location, "%s   /   %s   /   %02d" % [str(Story.CHAPTERS[section]["label"]).to_upper(),
 		str(Story.CHAPTERS[section]["title"]).to_upper(), story_selected - Story.chapter_start(section) + 1], step["title"])
 	contract_preview.visible = step["type"] == "kill"
 	if contract_preview.visible:
-		contract_preview.show_kind(step["kind"])
+		show_target(step["kind"])
 	contract_progress.visible = true
 	contract_progress.steps = step["required"] if step["type"] != "scan" and step["required"] <= 50 else 0
+	contract_objective.text = step["objective"]
 	if current:
 		var scan := sector.story_sites.scan_seconds if is_instance_valid(sector.story_sites) else 0.0
-		contract_objective.text = Story.objective(story, scan)
-		contract_progress.share = (scan if step["type"] == "scan" else float(story["progress"])) / step["required"]
+		var progress := minf(scan, step["required"]) if step["type"] == "scan" else float(story["progress"])
+		contract_progress.share = progress / step["required"]
+		objective_state.text = "%d / %d%s" % [floori(progress), step["required"], " S" if step["type"] == "scan" else ""]
 	else:
-		contract_objective.text = step["objective"]
+		objective_state.text = "COMPLETE"
+		objective_state.self_modulate = FlightHud.GREEN
 		contract_progress.share = 1.0
 	story_contact.text = Story.CONTACTS[step["contact"]]["name"].to_upper()
-	story_listen.text = "Stop" if sector.story_sites.radio.replay_id == StoryRadio.line(step, "briefing") else "Listen"
+	story_listen.text = "STOP" if sector.story_sites.radio.replay_id == StoryRadio.line(step, "briefing") else "LISTEN"
 	story_listen.disabled = live.is_empty() or not sector.story_sites.radio.enabled()
 	story_listen.tooltip_text = "Enable story dialogue in Audio settings" if story_listen.disabled else "Replay this mission's radio messages"
 	story_briefing.text = step["briefing"]
 	story_portrait.texture = StorySites.portrait(step["contact"])
 	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else step["done"]
-	contract_reward.text = ("Reward    " if current else "Paid    ") + UiKit.credits(step["credits"])
-	if step["research"] > 0:
-		contract_reward.text += "    +    %s RP" % UiKit.number(step["research"])
+	reward_title.text = "REWARD" if current else "PAID"
+	contract_reward.text = payout(step["credits"], step["research"])
 	if step.has("lab"):
 		contract_reward.text += "\nFoundry    " + CargoResources.describe(step["lab"])
 	var pending := sector.session.combat.station_pending

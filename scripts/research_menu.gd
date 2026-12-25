@@ -7,6 +7,10 @@ var row_titles: Dictionary[String, Label] = {}
 var meters: Dictionary[String, UiKit.Meter] = {}
 var illustrations: Dictionary[String, TextureRect] = {}
 var row_totals: Dictionary[String, Label] = {}
+var costs: GridContainer
+var material_rows: Dictionary[String, HBoxContainer] = {}
+var material_need: Dictionary[String, Label] = {}
+var material_held: Dictionary[String, Label] = {}
 var stock_amounts: Dictionary[String, Label] = {}
 var next_effect: Label
 var blocker: Label
@@ -48,6 +52,8 @@ func _ready() -> void:
 	var header := StationUi.header_row(StationUi.header(rows, "RESEARCH", "PILOT SKILLS"))
 	summary = StationUi.heading(header, "", 17, StationUi.MUTED)
 	summary.size_flags_vertical = Control.SIZE_SHRINK_END
+	summary.mouse_filter = Control.MOUSE_FILTER_PASS
+	summary.tooltip_text = "Earn research points from station quests."
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 14)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -94,18 +100,16 @@ func _ready() -> void:
 	detail_effect = UiKit.stat(detail_rows, "Current", "")
 	next_effect = UiKit.stat(detail_rows, "Next", "", FlightHud.GREEN)
 	detail_rows.add_child(HSeparator.new())
-	var costs := HBoxContainer.new()
-	costs.add_theme_constant_override("separation", 20)
+	costs = GridContainer.new()
+	costs.columns = 3
+	costs.add_theme_constant_override("h_separation", 20)
+	costs.add_theme_constant_override("v_separation", 0)
 	detail_rows.add_child(costs)
-	detail_cost = StationUi.text(costs, "", 18)
-	# All three columns share line breaks, including at the narrowest width.
+	detail_cost = StationUi.text(costs, "NEXT LEVEL\nResearch point", 18)
 	detail_cost.autowrap_mode = TextServer.AUTOWRAP_OFF
 	detail_cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	needed = StationUi.text(costs, "", 18)
-	held_amounts = StationUi.text(costs, "", 18, StationUi.DISABLED_INK)
-	for column: Label in [needed, held_amounts]:
-		column.autowrap_mode = TextServer.AUTOWRAP_OFF
-		column.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	needed = cost_figure("NEED\n1", FlightHud.INK)
+	held_amounts = cost_figure("", StationUi.DISABLED_INK)
 	prerequisite = StationUi.text(detail_rows, "", 17, StationUi.AMBER)
 	blocker = StationUi.text(detail_rows, "", 17, StationUi.AMBER)
 	learn_button = StationUi.button(detail_rows, "RESEARCH", learn)
@@ -120,27 +124,46 @@ func _ready() -> void:
 	rows.add_child(stock_row)
 	stock_label = StationUi.heading(stock_row, "FOUNDRY STOCK", 15, StationUi.MUTED)
 	for resource: String in ["prometid", "duranium", "promerium", "seprom"]:
-		var icon := TextureRect.new()
-		icon.texture = load("res://assets/ui/resources/%s.png" % resource)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size = Vector2(36, 36)
-		icon.material = StationUi.thumbnail()
-		stock_row.add_child(icon)
+		var material := HBoxContainer.new()
+		material.add_theme_constant_override("separation", 8)
+		costs.add_child(material)
+		material_rows[resource] = material
+		mineral_icon(material, resource, 24)
+		StationUi.text(material, CargoResources.TYPES[resource]["name"], 18).autowrap_mode = TextServer.AUTOWRAP_OFF
+		material_need[resource] = cost_figure("", FlightHud.INK)
+		material_held[resource] = cost_figure("", StationUi.DISABLED_INK)
+		mineral_icon(stock_row, resource, 36)
 		StationUi.text(stock_row, CargoResources.TYPES[resource]["name"], 17, StationUi.MUTED).autowrap_mode = TextServer.AUTOWRAP_OFF
 		var amount := StationUi.heading(stock_row, "", 17)
 		amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		stock_amounts[resource] = amount
-	status = StationUi.text(rows, "", 16, Color.WHITE)
+	status = StationUi.text(rows, "", 16, StationUi.AMBER)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	get_viewport().size_changed.connect(fit_window)
 	fit_window()
 	hide()
 
 
+func cost_figure(content: String, color: Color) -> Label:
+	var figure := StationUi.text(costs, content, 18, color)
+	figure.autowrap_mode = TextServer.AUTOWRAP_OFF
+	figure.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	return figure
+
+
+func mineral_icon(parent: Node, resource: String, pixels: int) -> void:
+	var icon := TextureRect.new()
+	icon.texture = load("res://assets/ui/resources/%s.png" % resource)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(pixels, pixels)
+	icon.material = StationUi.thumbnail()
+	parent.add_child(icon)
+
+
 func skill_node(parent: Node, id: String) -> void:
 	var button := StationUi.button(parent, "", func(): selected = id)
-	button.custom_minimum_size = Vector2(124, 144)
+	button.custom_minimum_size = Vector2(124, 152)
 	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	StationUi.inspection_cursor(button)
 	button.toggle_mode = true
@@ -151,12 +174,12 @@ func skill_node(parent: Node, id: String) -> void:
 	for state: String in ["pressed", "hover_pressed"]:
 		button.add_theme_stylebox_override(state, active)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 2)
+	rows.add_theme_constant_override("separation", 0)
 	button.add_child(rows)
 	rows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	rows.offset_left = 8
 	rows.offset_right = -8
-	rows.offset_top = 8
+	rows.offset_top = 4
 	rows.offset_bottom = -8
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	artwork[id] = load("res://assets/ui/research/%s.png" % id)
@@ -170,13 +193,12 @@ func skill_node(parent: Node, id: String) -> void:
 	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_child(illustration)
-	var name_label := StationUi.text(rows, Research.SKILLS[id]["name"], 18)
+	var name_label := StationUi.text(rows, Research.SKILLS[id]["name"], 17)
 	name_label.add_theme_font_override("font", StationUi.BOLD)
-	name_label.add_theme_constant_override("line_spacing", -2)
+	name_label.add_theme_constant_override("line_spacing", -4)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	name_label.custom_minimum_size.y = 44
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	titles[id] = name_label
 	levels[id] = StationUi.heading(rows, "", 14, Color.WHITE)
@@ -280,21 +302,19 @@ func _process(_delta: float) -> void:
 	prerequisite.visible = not previous.is_empty() and Research.level(data, previous) < Research.MAX_LEVEL
 	if prerequisite.visible:
 		StationUi.set_text(prerequisite, "Complete %s  ·  %d / %d" % [Research.SKILLS[previous]["name"], Research.level(data, previous), Research.MAX_LEVEL])
-	needed.visible = not cost.is_empty()
-	held_amounts.visible = not cost.is_empty()
-	if cost.is_empty():
-		StationUi.set_text(detail_cost, "Fully researched.")
-	else:
-		var names := PackedStringArray(["NEXT LEVEL", "Research point"])
-		var amounts := PackedStringArray(["NEED", "1"])
-		var balances := PackedStringArray(["HELD", UiKit.number(points)])
-		for resource: String in cost:
-			names.append(CargoResources.TYPES[resource]["name"])
-			amounts.append(str(cost[resource]))
-			balances.append(UiKit.number(int(lab.get(resource, 0))))
-		StationUi.set_text(detail_cost, "\n".join(names))
-		StationUi.set_text(needed, "\n".join(amounts))
-		StationUi.set_text(held_amounts, "\n".join(balances))
+	var maxed := cost.is_empty()
+	needed.visible = not maxed
+	held_amounts.visible = not maxed
+	StationUi.set_text(detail_cost, "Fully researched." if maxed else "NEXT LEVEL\nResearch point")
+	StationUi.set_text(held_amounts, "HELD\n" + UiKit.number(points))
+	for resource: String in material_rows:
+		var used := cost.has(resource)
+		material_rows[resource].visible = used
+		material_need[resource].visible = used
+		material_held[resource].visible = used
+		if used:
+			StationUi.set_text(material_need[resource], UiKit.number(cost[resource]))
+			StationUi.set_text(material_held[resource], UiKit.number(int(lab.get(resource, 0))))
 	var station := StationUi.blocker(sector)
 	var reason := station
 	if reason.is_empty():
@@ -321,7 +341,5 @@ func _process(_delta: float) -> void:
 	for resource: String in stock_amounts:
 		StationUi.set_text(stock_amounts[resource], UiKit.number(int(lab.get(resource, 0))))
 	var message := station if not station.is_empty() else sector.session.combat.station_message
-	var repeated := blocker.visible and (message == reason or (message.is_empty() and points == 0))
-	status.modulate = StationUi.MUTED if message.is_empty() else StationUi.AMBER
-	var hint := message if not message.is_empty() else "Earn research points from station quests."
-	StationUi.set_text(status, "" if repeated else hint)
+	status.visible = not message.is_empty() and not (blocker.visible and message == reason)
+	StationUi.set_text(status, message)

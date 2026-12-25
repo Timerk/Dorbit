@@ -176,6 +176,15 @@ func tour_pages(menu: MainMenu) -> void:
 	await capture("quests-story")
 	board.filter_contracts(false)
 	await capture("quests-contracts")
+	if wanted("quests-contracts"):
+		var preview := board.contract_preview.viewport
+		var stretch := Vector2(pixels) / root.get_visible_rect().size
+		var display_size := board.preview_slot.size * board.preview_slot.get_global_transform_with_canvas().get_scale() * stretch
+		check(Vector2(preview.size).distance_to(display_size) < 2, "Expected hunt target at %s screen pixels, got %s" % [display_size, preview.size])
+		var aa := RenderPipeline.preview_msaa(board.get_viewport())
+		check(preview.msaa_3d == (Viewport.MSAA_DISABLED if aa == Viewport.MSAA_DISABLED else Viewport.MSAA_4X), "The hunt target respects graphics quality")
+		for entry: QuestBoard.Entry in board.contract_choices.values():
+			check(entry.still != null and entry.still.render_target_update_mode in [SubViewport.UPDATE_ONCE, SubViewport.UPDATE_DISABLED], "Hunt cards reuse a still frame")
 	board.filter_contracts(true)
 	await capture("quests-my-hunts")
 	board.filter_contracts(false)
@@ -184,6 +193,8 @@ func tour_pages(menu: MainMenu) -> void:
 	board.select_contract("scout")
 	board.side.open()
 	await capture("quests-side")
+	if wanted("quests-side"):
+		check(board.contract_preview.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "A hidden hunt target stops rendering")
 	board.show_story()
 	menu.select_page("shop")
 	await capture("shop-weapons")
@@ -213,6 +224,8 @@ func tour_pages(menu: MainMenu) -> void:
 	for gate: String in sector.gate_menu.tabs:
 		sector.gate_menu.select(gate)
 		await capture("gates-" + gate)
+	if any(["gates-open", "gates-running"]):
+		await gate_run_states()
 	menu.select_page("settings")
 	var tabs := sector.settings_menu.tabs
 	for index in tabs.get_tab_count():
@@ -224,6 +237,25 @@ func tour_pages(menu: MainMenu) -> void:
 	menu.select_page("connection")
 	await capture("connection")
 	menu.show_home()
+
+
+## Stage the client summary only. The offline pilot keeps their actual parts and operation.
+func gate_run_states() -> void:
+	var combat := sector.session.combat
+	var saved := combat.gate_summary
+	var gate: String = GalaxyGates.ORDER[0]
+	var definition := GalaxyGates.info(gate)
+	sector.gate_menu.select(gate)
+	combat.gate_summary = {
+		"active": true, "gate": gate, "map": definition.map, "open": true, "phase": "waiting",
+		"wave": 0, "waves": definition.waves.size(), "lives": definition.lives, "entered": false,
+		"builder": "Pilot 01", "pilots": 0, "countdown": GalaxyGates.FIRST_WAVE_DELAY,
+		"paused": true, "received": Time.get_ticks_msec(),
+	}
+	await capture("gates-open")
+	combat.gate_summary.merge({"phase": "fighting", "wave": 3, "pilots": 2, "countdown": -1.0, "paused": false}, true)
+	await capture("gates-running")
+	combat.gate_summary = saved
 
 
 func tour_flight(menu: MainMenu) -> void:
