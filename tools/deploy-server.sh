@@ -48,7 +48,18 @@ elif [[ -n "$import_cache" && -d "$import_cache" ]]; then
   cp -a "$import_cache/." "$staging/.godot/imported/"
 fi
 bash "$staging/tools/server.sh" setup
-bash "$staging/tools/server.sh" check
+# CI splits the suite across runners. DORBIT_RELEASE_CHECK=N/TOTAL tests one shard of
+# this staged copy and packages nothing. DORBIT_RELEASE_CHECK=import packages without
+# the suite, and its caller must require every shard of the same revision to pass.
+case "${DORBIT_RELEASE_CHECK:-all}" in
+  all) bash "$staging/tools/server.sh" check ;;
+  import)
+    echo "Packaging without the suite; its shards must pass separately before this release is used."
+    bash "$staging/tools/server.sh" import ;;
+  *)
+    bash "$staging/tools/server.sh" check --shard "$DORBIT_RELEASE_CHECK"
+    exit ;;
+esac
 bash "$staging/tools/server.sh" build
 if [[ -n "$validated_cache" ]]; then
   python3 "$staging/tools/import-cache.py" capture --project "$staging" --cache "$validated_cache"

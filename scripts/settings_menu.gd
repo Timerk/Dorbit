@@ -59,6 +59,7 @@ var pending_action: String = ""
 var from_connection: bool = false
 var reduce_motion: CheckButton
 var dialogue: HSlider
+var accessibility: AccessibilitySettings
 
 
 func _ready() -> void:
@@ -98,6 +99,7 @@ func _ready() -> void:
 	build_graphics(page("Graphics"))
 	build_pilot(page("Pilot"))
 	tabs.set_tab_hidden(tabs.get_tab_count() - 1, not sector.offline)
+	accessibility = AccessibilitySettings.new(self, page("Accessibility"))
 	for index in tabs.get_tab_count():
 		tabs.set_tab_title(index, tabs.get_tab_title(index).to_upper())
 	var footer := HBoxContainer.new()
@@ -740,6 +742,7 @@ func sync_controls() -> void:
 	for setting: String in graphics_options:
 		graphics_options[setting].select(GameSettings.GRAPHICS_LEVELS[setting].find(sector.settings.get(setting)))
 	hud_scale.select(HudScale.STEPS.find(sector.settings.hud_scale))
+	accessibility.sync()
 	sync_filtering_status()
 	bloom.set_pressed_no_signal(sector.settings.bloom)
 	ssao.set_pressed_no_signal(sector.settings.ssao)

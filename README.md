@@ -264,8 +264,8 @@ takes about three minutes, or longer when a play has to be retried. Set
 `DORBIT_CHROME` to choose the browser, and pass `--loads N` to change the number
 of plays. Every wait is bounded; when recording fails, the script removes the
 record and fails, or with `--optional` warns and succeeds.
-The Pages workflow builds and records on pull requests without deploying, and
-deploys from `main` with `--optional`.
+The Pages workflow builds and records one play on pull requests without
+deploying, and deploys from `main` with three plays and `--optional`.
 
 While the game downloads, the page compiles those programs in a background
 WebGL context with `KHR_parallel_shader_compile`. This fills the browser's
@@ -434,8 +434,11 @@ Use the [player guide](docs/PLAYING.md) and the check commands in [Validation](#
 ### Agent evaluation
 
 Use `$eval-dorbit` in Codex or `/eval-dorbit` in Claude Code to prepare and
-score six offline tasks covering rewards, targeting, progression, performance
-and a small UI edit. The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
+score six recorded tasks, three focused Godot probes or three advanced coding
+tasks. The advanced suite covers multiplayer input, contract payouts and
+multi-file combat changes. It runs candidate code inside the candidate's
+disposable sandbox and requires patch review.
+The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
 can pair each task with a copy of `verify-dorbit` from a local Git revision.
 Candidates run in separate sessions. CI tests the grader without calling models.
 
