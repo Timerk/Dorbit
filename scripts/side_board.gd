@@ -6,7 +6,7 @@ const Dialogue := preload("res://scripts/side_dialogue.gd")
 var flight_log: Button
 var board: QuestBoard
 var tab: Button
-var rows: Array[Button] = []
+var rows: Array[QuestBoard.Entry] = []
 var choices: Array[Button] = []
 var action: Button
 var visible := false
@@ -19,23 +19,15 @@ var requested_revision := 0
 func build(owner: QuestBoard, tabs: HBoxContainer, offers: VBoxContainer, right: VBoxContainer) -> void:
 	board = owner
 	flight_log = UI.button(board.story_listen.get_parent(), "Flight log", listen.bind(true))
+	board.style_audio(flight_log)
 	tab = UI.button(tabs, "Side quests", open)
 	tabs.move_child(tab, 1)
 	tab.toggle_mode = true
 	tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UI.tab(tab)
-	for child: Button in tabs.get_children():
-		child.add_theme_font_size_override("font_size", 15)
-		for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
-			var style := child.get_theme_stylebox(state).duplicate() as StyleBox
-			style.content_margin_left = 9
-			style.content_margin_right = 9
-			child.add_theme_stylebox_override(state, style)
 	for i in Q.JOBS.size():
-		var button := UI.button(offers, "", select.bind(i))
-		UI.record_entry(button)
-		button.custom_minimum_size.y = 88
-		rows.append(button)
+		var job: Dictionary = Q.JOBS[i]
+		rows.append(board.add_entry(offers, job.title, select.bind(i), StorySites.portrait(job.contact)))
 	action = UI.button(right, "", manage)
 	UI.primary(action)
 	for i in [1, 2]:
@@ -53,8 +45,7 @@ func disarm() -> void:
 func close() -> void:
 	visible = false
 	disarm()
-	board.contract_reward.show()
-	board.contract_reward.add_theme_font_size_override("font_size", 26)
+	board.reward_row.show()
 	tab.set_pressed_no_signal(false)
 	for button in rows + choices:
 		button.hide()
@@ -68,12 +59,12 @@ func state() -> Dictionary:
 
 func open() -> void:
 	visible = true
-	board.contract_reward.add_theme_font_size_override("font_size", 18)
 	board.story_view = false
 	board.contract_active_only = false
 	var data := state()
 	select(int(data.tracked) if data.tracked >= 0 else selected)
 	board.story_scroll.scroll_vertical = 0
+	board.reveal_selection()
 
 
 func select(index: int) -> void:
@@ -108,7 +99,7 @@ func submit(command: String) -> void:
 
 static func payment(job: int, choice: int) -> String:
 	var reward := Q.reward(job, choice)
-	return "%s CR   +   %d RP" % [StationShop.credits_text(reward.x), reward.y]
+	return QuestBoard.payout(reward.x, reward.y)
 
 
 func refresh(blocker: String) -> void:
@@ -127,12 +118,12 @@ func refresh(blocker: String) -> void:
 	board.contract_abandon.hide()
 	var radio := board.sector.story_sites.radio
 	var current := Dialogue.panel(selected, data)
-	board.story_listen.text = "Stop" if radio.replay_id == current[0] else "Listen"
+	board.story_listen.text = "STOP" if radio.replay_id == current[0] else "LISTEN"
 	board.story_listen.disabled = combat.inventory.is_empty() or not radio.enabled()
 	board.story_listen.tooltip_text = "Enable story dialogue in Audio settings" if board.story_listen.disabled else "Play this message"
 	flight_log.visible = data.steps[selected] > 0
 	flight_log.disabled = board.story_listen.disabled
-	flight_log.text = "Stop" if radio.replay_id == Dialogue.flight(selected, 0) else "Flight log"
+	flight_log.text = "STOP" if radio.replay_id == Dialogue.flight(selected, 0) else "FLIGHT LOG"
 	flight_log.tooltip_text = board.story_listen.tooltip_text if flight_log.disabled else "Replay recovered transmissions"
 	var done := 0
 	for i in rows.size():
@@ -147,13 +138,14 @@ func refresh(blocker: String) -> void:
 		elif data.steps[i] > 0:
 			status = "Paused"
 		rows[i].show()
-		rows[i].text = "%s\nM%d     /     %s" % [Q.JOBS[i].title, i + 1, status]
+		rows[i].update(status, SectorMaps.MAPS[i]["name"], "%d / %d" % [data.steps[i], Q.LENGTH[i]])
 		rows[i].set_pressed_no_signal(i == selected)
 	board.contract_slots.text = "ROLL CALL     /     %d of 3 resolved" % done
-	board.story_banner.show_record(selected, "M%d   /   %s" % [selected + 1, entry.type], entry.title)
+	board.show_plate(selected, "ROLL CALL   /   " + entry.type, entry.title)
+	board.objective_state.text = "%d / %d" % [data.steps[selected], Q.LENGTH[selected]]
 	board.contract_progress.visible = ending == 0 and not ready
-	board.contract_progress.max_value = Q.LENGTH[selected]
-	board.contract_progress.value = data.steps[selected]
+	board.contract_progress.steps = Q.LENGTH[selected]
+	board.contract_progress.share = float(data.steps[selected]) / Q.LENGTH[selected]
 	board.story_contact.text = Story.CONTACTS[entry.contact].name.to_upper()
 	board.story_portrait.texture = StorySites.portrait(entry.contact)
 	if ready and blocker.is_empty():
@@ -176,13 +168,15 @@ func refresh(blocker: String) -> void:
 		board.contract_objective.text = "Resolved   /   " + entry.choices[ending - 1]
 		board.story_briefing.text = entry.after[ending - 1]
 		board.story_tip.text = Dialogue.epilogue(data) if done == Q.JOBS.size() else "Roll Call   /   Resolve all three cases to read the last entry."
-		board.contract_reward.text = "Paid   /   " + payment(selected, ending)
+		board.reward_title.text = "PAID"
+		board.contract_reward.text = payment(selected, ending)
 	else:
 		board.contract_objective.text = entry.task
 		board.story_briefing.text = entry.brief
 		board.story_tip.text = entry.tip
-		board.contract_reward.text = "Choose at debrief   /   " + payment(selected, 1) + "   or   " + payment(selected, 2)
-	board.contract_reward.visible = not ready
+		board.reward_title.text = "REWARD AT DEBRIEF"
+		board.contract_reward.text = payment(selected, 1) + "      or      " + payment(selected, 2)
+	board.reward_row.visible = not ready
 	if waiting and int(combat.inventory.get("revision", 0)) > requested_revision:
 		waiting = false
 	board.contract_status.text = blocker if not blocker.is_empty() else (combat.station_message if waiting else "")
