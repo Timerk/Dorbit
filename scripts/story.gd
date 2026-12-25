@@ -702,6 +702,7 @@ static func hint(step: Dictionary, source_map: int = -1) -> String:
 		var hop := SectorMaps.first_hop(source_map, step["map"])
 		if hop >= 0:
 			text = "On {sector_map}, select %s in Connected maps. Fly within 50 m of the %s gate." % [SectorMaps.code(step["map"]), SectorMaps.code(hop)]
+	text = GamepadPrompts.phrase(text)
 	var start := text.find("{")
 	while start >= 0:
 		var finish := text.find("}", start)

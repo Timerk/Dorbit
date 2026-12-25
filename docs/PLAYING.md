@@ -1,6 +1,6 @@
 # Playing Dorbit
 
-- [Launch and controls](#launch-and-controls)
+- [Launch and controls](#launch-and-controls) and [playing with a controller](#playing-with-a-controller)
 - [Connections and multiplayer](#connections-and-multiplayer), [offline mode](#offline-mode) and [browser controls](#browser-controls)
 - [Accessibility](#accessibility) and [crash reports](#crash-reports)
 - [Flight HUD](#flight-hud), [sector environment](#sector-environment) and [navigation](#navigation-and-radiation)
@@ -124,6 +124,53 @@ Graphics menu and effect screenshots under `build/validation/graphics`.
 
 These values are initial tuning settings, not a finished economy or combat balance.
 
+## Playing with a controller
+
+An Xbox-style controller plays the whole game: menus, launch, flight, combat, the
+map and docking pages. Press any button to switch to it. The cursor hides, and
+on-screen prompts name controller buttons until you press a key, click or move
+the mouse; either device works at any time. Steering needs no held button.
+
+| Control | In flight | With LB held |
+| --- | --- | --- |
+| Left stick | Thrust, reverse and strafe, in proportion to the stick | |
+| Right stick | Steer | |
+| A / B | Up / down | Gate jump / local relay |
+| X / Y | Rocket / load or fire launcher | Repair / autopilot |
+| RT | Toggle automatic fire | Quickslot 10 |
+| LT | Hold to boost | Quickslot 9 |
+| RB | Lock the contact nearest the nose; press again for the next one | Select at the reticle |
+| D-pad up, right, down, left | Quickslots 1 to 4 | Quickslots 5 to 8 |
+| Left stick click (L3) | Cruise until you stop thrusting, fire or click again | |
+| Select / View | Sector map | Discovery journal |
+| Start / Menu | Flight menu | |
+
+In menus the D-pad or left stick moves the highlight, A selects and B goes back.
+LB and RB change the page, LT and RT change tabs, and the right stick scrolls a
+list or turns the ship. On the sector map the right stick rotates the view, LT
+and RT zoom, LB and RB change the view, and clicking the right stick resets it.
+Left and right change a highlighted slider, tab or number. Start returns to flight.
+
+Pages that use dragging have button alternatives. In the Hangar, X equips a stored
+item in the first compatible slot or stores a fitted one; A selects an item, then
+A on a slot fits it there. The flight menu gains **Quickslots** and **HUD layout**
+while a controller is in use. In Quickslots, X selects a slot and A on an item
+assigns it. In HUD layout, the D-pad chooses a panel, the left stick moves it, the
+right stick resizes it and A shows or hides it.
+
+**Settings > Controls > Controller** sets steering sensitivity (0.25x to 3x), the
+stick dead zone, inverted vertical steering and every button except Start. Select
+an action, then press a button, or hold LB and press one for its second function.
+Occupied buttons swap; Start or Esc cancels. The stick assignments are fixed.
+Everything is saved on the device beside the keyboard bindings, which it never
+changes. Restore default controls resets both.
+
+Limits: typing a server address needs a keyboard, prompts always use Xbox button
+names, and losing the controller connection pauses to the flight menu. The
+response curve and default turn rate still need testing on real controllers.
+Run `res://tests/gamepad_test.gd` for the simulated session, or with a renderer to
+save `build/validation/gamepad-*.png` at 960 x 600 and 2560 x 1440.
+
 ## Connections and multiplayer
 
 **F7** opens the connection menu; **Disconnect** returns to that menu. A server shutdown also returns clients to the menu.
@@ -223,7 +270,7 @@ directory, ledger lock and combat journal.
 
 ## Browser controls
 
-The browser build requires WebGL 2 and is designed for a desktop browser with a keyboard and mouse. Progress stays in the browser between visits. Private windows or a browser set to clear site data keep it only until the page closes.
+The browser build requires WebGL 2 and is designed for a desktop browser with a keyboard and mouse. A controller also works where the browser exposes it to pages; press a button on it once the game has started. Progress stays in the browser between visits. Private windows or a browser set to clear site data keep it only until the page closes.
 
 Play starts the sound. If it stays silent after switching tabs, click inside the game or press a key, then check Volume and the browser's site audio permission.
 

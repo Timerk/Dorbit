@@ -73,7 +73,8 @@ func build_picker() -> void:
 	close.tooltip_text = "Close"
 	close.custom_minimum_size = Vector2(30, 28)
 	close.add_theme_font_size_override("font_size", 20)
-	picker_help = StationUi.text(rows, "Click automation to toggle. Drag to assign; Shift-click a slot to select it.", 14, FlightHud.MUTED)
+	picker_help = StationUi.text(rows, "", 14, FlightHud.MUTED)
+	GamepadPrompts.track(picker_help, "Click automation to toggle. Drag to assign; Shift-click a slot to select it.", "X selects a slot below; A on an item then assigns it. A toggles automation. LT / RT changes tabs.")
 	tabs = TabContainer.new()
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# Compact tabs leave room for complete tiles in the small flight picker.
@@ -527,7 +528,8 @@ func refresh_tiles() -> void:
 		tile.action_id = config.slots[index]
 		if not is_instance_valid(tile.amount) or not is_instance_valid(sector.hud.layout):
 			continue
-		tile.refresh(state_for(tile.action_id), GameSettings.binding_text("quickslot_%d" % (index + 1)))
+		var action := "quickslot_%d" % (index + 1)
+		tile.refresh(state_for(tile.action_id), GamepadInput.bindings.tile_label(action) if GamepadInput.active else GameSettings.binding_text(action))
 		if tile.action_id.begins_with("ammo:"):
 			var kind := tile.action_id.trim_prefix("ammo:")
 			buttons[kind] = tile

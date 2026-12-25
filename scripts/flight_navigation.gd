@@ -278,7 +278,8 @@ func _ready() -> void:
 	sweep_colors.resize(14)
 	range_less = StationUi.button(self, "-", func(): change_range(-1))
 	range_more = StationUi.button(self, "+", func(): change_range(1))
-	map_button = StationUi.button(self, "Map [M]", open_overview)
+	map_button = StationUi.button(self, "", open_overview)
+	GamepadPrompts.track(map_button, "Map [M]", "Map")
 	autopilot_status = Label.new()
 	autopilot_status.text = "Autopilot enabled"
 	autopilot_status.add_theme_font_size_override("font_size", 16)
@@ -514,7 +515,8 @@ func build_overview() -> void:
 	overview_title = StationUi.text(header, "SECTOR OVERVIEW / OUTPOST 01", 22, FlightHud.AMBER)
 	overview_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reset_button = StationUi.button(header, "Reset view", reset_view)
-	back_button = StationUi.button(header, "Back to flight [M / Esc]", close_overview)
+	back_button = StationUi.button(header, "", close_overview)
+	GamepadPrompts.track(back_button, "Back to flight [M / Esc]", "Back to flight [B]")
 	rows.add_child(HSeparator.new())
 	overview_hint = StationUi.text(rows, "Click a contact to navigate. Drag to rotate / Scroll to zoom", 16, FlightHud.MUTED)
 	var body := HBoxContainer.new()
@@ -621,8 +623,8 @@ func update_contacts() -> void:
 		overview_state = state
 		overview_title.text = ("STAR SYSTEM / " if tabs.current_tab == 1 else "SECTOR OVERVIEW / ") + SectorMaps.MAPS[sector.map_id]["name"]
 		reset_button.visible = tabs.current_tab == 0
-		overview_legend.text = "Hover to preview a route / Click a sector to navigate / Arrow keys + Enter also select" if tabs.current_tab == 1 else "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots" + (" / Violet: AI wingman bot" if sector.wingman != null else "")
-		overview_hint.text = "Select a sector to plot the next gate. Approach within 50 m to jump." if tabs.current_tab == 1 else "Click a contact to navigate. Drag to rotate / Scroll to zoom"
+		overview_legend.text = GamepadPrompts.pick("Hover to preview a route / Click a sector to navigate / Arrow keys + Enter also select", GamepadPrompts.NETWORK_LEGEND) if tabs.current_tab == 1 else "White: you / Colored: gates and aliens / Green: outpost / Gold: objective / Cyan: pilots" + (" / Violet: AI wingman bot" if sector.wingman != null else "")
+		overview_hint.text = "Select a sector to plot the next gate. Approach within 50 m to jump." if tabs.current_tab == 1 else GamepadPrompts.pick("Click a contact to navigate. Drag to rotate / Scroll to zoom", GamepadPrompts.MAP_LEGEND)
 		if tabs.current_tab == 0 and not HudPalette.legend().is_empty():
 			overview_legend.text = HudPalette.legend()
 	network_plot.queue_redraw()

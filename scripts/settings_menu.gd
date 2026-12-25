@@ -41,6 +41,9 @@ var hud_scale: OptionButton
 var resolutions: Array[Vector2i] = []
 var binding_buttons: Dictionary[String, Button] = {}
 var binding_help: Label
+var controller: GamepadSettings
+var quickslots_button: Button
+var hud_editor_button: Button
 var save_status: Label
 var back_button: Button
 var resume_button: Button
@@ -77,6 +80,11 @@ func _ready() -> void:
 	resume_button = entry(pause_rows, "Resume flight", func(): sector.set_paused(false))
 	ship_menus_button = entry(pause_rows, "Ship menus", func(): sector.main_menu.show_home())
 	entry(pause_rows, "Settings", func(): open())
+	# Shift-click and the Ctrl + Alt chord open these from the keyboard; a
+	# controller reaches them here. They appear only while one is in use.
+	quickslots_button = entry(pause_rows, "Quickslots", func(): sector.set_paused(false); sector.hud.ammo_bar.begin_editing())
+	hud_editor_button = entry(pause_rows, "HUD layout", func(): sector.set_paused(false); sector.hud.layout.set_editing(true))
+	sync_pause_entries()
 	entry(pause_rows, "Multiplayer session", sector.session.open_menu).visible = not Sector.browser
 	main_menu_button = entry(pause_rows, "Quit to main menu", sector.session.quit_to_menu, true)
 	entry(pause_rows, "Quit to desktop", func(): get_tree().quit(), true).visible = not Sector.browser
@@ -111,7 +119,8 @@ func _ready() -> void:
 	save_status = label(footer, "", 14)
 	save_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	save_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	back_button = button(footer, "Back  /  Esc", close)
+	back_button = button(footer, "", close)
+	GamepadPrompts.track(back_button, "Back  /  Esc", "Back  /  B")
 	back_button.custom_minimum_size.x = 180
 	panel.hide()
 	get_viewport().size_changed.connect(func():
@@ -203,6 +212,11 @@ func layout() -> void:
 	else:
 		StationUi.centered(panel, Vector2(1050, 640))
 	layout_pause()
+
+
+func sync_pause_entries() -> void:
+	for extra: Button in [quickslots_button, hud_editor_button]:
+		extra.visible = GamepadInput.active
 
 
 func layout_pause() -> void:
@@ -345,6 +359,7 @@ func build_controls(rows: VBoxContainer) -> void:
 		sector.settings.save()
 		sync_controls())
 	reset_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	controller = GamepadSettings.new(self, rows)
 
 
 func binding_grid(parent: VBoxContainer) -> GridContainer:
@@ -725,8 +740,9 @@ func sync_controls() -> void:
 	sensitivity.set_value_no_signal(sector.settings.sensitivity / GameSettings.DEFAULT_SENSITIVITY)
 	sensitivity_label.text = "Mouse sensitivity  /  %.2fx" % sensitivity.value
 	for action: String in binding_buttons:
-		binding_buttons[action].text = GameSettings.binding_text(action)
+		binding_buttons[action].text = GameSettings.key_label(action)
 		binding_buttons[action].add_theme_stylebox_override("normal", keycap())
+	controller.sync()
 	master.set_value_no_signal(sector.audio.master * 100.0)
 	effects.set_value_no_signal(sector.audio.effects * 100.0)
 	music.set_value_no_signal(sector.audio.music * 100.0)
@@ -789,7 +805,10 @@ func begin_binding(action: String) -> void:
 func _input(event: InputEvent) -> void:
 	if not panel.visible:
 		return
-	if not pending_action.is_empty():
+	if not controller.pending.is_empty() and event.is_action_pressed("pause_game"):
+		get_viewport().set_input_as_handled()
+		controller.cancel()
+	elif not pending_action.is_empty():
 		get_viewport().set_input_as_handled()
 		if event.is_action_pressed("pause_game"):
 			pending_action = ""
@@ -816,6 +835,7 @@ func _process(_delta: float) -> void:
 	main_menu_button.visible = sector.session.active or sector.session.offline_main_menu()
 	main_menu_button.tooltip_text = "Stops the development host and disconnects its pilots." if sector.session.active and multiplayer.is_server() else ""
 	var show_pause := sector.paused and not sector.hud.layout.editing and not sector.preflight and not sector.main_menu.visible and not sector.session.menu.visible and not panel.visible and not sector.shop.visible and not sector.equipment_menu.visible and not sector.hud.quests.visible and not sector.hud.navigation.overview.visible
+	sync_pause_entries()
 	if show_pause and not pause_panel.visible:
 		pause_panel.show()
 		resume_button.grab_focus()

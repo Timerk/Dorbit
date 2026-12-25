@@ -123,6 +123,9 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 		header.add_theme_constant_override("separation", 1 if narrow else 4)
 		title.add_theme_font_size_override("font_size", 10 if narrow else 12)
 	shown = next
+	if key_label.text != shortcut and not picker and FlightHud.italic_digits != null:
+		# The slant suits digits; button names such as LB read better upright.
+		key_label.add_theme_font_override("font", StationUi.BOLD if GamepadInput.active else FlightHud.italic_digits)
 	key_label.text = shortcut
 	title.text = next[1]
 	art.texture = next[2]

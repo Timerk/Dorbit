@@ -46,6 +46,7 @@ var opening_page := false
 var page_scrim: TextureRect
 var hints: HBoxContainer
 var hint_action: Label
+var hint_gamepad: Label
 var brand_slash: Label
 var page_name: Label
 var header_accent: ColorRect
@@ -371,9 +372,12 @@ func build_home() -> void:
 	keycap.add_theme_stylebox_override("panel", cap)
 	keycap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hints.add_child(keycap)
-	label(keycap, "ESC", 14, INK, true)
+	GamepadPrompts.track(label(keycap, "", 14, INK, true), "ESC", "B")
 	hint_action = label(hints, "BACK", 15, MUTED, true)
 	hint_action.add_theme_font_override("font", StationUi.tracked(true, 2))
+	hint_gamepad = label(hints, "", 15, MUTED, true)
+	hint_gamepad.add_theme_font_override("font", StationUi.tracked(true, 2))
+	hints.move_child(hint_gamepad, 0)
 	home_shade = shade(home, Vector2(0, 0.45), Vector2(0, 1), 0.9)
 	title_shade = shade(home, Vector2(0.5, 0), Vector2(0, 0), 0.75)
 	ship_shadow = TextureRect.new()
@@ -682,6 +686,7 @@ func layout() -> void:
 	hints.position = Vector2(SIDEBAR_WIDTH + 28, canvas.size.y - 44)
 	hints.size = Vector2(canvas.size.x - SIDEBAR_WIDTH - 56, 28)
 	StationUi.set_text(hint_action, "BACK" if sector.preflight else "RESUME FLIGHT")
+	StationUi.set_text(hint_gamepad, GamepadPrompts.pick("", GamepadPrompts.console_hints(selected_page)))
 	var footer_y := home.size.y - 170
 	ship_art.position = Vector2(home.size.x * 0.17, 140)
 	ship_art.size = Vector2(home.size.x * 0.73, footer_y - 165)

@@ -75,6 +75,7 @@ var settings := GameSettings.new()
 var settings_menu: SettingsMenu
 var spawn_rng := RandomNumberGenerator.new()
 var main_menu: MainMenu
+var gamepad: GamepadInput
 var departure: BayDeparture
 var skylab_menu: SkylabMenu
 ## Docked at the station console. Launching releases any held flight hint.
@@ -437,6 +438,9 @@ func setup_console() -> void:
 	menu_layer.add_child(main_menu)
 	main_menu.visibility_changed.connect(update_sector_rendering)
 	update_sector_rendering()
+	# Added after every menu, so it reads controller events before them.
+	gamepad = GamepadInput.new(self)
+	add_child(gamepad)
 	# Headless runs draw nothing, so only rendered clients warm the view.
 	if browser or DisplayServer.get_name() != "headless":
 		browser_warmup = BrowserWarmup.new()
@@ -595,7 +599,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("cycle_target"):
 		cycle_target()
 	if event.is_action_pressed("select_target"):
-		pick_target(event.position if event is InputEventMouseButton else get_viewport().get_mouse_position())
+		pick_target(event.position if event is InputEventMouseButton else aim_point())
 	if event.is_action_pressed("fire"):
 		if is_instance_valid(target) and target.alive:
 			auto_fire = not auto_fire
@@ -910,16 +914,33 @@ func validate_target() -> void:
 		auto_fire = false
 
 
+## Where a pilot without a cursor of their own aims: the centre of the view.
+func aim_point() -> Vector2:
+	return get_viewport().get_visible_rect().get_center() if GamepadInput.active else get_viewport().get_mouse_position()
+
+
 func cycle_target(screen_position: Vector2 = Vector2.INF) -> void:
-	var camera := player.camera
+	if GamepadInput.active and screen_position == Vector2.INF:
+		gamepad.cycle_target()
+		return
 	var viewport := get_viewport()
 	var cursor := viewport.get_mouse_position() if screen_position == Vector2.INF else screen_position
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cursor = viewport.get_visible_rect().get_center()
+	var nearest := nearest_target(cursor)
+	# Pressing Tab again over the same enemy must not interrupt its fire intent.
+	if nearest != null and nearest != target:
+		select_target(nearest)
+
+
+## The visible contact closest to a screen point, leaving out any in `skipped`.
+func nearest_target(cursor: Vector2, skipped: Array[Alien] = []) -> Alien:
+	var camera := player.camera
+	var viewport := get_viewport()
 	var nearest: Alien = null
 	var nearest_distance: float = INF
 	for enemy: Alien in aliens.values():
-		if not target_available(enemy) or camera.is_position_behind(enemy.global_position):
+		if enemy in skipped or not target_available(enemy) or camera.is_position_behind(enemy.global_position):
 			continue
 		var enemy_screen_position := camera.unproject_position(enemy.global_position)
 		if not viewport.get_visible_rect().has_point(enemy_screen_position):
@@ -928,9 +949,7 @@ func cycle_target(screen_position: Vector2 = Vector2.INF) -> void:
 		if distance < nearest_distance:
 			nearest = enemy
 			nearest_distance = distance
-	# Pressing Tab again over the same enemy must not interrupt its fire intent.
-	if nearest != null and nearest != target:
-		select_target(nearest)
+	return nearest
 
 
 func select_target(ship: SpaceShip) -> void:
@@ -1003,7 +1022,10 @@ func respawn_player() -> void:
 
 func read_flight_movement(delta: float) -> Vector3:
 	var movement := player.read_movement()
-	if movement != Vector3.ZERO or player.steering:
+	var look := GamepadInput.look()
+	if look != Vector2.ZERO:
+		player.turn(look * delta)
+	if movement != Vector3.ZERO or player.steering or look != Vector2.ZERO:
 		autopilot.cancel()
 	if autopilot.enabled:
 		return autopilot.command(delta)

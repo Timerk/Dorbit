@@ -301,8 +301,13 @@ func handle_mouse(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if steering else Input.MOUSE_MODE_VISIBLE
 	if event is InputEventMouseMotion and steering:
 		# Screen-relative motion is unaffected by viewport stretch or resolution.
-		pending_look -= event.screen_relative * mouse_sensitivity
-		pending_look.y = clampf(rotation.x + pending_look.y, -1.48, 1.48) - rotation.x
+		turn(event.screen_relative * mouse_sensitivity)
+
+
+## Queue a turn in radians, right and down positive, for apply_look() to ease in.
+func turn(amount: Vector2) -> void:
+	pending_look -= amount
+	pending_look.y = clampf(rotation.x + pending_look.y, -1.48, 1.48) - rotation.x
 
 
 func release_mouse() -> void:
@@ -316,11 +321,11 @@ func fly(delta: float) -> void:
 
 
 func read_movement() -> Vector3:
-	return Vector3(
+	return (Vector3(
 		Input.get_axis("strafe_left", "strafe_right"),
 		Input.get_axis("move_down", "move_up"),
 		Input.get_axis("forward", "backward")
-	).limit_length()
+	) + GamepadInput.movement()).limit_length()
 
 
 func thrust_multiplier() -> float:
