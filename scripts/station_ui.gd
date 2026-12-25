@@ -670,7 +670,7 @@ static func can_open(sector: Sector, fitting: bool = false) -> bool:
 	if not sector.session.active or sector.session.combat.inventory.is_empty():
 		sector.notify("Equipment is available on a persistent dedicated server.")
 		return false
-	var reason := sector.station_blocker("to change equipment") if fitting else sector.menu_blocker()
+	var reason := sector.station_blocker("to refit") if fitting else sector.menu_blocker()
 	if not reason.is_empty():
 		sector.notify(reason)
 		return false
@@ -682,4 +682,4 @@ static func blocker(sector: Sector, fitting: bool = false) -> String:
 		return offline_blocker()
 	if sector.session.combat.station_pending:
 		return "Waiting for server..."
-	return sector.station_blocker("to change equipment") if fitting else sector.menu_blocker()
+	return sector.station_blocker("to refit") if fitting else sector.menu_blocker()

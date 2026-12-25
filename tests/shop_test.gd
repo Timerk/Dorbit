@@ -306,7 +306,7 @@ func run() -> void:
 	var hangar := client.equipment_menu
 	hangar.select_item("starter-laser")
 	await settle()
-	check(hangar.visible and hangar.remove_button.disabled and hangar.status.text == "Move within 120 m of Outpost 01 to change equipment.", "The hangar opens in flight but explains where equipment can change")
+	check(hangar.visible and hangar.remove_button.disabled and hangar.status.text == "Move within 120 m of Outpost 01 to refit.", "The hangar opens in flight but explains where equipment can change")
 	await capture(client, "hangar-in-flight")
 	await press(client, KEY_B)
 	client.player.position = Sector.SPAWN_POSITION

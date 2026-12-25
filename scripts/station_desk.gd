@@ -22,7 +22,7 @@ func station_request(id: int, sequence: int, action: String, subject: String, sh
 	var active_ship: Pilot = session.ships[id]
 	var blocker := session.sector.menu_blocker(active_ship)
 	if action in FITTING_ACTIONS:
-		blocker = session.sector.station_blocker("to change equipment", active_ship)
+		blocker = session.sector.station_blocker("to refit", active_ship)
 	elif action == "story_deliver" or (action == "side_quest" and ship in ["1", "2"]):
 		blocker = session.sector.station_blocker("to complete this quest", active_ship)
 	var pilot_id := session.pilot_ids[id]
