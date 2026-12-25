@@ -147,7 +147,7 @@ func check_inventory_layout(client: Sector, fitted_lasers: int) -> void:
 	check(not fitting.selection_cue.visible, "Destination previews have the full feedback row")
 	check(fitting.preview.text.contains("After install") and fitting.selected_item == "layout-0", "Keyboard focus previews the destination without moving the selection")
 	var damage := fitting.comparisons["damage"]
-	var volley := "%d to %d" % [65 * fitted_lasers, 65 * (fitted_lasers + 1)]
+	var volley := "%d → %d" % [65 * fitted_lasers, 65 * (fitted_lasers + 1)]
 	check(damage.is_visible_in_tree() and damage.text == volley and not fitting.stat_values["damage"].visible, "Damage compares the current and proposed volley in place")
 	check(fitting.stat_values["shield"].get_global_rect() == shield_cell and fitting.trade_button.get_global_rect() == controls, "A proposal leaves other columns and actions in place")
 	check(fitting.slot_headers["laser"].text.ends_with("%d / 4" % fitted_lasers) and fixture["items"]["layout-0"]["ship"] == "", "Only committed items count toward capacity")
@@ -178,10 +178,10 @@ func check_inventory_layout(client: Sector, fitted_lasers: int) -> void:
 	check(not damage.visible and fitting.preview.text.is_empty(), "Deselecting restores current stats immediately")
 	fitting.select_item("layout-4")
 	fitting.inspect_tile(fitting.slots["generator3"])
-	check(fitting.comparisons["shield"].text == "1,000 to 4,200" and fitting.stat_notes["shield"].text == "40 to 63% absorbed" and fitting.preview.text.contains("6.25%"), "A mixed shield preview uses capacity-weighted absorption and regeneration")
+	check(fitting.comparisons["shield"].text == "1,000 → 4,200" and fitting.stat_notes["shield"].text == "40 → 63% absorbed" and fitting.preview.text.contains("6.25%"), "A mixed shield preview uses capacity-weighted absorption and regeneration")
 	fitting.select_item("layout-5")
 	fitting.inspect_tile(fitting.slots["generator3"])
-	check(fitting.comparisons["speed"].text == "41 to 51 m/s" and fitting.stat_notes["speed"].text == "83 to 93 m/s boost", "Engine proposals show both speeds")
+	check(fitting.comparisons["speed"].text == "41 → 51 m/s" and fitting.stat_notes["speed"].text == "83 → 93 m/s boost", "Engine proposals show both speeds")
 	fitting.select_item("layout-0")
 	fitting.inspect_tile(destination)
 	fitting.set_filter("shield")
@@ -189,7 +189,7 @@ func check_inventory_layout(client: Sector, fitted_lasers: int) -> void:
 	await screenshot(client, "equipment-inventory-filter")
 	fitting.set_filter("all")
 	var payload := {"equipment_item": "starter-engine", "screen": fitting}
-	check(fitting.can_drop(payload, "") and fitting.comparisons["speed"].text == "41 to 33 m/s", "Dragging to inventory previews the fitted engine's removal")
+	check(fitting.can_drop(payload, "") and fitting.comparisons["speed"].text == "41 → 33 m/s", "Dragging to inventory previews the fitted engine's removal")
 	fitting.notification(Node.NOTIFICATION_DRAG_END)
 	check(fitting.preview.text.is_empty() and not fitting.comparisons["speed"].visible, "Cancelling a drag restores cruise speed")
 	combat.station_pending = true
@@ -220,15 +220,19 @@ func check_inventory_layout(client: Sector, fitted_lasers: int) -> void:
 	await settle()
 	fitting.select_item("layout-1")
 	fitting.inspect_tile(fitting.slots["generator15"])
-	for viewport_size: Vector2i in [Vector2i(2560, 1440), Vector2i(960, 600)]:
+	for viewport_size: Vector2i in [Vector2i(2560, 1440), Vector2i(1920, 1080), Vector2i(1440, 900), Vector2i(960, 600)]:
 		client.get_viewport().size = viewport_size
 		await settle()
+		for tile: EquipmentTile in fitting.slots.values():
+			check(fittings.get_global_rect().grow(1).encloses(tile.get_global_rect()), "Longspan %s fits without scrolling at %s" % [tile.slot, viewport_size])
+		check(fitting.stat_deltas["shield"].text == "+1,000", "The proposed increase has a signed, grouped delta")
 		var line := fitting.comparisons["shield"]
-		var width := StationUi.BOLD.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.get_theme_font_size("font_size")).x
-		check(line.is_visible_in_tree() and line.text == "121,000 to 122,000" and width <= line.size.x, "Six-digit shield changes fit the stat cell at %s" % viewport_size)
+		check(line.before.get_theme_color("font_color") == StationUi.MUTED and line.after.get_theme_color("font_color") == FlightHud.INK and fitting.stat_deltas["shield"].get_theme_color("font_color") == FlightHud.GREEN, "Only the proposed delta uses the gain color")
+		var width := StationUi.BOLD.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.before.get_theme_font_size("font_size")).x
+		check(line.is_visible_in_tree() and line.text == "121,000 → 122,000" and width <= line.size.x, "Six-digit shield changes fit the stat cell at %s" % viewport_size)
 	fitting.select_item("expander")
 	fitting.inspect_tile(fitting.slots["extra1"])
-	check(fitting.comparisons["cargo"].text == "1500 to 3000" and fitting.stat_notes["cargo"].text == "%d used" % CargoResources.units(client.cargo), "A cargo proposal retains the current load")
+	check(fitting.comparisons["cargo"].text == "1,500 → 3,000" and fitting.stat_notes["cargo"].text == "%d used" % CargoResources.units(client.cargo), "A cargo proposal retains the current load")
 	fitting.select_item("")
 	combat.inventory = committed
 	await settle()
@@ -270,7 +274,7 @@ func check_quick_equip() -> void:
 	check(combat.inventory["revision"] == 10 and fitting.slots["laser2"].item_id == "purchase-1", "Rapid Shift-clicks commit once into the first empty laser slot")
 	check(is_instance_valid(original_slot) and original_slot == fitting.slots["laser2"], "The server reply preserves controls when the slot layout is unchanged")
 	fitting.remove_button.mouse_entered.emit()
-	check(fitting.preview.text.contains("After removal") and fitting.comparisons["damage"].text == "130 to 65", "Inspecting Remove previews the decrease in place")
+	check(fitting.preview.text.contains("After removal") and fitting.comparisons["damage"].text == "130 → 65", "Inspecting Remove previews the decrease in place")
 	fitting.remove_button.mouse_exited.emit()
 	check(fitting.preview.text.is_empty() and fitting.stat_values["damage"].visible and not fitting.comparisons["damage"].visible, "Leaving Remove restores the item detail and damage")
 	check(fitting.slot_headers["laser"].text.ends_with("2 / 4") and not fitting.slots["laser2"].is_target, "Fitted capacity and destination markers follow the server reply")

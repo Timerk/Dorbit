@@ -4,11 +4,12 @@ extends Control
 ## Module regions, leader endpoints and label anchors share the image's own
 ## normalized coordinates, so every window shape maps them through one rect.
 
+const SPACE = preload("res://assets/sector/nebula-panorama.png")
 const SCENE = preload("res://assets/ui/skylab/station.png")
 ## The fit may crop at most this share of the image width from each side, and
 ## never its height, so wide browser windows keep the solar wings and spire.
 const SIDE_CROP := 0.03
-const FEATHER := 64.0
+const FEATHER := 0.185
 ## Clicks this close to a module's region still select it.
 const PADDING := 4.0
 ## Matches the starfield at the image edges, so the side bars read as space.
@@ -22,7 +23,7 @@ const REGIONS := {
 	"xeno": Rect2(.725, .49, .105, .15), "sepromRefinery": Rect2(.60, .64, .13, .125),
 }
 const POSITIONS := {
-	"solar": Vector2(.69, .15), "basic": Vector2(.50, .75),
+	"solar": Vector2(.31, .135), "basic": Vector2(.50, .75),
 	"storage": Vector2(.32, .69), "transport": Vector2(.20, .84),
 	"prometiumCollector": Vector2(.33, .275), "enduriumCollector": Vector2(.33, .405), "terbiumCollector": Vector2(.33, .535),
 	"prometidRefinery": Vector2(.635, .30), "duraniumRefinery": Vector2(.635, .43),
@@ -32,15 +33,16 @@ const POSITIONS := {
 ## -1 places the label left of the point, 1 to its right. Labels sit in empty
 ## space beside their module, clear of every other module.
 const CAPTIONS := {
-	"solar": [Vector2(.78, .12), 1], "basic": [Vector2(.53, .93), 1],
-	"storage": [Vector2(.245, .64), -1], "transport": [Vector2(.30, .935), -1],
-	"prometiumCollector": [Vector2(.27, .265), -1], "enduriumCollector": [Vector2(.27, .395), -1],
-	"terbiumCollector": [Vector2(.27, .525), -1], "prometidRefinery": [Vector2(.71, .265), 1],
-	"duraniumRefinery": [Vector2(.71, .375), 1], "promeriumRefinery": [Vector2(.71, .45), 1],
-	"xeno": [Vector2(.745, .67), 1], "sepromRefinery": [Vector2(.745, .76), 1],
+	"solar": [Vector2(.205, .128), -1], "basic": [Vector2(.595, .943), 1],
+	"storage": [Vector2(.205, .685), -1], "transport": [Vector2(.26, .943), 1],
+	"prometiumCollector": [Vector2(.205, .275), -1], "enduriumCollector": [Vector2(.205, .405), -1],
+	"terbiumCollector": [Vector2(.205, .535), -1], "prometidRefinery": [Vector2(.777, .205), 1],
+	"duraniumRefinery": [Vector2(.777, .322), 1], "promeriumRefinery": [Vector2(.777, .438), 1],
+	"xeno": [Vector2(.777, .705), 1], "sepromRefinery": [Vector2(.777, .82), 1],
 }
 var texture: Texture2D = SCENE
 var connectors: Dictionary = {}
+var leader_alpha: Dictionary[String, float] = {}
 var selected := ""
 
 
@@ -112,26 +114,48 @@ func _draw() -> void:
 	if shown.has_area():
 		var scale_factor := texture.get_size() / bounds.size
 		draw_texture_rect_region(texture, shown, Rect2((shown.position - bounds.position) * scale_factor, shown.size * scale_factor))
-		# Blend the image into the side or top bars instead of a hard seam.
-		var clear := Color(BACKDROP, 0)
-		if bounds.position.x > 0:
-			feather(Vector2(shown.position.x, shown.position.y), Vector2(FEATHER, 0), Vector2(0, shown.size.y), clear)
-			feather(Vector2(shown.end.x, shown.position.y), Vector2(-FEATHER, 0), Vector2(0, shown.size.y), clear)
-		if bounds.position.y > 0:
-			feather(Vector2(shown.position.x, shown.position.y), Vector2(0, FEATHER), Vector2(shown.size.x, 0), clear)
-			feather(Vector2(shown.position.x, shown.end.y), Vector2(0, -FEATHER), Vector2(shown.size.x, 0), clear)
+		if bounds.position.x > 0.5:
+			blend_space(view, Vector2.RIGHT, bounds.position.x)
+		if bounds.position.y > 0.5:
+			blend_space(view, Vector2.DOWN, bounds.position.y)
 	for id: String in connectors:
+		var opacity := float(leader_alpha.get(id, 1.0))
+		if opacity == 0:
+			continue
 		var start: Vector2 = connectors[id]
 		var end := point(id)
 		var direction := 1.0 if end.x > start.x else -1.0
 		var elbow := Vector2(start.x + direction * 18, start.y)
 		var tint := StationUi.AMBER if id == selected else Color("7d909d", .75)
+		tint.a *= opacity
 		draw_polyline(PackedVector2Array([start, elbow, end]), tint, 1.0, true)
-		draw_circle(end, 2.4, StationUi.AMBER)
+		draw_circle(end, 2.4, Color(StationUi.AMBER, opacity))
 		if id == selected: draw_arc(end, 16, 0, TAU, 48, StationUi.AMBER, 1.2, true)
 
 
-## Fades from the bar colour at edge to transparent depth pixels inward.
-func feather(edge: Vector2, depth: Vector2, length: Vector2, clear: Color) -> void:
-	draw_polygon(PackedVector2Array([edge, edge + length, edge + length + depth, edge + depth]),
-		PackedColorArray([BACKDROP, BACKDROP, clear, clear]))
+## Continue the sky across the margins, feathering over the painted edges.
+## Sample one aspect-preserving crop so wide views never repeat the rocks.
+func blend_space(view: Rect2, axis: Vector2, gap: float) -> void:
+	var extent := SPACE.get_size()
+	extent *= maxf(view.size.x / extent.x, view.size.y / extent.y)
+	var origin := (view.size - extent) * 0.5
+	var across := view.size * Vector2(axis.y, axis.x)
+	var tint := Color("394452")
+	var feather := (view.size.dot(axis) - 2 * gap) * FEATHER
+	for side: float in [1.0, -1.0]:
+		var edge := Vector2.ZERO if side > 0 else view.size * axis
+		var seam := edge + axis * side * gap
+		var outside := edge
+		var from := tint
+		# Ease the outer sky into the illustration before reaching the machinery.
+		for index in 9:
+			var t := index / 8.0
+			var inside := seam + axis * side * feather * t
+			var to := Color(tint, 1.0 - smoothstep(0, 1, t))
+			var points := PackedVector2Array([outside, outside + across, inside + across, inside])
+			var uv := PackedVector2Array()
+			for point: Vector2 in points:
+				uv.append((point - origin) / extent)
+			draw_polygon(points, PackedColorArray([from, from, to, to]), uv, SPACE)
+			from = to
+			outside = inside

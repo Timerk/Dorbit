@@ -62,9 +62,9 @@ func run() -> void:
 		"The condition bar shows the starter's full retained hull")
 	var launcher: Label = hangar.slot_headers["launcher"]
 	var lasers: Label = hangar.slot_headers["laser"]
-	check(launcher.is_visible_in_tree() and launcher.text.split(" ", false) == PackedStringArray(["LAUNCHERS", "0", "/", "1"]),
+	check(launcher.is_visible_in_tree() and launcher.get_parent().get_child(0).text == "LAUNCHER" and launcher.text == "0 / 1",
 		"The starter shows one available launcher slot and none fitted (%s)" % launcher.text)
-	check(lasers.is_visible_in_tree() and lasers.text.split(" ", false) == PackedStringArray(["LASERS", "1", "/", "4"]),
+	check(lasers.is_visible_in_tree() and lasers.get_parent().get_child(0).text == "LASERS" and lasers.text == "1 / 4",
 		"The starter shows its fitted laser against total capacity (%s)" % lasers.text)
 	check(StationUi.count(1, "extra slot") == "1 extra slot" and StationUi.count(2, "extra slot") == "2 extra slots", "Counts pluralise their noun")
 

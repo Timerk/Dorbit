@@ -5,7 +5,6 @@ extends MarginContainer
 signal back
 
 const COLUMNS := ["RESOURCE", "NOW", "MADE", "USED", "NET", "IN 24H", "FIRST FULL", "FIRST EMPTY"]
-const GAIN := Color("79dcbd")
 const NAME_WIDTH := 187
 
 var selected := ""
@@ -52,7 +51,7 @@ func _ready() -> void:
 	details_button = StationUi.button(line, "", func(): _set_details(details_button.button_pressed))
 	details_button.toggle_mode = true
 	details_button.custom_minimum_size.x = 138
-	back_button = StationUi.button(line, "Back to modules", back.emit)
+	back_button = StationUi.button(line, "BACK TO MODULES", back.emit)
 	for button: Button in [back_button, details_button]:
 		StationUi.inspection_cursor(button)
 		button.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -114,7 +113,7 @@ func _ready() -> void:
 	_advice.add_theme_font_override("font", StationUi.BOLD)
 	_reason = StationUi.text(guidance, "", 18, StationUi.MUTED)
 	chain.add_child(HSeparator.new())
-	StationUi.heading(chain, "PRODUCTION CHAIN   /   PER UNIT", 16, StationUi.AMBER)
+	UiKit.section(chain, "Production chain", "PER UNIT", StationUi.AMBER)
 	_inputs = _link_row(chain, "Inputs")
 	_outputs = _link_row(chain, "Feeds")
 	var note := StationUi.text(body, "Estimates include scheduled upgrades and robot changes. New orders can change the forecast.", 17, StationUi.MUTED)
@@ -155,7 +154,7 @@ func _set_details(expanded: bool) -> void:
 	for control in _summary_columns: control.visible = not expanded
 	for control in _detail_columns: control.visible = expanded
 	details_button.set_pressed_no_signal(expanded)
-	details_button.text = "Summary" if expanded else "Details"
+	details_button.text = "SUMMARY" if expanded else "DETAILS"
 	if _timer.is_stopped(): _state.text = "—   NOT WITHIN 24H    " if expanded else ""
 	if is_visible_in_tree() and buttons.has(selected):
 		MenuMotion.fade_in(buttons[selected].get_parent(), MenuMotion.CARD_FADE, 0, MenuMotion.CARD_ALPHA)
@@ -264,12 +263,12 @@ func _publish() -> void:
 		var row: Dictionary = result.rows[ore]
 		var net := int(row["made"]) - int(row["used"])
 		var labels: Array = cells[ore]
-		labels[0].text = StationShop.credits_text(result.source["inventory"][ore])
-		labels[1].text = StationShop.credits_text(row["made"])
-		labels[2].text = StationShop.credits_text(row["used"])
-		labels[3].text = ("+" if net > 0 else "-" if net < 0 else "") + StationShop.credits_text(absi(net))
-		labels[3].add_theme_color_override("font_color", GAIN if net > 0 else StationUi.AMBER if net < 0 else StationUi.MUTED)
-		labels[4].text = StationShop.credits_text(row["stock"])
+		labels[0].text = UiKit.number(result.source["inventory"][ore])
+		labels[1].text = UiKit.number(row["made"])
+		labels[2].text = UiKit.number(row["used"])
+		labels[3].text = ("+" if net > 0 else "-" if net < 0 else "") + UiKit.number(absi(net))
+		labels[3].add_theme_color_override("font_color", FlightHud.GREEN if net > 0 else StationUi.AMBER if net < 0 else StationUi.MUTED)
+		labels[4].text = UiKit.number(row["stock"])
 		labels[4].add_theme_font_override("font", StationUi.BOLD)
 		labels[5].text = _eta(row["full"])
 		labels[6].text = _eta(row["empty"])
@@ -324,14 +323,14 @@ func _show_detail() -> void:
 	if result == null: return
 	var row: Dictionary = result.rows[selected]
 	_title.add_theme_color_override("font_color", CargoResources.TYPES[selected]["color"])
-	_title.text += "   ·   Peak " + StationShop.credits_text(row["hourly"].max())
+	_title.text += "   ·   Peak " + UiKit.number(row["hourly"].max())
 	var module: Dictionary = result.source["modules"][row["plant"]]
-	_detail.text = "%s Lv %d  ·  Capacity %s" % [Skylab.MODULES[row["plant"]], module["level"], StationShop.credits_text(result.source["capacities"][selected])]
+	_detail.text = "%s Lv %d  ·  Capacity %s" % [Skylab.MODULES[row["plant"]], module["level"], UiKit.number(result.source["capacities"][selected])]
 	if module["upgrade"] != null:
 		_detail.text += "  ·  Lv %d in %s" % [module["upgrade"]["targetLevel"], SkylabMenu.duration(module["upgrade"]["finishesAt"] - result.source["server_time"])]
 	for index in _milestones.size():
 		var hour: int = [1, 6, 12, 24][index]
-		_milestones[index].text = "%dh   %s" % [hour, StationShop.credits_text(row["hourly"][hour])]
+		_milestones[index].text = "%dh   %s" % [hour, UiKit.number(row["hourly"][hour])]
 	var advice := result.advice(selected).split("\n", false, 1)
 	_advice.text = advice[0]
 	_advice.add_theme_color_override("font_color", StationUi.AMBER if not result.limit(selected).is_empty() or not module["enabled"] or module["missing_power"] > 0 else FlightHud.INK)
@@ -340,7 +339,7 @@ func _show_detail() -> void:
 	if row["low"] > 0 and row["empty"] < 0:
 		notes.append("Below one batch (%d) in %s." % [row["batch"], SkylabMenu.duration(row["low"])])
 	if selected in [SkylabForecast.SUN, SkylabForecast.CHALK]:
-		notes.append("Catalyst used · %s virtual, %s stored." % [StationShop.credits_text(result.virtual_used), StationShop.credits_text(result.rows[SkylabForecast.CHALK]["used"])])
+		notes.append("Catalyst used · %s virtual, %s stored." % [UiKit.number(result.virtual_used), UiKit.number(result.rows[SkylabForecast.CHALK]["used"])])
 	_reason.text = "  ".join(notes)
 	_reason.visible = not notes.is_empty()
 
