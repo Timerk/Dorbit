@@ -157,6 +157,8 @@ func check_arrival() -> void:
 	var player := sector.player
 	var travel := hud.arrival
 	check(travel.threat(0) == "Home station", "Home is identified by its station role in both travel readouts")
+	check(travel.threat(SectorMaps.LAST_LIGHT) == "Tier 4  /  Needles, Grafters and the Custodian",
+		"M5 uses its connected-sector tier and threat despite its later network ID")
 	sector.set_paused(false)
 	player.position = SectorMaps.gate_position(0, 1)
 	player.radiation_exposure = 0.0
@@ -181,7 +183,7 @@ func check_arrival() -> void:
 	travel.update(hud, travel.PROMPT_TIME, true)
 	check(travel.progress == 0, "Leaving a gate clears the prompt")
 	sector.settings.reduce_motion = true
-	for destination in [1, 0, 4, 0]:
+	for destination in [1, 3, SectorMaps.LAST_LIGHT, 3, 1, 0, 4, 0]:
 		var source := sector.map_id
 		player.map_id = destination
 		player.position = SectorMaps.arrival(destination, source)

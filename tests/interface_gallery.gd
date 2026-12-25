@@ -9,7 +9,7 @@ extends "res://tests/encounter_test.gd"
 ## --ui-part=menus|flight|maps   one part of the tour (default: all)
 
 const OUTPUT := "res://build/validation/interface"
-const ENCOUNTERS := ["arrival-title", "arrival-title-reduced", "arrival-title-home-reduced",
+const ENCOUNTERS := ["arrival-title", "arrival-title-reduced", "arrival-title-home-reduced", "arrival-title-m5",
 		"combat-hud", "combat-hud-stacked", "gate-arena", "gate-arena-sealed", "rescue"]
 
 var tag := "review"
@@ -322,7 +322,8 @@ func tour_maps() -> void:
 		var code := SectorMaps.code(map).to_lower()
 		var bright := "flight-hud-" + code
 		var backdrop := map in [0, 1, 3] and wanted(bright)
-		if not backdrop and not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
+		var last_light := map == 3 and wanted("gate-prompt-m4-to-m5")
+		if not last_light and not backdrop and not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code]):
 			continue
 		sector.set_paused(false)
 		sector.player.map_id = map
@@ -348,6 +349,14 @@ func tour_maps() -> void:
 			sector.player.position = gate + (origin - gate).normalized() * 430.0
 			sector.player.look_at(gate if map != 1 else origin)
 			await capture(bright)
+		if last_light:
+			gate = SectorMaps.gate_position(map, SectorMaps.LAST_LIGHT)
+			sector.player.position = gate + (origin - gate).normalized() * 44.0
+			sector.player.look_at(gate)
+			navigation.waypoint_key = "gate%d" % SectorMaps.LAST_LIGHT
+			await capture("gate-prompt-m4-to-m5")
+			check(sector.hud.arrival.destination == SectorMaps.LAST_LIGHT and sector.hud.arrival.prompt_rect.has_area(), "The M4 gate offers Last Light")
+			navigation.waypoint_key = "gate%d" % destination
 		sector.player.position = origin + Vector3(300, 60, 420)
 		sector.player.look_at(origin)
 		await wait(0.2)
@@ -411,17 +420,17 @@ func tour_encounters() -> void:
 		sector.objective_stage = 1
 		await process_frame
 		await process_frame
-	for label: String in ["arrival-title", "arrival-title-reduced", "arrival-title-home-reduced"]:
+	for label: String in ["arrival-title", "arrival-title-reduced", "arrival-title-home-reduced", "arrival-title-m5"]:
 		if not wanted(label):
 			continue
-		var source := 1 if label.contains("home") else 0
+		var source := 3 if label.ends_with("m5") else (1 if label.contains("home") else 0)
 		player.map_id = source
 		sector.activate_map(source)
 		await process_frame
 		await process_frame
 		var reduced := sector.settings.reduce_motion
 		sector.settings.reduce_motion = label.ends_with("reduced")
-		player.map_id = 1 - source
+		player.map_id = SectorMaps.LAST_LIGHT if source == 3 else 1 - source
 		player.position = SectorMaps.arrival(player.map_id, source)
 		sector.session.finish_local_jump()
 		player.camera.fov = fov

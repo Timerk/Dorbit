@@ -187,12 +187,22 @@ func draw_prompt(hud: FlightHud, point: Vector2, width: float) -> float:
 		label = "!  " + label
 	var lead := FlightHud.title_font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 12
 	hud.title_at(Vector2(left, top + 28), label, 15, action)
-	hud.title_at(Vector2(left + lead, top + 28), SectorMaps.MAPS[destination]["name"].to_upper(), 23, accent, room - lead)
+	var name_room := room - lead
+	var detail := "Clear the wave to leave" if sealed else threat(destination)
 	if not GalaxyGates.is_arena(hud.sector.map_id):
 		var safe := "GATE PROTECTED"
 		var safe_width := FlightHud.label_font.get_string_size(safe, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		hud.label_at(Vector2(rect.end.x - 14 - safe_width, top + 50), safe, 12, FlightHud.GREEN)
-		room -= safe_width + 10
-	hud.text_at(Vector2(left, top + 50), "Clear the wave to leave" if sealed else threat(destination), 16, FlightHud.INK, room)
+		# Last Light and long bindings can need the entire second line.
+		# Keep the gate state beside the name when the threat would clip.
+		if FlightHud.fit_pixels(detail, 16, room - safe_width - 10) < 14:
+			safe = "PROTECTED"
+			safe_width = StationUi.FONT.get_string_size(safe, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			hud.text_at(Vector2(rect.end.x - 14 - safe_width, top + 28), safe, 13, FlightHud.GREEN)
+			name_room -= safe_width + 10
+		else:
+			hud.label_at(Vector2(rect.end.x - 14 - safe_width, top + 50), safe, 12, FlightHud.GREEN)
+			room -= safe_width + 10
+	hud.title_at(Vector2(left + lead, top + 28), SectorMaps.MAPS[destination]["name"].to_upper(), 23, accent, name_room)
+	hud.text_at(Vector2(left, top + 50), detail, 16, FlightHud.INK, room)
 	hud.fade = previous
 	return rect.size.y + 8 if placed else 0.0
