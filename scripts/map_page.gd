@@ -329,9 +329,11 @@ func refresh_frame() -> void:
 	var tab := navigation.tabs.current_tab
 	var map := navigation.sector.map_id
 	navigation.reset_button.visible = tab == 0
-	# The title repeats its tab; the line above it says where the pilot is.
-	StationUi.set_text(title, TITLES[tab])
-	StationUi.set_text(kicker, "%s  /  %s" % [SectorMaps.code(map), SectorMaps.MAPS[map]["name"].get_slice(" / ", 1).to_upper()])
+	# The chart is headed by the place it shows, the other pages by their tab.
+	# The line above carries the other half.
+	var place: String = SectorMaps.MAPS[map]["name"].get_slice(" / ", 1).to_upper()
+	StationUi.set_text(title, place if tab == 0 else TITLES[tab])
+	StationUi.set_text(kicker, "%s  /  %s" % ([TITLES[tab], SectorMaps.code(map)] if tab == 0 else [SectorMaps.code(map), place]))
 	var keys := [GameSettings.binding_text("sector_map"), GameSettings.binding_text("pause_game")]
 	for index in 2:
 		StationUi.set_text(close_keys[index], keys[index].to_upper())

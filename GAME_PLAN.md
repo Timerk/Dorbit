@@ -1906,7 +1906,7 @@ Arrival stops movement, faces inward and clears targeting, automatic fire,
 autopilot, steering and loaded launcher rounds. Spent rockets from the previous
 flight cannot hit after transfer. Leaving a map removes its damage contributions.
 
-M opens Local sector and Connected maps tabs, each titled like its tab. The local
+M opens Local sector and Connected maps tabs. The first is headed by the sector's name. The local
 chart's range rings measure from the pilot's ship and stop at the flight limit,
 which stays centred on the sector. Contacts that would cover each other are drawn
 apart with a leader to their true position. Inside a gate arena the contact list

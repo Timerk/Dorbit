@@ -59,8 +59,9 @@ icon set, drawn by one function. Shape carries the meaning; colour supports it.
 
 - The map is a full-screen console page rather than a small dialog. The chart is
   the subject; the contact list is grouped (places, objectives, hostiles, pilots).
-- Each map page is titled like its tab: Local sector, Connected maps, Discovery
-  journal. The line above names the sector the pilot is in. The footer lists only
+- The sector chart is headed by the sector's name, with its tab and code above.
+  Connected maps and Discovery journal are titled like their tabs, with the
+  pilot's sector above. The footer lists only
   input that works on the open page.
 - The sector map is a place: its plate art tints the ground and height stems reach
   that plane. The amber flight limit is centred on the sector, is the strongest line
