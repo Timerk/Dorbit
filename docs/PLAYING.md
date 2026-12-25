@@ -418,12 +418,19 @@ Blender is only required to regenerate assets, not to run, build or deploy the g
 
 ## Navigation and radiation
 
-The shared universe now has four maps: **M1 / Outpost 01** (the existing station),
-**M2 / Outer Patrol**, **M3 / Debris Fields** and **M4 / Frontier**. Gates connect
-M1–M2, M2–M3, M2–M4 and M3–M4 in both directions. All maps are open from the start.
-M2 has Skirmishers and Raiders, M3 Marauders and Wardens, and M4 Ravagers and
-Overlords, with increasingly strong encounters and rewards. New aliens use simple
-colored models while combat and loot balance are tested.
+Five sectors are open from the start. Fly from **M1 / Outpost 01** to
+**M2 / Outer Patrol**. From there you can reach both **M3 / Debris Fields**
+and **M4 / Frontier**, which also connect to each other. The Frontier has the
+only gate to **M5 / Last Light**. Every route works in both directions.
+M2 has Skirmishers and Raiders, M3 Marauders and Wardens, and M4 Ravagers
+and Overlords. Last Light is the hardest connected sector.
+
+On arrival in Last Light, the Orchard lies straight ahead. The central lane
+is clear for cruise. Two Needles sweep past your flanks on either side of
+the approach. Grafters guard the lifeboat racks. Keep hitting a Grafter once
+its shield breaks to slow its attacks. Below the keel, the Custodian opens
+its blades and turns amber two seconds before a three-shot burst. Boost
+beyond 270 m or get behind cover to interrupt it.
 
 Press **M**, then **Connected maps**, to see the network and your current map.
 Click another map to select the next gate on its route. Fly within **50 m** of
@@ -565,14 +572,14 @@ The granted stock covers a first research level, which also costs one of the pro
 
 ## Reclamation and surveys
 
-**C > Story** continues from Groundwork with 30 missions across five chapters.
+**C > Story** continues from Groundwork with 48 missions across eight chapters.
 The [briefing board](sector-art/mission-briefing.jpg) opens at your current
 mission. Select a completed row to reread the transmission and its closing line.
 Existing pilots resume at their saved step. The new chapters require playing each
-mission. All four sectors are open from the start, including for pilots just
+mission. All five sectors are open from the start, including for pilots just
 joining an advanced server.
 
-Vance, Brell and Sato speak over the radio while you fly. Open a menu to
+Vance, Brell, Sato and Vale speak over the radio while you fly. Open a menu to
 pause a briefing, then return to flight to hear the rest. An interceptor
 warning can interrupt the speaker. Your controls and mission timers keep
 working during dialogue. Read the transmission for rewards and key bindings.
@@ -599,12 +606,30 @@ lose contact. Silent listening missions don't call in reinforcements.
 | 4 · Ghost Fleet | M3 · Ashfall Shipyards | An empty berth and a disputed launch record |
 | 5 · The Choir | M4 · Meridian Relay | A human signal inside an alien transmission |
 | 6 · The Counterattack | Across the network | The cost of answering the signal |
+| 7 · Passenger Twenty | M1 to M5 | A missing name on the evacuation manifest |
+| 8 · The Orchard | M5 · Last Light | An ark that locked its own hatches |
+| 9 · First Rain | M4 and M5 | A tug full of comet ice and one call home |
+
+Pilots who finished **Clear to Depart** resume with **Night Shift**. On a
+speed run, hold forward thrust through the gold rings. Boost or engage
+cruise if your ship falls short of the speed on the mission card. You keep
+every successful crossing.
+
+Before you leave the Outpost in a larger ship, check your hull. Changing
+ships keeps your current hit points. Repair near the station to fill the
+extra capacity. In **Yellow Flag**, release cruise after the fifth collar
+and turn toward the quarantine float. Match its sideways motion and stay
+within 45 m for seven seconds. Watch for a Needle on the approach.
+
+For the last call, stop in the field and hold
+your nose on **Private** or **Public** for six seconds without firing.
+Turning away resets the timer. Your choice stays in the completed mission.
 
 On approach, look for the open ring of [Aegis Array](sector-art/aegis-array.webp),
 the twin rock clamps of [Kepler Excavation](sector-art/kepler-excavation.webp),
 the cranes below the flight path at [Ashfall Shipyards](sector-art/ashfall-shipyards.webp)
 and the paired violet cores of [Meridian Relay](sector-art/meridian-relay.webp).
-These flight views show all four facilities after restoration.
+These flight views show the four original facilities after restoration.
 
 Fly through route markers in order. When a rescue pod drifts, match its movement
 to stay in the scan field. For alignment, turn the nose toward **AIM**. For silent
@@ -614,7 +639,7 @@ alignment interrupts a scan.
 **N** opens the [discovery journal](sector-art/discovery-journal.webp) in flight. Choose the first unidentified signal,
 set a waypoint and press **P**. Hold inside the violet field for three seconds
 within 42 m. The journal and flight prompt tell you whether to brake to 15 m/s,
-aim at the source or drift quietly. Each of the 16 personal records pays credits
+aim at the source or drift quietly. Each of the 20 personal records pays credits
 and 1 RP, with a second RP for the last record in each sector. One record can
 point to the next. You can also find signals out of order by passing within
 680 m, or 1,050 m when Aegis is operational.
@@ -623,19 +648,20 @@ point to the next. You can also find signals out of order by passing within
 sector, choose **Trace a lost memory**. Autopilot takes you to the search
 area. Check the clue, watch the distance readout and fly through the spinning
 gold fragments within 20 m. You can also stumble on them before you have
-a clue. Each of the four memories grants credits, 2 RP and a permanent
-5% reduction in Engineering credit fees, up to 20%. The discount belongs to
+a clue. Each of the five memories grants credits, 2 RP and a permanent
+5% reduction in Engineering credit fees, up to 25%. The discount belongs to
 the pilot and leaves material costs unchanged.
 
-**Rebuilding is shared.** Chapters 2 through 5 each start construction and then restore
-a facility. Watch its machinery and the matching hardware on Outpost 01 change.
+**Rebuilding is shared.** Chapters 2 through 5 each restore a facility.
+Watch its machinery and the matching hardware on Outpost 01 change.
+Chapters 8 and 9 restore the Orchard's local relay.
 When online, press **L** within 65 m of the facility or local beacon to jump
 between them out of combat. Use **J** for the separate gates between sectors.
 Each pilot keeps their own story, discoveries and rewards.
 
 After all four local discoveries and commissioning, select the facility in the
 journal to plot a repeatable assignment. Sample two sites and return to the hub.
-A full circuit pays 1 RP and 12,000 to 48,000 CR. Kepler, Ashfall and Meridian also
+A full circuit pays 1 RP and 12,000 to 60,000 CR. Kepler, Ashfall, Meridian and the Orchard also
 send refined stock to the Foundry up to available capacity. Every second circuit
 completed across the server jams that facility. Any pilot can restore service
 and earn a reward by holding within 42 m of its local beacon at 15 m/s or less
@@ -674,7 +700,10 @@ see what became of the bells. Resolve all three to unlock the final entry.
 
 ## Hunting contracts
 
-Press C at Outpost 01 to accept repeatable hunts: 3 Scouts for 900 credits, 2 Sentinels for 4,500, and 1 Heavy for 30,000. They also award 1, 2 and 4 research points. All three can run together, with one active run of each offer. The final qualifying kill automatically pays its reward in flight and clears that hunt. The board and flight HUD track all active hunts. C or Esc returns to flight.
+Press **C** at Outpost 01 to choose from twelve repeatable hunts. You can
+carry three different hunts at once. The board shows the sector, target,
+credit reward and research points for each. The final qualifying kill pays
+the reward in flight and frees the slot. C or Esc returns to flight.
 
 Accepting or abandoning a hunt requires the same position, speed and damage cooldown as repairs. Each eligible contributor earns a full kill of matching progress after acceptance, separately from split kill credits. Death preserves progress. Abandonment costs nothing and removes only the selected hunt. Completed or abandoned offers can be accepted again at the station. Counts and rewards need playtesting.
 

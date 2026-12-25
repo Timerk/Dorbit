@@ -1,6 +1,6 @@
 # Dorbit game requirements and development plan
 
-Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 30. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
+Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 31. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
 
 This document records the planning discussion. Proposed values and open questions are marked separately so they can be adjusted through playtesting.
 
@@ -139,6 +139,9 @@ After the enlarged alien models made fights feel cramped, the user requested lon
 | Warden | 255 m | 55 m | 285 m | 390 m | 22 m/s | 40 m/s |
 | Ravager | 260 m | 50 m | 295 m | 400 m | 30 m/s | 48 m/s |
 | Overlord | 270 m | 40 m | 310 m | 415 m | 18 m/s | 28 m/s |
+| Needle | 260 m | 50 m | 300 m | 430 m | 43 m/s | 64 m/s |
+| Grafter | 265 m | 45 m | 310 m | 420 m | 16 m/s | 32 m/s |
+| Custodian | 270 m | 40 m | 310 m | 415 m | 11 m/s | 24 m/s |
 
 Detection stays beyond each alien's weapon range, so aliens engage pilots before those pilots reach their weapon range, and pilot lasers still reach every detection radius. Playtesting found the original leashes, close to detection range, too short: out-ranging an alien regularly dragged it home. At the user's request leashes are now 1.5 times those values, and combat maneuvers reserve braking distance inside the leash while the pilot is within the longer of detection and the pilot's longest weapon reach (lasers or rockets) of it. Flanking and close passes therefore cannot clear contributions. Playtesting on 2026-12-24 found that aliens then sat at their leash while pilots shot them from out of range. An alien that has been hit now hunts its attacker past the leash and stays vulnerable while it does. The hunt ends at twice the leash, or once the attacker is beyond detection and has landed no hit for five seconds. The alien then returns and its contributions reset. The next playtest found aliens too slow compared to pilot ships: a starter Waymark cleared Map 1 almost unharmed. Ordinary alien speeds rose by about a third. An alien hunting a pilot beyond 90% of its weapon range now flies at its pursuit speed, and so does one returning to its leash. Scouts in pursuit outpace the starter Waymark's 41 m/s cruise, Sentinels nearly match it and Heavies lag behind. Boost still opens a gap on every type. Gate aliens keep their speeds. Rocket ranges are 1.4 times their original values to keep their relationship with lasers. Projectile speeds are unchanged, so long rocket shots take longer to land. The gaps, maneuvers and leashes need human playtesting.
 
@@ -152,6 +155,7 @@ The user selected more intelligent enemies, with difficulty coming from behavior
 | M2 | Skirmishers weave above and below a wide flank. Raiders reverse their hook across the pilot's wake. |
 | M3 | Marauders close on the pilot's projected course. Wardens move ahead of crossings along their perimeter. |
 | M4 | Ravagers stagger dives and peel vertically toward support. Overlords cover the fight from high or low ground. |
+| M5 | Two Needles sweep opposite flanks and reverse after each pass. A Grafter whose shield breaks moves and fires at half speed until it recharges. The Custodian stops and opens its petals for two seconds, then fires three shots. Cover, distance or a closer wingmate cancels its burst, and it never moves for a better angle. |
 | Vashar | Shardlings make diagonal passes while Spireguards climb or dive to cover crossings. |
 | Korrath | Husks drive close before breaking off. Bulwarks steadily advance to hold a shorter firing line. |
 | Sylith | Wisps spiral into their runs while Veilcasters slowly circle the line of approach. |
@@ -1463,7 +1467,7 @@ Autopilot aims to stop 50 m from the marker and can choose a clear alternative
 when the radial endpoint is inside the structure. Clients and servers share
 the same station collision manifest. The authority assigns launch and rescue
 positions above the crossbeam and checks for returning pilots before release.
-Twin Tidal Docks introduced network schema 28. Campaign builds use schema 30 to distinguish the new docks from the earlier campaign preview. Saves are unchanged.
+Twin Tidal Docks introduced network schema 28. The earlier Reclamation builds used schema 30 to distinguish the new docks from the earlier campaign preview. Saves are unchanged.
 
 The selected ship lifts off the deck and banks right into open space.
 The desktop shot hands over to the live chase camera. Flight input skips it
@@ -2424,7 +2428,7 @@ survey circuits. Every second completed circuit at a facility triggers a
 recoverable outage. The server derives construction levels from the furthest
 saved chapter milestone and outages from completed circuits and repairs.
 These fields are optional in schema 8. Older pilots start with factory equipment
-and an empty field log. Use matching schema 30 clients and servers and back up
+and an empty field log. Use matching schema 31 clients and servers and back up
 the complete ledger before upgrading. Restoring an older ledger also restores
 the corresponding shared world state.
 
@@ -2478,6 +2482,39 @@ scripts in `art/audio/story/roll_call/`.
 
 The optional side_quests field in schema 8 uses the existing inventory and
 station messages. Difficulty and payouts remain provisional.
+
+## Last Light expansion · 2026-12-22
+
+Last Light continues the campaign after Clear to Depart. Returning pilots at
+step 46 resume at Night Shift. The 18 new missions bring the campaign to 64.
+Passenger Twenty takes the pilot through the original sectors to meet port
+controller Ana Vale. The Orchard investigates an evacuation ark and its
+caretakers. First Rain brings water to the ark. In its final transmission the
+pilot chooses who hears Vale first by facing the ark or the gate. The debrief
+keeps the choice. Both outcomes pay the same reward. Fast routes require a
+minimum crossing speed and keep each successful checkpoint.
+
+M5 connects directly to the Frontier and is open to everyone. Its 8 km playable
+diameter, protected transit gate and cruise drive follow the connected sectors.
+Two Needles flank the approach, two Grafters work the lifeboat racks and one
+Custodian guards the keel. The Custodian signals its three-shot burst with
+an amber charge that pilots can interrupt by breaking sight or range.
+Hunts now cover all twelve permanent patrol types with three concurrent slots.
+
+Four new field recordings and a fifth lost memory bring the totals to 20
+records and five memories. Each memory reduces Engineering fees by 5% up to
+25%. The Orchard starts restoration at A Show of Hands. Cloudburst brings the
+shared relay online and enables Seed exchange for pilots with the local chart.
+The new radio performances use the existing offline production tools and a
+new synthetic voice for Ana Vale. The two endings share the spoken sign-off
+and have distinct written epilogues.
+
+Network schema 31 keeps arena identities 4–6 and assigns Last Light map ID 7.
+Survey bits and field counters use the fifth connected slot. Schema 8 reads
+the original four counters and extends them on first field work in Last Light.
+A completed First Rain stores the selected channel. Back up the entire ledger
+before upgrading. Older builds cannot read the new progress. Economy, encounter
+difficulty and performance with a full roster still require playtesting.
 
 ## Open decisions
 

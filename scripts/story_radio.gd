@@ -113,11 +113,11 @@ func observe_journal(data: Dictionary) -> void:
 	var archive := int(data.get("archive", 0))
 	var memories := int(data.get("memories", 0))
 	if _archive >= 0 and (_archive != archive or _memories != memories) and enabled():
-		for map in ExpeditionSites.HUBS.size():
+		for map: int in ExpeditionSites.HUBS:
 			for slot in ExpeditionSites.SLOTS:
 				if (archive & ~_archive) & ExpeditionSites.bit(map, slot):
 					discoveries.append(record(map, slot))
-			if (memories & ~_memories) & (1 << map):
+			if (memories & ~_memories) & (1 << ExpeditionSites.ledger_slot(map)):
 				discoveries.append(record(map, Expedition.SEARCH))
 	_archive = archive
 	_memories = memories
