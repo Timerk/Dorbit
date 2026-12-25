@@ -434,10 +434,14 @@ Use the [player guide](docs/PLAYING.md) and the check commands in [Validation](#
 ### Agent evaluation
 
 Use `$eval-dorbit` in Codex or `/eval-dorbit` in Claude Code to prepare and
-score six recorded tasks, three focused Godot probes or three advanced coding
-tasks. The advanced suite covers multiplayer input, contract payouts and
-multi-file combat changes. It runs candidate code inside the candidate's
-disposable sandbox and requires patch review.
+score recorded tasks, focused Godot probes, advanced repairs, multi-file
+engineering incidents or repository-level integrations. The `repository`
+suite covers hunt settlement, research resets and ammunition purchases
+across a disposable station project. The harder `campaign` suite adds
+competing saves, all-or-nothing orders and longer missions through combat,
+resupply and research. Both suites run the submitted regression against
+the untouched and edited application with one command. A separate sandbox
+rechecks the test and randomized journeys after blind patch review.
 The [evaluation workflow](.agents/skills/eval-dorbit/SKILL.md)
 can pair each task with a copy of `verify-dorbit` from a local Git revision.
 Candidates run in separate sessions. CI tests the grader without calling models.

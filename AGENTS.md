@@ -1,5 +1,9 @@
 # Development workflow
 
+Prefer Codex for unattended Dorbit implementation when choosing a client.
+Respect an explicit client choice and keep both Codex and Claude Code in
+matched evaluations. This preference does not require delegating a task.
+
 Dorbit is a Godot 4.7.2 space game with a Windows client and a dedicated Linux server. Read [GAME_PLAN.md](GAME_PLAN.md) before changing gameplay, architecture or scope. Update it when the user agrees to a design change.
 
 This is a Windows checkout; use PowerShell. Linux-only commands, such as the server checks, run in WSL (see "Start a server in Ubuntu / WSL2" in the README).
