@@ -176,6 +176,12 @@ func tour_pages(menu: MainMenu) -> void:
 	await capture("quests-story")
 	board.filter_contracts(false)
 	await capture("quests-contracts")
+	board.filter_contracts(true)
+	await capture("quests-my-hunts")
+	board.filter_contracts(false)
+	board.select_contract("heavy")
+	await capture("quests-heavy")
+	board.select_contract("scout")
 	board.side.open()
 	await capture("quests-side")
 	board.show_story()
@@ -200,6 +206,9 @@ func tour_pages(menu: MainMenu) -> void:
 	await capture("foundry-forecast")
 	menu.select_page("research")
 	await capture("research")
+	sector.research_menu.selected = "shield_capacitors"
+	await capture("research-capacitors")
+	sector.research_menu.selected = "reinforced_plating"
 	menu.select_page("gates")
 	for gate: String in sector.gate_menu.tabs:
 		sector.gate_menu.select(gate)

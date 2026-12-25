@@ -106,7 +106,7 @@ func run() -> void:
 	check(sector.hud.quests.contract_selected.is_empty() and sector.hud.quests.contract_empty.visible and not sector.hud.quests.contract_accept.visible, "Empty active tab has no actionable selection")
 	sector.hud.quests.contract_tabs[0].pressed.emit()
 	await click_button(sector.hud.quests.contract_choices["heavy"])
-	check(sector.active_contracts.is_empty() and sector.hud.quests.contract_selected == "heavy" and sector.hud.quests.contract_reward.text == "Credits    30000", "Selecting a hunt only changes briefing and reward, without accepting")
+	check(sector.active_contracts.is_empty() and sector.hud.quests.contract_selected == "heavy" and sector.hud.quests.contract_reward.text == "Reward    30,000 CR    +    4 RP" and sector.hud.quests.contract_objective.text == "Destroy 1 Heavy", "Selecting a hunt only changes briefing and reward, without accepting")
 	sector.hud.quests.contract_choices["scout"].grab_focus()
 	await press(KEY_ENTER)
 	check(sector.hud.quests.contract_selected == "scout", "Keyboard activation selects a hunt without accepting it")
@@ -133,17 +133,17 @@ func run() -> void:
 	await create_timer(0.4).timeout
 	check(sector.active_contracts.size() == 3, "All three hunts accept through server RPC")
 	sector.hud.quests.contract_tabs[1].pressed.emit()
-	check(sector.hud.quests.contract_slots.text == "3 / 3 active", "Board reports concurrent hunt capacity")
+	check(sector.hud.quests.contract_slots.text == "3 / 3 active hunts", "Board reports concurrent hunt capacity")
 	# Saved runs can retain different terms from the current offer catalog.
 	var original: Dictionary = sector.active_contracts["heavy"].duplicate()
 	sector.active_contracts["heavy"]["required"] = 4
 	sector.active_contracts["heavy"]["reward"] = 321
 	sector.active_contracts["heavy"]["progress"] = 2
 	sector.hud.quests.update_contract_panel()
-	check(sector.hud.quests.contract_progress.value == 2 and sector.hud.quests.contract_progress.max_value == 4 and sector.hud.quests.contract_reward.text == "Credits    321", "Detail view uses accepted progress, objective and reward terms")
+	check(sector.hud.quests.contract_progress.share == 0.5 and sector.hud.quests.contract_progress.steps == 4 and sector.hud.quests.contract_reward.text == "Reward    321 CR    +    4 RP", "Detail view uses accepted progress, objective and reward terms")
 	sector.active_contracts["heavy"]["progress"] = 4
 	sector.hud.quests.update_contract_panel()
-	check("Reward pending" in sector.hud.quests.contract_choices["heavy"].text and "wallet full" in sector.hud.quests.contract_reward.text, "Completed pending reward remains visible and cannot be reaccepted")
+	check(sector.hud.quests.contract_choices["heavy"].state.text == "REWARD PENDING" and "wallet full" in sector.hud.quests.contract_reward.text, "Completed pending reward remains visible and cannot be reaccepted")
 	sector.active_contracts["heavy"] = original
 	sector.hud.quests.update_contract_panel()
 	var position := sector.player.position

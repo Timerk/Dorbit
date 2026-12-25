@@ -6,16 +6,21 @@ extends PanelContainer
 
 var sector: Sector
 var contract_status: Label
-var contract_choices: Dictionary[String, Button] = {}
+var contract_choices: Dictionary[String, Entry] = {}
 var contract_tabs: Array[Button] = []
 var contract_selected := "scout"
 var contract_active_only := false
 var contract_title: Label
 var contract_objective: Label
-var contract_progress: ProgressBar
+var contract_progress: UiKit.Meter
+var hunt_maps: Dictionary[String, int] = {}
+var location_chip: Label
+var threat: Label
+var objective_state: Label
+var body: HBoxContainer
 var contract_reward: Label
 var contract_slots: Label
-var contract_empty: Label
+var contract_empty: VBoxContainer
 var contract_accept: Button
 var contract_abandon: Button
 var contract_preview: ContractPreview
@@ -31,8 +36,7 @@ var story_scroll: ScrollContainer
 var story_selected := 0
 # The step the Story tab last showed as current; progress moves the selection with it.
 var story_seen := -1
-const SectorBanner := preload("res://scripts/sector_banner.gd")
-var story_banner: SectorBanner
+var story_banner: UiKit.Plate
 var story_contact: Label
 var story_listen: Button
 var story_briefing: Label
@@ -45,22 +49,99 @@ var story_skip: Button
 var story_skip_chapter := -1
 
 
+## The hunt and side lists share a two-line entry with a state and a count.
+class Entry extends Button:
+	var state: Label
+	var description: Label
+	var count: Label
+	var emblem: TextureRect
+
+	func _init(title: String, portrait: Texture2D) -> void:
+		toggle_mode = true
+		custom_minimum_size.y = 96
+		StationUi.inspection_cursor(self)
+		var row := HBoxContainer.new()
+		add_child(row)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
+		row.add_theme_constant_override("separation", 12)
+		emblem = TextureRect.new()
+		emblem.texture = portrait
+		emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		emblem.custom_minimum_size = Vector2(48, 48)
+		emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(emblem)
+		if portrait == null:
+			emblem.draw.connect(draw_target)
+		var content := VBoxContainer.new()
+		content.alignment = BoxContainer.ALIGNMENT_CENTER
+		content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(content)
+		var top := HBoxContainer.new()
+		content.add_child(top)
+		var name_label := StationUi.text(top, title, 19)
+		name_label.add_theme_font_override("font", StationUi.BOLD)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		state = UiKit.chip(top, "", Color.WHITE)
+		var bottom := HBoxContainer.new()
+		content.add_child(bottom)
+		description = StationUi.text(bottom, "", 17, StationUi.DISABLED_INK)
+		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		count = StationUi.text(bottom, "", 17)
+		count.autowrap_mode = TextServer.AUTOWRAP_OFF
+		for child: Control in find_children("*", "Control", true, false):
+			child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func draw_target() -> void:
+		var center := emblem.size * 0.5
+		emblem.draw_arc(center, 16, 0, TAU, 48, Color(Color.WHITE, 0.65), 2, true)
+		var diamond := PackedVector2Array()
+		for i in 4:
+			var dir := Vector2.from_angle(PI * 0.5 * i)
+			emblem.draw_line(center + dir * 12, center + dir * 22, Color.WHITE, 2, true)
+			diamond.append(center + dir * 7)
+		emblem.draw_colored_polygon(diamond, Color.WHITE)
+
+	func update(status: String, line: String, figure: String) -> void:
+		if emblem.texture == null:
+			emblem.self_modulate = FlightHud.RED
+		StationUi.set_text(state, status.to_upper())
+		state.self_modulate = StationUi.DISABLED_INK if status == "Available" else FlightHud.CYAN
+		StationUi.set_text(description, line)
+		StationUi.set_text(count, figure)
+		accessibility_description = "%s, %s, %s" % [status, line, figure]
+
+
+func add_entry(parent: Node, title: String, action: Callable, portrait: Texture2D = null) -> Entry:
+	var entry := Entry.new(title, portrait)
+	entry.accessibility_name = title
+	entry.pressed.connect(action)
+	parent.add_child(entry)
+	return entry
+
+
+func show_plate(map: int, kicker: String, title: String) -> void:
+	if story_banner.title.text == title and story_banner.kicker.text == kicker:
+		return
+	var tint: Color = SectorMaps.MAPS[map]["color"]
+	story_banner.show_art(UiKit.sector_art(map), kicker, title, tint)
+	location_chip.text = SectorMaps.MAPS[map]["name"].to_upper()
+	location_chip.self_modulate = tint
+	MenuMotion.fade_in(story_banner, MenuMotion.PAGE_FADE, 0.0, MenuMotion.CARD_ALPHA)
+
+
 func _ready() -> void:
 	StationUi.frame(self, Vector2(1150, 690))
 	var rows := StationUi.rows(self, 16)
 	rows.add_theme_constant_override("separation", 10)
-	StationUi.header(rows, "QUESTS", "OPERATIONS")
+	var header := StationUi.header_row(StationUi.header(rows, "QUESTS", "OPERATIONS"))
+	contract_slots = StationUi.heading(header, "", 17, StationUi.MUTED)
+	contract_slots.size_flags_vertical = Control.SIZE_SHRINK_END
+	contract_slots.uppercase = true
 	# Development listen-host fixtures can open contracts without a persistent inventory.
 	contract_back = StationUi.button(rows, "Back [C / Esc]", toggle_contracts)
-	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 16)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rows.add_child(body)
-	var sidebar := StationUi.card(body)
-	sidebar.custom_minimum_size.x = 400
-	var left := StationUi.rows(sidebar, 14)
 	var tabs := HBoxContainer.new()
-	left.add_child(tabs)
+	rows.add_child(tabs)
 	story_tab = StationUi.button(tabs, "Story", show_story)
 	story_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story_tab.toggle_mode = true
@@ -71,32 +152,37 @@ func _ready() -> void:
 		tab.toggle_mode = true
 		StationUi.tab(tab)
 		contract_tabs.append(tab)
+	body = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 16)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rows.add_child(body)
 	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.x = 384
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left.add_child(scroll)
+	body.add_child(scroll)
 	story_scroll = scroll
 	scroll.follow_focus = true
 	var offers := VBoxContainer.new()
-	offers.add_theme_constant_override("separation", 12)
+	offers.add_theme_constant_override("separation", 8)
 	offers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(offers)
 	for offer: String in HuntingContracts.OFFERS:
-		var button := StationUi.button(offers, "", func(): select_contract(offer))
-		button.custom_minimum_size.y = 110
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.toggle_mode = true
-		button.add_theme_font_size_override("font_size", 22)
-		contract_choices[offer] = button
-	contract_empty = StationUi.text(offers, "No active hunts", 20, StationUi.MUTED)
+		contract_choices[offer] = add_entry(offers, offer.capitalize() + " hunt", select_contract.bind(offer))
+		for map: int in SectorMaps.MAPS:
+			if offer.capitalize() in SectorMaps.MAPS[map]["aliens"]:
+				hunt_maps[offer] = map
+				break
+	contract_empty = UiKit.empty(rows, "No active hunts", "Choose a contract in Hunting to start a hunt.")
 	for index in Story.STEPS.size():
 		var number := Story.chapter(index)
 		if index == Story.chapter_start(number):
-			var heading := StationUi.text(offers, Story.CHAPTERS[number]["title"].to_upper(), 16, StationUi.AMBER)
-			heading.add_theme_font_override("font", StationUi.BOLD)
-			story_headers.append(heading)
+			var section := UiKit.section(offers, Story.CHAPTERS[number]["title"], Story.CHAPTERS[number]["label"].to_upper())
+			story_headers.append(section.get_parent().get_child(0))
 		var button := StationUi.button(offers, "", func(): select_story(index))
 		StationUi.record_entry(button)
+		StationUi.inspection_cursor(button)
+		button.add_theme_color_override("font_color", StationUi.DISABLED_INK)
 		button.custom_minimum_size.y = 49
 		var badge := StationUi.heading(button, "", 14)
 		badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -106,20 +192,27 @@ func _ready() -> void:
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		story_states.append(badge)
 		story_choices.append(button)
+	scroll.resized.connect(fit_chapter)
 	var detail := StationUi.card(body)
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var right := StationUi.rows(detail, 18)
-	contract_title = StationUi.heading(right, "", 32)
-	story_banner = SectorBanner.new()
-	right.add_child(story_banner)
+	var right := StationUi.rows(detail, 16)
+	story_banner = UiKit.plate(right, 144)
 	story_banner.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	contract_title = story_banner.title
 	contract_preview = ContractPreview.new()
-	right.add_child(contract_preview)
+	story_banner.add_child(contract_preview)
+	contract_preview.custom_minimum_size.y = 0
+	contract_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	contract_preview.anchor_left = 0.28
+	story_banner.move_child(contract_preview, 0)
+	location_chip = UiKit.chip(story_banner, "", Color.WHITE)
+	location_chip.position = Vector2(20, 16)
+	threat = StationUi.text(story_banner.column, "", 18)
+	threat.add_theme_color_override("font_shadow_color", Color.BLACK)
+	threat.add_theme_constant_override("shadow_outline_size", 4)
+	objective_state = UiKit.section(right, "Objective")
 	contract_objective = StationUi.text(right, "", 22)
-	contract_progress = ProgressBar.new()
-	contract_progress.custom_minimum_size.y = 8
-	contract_progress.show_percentage = false
-	right.add_child(contract_progress)
+	contract_progress = UiKit.meter(right, StationUi.AMBER, 8)
 	story_speaker = HBoxContainer.new()
 	story_speaker.add_theme_constant_override("separation", 16)
 	right.add_child(story_speaker)
@@ -135,21 +228,21 @@ func _ready() -> void:
 	story_speaker.add_child(transmission)
 	var speaker_row := HBoxContainer.new()
 	transmission.add_child(speaker_row)
-	story_contact = StationUi.heading(speaker_row, "", 16, FlightHud.CYAN)
+	story_contact = StationUi.heading(speaker_row, "", 16, Color.WHITE)
 	story_contact.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story_contact.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	story_listen = StationUi.button(speaker_row, "Listen", listen_to_story)
+	story_listen.add_theme_color_override("font_disabled_color", StationUi.DISABLED_INK)
 	story_briefing = StationUi.text(transmission, "", 19)
 	story_tip = StationUi.text(right, "", 17, Color("b0c1ce"))
 	right.add_child(HSeparator.new())
-	contract_reward = StationUi.text(right, "", 26, StationUi.AMBER)
+	contract_reward = StationUi.text(right, "", 20, StationUi.AMBER)
 	contract_reward.add_theme_font_override("font", StationUi.BOLD)
-	contract_slots = StationUi.text(left, "", 16, StationUi.MUTED)
 	contract_slots.tooltip_text = "Hunts pay automatically. Finish side quests at the station to choose a reward."
-	contract_accept = StationUi.button(right, "ACCEPT", func(): act_on_contract("accept"))
+	contract_accept = StationUi.button(right, "ACCEPT HUNT", func(): act_on_contract("accept"))
 	StationUi.primary(contract_accept)
-	contract_abandon = StationUi.button(right, "ABANDON", func(): act_on_contract("abandon"))
-	contract_abandon.custom_minimum_size.y = 48
+	contract_abandon = StationUi.button(right, "ABANDON HUNT", func(): act_on_contract("abandon"))
+	StationUi.primary(contract_abandon)
 	story_deliver = StationUi.button(right, "DELIVER", func(): act_on_story("story_deliver"))
 	StationUi.primary(story_deliver)
 	story_skip = StationUi.button(right, "SKIP PROLOGUE", func(): act_on_story("story_skip"))
@@ -188,11 +281,29 @@ func reveal_story() -> void:
 	# Both the chapter rows and the scroll range change when a chapter opens.
 	# A newly visible row can still have its initial position on the first frame.
 	await get_tree().process_frame
+	if not story_view or not visible:
+		return
+	fit_chapter()
 	await get_tree().process_frame
 	if not story_view or not visible:
 		return
-	story_scroll.scroll_vertical = int(story_headers[Story.chapter(story_selected)].position.y)
+	var heading := story_headers[Story.chapter(story_selected)].get_parent() as HBoxContainer
+	story_scroll.scroll_vertical = maxi(0, floori(heading.position.y) - 2)
 	story_scroll.ensure_control_visible(story_choices[story_selected])
+
+
+func fit_chapter() -> void:
+	if not story_view or story_seen < 0:
+		return
+	var chapter := Story.chapter(story_seen)
+	var count := Story.chapter_end(chapter) - Story.chapter_start(chapter)
+	# Fill the visible list with the current chapter, without cutting off a previous step.
+	var heading := story_headers[chapter].get_parent() as HBoxContainer
+	var gap := (heading.get_parent() as VBoxContainer).get_theme_constant("separation")
+	var available := story_scroll.size.y - heading.get_combined_minimum_size().y
+	var height := floorf(available / count) - gap
+	for index in story_choices.size():
+		story_choices[index].custom_minimum_size.y = maxf(42, height) if Story.chapter(index) == chapter else 49
 
 
 func select_story(index: int) -> void:
@@ -264,13 +375,13 @@ func update_contract_panel() -> void:
 	var blocker := StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.repair_blocker()
 	contract_status.text = blocker.replace("to repair.", "to manage contracts.").replace("Repairs available", "Contract actions available")
 	contract_status.visible = not blocker.is_empty()
-	contract_slots.text = "%d / %d active" % [sector.active_contracts.size(), HuntingContracts.OFFERS.size()]
 	story_tab.set_pressed_no_signal(story_view)
 	contract_tabs[0].set_pressed_no_signal(not story_view and not contract_active_only and not side.visible)
 	contract_tabs[1].set_pressed_no_signal(not story_view and contract_active_only)
-	contract_title.visible = not story_view and not side.visible
-	story_banner.visible = story_view or side.visible
-	contract_preview.custom_minimum_size.y = 132 if story_view else 200
+	if story_view or side.visible:
+		body.show()
+	threat.visible = not story_view and not side.visible
+	story_contact.self_modulate = FlightHud.CYAN
 	story_speaker.visible = story_view or side.visible
 	story_tip.visible = story_view or side.visible
 	if story_view:
@@ -281,10 +392,11 @@ func update_contract_panel() -> void:
 	for button: Button in story_choices:
 		button.hide()
 	for heading: Label in story_headers:
-		heading.hide()
+		heading.get_parent().hide()
 	if side.visible:
 		side.refresh(blocker)
 		return
+	contract_slots.text = "%d / %d active hunts" % [sector.active_contracts.size(), HuntingContracts.OFFERS.size()]
 	var visible_offers: Array[String] = []
 	for offer: String in HuntingContracts.OFFERS:
 		var current: Dictionary = sector.active_contracts.get(offer, {})
@@ -293,37 +405,47 @@ func update_contract_panel() -> void:
 		button.visible = not contract_active_only or not current.is_empty()
 		if button.visible:
 			visible_offers.append(offer)
-		var state := "Available"
+		var status := "Available"
+		var kills := UiKit.number(listed_terms["required"]) + (" kill" if listed_terms["required"] == 1 else " kills")
 		if not current.is_empty():
-			state = "Reward pending" if HuntingContracts.ready(current) else "Active / %d of %d" % [current["progress"], current["required"]]
-		button.text = "%s hunt\n%d kills   /   %d CR\n%s" % [offer.capitalize(), listed_terms["required"], listed_terms["reward"], state]
+			status = "Reward pending" if HuntingContracts.ready(current) else "Active"
+			kills = "%s / %s" % [UiKit.number(current["progress"]), kills]
+		button.update(status, SectorMaps.code(hunt_maps[offer]) + "    /    " + kills, UiKit.credits(listed_terms["reward"]))
 	if not visible_offers.has(contract_selected):
 		contract_selected = visible_offers[0] if not visible_offers.is_empty() else ""
 	for offer: String in contract_choices:
 		contract_choices[offer].set_pressed_no_signal(offer == contract_selected)
 	contract_empty.visible = visible_offers.is_empty()
-	contract_progress.visible = not contract_selected.is_empty()
-	contract_preview.visible = not contract_selected.is_empty()
+	body.visible = not visible_offers.is_empty()
 	if contract_selected.is_empty():
 		contract_accept.hide()
 		contract_abandon.hide()
-		contract_title.text = "No active contracts"
-		contract_objective.text = "No hunt selected."
-		contract_reward.text = "Credits / --"
+		contract_preview.hide()
 		return
 	var current: Dictionary = sector.active_contracts.get(contract_selected, {})
 	var terms: Dictionary = current if not current.is_empty() else HuntingContracts.OFFERS[contract_selected]
-	contract_preview.show_kind(contract_selected.capitalize())
-	contract_title.text = contract_selected.capitalize() + " hunt"
-	contract_objective.text = "Destroy %s%s    /    %d / %d" % [contract_selected.capitalize(), "s" if terms["required"] > 1 else "", terms.get("progress", 0), terms["required"]]
-	contract_progress.max_value = terms["required"]
-	contract_progress.value = terms.get("progress", 0)
-	contract_reward.text = "Credits    %d%s" % [terms["reward"], " / reward pending: wallet full" if HuntingContracts.ready(current) else ""]
+	var kind := contract_selected.capitalize()
+	var target: Dictionary = Alien.TYPES[kind]
+	contract_preview.show()
+	contract_preview.show_kind(kind)
+	show_plate(hunt_maps[contract_selected], "HUNTING CONTRACT", kind + " hunt")
+	threat.text = "%s damage per shot   /   %d m range" % [UiKit.number(target["damage"]), target["range"]]
+	var required := int(terms["required"])
+	var progress := int(terms.get("progress", 0))
+	objective_state.text = "%s / %s" % [UiKit.number(progress), UiKit.number(required)]
+	var plural := "Heavies" if kind == "Heavy" else kind + "s"
+	contract_objective.text = "Destroy %s %s" % [UiKit.number(required), kind if required == 1 else plural]
+	contract_progress.show()
+	contract_progress.steps = required if required <= 50 else 0
+	contract_progress.share = float(progress) / required
+	contract_reward.text = "Reward    %s    +    %s RP" % [UiKit.credits(terms["reward"]), UiKit.number(HuntingContracts.research_reward(terms))]
+	if HuntingContracts.ready(current):
+		contract_reward.text += "    /    Reward pending: wallet full"
 	contract_accept.visible = current.is_empty()
 	contract_abandon.visible = not current.is_empty()
 	contract_accept.disabled = not blocker.is_empty()
 	contract_abandon.disabled = not blocker.is_empty()
-	contract_accept.tooltip_text = contract_status.text
+	contract_accept.tooltip_text = contract_status.text if not blocker.is_empty() else "Hunt rewards pay automatically on completion."
 	contract_abandon.tooltip_text = contract_status.text
 
 
@@ -363,37 +485,38 @@ func update_story_panel(blocker: String) -> void:
 	story_selected = clampi(story_selected, 0, mini(reached, Story.STEPS.size() - 1))
 	# Earlier chapters stay listed for review; later chapters stay hidden.
 	for number in story_headers.size():
-		story_headers[number].visible = number <= chapter
+		story_headers[number].get_parent().visible = number <= chapter
 	for index in story_choices.size():
 		story_choices[index].visible = index < finish
 		if index >= finish:
 			continue
 		var state := "COMPLETE" if index < reached else ("CURRENT" if index == reached else "LOCKED")
-		if story_states[index].text != state:
-			story_states[index].text = state
-			story_states[index].add_theme_color_override("font_color", FlightHud.CYAN if index < reached else (FlightHud.AMBER if index == reached else StationUi.MUTED))
+		StationUi.set_text(story_states[index], state)
+		var ink := FlightHud.CYAN if index < reached else (StationUi.AMBER if index == reached else StationUi.MUTED)
+		if story_states[index].get_theme_color("font_color") != ink:
+			story_states[index].add_theme_color_override("font_color", ink)
 		story_choices[index].text = "%d. %s" % [index - Story.chapter_start(Story.chapter(index)) + 1, Story.STEPS[index]["title"]]
 		story_choices[index].disabled = index > reached
 		story_choices[index].set_pressed_no_signal(index == story_selected)
 	var step: Dictionary = Story.STEPS[story_selected]
 	var current := story_selected == reached
-	contract_title.text = step["title"]
+	objective_state.text = "CURRENT" if current else "COMPLETE"
 	var section := Story.chapter(story_selected)
 	var location: int = step.get("map", 0)
-	story_banner.show_record(location, "M%d   /   %s   /   %02d" % [location + 1,
-		str(Story.CHAPTERS[section]["label"]).to_upper(), story_selected - Story.chapter_start(section) + 1], step["title"])
+	show_plate(location, "%s   /   %s   /   %02d" % [str(Story.CHAPTERS[section]["label"]).to_upper(),
+		str(Story.CHAPTERS[section]["title"]).to_upper(), story_selected - Story.chapter_start(section) + 1], step["title"])
 	contract_preview.visible = step["type"] == "kill"
 	if contract_preview.visible:
 		contract_preview.show_kind(step["kind"])
 	contract_progress.visible = true
-	contract_progress.max_value = step["required"]
+	contract_progress.steps = step["required"] if step["type"] != "scan" and step["required"] <= 50 else 0
 	if current:
 		var scan := sector.story_sites.scan_seconds if is_instance_valid(sector.story_sites) else 0.0
 		contract_objective.text = Story.objective(story, scan)
-		contract_progress.value = minf(scan, step["required"]) if step["type"] == "scan" else story["progress"]
+		contract_progress.share = (scan if step["type"] == "scan" else float(story["progress"])) / step["required"]
 	else:
-		contract_objective.text = step["objective"] + "  /  COMPLETE"
-		contract_progress.value = step["required"]
+		contract_objective.text = step["objective"]
+		contract_progress.share = 1.0
 	story_contact.text = Story.CONTACTS[step["contact"]]["name"].to_upper()
 	story_listen.text = "Stop" if sector.story_sites.radio.replay_id == StoryRadio.line(step, "briefing") else "Listen"
 	story_listen.disabled = live.is_empty() or not sector.story_sites.radio.enabled()
@@ -401,7 +524,9 @@ func update_story_panel(blocker: String) -> void:
 	story_briefing.text = step["briefing"]
 	story_portrait.texture = StorySites.portrait(step["contact"])
 	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else step["done"]
-	contract_reward.text = "Reward    " + Story.reward_text(step["credits"], step["research"])
+	contract_reward.text = ("Reward    " if current else "Paid    ") + UiKit.credits(step["credits"])
+	if step["research"] > 0:
+		contract_reward.text += "    +    %s RP" % UiKit.number(step["research"])
 	if step.has("lab"):
 		contract_reward.text += "\nFoundry    " + CargoResources.describe(step["lab"])
 	var pending := sector.session.combat.station_pending

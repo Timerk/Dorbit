@@ -6,7 +6,7 @@ const Dialogue := preload("res://scripts/side_dialogue.gd")
 var flight_log: Button
 var board: QuestBoard
 var tab: Button
-var rows: Array[Button] = []
+var rows: Array[QuestBoard.Entry] = []
 var choices: Array[Button] = []
 var action: Button
 var visible := false
@@ -24,18 +24,9 @@ func build(owner: QuestBoard, tabs: HBoxContainer, offers: VBoxContainer, right:
 	tab.toggle_mode = true
 	tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UI.tab(tab)
-	for child: Button in tabs.get_children():
-		child.add_theme_font_size_override("font_size", 15)
-		for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
-			var style := child.get_theme_stylebox(state).duplicate() as StyleBox
-			style.content_margin_left = 9
-			style.content_margin_right = 9
-			child.add_theme_stylebox_override(state, style)
 	for i in Q.JOBS.size():
-		var button := UI.button(offers, "", select.bind(i))
-		UI.record_entry(button)
-		button.custom_minimum_size.y = 88
-		rows.append(button)
+		var job: Dictionary = Q.JOBS[i]
+		rows.append(board.add_entry(offers, job.title, select.bind(i), StorySites.portrait(job.contact)))
 	action = UI.button(right, "", manage)
 	UI.primary(action)
 	for i in [1, 2]:
@@ -54,7 +45,6 @@ func close() -> void:
 	visible = false
 	disarm()
 	board.contract_reward.show()
-	board.contract_reward.add_theme_font_size_override("font_size", 26)
 	tab.set_pressed_no_signal(false)
 	for button in rows + choices:
 		button.hide()
@@ -68,7 +58,6 @@ func state() -> Dictionary:
 
 func open() -> void:
 	visible = true
-	board.contract_reward.add_theme_font_size_override("font_size", 18)
 	board.story_view = false
 	board.contract_active_only = false
 	var data := state()
@@ -108,7 +97,7 @@ func submit(command: String) -> void:
 
 static func payment(job: int, choice: int) -> String:
 	var reward := Q.reward(job, choice)
-	return "%s CR   +   %d RP" % [StationShop.credits_text(reward.x), reward.y]
+	return "%s   +   %d RP" % [UiKit.credits(reward.x), reward.y]
 
 
 func refresh(blocker: String) -> void:
@@ -147,13 +136,14 @@ func refresh(blocker: String) -> void:
 		elif data.steps[i] > 0:
 			status = "Paused"
 		rows[i].show()
-		rows[i].text = "%s\nM%d     /     %s" % [Q.JOBS[i].title, i + 1, status]
+		rows[i].update(status, SectorMaps.MAPS[i]["name"], "%d / %d" % [data.steps[i], Q.LENGTH[i]])
 		rows[i].set_pressed_no_signal(i == selected)
 	board.contract_slots.text = "ROLL CALL     /     %d of 3 resolved" % done
-	board.story_banner.show_record(selected, "M%d   /   %s" % [selected + 1, entry.type], entry.title)
+	board.show_plate(selected, "ROLL CALL   /   " + entry.type, entry.title)
+	board.objective_state.text = "%d / %d" % [data.steps[selected], Q.LENGTH[selected]]
 	board.contract_progress.visible = ending == 0 and not ready
-	board.contract_progress.max_value = Q.LENGTH[selected]
-	board.contract_progress.value = data.steps[selected]
+	board.contract_progress.steps = Q.LENGTH[selected]
+	board.contract_progress.share = float(data.steps[selected]) / Q.LENGTH[selected]
 	board.story_contact.text = Story.CONTACTS[entry.contact].name.to_upper()
 	board.story_portrait.texture = StorySites.portrait(entry.contact)
 	var blocked := not blocker.is_empty() or combat.station_pending or combat.inventory.is_empty()

@@ -107,8 +107,8 @@ func run() -> void:
 			await layout_frames()
 			fits(quests, quests.contract_reward, "Story reward %d" % step)
 			fits(quests.story_scroll, quests.story_choices[step], "Current mission %d" % step)
-			fits(quests.story_banner, quests.story_banner.headline, "Story title %d" % step)
-			check(quests.story_banner.sector_id == Story.STEPS[step].get("map", 0), "Briefing follows the selected mission")
+			fits(quests.story_banner, quests.story_banner.title, "Story title %d" % step)
+			check(quests.story_banner.picture == UiKit.sector_art(Story.STEPS[step].get("map", 0)), "Briefing follows the selected mission")
 			if step in [10, 22, 39, 45]:
 				await capture("story-%d" % step)
 		client.settings.hud_scale = 1.3
@@ -118,7 +118,7 @@ func run() -> void:
 		await capture("story-large-hud")
 		client.settings.hud_scale = HudScale.AUTO
 		quests.filter_contracts(false)
-		check(not quests.story_banner.visible and quests.contract_title.visible, "Hunting tab restores its own title")
+		check(quests.story_banner.visible and quests.contract_title.visible and quests.contract_preview.visible and quests.contract_title.text == "Scout hunt", "Hunting tab restores its own title")
 		client.main_menu.hide_pages()
 		client.main_menu.hide()
 		client.set_paused(false)

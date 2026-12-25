@@ -63,7 +63,7 @@ func run() -> void:
 				for resource: String in client.shop.sells:
 					check(client.shop.sells[resource].disabled, "Offline %s sale is disabled" % resource)
 			elif page == "research":
-				check(client.research_menu.learn_button.disabled and client.research_menu.reset_button.disabled and client.research_menu.levels["reinforced_plating"].text == "0 / 5", "Offline research tree is viewable and cannot be changed")
+				check(client.research_menu.learn_button.disabled and client.research_menu.reset_button.disabled and client.research_menu.levels["reinforced_plating"].text == "AVAILABLE", "Offline research tree is viewable and cannot be changed")
 				for id: String in Research.SKILLS:
 					await click(client, client.research_menu.nodes[id])
 					check(client.research_menu.selected == id and client.research_menu.detail_image.texture == client.research_menu.artwork[id] and client.research_menu.detail_image.texture != null, "Clicking illustrated %s selects its detail artwork" % id)

@@ -151,9 +151,11 @@ func run() -> void:
 		var tile := menu.nodes[skill]
 		var title := menu.titles[skill]
 		var locked := not Research.previous_skill(skill).is_empty()
-		check(tile.modulate.a == 1.0 and title.text == Research.SKILLS[skill]["name"].to_upper(), "%s keeps its full title at full opacity" % skill)
+		check(tile.modulate.a == 1.0 and title.text == Research.SKILLS[skill]["name"], "%s keeps its full title at full opacity" % skill)
 		check(title.get_line_count() <= 2 and tile.get_global_rect().encloses(menu.levels[skill].get_global_rect()), "%s fits its title and progression inside the tile" % skill)
-		check(menu.levels[skill].text == ("LOCKED" if locked else "0 / 5"), "%s distinguishes prerequisites from unspent levels" % skill)
+		check(menu.levels[skill].text == ("LOCKED" if locked else "AVAILABLE"), "%s distinguishes prerequisites from unspent levels" % skill)
+	check(menu.row_titles["defense"].get_theme_color("font_color") == FlightHud.CYAN and menu.levels["reinforced_plating"].modulate == FlightHud.CYAN and FlightHud.CYAN != Color.BLACK, "Defense follows the initialized HUD palette")
+	check(menu.meters["reinforced_plating"].steps == Research.MAX_LEVEL and menu.next_effect.text == "+5,000 max hull", "Unspent skill shows its levels and first bonus")
 	menu.nodes["shield_capacitors"].pressed.emit()
 	await process_frame
 	await process_frame
