@@ -18,7 +18,12 @@ def limits():
 
 
 def main(bwrap, engine):
-    allowed = {"input_buffer.gd", "hunting_contracts.gd", "damage.gd", "flight.gd", "probe.gd", "project.godot"}
+    allowed = {"input_buffer.gd", "hunting_contracts.gd", "damage.gd", "flight.gd", "probe.gd", "project.godot",
+               "archive.gd", "freight.gd", "orders.gd", "refinery.gd", "rewards.gd", "session.gd", "terminal.gd",
+               "scripts/hunting_contracts.gd", "scripts/research.gd", "scripts/ammunition.gd",
+               "scripts/cargo_resources.gd", "scripts/pilot_store.gd", "scripts/skylab.gd",
+               "server/commands.gd", "server/session.gd", "server/supply.gd", "storage/profile.gd",
+               "client/station.gd", "tests/regression.gd"}
     files = json.load(sys.stdin)
     if not files.keys() <= allowed:
         raise ValueError("Invalid project path")
@@ -29,6 +34,9 @@ def main(bwrap, engine):
         root.mkdir()
         for name, encoded in files.items():
             path = root / name
+            if path.parent != root:
+                path.parent.mkdir(exist_ok=True)
+                path.parent.chmod(0o755)
             path.write_bytes(base64.b64decode(encoded, validate=True))
             path.chmod(0o444)
         root.chmod(0o755)
