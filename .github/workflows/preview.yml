@@ -119,18 +119,25 @@ jobs:
         id: import-key
         run: |
           test -f source/tools/import-cache.py -a -f source/tools/check-game.py || { echo "Rebase the preview branch onto the CI performance changes." >&2; exit 1; }
-          echo "key=$(python3 tools/import-cache.py key --project source)" >> "$GITHUB_OUTPUT"
+          python3 tools/import-cache.py keys --project source >> "$GITHUB_OUTPUT"
       - name: Restore trusted validated Linux assets
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .ci/import-cache
           key: imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.key }}
           restore-keys: imports-v2-${{ runner.os }}-godot-4.7.2-
+      - name: Restore trusted validated Linux alien assets
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ci/alien-import-cache
+          key: alien-imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.aliens }}
+          restore-keys: alien-imports-v2-${{ runner.os }}-godot-4.7.2-
       - name: Prepare checked PR release using the trusted packaging helper
         id: build
         env:
           PREVIEW_SHA: ${{ needs.select.outputs.sha }}
           DORBIT_VALIDATED_IMPORT_CACHE: ${{ github.workspace }}/.ci/import-cache
+          DORBIT_ALIEN_IMPORT_CACHE: ${{ github.workspace }}/.ci/alien-import-cache
           DORBIT_TOOL_CACHE: ${{ github.workspace }}/.tools/godot-linux
         run: |
           # Copy only the packaging helper. The PR supplies its game and check scripts.
@@ -151,6 +158,7 @@ jobs:
     if: needs.select.outputs.reuse_run == ''
     env:
       DORBIT_TEST_WORKERS: 2
+      DORBIT_ALIEN_IMPORT_CACHE: .ci/alien-import-cache
     runs-on: windows-latest
     cache-mode: read
     timeout-minutes: 50
@@ -173,13 +181,25 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path tools/import-cache.py) -or !(Test-Path tools/check-game.py)) { throw "Rebase the preview branch onto the CI performance changes." }
-          "key=$(python tools/import-cache.py key)" >> $env:GITHUB_OUTPUT
+          # A selected branch may predate split imports.
+          if ((python tools/import-cache.py --help) -match '\bkeys\b') {
+            python tools/import-cache.py keys >> $env:GITHUB_OUTPUT
+          } else {
+            "key=$(python tools/import-cache.py key)" >> $env:GITHUB_OUTPUT
+          }
       - name: Restore trusted validated Windows assets
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .ci/import-cache
           key: imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.key }}
           restore-keys: imports-v2-${{ runner.os }}-godot-4.7.2-
+      - name: Restore trusted validated Windows alien assets
+        if: steps.import-key.outputs.aliens != ''
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ci/alien-import-cache
+          key: alien-imports-v2-${{ runner.os }}-godot-4.7.2-${{ steps.import-key.outputs.aliens }}
+          restore-keys: alien-imports-v2-${{ runner.os }}-godot-4.7.2-
       - name: Seed validated imports
         run: python tools/import-cache.py prepare
       - name: Check and export the selected Windows client

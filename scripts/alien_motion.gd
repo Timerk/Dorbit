@@ -10,6 +10,7 @@ const TELEPORT_SPEED := 400.0 # Respawns and corrections reset the tracking.
 const MAX_BANK := deg_to_rad(50.0)
 const MAX_PITCH := deg_to_rad(16.0)
 const FULL_THRUST := 22.0 # Alien steering acceleration in m/s².
+const FASTEST := 38.0 # Ordinary speed in m/s at which size alone limits agility.
 
 var agility := 1.0
 var speed := 30.0
@@ -31,7 +32,7 @@ var _turn := Vector2.ZERO # Yaw to the left and pitch up, rad/s.
 func _init(kind: String) -> void:
 	speed = Alien.TYPES[kind]["speed"]
 	var diameter := SectorVisuals.alien_diameter(kind)
-	agility = clampf(speed / 30.0, 0.0, 1.0) * sqrt(clampf(14.0 / diameter, 0.1, 1.0))
+	agility = clampf(speed / FASTEST, 0.0, 1.0) * sqrt(clampf(14.0 / diameter, 0.1, 1.0))
 
 
 func reset() -> void:

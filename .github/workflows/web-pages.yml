@@ -26,6 +26,8 @@ jobs:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      DORBIT_ALIEN_IMPORT_CACHE: .ci/alien-import-cache
     permissions:
       contents: read
       pages: read
@@ -47,11 +49,13 @@ jobs:
         with:
           path: .tools/godot-linux/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64.zip
           key: web-godot-linux-editor-${{ env.GODOT_EDITOR_SHA256 }}
-      - name: Cache pinned export templates archive
+      - name: Cache pinned Web templates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .tools/Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz
-          key: web-godot-export-templates-${{ env.GODOT_TEMPLATES_SHA256 }}
+          path: |
+            .tools/templates/web_nothreads_release.zip
+            .tools/templates/web_nothreads_debug.zip
+          key: web-godot-nothreads-${{ env.GODOT_TEMPLATES_SHA256 }}
       - name: Set up Godot and Web export templates
         run: |
           release_url="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION"
@@ -73,18 +77,31 @@ jobs:
           chmod +x ".tools/godot-linux/$editor"
           ".tools/godot-linux/$editor" --headless --version
 
-          download_and_verify "$templates_archive" "$GODOT_TEMPLATES_SHA256"
-          unzip -jo "$templates_archive" templates/web_nothreads_release.zip \
-            templates/web_nothreads_debug.zip -d .tools/templates
+          # Digests of the two members of the verified 4.7.2 archive.
+          if [[ ! -f .tools/templates/web_nothreads_release.zip || ! -f .tools/templates/web_nothreads_debug.zip ]]; then
+            download_and_verify "$templates_archive" "$GODOT_TEMPLATES_SHA256"
+            unzip -jo "$templates_archive" templates/web_nothreads_release.zip \
+              templates/web_nothreads_debug.zip -d .tools/templates
+          fi
+          sha256sum --check <<'EOF'
+          d3ee2f08cef0cf3cf6678a6355a92a8db48ccdd35cbd2e8bfd5f0e8a0b4032a0  .tools/templates/web_nothreads_release.zip
+          08962aefef811b603541d7951ac67ef00413aad2d978855183c28adee98f626a  .tools/templates/web_nothreads_debug.zip
+          EOF
       - name: Compute import inputs
         id: import-key
-        run: echo "key=$(python3 tools/import-cache.py key)" >> "$GITHUB_OUTPUT"
+        run: python3 tools/import-cache.py keys >> "$GITHUB_OUTPUT"
       - name: Cache imported Linux assets
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .ci/import-cache
           key: web-imports-v2-${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-${{ steps.import-key.outputs.key }}
           restore-keys: web-imports-v2-${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-
+      - name: Cache imported Linux alien assets
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ci/alien-import-cache
+          key: web-alien-imports-v2-${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-${{ steps.import-key.outputs.aliens }}
+          restore-keys: web-alien-imports-v2-${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-
       - name: Seed validated imports
         run: python3 tools/import-cache.py prepare
       - name: Import and export the browser build
@@ -111,13 +128,14 @@ jobs:
         # web/shell.html compiles them in the background on a first visit, and
         # works without them. The runner's Chrome renders with SwiftShader, which
         # yields the same sources. Pull requests must record; a deployment warns
-        # and goes ahead without a record.
+        # and goes ahead without a record. Repeated plays only widen the published
+        # record, so a pull request proves one and a deployment merges three.
         timeout-minutes: 20
         continue-on-error: ${{ github.event_name != 'pull_request' }}
         run: |
-          optional=()
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then optional=(--optional); fi
-          node tools/web_shaders.mjs build/web --chrome "$(command -v google-chrome)" "${optional[@]}"
+          options=(--loads 1)
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then options=(--optional); fi
+          node tools/web_shaders.mjs build/web --chrome "$(command -v google-chrome)" "${options[@]}"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then test -s build/web/index.shaders.bin; fi
       - name: Drop an incomplete shader record
         if: always() && steps.record.outcome != 'success'

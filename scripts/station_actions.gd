@@ -12,6 +12,7 @@ const ITEM_ID_CONFLICT := "Equipment item ID conflicts with its transaction sequ
 static func apply(pilot: Dictionary, previous: Dictionary, sequence: int, action: String,
 		subject: String, ship: String, slot: String) -> String:
 	match action:
+		"side_quest": return SideQuests.transact(pilot, subject, ship, slot)
 		"buy_ammo": return buy_ammo(pilot, subject, ship, slot)
 		"buy": return buy(pilot, sequence, subject, ship, slot)
 		"buy_ship": return buy_ship(pilot, sequence, subject, ship, slot)
@@ -38,6 +39,11 @@ static func apply(pilot: Dictionary, previous: Dictionary, sequence: int, action
 static func result(pilot: Dictionary, action: String, subject: String, previous_credits: int,
 		previous_points: int, previous_story: Dictionary = {}) -> String:
 	var equipment: Dictionary = pilot["equipment"]
+	if action == "side_quest":
+		var job := subject.to_int()
+		if equipment.side_quests.endings[job] != 0:
+			return "Resolved. " + Story.reward_text(pilot.credits - previous_credits, int(Research.state(equipment).points) - previous_points)
+		return "Flight plan updated." if equipment.side_quests.tracked == job else "Quest paused. Progress saved."
 	if action in ["story_deliver", "story_skip"]:
 		var step := Story.current(previous_story)
 		var reward := Story.advance(previous_story, "deliver", step["required"]) if action == "story_deliver" else Story.skip(previous_story)

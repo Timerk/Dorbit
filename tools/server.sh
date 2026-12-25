@@ -78,19 +78,21 @@ PY
     chmod +x "$engine"
     "$engine" --headless --version
     ;;
-  run|check)
+  run|check|import)
     if [[ ! -x "$engine" ]]; then
       echo "Run: bash tools/server.sh setup" >&2
       exit 1
     fi
-    if [[ "$task" == check && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    if [[ "$task" != run && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
       printf '\n### Linux import and test timings\n\n| Command | Duration | Exit |\n| --- | ---: | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
     fi
     checked --headless --path . --editor --import
     if [[ "$task" == run ]]; then
       exec python3 tools/run_server.py "$engine" --headless --max-fps 60 --path . -- --server "$@"
     fi
-    python3 tools/check-game.py "$engine" --suite linux
+    if [[ "$task" == check ]]; then
+      python3 tools/check-game.py "$engine" --suite linux "$@"
+    fi
     ;;
   build)
     setup_template
@@ -101,7 +103,7 @@ PY
     checked_command python3 tests/server_shutdown_test.py build/linux/DorbitServer.x86_64 build/linux/DorbitServer.pck
     ;;
   *)
-    echo "Usage: bash tools/server.sh {setup|run|check|build} [--port=24567]" >&2
+    echo "Usage: bash tools/server.sh {setup|import|check [--shard N/TOTAL]|build|run [--port=24567]}" >&2
     exit 1
     ;;
 esac

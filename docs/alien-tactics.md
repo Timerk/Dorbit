@@ -67,6 +67,20 @@ The two 2,944-encounter runs use seeds 74123–74154, 18 single types, five grou
 
 The simulator runs fixed 60 Hz steps for up to 65 simulated seconds inside a physics frame. It invokes production targeting, flight, collision, radiation, firing, shield and damage methods. The empty range omits scenery, progression, rescues, rockets, respawns and wave management. Boss duels isolate the boss. The separate [gate integration test](../tests/galaxy_gates_test.gd) exercises real clients, waves, phase notices, escort launches and rewards. The [tactics checks](../tests/alien_tactics_test.gd) exercise cover, coordination, authority, recovery windows and phase changes.
 
+## Pursuit speed
+
+On 24 December a playtest found aliens too slow for the pilot's ship. Ordinary types now fly about a third faster and sprint at a pilot who hits them from beyond their range. The tables above predate this change. The runs below use the same simulator with eight seeds, a 150-second limit and two pilots that stay near the alien's home. "Backs off" retreats in an arc at cruise speed. "Boosts" does the same and boosts whenever the alien gets within 15 m of its weapon range. Cells show wins and mean health missing, before → after.
+
+| Ship and opponent | Backs off | Boosts |
+| --- | ---: | ---: |
+| Starter Waymark, Scout | 8, 3% → 8, 10% | 8, 2% → 8, 4% |
+| Starter Waymark, Sentinel | 8, 13% → 0, 100% | 8, 9% → 8, 77% |
+| Starter Waymark, Heavy | 8, 30% → 0, 100% | 8, 22% → 0, 100% |
+| Upgraded Waymark, Sentinel | 8, 13% → 8, 44% | 8, 8% → 8, 8% |
+| Upgraded Waymark, Heavy | 8, 27% → 0, 100% | 8, 16% → 8, 43% |
+
+The upgraded Waymark carries four Tern I lasers, four Ward II shields and two Vector II generators. These bots fly simple patterns, so the numbers compare builds rather than predict a person's results.
+
 ## Ten simultaneous pilots
 
 ### Dedicated server

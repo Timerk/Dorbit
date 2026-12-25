@@ -396,8 +396,8 @@ The first successful main build after the cache format change must populate main
 caches; PR validation caches are isolated from workflow dispatches on main.
 
 Selection checks the latest 30 successful preview and validation runs for a
-complete Linux/Windows pair labeled with the exact selected head revision. Both
-build jobs must have succeeded and both artifacts must still exist. Previous
+complete Linux/Windows pair labeled with the exact selected head revision. The run
+and both package jobs must have succeeded and both artifacts must still exist. Previous
 preview builds also require the same trusted main workflow revision as the new
 dispatch. Normal PR validation builds a merge commit, so those packages do not
 match the selected head and preview builds it instead. A reusable pair skips both
