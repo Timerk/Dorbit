@@ -357,6 +357,12 @@ func tour_pages(menu: MainMenu) -> void:
 			sector.skylab_menu.tabs.current_tab = 1
 			await capture("foundry-upgrade")
 	sector.skylab_menu.show_forecast()
+	# The forecast is worked out on another thread; show the finished page.
+	var forecast_started := Time.get_ticks_msec()
+	while sector.skylab_menu.forecast.result == null and Time.get_ticks_msec() - forecast_started < 20000:
+		await process_frame
+	check(sector.skylab_menu.forecast.result != null, "the production forecast finishes")
+	print("Forecast ready after %d ms" % (Time.get_ticks_msec() - forecast_started))
 	await capture("foundry-forecast")
 	menu.select_page("research")
 	await capture("research")
