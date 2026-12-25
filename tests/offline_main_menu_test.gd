@@ -107,7 +107,8 @@ func run() -> void:
 	check(menu.home.visible and client.paused, "Closing settings keeps the offline pilot in the main menu")
 	await click(client, menu.navigation["connection"])
 	check(client.session.menu.visible and client.session.host_button.visible, "Offline connection page retains development hosting")
-	client.session.back_button.pressed.emit()
+	check(not client.session.connection_footer.is_visible_in_tree(), "The console supplies Connection navigation")
+	await press(client, KEY_ESCAPE)
 	await settle()
 	check(menu.home.visible and not client.session.menu.visible and client.paused, "Connection Back returns to the offline overview")
 	await press(client, KEY_M)
@@ -122,7 +123,16 @@ func run() -> void:
 	check(client.settings_menu.pause_panel.is_visible_in_tree() and first_pause.size.x >= 500 and first_pause.size.y <= 450, "First pause opens at readable proportions")
 	await process_frame
 	check(first_pause.is_equal_approx(client.settings_menu.pause_panel.get_global_rect()), "The pause panel stays in place after its first frame")
+	var layer := client.hud.get_parent() as CanvasLayer
+	check(not layer.visible and client.settings_menu.flight_scrim.visible, "The flight scrim replaces the HUD layer")
 	client.set_paused(false)
+	check(layer.visible and not client.settings_menu.flight_scrim.visible, "Resume restores the visible HUD")
+	layer.hide()
+	client.set_paused(true)
+	await settle()
+	client.set_paused(false)
+	check(not layer.visible, "Resume leaves a previously hidden HUD hidden")
+	layer.show()
 	client.credits = 42
 	client.player.hull -= 100
 	var hull := client.player.hull

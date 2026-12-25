@@ -5,6 +5,8 @@ extends Control
 var sector: Sector
 var panel: PanelContainer
 var pause_panel: PanelContainer
+var flight_scrim: ColorRect
+var hud_was_visible := false
 var flight_state: Label
 var flight_plate: UiKit.Plate
 var flight_map := -1
@@ -14,6 +16,7 @@ var flight_ship: Label
 var flight_values: Array[Label] = []
 var flight_meters: Array[UiKit.Meter] = []
 var tabs: TabContainer
+var scroll_fade: TextureRect
 var slider_values: Dictionary[HSlider, Label] = {}
 var sensitivity: HSlider
 var sensitivity_label: Label
@@ -63,6 +66,8 @@ var pilot_plate: UiKit.Plate
 var pilot_save: Label
 var pilot_art: TextureRect
 var pilot_model := ""
+var pilot_credits: Label
+var pilot_sector: Label
 var pilot_mission: Label
 var pilot_ships: Label
 var pilot_progress: Label
@@ -83,6 +88,12 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = menu_theme()
+	flight_scrim = ColorRect.new()
+	flight_scrim.color = Color(0.006, 0.012, 0.025, 0.72)
+	flight_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(flight_scrim)
+	flight_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flight_scrim.hide()
 	pause_panel = make_panel(pause_size())
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 20)
@@ -94,7 +105,9 @@ func _ready() -> void:
 	flight_state = title.get_parent().get_child(0)
 	resume_button = button(pause_rows, "RESUME FLIGHT", func(): sector.set_paused(false))
 	StationUi.primary(resume_button)
-	StationUi.inspection_cursor(resume_button)
+	var brackets := StationUi.InspectionCursor.new()
+	brackets.inset = -4
+	resume_button.add_theme_stylebox_override("focus", brackets)
 	ship_menus_button = entry(pause_rows, "All menus", func(): sector.main_menu.show_home())
 	ship_menus_button.tooltip_text = "Every console page opens in flight. Change ships or equipment at Outpost 01."
 	entry(pause_rows, "Settings", func(): open())
@@ -107,7 +120,7 @@ func _ready() -> void:
 	# Hidden containers can retain an earlier text measurement. Recenter during
 	# the layout pass that resolves it, before the first visible frame is drawn.
 	pause_panel.minimum_size_changed.connect(layout_pause)
-	pause_panel.visibility_changed.connect(layout_pause)
+	pause_panel.visibility_changed.connect(toggle_flight_backdrop)
 	panel = make_panel(Vector2(1050, 640))
 	var rows := StationUi.rows(panel)
 	StationUi.header(rows, "SETTINGS", "SYSTEM")
@@ -119,7 +132,26 @@ func _ready() -> void:
 		style.content_margin_left = 36
 		style.content_margin_right = 36
 		tabs.add_theme_stylebox_override("tab_" + state, style)
-	rows.add_child(tabs)
+	var viewport := PanelContainer.new()
+	viewport.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	viewport.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rows.add_child(viewport)
+	viewport.add_child(tabs)
+	scroll_fade = TextureRect.new()
+	scroll_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scroll_fade.size_flags_vertical = Control.SIZE_SHRINK_END
+	scroll_fade.custom_minimum_size.y = 25
+	scroll_fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	var fade := GradientTexture2D.new()
+	fade.width = 1
+	fade.height = 32
+	fade.fill_to = Vector2.DOWN
+	fade.gradient = Gradient.new()
+	fade.gradient.set_color(0, Color(StationUi.SURFACE, 0))
+	fade.gradient.set_color(1, StationUi.SURFACE)
+	scroll_fade.texture = fade
+	viewport.add_child(scroll_fade)
+	tabs.tab_changed.connect(func(_index: int): update_scroll_fade.call_deferred())
 	build_controls(page("Controls"))
 	build_audio(page("Audio"))
 	build_graphics(page("Graphics"))
@@ -163,22 +195,29 @@ func build_pilot(page_rows: VBoxContainer) -> void:
 	pilot_art.anchor_left = 0.24
 	pilot_art.anchor_bottom = 0.94
 	pilot_plate.move_child(pilot_art, 0)
-	var profile := StationUi.rows(identity, 20)
+	var profile := StationUi.rows(identity, 16)
 	profile.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	profile.add_theme_constant_override("separation", 12)
-	profile.alignment = BoxContainer.ALIGNMENT_CENTER
-	UiKit.section(profile, "Offline pilot")
+	profile.add_theme_constant_override("separation", 10)
+	UiKit.section(profile, "Offline pilot").hide()
 	pilot_save = UiKit.stat(profile, "Progress", "")
 	pilot_mission = UiKit.stat(profile, "Story mission", "")
 	pilot_ships = UiKit.stat(profile, "Ships owned", "")
+	pilot_credits = UiKit.stat(profile, "Credits", "")
+	pilot_sector = UiKit.stat(profile, "Active sector", "")
+	for value: Label in [pilot_save, pilot_mission, pilot_ships, pilot_credits, pilot_sector]:
+		value.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
+		value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		value.get_parent().get_child(0).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	pilot_progress = UiKit.section(profile, "Campaign")
 	pilot_meter = UiKit.meter(profile)
+	profile.sort_children.connect(profile.queue_redraw)
+	profile.draw.connect(draw_dividers.bind(profile, pilot_progress.get_parent()))
 	recovery_card = StationUi.card(page_rows)
 	var recovery := StationUi.rows(recovery_card)
-	UiKit.section(recovery, "Save recovery", "", StationUi.AMBER)
+	UiKit.section(recovery, "Save recovery").hide()
 	StationUi.text(recovery, "Close any other copy of Dorbit first. Recovery reloads your last save and discards unsaved changes.", 17)
-	var rows := StationUi.rows(StationUi.card(page_rows), 20)
-	UiKit.section(rows, "Reset offline pilot", "", FlightHud.RED)
+	var rows := StationUi.rows(StationUi.card(page_rows), 16)
+	UiKit.section(rows, "Reset offline pilot", "", FlightHud.RED).hide()
 	StationUi.text(rows, "Starting over permanently deletes your offline progress on this device. Online pilots are unaffected.", 18)
 	var confirmation := HBoxContainer.new()
 	rows.add_child(confirmation)
@@ -209,7 +248,7 @@ func refresh_pilot() -> void:
 		pilot_model = ""
 		pilot_art.hide()
 		pilot_plate.show_art(pilot_plate.picture, "", "Offline pilot")
-	for item: Control in [pilot_mission.get_parent(), pilot_ships.get_parent(), pilot_progress.get_parent(), pilot_meter]:
+	for item: Control in [pilot_mission.get_parent(), pilot_ships.get_parent(), pilot_credits.get_parent(), pilot_sector.get_parent(), pilot_progress.get_parent(), pilot_meter]:
 		item.visible = ready
 	if ready:
 		var data := session.combat.inventory
@@ -220,6 +259,8 @@ func refresh_pilot() -> void:
 			StationUi.show_art(pilot_art, model, false)
 			pilot_plate.show_art(pilot_plate.picture, "ACTIVE SHIP", ShipCatalog.info(model).name)
 		StationUi.set_text(pilot_ships, str(data.ships.size()))
+		StationUi.set_text(pilot_credits, UiKit.credits(sector.credits))
+		StationUi.set_text(pilot_sector, SectorMaps.MAPS[sector.map_id].name)
 		var story := Story.state(data)
 		StationUi.set_text(pilot_mission, Story.current(story).get("title", "Complete"))
 		var step := int(story.step)
@@ -269,9 +310,13 @@ func build_flight_summary(columns: HBoxContainer) -> void:
 	summary.get_parent().add_theme_constant_override("margin_left", 0)
 	flight_plate = UiKit.plate(summary, 144)
 	flight_plate.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	flight_task = UiKit.section(summary, "Objective", "", StationUi.AMBER)
-	flight_objective = StationUi.text(summary, "", 20)
+	var mission := StationUi.rows(summary, 0)
+	mission.get_parent().add_theme_constant_override("margin_top", 8)
+	flight_task = UiKit.section(mission, "Objective", "", StationUi.AMBER)
+	flight_objective = StationUi.text(mission, "", 20)
 	flight_ship = UiKit.section(summary, "Active ship")
+	for value: Label in [flight_task, flight_ship]:
+		value.add_theme_font_override("font", StationUi.BOLD)
 	var gauges := HBoxContainer.new()
 	gauges.add_theme_constant_override("separation", 24)
 	summary.add_child(gauges)
@@ -303,15 +348,15 @@ func refresh_flight_summary() -> void:
 	elif not story.is_empty() and not Story.complete(story):
 		task = Story.current(story).title
 		objective = sector.hud.story_card_objective(story, flight_map, sector.story_sites.scan_seconds)
-	flight_task.get_parent().visible = not objective.is_empty()
-	flight_objective.visible = not objective.is_empty()
+	flight_objective.get_parent().get_parent().visible = not objective.is_empty()
 	StationUi.set_text(flight_task, task.to_upper())
 	StationUi.set_text(flight_objective, objective)
 	var ship := sector.player
 	StationUi.set_text(flight_ship, ShipCatalog.info(ship.ship_model).name.to_upper())
 	flight_gauge(0, int(ship.hull), int(ship.max_hull), FlightHud.GREEN)
 	flight_gauge(1, int(ship.shield), int(ship.max_shield), FlightHud.CYAN)
-	flight_gauge(2, CargoResources.units(sector.cargo), sector.cargo_capacity, StationUi.AMBER)
+	var cargo := CargoResources.units(sector.cargo)
+	flight_gauge(2, cargo, sector.cargo_capacity, StationUi.AMBER if cargo >= 0.9 * sector.cargo_capacity else StationUi.MUTED)
 
 
 func flight_gauge(index: int, amount: int, capacity: int, color: Color) -> void:
@@ -340,7 +385,16 @@ static func frame_rate_note() -> String:
 
 
 static func menu_theme() -> Theme:
-	return StationUi.page_theme()
+	# The group draws the separators. The switches only draw their hover and focus.
+	var theme := StationUi.page_theme().duplicate() as Theme
+	for state: String in ["normal", "pressed", "disabled", "hover", "hover_pressed", "focus"]:
+		var style := theme.get_stylebox(state, "CheckButton").duplicate() as StyleBoxFlat
+		style.content_margin_right = 0
+		style.border_width_bottom = 0
+		if state == "focus":
+			style.set_border_width_all(1)
+		theme.set_stylebox(state, "CheckButton", style)
+	return theme
 
 
 func layout() -> void:
@@ -349,6 +403,22 @@ func layout() -> void:
 	else:
 		StationUi.centered(panel, Vector2(1050, 640))
 	layout_pause()
+
+
+## The HUD draws the radio and gate prompt too. Keep each child's visibility
+## intact, including a HUD that was already hidden before the menu opened.
+func toggle_flight_backdrop() -> void:
+	if not is_instance_valid(sector.hud):
+		return
+	var layer := sector.hud.get_parent() as CanvasLayer
+	if pause_panel.is_visible_in_tree():
+		hud_was_visible = layer.visible
+		layer.hide()
+		flight_scrim.show()
+		layout_pause()
+	elif flight_scrim.visible:
+		layer.visible = hud_was_visible
+		flight_scrim.hide()
 
 
 func layout_pause() -> void:
@@ -368,15 +438,27 @@ func make_panel(dimensions: Vector2) -> PanelContainer:
 	return result
 
 
+func update_scroll_fade() -> void:
+	var current := tabs.get_current_tab_control() as ScrollContainer
+	if current != null:
+		var bar := current.get_v_scroll_bar()
+		scroll_fade.visible = bar.value + bar.page < bar.max_value - 1.0
+
+
 func page(title: String) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.name = title
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	var bar := scroll.get_v_scroll_bar()
+	bar.changed.connect(update_scroll_fade)
+	bar.value_changed.connect(func(_value: float): update_scroll_fade())
 	tabs.add_child(scroll)
 	var rows := StationUi.rows(scroll, 0)
 	rows.add_theme_constant_override("separation", 12)
 	rows.get_parent().add_theme_constant_override("margin_top", 12)
+	rows.get_parent().add_theme_constant_override("margin_right", 8)
 	rows.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return rows
 
@@ -442,10 +524,12 @@ func slider_row(rows: VBoxContainer, title: String, help: String) -> HSlider:
 	slider.max_value = 100.0
 	slider.step = 1.0
 	slider.accessibility_name = title
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	track.add_child(slider)
 	var value := StationUi.heading(track, "", 19)
 	value.custom_minimum_size.x = 76
+	value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	slider_values[slider] = value
@@ -491,6 +575,8 @@ func build_controls(rows: VBoxContainer) -> void:
 	for group: VBoxContainer in [flight, systems]:
 		group.add_theme_constant_override("separation", 3)
 	var slots := binding_grid(section(rows, "QUICKSLOTS"))
+	slots.sort_children.connect(slots.queue_redraw)
+	slots.draw.connect(draw_dividers.bind(slots))
 	for action: String in GameSettings.ACTIONS:
 		if action.begins_with("quickslot_"):
 			add_binding(slots, action)
@@ -641,7 +727,7 @@ func build_graphics(page_rows: VBoxContainer) -> void:
 		"Low uses simpler shadows. On Cinematic, Medium and High soften shadow edges with distance.")
 	graphics_choice(rows, "effects_quality", "Combat effects", ["Off", "Low", "High"],
 		"Controls laser, impact and explosion visuals. Lower levels help in busy fights.")
-	graphics_toggle(rows, "color_grade", "Cinematic colour grade",
+	graphics_toggle(rows, "color_grade", "Cinematic color grade",
 		"Cool shadows and warm highlights. No measurable cost.")
 	rows = section(page_rows, "CINEMATIC EFFECTS")
 	rows.add_theme_constant_override("separation", 4)
@@ -649,13 +735,13 @@ func build_graphics(page_rows: VBoxContainer) -> void:
 		"Smooths shimmering edges and highlights over several frames. FSR 2 replaces MSAA and also upscales lower render scales.")
 	cinematic_controls.append(graphics_options.temporal_aa)
 	graphics_toggle(rows, "ssil", "Indirect light (SSIL)",
-		"Lets lit hulls and station plating bounce colour onto nearby surfaces. Medium cost.", true)
+		"Lets lit hulls and station plating bounce color onto nearby surfaces. Medium cost.", true)
 	graphics_toggle(rows, "ssr", "Screen-space reflections",
 		"Polished hulls and station armour reflect the scene. Medium to high cost.", true)
 	graphics_toggle(rows, "volumetric_fog", "Volumetric light shafts",
 		"Faint nebula dust scatters sunlight into shafts around ships and rock. High cost.", true)
 	graphics_toggle(rows, "film_effects", "Lens and film effects",
-		"Subtle vignette, edge colour fringing and film grain. Low cost.")
+		"Subtle vignette, edge color fringing and film grain. Low cost.")
 	graphics_toggles.film_effects.visible = not Sector.browser
 	for control: Control in cinematic_controls:
 		control.tooltip_text = "Requires the Cinematic renderer."
@@ -780,12 +866,33 @@ func sync_filtering_status() -> void:
 		filtering_status.text = "Restart to apply %dx filtering (currently %dx)." % [1 << requested, 1 << active]
 
 
+## Draw between visible settings, ignoring the section heading and hidden rows.
+func draw_dividers(rows: Container, until: Control = null) -> void:
+	var bottom := -1.0
+	for child: Control in rows.get_children():
+		if child == until:
+			break
+		if not child.visible or (rows is VBoxContainer and child.get_index() == 0):
+			continue
+		if rows is GridContainer and child.get_index() % rows.columns != 0:
+			continue
+		if bottom >= 0.0:
+			var y := floorf((child.position.y + bottom) * 0.5)
+			# Primitive hairlines remain a pixel wide on the 960 x 600 canvas.
+			rows.draw_line(Vector2(0, y), Vector2(rows.size.x, y), Color(StationUi.LINE, 0.64))
+		bottom = child.position.y + child.size.y
+
+
 func section(parent: Node, title: String, padding: int = 16) -> VBoxContainer:
 	var card := StationUi.card(parent)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var rows := StationUi.rows(card, padding)
+	var rows := StationUi.rows(card)
+	rows.get_parent().add_theme_constant_override("margin_top", padding)
+	rows.get_parent().add_theme_constant_override("margin_bottom", padding)
 	rows.add_theme_constant_override("separation", 6)
-	UiKit.section(rows, title, "", StationUi.AMBER)
+	UiKit.section(rows, title).hide()
+	rows.sort_children.connect(rows.queue_redraw)
+	rows.draw.connect(draw_dividers.bind(rows))
 	return rows
 
 

@@ -607,34 +607,22 @@ func fit_panel(panel: Control, _preferred: Vector2) -> void:
 
 
 func build_wingman_toggle() -> void:
-	wingman_toggle = Button.new()
-	wingman_toggle.toggle_mode = true
-	wingman_toggle.add_theme_font_override("font", StationUi.tracked(true, 3))
-	wingman_toggle.add_theme_font_size_override("font_size", 18)
-	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-		var on := state in ["pressed", "hover_pressed"]
-		# A graphite card with a slate border; on, an amber edge marks the active wingman.
-		var style := StationUi.chamfer(Color(0.035, 0.055, 0.065, 0.94), AMBER.darkened(0.3) if state.begins_with("hover") else LINE, 0, 12)
-		if state == "focus":
-			style.bg_color = Color.TRANSPARENT
-			style.border_color = Color("ffe1a3")
-		style.set_border_width_all(2 if state == "focus" else 1)
-		if on:
-			style.bg_color = Color(0.07, 0.07, 0.06, 0.94)
-			style.border_width_left = 3
-			style.border_color = AMBER if state == "hover_pressed" else Color(AMBER, 0.55)
-		style.content_margin_bottom = 18
+	wingman_toggle = CheckButton.new()
+	wingman_toggle.theme = StationUi.page_theme()
+	wingman_toggle.accessibility_name = "AI wingman"
+	for state: String in ["normal", "pressed", "hover", "hover_pressed", "focus"]:
+		var fill := Color("172129") if state.begins_with("hover") else Color("0d151b")
+		var style := StationUi.chamfer(Color.TRANSPARENT if state == "focus" else fill, AMBER if state == "focus" else LINE, 0, 10)
+		style.content_margin_right = 16
 		wingman_toggle.add_theme_stylebox_override(state, style)
-	for state: String in ["font_color", "font_hover_color", "font_focus_color"]:
-		wingman_toggle.add_theme_color_override(state, INK)
-	for state: String in ["font_pressed_color", "font_hover_pressed_color"]:
-		wingman_toggle.add_theme_color_override(state, AMBER)
 	wingman_toggle.tooltip_text = "An AI escort launches with you, holds formation and engages aliens near you.\nIt is a bot. Connect to a server to fly with other pilots."
 	wingman_toggle.toggled.connect(set_wingman)
 	home.add_child(wingman_toggle)
+	var title := label(wingman_toggle, "AI WINGMAN", 18, INK, true)
+	title.add_theme_font_override("font", StationUi.tracked(true, 2))
+	title.position = Vector2(16, 5)
 	wingman_caption = label(wingman_toggle, "AI ESCORT FLIES AT YOUR SIDE", 14, MUTED, true)
-	wingman_caption.add_theme_font_override("font", StationUi.tracked(true, 2))
-	wingman_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wingman_caption.add_theme_font_override("font", StationUi.tracked(true, 1))
 
 
 ## Saves the switch; the wingman tells the offline server on its next frame.
@@ -670,8 +658,8 @@ func layout() -> void:
 	sidebar_rule.size = Vector2(SIDEBAR_WIDTH - 36, 1)
 	resume_button.size = Vector2(SIDEBAR_WIDTH - 36, 32)
 	var group_height := 32.0
-	var row_height := (sidebar_rule.position.y - group_height * rail_groups.size() - 12) / navigation.size()
-	var top := 0.0
+	var row_height := (sidebar_rule.position.y - group_height * rail_groups.size() - 20) / navigation.size()
+	var top := 8.0
 	for page: String in navigation:
 		if rail_groups.has(page):
 			rail_groups[page].position = Vector2(34, top + 8)
@@ -692,8 +680,6 @@ func layout() -> void:
 	page_scrim.position = home.position
 	page_scrim.size = home.size
 	page_scrim.visible = selected_page != "overview"
-	# Connection has a single opaque form. Leave the hangar visible beside it.
-	page_scrim.self_modulate.a = 0.38 if selected_page == "connection" else 1.0
 	hints.visible = page_scrim.visible and selected_page != "skylab"
 	hints.position = Vector2(SIDEBAR_WIDTH + 28, canvas.size.y - 44)
 	hints.size = Vector2(canvas.size.x - SIDEBAR_WIDTH - 56, 28)
@@ -729,8 +715,8 @@ func layout() -> void:
 	wingman_toggle.visible = sector.preflight and sector.wingman != null and sector.wingman.available()
 	wingman_toggle.position = start_button.position - Vector2(0, 66)
 	wingman_toggle.size = Vector2(start_button.size.x, 56)
-	wingman_caption.position = Vector2(0, 30)
-	wingman_caption.size = Vector2(wingman_toggle.size.x, 18)
+	wingman_caption.position = Vector2(16, 29)
+	wingman_caption.size = Vector2(wingman_toggle.size.x - 84, 18)
 	notice.position = Vector2(24, home.size.y - 38)
 	notice.size = Vector2(home.size.x - 48, 36)
 	vignette.position = home.position
@@ -776,9 +762,6 @@ func _process(delta: float) -> void:
 	if wingman_toggle.visible:
 		if wingman_toggle.button_pressed != sector.settings.offline_wingman:
 			wingman_toggle.set_pressed_no_signal(sector.settings.offline_wingman)
-		var caption := "AI WINGMAN: ON" if sector.settings.offline_wingman else "AI WINGMAN: OFF"
-		if wingman_toggle.text != caption:
-			wingman_toggle.text = caption
 	start_button.disabled = not ready or not sector.player.alive or sector.session.combat.station_pending
 	# An open tooltip keeps its original text until the pointer moves.
 	var launch_caption := "SOLO ENCOUNTER" if offline else "LAUNCH FROM OUTPOST 01"

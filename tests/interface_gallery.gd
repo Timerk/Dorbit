@@ -143,8 +143,14 @@ func tour_console() -> void:
 	root.add_child(sector)
 	current_scene = sector
 	sector.show_performance = false
-	await capture("boot", 1.6)
 	var menu := sector.main_menu
+	if wanted("boot"):
+		# Let the underline settle even on slow shader-compilation frames.
+		await process_frame
+		root.size = pixels
+		DisplayServer.window_set_size(pixels)
+		menu.fx.boot.snap_motion()
+		await capture("boot", 0.25)
 	var limit := Time.get_ticks_msec() + 90000
 	while Time.get_ticks_msec() < limit and (menu.fx.boot.running or sector.session.combat.inventory.is_empty() or not sector.session.received_snapshot):
 		await process_frame
@@ -194,6 +200,12 @@ func tour_pages(menu: MainMenu) -> void:
 	menu.show_home()
 	await capture("overview", 1.2)
 	check(menu.research_pip.visible == (not starter), "The rail marks only unspent research points")
+	if wanted("overview-wingman-off"):
+		var wingman := sector.settings.offline_wingman
+		sector.settings.offline_wingman = false
+		await capture("overview-wingman-off")
+		check(not menu.wingman_toggle.button_pressed, "Wingman switch reflects the offline preference")
+		sector.settings.offline_wingman = wingman
 	menu.select_page("hangar")
 	await capture("hangar", 1.2)
 	if wanted("player-trade"):
@@ -279,6 +291,13 @@ func tour_pages(menu: MainMenu) -> void:
 			scroll.ensure_control_visible(sector.settings_menu.graphics_toggles.film_effects)
 			scroll.scroll_vertical += 28
 			await capture("settings-advanced")
+			scroll.scroll_vertical = 0
+		if tabs.get_tab_title(index) in ["GRAPHICS", "CONTROLS"] and wanted("settings-" + tabs.get_tab_title(index).to_lower() + "-end"):
+			await wait(0.3)
+			var scroll := tabs.get_tab_control(index) as ScrollContainer
+			scroll.scroll_vertical = ceili(scroll.get_v_scroll_bar().max_value)
+			await capture("settings-" + tabs.get_tab_title(index).to_lower() + "-end")
+			check(not sector.settings_menu.scroll_fade.visible, "No lower fade at the end of a tab")
 			scroll.scroll_vertical = 0
 		if tabs.get_tab_title(index) == "ACCESSIBILITY" and wanted("settings-symbols"):
 			var options := sector.settings.accessibility

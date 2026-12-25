@@ -25,7 +25,7 @@ const STALL := 6.0
 const STALL_STEP := 0.25
 const TIP_SECONDS := 3.2
 const BAR_WIDTH := 560.0
-const HANGAR_LIGHT := Color(0.82, 0.88, 0.96, 0.46)
+const HANGAR_LIGHT := Color(0.92, 0.96, 1.0, 0.78)
 ## Engine metadata GameBoot leaves when it drew this screen before the sector.
 const HANDOFF := "dorbit_boot_handoff"
 
@@ -41,8 +41,7 @@ var shown_progress := 0.0
 var tip_index := 0
 var tip_time := 0.0
 var backdrop: ColorRect
-var halo: TextureRect
-## Depth behind the logo: the hangar, deeply dimmed, and a slow light sweep.
+## Keep the station bright above the shaded loading column.
 var scene: TextureRect
 var beam: TextureRect
 var brand: Label
@@ -100,19 +99,19 @@ func _ready() -> void:
 	beam.rotation = 0.32
 	beam.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(beam)
-	halo = TextureRect.new()
+	var shade := TextureRect.new()
 	var gradient := Gradient.new()
-	gradient.set_color(0, Color(AMBER, 0.09))
-	gradient.set_color(1, Color(AMBER, 0.0))
+	gradient.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	gradient.colors = PackedColorArray([Color("070b0ef5"), Color("070b0ec0"), Color("070b0e00")])
 	var texture := GradientTexture2D.new()
 	texture.gradient = gradient
-	texture.fill = GradientTexture2D.FILL_RADIAL
-	texture.fill_from = Vector2(0.5, 0.5)
-	texture.fill_to = Vector2(0.5, 1.0)
-	halo.texture = texture
-	halo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(halo)
+	texture.fill_from = Vector2(0, 1)
+	texture.fill_to = Vector2(0.72, 0.18)
+	shade.texture = texture
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	brand_font = FontVariation.new()
 	brand_font.base_font = StationUi.BOLD
 	brand_font.spacing_glyph = 12
@@ -122,8 +121,8 @@ func _ready() -> void:
 	rule.color = AMBER
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(rule)
-	kicker = text("PILOT CONSOLE", 18, Color("93a5b5"))
-	kicker.add_theme_font_override("font", StationUi.tracked(true, 8))
+	kicker = text("TIP", 16, StationUi.MUTED)
+	kicker.add_theme_font_override("font", StationUi.tracked(true, 3))
 	track = ColorRect.new()
 	track.color = Color("34434b")
 	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -142,7 +141,6 @@ func _ready() -> void:
 	percent.add_theme_font_override("font", StationUi.tracked(true, 2))
 	percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	tip = text("", 19, FlightHud.INK)
-	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
@@ -168,7 +166,7 @@ func tips() -> PackedStringArray:
 		"%s opens the Shop and %s the Hangar anywhere. Change equipment at Outpost 01." % [GameSettings.binding_text("station_shop"), GameSettings.binding_text("ship_equipment")],
 		"Sell mined cargo in Cargo Trade; refined boosts strengthen shields, engines and lasers.",
 		"Gold diamonds mark your current objective. Open the sector map with %s." % GameSettings.binding_text("sector_map"),
-		"Settings > Graphics > Interface has Reduce motion for calmer menus.",
+		"For calmer menus, enable Reduce motion in Settings, Graphics, Interface.",
 	])
 
 
@@ -196,7 +194,7 @@ func start() -> void:
 	# (bar, tip, light sweep) instead of replaying the brand reveal.
 	if Engine.has_meta(HANDOFF):
 		var handoff := take_handoff()
-		# Fade up from GameBoot's darker exposure without moving the logo or bar.
+		# Fade up from the initial loading frame.
 		reveal_tween = MenuMotion.tween(self)
 		if reveal_tween != null:
 			scene.modulate = Color(0.5, 0.56, 0.64, 0.13)
@@ -220,13 +218,12 @@ func start() -> void:
 		rule.scale.x = 1.0
 		kicker.modulate.a = 1.0
 		return
-	# The brand condenses into place while the amber rule draws out from its centre.
-	brand.modulate.a = 0.4
+	# The wordmark settles as the underline draws from the left margin.
+	brand.modulate.a = 1.0
 	brand_font.spacing_glyph = 34
 	rule.scale.x = 0.0
 	kicker.modulate.a = 0.0
 	motion.set_parallel(true)
-	motion.tween_property(brand, "modulate:a", 1.0, 0.7)
 	motion.tween_property(brand_font, "spacing_glyph", 12, 1.0).set_trans(Tween.TRANS_EXPO)
 	motion.tween_property(rule, "scale:x", 1.0, 0.8).set_delay(0.35).set_trans(Tween.TRANS_EXPO)
 	motion.tween_property(kicker, "modulate:a", 1.0, 0.5).set_delay(0.6)
@@ -402,24 +399,16 @@ func snap_motion() -> void:
 
 func layout() -> void:
 	var factor := minf(size.x / DESIGN.x, size.y / DESIGN.y)
-	var center := size * 0.5
 	# The sweep crosses the logo every seven seconds; Reduce motion hides it.
 	beam.visible = not MenuMotion.reduced
 	beam.size = Vector2(380 * factor, size.y * 1.6)
 	beam.position = Vector2(fmod(elapsed * 0.14, 1.0) * (size.x + beam.size.x * 2.0) - beam.size.x * 1.5, -size.y * 0.3)
-	halo.size = Vector2(1100, 800) * factor
-	halo.position = center - halo.size * 0.5 - Vector2(0, 60) * factor
+	var bar := Rect2(Vector2(72 * factor, size.y - 180 * factor), Vector2(BAR_WIDTH, 4) * factor)
 	brand.scale = Vector2.ONE * factor
 	brand.size = brand.get_minimum_size()
-	brand.pivot_offset = brand.size * 0.5
-	brand.position = center - brand.size * 0.5 - Vector2(0, 120) * factor
-	rule.size = Vector2(BAR_WIDTH * 0.7, 3) * factor
-	rule.pivot_offset = rule.size * 0.5
-	rule.position = Vector2(center.x - rule.size.x * 0.5, center.y - 40 * factor)
-	kicker.scale = Vector2.ONE * factor
-	kicker.size = kicker.get_minimum_size()
-	kicker.position = Vector2(center.x - kicker.size.x * factor * 0.5, center.y - 22 * factor)
-	var bar := Rect2(center.x - BAR_WIDTH * 0.5 * factor, center.y + 120 * factor, BAR_WIDTH * factor, 4 * factor)
+	brand.position = bar.position - Vector2(7, 195) * factor
+	rule.size = Vector2(brand.size.x - 8, 4) * factor
+	rule.position = bar.position - Vector2(0, 64) * factor
 	track.position = bar.position
 	track.size = bar.size
 	fill.position = bar.position
@@ -431,9 +420,12 @@ func layout() -> void:
 		value.size = Vector2(BAR_WIDTH * (0.8 if value == status else 0.5), 24)
 	status.position = bar.position - Vector2(0, 30) * factor
 	percent.position = Vector2(bar.end.x - BAR_WIDTH * 0.5 * factor, bar.position.y - 30 * factor)
+	kicker.scale = Vector2.ONE * factor
+	kicker.size = kicker.get_minimum_size()
+	kicker.position = bar.position + Vector2(0, 33) * factor
 	tip.scale = Vector2.ONE * factor
-	tip.size = Vector2(820, 60)
-	tip.position = Vector2(center.x - 410 * factor, size.y - 120 * factor)
+	tip.size = Vector2(BAR_WIDTH - 52, 100)
+	tip.position = bar.position + Vector2(52, 29) * factor
 
 
 func finish(duration: float) -> void:

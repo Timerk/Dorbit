@@ -15,7 +15,7 @@ Buying, selling, fitting, activation and contract actions require a server and
 remain disabled offline. Foundry shows a read-only bootstrap fixture; all industry
 mutations require the dedicated server. Device settings remain editable.
 
-START enters the solo encounter. During flight, Esc > Ship menus opens the same
+START enters the solo encounter. During flight, Esc > All menus opens the same
 console; B, I, C and F7 open Shop, Hangar, Quests and Connection. Resume flight or
 Esc closes it. START stays hidden in flight. Browsing preserves position, health
 and the temporary wallet, including away from the station.
