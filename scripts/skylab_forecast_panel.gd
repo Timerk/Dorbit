@@ -5,7 +5,6 @@ extends MarginContainer
 signal back
 
 const COLUMNS := ["RESOURCE", "NOW", "MADE", "USED", "NET", "IN 24H", "FIRST FULL", "FIRST EMPTY"]
-const GAIN := Color("79dcbd")
 const NAME_WIDTH := 187
 
 var selected := ""
@@ -268,7 +267,7 @@ func _publish() -> void:
 		labels[1].text = UiKit.number(row["made"])
 		labels[2].text = UiKit.number(row["used"])
 		labels[3].text = ("+" if net > 0 else "-" if net < 0 else "") + UiKit.number(absi(net))
-		labels[3].add_theme_color_override("font_color", GAIN if net > 0 else StationUi.AMBER if net < 0 else StationUi.MUTED)
+		labels[3].add_theme_color_override("font_color", FlightHud.GREEN if net > 0 else StationUi.AMBER if net < 0 else StationUi.MUTED)
 		labels[4].text = UiKit.number(row["stock"])
 		labels[4].add_theme_font_override("font", StationUi.BOLD)
 		labels[5].text = _eta(row["full"])

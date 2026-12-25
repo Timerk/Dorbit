@@ -90,7 +90,7 @@ func build(owner: ShipEquipment, body: Control) -> void:
 	identity.alignment = BoxContainer.ALIGNMENT_CENTER
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rack.add_child(identity)
-	rank = StationUi.heading(identity, "", 17, FlightHud.CYAN)
+	rank = StationUi.heading(identity, "", 17, StationUi.MUTED)
 	title = StationUi.text(identity, "", 28)
 	title.add_theme_font_override("font", StationUi.BOLD)
 	hint = StationUi.text(identity, "", 18, StationUi.MUTED)
@@ -131,7 +131,7 @@ func build(owner: ShipEquipment, body: Control) -> void:
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bill_rows.append(label)
 		held.append(amount("", FlightHud.INK))
-		required.append(amount("", FlightHud.CYAN))
+		required.append(amount("", FlightHud.INK))
 	notice = StationUi.text(rows, "", 16, StationUi.AMBER)
 	buy = StationUi.button(rows, "", purchase)
 	buy.button_down.connect(func(): pressed_quote = last_display)
@@ -155,13 +155,13 @@ func draw_mount() -> void:
 	if not art.visible: return
 	var center := art.get_rect().get_center()
 	var radius := minf(art.size.x, art.size.y) * 0.47
-	rack.draw_circle(center, radius, Color(FlightHud.CYAN, 0.04), true, -1, true)
+	rack.draw_circle(center, radius, Color(StationUi.MUTED, 0.04), true, -1, true)
 	rack.draw_arc(center, radius * 0.86, 0, TAU, 80, Color(StationUi.LINE, 0.6), 1.0, true)
 	for i in 4:
 		var theta := i * PI / 2
 		rack.draw_arc(center, radius, theta - 0.54, theta + 0.54, 18, StationUi.LINE, 2.0, true)
 		var axis := Vector2.from_angle(theta)
-		rack.draw_line(center + (radius - 5) * axis, center + (radius + 3) * axis, FlightHud.CYAN, 2.0)
+		rack.draw_line(center + (radius - 5) * axis, center + (radius + 3) * axis, StationUi.AMBER, 2.0)
 
 
 func show_costs(bill: Dictionary, credits: int, stock: Dictionary, discount: int) -> void:
@@ -175,7 +175,7 @@ func show_costs(bill: Dictionary, credits: int, stock: Dictionary, discount: int
 			costs.get_child((i + 1) * costs.columns + j).visible = need > 0
 		held[i].text = "—" if i > 0 and stock.is_empty() else UiKit.number(have)
 		required[i].text = UiKit.number(need)
-		required[i].add_theme_color_override("font_color", FlightHud.CYAN if have >= need else FlightHud.RED)
+		required[i].add_theme_color_override("font_color", FlightHud.INK if have >= need else FlightHud.RED)
 
 
 func show_change(item: Dictionary, proposed: Dictionary) -> void:

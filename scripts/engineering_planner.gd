@@ -3,7 +3,6 @@ extends RefCounted
 
 const Plan := preload("res://scripts/engineering_plan.gd")
 const Rules := Equipment.Engineering
-const GAIN := Color("a7e277")
 const SYMBOLS := {
 	"Power": preload("res://assets/ui/menu/damage.svg"),
 	"Hunter": preload("res://assets/ui/menu/hunter.svg"),
@@ -197,7 +196,7 @@ func show_stats(inventory: Dictionary, item: Dictionary, columns: Dictionary) ->
 	cell(comparison, Equipment.MODELS[item["model"]]["name"], StationUi.AMBER, true, true)
 	for key: String in columns:
 		var title := "NOW" if key == "Now" else "%s  +%d" % [key.to_upper(), rank]
-		cell(comparison, title, StationUi.MUTED if key == "Now" else FlightHud.CYAN, false, true)
+		cell(comparison, title, StationUi.MUTED if key == "Now" else FlightHud.INK, false, true)
 		if key != "Now":
 			show_gain(key, columns["Now"], columns[key])
 	for stat: String in columns["Now"]:
@@ -211,7 +210,7 @@ func show_stats(inventory: Dictionary, item: Dictionary, columns: Dictionary) ->
 			if not is_zero_approx(delta):
 				var diff := number(delta, 4 if absf(delta) < 0.005 else 2)
 				label += "   (%s%s%s)" % ["+" if delta > 0 else "", diff, " pp" if percent else ""]
-				color = GAIN if delta > 0 else FlightHud.RED
+				color = FlightHud.GREEN if delta > 0 else FlightHud.RED
 			cell(comparison, label, color)
 	var ship: String = item["ship"]
 	if ship.is_empty():
@@ -236,9 +235,9 @@ func show_gain(path: String, current: Dictionary, projected: Dictionary) -> void
 	heading.alignment = BoxContainer.ALIGNMENT_CENTER
 	heading.add_theme_constant_override("separation", 10)
 	column.add_child(heading)
-	heading.add_child(symbol(SYMBOLS[path], 25, FlightHud.CYAN))
-	StationUi.heading(heading, path.to_upper(), 19, FlightHud.CYAN).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var amount := StationUi.text(column, value, 40, GAIN)
+	heading.add_child(symbol(SYMBOLS[path], 25, FlightHud.INK))
+	StationUi.heading(heading, path.to_upper(), 19, FlightHud.INK).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var amount := StationUi.text(column, value, 40, FlightHud.GREEN)
 	amount.add_theme_font_override("font", StationUi.BOLD)
 	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	StationUi.text(column, benefit["label"], 19).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -257,7 +256,7 @@ func show_total(key: String, resource: String, cost: String, shortfall: int, unk
 	elif shortfall > 0:
 		cell(totals, UiKit.number(shortfall), FlightHud.RED)
 	else:
-		cell(totals, "Ready", GAIN)
+		cell(totals, "Ready", FlightHud.GREEN)
 
 
 func show_bill(level: int, bill: Dictionary, credits: int, stock: Dictionary, discount: int) -> void:
@@ -281,7 +280,7 @@ func show_bill(level: int, bill: Dictionary, credits: int, stock: Dictionary, di
 		show_total(key, resource, cost, shortfall, unknown)
 		cell(costs, "Credits (CR)" if money else resource, FlightHud.INK, true)
 		cell(costs, "—" if unknown else UiKit.number(have), FlightHud.INK)
-		cell(costs, cost, FlightHud.CYAN)
+		cell(costs, cost, FlightHud.INK)
 		cell(costs, "—" if unknown else UiKit.number(shortfall), FlightHud.RED if shortfall else StationUi.MUTED)
 		var source := ""
 		if money:

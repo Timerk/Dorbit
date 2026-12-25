@@ -17,6 +17,8 @@ class ModulePlate extends Button:
 	var status: Label
 	var progress: UiKit.Meter
 	var transport := false
+	var covered := false
+	var fade: Tween
 
 	func _init(id: String) -> void:
 		transport = id == "transport"
@@ -50,10 +52,34 @@ class ModulePlate extends Button:
 		progress = UiKit.meter(rows, StationUi.AMBER, 3)
 		accessibility_name = Skylab.MODULES[id]
 
+	## Keep the plate and its leader in sync, including quick tab changes.
+	func set_covered(value: bool, preview: SkylabPreview, id: String) -> void:
+		if covered == value:
+			return
+		covered = value
+		mouse_filter = MOUSE_FILTER_IGNORE if covered else MOUSE_FILTER_STOP
+		focus_mode = FOCUS_NONE if covered else FOCUS_ALL
+		fade = MenuMotion.stop(fade)
+		var start := modulate.a
+		MenuMotion.finish_fade(self)
+		var finish := 0.0 if covered else 1.0
+		fade = MenuMotion.tween(self)
+		if fade == null:
+			set_opacity(finish, preview, id)
+		else:
+			set_opacity(start, preview, id)
+			fade.tween_method(set_opacity.bind(preview, id), start, finish, MenuMotion.CARD_FADE)
+
+	func set_opacity(alpha: float, preview: SkylabPreview, id: String) -> void:
+		visible = not covered or alpha > 0
+		modulate.a = alpha
+		preview.leader_alpha[id] = alpha
+		preview.queue_redraw()
+
 	func refresh(module: Dictionary, at: int, shipping: bool) -> void:
 		var job: Variant = module["upgrade"]
 		var state := "RUNNING"
-		var tint := FlightHud.CYAN
+		var tint := FlightHud.GREEN
 		progress.visible = job != null
 		if job != null:
 			state = "UPGRADING"
@@ -67,7 +93,7 @@ class ModulePlate extends Button:
 			tint = FlightHud.RED
 		elif transport:
 			state = "IN FLIGHT" if shipping else "IDLE"
-			tint = FlightHud.CYAN if shipping else StationUi.MUTED
+			tint = FlightHud.GREEN if shipping else StationUi.MUTED
 		if status.text != state or status.get_theme_color("font_color") != tint:
 			status.text = state
 			status.add_theme_color_override("font_color", tint)
@@ -141,7 +167,6 @@ var preview_reset: Button
 var reset_dialog: ConfirmationDialog
 var forecast: SkylabForecastPanel
 var forecast_button: Button
-var forecast_primary: Dictionary = {}
 var station: Control
 
 
@@ -152,7 +177,12 @@ func _ready() -> void:
 	rows.add_theme_constant_override("separation", 0)
 	ore_strip = HBoxContainer.new()
 	ore_strip.add_theme_constant_override("separation", 4)
-	rows.add_child(ore_strip)
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_left", 16)
+	inset.add_theme_constant_override("margin_right", 16)
+	inset.add_theme_constant_override("margin_top", 16)
+	rows.add_child(inset)
+	inset.add_child(ore_strip)
 	for resource: String in Skylab.RESOURCES:
 		var cell := StationUi.card(ore_strip)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -201,16 +231,13 @@ func _ready() -> void:
 	forecast_button = StationUi.button(footer, "24H FORECAST", show_forecast)
 	forecast_button.custom_minimum_size.x = 178
 	forecast_button.disabled = true
-	StationUi.primary(forecast_button)
-	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-		forecast_primary[state] = forecast_button.get_theme_stylebox(state)
 	preview_max = StationUi.button(footer, "Preview: Max Foundry", func(): sector.session.combat.request_lab("test_skylab_max"))
 	preview_max.tooltip_text = "Sets every module to its final level and fills storage on an authorized preview server."
 	preview_reset = StationUi.button(footer, "Preview: Reset Foundry", func(): reset_dialog.popup_centered())
 	preview_reset.tooltip_text = "Returns every module and stock to the starting values on an authorized preview server."
 	StationUi.button(footer, "REFRESH", func(): sector.session.combat.request_lab())
 	build_detail()
-	detail.visibility_changed.connect(detail_visibility_changed)
+	detail.hidden.connect(layout)
 	forecast = SkylabForecastPanel.new()
 	add_child(forecast)
 	forecast.back.connect(func():
@@ -230,17 +257,6 @@ func _ready() -> void:
 	hide()
 
 
-func detail_visibility_changed() -> void:
-	for state: String in forecast_primary:
-		var color := "font_color" if state == "normal" else "font_" + state + "_color"
-		if detail.visible:
-			forecast_button.remove_theme_stylebox_override(state)
-			forecast_button.remove_theme_color_override(color)
-		else:
-			forecast_button.add_theme_stylebox_override(state, forecast_primary[state])
-			forecast_button.add_theme_color_override(color, StationUi.SURFACE)
-
-
 func mineral(parent: Node, resource: String, dimensions := Vector2(28, 28)) -> void:
 	var image := TextureRect.new()
 	image.texture = load("res://assets/ui/resources/%s.png" % resource)
@@ -257,6 +273,7 @@ func page(title: String) -> VBoxContainer:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	tabs.add_child(scroll)
+	tabs.set_tab_title(scroll.get_index(), title.to_upper())
 	var rows := StationUi.rows(scroll, 8)
 	(rows.get_parent() as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -392,7 +409,7 @@ func build_transport() -> void:
 	info_rows.add_child(transport_rows)
 	UiKit.section(transport_rows, "Foundry", "→   SHIP CARGO", StationUi.AMBER)
 	cargo_amount = UiKit.stat(transport_rows, "Cargo after delivery", "")
-	cargo_meter = UiKit.meter(transport_rows, FlightHud.CYAN)
+	cargo_meter = UiKit.meter(transport_rows, StationUi.AMBER)
 	var inputs := grid(transport_rows, 4)
 	inputs.add_theme_constant_override("v_separation", 2)
 	inputs.add_child(Control.new())
@@ -422,15 +439,13 @@ func build_transport() -> void:
 	transport_info = StationUi.text(transport_rows, "", 16, StationUi.AMBER)
 	var actions := grid(transport_rows, 2)
 	actions.add_theme_constant_override("v_separation", 3)
-	fee = cell(actions, "", Color.WHITE)
-	transport_duration = cell(actions, "")
-	for label: Label in [fee, transport_duration]:
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	instant_send = StationUi.button(actions, "INSTANT SEND", func(): dispatch(true))
 	instant_send.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	send = StationUi.button(actions, "SEND", func(): dispatch(false))
 	send.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	StationUi.primary(send)
+	fee = cell(actions, "", Color.WHITE)
+	transport_duration = cell(actions, "")
 	finish_send = StationUi.button(transport_rows, "", func(): command("finish_shipment"))
 	StationUi.primary(finish_send)
 
@@ -519,7 +534,7 @@ func select_module(id: String) -> void:
 func rebuild_info() -> void:
 	for node: Node in overview.get_children(): overview.remove_child(node); node.queue_free()
 	for node: Node in flow.get_children(): flow.remove_child(node); node.queue_free()
-	overview.add_theme_constant_override("v_separation", 4)
+	overview.add_theme_constant_override("v_separation", 2 if selected == "storage" else 4)
 	overview_values.clear()
 	flow_cards.clear()
 	stock_meters.clear()
@@ -560,16 +575,17 @@ func rebuild_info() -> void:
 		for resource: String in Skylab.RESOURCES:
 			var row := HBoxContainer.new()
 			overview.add_child(row)
-			mineral(row, resource, Vector2(32, 32))
-			cell(row, CargoResources.TYPES[resource]["name"], FlightHud.INK)
-			var column := VBoxContainer.new()
-			column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			overview.add_child(column)
-			var amount := cell(column, "", Color.WHITE)
-			amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			stock_meters[resource] = UiKit.meter(column, CargoResources.TYPES[resource]["color"], 4)
+			mineral(row, resource, Vector2(30, 30))
+			var title := cell(row, CargoResources.TYPES[resource]["name"], FlightHud.INK)
+			var amount := cell(overview, "", Color.WHITE)
 			var rate := cell(overview, "")
-			rate.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			for label: Label in [title, amount, rate]:
+				label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			for figure: Label in [amount, rate]:
+				figure.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			overview.add_child(Control.new())
+			stock_meters[resource] = UiKit.meter(overview, CargoResources.TYPES[resource]["color"], 4)
+			overview.add_child(Control.new())
 			overview_values[resource] = [amount, rate]
 	elif selected == "xeno":
 		for title: String in ["CATALYST SUPPORT", "ACTIVE", "INACTIVE"]: cell(overview, title, StationUi.AMBER)
@@ -619,16 +635,6 @@ func layout() -> void:
 	size = area.size / factor
 	position = area.position
 	if forecast.visible: return
-	var connectors := {}
-	for id: String in buttons:
-		var button: Button = buttons[id]
-		# Labels follow the drawn image, not the canvas shape, so they stay beside
-		# their modules in wide browser windows and tall desktop windows alike.
-		var label := art.caption_rect(id, button.get_combined_minimum_size())
-		button.size = label.size
-		button.position = label.position
-		connectors[id] = Vector2(label.end.x if label.get_center().x < art.point(id).x else label.position.x, label.get_center().y)
-	art.set_connectors(connectors, selected if detail.visible else "")
 	detail.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	var height := 646.0
 	if tabs.current_tab == 1:
@@ -641,8 +647,21 @@ func layout() -> void:
 		elif selected == "storage":
 			height = 636.0
 	detail.size = Vector2(540, minf(height, canvas.size.y - 24))
-	var left := art.point(selected).x > canvas.size.x * 0.5
+	var left := art.point(selected).x >= canvas.size.x * 0.5
 	detail.position = Vector2(12 if left else canvas.size.x - detail.size.x - 12, 12)
+	var connectors := {}
+	for id: String in buttons:
+		var button := buttons[id]
+		# Labels follow the drawn image, not the canvas shape, so they stay beside
+		# their modules in wide browser windows and tall desktop windows alike.
+		var label := art.caption_rect(id, button.get_combined_minimum_size())
+		button.size = label.size
+		button.position = label.position
+		var endpoint := art.point(id)
+		var covered := detail.visible and id != selected and detail.get_rect().grow(4).intersects(label.expand(endpoint))
+		button.set_covered(covered, art, id)
+		connectors[id] = Vector2(label.end.x if label.get_center().x < endpoint.x else label.position.x, label.get_center().y)
+	art.set_connectors(connectors, selected if detail.visible else "")
 
 
 func _process(delta: float) -> void:
@@ -849,7 +868,7 @@ func update_transport(blocked: bool, wallet: int, at: int) -> void:
 	var eventual := CargoResources.units(sector.cargo) + requested
 	cargo_amount.text = "%s / %s    ·    %s free now" % [UiKit.number(eventual), UiKit.number(sector.cargo_capacity), UiKit.number(free)]
 	cargo_meter.share = float(eventual) / maxi(1, sector.cargo_capacity)
-	cargo_meter.color = FlightHud.RED if requested > free else FlightHud.CYAN
+	cargo_meter.color = FlightHud.RED if requested > free else StationUi.AMBER
 	transport_duration.text = duration(seconds) + "   /   Free"
 	fee.text = "Flat fee  ·  " + money(price)
 	fee.modulate = StationUi.AMBER if wallet >= price else FlightHud.RED

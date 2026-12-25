@@ -99,7 +99,7 @@ func set_target(enabled: bool) -> void:
 	if is_target == enabled:
 		return
 	is_target = enabled
-	caption.add_theme_color_override("font_color", FlightHud.CYAN if enabled else FlightHud.INK)
+	caption.add_theme_color_override("font_color", StationUi.AMBER if enabled else FlightHud.INK)
 	queue_redraw()
 
 
@@ -111,9 +111,9 @@ func _draw() -> void:
 			draw_rect(Rect2(size.x - (12 if compact else 8) - i * 5, y, 3, 5), color)
 	# Inset marks survive clipping at the edge of either scroll container.
 	if is_target:
-		draw_rect(Rect2(Vector2(2, 2), size - Vector2(5, 6)), Color(FlightHud.CYAN, 0.09))
+		draw_rect(Rect2(Vector2(2, 2), size - Vector2(5, 6)), Color(StationUi.AMBER, 0.09))
 		for x: float in [5.0, size.x - 7.0]:
-			draw_rect(Rect2(x, size.y / 2 - 7, 2, 14), FlightHud.CYAN)
+			draw_rect(Rect2(x, size.y / 2 - 7, 2, 14), StationUi.AMBER)
 	elif not item_id.is_empty() and item_id == screen.selected_item and rank_badge.text.is_empty():
 		# An upgraded item's rank already occupies this corner.
 		draw_colored_polygon(PackedVector2Array([Vector2(2, 2), Vector2(14, 2), Vector2(2, 14)]), StationUi.AMBER)

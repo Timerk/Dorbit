@@ -6,6 +6,48 @@ const STORAGE_CATEGORIES := {"weapon": "Weapons", "shield": "Shield generators",
 
 const EngineeringPanel := preload("res://scripts/engineering_panel.gd")
 
+## Fit the pair as one unit without letting either number resize a stat column.
+class Comparison extends Control:
+	var before: Label
+	var after: Label
+	var text := ""
+
+	func _init() -> void:
+		custom_minimum_size.y = StationUi.BOLD.get_height(24)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 0)
+		add_child(row)
+		row.set_anchors_and_offsets_preset(PRESET_LEFT_WIDE)
+		before = StationUi.text(row, "", 24, StationUi.MUTED)
+		after = StationUi.text(row, "", 24, FlightHud.INK)
+		for label: Label in [before, after]:
+			label.add_theme_font_override("font", StationUi.BOLD)
+			label.autowrap_mode = TextServer.AUTOWRAP_OFF
+			label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		resized.connect(fit)
+
+	func set_pair(current: String, proposed: String) -> void:
+		visible = not proposed.is_empty()
+		if proposed.is_empty():
+			text = ""
+			return
+		var pair := current + " → " + proposed
+		if text == pair:
+			return
+		text = pair
+		before.text = current + " → "
+		after.text = proposed
+		fit()
+
+	func fit() -> void:
+		if size.x <= 0 or text.is_empty():
+			return
+		var pixels := ShipEquipment.stat_size(text, size.x)
+		for label: Label in [before, after]:
+			if label.get_theme_font_size("font_size") != pixels:
+				label.add_theme_font_size_override("font_size", pixels)
+
+
 var sector: Sector
 var engineering := EngineeringPanel.new()
 var engineering_button: Button
@@ -45,6 +87,7 @@ var stats_title: Label
 var next_hull_path := ""
 var next_hull: PackedScene
 var ship_choice: OptionButton
+var hull_caption: Label
 var hull_readout: Label
 var hull_meter: UiKit.Meter
 var repair_note: Label
@@ -64,7 +107,7 @@ var inspected: Button
 var current_slot_model: String = ""
 var specifications: PanelContainer
 var stat_values: Dictionary[String, Label] = {}
-var comparisons: Dictionary[String, Label] = {}
+var comparisons: Dictionary[String, Comparison] = {}
 var stat_notes: Dictionary[String, Label] = {}
 var proposed_stats: Dictionary = {}
 var proposal_item := ""
@@ -95,7 +138,7 @@ func _ready() -> void:
 	ship_choice.get_popup().max_size = Vector2i(0, 480)
 	ship_choice.get_popup().about_to_popup.connect(refresh_choices)
 	ship_choice.get_popup().popup_hide.connect(restore_choice)
-	active_chip = UiKit.chip(ship_choice, "Active", FlightHud.CYAN)
+	active_chip = UiKit.chip(ship_choice, "Active", FlightHud.GREEN)
 	active_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	active_chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 	active_chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -125,17 +168,22 @@ func _ready() -> void:
 	ship_art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ship_rows.add_child(ship_art)
-	hull_meter = UiKit.meter(ship_rows, FlightHud.CYAN)
-	var condition := HBoxContainer.new()
-	ship_rows.add_child(condition)
-	hull_readout = StationUi.text(condition, "", 18)
+	hull_meter = UiKit.meter(ship_rows, FlightHud.GREEN)
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_left", 12)
+	inset.add_theme_constant_override("margin_right", 12)
+	ship_rows.add_child(inset)
+	hull_readout = UiKit.stat(inset, "Hull", "", FlightHud.INK, 17)
+	hull_readout.add_theme_font_override("font", StationUi.BOLD)
+	var condition := hull_readout.get_parent()
+	hull_caption = condition.get_child(0)
+	hull_caption.autowrap_mode = TextServer.AUTOWRAP_OFF
+	hull_caption.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	hull_readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	repair_note = StationUi.text(condition, "", 16, StationUi.AMBER)
 	repair_note.autowrap_mode = TextServer.AUTOWRAP_OFF
 	repair_note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hull_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hull_readout.autowrap_mode = TextServer.AUTOWRAP_OFF
-	hull_readout.add_theme_font_override("font", StationUi.BOLD)
+	condition.move_child(repair_note, 1)
 	engineering.build(self, body)
 	# Empty storage needs one drop target. Expand alongside the active
 	# racks only when there are actual inventory tiles to drag from.
@@ -227,7 +275,7 @@ func _ready() -> void:
 	storage_rows.add_child(empty_storage)
 	var crate := TextureRect.new()
 	crate.texture = preload("res://assets/ui/menu/cargo.svg")
-	crate.modulate = FlightHud.CYAN
+	crate.modulate = StationUi.MUTED
 	crate.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	crate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	empty_storage.add_child(crate)
@@ -259,7 +307,7 @@ func _ready() -> void:
 	hidden.connect(clear_proposal)
 	update_detail()
 	specifications = StationUi.card(rows)
-	var stats_rows := StationUi.rows(specifications, 6)
+	var stats_rows := StationUi.rows(specifications, 16)
 	stats_rows.add_theme_constant_override("separation", 4)
 	var heading := HBoxContainer.new()
 	stats_rows.add_child(heading)
@@ -278,7 +326,7 @@ func _ready() -> void:
 		rule.draw_rect(Rect2(0, 0, 56, 3), StationUi.AMBER))
 	stats_rows.add_child(rule)
 	var stats_bar := HBoxContainer.new()
-	stats_bar.add_theme_constant_override("separation", 14)
+	stats_bar.add_theme_constant_override("separation", 9)
 	stats_rows.add_child(stats_bar)
 	for entry: Array in [["hull", "Hull"], ["shield", "Shield"], ["damage", "Damage"], ["speed", "Cruise"], ["cargo", "Cargo"]]:
 		if stats_bar.get_child_count() > 0:
@@ -290,6 +338,7 @@ func _ready() -> void:
 			stats_bar.add_child(divider)
 		var cell := HBoxContainer.new()
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_theme_constant_override("separation", 10)
 		stats_bar.add_child(cell)
 		var icon := StationUi.art(cell, "ship", Vector2(28, 28))
 		icon.texture = load("res://assets/ui/menu/%s.svg" % entry[0])
@@ -304,16 +353,16 @@ func _ready() -> void:
 		cell.add_child(values)
 		var current := StationUi.text(values, "", 24)
 		stat_values[entry[0]] = current
-		var comparison := StationUi.text(values, "", 24, Color.WHITE)
+		current.add_theme_font_override("font", StationUi.BOLD)
+		current.autowrap_mode = TextServer.AUTOWRAP_OFF
+		current.clip_text = true
+		current.custom_minimum_size.y = StationUi.BOLD.get_height(24)
+		current.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		current.resized.connect(fit_stat.bind(current))
+		var comparison := Comparison.new()
+		values.add_child(comparison)
 		comparisons[entry[0]] = comparison
 		comparison.hide()
-		for line: Label in [current, comparison]:
-			line.add_theme_font_override("font", StationUi.BOLD)
-			line.autowrap_mode = TextServer.AUTOWRAP_OFF
-			line.clip_text = true
-			line.custom_minimum_size.y = StationUi.BOLD.get_height(24)
-			line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			line.resized.connect(fit_stat.bind(line))
 		var caption := HBoxContainer.new()
 		values.add_child(caption)
 		StationUi.heading(caption, entry[1].to_upper(), 15, StationUi.MUTED)
@@ -397,8 +446,7 @@ func rebuild_slots(model_id: String) -> void:
 			section.size_flags_stretch_ratio = 1.0 if kind == "launcher" else 1.5
 			section.add_theme_constant_override("separation", 4)
 			shared_row.add_child(section)
-		var color := Color("f4c778") if kind in ["laser", "launcher"] else FlightHud.CYAN
-		slot_headers[kind] = UiKit.section(section, title[kind], "", color)
+		slot_headers[kind] = UiKit.section(section, title[kind])
 		var group := GridContainer.new()
 		group.columns = count if count <= 5 else ceili(count / 2.0)
 		group.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -477,15 +525,14 @@ func update_ship_preview() -> void:
 	var critical := hp <= maximum * FlightHud.HULL_WARNING
 	# Match the conservative whole percent used by the flight warning.
 	var percent := "<1%" if hp > 0 and hp < maximum * 0.01 else "%d%%" % floori(100.0 * (hp / maximum))
-	var line := "%s  %s / %s  %s%s" % [
-		"Hull" if id == data["active_ship"] else "Hull on switch",
+	hull_caption.text = "Hull" if id == data["active_ship"] else "Hull on switch"
+	hull_readout.text = "%s / %s  %s%s" % [
 		UiKit.number(roundi(hp)), UiKit.number(roundi(maximum)),
 		percent, "  CRITICAL" if critical else ""]
-	hull_readout.text = line
 	hull_readout.add_theme_color_override("font_color", FlightHud.RED if critical else FlightHud.INK)
 	retained_fraction = clampf(hp / maximum, 0, 1)
 	hull_meter.share = retained_fraction
-	hull_meter.color = FlightHud.RED if critical else FlightHud.CYAN
+	hull_meter.color = FlightHud.RED if critical else FlightHud.GREEN
 	active_chip.visible = id == data["active_ship"]
 	activate_button.visible = not active_chip.visible
 	ship_choice.text = ShipCatalog.info(model)["name"]
@@ -600,7 +647,7 @@ func refresh_storage() -> void:
 	for category: String in STORAGE_CATEGORIES:
 		if not groups.has(category):
 			continue
-		var heading := UiKit.section(storage_groups, STORAGE_CATEGORIES[category], UiKit.number(groups[category].size()), FlightHud.CYAN)
+		var heading := UiKit.section(storage_groups, STORAGE_CATEGORIES[category], UiKit.number(groups[category].size()))
 		heading.add_theme_stylebox_override("normal", count_badge)
 		heading.set_drag_forwarding(Callable(), storage_can_drop, storage_drop)
 		var grid := GridContainer.new()
@@ -660,28 +707,28 @@ func quick_equip(id: String) -> void:
 
 
 # Keep each column and its baseline fixed, even for six-digit shield comparisons.
+static func stat_size(content: String, width: float) -> int:
+	var pixels := 24
+	while pixels > 14 and StationUi.BOLD.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+		pixels -= 1
+	return pixels
+
+
 func fit_stat(line: Label) -> void:
 	if line.size.x <= 0 or line.text.is_empty():
 		return
-	var font_size := 24
-	while font_size > 14 and StationUi.BOLD.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > line.size.x:
-		font_size -= 1
-	if line.get_theme_font_size("font_size") != font_size:
-		line.add_theme_font_size_override("font_size", font_size)
+	var pixels := stat_size(line.text, line.size.x)
+	if line.get_theme_font_size("font_size") != pixels:
+		line.add_theme_font_size_override("font_size", pixels)
 
 
-func display_stat(key: String, current: String, comparison: String = "", comparing_hulls := false) -> void:
+func display_stat(key: String, current: String, proposed := "", base := "") -> void:
 	var value := stat_values[key]
-	var change := comparisons[key]
 	if value.text != current:
 		value.text = current
 		fit_stat(value)
-	if change.text != comparison:
-		change.text = comparison
-		fit_stat(change)
-	change.modulate = FlightHud.CYAN if comparing_hulls else preview.modulate
-	value.visible = comparison.is_empty()
-	change.visible = not comparison.is_empty()
+	comparisons[key].set_pair(current if base.is_empty() else base, proposed)
+	value.visible = proposed.is_empty()
 
 
 func update_stats() -> void:
@@ -715,14 +762,16 @@ func update_stats() -> void:
 	var absorption := roundi(values["absorption"] * 100)
 	var new_absorption := roundi(after["absorption"] * 100)
 	var maximum := UiKit.number(int(values["hull"]))
-	display_stat("hull", maximum, "%s to %s" % [maximum, UiKit.number(int(after["hull"]))] if values["hull"] != after["hull"] else "", compare)
-	display_stat("shield", shield, "%s to %s" % [shield, UiKit.number(int(after["shield"]))] if values["shield"] != after["shield"] else "", compare)
-	display_stat("damage", EngineeringPanel.number(values["damage"]), "%s to %s" % [EngineeringPanel.number(values["damage"]), EngineeringPanel.number(after["damage"])] if values["damage"] != after["damage"] else "", compare)
-	display_stat("speed", "%s m/s" % EngineeringPanel.number(values["speed"]), "%s to %s m/s" % [EngineeringPanel.number(values["speed"]), EngineeringPanel.number(after["speed"])] if values["speed"] != after["speed"] else "", compare)
-	display_stat("cargo", UiKit.number(capacity) if compare else "%s / %s" % [UiKit.number(used), UiKit.number(capacity)], "%s to %s" % [UiKit.number(capacity), UiKit.number(new_capacity)] if capacity != new_capacity else "", compare)
+	display_stat("hull", maximum, UiKit.number(int(after["hull"])) if values["hull"] != after["hull"] else "")
+	display_stat("shield", shield, UiKit.number(int(after["shield"])) if values["shield"] != after["shield"] else "")
+	display_stat("damage", EngineeringPanel.number(values["damage"]), EngineeringPanel.number(after["damage"]) if values["damage"] != after["damage"] else "")
+	var speed := EngineeringPanel.number(values["speed"])
+	display_stat("speed", speed + " m/s", EngineeringPanel.number(after["speed"]) + " m/s" if values["speed"] != after["speed"] else "", speed)
+	var hold := UiKit.number(capacity)
+	display_stat("cargo", hold if compare else "%s / %s" % [UiKit.number(used), hold], UiKit.number(new_capacity) if capacity != new_capacity else "", hold)
 	StationUi.set_text(stat_notes["cargo"], "Capacity" if compare else ("%s used" % UiKit.number(used) if capacity != new_capacity else ""))
-	StationUi.set_text(stat_notes["shield"], "%d to %d%% absorbed" % [absorption, new_absorption] if absorption != new_absorption else "%d%% absorption" % absorption)
-	StationUi.set_text(stat_notes["speed"], "%s to %s m/s boost" % [EngineeringPanel.number(values["boost"]), EngineeringPanel.number(after["boost"])] if values["boost"] != after["boost"] else "%s m/s boost" % EngineeringPanel.number(values["boost"]))
+	StationUi.set_text(stat_notes["shield"], "%d → %d%% absorbed" % [absorption, new_absorption] if absorption != new_absorption else "%d%% absorption" % absorption)
+	StationUi.set_text(stat_notes["speed"], "%s → %s m/s boost" % [EngineeringPanel.number(values["boost"]), EngineeringPanel.number(after["boost"])] if values["boost"] != after["boost"] else "%s m/s boost" % EngineeringPanel.number(values["boost"]))
 	if compare:
 		StationUi.set_text(ship_stats, "Fitted values without temporary boosts")
 		return
@@ -841,7 +890,7 @@ func show_proposal(id: String, slot: String) -> bool:
 	proposed_stats = Equipment.stats(proposed)
 	proposed_stats["cargo"] = CargoResources.capacity(proposed)
 	var info: Dictionary = Equipment.MODELS[proposed["items"][id]["model"]]
-	preview.modulate = StationUi.AMBER if removing else Color("a7e277")
+	preview.modulate = StationUi.AMBER if removing else FlightHud.GREEN
 	var summary := "After %s   /   %s" % ["removal" if removing else "install", info["name"]]
 	if info.get("family") == "slots":
 		summary += "   /   " + StationUi.count(Equipment.slots(proposed).values().count("extra"), "extra slot")

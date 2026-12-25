@@ -9,7 +9,7 @@ const SCENE = preload("res://assets/ui/skylab/station.png")
 ## The fit may crop at most this share of the image width from each side, and
 ## never its height, so wide browser windows keep the solar wings and spire.
 const SIDE_CROP := 0.03
-const FEATHER := 64.0
+const FEATHER := 0.185
 ## Clicks this close to a module's region still select it.
 const PADDING := 4.0
 ## Matches the starfield at the image edges, so the side bars read as space.
@@ -42,6 +42,7 @@ const CAPTIONS := {
 }
 var texture: Texture2D = SCENE
 var connectors: Dictionary = {}
+var leader_alpha: Dictionary[String, float] = {}
 var selected := ""
 
 
@@ -118,13 +119,17 @@ func _draw() -> void:
 		if bounds.position.y > 0.5:
 			blend_space(view, Vector2.DOWN, bounds.position.y)
 	for id: String in connectors:
+		var opacity := float(leader_alpha.get(id, 1.0))
+		if opacity == 0:
+			continue
 		var start: Vector2 = connectors[id]
 		var end := point(id)
 		var direction := 1.0 if end.x > start.x else -1.0
 		var elbow := Vector2(start.x + direction * 18, start.y)
 		var tint := StationUi.AMBER if id == selected else Color("7d909d", .75)
+		tint.a *= opacity
 		draw_polyline(PackedVector2Array([start, elbow, end]), tint, 1.0, true)
-		draw_circle(end, 2.4, StationUi.AMBER)
+		draw_circle(end, 2.4, Color(StationUi.AMBER, opacity))
 		if id == selected: draw_arc(end, 16, 0, TAU, 48, StationUi.AMBER, 1.2, true)
 
 
@@ -136,14 +141,21 @@ func blend_space(view: Rect2, axis: Vector2, gap: float) -> void:
 	var origin := (view.size - extent) * 0.5
 	var across := view.size * Vector2(axis.y, axis.x)
 	var tint := Color("394452")
-	var clear := Color(tint, 0)
+	var feather := (view.size.dot(axis) - 2 * gap) * FEATHER
 	for side: float in [1.0, -1.0]:
 		var edge := Vector2.ZERO if side > 0 else view.size * axis
 		var seam := edge + axis * side * gap
-		var inside := seam + axis * side * FEATHER
-		for strip in [[edge, seam, tint], [seam, inside, clear]]:
-			var points := PackedVector2Array([strip[0], strip[0] + across, strip[1] + across, strip[1]])
+		var outside := edge
+		var from := tint
+		# Ease the outer sky into the illustration before reaching the machinery.
+		for index in 9:
+			var t := index / 8.0
+			var inside := seam + axis * side * feather * t
+			var to := Color(tint, 1.0 - smoothstep(0, 1, t))
+			var points := PackedVector2Array([outside, outside + across, inside + across, inside])
 			var uv := PackedVector2Array()
 			for point: Vector2 in points:
 				uv.append((point - origin) / extent)
-			draw_polygon(points, PackedColorArray([tint, tint, strip[2], strip[2]]), uv, SPACE)
+			draw_polygon(points, PackedColorArray([from, from, to, to]), uv, SPACE)
+			from = to
+			outside = inside

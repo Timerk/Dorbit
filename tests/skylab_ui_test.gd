@@ -50,6 +50,10 @@ func run() -> void:
 		await settle(.35)
 		check(menu.detail.visible and menu.info.text.contains("Chalksalt"), "Clicking a module opens recipe info with the real/virtual catalyst distinction")
 		check(menu.canvas.get_global_rect().grow(1).encloses(menu.detail.get_global_rect()), "Detail panel fits %s" % dimensions)
+		for plate: Button in menu.buttons.values():
+			if plate.visible:
+				check(not menu.detail.get_global_rect().intersects(plate.get_global_rect()), "The detail panel leaves no partially hidden plates at %s" % dimensions)
+		check(menu.buttons["promeriumRefinery"].visible, "The selected plate remains visible")
 		await capture(client, "skylab-detail-%d" % dimensions.x)
 		menu.detail.hide()
 		if dimensions.x in [960, 2560]:
@@ -75,6 +79,11 @@ func run() -> void:
 	var robot_page := menu.tabs.get_child(2) as ScrollContainer
 	check(robot_page.get_child(0).get_combined_minimum_size().y <= robot_page.size.y, "All robot controls fit without scrolling even with full slots and queued robots")
 	await capture(client, "skylab-robots-960")
+	menu.select_module("storage")
+	await settle()
+	for resource: String in menu.overview_values:
+		var figures: Array = menu.overview_values[resource]
+		check(figures[0].get_global_rect().get_center().y == figures[1].get_global_rect().get_center().y and menu.stock_meters[resource].get_global_rect().position.y >= figures[0].get_global_rect().end.y - 1, "Storage quantities align above the %s meter" % resource)
 	menu.select_module("transport")
 	menu.amounts["prometium"].text = "1.5"
 	await settle()
@@ -83,6 +92,10 @@ func run() -> void:
 	await settle()
 	var manifest := menu.tabs.get_child(0) as ScrollContainer
 	check(manifest.get_global_rect().grow(1).encloses(menu.send.get_global_rect()) and manifest.scroll_vertical == 0, "The complete transport form fits before dispatch at minimum size")
+	for pair: Array in [[menu.fee, menu.instant_send], [menu.transport_duration, menu.send]]:
+		var label: Rect2 = pair[0].get_global_rect()
+		var action: Rect2 = pair[1].get_global_rect()
+		check(label.position.x == action.position.x and label.position.y >= action.end.y - 1, "Each shipping quote sits below its action")
 	check(menu.cargo_meter.share > 0 and menu.cargo_amount.text.contains("10 /"), "Transport previews the manifest against cargo capacity")
 	await click(client, menu.forecast_button)
 	await click(client, menu.forecast.back_button)
