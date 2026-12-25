@@ -265,6 +265,9 @@ static func apply_graphics(parent: Node3D, preferences: GameSettings) -> void:
 	var yard := parent.get_node_or_null("Map3Backdrop/BreakingYard") as BreakingYard
 	if yard:
 		yard.apply(preferences)
+	var frontier := parent.get_node_or_null("Map4Backdrop/Frontier") as Frontier
+	if frontier:
+		frontier.apply(preferences)
 	# GLES3 ignores runtime Viewport strengths; the saved startup override
 	# sets the maximum. Material samplers still switch filtering on/off live.
 	configure_texture_filtering(parent, preferences.anisotropic_filtering > 0)

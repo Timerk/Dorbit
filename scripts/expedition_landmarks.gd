@@ -58,7 +58,9 @@ static func decorate(parent: Node3D, map_id: int, stage: int) -> void:
 		0: yard._watch()
 		1: yard._mine(parent)
 		2: yard._dock()
-		3: yard._choir()
+		3:
+			Frontier.spindles(parent, boxes(3))
+			yard._choir()
 	yard._finish(parent)
 	yard._work_lights(parent, map_id)
 
@@ -87,8 +89,8 @@ func _work_lights(parent: Node3D, map_id: int) -> void:
 					size = 48.0
 				3:
 					p = Vector3(side*157, 18, face*82)
-					tint = LILAC
-					size = 111.0
+					tint = Color("35a996")
+					size = 88.0
 			var light := OmniLight3D.new()
 			light.position = p
 			light.omni_range = size*1.35
@@ -628,31 +630,13 @@ func _choir() -> void:
 			var h := 342-i*63
 			var base := Transform3D(Basis.IDENTITY, center)
 			mount = base
-			var energy := LILAC if stage == 0 else signal_color
+			var energy := Frontier.NODE if stage == 0 else signal_color
 			if i > 0:
 				energy = Color(energy * 0.56, energy.a)
 			var scale := 1.0-i*0.14
-			# Narrow satellite reeds leave daylight between the two lead voices.
-			# Heights and socket centres stay aligned with the pulse animation.
-			var shell := JADE if i == 0 else Color("24243f")
-			for end: int in [-1, 1]:
-				var root := Y*end*0.22*h
-				var tip := Y*end*h
-				_beam(root, tip, 63*scale, GLASS if i == 0 else shell, SPIRE)
-				_beam(root, Y*end*0.07*h, 59*scale, shell, SPIRE)
-				for j in 6:
-					mount = base * Transform3D(Basis(Y, j*TAU/6), Vector3.ZERO)
-					var joint := root + Z*(42*scale)
-					_beam(joint, tip, 16*scale, shell if j%2 or i > 0 else JADE, SPIRE)
-					_beam(joint, Z*(31*scale)+Y*end*14, 11*scale, GLASS if i == 0 else shell, SHOULDER)
-					_beam(joint+Z*6, tip, 4*scale, energy if i == 0 or j%3 == 0 else shell, SPIRE)
-					if j%2 == 0:
-						_beam(joint, joint+Z*20+Y*end*h*0.42, 11, GLASS, SPIRE)
-				mount = base
-				for j in 6:
-					var d := (68-j*5)*scale
-					_part(root+Y*end*j*10, Vector3(d, 3, d), energy if j == 0 else shell, BARREL)
-				_beam(Vector3.ZERO, Y*end*0.15*h, 40*scale, energy, SPIRE)
+			# The sockets and waveguides surround the solid growth. Refits attach
+			# to the same stalk, so the survey and signal positions never move.
+			var shell := Frontier.PLATE
 			for j in 3:
 				_part(Y*(j-1)*15, Vector3(89*scale, 3, 89*scale), shell, BARREL)
 			# Thin, nested waveguides frame the suspended crystal without filling the bore.
@@ -682,26 +666,26 @@ func _choir() -> void:
 			if i < 3:
 				for j: int in [-1, 0, 1]:
 					var p := Y*j*h*0.39
-					_beam(p, Vector3(s*76, 35, -59)+p*0.8, 2 if j == 0 else 5, energy if j == 0 else GLASS)
+					_beam(p, Vector3(s*76, 35, -59)+p*0.8, 2 if j == 0 else 5, energy if j == 0 else Frontier.BARK)
 			if i == 0:
 				_iris(energy, s)
 
 
-# A suspended violet core, visible from both sides of the lead resonators.
+# A suspended lit core, visible from both sides of the lead resonators.
 func _iris(energy: Color, side: int) -> void:
 	for end in [-1, 1]:
 		var base := mount
 		mount *= Transform3D(Basis(X, end*PI/2), Z*end*39)
-		_part(Y*5, Vector3(79, 24, 79), GLASS, SHOULDER)
+		_part(Y*5, Vector3(79, 24, 79), Frontier.BARK, SHOULDER)
 		_part(Y*17, Vector3(54, 6, 54), VOID, BARREL)
 		_part(Y*21, Vector3(43, 3, 43), energy, BARREL)
-		_part(Y*23, Vector3(36, 4, 36), GLASS, BARREL)
-		_part(Y*32, Vector3(28, 18, 28), LILAC, SPIRE)
+		_part(Y*23, Vector3(36, 4, 36), Frontier.BARK, BARREL)
+		_part(Y*32, Vector3(28, 18, 28), energy, SPIRE)
 		for j in 12:
 			var r := Basis(Y, j*TAU/12)
 			var root := r*X*35
 			var tip := r*Vector3(48, 31, side*19)
-			_beam(root, tip, 12, JADE, SPIRE)
+			_beam(root, tip, 12, Frontier.PLATE, SPIRE)
 			_beam(root+Y*8, tip+Y*3, 3, energy, SPIRE)
 			_part(r*X*29+Y*18, Vector3(6, 6, 9), STEEL, BLOCK, r)
 		mount = base

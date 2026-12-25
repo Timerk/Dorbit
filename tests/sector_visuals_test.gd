@@ -347,6 +347,9 @@ func check_campaign_backdrops() -> void:
 			if map in [1, 2]:
 				check(haze_color.r > haze_color.b and sunlight < 1.0 and fill < 0.2,
 					"Warm sectors retain dark relief on the backlit salvage and belt")
+			elif map == 3:
+				check(absf(haze_color.r - haze_color.b) < 0.02 and sunlight < 0.3 and fill < 0.2,
+					"Frontier keeps neutral ash haze behind the ring")
 			elif arena:
 				check(sunlight < 0.2, "Arena haze leaves distant rock and shards dark against their landmark")
 			else:
@@ -379,10 +382,17 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 	if map == 1:
 		check_patrol_art(flight, backdrop, rock)
 		return
-	# The industrial maps have their own stone. Frontier and the arenas share one rock set.
+	# The connected maps have their own stone. The arenas share one rock set.
 	var grain: Texture2D
 	var surface := rock.material_override as StandardMaterial3D
-	if map == 0:
+	if map == 3:
+		var glass := rock.material_override as ShaderMaterial
+		check(glass != null and glass.shader == preload("res://shaders/frontier_glass.gdshader"),
+			"M4 physical asteroids use the solid glass finish")
+		grain = glass.get_shader_parameter("stone")
+		for map_name: String in ["stone_normal", "relief", "wear"]:
+			check(glass.get_shader_parameter(map_name) is Texture2D, "M4 glass has its %s texture" % map_name)
+	elif map == 0:
 		var basalt := rock.material_override as ShaderMaterial
 		check(basalt != null and basalt.shader == preload("res://shaders/basalt.gdshader"),
 			"M1 asteroids use the solid basalt finish")
@@ -443,8 +453,12 @@ func check_asteroid_art(flight: Sector, backdrop: Node3D, map: int) -> void:
 		belt.rotation = initial
 		var shape := belt.multimesh.mesh
 		check(belt.multimesh.instance_count == 160 and belt.multimesh.use_colors
-			and (shape.get_faces().size() <= 900 * 3 if map == 0 else shape.get_faces().size() == 320 * 3),
+			and (shape.get_faces().size() <= 900 * 3 if map in [0, 3] else shape.get_faces().size() == 320 * 3),
 			"Each asteroid belt family uses its low-detail mesh in one batch")
+		if map == 3:
+			check(shape.get_faces().size() <= 320 * 3 and belt.material_override == Frontier.material("belt"),
+				"The belt around Frontier is made of the same glass")
+			continue
 		if map == 0:
 			check(belt.multimesh.use_custom_data and belt.material_override == HuntingLane.rubble(true),
 				"The belt around Outpost 01 is made of the lane's basalt")
@@ -904,7 +918,7 @@ func check_background_bounds(node: Node, origin: Vector3, flight_radius: float, 
 			"Planet dust ring stays outside safe space")
 		check(node.global_position.distance_to(origin) + radius + flight_radius < camera_far,
 			"Planet dust ring stays in camera range from the opposite boundary")
-	elif node is HuntingLane or node is OuterPatrol or node is BreakingYard:
+	elif node is HuntingLane or node is OuterPatrol or node is BreakingYard or node is Frontier:
 		# Deliberately inside safe space; their own tests cover the clearances.
 		return
 	elif node is MeshInstance3D:
