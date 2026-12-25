@@ -70,7 +70,7 @@ Downloading an artifact from the validation workflow does not deploy its server.
 
 1. Hold right mouse and move the mouse to steer. Use W/S for forward/backward movement, A/D to strafe, and Q/E to descend/rise.
 2. Start with an amber Scout near the station approach. Tab selects the on-screen alien closest to the mouse cursor, or screen center while steering; left click selects the ship under the pointer. The lock persists beyond weapon range and when you turn away or the alien returns home. Space toggles automatic lasers. Enemy encounter resets stop automatic fire while retaining the lock; death clears it.
-3. Keep the alien ahead, within 310 m, and clear of obstacles. Shift boosts while energy is available. Releasing movement brakes the ship.
+3. Keep the alien ahead, within 310 m, and clear of obstacles. Shift boosts while energy is available. Releasing movement brakes the ship. X fires an evasive burst; see [dodging attacks](#dodging-attacks).
 4. Scout, Sentinel and Heavy kills grant pools of **300, 1,500 and 10,000 credits** respectively, split equally among eligible contributors. Return within 120 m of the green outpost marker, slow below 8 m/s, and press R to repair. Repairs require five seconds without taking damage.
 
 Shields split each hit between shield and hull: starter generators absorb 40%, aliens absorb 80%, and depleted shield damage spills into hull. After six seconds without damage, shields recover at one twelfth of capacity per second. Destruction returns the ship to the station after three seconds and costs up to 10 credits. Hull repairs cost up to 15 credits according to the missing hull percentage, capped at the available balance so a player with no credits can recover. Scouts respawn after 10 seconds, Sentinels after 12, and the Heavy after 18. Each encounter respawns independently.
@@ -100,6 +100,7 @@ Off/2x/4x/8x MSAA. Settings save on this device. Reduced render scale keeps the
 HUD and menus sharp. HUD scale (Auto, 80%, 90%, 115%, 130%) sizes the flight HUD:
 Auto keeps it the same share of the screen at any resolution, and the steps make
 it smaller or larger.
+Warnings of an alien's telegraphed attack stay visible at every setting.
 Combat effects Off removes existing and future laser/impact/explosion meshes;
 audio and gameplay continue. Low simplifies effects and caps them at 32 effect
 roots with fewer child meshes.
@@ -460,6 +461,25 @@ drag also rotates. **Mouse wheel** zooms around the cursor, from 0.6× to
 Choosing an alien also selects it for combat. Choosing the outpost or another
 pilot clears the combat target. M or Esc returns to flight. Multiplayer keeps
 running while the overview is open.
+
+### Dodging attacks
+
+An amber glow and a rising tone mean an alien is winding up. When it turns red
+and pings twice, the shot's direction is fixed and drawn as a line. Leave that
+line before the shot arrives:
+
+- **Charge** (Scouts and other fast ships): break sideways.
+- **Lance** (Sentinels and other gunships): change course. Reversing your strafe works well.
+- **Fan** (Heavies and other large ships): climb or dive with Q/E. The bolts spread sideways.
+
+Press **X** for an evasive burst along the direction you are strafing or climbing,
+or to starboard if you aren't. It costs 25 boost energy and is ready again after
+2.5 seconds. The small arc under the aim point shows when. You can rebind it in
+Settings. Rocks and structures stop these attacks, and a ship that charges into
+one is stunned. Holding still, flying straight or circling steadily gets you hit,
+and distance alone no longer keeps you safe.
+
+### Cruise and autopilot
 
 Hold **V** with thrust to engage the cruise drive. Release it to brake.
 Cruise is unavailable in gate arenas, during automatic fire and for five seconds

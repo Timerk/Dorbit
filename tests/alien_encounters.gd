@@ -3,7 +3,14 @@ extends SceneTree
 ## exactly the server step even when thousands of ticks run without drawing.
 const TestProfile := preload("res://tests/test_profile.gd")
 const DT := 1.0 / 60.0
-const STRATEGIES := ["hold", "rush", "orbit", "kite"]
+const STRATEGIES := ["hold", "rush", "orbit", "kite", "skilled", "skirmish"]
+## Reacting pilots fly the orbit or kite course and answer what they can see.
+const REACTING := {"skilled": "orbit", "skirmish": "kite"}
+# Seconds from a visible commitment to the first changed input, per warning.
+const REACTION_MIN := 0.28
+const REACTION_MAX := 0.50
+# A share of warnings goes unnoticed, as in a busy fight.
+const LAPSE := 0.12
 const GROUPS := [
 	["Scout", "Scout"],
 	["Heavy", "Scout", "Sentinel"],
@@ -96,6 +103,9 @@ func stress() -> void:
 	var samples: Array[int] = []
 	var elapsed := 0
 	for tick in 3900:
+		# Every ship counts as attacked, so all of them also ready their heavy attack.
+		for ship: Alien in arena.map_rosters[map].values():
+			ship.last_attacker = session.ships[2 + ship.alien_id % 10]
 		for id: int in session.ships:
 			var pilot := session.ships[id]
 			var radius := Vector3.RIGHT.rotated(Vector3.UP, TAU * id / 10 + tick * DT * 0.4) * 90.0
@@ -130,6 +140,55 @@ func fit(pilot: Pilot, kinds: Array) -> void:
 	if tier >= 100000 or kinds.size() > 1 and tier >= 30000:
 		pilot.ammo_type = "x4" if tier >= 100000 else "x2"
 		pilot.ammo[pilot.ammo_type] = 10000
+
+
+## Reads only what the warnings show: a committed line, its shape and a boss's
+## wind-up. It never sees cooldowns, future aim or whether a dodge succeeded.
+class Reflexes:
+	var rng := RandomNumberGenerator.new()
+	var seen: Dictionary[int, int] = {}
+	var due: Array[Dictionary] = []
+	var course := Vector3.ZERO
+	var course_time := 0.0
+	var rise := 1.0
+
+	func watch(enemy: Alien, now: float) -> void:
+		var vertical := false
+		var hold := 0.8
+		var mark := 0
+		var boss := enemy.tactics.volley > 0 and not enemy.attack.busy()
+		if boss:
+			mark = -enemy.tactics.volley
+			# Cross the sweep instead of running along it.
+			vertical = absf(enemy.tactics.sweep_axis.y) < 0.5
+			if enemy.tactics.phase == 1:
+				vertical = false
+			hold = 1.6
+		elif enemy.attack.state == Alien.Attacks.LOCKED:
+			mark = enemy.attack.sequence
+			vertical = Alien.Attacks.info(enemy.kind)["attack"] == Alien.Attacks.FAN
+		if mark == 0 or seen.get(enemy.alien_id, 0) == mark:
+			return
+		seen[enemy.alien_id] = mark
+		if rng.randf() < LAPSE:
+			return
+		due.append({"at": now + rng.randf_range(REACTION_MIN, REACTION_MAX), "vertical": vertical, "hold": hold, "evade": not boss})
+
+	## Returns the evasive input for this tick; `course` replaces the strafe.
+	func act(pilot: Pilot, now: float, delta: float) -> bool:
+		course_time -= delta
+		if due.is_empty() or due[0]["at"] > now:
+			return false
+		var warning: Dictionary = due.pop_front()
+		var drift := pilot.basis.inverse() * pilot.velocity
+		if warning["vertical"]:
+			rise = -signf(drift.y) if absf(drift.y) > 3.0 else -rise
+			course = Vector3(0, rise, 0)
+		else:
+			# The shot leads the present course, so reverse across it.
+			course = Vector3(-signf(drift.x) if absf(drift.x) > 3.0 else 1.0, 0, 0)
+		course_time = warning["hold"]
+		return warning["evade"]
 
 
 func fight(kinds: Array, strategy: String, trial: int) -> Vector3:
@@ -168,6 +227,11 @@ func fight(kinds: Array, strategy: String, trial: int) -> Vector3:
 	var side := 1.0 if rng.randf() > 0.5 else -1.0
 	var elapsed := 0.0
 	var outcome := 0
+	var reflexes: Reflexes = null
+	if REACTING.has(strategy):
+		reflexes = Reflexes.new()
+		reflexes.rng.seed = trial * 7919
+		strategy = REACTING[strategy]
 	for tick in 60 * 65:
 		var target := enemies[0]
 		var offset := target.position - pilot.position
@@ -177,8 +241,15 @@ func fight(kinds: Array, strategy: String, trial: int) -> Vector3:
 			"rush": movement.z = -clampf((distance - 35.0) / 30.0, 0.0, 1.0)
 			"orbit": movement = Vector3(side, 0, (155.0 - distance) / 45.0).limit_length()
 			"kite": movement = Vector3(side * 0.35, 0, (285.0 - distance) / 24.0).limit_length()
+		var evade := false
+		if reflexes != null:
+			evade = reflexes.act(pilot, elapsed, DT)
+			if reflexes.course_time > 0.0:
+				movement = Vector3(reflexes.course.x, reflexes.course.y, movement.z * 0.4).limit_length()
+				if reflexes.course.x != 0.0:
+					side = reflexes.course.x
 		pilot.turn_toward(Basis.looking_at(offset, Vector3.RIGHT if absf(offset.normalized().y) > 0.98 else Vector3.UP).get_euler(), DT)
-		pilot.fly_command(DT, movement, false)
+		pilot.fly_command(DT, movement, false, false, evade)
 		arena.tick_radiation(pilot, DT)
 		pilot.tick_combat(DT)
 		for enemy in enemies:
@@ -193,6 +264,8 @@ func fight(kinds: Array, strategy: String, trial: int) -> Vector3:
 		for enemy in enemies:
 			enemy.tick_combat(DT)
 			enemy.fly(DT, combat.choose_target(enemy), Sector.STATION_POSITION)
+			if reflexes != null:
+				reflexes.watch(enemy, elapsed)
 		if not pilot.alive:
 			outcome = -1
 			break

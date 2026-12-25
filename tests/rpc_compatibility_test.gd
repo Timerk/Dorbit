@@ -72,8 +72,10 @@ func run() -> void:
 	var prior_station := server.session.protocol_fingerprint(29)
 	check(prior_station != server.session.protocol_fingerprint(),
 		"Campaign builds from before Twin Tidal Docks have incompatible station collisions")
+	check(server.session.protocol_fingerprint(30) != server.session.protocol_fingerprint(),
+		"Older clients would misread the evasive burst in inputs and owner snapshots")
 	var prior_campaign := server.session.protocol_fingerprint(28)
-	check(FlightSession.NETWORK_SCHEMA == 31 and server.session.protocol_fingerprint(30) != server.session.protocol_fingerprint() and prior_campaign != server.session.protocol_fingerprint(),
+	check(FlightSession.NETWORK_SCHEMA == 32 and server.session.protocol_fingerprint(31) != server.session.protocol_fingerprint() and prior_campaign != server.session.protocol_fingerprint(),
 		"Clients must recognize campaign interceptors in world snapshots")
 	var prior_server := func(id: int): server.multiplayer.send_auth(id, JSON.stringify({"nonce": "00".repeat(32), "protocol": prior_campaign}).to_utf8_buffer())
 	server.multiplayer.peer_authenticating.connect(prior_server)

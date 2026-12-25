@@ -373,6 +373,10 @@ func next_lesson(step: Dictionary) -> String:
 	elif id == "heavier_resistance" and rack.single_cooldown <= 0.0 and rack.available(rack.single_type) > 0:
 		if rack.target_blocker(sector.target, rack.single_type).is_empty():
 			return "single_rocket"
+	# The Scouts' first charge is the moment this matters; it carries its own prompt.
+	var enemy := sector.target as Alien
+	if id == "heavier_resistance" and enemy != null and enemy.available() and enemy.engaged and sector.player.evade_available():
+		return "evade"
 	return ""
 
 
