@@ -138,7 +138,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _get_drag_data(_position: Vector2) -> Variant:
-	if item_id.is_empty() or not StationUi.blocker(screen.sector).is_empty():
+	if item_id.is_empty() or not StationUi.blocker(screen.sector, true).is_empty():
 		return null
 	screen.select_item(item_id)
 	var preview := TextureRect.new()

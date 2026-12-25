@@ -222,13 +222,18 @@ func check_shop(client: Sector) -> void:
 	var cells: Array[String] = []
 	for cell: Node in shop.compare_grid.get_children():
 		cells.append((cell as Label).text)
-	check(shop.compare_title.visible and cells.has("FITTED") and cells.has("175  +110"), "The pane shows the comparison with its change (%s)" % [cells])
+	check(shop.compare_title.visible and cells.has("FITTED") and cells.has("175") and cells.has("+110"), "The pane shows the comparison with its change (%s)" % [cells])
 	check(shop.summary.visible and shop.summary.text == shop.description and not shop.summary.text.is_empty(), "The pane describes the item")
 	check(shop.compare_grid.get_parent() == shop.product_rows and shop.summary.get_index() < shop.compare_grid.get_index(), "The description precedes a full-width comparison")
 	check(shop.fitting_note.visible and shop.fitting_note.text == shop.slot_hint and shop.fitting_note.text.contains("Laser slot"), "The selected laser shows its fitting guidance without a tooltip")
 	check(shop.fitting_note.position.y >= shop.product_art.get_parent().get_rect().end.y and shop.fitting_note.get_rect().end.y <= shop.compare_title.position.y, "Fitting guidance fills the space between the preview and comparison")
 	var tile := shop.cards["lf-3"].find_children("*", "TextureRect", true, false)[0] as TextureRect
 	check(shop.product_art.texture.get_height() < tile.texture.get_height() and tile.texture.get_size() == StationUi.texture("lf-3").get_size(), "Only the detail preview trims the studio margins")
+	shop.select_model("phoenix")
+	var hull_art := shop.product_art.texture as AtlasTexture
+	check(hull_art != null and hull_art.get_width() < hull_art.atlas.get_width(), "Small hull previews trim their transparent studio padding")
+	var hull_card := shop.cards["phoenix"].find_children("*", "TextureRect", true, false)[0] as TextureRect
+	check(hull_card.texture == hull_art, "Hull cards and detail reuse the cropped render")
 	shop.select_model("x2")
 	await settle(0.2)
 	check(shop.fitting_note.text.contains("ammo bar") and not shop.compare_title.visible, "Ammunition replaces fitting guidance even without a comparison")
@@ -243,10 +248,12 @@ func check_shop(client: Sector) -> void:
 	await set_balance(client, 4000)
 	await settle(0.2)
 	check(shop.availability.visible and shop.availability.text == "Need 6,000 more CR" and not shop.balance.visible, "A shortfall is stated once (%s / %s)" % [shop.availability.text, shop.balance.text])
+	check(shop.offer_prices["laser"].text == "10,000 CR" and shop.offer_prices["laser"].get_theme_color("font_color") == StationUi.MUTED and shop.offer_icons["laser"].modulate == StationUi.MUTED, "Unaffordable offers mute the price and wallet together")
 	var buy := shop.buys["laser"]
 	var fill := (buy.get_theme_stylebox("disabled") as StyleBoxFlat).bg_color
 	check(buy.disabled and contrast(buy.get_theme_color("font_disabled_color"), fill) >= 4.5, "Disabled BUY text keeps at least 4.5:1 contrast (%.1f)" % contrast(buy.get_theme_color("font_disabled_color"), fill))
 	# Affordable: the balance after purchase shows, and nothing is flagged.
 	await set_balance(client, 50000)
 	await settle(0.2)
+	check(shop.offer_prices["laser"].get_theme_color("font_color") == StationUi.AMBER, "Affordable catalog prices turn amber")
 	check(not buy.disabled and shop.balance.visible and shop.balance.text == "After: 40,000 CR" and not shop.availability.visible, "An affordable item shows the balance after purchase (%s)" % shop.balance.text)

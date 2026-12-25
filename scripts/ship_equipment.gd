@@ -489,7 +489,7 @@ func update_ship_preview() -> void:
 
 
 func activate_selected() -> void:
-	if ship_choice.selected < 0 or not StationUi.blocker(sector).is_empty():
+	if ship_choice.selected < 0 or not StationUi.blocker(sector, true).is_empty():
 		return
 	sector.session.combat.request_station("switch_ship", owned_ships[ship_choice.selected])
 
@@ -638,7 +638,7 @@ func reveal_tile(tile: EquipmentTile, scroll: ScrollContainer) -> void:
 
 
 func quick_equip(id: String) -> void:
-	var blocked := StationUi.blocker(sector)
+	var blocked := StationUi.blocker(sector, true)
 	if not blocked.is_empty():
 		clear_proposal()
 		return
@@ -744,7 +744,7 @@ func select_item(id: String) -> void:
 
 
 func update_targets() -> void:
-	targets_enabled = not selected_item.is_empty() and StationUi.blocker(sector).is_empty()
+	targets_enabled = not selected_item.is_empty() and StationUi.blocker(sector, true).is_empty()
 	for tile: EquipmentTile in slots.values():
 		tile.set_target(targets_enabled and tile.item_id.is_empty() and reason(selected_item, tile.slot).is_empty())
 
@@ -799,7 +799,7 @@ func preview_removal() -> void:
 
 
 func reason(id: String, slot: String) -> String:
-	var blocked := StationUi.blocker(sector)
+	var blocked := StationUi.blocker(sector, true)
 	if not blocked.is_empty():
 		return blocked
 	return Equipment.fitting_blocker(inventory(), id, inventory()["active_ship"] if not slot.is_empty() else "", slot)
@@ -931,23 +931,24 @@ func _process(_delta: float) -> void:
 		repair_note.tooltip_text = "Launch before requesting repairs." if sector.preflight else "Repair at Outpost 01 when stationary and out of combat."
 	if engineering.panel.visible:
 		engineering.refresh()
-	var blocked := StationUi.blocker(sector)
+	var blocked := StationUi.blocker(sector, true)
 	if not blocked.is_empty() and not preview.text.is_empty():
 		clear_proposal()
 	update_stats()
 	if targets_enabled != (not selected_item.is_empty() and blocked.is_empty()):
 		update_targets()
 	activate_button.disabled = not blocked.is_empty() or ship_choice.selected < 0 or owned_ships[ship_choice.selected] == inventory()["active_ship"]
-	trade_button.disabled = not blocked.is_empty()
+	var trade_blocked := StationUi.blocker(sector)
+	trade_button.disabled = not trade_blocked.is_empty()
 	trade_button.text = "TRADE INVITATION" if not combat.trade_state.is_empty() and not combat.trade_state["joined"] and not combat.trade_state["inviter"] else "PLAYER TRADE"
-	trade_button.tooltip_text = blocked if not blocked.is_empty() else "Exchange stored equipment and credits with another pilot at Outpost 01."
+	trade_button.tooltip_text = trade_blocked if not trade_blocked.is_empty() else "Exchange stored equipment and credits with another pilot."
 	activate_button.tooltip_text = blocked if not blocked.is_empty() else "Switch for free. Fittings and cargo stay with each ship; switching does not repair hull or recharge shields."
 	activate_button.text = "ACTIVE" if ship_choice.selected >= 0 and owned_ships[ship_choice.selected] == inventory()["active_ship"] else "ACTIVATE"
 	remove_button.disabled = selected_item.is_empty() or not reason(selected_item, "").is_empty()
 	remove_button.tooltip_text = "Select an installed item to remove it." if selected_item.is_empty() else reason(selected_item, "")
 	StationUi.set_text(status, blocked if not blocked.is_empty() else combat.station_message)
 	preview.visible = not preview.text.is_empty()
-	detail.visible = not preview.visible and blocked.is_empty()
+	detail.visible = not preview.visible
 	selection_cue.visible = detail.visible and not selection_cue.text.is_empty()
 	# Station replies are free text. Keep errors and unknown replies alongside the cue.
 	var redundant := selection_cue.visible and status.text == "Fitting saved."
