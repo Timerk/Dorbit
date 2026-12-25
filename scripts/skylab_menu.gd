@@ -39,6 +39,8 @@ class ModulePlate extends Button:
 		rows.offset_top = 5
 		rows.offset_right = -12
 		var title := StationUi.text(rows, Skylab.MODULES[id], 18)
+		if id in Skylab.OUTPUT:
+			title.add_theme_color_override("font_color", CargoResources.TYPES[Skylab.OUTPUT[id]]["color"])
 		title.add_theme_font_override("font", StationUi.BOLD)
 		title.autowrap_mode = TextServer.AUTOWRAP_OFF
 		var line := HBoxContainer.new()
@@ -191,7 +193,7 @@ func _ready() -> void:
 		var header := HBoxContainer.new()
 		content.add_child(header)
 		mineral(header, resource, Vector2(34, 34))
-		var name_label := StationUi.text(header, CargoResources.TYPES[resource]["name"], 18)
+		var name_label := StationUi.text(header, CargoResources.TYPES[resource]["name"], 18, CargoResources.TYPES[resource]["color"])
 		name_label.add_theme_font_override("font", StationUi.BOLD)
 		name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		ore_labels[resource] = StationUi.text(content, "", 16, FlightHud.INK)

@@ -208,6 +208,45 @@ func item_text(item: Dictionary) -> String:
 	return text
 
 
+# Both sides use the same tier treatment and the catalog price of the base item.
+func offer_item(parent: Control, item: Dictionary) -> void:
+	var model: String = item["model"]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	if parent is CheckButton:
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 6
+		row.offset_right = -54
+		row.minimum_size_changed.connect(func(): parent.custom_minimum_size.y = row.get_combined_minimum_size().y + 6)
+	var picture := TextureRect.new()
+	picture.custom_minimum_size = Vector2(56, 50)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(picture)
+	StationUi.show_art(picture, model, false)
+	var level := StationUi.tier(model)
+	picture.draw.connect(func(): EquipmentTile.draw_pips(picture, level, Vector2(picture.size.x - 4, 2)))
+	var details := VBoxContainer.new()
+	details.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details.alignment = BoxContainer.ALIGNMENT_CENTER
+	details.add_theme_constant_override("separation", 0)
+	row.add_child(details)
+	StationUi.text(details, item_text(item), 17).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var price: int = Equipment.MODELS[model]["price"]
+	if price > 0:
+		StationUi.text(details, "Shop value  " + UiKit.credits(price), 15, StationUi.MUTED).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if parent is CheckButton:
+		parent.tooltip_text = ShipEquipment.EngineeringPanel.bonus(item)
+	else:
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.tooltip_text = ShipEquipment.EngineeringPanel.bonus(item)
+
+
 func refresh() -> void:
 	var combat := sector.session.combat
 	var state := combat.trade_state
@@ -241,13 +280,9 @@ func refresh() -> void:
 			var item: Dictionary = combat.inventory["items"][id]
 			if not item["ship"].is_empty(): continue
 			var check := CheckButton.new()
-			check.text = item_text(item)
-			check.custom_minimum_size.y = 46
-			check.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			check.icon = StationUi.texture(item["model"])
-			check.expand_icon = true
-			check.add_theme_constant_override("icon_max_width", 42)
-			check.tooltip_text = ShipEquipment.EngineeringPanel.bonus(item)
+			check.accessibility_name = item_text(item)
+			check.custom_minimum_size.y = 56
+			offer_item(check, item)
 			check.button_pressed = selected.has(id)
 			check.toggled.connect(func(on: bool):
 				if on: selected[id] = true
@@ -258,18 +293,7 @@ func refresh() -> void:
 			UiKit.empty(own_items, "No stored equipment", "Remove fitted items in the Hangar first.")
 		clear_rows(other_items)
 		for item: Dictionary in state.get("other", {}).get("items", []):
-			var row := HBoxContainer.new()
-			other_items.add_child(row)
-			var picture := TextureRect.new()
-			picture.custom_minimum_size = Vector2(50, 50)
-			picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			row.add_child(picture)
-			picture.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-			StationUi.show_art(picture, item["model"], false)
-			var label := StationUi.text(row, item_text(item), 17)
-			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			label.tooltip_text = ShipEquipment.EngineeringPanel.bonus(item)
+			offer_item(other_items, item)
 		if other_items.get_child_count() == 0:
 			UiKit.empty(other_items, "No items offered", "Check the credit offer above.")
 		other_credits.text = UiKit.credits(state.get("other", {}).get("credits", 0))

@@ -80,6 +80,17 @@ func run() -> void:
 	# is dropped there; otherwise it follows the launch notice.
 	var tutorial := client.hud.layout.shown("tutorial")
 	check(client.flight_hint.is_empty() and client.toast.begins_with("Launched at Outpost 01.") and client.toast.contains("choose a destination") != tutorial, "Launch releases the held hint, except under the first-flight tutorial (%s)" % client.toast)
+	menu.select_page("quests")
+	var board := client.hud.quests
+	board.filter_contracts(true)
+	var browse := board.contract_empty.find_children("*", "Button", true, false)[0] as Button
+	check(browse.is_visible_in_tree() and browse.text == "BROWSE HUNTS", "Empty My Hunts offers a route to available hunts")
+	browse.pressed.emit()
+	check(board.contract_tabs[0].button_pressed and board.body.visible, "Browse Hunts opens Hunting")
+	board.show_story()
+	check(board.story_waypoint.is_visible_in_tree(), "In flight the current story site offers a waypoint")
+	board.story_waypoint.pressed.emit()
+	check(not menu.visible and client.hud.navigation.manual_waypoint and client.hud.navigation.waypoint_key == "story_comms_check", "Story action selects the rendezvous through flight navigation")
 	finish()
 
 
@@ -215,7 +226,7 @@ func check_shop(client: Sector) -> void:
 	check(upgrade.get("title", "") == "VS EQUIPPED  /  TERN I" and upgrade["rows"][0] == ["Damage / shot", 65.0, 175.0, ""] and upgrade["rows"][1] == ["Alien damage", 0.0, 15.0, "%"], "A laser compares with the fitted Tern I (%s)" % [upgrade])
 	check(shop.comparison("lf-2")["rows"].size() == 1, "Statistics neither item has are left out")
 	var hull := shop.comparison("phoenix")
-	check(hull.get("title", "").begins_with("VS ACTIVE") and hull["rows"].size() == 6, "A hull compares with the active ship")
+	check(hull.get("title", "").begins_with("BASE HULL VALUES") and hull["rows"].size() == 6, "A hull compares with the active ship")
 	check(shop.comparison("rep-1").is_empty() and shop.comparison("x2").is_empty(), "Extras and ammunition show their description instead")
 	shop.select_model("lf-3")
 	await settle(0.2)

@@ -83,7 +83,7 @@ func refresh() -> void:
 		StationUi.show_art(artwork, model, false)
 		var info: Dictionary = Equipment.MODELS[model]
 		caption.text = info.get("short_name", info["name"])
-		tooltip_text = "%s\n%s\n%s" % [Equipment.Engineering.label(item), ShipEquipment.EngineeringPanel.bonus(item), "In inventory / Shift-click to equip" if slot.is_empty() else slot.capitalize()]
+		tooltip_text = "%s\n%s\n%s" % [Equipment.Engineering.label(item), ShipEquipment.EngineeringPanel.bonus(item), "In inventory / Shift-click to equip" if slot.is_empty() else ShipEquipment.slot_label(slot)]
 		if info.has("description"):
 			tooltip_text += "\n" + info["description"]
 		add_theme_stylebox_override("normal", tile_style("filled"))
@@ -103,12 +103,13 @@ func set_target(enabled: bool) -> void:
 	queue_redraw()
 
 
+static func draw_pips(canvas: Control, level: int, corner: Vector2) -> void:
+	for i in level:
+		canvas.draw_rect(Rect2(corner - Vector2(i * 5, 0), Vector2(3, 5)), StationUi.TIER_COLORS[level - 1])
+
+
 func _draw() -> void:
-	if tier > 0:
-		var color := StationUi.TIER_COLORS[tier - 1]
-		var y := size.y - 9 if compact else 4.0
-		for i in tier:
-			draw_rect(Rect2(size.x - (12 if compact else 8) - i * 5, y, 3, 5), color)
+	draw_pips(self, tier, Vector2(size.x - 12, size.y - 9) if compact else Vector2(size.x - 8, 4))
 	# Inset marks survive clipping at the edge of either scroll container.
 	if is_target:
 		draw_rect(Rect2(Vector2(2, 2), size - Vector2(5, 6)), Color(StationUi.AMBER, 0.09))
@@ -144,7 +145,7 @@ func _get_tooltip(_at: Vector2) -> String:
 
 
 func _get_drag_data(_position: Vector2) -> Variant:
-	if item_id.is_empty() or not StationUi.blocker(screen.sector, true).is_empty():
+	if item_id.is_empty() or screen.previewing_inactive() or not StationUi.blocker(screen.sector, true).is_empty():
 		return null
 	screen.select_item(item_id)
 	var preview := TextureRect.new()

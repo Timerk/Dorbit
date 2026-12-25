@@ -62,6 +62,7 @@ var delivery: String
 var products: Dictionary = {}
 var product_rows: VBoxContainer
 var page_title: Label
+var open_hangar: Button
 var purchase_controls: HBoxContainer
 var purchase_input: LineEdit
 var purchase_decrease: Button
@@ -289,7 +290,7 @@ func build_catalog(parent: Node) -> void:
 		card.toggle_mode = true
 		StationUi.inspection_cursor(card)
 		var is_ammo := Ammunition.types().has(model)
-		var offer := "%s CR" % credits_text(info["price"]) if supply_blocker(model).is_empty() else "Unavailable"
+		var offer := "%s CR" % credits_text(info["price"]) if supply_blocker(model).is_empty() else "Gate reward"
 		if ShipCatalog.MODELS.has(model) and info["price"] == 0:
 			offer = "Free hull"
 		if is_ammo and model != "x4":
@@ -384,7 +385,9 @@ func build_product(parent: Node) -> void:
 	product_rows = column(parent, 440)
 	product_stage = Stage.new(StationUi.MUTED)
 	product_stage.name = "Showcase"
-	product_stage.custom_minimum_size.y = 272
+	# Let the stage absorb changes in comparison height before the shell
+	# has to rescale its header and catalog.
+	product_stage.custom_minimum_size.y = 172
 	product_rows.add_child(product_stage)
 	product_art = StationUi.art(product_stage, "laser", Vector2.ZERO)
 	product_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -453,6 +456,8 @@ func build_order(parent: Node) -> void:
 	balance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	availability = text(parent, "", 17, StationUi.MUTED)
+	open_hangar = StationUi.button(parent, "OPEN IN HANGAR", show_owned_ship)
+	open_hangar.custom_minimum_size.y = 48
 	for model: String in catalog():
 		var buy := button(parent, "BUY", func(): purchase(model))
 		StationUi.primary(buy)
@@ -601,14 +606,15 @@ func select_model(model: String) -> void:
 		slot_hint = ""
 	product_stage.tint = accent(model)
 	var extra: bool = Equipment.MODELS.get(model, {}).get("kind", "") == "extra"
-	product_art.offset_left = 48 if is_ship else 152
+	# Wide active hulls can otherwise touch the name and ownership chip.
+	product_art.offset_left = 96 if is_ship else 152
 	product_art.offset_top = 72 if extra else 0
 	product_stage.art_offset = Vector2(product_art.offset_left, product_art.offset_top)
 	var tier := StationUi.tier(model)
 	product_rank.visible = tier > 0
 	product_rank.text = "TIER %d" % tier
 	product_rank.add_theme_color_override("font_color", product_stage.tint)
-	product_kind.text = "HULL" if is_ship else ("AMMO" if Ammunition.types().has(model) else role(model).to_upper())
+	product_kind.text = "BASE HULL" if is_ship else ("AMMO" if Ammunition.types().has(model) else role(model).to_upper())
 	if product_kind.text.is_empty():
 		product_kind.text = "EXTRA"
 	summary.text = description
@@ -674,7 +680,7 @@ func comparison(model: String) -> Dictionary:
 			continue
 		rows.append([proposed[index][0], now, proposed[index][1], proposed[index][2]])
 	var fitted_name: String = "" if against.is_empty() else (ShipCatalog.info(against)["name"] if ShipCatalog.MODELS.has(against) else Equipment.MODELS[against]["name"])
-	return {"title": ("VS ACTIVE  /  " if ShipCatalog.MODELS.has(model) else "VS EQUIPPED  /  ") + (fitted_name.to_upper() if not fitted_name.is_empty() else "NONE FITTED"), "fitted": not fitted_name.is_empty(), "rows": rows}
+	return {"title": ("BASE HULL VALUES  /  VS " if ShipCatalog.MODELS.has(model) else "VS EQUIPPED  /  ") + (fitted_name.to_upper() if not fitted_name.is_empty() else "NONE FITTED"), "fitted": not fitted_name.is_empty(), "rows": rows}
 
 
 static func stat_text(value: float, unit: String) -> String:
@@ -719,6 +725,21 @@ func update_comparison() -> void:
 		difference.autowrap_mode = TextServer.AUTOWRAP_OFF
 
 
+func show_owned_ship() -> void:
+	var id := ShipCatalog.owned_id(StationUi.inventory(sector), selected_model)
+	if id.is_empty():
+		return
+	sector.main_menu.select_page("hangar")
+	var hangar := sector.equipment_menu
+	if not hangar.visible or not hangar.owned_ships.has(id):
+		return
+	if hangar.engineering.panel.visible:
+		hangar.toggle_engineering()
+	hangar.ship_choice.select(hangar.owned_ships.find(id))
+	hangar.update_ship_preview()
+	hangar.ship_choice.grab_focus()
+
+
 func purchase(model: String) -> void:
 	if not purchase_blocker(model).is_empty():
 		return
@@ -754,6 +775,8 @@ func purchase_quantity_limit(model: String) -> int:
 
 
 func supply_blocker(model: String) -> String:
+	if model == "x4":
+		return "Earn Pulse IV by winning Galaxy Gate encounters."
 	return Ammunition.purchase_blocker(model) if Ammunition.types().has(model) else ("" if ShipCatalog.MODELS.has(model) else Equipment.purchase_blocker(model))
 
 
@@ -773,7 +796,7 @@ func purchase_blocker(model: String) -> String:
 	if not reason.is_empty():
 		return reason
 	if ShipCatalog.MODELS.has(model) and not ShipCatalog.owned_id(sector.session.combat.inventory, model).is_empty():
-		return "You own this hull. Activate it in the Hangar."
+		return "Hull already owned."
 	if not ShipCatalog.MODELS.has(model) and purchase_quantity < 1:
 		return "Enter a whole quantity from 1 to %d." % purchase_quantity_limit(model)
 	if Ammunition.types().has(model) and purchase_quantity * Ammunition.BATCH_SIZE > Ammunition.MAX_SHOTS - int(sector.player.ammo[model]):
@@ -849,7 +872,9 @@ func refresh() -> void:
 	var blocked := StationUi.blocker(sector)
 	var inventory := StationUi.inventory(sector)
 	update_offers(inventory)
-	purchase_controls.visible = Equipment.MODELS.has(selected_model) or (Ammunition.types().has(selected_model) and selected_model != "x4")
+	var reward_only := not selected_model.is_empty() and not supply_blocker(selected_model).is_empty()
+	var extra: bool = Equipment.MODELS.get(selected_model, {}).get("kind", "") == "extra"
+	purchase_controls.visible = not reward_only and not extra and (Equipment.MODELS.has(selected_model) or Ammunition.types().has(selected_model))
 	purchase_quantity_label.text = "Batches" if Ammunition.types().has(selected_model) else "Quantity"
 	purchase_input.tooltip_text = "Batches of 100 rounds (1-10,000); up to 1,000,000 rounds per order" if Ammunition.types().has(selected_model) else "Quantity to buy (1-999)"
 	var can_edit := purchase_controls.visible and supply_blocker(selected_model).is_empty() and not combat.station_pending
@@ -867,18 +892,19 @@ func refresh() -> void:
 		price.text = ""
 		price.tooltip_text = ""
 	refresh_cargo(blocked)
-	var owned_hull := false
+	var ship_id := ShipCatalog.owned_id(inventory, selected_model) if ShipCatalog.MODELS.has(selected_model) else ""
+	var owned_hull := not ship_id.is_empty()
+	var active_hull: bool = owned_hull and ship_id == inventory.get("active_ship", "")
+	open_hangar.visible = owned_hull and not active_hull
 	var in_stock := false
 	test_credits_button.visible = combat.preview_tools_available
 	test_credits_button.disabled = not blocked.is_empty() or sector.credits >= PilotStore.MAX_CREDITS
 	for model: String in buys:
 		var reason := purchase_blocker(model)
-		buys[model].visible = model == selected_model
+		buys[model].visible = model == selected_model and not owned_hull and not reward_only
 		buys[model].text = "BUY %s SHOTS" % credits_text(purchase_quantity * Ammunition.BATCH_SIZE) if Ammunition.types().has(model) and model != "x4" else "BUY"
 		if ShipCatalog.MODELS.has(model) and ShipCatalog.price(model) == 0:
 			buys[model].text = "CLAIM HULL"
-		if ShipCatalog.MODELS.has(model) and not ShipCatalog.owned_id(inventory, model).is_empty():
-			buys[model].text = "OWNED"
 		buys[model].disabled = not reason.is_empty()
 		buys[model].tooltip_text = reason if not reason.is_empty() else "Buy %d × %s" % [1 if ShipCatalog.MODELS.has(model) else purchase_quantity, catalog()[model]["name"]]
 	if selected_model.is_empty():
@@ -891,17 +917,16 @@ func refresh() -> void:
 		var for_sale := supply_blocker(selected_model).is_empty()
 		in_stock = sector.player.ammo.get(selected_model, 0) > 0
 		ownership.text = "Shared across ships"
-		delivery = "%s shots to ammunition inventory" % credits_text(purchase_quantity * Ammunition.BATCH_SIZE) if for_sale else "Future quests and special rewards"
+		delivery = "%s shots to ammunition inventory" % credits_text(purchase_quantity * Ammunition.BATCH_SIZE) if for_sale else supply_blocker(selected_model)
 		var remaining := sector.credits - purchase_total(selected_model)
 		balance.text = after_text(remaining) if for_sale else ""
 		var reason := purchase_blocker(selected_model)
 		availability.text = reason if not reason.is_empty() else "Ready to purchase"
 		availability.add_theme_color_override("font_color", FlightHud.RED if not reason.is_empty() else FlightHud.GREEN)
 	elif ShipCatalog.MODELS.has(selected_model):
-		owned_hull = not ShipCatalog.owned_id(inventory, selected_model).is_empty()
 		in_stock = owned_hull
 		ownership.text = ""
-		delivery = "Empty hull to hangar\nActivate and fit it in the Hangar."
+		delivery = "" if owned_hull else "Empty hull to hangar\nActivate and fit it in the Hangar."
 		var remaining := sector.credits - ShipCatalog.price(selected_model)
 		balance.text = "" if owned_hull else after_text(remaining)
 		var reason := purchase_blocker(selected_model)
@@ -909,7 +934,7 @@ func refresh() -> void:
 		availability.add_theme_color_override("font_color", FlightHud.MUTED if owned_hull else (FlightHud.RED if not reason.is_empty() else FlightHud.GREEN))
 	else:
 		var for_sale := Equipment.purchase_blocker(selected_model).is_empty()
-		delivery = ("1 item to storage" if purchase_quantity == 1 else "%d items to storage" % purchase_quantity) if for_sale else "Not available"
+		delivery = ("1 item to storage" if purchase_quantity == 1 else "%d items to storage" % purchase_quantity) if for_sale else supply_blocker(selected_model)
 		var stored := 0
 		var installed := 0
 		for item: Dictionary in inventory.get("items", {}).values():
@@ -927,10 +952,15 @@ func refresh() -> void:
 		availability.add_theme_color_override("font_color", FlightHud.RED if not reason.is_empty() else FlightHud.GREEN)
 	status.text = blocked if not blocked.is_empty() else combat.station_message
 	status.visible = not status.text.is_empty() and (not StationUi.offline_preview(sector) or cargo_page.visible)
-	availability.visible = not selected_model.is_empty() and not purchase_blocker(selected_model).is_empty()
+	availability.visible = not owned_hull and not selected_model.is_empty() and not purchase_blocker(selected_model).is_empty()
+	if reward_only:
+		availability.text = supply_blocker(selected_model)
+		availability.add_theme_color_override("font_color", StationUi.MUTED)
 	balance.visible = not balance.text.is_empty()
-	price.get_parent().visible = not owned_hull
-	if ShipCatalog.MODELS.has(selected_model) and not owned_hull:
+	price.get_parent().visible = not owned_hull and not reward_only
+	if active_hull:
+		stock.text = "ACTIVE SHIP"
+	elif ShipCatalog.MODELS.has(selected_model) and not owned_hull:
 		stock.text = "NOT OWNED"
 	else:
 		stock.text = offer_counts[selected_model].text.to_upper() if not selected_model.is_empty() else ""

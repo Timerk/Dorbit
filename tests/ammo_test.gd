@@ -41,7 +41,7 @@ func run() -> void:
 		await station_reply(client, sequence, "buy_ammo", kind + ":2")
 		check(remote.ammo[kind] == before + 200 and client.credits == credits - int(Ammunition.TYPES[kind]["price"]) * 2, "Duplicate ammo purchase cannot charge or grant again")
 	shop.select_model("x4")
-	check(shop.buys["x4"].disabled and shop.price.text == "Not for sale", "x4 remains a special reward, unavailable in the shop")
+	check(shop.buys["x4"].disabled and not shop.purchase_controls.visible and shop.availability.text.contains("Galaxy Gate"), "x4 remains a special reward, unavailable in the shop")
 	var before := store.pilots.duplicate(true)
 	for subject: String in ["x4:1", "x0:1", "x1:0", "x1:-1", "x1:10001", "x1:100000", "x1:1.5", "x1:", "x1:1:2", "x2:999"]:
 		await station_reply(client, int(combat.inventory["revision"]) + 1, "buy_ammo", subject)

@@ -47,6 +47,11 @@ var selected := ""
 
 
 func _ready() -> void:
+	var rings := ShaderMaterial.new()
+	rings.shader = preload("res://shaders/foundry_rings.gdshader")
+	rings.set_shader_parameter("jadesteel", CargoResources.TYPES["duranium"]["color"])
+	rings.set_shader_parameter("sunsteel", CargoResources.TYPES["promerium"]["color"])
+	material = rings
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
 
@@ -129,8 +134,9 @@ func _draw() -> void:
 		var tint := StationUi.AMBER if id == selected else Color("7d909d", .75)
 		tint.a *= opacity
 		draw_polyline(PackedVector2Array([start, elbow, end]), tint, 1.0, true)
-		draw_circle(end, 2.4, Color(StationUi.AMBER, opacity))
-		if id == selected: draw_arc(end, 16, 0, TAU, 48, StationUi.AMBER, 1.2, true)
+		var accent: Color = CargoResources.TYPES[Skylab.OUTPUT[id]]["color"] if id in Skylab.OUTPUT else StationUi.AMBER
+		draw_circle(end, 2.4, Color(accent, opacity))
+		if id == selected: draw_arc(end, 16, 0, TAU, 48, accent, 1.2, true)
 
 
 ## Continue the sky across the margins, feathering over the painted edges.

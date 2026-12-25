@@ -139,9 +139,9 @@ func run() -> void:
 	check(hangar.ship_art.model_id == "aegis" and hangar.ship_title.text == "HAVENFRAME" and hangar.ship_choice.has_focus(), "Browsing previews Havenframe without stealing selector focus")
 	check(hangar.hull_readout.text.contains("104,000 / 375,000") and hangar.hull_readout.text.contains("27%") and hangar.hull_readout.text.contains("CRITICAL"), "Havenframe matches the critical flight readout before activation")
 	check(hangar.hull_meter.color == FlightHud.RED, "A critical projection uses the same warning color as the HUD")
-	check(hangar.current_slot_model == "liberator" and client.session.combat.inventory["active_ship"] == "starter" and remote.hull == 104000, "Browsing keeps the Waymark fitting and health")
-	check(hangar.fitting_title.text == "WAYMARK  /  ACTIVE" and hangar.stats_title.text == "WAYMARK  TO  HAVENFRAME",
-		"Browsing names the active fitting and both sides of the comparison")
+	check(hangar.current_slot_model == "aegis" and client.session.combat.inventory["active_ship"] == "starter" and remote.hull == 104000, "Browsing shows the selected rack without switching ships or changing health")
+	check(hangar.fitting_title.text == "HAVENFRAME" and hangar.fitting_hint.visible and hangar.stats_title.text == "WAYMARK  TO  HAVENFRAME",
+		"Browsing names the selected fitting and both sides of the comparison")
 	check(hangar.comparisons["hull"].visible and hangar.comparisons["hull"].text == "116,000 → 375,000"
 		and hangar.ship_stats.text.contains("without temporary boosts"), "Compare fitted capacity separately from retained hull")
 	check(hangar.status.visible and hangar.status.text == "Waymark active", "Switch confirmation still identifies the actual fitting while browsing another ship")

@@ -238,9 +238,14 @@ func run() -> void:
 			await capture(client, "shop-960")
 	await capture(client, "shop-1440")
 	client.get_viewport().size = Vector2i(960, 600)
+	await settle()
+	var tab_bounds := shop.categories["all"].get_global_rect()
+	var title_bounds := shop.page_title.get_global_rect()
 	for category: String in ["weapons", "generators", "shields", "engines"]:
 		shop.categories[category].pressed.emit()
 		await settle()
+		check(shop.categories["all"].get_global_rect().is_equal_approx(tab_bounds) and shop.page_title.get_global_rect().is_equal_approx(title_bounds),
+			"Shop tabs and title stay fixed at 960 x 600 for %s (%s vs %s)" % [category, tab_bounds, shop.categories["all"].get_global_rect()])
 		var expected: Array = {
 			"weapons": ["laser", "mp-1", "lf-2", "lf-3", "lf-4", "hst-1", "hst-2"],
 			"shields": ["shield", "sg3n-a02", "fs-01", "sg3n-a03", "sg3n-b00", "sg3n-b01", "sg3n-b02"],
@@ -249,6 +254,8 @@ func run() -> void:
 		}[category]
 		check(shop.cards.keys().filter(func(model: String): return shop.cards[model].visible) == expected, "Category %s filters the catalog" % category)
 		check(shop.selected_model in expected and shop.buys[shop.selected_model].visible, "Category %s selects a purchasable item" % category)
+	shop.select_category("extras")
+	check(not shop.purchase_controls.visible and shop.purchase_quantity == 1, "One-per-type items use a single purchase")
 	shop.categories["generators"].pressed.emit()
 	await settle()
 	await click(client, shop.cards["shield"])
@@ -278,9 +285,10 @@ func run() -> void:
 	check(shop.models_in_category("ships").size() == 12 and shop.grid.visible and not shop.empty_catalog.visible, "Ships lists all twelve purchasable hulls")
 	check(shop.catalog_count.visible and shop.catalog_count.text == "1 OF 12 OWNED", "Ships reports the owned hull count")
 	shop.select_model("phoenix")
+	check(shop.compare_title.text.contains("BASE HULL VALUES"), "Hull comparisons identify base values")
 	check(shop.price.text == "Free hull" and shop.buys["phoenix"].text == "CLAIM HULL" and not shop.buys["phoenix"].disabled, "Pinhole can be claimed without spending credits")
 	shop.select_model("liberator")
-	check(shop.product_title.text == "Waymark" and shop.bonus.text.contains("116,000 hull") and shop.product_title.tooltip_text.contains("4 laser / 6 shared generator / 2 extra slots") and shop.buys["liberator"].disabled and shop.buys["liberator"].text == "OWNED", "Owned Waymark shows its model and stats and blocks another purchase")
+	check(shop.product_title.text == "Waymark" and shop.bonus.text.contains("116,000 hull") and shop.product_title.tooltip_text.contains("4 laser / 6 shared generator / 2 extra slots") and not shop.buys["liberator"].visible and not shop.open_hangar.visible and shop.stock.text == "ACTIVE SHIP", "Owned Waymark shows its model and stats and blocks another purchase")
 	check(shop.offer_counts["liberator"].text == "ACTIVE" and not shop.offer_prices["liberator"].is_visible_in_tree() and not shop.price.is_visible_in_tree(), "Active hull has an ownership badge instead of a second purchase price")
 	await capture(client, "shop-ships")
 	shop.categories["weapons"].pressed.emit()

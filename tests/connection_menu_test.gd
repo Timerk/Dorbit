@@ -110,7 +110,10 @@ func check_solo() -> void:
 		check(graphic.end.x < action.position.x and action.position.y >= session.status_label.get_global_rect().end.y, "Session details stay clear of the graphic and action at %s" % dimensions)
 	session.online_options.pressed.emit()
 	await settle()
-	check(session.address.has_focus() and session.port_field.is_visible_in_tree() and session.join_button.is_visible_in_tree() and session.host_button.is_visible_in_tree(), "Online options focus the address and expose server actions")
+	check(session.address.has_focus() and session.port_field.is_visible_in_tree() and session.join_button.is_visible_in_tree() and session.advanced_button.is_visible_in_tree() and not session.host_button.is_visible_in_tree(), "Online options focus the address and keep hosting collapsed")
+	session.advanced_button.pressed.emit()
+	await settle()
+	check(session.host_button.is_visible_in_tree() and session.host_button.text == "HOST ON THIS COMPUTER", "Advanced reveals local hosting")
 	check(menu.content_rect().grow(1).encloses(session.menu.get_global_rect()), "Online options fit the small console")
 	check(session.address.get_global_rect().end.x < session.port_field.get_global_rect().position.x, "Address and UDP port have separate editing space")
 	check(session.join_button.get_global_rect().end.y < session.host_button.get_global_rect().position.y, "Connect precedes the development host action")
@@ -146,6 +149,7 @@ func check_solo() -> void:
 	check(session.status_label.text.contains("cancelled"), "The last attempt result remains visible in Online options")
 	var port := reserve_port(24743)
 	session.port_field.get_line_edit().text = str(port)
+	session.advanced_button.pressed.emit()
 	session.host_button.pressed.emit()
 	session.open_menu()
 	check(session.active and not session.local and session.host_port == port and session.status_label.text.contains("UDP %d" % port), "Hosting uses the edited port and shows its listener")
@@ -168,6 +172,7 @@ func check_failed_switch(client: Sector) -> void:
 	# ENet also logs expected setup failures as engine errors.
 	var print_errors := Engine.print_error_messages
 	Engine.print_error_messages = false
+	session.advanced_button.pressed.emit()
 	session.host_button.pressed.emit()
 	Engine.print_error_messages = print_errors
 	busy.close()

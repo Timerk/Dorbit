@@ -72,6 +72,7 @@ var server_fields: VBoxContainer
 var online_notice := ""
 var address: LineEdit
 var status_label: Label
+var advanced_button: Button
 var host_button: Button
 var join_button: Button
 var leave_button: Button
@@ -203,7 +204,7 @@ func build_menu() -> void:
 	captions.add_theme_constant_override("separation", 12)
 	server_fields.add_child(captions)
 	StationUi.heading(captions, "SERVER ADDRESS", 15, StationUi.MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	StationUi.heading(captions, "UDP PORT", 15, StationUi.MUTED).custom_minimum_size.x = 144
+	StationUi.heading(captions, "PORT", 15, StationUi.MUTED).custom_minimum_size.x = 144
 	var endpoint := HBoxContainer.new()
 	endpoint.add_theme_constant_override("separation", 12)
 	server_fields.add_child(endpoint)
@@ -216,17 +217,20 @@ func build_menu() -> void:
 	endpoint.add_child(address)
 	port_field = SpinBox.new()
 	port_field.custom_minimum_size.x = 144
-	port_field.get_line_edit().accessibility_name = "UDP port"
+	port_field.get_line_edit().accessibility_name = "Port"
 	port_field.min_value = 1
 	port_field.max_value = 65535
 	port_field.value = preferences.port
 	endpoint.add_child(port_field)
 	join_button = add_button(server_fields, "Connect", connect_from_menu)
 	StationUi.primary(join_button)
-	host_button = add_button(server_fields, "Host encounter (development)", host_from_menu)
-	host_button.visible = not sector.client_only
-	host_button.add_theme_color_override("font_color", StationUi.MUTED)
-	host_button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	advanced_button = add_button(server_fields, "+  Advanced", toggle_advanced)
+	advanced_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	advanced_button.custom_minimum_size.y = 30
+	advanced_button.add_theme_color_override("font_color", StationUi.MUTED)
+	advanced_button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	host_button = add_button(server_fields, "Host on this computer", host_from_menu)
+	host_button.hide()
 	leave_button = add_button(rows, "Disconnect", func(): disconnect_session("Connection cancelled." if connecting else "Disconnected. You can connect again when ready."))
 	leave_button.custom_minimum_size.y = 48
 	address.text_submitted.connect(func(_text: String): connect_from_menu())
@@ -275,6 +279,7 @@ func open_menu() -> void:
 	sector.set_paused(true)
 	if is_instance_valid(sector.settings_menu):
 		sector.settings_menu.dismiss()
+	set_advanced(false)
 	online_options.visible = local
 	refresh_connection_menu()
 	menu.show()
@@ -307,6 +312,16 @@ func _process(_delta: float) -> void:
 	if menu.visible:
 		refresh_connection_menu()
 		layout_menu()
+
+
+func toggle_advanced() -> void:
+	set_advanced(not host_button.visible)
+
+
+func set_advanced(expanded: bool) -> void:
+	host_button.visible = expanded and not sector.client_only
+	advanced_button.text = "−  ADVANCED" if host_button.visible else "+  ADVANCED"
+	advanced_button.accessibility_description = "Expanded" if host_button.visible else "Collapsed"
 
 
 func show_online_options() -> void:
@@ -355,7 +370,9 @@ func refresh_connection_menu() -> void:
 			description += "\nWaiting for the server, up to %d seconds." % int(CONNECT_TIMEOUT)
 	StationUi.set_text(status_label, description)
 	preference_label.visible = preferences.save_failed and not local
-	host_button.visible = not sector.client_only
+	advanced_button.visible = not sector.client_only
+	if host_button.visible and (sector.client_only or busy):
+		set_advanced(false)
 	join_button.text = "CONNECT AGAIN" if not local and not attempted_address.is_empty() else "CONNECT"
 	leave_button.text = "CANCEL CONNECTION" if connecting else "DISCONNECT"
 	host_button.disabled = busy

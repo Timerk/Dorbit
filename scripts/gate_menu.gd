@@ -19,8 +19,8 @@ var bonus_parts: Label
 var bonus_credits: Label
 var bonus_points: Label
 var operation_sector: Label
-var primary_fill: StyleBox
-var primary_ink: Color
+var travel_button: Button
+var secondary_operation := false
 var selected: String = GalaxyGates.ORDER[0]
 var tabs: Dictionary[String, Button] = {}
 var arena: Label
@@ -120,6 +120,9 @@ func _ready() -> void:
 	run_label = StationUi.text(gate_rows, "", 18)
 	assemble_button = StationUi.button(gate_rows, "ASSEMBLE AND OPEN GATE", func(): act("gate_assemble"))
 	StationUi.primary(assemble_button)
+	travel_button = StationUi.button(gate_rows, "SET WAYPOINT", travel)
+	StationUi.primary(travel_button)
+	travel_button.hide()
 	preview_button = StationUi.button(gate_rows, "Preview: open gate without parts", func(): act("gate_preview"))
 	preview_button.hide()
 
@@ -159,8 +162,6 @@ func _ready() -> void:
 	signal_progress = UiKit.meter(op_rows, StationUi.AMBER, 8)
 	accept_button = StationUi.button(op_rows, "ACCEPT OPERATION", func(): act("gate_signal"))
 	StationUi.primary(accept_button)
-	primary_fill = accept_button.get_theme_stylebox("normal")
-	primary_ink = accept_button.get_theme_color("font_color")
 	status = StationUi.text(rows, "", 16, StationUi.AMBER)
 	status.hide()
 	get_viewport().size_changed.connect(fit_window)
@@ -219,11 +220,17 @@ func show_gate() -> void:
 
 
 func update_parts(inventory: Dictionary) -> void:
+	var run := sector.session.combat.gate_summary
 	for gate: String in tabs:
 		var definition := GalaxyGates.info(gate)
 		var count := int(GalaxyGates.state(inventory, gate)["parts"])
 		var cost := int(definition["parts_required"])
 		var progress := "READY" if count >= cost else "%d / %d" % [count, cost]
+		if run.get("active", false) and run["gate"] == gate:
+			match run["phase"]:
+				"waiting": progress = "OPEN"
+				"victory": progress = "CLEARED"
+				_: progress = "WAVE %d/%d" % [run["wave"], run["waves"]]
 		var caption := "%s    %s" % [definition["name"].to_upper(), progress]
 		if tabs[gate].text != caption:
 			tabs[gate].text = caption
@@ -259,6 +266,40 @@ func update_operation(data: Dictionary, operation: Dictionary) -> void:
 		_:
 			StationUi.set_text(signal_state, "%s    RECOVER %d PARTS" % [map_code, operation["required"]])
 			accept_button.text = "ACCEPT OPERATION"
+
+
+# Arena entrances are local to M1. Elsewhere plot the normal first hop home.
+func gate_contact(run: Dictionary) -> String:
+	var hop := int(run["map"]) if sector.map_id == 0 else SectorMaps.first_hop(sector.map_id, 0)
+	return "gate%d" % hop
+
+
+func travel_blocker(run: Dictionary) -> String:
+	if not run.get("open", false) or run["phase"] == "victory":
+		return "The gate is closed."
+	if sector.map_id == run["map"]:
+		return "Already in this arena."
+	if run["lives"] <= 0:
+		return "No lives left in this run."
+	if not sector.player.alive:
+		return sector.menu_blocker()
+	if sector.preflight and sector.main_menu.start_button.disabled:
+		return "Waiting for server..."
+	if not sector.hud.navigation.has_contact(gate_contact(run)):
+		return "Gate route unavailable."
+	return ""
+
+
+func travel() -> void:
+	var run := sector.session.combat.gate_summary
+	if not travel_button.is_visible_in_tree() or not run.get("active", false) or not travel_blocker(run).is_empty():
+		return
+	sector.hud.navigation.sync_waypoint()
+	sector.hud.navigation.choose_contact(gate_contact(run))
+	if sector.preflight:
+		sector.session.launch()
+	else:
+		close()
 
 
 func act(action: String) -> void:
@@ -303,7 +344,8 @@ func _process(_delta: float) -> void:
 	var run_text := "READY TO ASSEMBLE" if missing <= 0 else "%d MORE %s NEEDED" % [missing, "PART" if missing == 1 else "PARTS"]
 	if parts < required and data["signal"] == "done":
 		run_text += "    /    Hunt aliens in %s for more parts." % SectorMaps.code(definition["signal"]["map"])
-	if run.get("active", false):
+	var active: bool = run.get("active", false)
+	if active:
 		var open_name: String = GalaxyGates.info(run["gate"])["name"]
 		if run["phase"] == "victory":
 			run_text = "VICTORY    /    %s cleared. The arena closes shortly." % open_name
@@ -312,31 +354,44 @@ func _process(_delta: float) -> void:
 		else:
 			var progress := "Wave %d of %d in progress" % [run["wave"], run["waves"]] if run["phase"] == "fighting" else "Wave %d of %d cleared, next wave incoming" % [run["wave"], run["waves"]]
 			run_text = "%s OPEN near Outpost 01. %s, %s inside. Your lives: %d." % [open_name.to_upper(), progress, StationUi.count(run["pilots"], "pilot"), run["lives"]]
+	assemble_button.visible = not active
+	travel_button.visible = active
+	if active:
+		var blocker := travel_blocker(run)
+		travel_button.disabled = not blocker.is_empty()
+		travel_button.text = "LAUNCH AND SET WAYPOINT" if sector.preflight else "SET WAYPOINT"
+		travel_button.tooltip_text = blocker if not blocker.is_empty() else "Plot a course to the %s near Outpost 01." % GalaxyGates.info(run["gate"])["name"]
+		if not blocker.is_empty():
+			run_text += "  " + blocker
+		elif sector.map_id != 0:
+			run_text += "  Waypoint leads to the next gate toward M1."
 	StationUi.set_text(run_label, run_text)
-	var accent: Color = GalaxyGates.info(run["gate"])["glow"] if run.get("active", false) else definition["glow"]
+	var accent: Color = GalaxyGates.info(run["gate"])["glow"] if active else definition["glow"]
 	if run_label.get_theme_color("font_color") != accent:
 		run_label.add_theme_color_override("font_color", accent)
 	var station := StationUi.blocker(sector)
 	var reason := station
-	if reason.is_empty() and run.get("active", false):
+	if reason.is_empty() and active:
 		reason = "A %s run is already open." % GalaxyGates.info(run["gate"])["name"]
 	if reason.is_empty():
 		reason = GalaxyGates.assemble_blocker(data, selected)
 	assemble_button.disabled = not reason.is_empty()
 	assemble_button.tooltip_text = reason if not reason.is_empty() else "Consumes %d parts and opens the gate for everyone near Outpost 01." % required
 	preview_button.visible = not StationUi.offline_preview(sector) and sector.session.combat.preview_tools_available
-	preview_button.disabled = not station.is_empty() or run.get("active", false)
+	preview_button.disabled = not station.is_empty() or active
 	preview_button.tooltip_text = "Opens the gate on an authorized preview server without consuming parts."
 	update_operation(data, definition["signal"])
 	var accept_reason := station if not station.is_empty() else GalaxyGates.accept_blocker(data, selected)
 	accept_button.disabled = not accept_reason.is_empty()
 	accept_button.tooltip_text = accept_reason
-	# When both actions are possible, assembly takes precedence.
-	var secondary := not assemble_button.disabled and not accept_button.disabled
-	var fill := theme.get_stylebox("normal", "Button") if secondary else primary_fill
-	if accept_button.get_theme_stylebox("normal") != fill:
-		accept_button.add_theme_stylebox_override("normal", fill)
-		accept_button.add_theme_color_override("font_color", FlightHud.INK if secondary else primary_ink)
-		accept_button.add_theme_color_override("font_focus_color", StationUi.AMBER if secondary else primary_ink)
+	var secondary := active or (not assemble_button.disabled and not accept_button.disabled)
+	if secondary_operation != secondary:
+		secondary_operation = secondary
+		if secondary:
+			for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+				accept_button.remove_theme_stylebox_override(state)
+				accept_button.remove_theme_color_override("font_color" if state == "normal" else "font_" + state + "_color")
+		else:
+			StationUi.primary(accept_button)
 	StationUi.set_text(status, station if not station.is_empty() else sector.session.combat.station_message)
 	status.visible = not status.text.is_empty()

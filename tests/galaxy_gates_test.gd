@@ -474,7 +474,7 @@ func run() -> void:
 	check(pilot.gate_menu.visible and pilot.gate_menu.preview_button.visible and pilot.gate_menu.run_label.text.contains("GATE OPEN"), "The Galaxy Gates page shows the open gate and preview tool")
 	# Gate tabs behave as one group: re-clicking the selected tab keeps it pressed.
 	var menu := pilot.gate_menu
-	check(menu.parts_label.text == "2 / 20" and menu.tabs[VASHAR].text.contains("2 / 20"), "Preview preserves the pilot's Vashar stock on the ring and tab")
+	check(menu.parts_label.text == "2 / 20" and menu.tabs[VASHAR].text.ends_with("OPEN"), "The ring keeps the stock while the tab shows the open run")
 	var pressed_tabs := func() -> Array: return menu.tabs.keys().filter(func(gate: String): return menu.tabs[gate].button_pressed)
 	await click_control(pilot, menu.tabs[menu.selected])
 	check(pressed_tabs.call() == [menu.selected], "Clicking the selected gate tab keeps it highlighted")
@@ -482,7 +482,7 @@ func run() -> void:
 	check(menu.selected == KORRATH and pressed_tabs.call() == [KORRATH] and menu.title.text == GalaxyGates.info(KORRATH)["name"] and menu.hero.picture == UiKit.sector_art(GalaxyGates.info(KORRATH)["map"]), "Clicking another gate tab moves the highlight")
 	check(menu.hero.get_global_rect().encloses(menu.ring.get_global_rect()), "Parts ring fits inside the arena plate")
 	var korrath_stock := "%d / 24" % saved(server, pilot, KORRATH)["parts"]
-	check(menu.parts_label.text == korrath_stock and menu.run_label.text.contains("VASHAR GATE OPEN") and menu.assemble_button.disabled,
+	check(menu.parts_label.text == korrath_stock and menu.run_label.text.contains("VASHAR GATE OPEN") and not menu.assemble_button.visible and menu.travel_button.visible,
 		"The selected gate shows its own cost while the open run stays visible")
 	# Exercise presentation only, without modifying either pilot's inventory.
 	menu.update_parts({"gates": {KORRATH: {"parts": 999}}})
@@ -495,6 +495,9 @@ func run() -> void:
 		"Completed operations replace the briefing and acceptance prompt")
 	await click_control(pilot, menu.tabs[VASHAR])
 	check(menu.accept_button.text == "ACCEPT OPERATION" and menu.parts_label.text == "2 / 20", "Reselecting Vashar restores its available operation and stock")
+	check(not menu.travel_button.disabled and menu.travel_button.text == "SET WAYPOINT" and menu.secondary_operation, "Travel takes priority over accepting another operation")
+	await click_control(pilot, menu.travel_button)
+	check(not pilot.paused and pilot.hud.navigation.manual_waypoint and pilot.hud.navigation.waypoint_key == "gate%d" % VMAP, "Flight action resumes with the open gate selected")
 	# Quitting to the station mid-wave costs a life instead of a free repair.
 	var retreating: String = await enter(server, partner)
 	gate.tick(GalaxyGates.FIRST_WAVE_DELAY + 0.1)
@@ -503,6 +506,16 @@ func run() -> void:
 	partner.session.quit_to_menu()
 	await wait_until(func(): return server.session.ships[partner_id].get_meta("docked", false))
 	check(server.session.ships[partner_id].get_meta("docked", false) and gate.lives[partner_pilot_id] == GalaxyGates.info(VASHAR)["lives"] - 1, "Quitting to the station mid-wave costs a life")
+	await sync(server)
+	await wait_until(func(): return partner.preflight)
+	partner.main_menu.select_page("gates")
+	await settle(0.4)
+	var docked := partner.gate_menu
+	check(docked.tabs[VASHAR].text.ends_with("WAVE 1/%d" % GalaxyGates.info(VASHAR)["waves"].size()), "The tab tracks wave progress while docked")
+	check(docked.travel_button.visible and not docked.travel_button.disabled and docked.travel_button.text.contains("LAUNCH"), "Docked pilot can launch toward the open gate")
+	await click_control(partner, docked.travel_button)
+	await wait_until(func(): return not partner.preflight)
+	check(not partner.preflight and partner.hud.navigation.waypoint_key == "gate%d" % VMAP and partner.hud.navigation.manual_waypoint, "Server-approved launch retains the selected gate")
 	var leftover := place_box(server, VMAP, SectorMaps.origin(VMAP), {VASHAR: 1}, {"prometium": 1})
 	gate.tick(GalaxyGates.ABANDON_TIME + 0.1)
 	check(not gate.active and server.open_rift != VMAP, "A gate nobody holds collapses")

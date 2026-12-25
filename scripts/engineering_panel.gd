@@ -19,6 +19,7 @@ var planner := Planner.new()
 var plan_button: Button
 var title: Label
 var hint: Label
+var warning: HBoxContainer
 var paths: Array[Button] = []
 var preview: Label
 var quote: Label
@@ -133,6 +134,15 @@ func build(owner: ShipEquipment, body: Control) -> void:
 		held.append(amount("", FlightHud.INK))
 		required.append(amount("", FlightHud.INK))
 	notice = StationUi.text(rows, "", 16, StationUi.AMBER)
+	warning = HBoxContainer.new()
+	warning.alignment = BoxContainer.ALIGNMENT_CENTER
+	warning.add_theme_constant_override("separation", 8)
+	rows.add_child(warning)
+	var icon := Control.new()
+	icon.custom_minimum_size = Vector2(22, 22)
+	icon.draw.connect(func(): HudPalette.symbol(icon, "warning", icon.size * 0.5 + Vector2.DOWN * 2, 9, StationUi.AMBER))
+	warning.add_child(icon)
+	StationUi.text(warning, "First choice is permanent", 18, StationUi.AMBER).autowrap_mode = TextServer.AUTOWRAP_OFF
 	buy = StationUi.button(rows, "", purchase)
 	buy.button_down.connect(func(): pressed_quote = last_display)
 	StationUi.primary(buy)
@@ -300,6 +310,7 @@ func refresh() -> void:
 			paths[i].text = options[i].to_upper()
 			paths[i].tooltip_text = DESCRIPTIONS[options[i]]
 			paths[i].set_pressed_no_signal(path == options[i])
+	warning.visible = can_advance and level == 0
 	empty.visible = not available
 	rack.visible = available
 	rank.visible = available
@@ -325,7 +336,8 @@ func refresh() -> void:
 	title.text = Equipment.MODELS[model]["name"]
 	var location := "Stored" if item["ship"].is_empty() else "Fitted"
 	rank.text = "%s   /   RANK +%d" % [location.to_upper(), level]
-	hint.text = "First choice is permanent" if level == 0 else "%s is permanent" % path
+	hint.visible = level > 0
+	hint.text = path
 	if not can_advance:
 		StationUi.show_art(max_art, model, false)
 		hint.text = "%s  /  Maximum\n%s" % [path, bonus(item)]

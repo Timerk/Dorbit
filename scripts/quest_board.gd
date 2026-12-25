@@ -49,6 +49,7 @@ var story_speaker: HBoxContainer
 var story_portrait: TextureRect
 var story_tip: Label
 var story_deliver: Button
+var story_waypoint: Button
 var story_skip: Button
 # The chapter the armed skip confirmation applies to, or -1 when unarmed.
 var story_skip_chapter := -1
@@ -230,7 +231,12 @@ func _ready() -> void:
 				break
 	contract_empty = StationUi.card(rows)
 	contract_empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	UiKit.empty(contract_empty, "No active hunts", "Choose a contract in Hunting to start a hunt.")
+	var empty := UiKit.empty(contract_empty, "No active hunts", "Choose a contract to start a hunt.")
+	var browse := StationUi.button(empty, "BROWSE HUNTS", func():
+		filter_contracts(false)
+		contract_tabs[0].grab_focus())
+	browse.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	StationUi.primary(browse)
 	for index in Story.STEPS.size():
 		var number := Story.chapter(index)
 		if index == Story.chapter_start(number):
@@ -314,6 +320,8 @@ func _ready() -> void:
 	contract_abandon.add_theme_font_override("font", StationUi.tracked())
 	story_deliver = StationUi.button(right, "DELIVER", func(): act_on_story("story_deliver"))
 	StationUi.primary(story_deliver)
+	story_waypoint = StationUi.button(right, "SET WAYPOINT", plot_story)
+	StationUi.primary(story_waypoint)
 	story_skip = StationUi.button(right, "SKIP PROLOGUE", func(): act_on_story("story_skip"))
 	story_skip.custom_minimum_size.y = 48
 	story_skip.tooltip_text = "Completes the chapter and pays every remaining step reward."
@@ -489,6 +497,7 @@ func update_contract_panel() -> void:
 		update_story_panel(blocker)
 		return
 	story_deliver.hide()
+	story_waypoint.hide()
 	story_skip.hide()
 	for button: Button in story_choices:
 		button.hide()
@@ -571,6 +580,33 @@ func listen_to_story() -> void:
 	sector.story_sites.radio.listen(clips)
 
 
+# A tracked side quest can override automatic guidance. Only offer a contact
+# that belongs to the displayed story step, never navigation's fallback.
+func story_contact_key(step: Dictionary) -> String:
+	if sector.preflight or step.is_empty():
+		return ""
+	var key := ""
+	var destination := int(step.get("map", 0 if step["type"] == "deliver" else -1))
+	if destination >= 0 and destination != sector.map_id:
+		key = "gate%d" % SectorMaps.first_hop(sector.map_id, destination)
+	elif step["type"] in Story.POSITIONAL:
+		key = "story_" + step["id"]
+	elif step["type"] == "deliver" and sector.player.position.distance_to(Sector.STATION_POSITION) > Sector.REPAIR_RADIUS:
+		key = "station"
+	return key if not key.is_empty() and sector.hud.navigation.has_contact(key) else ""
+
+
+func plot_story() -> void:
+	var live := sector.story_state()
+	if not story_view or story_selected != live.get("step", -1):
+		return
+	var key := story_contact_key(Story.current(live))
+	if not key.is_empty():
+		sector.hud.navigation.sync_waypoint()
+		sector.hud.navigation.choose_contact(key)
+		sector.set_paused(false)
+
+
 func update_story_panel(blocker: String) -> void:
 	var live := sector.story_state()
 	var story := Story.empty() if live.is_empty() else live
@@ -639,7 +675,8 @@ func update_story_panel(blocker: String) -> void:
 	if step.has("lab"):
 		contract_reward.text += "\nFoundry    " + CargoResources.describe(step["lab"])
 	var pending := sector.session.combat.station_pending
-	story_deliver.visible = current and step["type"] == "deliver"
+	story_waypoint.visible = current and not live.is_empty() and not story_contact_key(step).is_empty()
+	story_deliver.visible = current and step["type"] == "deliver" and not story_waypoint.visible
 	var status := blocker
 	if story_deliver.visible:
 		if status.is_empty():

@@ -172,6 +172,14 @@ func tour_console() -> void:
 		await process_frame
 	check(not sector.preflight, "The review pilot launched before the flight captures")
 	await capture("launch", 0.4)
+	if part == "menus" and any(["flight-gates-open", "flight-story"]):
+		await wait(9.0)
+		menu.select_page("gates")
+		await gate_run_states(true)
+		menu.select_page("quests")
+		sector.hud.quests.show_story()
+		await capture("flight-story")
+		sector.set_paused(false)
 	if part != "menus":
 		await tour_flight(menu)
 	if part != "flight" and wanted("hangar-away"):
@@ -207,7 +215,7 @@ func trade_preview() -> void:
 	combat.trade_state = {
 		"partner": "Wingmate", "joined": true, "inviter": true, "other_confirmed": true,
 		"own": {"items": [] if starter else ["store-0", "spare-2"], "credits": 0 if starter else 15000},
-		"other": {"items": [{"model": "rep-1"}, {"model": "sg3n-b01"}], "credits": 2000},
+		"other": {"items": [{"model": "mp-1"}, {"model": "lf-2"}, {"model": "rep-1"}, {"model": "sg3n-b01"}], "credits": 2000},
 	}
 	trade.show()
 	trade.refresh()
@@ -233,10 +241,13 @@ func tour_pages(menu: MainMenu) -> void:
 		hangar.ship_choice.show_popup()
 		await capture("hangar-ships")
 		hangar.ship_choice.get_popup().hide()
-	if wanted("hangar-picker") and not starter:
+	if any(["hangar-picker", "hangar-picker-fitted"]) and not starter:
 		hangar.ship_choice.select(hangar.owned_ships.find("bigboy-1"))
 		await capture("hangar-picker")
+		hangar.ship_choice.select(hangar.owned_ships.find("starter"))
+		await capture("hangar-picker-fitted")
 		hangar.ship_choice.select(hangar.owned_ships.find("vengeance-1"))
+		hangar.update_ship_preview()
 	if wanted("hangar-proposal") and not starter:
 		hangar.select_item("store-1")
 		hangar.slots["generator9"].grab_focus()
@@ -315,7 +326,17 @@ func tour_pages(menu: MainMenu) -> void:
 			sector.shop.select_model("x3")
 			sector.shop.set_purchase_quantity(Ammunition.MAX_PURCHASE_BATCHES)
 			await capture("shop-bulk")
-		if id == "ships" and wanted("shop-owned"):
+		if id == "weapons" and wanted("shop-tern-reward"):
+			sector.shop.select_model("lf-4")
+			await capture("shop-tern-reward")
+		if id == "ammo" and wanted("shop-reward"):
+			sector.shop.select_model("x4")
+			await capture("shop-reward")
+		if id == "ships" and wanted("shop-active"):
+			var data := StationUi.inventory(sector)
+			sector.shop.select_model(ShipCatalog.canonical(data["ships"][data["active_ship"]]))
+			await capture("shop-active")
+		if id == "ships" and wanted("shop-owned") and not starter:
 			sector.shop.select_model("liberator")
 			await capture("shop-owned")
 		if id == "ships" and wanted("shop-longwake"):
@@ -415,28 +436,37 @@ func tour_pages(menu: MainMenu) -> void:
 	tabs.current_tab = 0
 	menu.select_page("connection")
 	await capture("connection")
-	if wanted("connection-server"):
+	if wanted("connection-server") or wanted("connection-advanced"):
 		sector.session.show_online_options()
 		await capture("connection-server")
+		if sector.session.advanced_button.visible:
+			sector.session.advanced_button.pressed.emit()
+			await capture("connection-advanced")
 	menu.show_home()
 
 
-## Stage the client summary only. The offline pilot keeps their actual parts and operation.
-func gate_run_states() -> void:
+## Stage the client summary and its local navigation contact only. The offline pilot keeps their actual parts and operation.
+func gate_run_states(in_flight := false) -> void:
+	var previous_rift := sector.open_rift
 	var combat := sector.session.combat
 	var saved := combat.gate_summary
 	var gate: String = GalaxyGates.ORDER[0]
 	var definition := GalaxyGates.info(gate)
 	sector.gate_menu.select(gate)
+	sector.open_rift = definition.map
 	combat.gate_summary = {
 		"active": true, "gate": gate, "map": definition.map, "open": true, "phase": "waiting",
 		"wave": 0, "waves": definition.waves.size(), "lives": definition.lives, "entered": false,
 		"builder": "Pilot 01", "pilots": 0, "countdown": GalaxyGates.FIRST_WAVE_DELAY,
 		"paused": true, "received": Time.get_ticks_msec(),
 	}
-	await capture("gates-open")
-	combat.gate_summary.merge({"phase": "fighting", "wave": 3, "pilots": 2, "countdown": -1.0, "paused": false}, true)
-	await capture("gates-running")
+	if in_flight:
+		await capture("flight-gates-open")
+	else:
+		await capture("gates-open")
+		combat.gate_summary.merge({"phase": "fighting", "wave": 3, "pilots": 2, "countdown": -1.0, "paused": false}, true)
+		await capture("gates-running")
+	sector.open_rift = previous_rift
 	combat.gate_summary = saved
 
 
@@ -451,6 +481,10 @@ func tour_flight(menu: MainMenu) -> void:
 	await capture("flight-overview", 1.0)
 	menu.select_page("quests")
 	await capture("flight-quests")
+	sector.hud.quests.show_story()
+	await capture("flight-story")
+	menu.select_page("gates")
+	await gate_run_states(true)
 	menu.select_page("shop")
 	await capture("flight-shop")
 	sector.set_paused(false)

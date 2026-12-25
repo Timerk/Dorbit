@@ -107,7 +107,7 @@ func run() -> void:
 	await settle()
 	check(menu.home.visible and client.paused, "Closing settings keeps the offline pilot in the main menu")
 	await click(client, menu.navigation["connection"])
-	check(client.session.menu.visible and client.session.host_button.visible, "Offline connection page retains development hosting")
+	check(client.session.menu.visible and client.session.advanced_button.visible and not client.session.host_button.visible, "Offline connection keeps local hosting under Advanced")
 	check(not client.session.connection_footer.is_visible_in_tree(), "The console supplies Connection navigation")
 	await press(client, KEY_ESCAPE)
 	await settle()

@@ -83,6 +83,8 @@ var ship_title: Label
 var ship_art: ShipHangarPreview
 var fitting_title: Label
 var fitting_lock: Label
+var fitting_hint: Label
+var empty_fitting: Label
 var stats_title: Label
 var next_hull_path := ""
 var next_hull: PackedScene
@@ -96,6 +98,7 @@ var ship_thumbnails: Dictionary[String, Texture2D] = {}
 var stat_deltas: Dictionary[String, Label] = {}
 var retained_fraction := 0.0
 var preview_ship := ""
+var last_active := ""
 var preview_hp := -1.0
 var activate_button: Button
 var owned_ships: Array[String] = []
@@ -140,7 +143,9 @@ func _ready() -> void:
 	ship_choice.add_theme_font_size_override("font_size", 20)
 	ship_choice.get_popup().add_theme_constant_override("v_separation", 12)
 	ship_choice.get_popup().max_size = Vector2i(0, 480)
+	ship_choice.item_selected.connect(func(_index: int): update_ship_preview())
 	ship_choice.get_popup().about_to_popup.connect(refresh_choices)
+	ship_choice.get_popup().about_to_popup.connect(align_choices, CONNECT_DEFERRED)
 	ship_choice.get_popup().popup_hide.connect(restore_choice)
 	active_chip = UiKit.chip(ship_choice, "Active", FlightHud.GREEN)
 	active_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -203,8 +208,12 @@ func _ready() -> void:
 	fitting_rows.add_child(rack_header)
 	fitting_title = StationUi.heading(rack_header, "ACTIVE EQUIPMENT", 17)
 	fitting_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fitting_lock = UiKit.chip(rack_header, "View only", StationUi.AMBER)
+	fitting_lock = UiKit.chip(rack_header, "View only", StationUi.MUTED)
 	fitting_lock.hide()
+	fitting_hint = StationUi.text(fitting_rows, "", 16, StationUi.MUTED)
+	fitting_hint.hide()
+	empty_fitting = StationUi.text(fitting_rows, "No equipment fitted", 17)
+	empty_fitting.hide()
 	var fitting_scroll := ScrollContainer.new()
 	fitting_scroll.follow_focus = true
 	fitting_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -385,6 +394,7 @@ func _ready() -> void:
 
 func toggle_engineering() -> void:
 	engineering.panel.visible = not engineering.panel.visible
+	update_detail()
 	ship_card.visible = not engineering.panel.visible
 	engineering_button.text = "SHOW SHIP" if engineering.panel.visible else "ENGINEERING"
 	# Upgrading is the primary action while the bench is open.
@@ -411,11 +421,11 @@ func inventory() -> Dictionary:
 
 
 func slots_kind(slot: String) -> String:
-	return (Equipment.slots(inventory()) if not inventory().is_empty() else ShipCatalog.slots(current_slot_model)).get(slot, "")
+	return (Equipment.slots(inventory(), preview_ship) if not inventory().is_empty() else ShipCatalog.slots(current_slot_model)).get(slot, "")
 
 
 func rebuild_slots(model_id: String) -> void:
-	var available := Equipment.slots(inventory()) if not inventory().is_empty() else ShipCatalog.slots(model_id)
+	var available := Equipment.slots(inventory(), preview_ship) if not inventory().is_empty() else ShipCatalog.slots(model_id)
 	# The catalogue starts with launchers. The UI groups lasers first.
 	# Keep the focused control alive across replies that only move items.
 	if current_slot_model == model_id and slots.size() == available.size() and available.has_all(slots.keys()):
@@ -473,7 +483,7 @@ func rebuild_slots(model_id: String) -> void:
 
 
 func update_capacity(data: Dictionary) -> void:
-	var kinds := Equipment.slots(data)
+	var kinds := Equipment.slots(data, preview_ship)
 	for kind: String in slot_headers:
 		var used := 0
 		for slot: String in kinds:
@@ -503,6 +513,15 @@ func refresh_choices() -> void:
 		popup.set_item_text(index, "%s%s    ·    Hull %s / %s" % [ShipCatalog.info(stats["model"])["name"], active, UiKit.number(roundi(hp)), UiKit.number(roundi(stats["hull"]))])
 
 
+# The embedded list can be wider than its selector. Keep their right edges together.
+func align_choices() -> void:
+	var popup := ship_choice.get_popup()
+	if not popup.visible or not popup.is_embedded():
+		return
+	var edge := ship_choice.get_global_rect().end
+	popup.position = Vector2i(roundi(edge.x) - popup.size.x, ceili(edge.y))
+
+
 func restore_choice() -> void:
 	if ship_choice.selected >= 0:
 		ship_choice.text = ShipCatalog.info(inventory()["ships"][owned_ships[ship_choice.selected]])["name"]
@@ -514,6 +533,7 @@ func update_ship_preview() -> void:
 	var id := owned_ships[ship_choice.selected]
 	if preview_ship == id and preview_hp == sector.player.hull:
 		return
+	var ship_changed := preview_ship != id
 	preview_ship = id
 	preview_hp = sector.player.hull
 	var data := inventory()
@@ -541,6 +561,40 @@ func update_ship_preview() -> void:
 	activate_button.visible = not active_chip.visible
 	ship_choice.text = ShipCatalog.info(model)["name"]
 	repair_note.visible = active_chip.visible and hp < maximum
+	if ship_changed:
+		show_fitting(data, model)
+
+
+func previewing_inactive() -> bool:
+	return not preview_ship.is_empty() and preview_ship != inventory().get("active_ship", "")
+
+
+func show_fitting(data: Dictionary, model: String) -> void:
+	var inactive := previewing_inactive()
+	inspected = null
+	clear_proposal()
+	var selected_ship: String = data["items"].get(selected_item, {}).get("ship", "")
+	if selected_ship not in ["", preview_ship]:
+		selected_item = ""
+	rebuild_slots(model)
+	fitting_title.text = ship_title.text if inactive else ship_title.text + "  /  ACTIVE"
+	fitting_hint.visible = inactive
+	fitting_hint.text = "Activate %s to change its fitting" % ShipCatalog.info(model)["name"]
+	slot_rows.modulate = Color(1, 1, 1, 0.7 if inactive else 1.0)
+	for slot: String in slots:
+		slots[slot].item_id = ""
+	var fitted := false
+	for id: String in data["items"]:
+		var item: Dictionary = data["items"][id]
+		if item["ship"] == preview_ship:
+			slots[item["slot"]].item_id = id
+			fitted = true
+	empty_fitting.visible = inactive and not fitted
+	for tile: EquipmentTile in slots.values():
+		tile.refresh()
+	update_capacity(data)
+	update_targets()
+	update_detail()
 
 
 func activate_selected() -> void:
@@ -576,9 +630,10 @@ func refresh_inventory() -> void:
 		return
 	last_inventory = data
 	last_revision = int(data["revision"])
-	var model_id: String = ShipCatalog.canonical(data["ships"][data["active_ship"]])
-	rebuild_slots(model_id)
-	fitting_title.text = "%s  /  ACTIVE" % ShipCatalog.info(model_id)["name"].to_upper()
+	var previous := preview_ship
+	if last_active != data["active_ship"] or not data["ships"].has(previous):
+		previous = data["active_ship"]
+	last_active = data["active_ship"]
 	ship_choice.clear()
 	owned_ships.clear()
 	for id: String in data["ships"]:
@@ -586,25 +641,14 @@ func refresh_inventory() -> void:
 		var model := ShipCatalog.canonical(data["ships"][id])
 		ship_choice.add_icon_item(thumbnail(model), ShipCatalog.info(model)["name"])
 		ship_choice.get_popup().set_item_icon_max_width(owned_ships.size() - 1, 54)
-		if id == data["active_ship"]:
+		if id == previous:
 			ship_choice.select(owned_ships.size() - 1)
-	preview_ship = ""
-	update_ship_preview()
 	if not data["items"].has(selected_item):
 		selected_item = ""
-	for slot: String in slots:
-		slots[slot].item_id = ""
-	for id: String in data["items"]:
-		var item: Dictionary = data["items"][id]
-		if item["ship"] == data["active_ship"]:
-			slots[item["slot"]].item_id = id
-	for tile: EquipmentTile in slots.values():
-		tile.refresh()
-	update_capacity(data)
+	preview_ship = ""
+	update_ship_preview()
 	refresh_storage()
-	update_targets()
 	update_detail()
-	clear_proposal()
 	update_stats()
 
 
@@ -693,6 +737,8 @@ func reveal_tile(tile: EquipmentTile, scroll: ScrollContainer) -> void:
 
 
 func quick_equip(id: String) -> void:
+	if previewing_inactive():
+		return
 	var blocked := StationUi.blocker(sector, true)
 	if not blocked.is_empty():
 		clear_proposal()
@@ -801,9 +847,14 @@ func select_item(id: String) -> void:
 
 
 func update_targets() -> void:
-	targets_enabled = not selected_item.is_empty() and StationUi.blocker(sector, true).is_empty()
+	targets_enabled = not previewing_inactive() and not selected_item.is_empty() and StationUi.blocker(sector, true).is_empty()
 	for tile: EquipmentTile in slots.values():
 		tile.set_target(targets_enabled and tile.item_id.is_empty() and reason(selected_item, tile.slot).is_empty())
+
+
+static func slot_label(slot: String) -> String:
+	var kind := slot.rstrip("0123456789")
+	return "%s %s" % [kind.capitalize(), slot.trim_prefix(kind)]
 
 
 func update_detail() -> void:
@@ -818,16 +869,18 @@ func update_detail() -> void:
 	var item: Dictionary = items.get(id, {})
 	if item.is_empty():
 		detail.text = "Drag to rotate   /   Scroll to zoom   /   Double-click to reset" if stored.is_empty() else "Drag to fit or store   /   Shift-click to equip"
-		if fitting_locked:
+		if fitting_locked or engineering.panel.visible or previewing_inactive():
 			detail.text = "Select equipment to inspect it."
 		detail.modulate = StationUi.MUTED
 		return
-	var location: String = "INVENTORY" if item["ship"].is_empty() else item["slot"].to_upper()
+	var location: String = "INVENTORY" if item["ship"].is_empty() else slot_label(item["slot"])
 	detail.text = "%s   /   %s   /   %s" % [location, Equipment.Engineering.label(item), EngineeringPanel.bonus(item).replace("\n", "   /   ")]
 	detail.modulate = StationUi.AMBER if id == selected_item else FlightHud.INK
 
 
 func choose(tile: EquipmentTile) -> void:
+	if previewing_inactive() and not tile.slot.is_empty():
+		return
 	if not tile.slot.is_empty() and tile.item_id.is_empty() and not selected_item.is_empty():
 		move_item(selected_item, tile.slot)
 	elif not tile.item_id.is_empty():
@@ -837,7 +890,7 @@ func choose(tile: EquipmentTile) -> void:
 func inspect_tile(tile: EquipmentTile) -> void:
 	inspected = tile
 	update_detail()
-	if not selected_item.is_empty() and not tile.slot.is_empty() and tile.item_id.is_empty():
+	if not previewing_inactive() and not selected_item.is_empty() and not tile.slot.is_empty() and tile.item_id.is_empty():
 		show_proposal(selected_item, tile.slot)
 	else:
 		clear_proposal()
@@ -851,6 +904,8 @@ func leave_inspection(button: Button) -> void:
 
 
 func preview_removal() -> void:
+	if previewing_inactive():
+		return
 	var item: Dictionary = inventory().get("items", {}).get(selected_item, {})
 	if not item.get("ship", "").is_empty():
 		inspected = remove_button
@@ -858,6 +913,8 @@ func preview_removal() -> void:
 
 
 func reason(id: String, slot: String) -> String:
+	if previewing_inactive():
+		return fitting_hint.text
 	var blocked := StationUi.blocker(sector, true)
 	if not blocked.is_empty():
 		return blocked
@@ -914,7 +971,7 @@ func show_proposal(id: String, slot: String) -> bool:
 
 
 func valid_drag(data: Variant) -> bool:
-	return data is Dictionary and data.get("screen") == self and data.get("equipment_item") is String and inventory().get("items", {}).has(data["equipment_item"])
+	return not previewing_inactive() and data is Dictionary and data.get("screen") == self and data.get("equipment_item") is String and inventory().get("items", {}).has(data["equipment_item"])
 
 
 func can_drop(data: Variant, slot: String) -> bool:
@@ -993,7 +1050,7 @@ func _process(_delta: float) -> void:
 		engineering.refresh()
 	var blocked := StationUi.blocker(sector, true)
 	var trade_blocked := StationUi.blocker(sector)
-	var locked := not blocked.is_empty() and trade_blocked.is_empty()
+	var locked := previewing_inactive() or (not blocked.is_empty() and trade_blocked.is_empty())
 	if fitting_locked != locked:
 		fitting_locked = locked
 		fitting_lock.visible = locked
@@ -1003,7 +1060,7 @@ func _process(_delta: float) -> void:
 	if not blocked.is_empty() and not preview.text.is_empty():
 		clear_proposal()
 	update_stats()
-	if targets_enabled != (not selected_item.is_empty() and blocked.is_empty()):
+	if targets_enabled != (not previewing_inactive() and not selected_item.is_empty() and blocked.is_empty()):
 		update_targets()
 	activate_button.disabled = not blocked.is_empty() or ship_choice.selected < 0 or owned_ships[ship_choice.selected] == inventory()["active_ship"]
 	trade_button.disabled = not trade_blocked.is_empty()
