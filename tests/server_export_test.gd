@@ -42,17 +42,17 @@ func run() -> void:
 				shape.radius if shape is SphereShape3D else str(shape.size)])
 	# Count the added terrain separately so it cannot hide a missing base collider.
 	var expedition_shapes := 0
-	var expected_by_map := [59, 72, 37, 29] # Field debris, hub and four survey sites.
-	for map in expected_by_map.size():
+	var expected_by_map := {0: 59, 1: 72, 2: 37, 3: 29, 7: 89} # Field debris, hub and four survey sites.
+	for map: int in expected_by_map:
 		var terrain := sector.get_node_or_null("ExpeditionTerrain%d" % map)
 		var count := terrain.find_children("*", "CollisionShape3D", true, false).size() if terrain != null else 0
 		check(count == expected_by_map[map], "M%d expedition exported %d of %d colliders" % [map + 1, count, expected_by_map[map]])
 		expedition_shapes += count
-	check(colliders.size() - expedition_shapes == 251, "All 168 asteroids across four maps and three gate arenas, and 83 station colliders, survive export")
+	check(colliders.size() - expedition_shapes == 275, "All 192 asteroids across five maps and three gate arenas, and 83 station colliders, survive export")
 	var arena_slots := 0
 	for gate_id: String in GalaxyGates.ORDER:
 		arena_slots += GalaxyGates.pool_kinds(gate_id).size()
-	check(sector.world_aliens.size() == 20 + arena_slots and sector.map_rosters.size() == 4 + GalaxyGates.ORDER.size(), "All four map populations and the gate arena pools survive server export")
+	check(sector.world_aliens.size() == 25 + arena_slots and sector.map_rosters.size() == 5 + GalaxyGates.ORDER.size(), "All five map populations and the gate arena pools survive server export")
 	for model: String in ShipCatalog.MODELS:
 		var pilot := Pilot.new()
 		pilot.render_enabled = false

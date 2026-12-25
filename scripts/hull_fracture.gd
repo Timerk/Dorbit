@@ -290,6 +290,11 @@ func dress(sites: PackedVector3Array, span: float) -> Dictionary[Material, Shade
 					copy_finish(finish, surface)
 				elif finish is ShaderMaterial and finish.shader == AlienFinish.SHADER:
 					copy_alien_finish(finish, surface)
+				elif finish is ShaderMaterial and finish.shader == Alien.OrchardModel.SHADER:
+					# Orchard machines carry their pigment and lit lenses per vertex.
+					surface.set_shader_parameter("vertex_paint", true)
+					surface.set_shader_parameter("roughness", 0.42)
+					surface.set_shader_parameter("metallic", 0.45)
 				elif finish is ShaderMaterial:
 					copy_shader_finish(finish, surface)
 				result[finish] = surface

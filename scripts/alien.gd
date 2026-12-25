@@ -11,6 +11,7 @@ const PURSUIT_RANGE := 0.9
 const HULL_RESET_DELAY: float = 30.0
 const ACCELERATION := 22.0
 const Tactics := preload("res://scripts/alien_tactics.gd")
+const OrchardModel := preload("res://scripts/orchard_model.gd")
 # Baked asset diameters, before presentation scaling; independent of colliders.
 const VISUAL_DIAMETERS := {
 	"Scout": 7.547966,
@@ -22,6 +23,9 @@ const VISUAL_DIAMETERS := {
 	"Warden": 13.199097,
 	"Ravager": 14.993888,
 	"Overlord": 17.013710,
+	"Needle": 13.5,
+	"Grafter": 15.0,
+	"Custodian": 16.0,
 	"Shardling": 9.5,
 	"Spireguard": 9.5,
 	"Mothership": 16.0,
@@ -43,6 +47,9 @@ const VISUAL_SCALE := {
 	"Warden": 2.4,
 	"Ravager": 3.2,
 	"Overlord": 3.5,
+	"Needle": 4.0,
+	"Grafter": 4.5,
+	"Custodian": 6.0,
 	"Shardling": 1.0,
 	"Spireguard": 2.0,
 	"Mothership": 4.0,
@@ -80,6 +87,10 @@ const SHIELD_RADII := {
 	"Warden": Vector3(4.61, 3.08, 6.16),
 	"Ravager": Vector3(6.53, 3.46, 6.92),
 	"Overlord": Vector3(5.75, 4.84, 9.68),
+	# Orchard cutters sweep around the flight axis as their hinges open.
+	"Needle": Vector3(7.01, 7.01, 6.28),
+	"Grafter": Vector3(5.86, 5.86, 4.57),
+	"Custodian": Vector3(5.19, 5.19, 4.11),
 	"Shardling": Vector3(4.92, 4.38, 4.65),
 	"Spireguard": Vector3(3.25, 2.17, 3.65),
 	"Mothership": Vector3(5.96, 2.98, 5.96),
@@ -100,6 +111,10 @@ const TYPES := {
 	"Warden": {"hull": 24000.0, "shield": 12000.0, "damage": 18000.0, "interval": 0.8, "range": 255.0, "speed": 22.0, "pursuit": 40.0, "detection": 285.0, "leash": 390.0, "reward": 22000, "respawn": 20.0, "scale": Vector3(1.6, 1.4, 1.1), "color": Color("ee7954")},
 	"Ravager": {"hull": 36000.0, "shield": 18000.0, "damage": 24000.0, "interval": 0.8, "range": 260.0, "speed": 30.0, "pursuit": 48.0, "detection": 295.0, "leash": 400.0, "reward": 32000, "respawn": 22.0, "scale": Vector3(1.4, 1.2, 1.7), "color": Color("b788fa")},
 	"Overlord": {"hull": 60000.0, "shield": 30000.0, "damage": 32000.0, "interval": 0.75, "range": 270.0, "speed": 18.0, "pursuit": 28.0, "detection": 310.0, "leash": 415.0, "reward": 50000, "respawn": 26.0, "scale": Vector3(2.0, 1.8, 1.5), "color": Color("ed70c1")},
+	# Orchard defence machines. The Custodian's interval applies within a three-shot burst.
+	"Needle": {"hull": 40000.0, "shield": 20000.0, "damage": 20000.0, "interval": 0.8, "range": 260.0, "speed": 43.0, "pursuit": 64.0, "detection": 300.0, "leash": 430.0, "reward": 36000, "respawn": 24.0, "scale": Vector3.ONE, "color": Color("86e689")},
+	"Grafter": {"hull": 66000.0, "shield": 42000.0, "damage": 32000.0, "interval": 0.8, "range": 265.0, "speed": 16.0, "pursuit": 32.0, "detection": 310.0, "leash": 420.0, "reward": 58000, "respawn": 30.0, "scale": Vector3.ONE, "color": Color("ffc352")},
+	"Custodian": {"hull": 140000.0, "shield": 70000.0, "damage": 38000.0, "interval": 0.4, "range": 270.0, "speed": 11.0, "pursuit": 24.0, "detection": 310.0, "leash": 415.0, "reward": 120000, "respawn": 60.0, "scale": Vector3.ONE, "color": Color("e6eba3")},
 	# Vashar Gate arena only. The run director spawns them; detection covers the arena and they never leash.
 	"Shardling": {"hull": 4000.0, "shield": 2000.0, "damage": 2200.0, "interval": 0.85, "range": 220.0, "speed": 30.0, "detection": 2400.0, "leash": 5000.0, "reward": 1500, "respawn": 0.0, "scale": Vector3.ONE, "color": Color("c86bff")},
 	"Spireguard": {"hull": 16000.0, "shield": 8000.0, "damage": 7500.0, "interval": 0.8, "range": 250.0, "speed": 17.0, "detection": 2400.0, "leash": 5000.0, "reward": 7000, "respawn": 0.0, "scale": Vector3.ONE, "color": Color("ff5fa8")},
@@ -126,6 +141,7 @@ var _scout_lean := 0.0
 var home_position := Vector3(0.0, 8.0, -440.0)
 var patrol_time: float = 0.0
 var engaged: bool = false
+var blooming := false # Replicated from the start of the warning through the last shot.
 var returning: bool = false
 var return_time: float = 0.0
 var recovery_time: float = 0.0
@@ -153,6 +169,11 @@ func tuning() -> Dictionary:
 
 
 static func model_scene(alien_kind: String) -> Node3D:
+	if OrchardModel.PETALS.has(alien_kind):
+		var orchard := OrchardModel.new(alien_kind, VISUAL_DIAMETERS[alien_kind])
+		orchard.scale *= float(VISUAL_SCALE[alien_kind])
+		AlienDrive.attach(orchard, alien_kind)
+		return orchard
 	if not VISUAL_DIAMETERS.has(alien_kind):
 		var root := SectorVisuals.ship_model(true)
 		root.scale = TYPES[alien_kind]["scale"] * float(VISUAL_SCALE[alien_kind])
@@ -210,6 +231,8 @@ func _process(delta: float) -> void:
 		attitude *= _skirmisher_attitude()
 	lean = attitude
 	model.basis = attitude * _rest
+	if model is OrchardModel:
+		model.animate(delta, engaged, shield <= 0.0, blooming, reduced)
 	if _drive != null:
 		_drive.present(_motion.throttle, _motion.bend)
 
@@ -242,6 +265,7 @@ func reset_encounter(restore_health: bool = true) -> void:
 	engaged = false
 	last_attacker = null
 	tactics = Tactics.new()
+	blooming = false
 	recovery_time = 0.0
 	if restore_health:
 		reset_health()
@@ -369,11 +393,12 @@ func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 		# Close on a pilot that shoots from out of range, even past the leash.
 		# Otherwise hold there, with room to brake, while the pilot could still
 		# hit or detect us. One that leaves that reach ends the encounter.
+		# A Custodian with its petals open brakes where it stands.
 		var leash := float(tuning()["leash"])
-		if not hunting() and player.position.distance_to(home_position) < leash + maxf(weapon_reach(player), float(tuning()["detection"])):
+		if not blooming and not hunting() and player.position.distance_to(home_position) < leash + maxf(weapon_reach(player), float(tuning()["detection"])):
 			destination = home_position + (destination - home_position).limit_length(leash - leash_margin())
 	var offset := destination - global_position
-	velocity = velocity.move_toward(offset.limit_length(1.0) * minf(flight_speed(player), offset.length()), delta * ACCELERATION)
+	velocity = velocity.move_toward(offset.limit_length(1.0) * minf(flight_speed(player) * (tactics.pace if engaged else 1.0), offset.length()), delta * ACCELERATION)
 	var direction := tactics.aim if engaged else offset
 	if direction.length_squared() > 0.1:
 		var unit := direction.normalized()
@@ -387,8 +412,12 @@ func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 		var desired := Basis.looking_at(direction, look_up)
 		global_basis = global_basis.slerp(desired, minf(1.0, delta * 3.0)).orthonormalized()
 	move_and_slide()
-	if engaged and tactics.can_fire and shot_cooldown <= 0.0:
-		if not try_fire(player) and tactics.sidestep <= 0.0 and tactics.phase == 0:
+	if kind == "Custodian":
+		blooming = engaged and tactics.burst(self, player)
+	elif engaged and tactics.can_fire and shot_cooldown <= 0.0:
+		if try_fire(player):
+			shot_cooldown /= tactics.pace
+		elif tactics.sidestep <= 0.0 and tactics.phase == 0:
 			# An eligible, in-arc target in range was occluded by terrain
 			# or a wingmate. Keep moving to the same side for a full turn.
 			var line := player.position - position
