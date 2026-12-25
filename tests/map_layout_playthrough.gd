@@ -41,7 +41,7 @@ func click_at(point: Vector2) -> void:
 
 func drag_map(navigation: FlightNavigation, button: int) -> void:
 	# Starting over a contact must still rotate without selecting on press.
-	var start := navigation.plot.global_position + navigation.plot_point(sector.aliens[1].position)
+	var start := navigation.plot.global_position + navigation.marker_point("alien1")
 	var press := InputEventMouseButton.new()
 	press.button_index = button
 	press.position = start
@@ -83,7 +83,7 @@ func check_plot_clearance(navigation: FlightNavigation) -> void:
 	var occupied: Array[Rect2] = [Rect2(navigation.plot_point(sector.player.position), Vector2.ZERO).grow(5)]
 	for contact in navigation.contacts():
 		var position: Vector3 = contact["position"]
-		occupied.append(Rect2(navigation.plot_point(position), Vector2.ZERO).grow(14 + navigation.map_type_step))
+		occupied.append(Rect2(navigation.marker_point(contact["key"]), Vector2.ZERO).grow(14 + navigation.map_type_step))
 		occupied.append(Rect2(navigation.plot_point(Vector3(position.x, 0, position.z)), Vector2.ZERO).grow(2))
 	for key: String in labels:
 		var rect := labels[key]
@@ -114,6 +114,82 @@ func check_opening_frame(navigation: FlightNavigation) -> void:
 	navigation.update_contacts()
 
 
+## Range rings measure from the ship, stay inside the flight limit and leave the
+## limit itself on the sector.
+func check_ranges(navigation: FlightNavigation) -> void:
+	var plot := navigation.plot
+	var ship := sector.player.position
+	var limit := Sector.flight_radius(sector.map_id)
+	plot.queue_redraw()
+	await process_frame
+	await process_frame
+	var step: float = plot.range_step()
+	check(step in plot.RANGE_STEPS and step * 2.0 < limit, "Range rings use a round step that suits the sector")
+	for ring in plot.RANGES:
+		for index in [0, 18, 41]:
+			var bearing := Vector3(plot.circle[index].x, 0, plot.circle[index].y)
+			var spot := ship + bearing * step * (ring + 1)
+			check(plot.rings[ring][index].distance_to(navigation.plot_point(spot)) < 0.1, "Ring %d is %d m from YOU" % [ring, step * (ring + 1)])
+			check(spot.distance_to(SectorMaps.origin(sector.map_id)) < limit or is_zero_approx(plot.ring_colors[ring][index].a), "A range ring ends at the flight limit")
+		check(plot.rim[0].distance_to(navigation.plot_point(SectorMaps.origin(sector.map_id) + Vector3.RIGHT * limit)) < 0.1, "The flight limit stays centred on the sector")
+
+
+## Contacts that share a spot on screen are drawn apart, picked where they are
+## drawn, and glide instead of jumping while the view turns and zooms.
+func check_separation(navigation: FlightNavigation) -> void:
+	var previous := navigation.waypoint_key
+	var homes := {}
+	for id: int in [0, 2, 3]:
+		homes[id] = sector.aliens[id].position
+	navigation.waypoint_key = "gate1"
+	sector.aliens[0].position = sector.player.position + Vector3(6, 0, 4)
+	sector.aliens[2].position = SectorMaps.gate_position(0, 1) + Vector3(0, 8, 0)
+	sector.aliens[3].position = sector.aliens[2].position
+	navigation.reset_view()
+	navigation.ensure_markers()
+	var markers := navigation.markers
+	check(navigation.marker_point("you").is_equal_approx(navigation.plot_point(sector.player.position)), "YOU keeps its true position")
+	check(navigation.marker_point("gate1").distance_to(navigation.plot_point(SectorMaps.gate_position(0, 1))) < 1.0, "Hostiles make room for the waypoint gate")
+	check(markers.by_key["alien0"].displaced() and markers.by_key["alien2"].displaced() and markers.by_key["alien3"].displaced(), "Covered hostiles move aside and get a leader")
+	check_apart(markers, "at rest")
+	for item in markers.items:
+		if item.key != "you" and Rect2(Vector2.ZERO, navigation.plot.size).has_point(item.point):
+			check(navigation.contact_at(item.point) == item.key, "%s is picked where it is drawn" % item.key)
+	var labels := {}
+	var moved := 0.0
+	var hops := 0
+	for frame in 150:
+		var before := {}
+		var anchors := {}
+		for item in markers.items:
+			before[item.key] = item.point
+			anchors[item.key] = item.anchor
+			labels[item.key] = item.slot
+		if frame < 90:
+			navigation.view_yaw += 0.006
+		elif frame < 120:
+			navigation.zoom_plot(navigation.plot.size * 0.5, 1.012)
+		navigation.glide_markers(1.0 / 60.0)
+		for item in markers.items:
+			moved = maxf(moved, item.point.distance_to(before[item.key]) - item.anchor.distance_to(anchors[item.key]))
+			hops += int(item.slot != labels[item.key])
+	check(moved < 9.0, "No marker jumps while the chart turns and zooms (largest step %.1f px)" % moved)
+	check(hops <= markers.items.size() * 2, "Captions keep their side while the chart turns (%d changes)" % hops)
+	check_apart(markers, "after turning")
+	check(not navigation.glide_markers(1.0 / 60.0), "A chart at rest asks for no redraw")
+	for id: int in homes:
+		sector.aliens[id].position = homes[id]
+	navigation.waypoint_key = previous
+	navigation.reset_view()
+
+
+func check_apart(markers: RefCounted, moment: String) -> void:
+	for i in markers.items.size():
+		for j in i:
+			var gap: float = markers.items[i].radius + markers.items[j].radius
+			check(markers.items[i].point.distance_to(markers.items[j].point) >= gap, "%s and %s are drawn apart %s" % [markers.items[i].key, markers.items[j].key, moment])
+
+
 func check_crowded_outpost(navigation: FlightNavigation) -> void:
 	var previous := navigation.waypoint_key
 	var first := sector.aliens[0].position
@@ -134,7 +210,7 @@ func check_crowded_outpost(navigation: FlightNavigation) -> void:
 		for corner: Vector2 in [Vector2(4, 44), navigation.plot.size - Vector2(4, 4)]:
 			navigation.view_offset += corner - navigation.plot_point(Sector.STATION_POSITION)
 			check(navigation.plot_labels().has("station"), "Rotated edge waypoint keeps its caption at zoom %s" % zoom)
-			check(navigation.contact_at(corner) == "station", "Edge waypoint marker remains clickable")
+			check(navigation.contact_at(navigation.marker_point("station")) == "station", "Edge waypoint marker remains clickable")
 			check_plot_clearance(navigation)
 	navigation.waypoint_key = previous
 	sector.aliens[0].position = first
@@ -198,6 +274,8 @@ func run() -> void:
 			check(not navigation.plot.changed(), "A still chart is not redrawn")
 			check(navigation.plot_labels()["alien1"].size.y >= 24 and navigation.contact_buttons["alien1"].button_pressed, "Selected destination has a large caption and active contact row")
 		check_crowded_outpost(navigation)
+		await check_ranges(navigation)
+		check_separation(navigation)
 		for button in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			var previous_yaw := navigation.view_yaw
 			var previous_pitch := navigation.view_pitch
@@ -241,7 +319,7 @@ func run() -> void:
 		# draws this stem shorter than that, so zoom in there as a player would.
 		if pixels.x == 960:
 			navigation.zoom_plot(navigation.plot_point(alien_position), 2.4)
-		var marker := navigation.plot_point(alien_position)
+		var marker := navigation.marker_point("alien1")
 		var stem := navigation.plot_floor(alien_position) - marker
 		var reach := navigation.PLOT_PICK_RADIUS + navigation.map_type_step + 2
 		check(stem.length() > reach, "The height stem is longer than its marker at %d" % pixels.x)
@@ -252,7 +330,7 @@ func run() -> void:
 		navigation.open_overview()
 		check(not sector.settings_menu.pause_panel.visible, "Overview owns its menu without pause panel overlay")
 		check(Rect2(Vector2.ZERO, Vector2(pixels)).encloses(navigation.overview.get_global_rect()), "Overview fits %d window" % pixels.x)
-		await click_at(navigation.plot.global_position + navigation.plot_point(Sector.STATION_POSITION))
+		await click_at(navigation.plot.global_position + navigation.marker_point("station"))
 		check(navigation.waypoint_key == "station" and sector.target == null and not sector.paused, "Map contact chooses station waypoint and resumes")
 		navigation.open_overview()
 		await click_at(navigation.contact_buttons["alien1"].get_global_rect().get_center())

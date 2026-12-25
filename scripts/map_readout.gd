@@ -52,6 +52,7 @@ func build(parent: Node) -> void:
 	note = StationUi.text(words, "", 16, FlightHud.LABEL)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.size_flags_vertical = Control.SIZE_SHRINK_END
+	note.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	note.max_lines_visible = 2
 	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	note.add_theme_constant_override("line_spacing", -1)
@@ -72,6 +73,8 @@ func build(parent: Node) -> void:
 
 func lift_note(large: int, small: int) -> void:
 	lift.content_margin_bottom = StationUi.BOLD.get_descent(large) - StationUi.FONT.get_descent(small)
+	# A trimmed label only asks for one line; keep room for both.
+	note.custom_minimum_size.y = ceilf(StationUi.FONT.get_height(small) * 2.0 + lift.content_margin_bottom)
 
 
 ## `figures` holds [name, value] or [name, value, colour] entries, most

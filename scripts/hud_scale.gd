@@ -18,6 +18,9 @@ const AUTO := 1.0
 const REFERENCE_HEIGHT := 1080.0
 ## The design height of the UI base (project window/size/viewport_height).
 const BASE_HEIGHT := 900.0
+## Screen pixels per HUD unit that Auto never goes below, so that a small window
+## keeps its instrument text readable. It uses the short layout instead.
+const LEAST_PIXELS := 1.0
 ## The smallest UI area the HUD layout supports.
 const MIN_UI := Vector2(960, 600)
 
@@ -35,11 +38,12 @@ static func screen_scale(window: Vector2, step: float = AUTO, base_height: float
 
 
 ## Scale for the HUD layer, on top of the window stretch `stretch` (screen pixels
-## per UI unit). Auto never shrinks the HUD below the project stretch, and growth
-## stops where the HUD would get less than MIN_UI units of room.
+## per UI unit). Auto never shrinks the HUD below the project stretch or one
+## screen pixel per unit, and growth stops where the HUD would get less than
+## MIN_UI units of room.
 static func layer_scale(window: Vector2, stretch: float, step: float = AUTO, base_height: float = BASE_HEIGHT) -> float:
 	stretch = maxf(stretch, 0.01)
-	var scale := maxf(step, screen_scale(window, step, base_height) / stretch)
+	var scale := maxf(maxf(step, screen_scale(window, step, base_height) / stretch), LEAST_PIXELS * step / stretch)
 	if scale > 1.0:
 		var room := window / stretch
 		scale = maxf(1.0, minf(scale, minf(room.x / MIN_UI.x, room.y / MIN_UI.y)))

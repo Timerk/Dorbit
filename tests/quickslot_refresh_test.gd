@@ -49,7 +49,7 @@ func run() -> void:
 	check(tile.amount.text == "4,000" and notices[0] == 0, "Count change with the same colour leaves the override alone")
 	player.ammo["x2"] = 0
 	bar.refresh_tiles()
-	check(tile.amount.text == "0" and tile.amount.get_theme_color("font_color") == FlightHud.RED and notices[0] == 1, "Running out updates the count and colour once")
+	check(tile.amount.text == "0" and tile.amount.get_theme_color("font_color") == QuickslotTile.SPENT and notices[0] == 1, "Running out updates the count and colour once")
 	check(tile.art.self_modulate.a < 0.5 and not tile.disabled, "Spent ammo recedes without disabling selection")
 	bar.begin_editing()
 	check(tile.art.self_modulate == Color.WHITE, "Editing restores full item art even for an empty stack")
@@ -58,6 +58,9 @@ func run() -> void:
 	check(tile.art.self_modulate.a < 0.5, "Closing the picker restores flight contrast")
 
 	player.ammo_type = "x2"
+	bar.refresh_tiles()
+	check(tile.get_theme_stylebox("normal") != tile.selected_style, "A selected stack without ammunition does not glow")
+	player.ammo["x2"] = 100
 	bar.refresh_tiles()
 	check(tile.button_pressed and tile.get_theme_stylebox("normal") == tile.selected_style, "Selected ammunition highlights its tile")
 	player.ammo_type = "x1"

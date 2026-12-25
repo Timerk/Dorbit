@@ -12,6 +12,8 @@ const TOP_MARGIN := 24.0
 const SIDE_MARGIN := 32.0
 const BOTTOM_MARGIN := 71.0
 const COMPACT_MARGIN := 48.0
+## Notifications start this far below the objectives: room for the editor's title.
+const CONTEXT_GAP := 28.0
 const COMPACT_HEIGHT := 92.0
 const CONTACT_RADIUS := 12.0
 ## Both pinnacles and the amber opening at the far end of the apron.
@@ -72,6 +74,13 @@ const CORE_FADE := 0.35
 const CORE_CALM := 0.45
 const CORE_COVERED := 0.85
 const HULL_WARNING := 0.3
+## Gate billboards show between these: metres, and pixels of text height.
+const SIGN_NEAR := 100.0
+const SIGN_PIXELS := 15.0
+## No instrument text is smaller than this many HUD units.
+const SMALLEST_TEXT := 12
+## Width of the soft edge around a glass backing.
+const GLASS_EDGE := 44.0
 const SHIELD_RECOVERY_TIME := 2.0
 const SHIELD_RECOVERY_TAG := "SHIELD REGEN"
 const FLIGHT_VERBS := ["Steer", "Thrust", "Strafe"]
@@ -98,12 +107,15 @@ static var italic_digits: FontVariation
 ## Soft radial falloff: a localized dark backing behind open instruments.
 static var soft: GradientTexture2D
 static var vignette: GradientTexture2D
+static var glass_plate: ImageTexture
 # Fitted sizes per string: [requested size, width, fitted size], cleared at 256 entries.
 static var fitted: Dictionary[String, Array] = {}
 
 var sector: Sector
 ## HUD layer scale from HudScale; 1 when the window stretch already sizes the HUD.
 var ui_scale := 1.0
+## Window height the gate billboards' range was last set for.
+var sign_height := 0.0
 var contact_scale := 1.0
 var caption_pixels := 16
 var font: Font = StationUi.FONT
@@ -238,6 +250,7 @@ func _ready() -> void:
 		vignette.fill_to = Vector2(1.0, 0.5)
 		vignette.width = 512
 		vignette.height = 512
+		glass_plate = glass_texture()
 		var lens := Gradient.new()
 		lens.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
 		lens.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0.97), Color(1, 1, 1, 0.72), Color(1, 1, 1, 0.22), Color(1, 1, 1, 0)])
@@ -290,6 +303,30 @@ func apply_scale() -> void:
 		size = area
 
 
+## Each gate has its own billboard above the aperture. At close range it
+## projects through the compass, where the HUD already names the gate; from
+## afar it would be a few illegible pixels beside the waypoint tag.
+func update_gate_signs() -> void:
+	var height := get_viewport().get_visible_rect().size.y * get_viewport().get_final_transform().get_scale().y
+	if height == sign_height:
+		return
+	sign_height = height
+	var gates := sector.get_node_or_null("Map%dGates" % (flight_key.y + 1))
+	if gates == null:
+		return
+	for sign: Label3D in gates.find_children("*", "Label3D", true, false):
+		var reach := sign_reach(sign, height)
+		sign.visibility_range_begin = SIGN_NEAR
+		sign.visibility_range_begin_margin = 4.0
+		sign.visibility_range_end = maxf(reach, SIGN_NEAR + 1.0)
+		sign.visible = reach > SIGN_NEAR
+
+
+## The distance at which a billboard's text shrinks to SIGN_PIXELS on screen.
+static func sign_reach(sign: Label3D, height: float) -> float:
+	return sign.font_size * sign.pixel_size * height / (2.0 * tan(deg_to_rad(Pilot.CHASE_FOV) * 0.5) * SIGN_PIXELS)
+
+
 ## A world position in HUD units.
 func project(location: Vector3) -> Vector2:
 	return sector.player.camera.unproject_position(location) / ui_scale
@@ -307,13 +344,7 @@ func _process(delta: float) -> void:
 	if key != flight_key:
 		arrival.crossing(self, flight_key, key)
 		if flight_key.y != key.y:
-			# The gate has its own billboard above the aperture. At close range
-			# it projects through the compass, where the HUD already names it.
-			var gates := sector.get_node_or_null("Map%dGates" % (key.y + 1))
-			if gates != null:
-				for sign: Label3D in gates.find_children("*", "Label3D", true, false):
-					sign.visibility_range_begin = 100.0
-					sign.visibility_range_begin_margin = 4.0
+			sign_height = 0.0
 		combat_remaining = 0.0
 		if flying and (flight_key.x != 1 or flight_key.y != key.y or flight_key.z != key.z):
 			intro_time = 0.0
@@ -321,6 +352,7 @@ func _process(delta: float) -> void:
 			for meter: HudMeter in [ship_shield, ship_hull, ship_boost]:
 				meter.primed = false
 		flight_key = key
+	update_gate_signs()
 	if sector.paused and not layout.editing:
 		arrival.update(self, delta, false)
 		# Health keeps its baseline while paused, so resuming shows no lump of damage.
@@ -487,6 +519,28 @@ static func backing(canvas: CanvasItem, rect: Rect2, strength: float = 0.62) -> 
 	canvas.draw_texture_rect(soft, rect, false, Color(0.008, 0.016, 0.024, strength))
 
 
+## The pane behind a group of instruments that has no card: even graphite under
+## every figure, with an edge soft enough to dissolve into the view.
+static func glass(canvas: CanvasItem, rect: Rect2, strength: float = 0.5) -> void:
+	if glass_plate == null or strength <= 0.01:
+		return
+	var side := Vector2.ONE * glass_plate.get_width()
+	var margin := side * 0.5 - Vector2.ONE
+	RenderingServer.canvas_item_add_nine_patch(canvas.get_canvas_item(), rect.grow(GLASS_EDGE * 0.5), Rect2(Vector2.ZERO, side), glass_plate.get_rid(),
+		margin, margin, RenderingServer.NINE_PATCH_STRETCH, RenderingServer.NINE_PATCH_STRETCH, true, Color(0.012, 0.022, 0.031, strength))
+
+
+static func glass_texture() -> ImageTexture:
+	var side := int(GLASS_EDGE) * 2 + 2
+	var image := Image.create_empty(side, side, false, Image.FORMAT_RGBA8)
+	for y in side:
+		for x in side:
+			# Rounded corners: measure from the inner rectangle, which is one pixel here.
+			var out := Vector2(absf(x + 0.5 - side * 0.5) - 1.0, absf(y + 0.5 - side * 0.5) - 1.0).max(Vector2.ZERO)
+			image.set_pixel(x, y, Color(1, 1, 1, 1.0 - smoothstep(0.35, 1.0, out.length() / GLASS_EDGE)))
+	return ImageTexture.create_from_image(image)
+
+
 ## One continuous falloff from each occupied corner, across the full
 ## instrument and out into space. A moved panel carries its own shade.
 func corner_shade(id: String, rect: Rect2, corner: Vector2, strength := 0.64) -> void:
@@ -596,7 +650,7 @@ func label_at(point: Vector2, text: String, size_px: int = 12, color: Color = MU
 
 
 static func fit_font(face: Font, text: String, pixels: int, width: float) -> int:
-	while pixels > 10 and face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+	while pixels > SMALLEST_TEXT and face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
 		pixels -= 1
 	return pixels
 
@@ -620,15 +674,16 @@ static func number(value: float) -> String:
 	return digits
 
 
-## Keep the editor and saved placements on their original coordinate system.
+## Saved placements keep their original coordinate system. The editor previews
+## an unplaced panel in its flight layout, so it opens on what the pilot sees.
 func compact_panel(id: String) -> bool:
-	return size.y < 740 and is_instance_valid(layout) and not layout.editing and not layout.placed(id)
+	return size.y < 740 and is_instance_valid(layout) and not layout.placed(id)
 
 
 ## Keep the gauges near the dock on wide canvases. Leave space for the
 ## full quickslot row and Speed, even when the starter bar is packed.
 func wide_inset(id: String) -> float:
-	if is_instance_valid(layout) and not layout.editing and not layout.placed(id) and not layout.placed("ammo") and not layout.placed("speed"):
+	if is_instance_valid(layout) and not layout.placed(id) and not layout.placed("ammo") and not layout.placed("speed"):
 		return maxf(0.0, floorf((size.x - 1760.0) * 0.5))
 	return 0.0
 
@@ -840,6 +895,12 @@ func segments(bar: Rect2, filled: float, ghost: float, color: Color, flash: floa
 		draw_rect(Rect2(tip - Vector2(1, 2), Vector2(2, bar.size.y + 4)), tone(Color(color.lerp(Color.WHITE, 0.6), 0.9)))
 
 
+## The one line that stays of the objectives during a fight.
+func folded_title(rect: Rect2, title: String, accent: Color, right_text := "") -> void:
+	glass(self, rect, 0.45 * fade)
+	insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), title, accent, right_text)
+
+
 func draw_objectives() -> void:
 	var rect := objectives_rect()
 	var story := 0.0 if fold_objectives() else story_height()
@@ -848,18 +909,21 @@ func draw_objectives() -> void:
 	if fold_objectives():
 		var state := sector.story_state()
 		if tracking_side():
-			insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), sector.story_sites.side.objective, SideQuests.TINT)
+			folded_title(rect, sector.story_sites.side.objective, SideQuests.TINT)
 		elif not state.is_empty() and not Story.complete(state):
 			var objective := story_card_objective(state, sector.map_id, sector.story_sites.scan_seconds)
 			# The folded mission keeps only its insignia and the current objective.
-			insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), objective, GOLD)
+			folded_title(rect, objective, GOLD)
 		elif sector.target is Alien:
 			# Only show the hunt affected by this engagement.
 			var kind := (sector.target as Alien).kind.to_lower()
 			if sector.active_contracts.has(kind):
 				var contract: Dictionary = sector.active_contracts[kind]
-				insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), kind.to_upper() + " HUNT", AMBER, "%d / %d" % [contract.progress, contract.required])
+				folded_title(rect, kind.to_upper() + " HUNT", AMBER, "%d / %d" % [contract.progress, contract.required])
 		return
+	# A single line of text needs less of the pane than a mission or a list.
+	var tall := story > 0 or (sector.session.active and not sector.active_contracts.is_empty())
+	glass(self, Rect2(rect.position, Vector2(rect.size.x, rect.size.y if tall else 68.0)), 0.45 * fade)
 	insignia_title(Rect2(rect.position + Vector2(0, -4), Vector2(rect.size.x, 40)), "OPERATIONS" if story > 0.0 else ("HUNTING CONTRACTS" if sector.session.active else "OBJECTIVE"))
 	if story > 0.0:
 		draw_story(rect)
@@ -993,7 +1057,7 @@ func message_panel(rect: Rect2, accent: Color, glow: float = 0.5) -> void:
 
 func context_width() -> float:
 	# Keep saved panel placements and longer, multi-speaker briefings at their original width.
-	if layout.placed("context") or layout.editing or (is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0 and not opening_briefing() and not compact_transmission()):
+	if layout.placed("context") or (is_instance_valid(sector.story_sites) and sector.story_sites.comm_time > 0.0 and not opening_briefing() and not compact_transmission()):
 		return minf(message_px(440), size.x - 2 * SIDE_MARGIN - 322)
 	var width := objectives_rect().size.x
 	var text_scale := sector.settings.accessibility.text_scale
@@ -1021,7 +1085,7 @@ func gate_prompt(destination: int, compact := false) -> String:
 	if compact:
 		return GameSettings.binding_text("jump_gate") + " / JUMP"
 	var place: String = "THE " + GalaxyGates.info(arena)["arena"].to_upper() if not arena.is_empty() else SectorMaps.code(destination)
-	return "%s / JUMP TO %s%s" % [GameSettings.binding_text("jump_gate"), place, "" if in_arena else " / GATE PROTECTED"]
+	return "%s / JUMP TO %s%s" % [GameSettings.binding_text("jump_gate"), place, "" if in_arena else " / PROTECTED"]
 
 
 func notice_origin(point: Vector2, extent: Vector2) -> Vector2:
@@ -1079,7 +1143,7 @@ func draw_compact_transmission(width: float) -> Rect2:
 func draw_context() -> void:
 	if not layout.begin_draw(self, "context"):
 		return
-	var point := Vector2(SIDE_MARGIN, objectives_rect().end.y + 12)
+	var point := Vector2(SIDE_MARGIN, objectives_rect().end.y + CONTEXT_GAP)
 	var width := context_width()
 	point.y += arrival.draw_prompt(self, point, width)
 	if compact_transmission():
@@ -1821,6 +1885,9 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	var ring := radius - lerpf(8.0, 13.0, grow)
 	var width := lerpf(6.0, 12.0, grow)
 	corner_shade("ship", rect, Vector2(0, size.y))
+	# The figures, and the speed below them, sit on the bright station at launch.
+	var figures := Rect2(rect.position + Vector2(rect.size.y * 0.5, 4), Vector2(rect.size.x - rect.size.y * 0.5 + 10, rect.size.y - 4))
+	glass(self, figures, 0.6 * fade)
 	# Quiet dark face, then the ship's own art at its centre.
 	draw_circle(center, ring - width * 0.5 - 3.0, tone(Color(0.016, 0.028, 0.038, 0.78)))
 	var art := StationUi.texture(player.ship_model)
@@ -1922,8 +1989,8 @@ func draw_ship_panel(warning_visible: bool) -> void:
 	boost_glyph(self, Vector2(column + 7, row_y - figure * 0.36), 7.0, tone(AMBER), 1.8)
 	halo(digits, Vector2(column + 22, row_y), str(ceili(player.energy)), -1, figure)
 	draw_string(digits, Vector2(column + 22, row_y), str(ceili(player.energy)), HORIZONTAL_ALIGNMENT_LEFT, -1, figure, tone(AMBER if player.boosting else Color(INK, 0.92)))
-	var boost_label := label_font.get_string_size("BOOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	label_at(Vector2(right - boost_label, row_y), "BOOST", 11, LABEL)
+	var boost_label := label_font.get_string_size("BOOST", HORIZONTAL_ALIGNMENT_LEFT, -1, SMALLEST_TEXT).x
+	label_at(Vector2(right - boost_label, row_y), "BOOST", SMALLEST_TEXT, LABEL)
 
 
 static func speed_direction(velocity: Vector3, facing: Basis) -> Vector3:
@@ -1957,8 +2024,7 @@ func draw_speed() -> void:
 	var active := mode != "FLIGHT ASSIST"
 	var compact := compact_panel("speed")
 	# An open italic figure on a slanted rule; a soft shade keeps it legible over bright hulls.
-	if layout.placed("speed") or layout.placed("ship") or not layout.shown("ship"):
-		corner_shade("speed", rect, rect.get_center())
+	glass(self, rect.grow_individual(6, 2, 4, 4), 0.6 * fade)
 	var baseline := 25.0 if compact else 34.0
 	var figure := str(roundi(player.velocity.length()))
 	var pixels := 26 if compact else 38
@@ -1975,7 +2041,7 @@ func draw_speed() -> void:
 	draw_line(Vector2(rect.position.x + 4, rule), Vector2(rect.position.x + (44.0 if compact else 58.0), rule), tone(accent), 2.0)
 	var mode_origin := Vector2(rect.position.x + 118, rect.position.y + 17) if compact else Vector2(rect.position.x + 6, rule + 13)
 	# Fit the tracked caption inside the readout, including the short figure beside it.
-	label_at(mode_origin, mode, 11, AMBER if active else LABEL, rect.end.x - mode_origin.x - 8)
+	label_at(mode_origin, mode, SMALLEST_TEXT, AMBER if active else LABEL, rect.end.x - mode_origin.x - 8)
 	var direction := speed_direction(player.velocity, player.global_basis)
 	var center := rect.position + (Vector2(104, 14) if compact else Vector2(rect.size.x - 14, 16))
 	if direction.y != 0:
@@ -1991,6 +2057,7 @@ func draw_speed() -> void:
 func draw_target_panel() -> void:
 	var rect := target_rect()
 	corner_shade("target", rect, size)
+	glass(self, rect.grow_individual(4, 4, 6, 4), 0.5 * fade)
 	if rect.size.y == TARGET_PROMPT_HEIGHT:
 		label_at(rect.position + Vector2(12, 20), "NO TARGET", 14, INK)
 		draw_line(rect.position + Vector2(12, 27), Vector2(rect.end.x - 6, rect.position.y + 27), tone(Color(MUTED, 0.5)))

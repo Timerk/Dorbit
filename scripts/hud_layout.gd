@@ -5,6 +5,8 @@ extends Control
 const PATH := "user://hud-layout.cfg"
 const GRID := 16.0
 const MIN_SCALE := 0.8
+## Height of a panel's title bar in the editor.
+const HEADER := 24.0
 ## These instruments share screen space in flight. Preview them one at a
 ## time from the sidebar, without writing visibility changes to the layout.
 const CONDITIONAL := ["netcode", "performance", "autopilot", "radiation", "tutorial", "station"]
@@ -174,7 +176,11 @@ func default_rect(id: String) -> Rect2:
 			# Between the ship dial with its speed readout and the docked target readout.
 			var left := hud.ship_rect().position.x + FlightHud.SPEED_REACH + 8
 			return Rect2(left, size.y - 46, hud.target_slot().position.x - 8 - left, 32)
-		"context": return Rect2(FlightHud.SIDE_MARGIN, hud.objectives_rect().end.y + 12, hud.context_width(), 170)
+		"context":
+			var top := hud.objectives_rect().end.y + FlightHud.CONTEXT_GAP
+			# Unplaced notices share the left column with the ship dial below.
+			var room := 170.0 if placed("context") else clampf(hud.ship_rect().position.y - HEADER - 4 - top, 56.0, 170.0)
+			return Rect2(FlightHud.SIDE_MARGIN, top, hud.context_width(), room)
 		"station": return Rect2(hud.target_slot().position - Vector2(0, 88 if hud.sector.session.active else 66), Vector2(290, 78 if hud.sector.session.active else 56))
 		"radiation": return Rect2(maxf(FlightHud.SIDE_MARGIN, (size.x - 764) * 0.5), 248, 410, 62)
 		"reticle": return Rect2(size * 0.5 - Vector2(48, 20), Vector2(96, 40))
@@ -250,6 +256,9 @@ func revealed(id: String) -> bool:
 
 
 func rect_for(id: String) -> Rect2:
+	# The editor frames the quickslots where the unplaced bar sits in flight.
+	if editing and id == "ammo" and not placed(id):
+		return hud.ammo_bar.flight_rect()
 	var base := default_rect(id)
 	var entry: Dictionary = entries.get(id, NO_ENTRY)
 	if not entry.has("position") and id != "reticle":
@@ -266,6 +275,10 @@ func rect_for(id: String) -> Rect2:
 
 
 func store_rect(id: String, rect: Rect2) -> void:
+	# A saved placement is measured against the full-size panel. Mark it as
+	# placed first: a short window previews unplaced ones in a smaller layout.
+	if id != "reticle" and not placed(id):
+		entries[id] = {"position": Vector2.ZERO, "visible": enabled(id)}
 	var base := default_rect(id)
 	var factor := clampf(rect.size.x / base.size.x, MIN_SCALE, 3.0)
 	factor = minf(factor, minf(size.x / base.size.x, size.y / base.size.y))
@@ -278,9 +291,49 @@ func store_rect(id: String, rect: Rect2) -> void:
 	entries[id] = {"position": origin / travel.max(Vector2.ONE), "scale": factor, "visible": enabled(id)}
 
 
-func header_rect(rect: Rect2) -> Rect2:
+func header_rect(rect: Rect2, id := "") -> Rect2:
 	# Editor chrome overlaps the panel at the top edge instead of reserving space.
-	return Rect2(Vector2(rect.position.x, maxf(0, rect.position.y - 24)), Vector2(rect.size.x, 24))
+	var bar := Rect2(Vector2(rect.position.x, maxf(0, rect.position.y - HEADER)), Vector2(rect.size.x, HEADER))
+	if id.is_empty() or placed(id):
+		return bar
+	# In a short window the bottom row touches the panels above it. Its title
+	# shrinks to a tab inside the panel instead of covering a neighbour.
+	for other in panels:
+		if other != id and other != "reticle" and shown(other) and not other in CONDITIONAL and bar.grow(-1).intersects(frame(other)):
+			var face := StationUi.tracked(true, 1)
+			var width := minf(rect.size.x, face.get_string_size(ITEMS[id].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 36)
+			return Rect2(Vector2(rect.end.x - width, rect.position.y), Vector2(width, HEADER))
+	return bar
+
+
+## Speed nests in the empty corner below the ship's figures. While both sit at
+## their defaults, that corner belongs to Speed, so the two frames never overlap.
+func notch(id: String) -> Rect2:
+	if id != "ship" or placed("ship") or placed("speed") or not shown("speed"):
+		return Rect2()
+	var ship := default_rect("ship")
+	var speed := default_rect("speed").grow_individual(4, HEADER + 2, 0, 0)
+	if not ship.intersects(speed):
+		return Rect2()
+	return Rect2(speed.position, ship.end - speed.position)
+
+
+## The part of a panel its editor frame encloses; the ship's stops at the notch.
+func frame(id: String) -> Rect2:
+	var rect := rect_for(id)
+	var cut := notch(id)
+	return Rect2(rect.position, Vector2(cut.position.x - rect.position.x, rect.size.y)) if cut.has_area() else rect
+
+
+## Where a panel's resize handle ends.
+func grip(id: String) -> Vector2:
+	return frame(id).end
+
+
+## Whether `point` is on the panel or its title bar.
+func covers(id: String, point: Vector2) -> bool:
+	var rect := rect_for(id)
+	return (rect.has_point(point) or header_rect(rect, id).has_point(point)) and not notch(id).has_point(point)
 
 
 ## `always` draws a panel the tutorial still holds back, for gameplay feedback.
@@ -449,16 +502,16 @@ func _input(event: InputEvent) -> void:
 				if not shown(id):
 					continue
 				var rect := rect_for(id)
-				var header := header_rect(rect)
+				var header := header_rect(rect, id)
 				if header.has_point(event.position) and event.position.x > header.end.x - 24:
 					close_item(id)
 					break
-				if rect.merge(header).has_point(event.position):
+				if covers(id, event.position):
 					drag_id = id
 					selected_id = id
 					drag_start = event.position
 					drag_rect = rect
-					resizing = Rect2(rect.end - Vector2(24, 24), Vector2(24, 24)).has_point(event.position)
+					resizing = Rect2(grip(id) - Vector2(24, 24), Vector2(24, 24)).has_point(event.position)
 					if id == "reticle" and not resizing:
 						drag_id = ""
 					break
@@ -538,17 +591,23 @@ func _draw() -> void:
 			var edge := rect.end if resizing else rect.position
 			draw_line(Vector2(edge.x, 0), Vector2(edge.x, size.y), Color(FlightHud.CYAN, 0.7))
 			draw_line(Vector2(0, edge.y), Vector2(size.x, edge.y), Color(FlightHud.CYAN, 0.7))
-		draw_rect(rect, Color(accent, 0.08 if selected else 0.025))
-		draw_rect(rect, Color(accent, 1.0 if selected else 0.6), false, 2 if selected else 1)
-		var header := header_rect(rect)
+		var outline := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+		var cut := notch(id)
+		if cut.has_area():
+			outline = PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), Vector2(rect.end.x, cut.position.y),
+				cut.position, Vector2(cut.position.x, rect.end.y), Vector2(rect.position.x, rect.end.y)])
+		draw_colored_polygon(outline, Color(accent, 0.08 if selected else 0.025))
+		outline.append(rect.position)
+		draw_polyline(outline, Color(accent, 1.0 if selected else 0.6), 2 if selected else 1)
+		var header := header_rect(rect, id)
 		var ink := StationUi.DEEP if selected else FlightHud.INK
 		draw_rect(header, accent if selected else Color("1b2933"))
 		draw_rect(Rect2(header.position, Vector2(3, header.size.y)), accent)
 		var face := StationUi.tracked(true, 1)
 		var label: String = ITEMS[id].to_upper()
-		if selected and rect.size.x > 216:
-			label += "    %d%%" % roundi(100 * rect.size.x / default_rect(id).size.x)
-		draw_string(face, header.position + Vector2(9, 17), label, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 32, FlightHud.fit_font(face, label, 14, rect.size.x - 32), ink)
+		if selected and header.size.x > 216:
+			label += "    %d%%" % roundi(100 * (rect.size.x / default_rect(id).size.x if placed(id) or id == "reticle" else 1.0))
+		draw_string(face, header.position + Vector2(9, 17), label, HORIZONTAL_ALIGNMENT_LEFT, header.size.x - 32, FlightHud.fit_font(face, label, 14, header.size.x - 32), ink)
 		draw_string(StationUi.BOLD, header.end - Vector2(18, 5), "×", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ink)
 		for span in [10, 17]:
-			draw_line(rect.end - Vector2(span, 3), rect.end - Vector2(3, span), accent, 2, true)
+			draw_line(grip(id) - Vector2(span, 3), grip(id) - Vector2(3, span), accent, 2, true)

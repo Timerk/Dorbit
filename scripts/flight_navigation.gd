@@ -60,6 +60,20 @@ const FieldJournal := preload("res://scripts/field_journal.gd")
 const MapPage := preload("res://scripts/map_page.gd")
 const MapChart := preload("res://scripts/map_chart.gd")
 const MapNetwork := preload("res://scripts/map_network.gd")
+const Markers := preload("res://scripts/map_markers.gd")
+## Longest time the chart keeps redrawing after the view stops, so markers can
+## glide to rest.
+const SETTLE_SECONDS := 0.8
+var markers := Markers.new()
+## What the markers and captions below were last placed for.
+var arranged: Array = []
+var settling := 0.0
+var chart_labels: Dictionary[String, Rect2] = {}
+## Everything on the chart that text keeps clear of, captions included.
+var chart_taken: Array[Rect2] = []
+## The distance on the course line, and which of its positions it took last.
+var course_tag := Rect2()
+var course_slot := -1
 var journal: FieldJournal
 var field_contacts := 0
 var guided_side := -1
@@ -382,7 +396,7 @@ func close_overview(resume: bool = true) -> void:
 		sector.set_paused(false)
 
 
-func update_contacts() -> void:
+func update_contacts(delta := 0.0) -> void:
 	var tab := tabs.current_tab
 	var state := Vector3i(tab, sector.map_id, GameSettings.binding_revision + HudPalette.revision)
 	var entered := state != overview_state
@@ -395,9 +409,12 @@ func update_contacts() -> void:
 		if network_plot.changed() or entered:
 			overview.refresh_network()
 			network_plot.queue_redraw()
-	elif plot.changed() or entered:
-		overview.refresh_sector()
-		plot.queue_redraw()
+	else:
+		var changed := plot.changed()
+		if glide_markers(delta) or changed or entered:
+			plot.queue_redraw()
+		if changed or entered:
+			overview.refresh_sector()
 
 
 func update_survey(delta: float) -> void:
@@ -461,7 +478,7 @@ func _process(delta: float) -> void:
 		elif not sector.player.alive:
 			close_overview()
 		else:
-			update_contacts()
+			update_contacts(delta)
 	var layout := sector.hud.layout
 	var radar := layout.rect_for("radar")
 	var factor := radar.size.x / radar_rect().size.x
@@ -722,7 +739,9 @@ func draw_radar() -> void:
 	var rim := face + 6.0
 	FlightHud.backing(self, Rect2(center - Vector2.ONE * rim * 1.28, Vector2.ONE * rim * 2.56), 0.7 * hud.fade)
 	FlightHud.backing(self, Rect2(origin + Vector2(-14, -6), Vector2(112, RADAR_SIZE.y + 12)), 0.5 * hud.fade)
-	# The left column: sector and range, then counts in a fight or the legend at rest.
+	# The left column: sector and range, then the counts, or the legend while a
+	# new pilot learns the symbols. The range stays off the scope, where the
+	# waypoint and other contacts would cover it.
 	label_at(self, origin + Vector2(6, 50), "%s  RADAR" % SectorMaps.code(sector.map_id), 12, FlightHud.LABEL)
 	canvas_value(origin + Vector2(6, 70), "%s m" % FlightHud.number(RANGES[range_index]), 16, FlightHud.INK)
 	draw_line(origin + Vector2(6, 77), origin + Vector2(86, 77), hud.tone(Color(FlightHud.MUTED, 0.45)))
@@ -737,10 +756,6 @@ func draw_radar() -> void:
 	for angle: float in [PI * 0.5]:
 		var tab := center + Vector2.from_angle(angle) * (rim + 1.0)
 		draw_colored_polygon(PackedVector2Array([tab + Vector2(-5, 5), tab + Vector2(5, 5), tab + Vector2(0, -2)]), hud.tone(FlightHud.AMBER))
-	# Range label inside the bottom of the face.
-	var range_text := "%s m" % FlightHud.number(RANGES[range_index])
-	var range_width := FlightHud.digits.get_string_size(range_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	canvas_value(center + Vector2(-range_width * 0.5, face - 12.0), range_text, 13, Color(FlightHud.INK, 0.85))
 	# Everything inside the scope keeps its SCOPE units, drawn larger about the centre.
 	var zoom := RADAR_ZOOM
 	draw_set_transform(layout.draw_origin + center * layout.draw_factor * (1.0 - zoom), 0, Vector2.ONE * layout.draw_factor * zoom)
@@ -829,20 +844,42 @@ func draw_radar() -> void:
 		contact_icon(selected_point, selected, hud.tone(selected["color"]))
 		HudPalette.symbol(self, "waypoint", selected_point, 5.6 + 0.6 * pulse, hud.tone(FlightHud.AMBER))
 	draw_set_transform(layout.draw_origin, 0, Vector2.ONE * layout.draw_factor)
-	if hud.combat_focus():
+	if hud.combat_focus() or not radar_lesson():
 		# Exact counts stay legible even when multiple blips share a bearing.
-		HudPalette.symbol(self, "hostile", origin + Vector2(12, 101), 3.6, hud.tone(FlightHud.RED))
-		label_at(self, origin + Vector2(24, 107), "HOSTILES", 12, FlightHud.RED)
-		canvas_value(origin + Vector2(24, 128), str(foes), 18, FlightHud.RED.lerp(FlightHud.INK, 0.2))
-		HudPalette.symbol(self, "friend", origin + Vector2(12, 144), 3.5, hud.tone(FlightHud.CYAN))
-		label_at(self, origin + Vector2(24, 150), "ALLIES", 12, FlightHud.CYAN)
-		canvas_value(origin + Vector2(24, 171), str(allies), 18, FlightHud.CYAN.lerp(FlightHud.INK, 0.2))
+		var foe_ink := FlightHud.RED if foes > 0 else FlightHud.MUTED
+		var ally_ink := FlightHud.CYAN if allies > 0 else FlightHud.MUTED
+		HudPalette.symbol(self, "hostile", origin + Vector2(12, 101), 3.6, hud.tone(foe_ink))
+		label_at(self, origin + Vector2(24, 107), "HOSTILES", 12, foe_ink)
+		canvas_value(origin + Vector2(24, 128), str(foes), 18, foe_ink.lerp(FlightHud.INK, 0.2))
+		HudPalette.symbol(self, "friend", origin + Vector2(12, 144), 3.5, hud.tone(ally_ink))
+		label_at(self, origin + Vector2(24, 150), "ALLIES", 12, ally_ink)
+		canvas_value(origin + Vector2(24, 171), str(allies), 18, ally_ink.lerp(FlightHud.INK, 0.2))
 		return
 	label_at(self, origin + Vector2(6, 98), "↑↓  HEIGHT", 12, FlightHud.MUTED)
-	for index in 4:
+	for index in RADAR_LEGEND.size():
 		var row := origin + Vector2(11, 111 + index * 18)
-		HudPalette.symbol(self, RADAR_LEGEND[index][0], row, 5.0 if index == 0 else 4.0, hud.tone([FlightHud.AMBER, FlightHud.GREEN, FlightHud.GREEN, FlightHud.RED][index]))
+		var gates := HudPalette.gate_colors(contacts()) if RADAR_LEGEND[index][0] == "gate" else PackedColorArray()
+		if gates.is_empty():
+			HudPalette.symbol(self, RADAR_LEGEND[index][0], row, 5.0 if index == 0 else 4.0, hud.tone([FlightHud.AMBER, FlightHud.GREEN, FlightHud.MUTED, FlightHud.RED][index]))
+		else:
+			for gate in gates.size():
+				gates[gate] = hud.tone(gates[gate])
+			HudPalette.gate_ring(self, row, 4.5, gates)
 		label_at(self, row + Vector2(11, 5), RADAR_LEGEND[index][1], 12, FlightHud.MUTED)
+
+
+## Whether the radar still explains its symbols: during the introductory
+## chapters, which end where the tutorial quickslot bar does.
+func radar_lesson() -> bool:
+	var story := sector.story_state()
+	if AmmoBar.reveal_step < 0:
+		AmmoBar.reveal_step = Story.index(AmmoBar.REVEAL_STEP)
+	return not story.is_empty() and int(story["step"]) < AmmoBar.reveal_step
+
+
+## A height difference, or LEVEL when it rounds to nothing.
+static func height_text(metres: float) -> String:
+	return "LEVEL" if absf(metres) < 0.5 else "%+.0f m" % metres
 
 
 ## Half the chase camera's horizontal field of view, for the radar's view cone.
@@ -949,7 +986,8 @@ func draw_guidance(selected: Dictionary, local: Vector3) -> void:
 		var distance := "%.0f m" % local.length()
 		canvas_value(detail, distance, 18, FlightHud.INK)
 		detail.x += 6 + FlightHud.digits.get_string_size(distance, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	label_at(self, detail, "%+.0f m HEIGHT" % local.y, 13, FlightHud.MUTED)
+	var height := height_text(local.y)
+	label_at(self, detail, height if height == "LEVEL" else height + " HEIGHT", 13, FlightHud.MUTED)
 
 
 func canvas_value(point: Vector2, text: String, pixels: int, color: Color) -> void:
@@ -986,6 +1024,7 @@ func reset_view() -> void:
 	view_pitch = atan2(0.55, 0.7)
 	view_zoom = 1.0
 	view_offset = Vector2.ZERO
+	forget_markers()
 	plot.queue_redraw()
 
 
@@ -1061,78 +1100,230 @@ func plot_floor(position: Vector3) -> Vector2:
 	return plot_point(Vector3(position.x, 0, position.z))
 
 
-func place_plot_label(point: Vector2, caption: String, occupied: Array[Rect2]) -> Rect2:
+## Start again from the true positions, without the last view's choices.
+func forget_markers() -> void:
+	markers.clear()
+	arranged.clear()
+	course_slot = -1
+
+
+## Everything that decides where markers and captions go.
+func chart_state() -> Array:
+	return [plot.view_key(), plot.motion_key(), contact_builds, waypoint_key, map_type_step, plot.size]
+
+
+## Bring markers up to date with the view, at rest. Picking and drawing share
+## this one arrangement, so a click always lands on what is drawn.
+func ensure_markers() -> void:
+	contacts()
+	var state := chart_state()
+	if state != arranged:
+		arranged = state
+		arrange_markers(0.0)
+
+
+## One frame of the same, easing each marker towards its place. Returns whether
+## the chart has to be drawn again; a still chart is not.
+func glide_markers(delta: float) -> bool:
+	contacts()
+	var state := chart_state()
+	if state != arranged:
+		arranged = state
+		settling = SETTLE_SECONDS
+	elif settling <= 0.0:
+		return false
+	settling -= delta
+	var at_once := delta <= 0.0 or markers.items.is_empty() or sector.settings.reduce_motion
+	if not arrange_markers(0.0 if at_once else delta):
+		settling = 0.0
+	return true
+
+
+func arrange_markers(delta: float) -> bool:
+	var keys := {"you": true}
+	var ship := sector.player.position
+	markers.track("you", Markers.YOU, 12.0 + map_type_step * 0.6, plot_point(ship), plot_floor(ship))
+	for contact in contacts():
+		var key: String = contact["key"]
+		var kind := HudPalette.contact_kind(contact)
+		keys[key] = true
+		var rank: int = Markers.WAYPOINT if key == waypoint_key else Markers.GATE if kind == "gate" else Markers.PLACE if contact["ship"] == null else Markers.SHIP
+		markers.track(key, rank, marker_radius(kind, key == waypoint_key), plot_point(contact["position"]), plot_floor(contact["position"]))
+	markers.retain(keys)
+	markers.face = Rect2(Vector2(0, plot_header()), plot.size - Vector2(0, plot_header()))
+	var moving := markers.settle(delta)
+	arrange_labels()
+	return moving
+
+
+## The drawn extent of a chart marker.
+func marker_radius(kind: String, chosen: bool) -> float:
+	var radius := 8.0 + map_type_step * 0.5
+	match kind:
+		"gate": radius = 14.0 + map_type_step * 0.75
+		"base": radius = 12.0 + map_type_step * 0.5
+		"heavy": radius = 11.5 + map_type_step * 0.7
+	return maxf(radius, 16.0 + map_type_step * 0.8) if chosen else radius
+
+
+func marker_point(key: String) -> Vector2:
+	ensure_markers()
+	return markers.by_key[key].point
+
+
+## Caption rows around a marker, nearest first, each with three columns: centred,
+## right and left. Row 0 is beside the marker, so it has no centred column.
+const LABEL_LANES: Array[int] = [0, -1, 1, -2, 2, -3, 3]
+
+
+func label_area() -> Rect2:
 	var top := 43 + map_type_step * 2
-	var bounds := Rect2(Vector2(3, top), plot.size - Vector2(6, top + 3))
-	if not Rect2(Vector2.ZERO, plot.size).has_point(point):
-		return Rect2()
-	var width := ceilf(font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, plot_pixels()).x) + PLOT_INSET * 2
+	return Rect2(Vector2(3, top), plot.size - Vector2(6, top + 3))
+
+
+func label_spot(point: Vector2, width: float, slot: int, bounds: Rect2) -> Rect2:
 	var height := 18.0 + map_type_step * 1.5
 	var gap := PLOT_PICK_RADIUS + map_type_step + 1
-	if width > bounds.size.x:
-		return Rect2()
+	var lane := LABEL_LANES[slot / 3]
 	var center := point.round()
-	var half := floorf(width * 0.5)
-	# Try beside the marker first, then rows above and below a crowded cluster.
+	var row := signi(lane) * (gap + height * 0.5 + (absi(lane) - 1) * (height + 2))
+	var offset: float = [-floorf(width * 0.5), gap, -width - gap][slot % 3]
 	# Clamp horizontally so even a corner marker can use the inward-facing row.
-	for lane: int in [0, -1, 1, -2, 2, -3, 3]:
-		var row := signi(lane) * (gap + height * 0.5 + (absi(lane) - 1) * (height + 2))
-		for offset: float in [-half, gap, -width - gap]:
-			var x := clampf(center.x + offset, bounds.position.x, bounds.end.x - width)
-			var rect := Rect2(x, center.y + row - height * 0.5, width, height)
-			if bounds.encloses(rect) and not occupied.any(func(other: Rect2): return rect.intersects(other)):
-				occupied.append(rect)
-				return rect
-	return Rect2()
+	return Rect2(clampf(center.x + offset, bounds.position.x, bounds.end.x - width), center.y + row - height * 0.5, width, height)
+
+
+## Whether `rect` keeps clear of everything placed so far, and then claims it.
+func claim(rect: Rect2, bounds: Rect2) -> bool:
+	if not bounds.encloses(rect):
+		return false
+	for other in chart_taken:
+		if rect.intersects(other):
+			return false
+	chart_taken.append(rect)
+	return true
+
+
+## `held` accepts only the place the caption already has, so it does not hop
+## between two free places while the view turns.
+func place_label(item: Markers.Marker, caption: String, held: bool) -> bool:
+	if chart_labels.has(item.key) or not Rect2(Vector2.ZERO, plot.size).has_point(item.point):
+		return false
+	var bounds := label_area()
+	var width := ceilf(font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, plot_pixels()).x) + PLOT_INSET * 2
+	if width > bounds.size.x:
+		return false
+	if item.slot >= 0:
+		var kept := label_spot(item.point, width, item.slot, bounds)
+		if claim(kept, bounds):
+			chart_labels[item.key] = kept
+			return true
+	if held:
+		return false
+	for slot in LABEL_LANES.size() * 3:
+		var rect := label_spot(item.point, width, slot, bounds)
+		if claim(rect, bounds):
+			item.slot = slot
+			chart_labels[item.key] = rect
+			return true
+	return false
+
+
+## Captions keep clear of markers, stems and leaders. The waypoint and YOU
+## choose first, then the course distance, then everyone who can stay put.
+func arrange_labels() -> void:
+	chart_labels.clear()
+	chart_taken.clear()
+	for item in markers.items:
+		chart_taken.append(Rect2(item.point, Vector2.ZERO).grow(item.radius if item.key == "you" else PLOT_PICK_RADIUS + map_type_step))
+		chart_taken.append(Rect2(item.ground, Vector2.ZERO).expand(item.anchor).grow(3))
+		if item.displaced():
+			chart_taken.append(Rect2(item.anchor, Vector2.ZERO).expand(item.point).grow(2))
+	if markers.by_key.has(waypoint_key):
+		for contact in contacts():
+			if contact["key"] == waypoint_key:
+				place_label(markers.by_key[waypoint_key], contact["name"], false)
+	place_label(markers.by_key["you"], "YOU", false)
+	place_course_tag()
+	for held: bool in [true, false]:
+		for contact in contacts():
+			place_label(markers.by_key[contact["key"]], contact["name"], held)
+
+
+## The two ends of the course line between the drawn markers; equal without room.
+func course_line() -> PackedVector2Array:
+	var target := destination()
+	var start := markers.by_key["you"].point
+	var finish := markers.by_key[target["key"]].point if markers.by_key.has(target["key"]) else plot_point(target["position"])
+	var clear := (26.0 + map_type_step) * 0.7
+	var length := start.distance_to(finish)
+	if length < clear * 2.6:
+		return PackedVector2Array()
+	var along := (finish - start) / length
+	return PackedVector2Array([start + along * clear, finish - along * clear])
+
+
+func course_caption() -> String:
+	return FlightHud.number(sector.player.position.distance_to(destination()["position"])) + " m"
+
+
+## On the line where it is free, otherwise just beside it.
+func place_course_tag() -> void:
+	course_tag = Rect2()
+	var line := course_line()
+	if line.is_empty():
+		return
+	var pixels := map_pixels(15)
+	var extent := Vector2(FlightHud.digits.get_string_size(course_caption(), HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 12, pixels + 6)
+	var across := (line[1] - line[0]).normalized().orthogonal()
+	var aside := across * (absf(across.x) * extent.x * 0.5 + absf(across.y) * extent.y * 0.5 + 6.0)
+	var bounds := label_area()
+	var slots: Array[int] = []
+	if course_slot >= 0:
+		slots.append(course_slot)
+	slots.append_array(range(COURSE_SHARES.size() * 3))
+	for slot in slots:
+		var side: float = [0.0, 1.0, -1.0][slot / COURSE_SHARES.size()]
+		# A tag on the line needs some of the line left on both sides.
+		if side == 0.0 and line[0].distance_to(line[1]) < extent.x + 12.0:
+			continue
+		var rect := Rect2(line[0].lerp(line[1], COURSE_SHARES[slot % COURSE_SHARES.size()]) + aside * side - extent * 0.5, extent)
+		if claim(rect, bounds):
+			course_slot = slot
+			course_tag = rect
+			return
+
+
+const COURSE_SHARES: Array[float] = [0.5, 0.38, 0.62, 0.26, 0.74]
 
 
 func plot_labels(include_player: bool = false) -> Dictionary[String, Rect2]:
-	var labels: Dictionary[String, Rect2] = {}
-	var player := plot_point(sector.player.position)
-	var occupied: Array[Rect2] = [Rect2(player, Vector2.ZERO).grow(7 + map_type_step)]
-	var entries := contacts()
-	for contact in entries:
-		var position: Vector3 = contact["position"]
-		occupied.append(Rect2(plot_point(position), Vector2.ZERO).grow(PLOT_PICK_RADIUS + map_type_step))
-		# Keep the stem and its ground point readable and clickable too.
-		var ground := plot_floor(position)
-		occupied.append(Rect2(ground, Vector2.ZERO).expand(plot_point(position)).grow(3))
-	# Keep the shared list in its original order (station and gates before ships).
-	for waypoint_pass: bool in [true, false]:
-		for contact in entries:
-			if (contact["key"] == waypoint_key) != waypoint_pass:
-				continue
-			var rect := place_plot_label(plot_point(contact["position"]), contact["name"], occupied)
-			if rect.has_area():
-				labels[contact["key"]] = rect
-		if waypoint_pass:
-			var you := place_plot_label(player, "YOU", occupied)
-			if include_player and you.has_area():
-				labels["you"] = you
+	ensure_markers()
+	if include_player:
+		return chart_labels
+	var labels := chart_labels.duplicate()
+	labels.erase("you")
 	return labels
 
 
 func contact_at(point: Vector2) -> String:
 	if not Rect2(Vector2.ZERO, plot.size).has_point(point):
 		return ""
+	ensure_markers()
 	var nearest := PLOT_PICK_RADIUS + map_type_step
 	var key := ""
-	for contact in contacts():
-		var distance := plot_point(contact["position"]).distance_to(point)
-		if distance < nearest:
+	for item in markers.items:
+		var distance := item.point.distance_to(point)
+		if item.key != "you" and distance < nearest:
 			nearest = distance
-			key = contact["key"]
+			key = item.key
 	if not key.is_empty():
 		return key
-	var labels := plot_labels(true)
-	for label_key: String in labels:
-		if labels[label_key].has_point(point):
+	for label_key: String in chart_labels:
+		if chart_labels[label_key].has_point(point):
 			return "" if label_key == "you" else label_key
-	for contact in contacts():
-		var position: Vector3 = contact["position"]
-		var floor_point := plot_floor(position)
-		if point.distance_to(Geometry2D.get_closest_point_to_segment(point, floor_point, plot_point(position))) <= 5:
-			return contact["key"]
+	for item in markers.items:
+		if item.key != "you" and point.distance_to(Geometry2D.get_closest_point_to_segment(point, item.ground, item.anchor)) <= 5:
+			return item.key
 	return ""
 
 

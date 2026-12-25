@@ -19,6 +19,9 @@ var rail: Control
 var readout: Readout
 var network_readout: Readout
 var hints: Hints
+## The gate run under an arena's short contact list, and what it last showed.
+var arena: VBoxContainer
+var arena_state: Array = []
 var group_rows: Array[VBoxContainer] = []
 var group_counts: Array[Label] = []
 var close_keys: Array[Label] = []
@@ -65,6 +68,44 @@ class ContactRow extends Button:
 		var width := FlightHud.digits.get_string_size(distance, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
 		draw_string(FlightHud.digits, Vector2(size.x - 10 - width, size.y * 0.5 + pixels * 0.34), distance, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels,
 			FlightHud.AMBER if button_pressed else StationUi.MUTED)
+
+
+## One wave of a gate run: its number, the shared icon and the aliens in it.
+class WaveRow extends Control:
+	var number := 1
+	var counts := {}
+	var boss := ""
+	var pixels := 16
+	var done := false
+	var current := false
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var middle := size.y * 0.5
+		var baseline := middle + pixels * 0.34
+		var final := counts.has(boss)
+		if current:
+			draw_rect(Rect2(Vector2.ZERO, size), Color(StationUi.AMBER, 0.12))
+			draw_rect(Rect2(0, 0, 3, size.y), StationUi.AMBER)
+		draw_line(Vector2(0, size.y - 1), Vector2(size.x, size.y - 1), StationUi.LINE)
+		draw_string(FlightHud.digits, Vector2(12, baseline), "%d" % number, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, StationUi.AMBER if current else StationUi.MUTED)
+		var left := 23.0 + pixels
+		if done:
+			draw_polyline(PackedVector2Array([Vector2(left - 5, middle), Vector2(left - 1, middle + 4), Vector2(left + 6, middle - 5)]), FlightHud.GREEN, 2.0, true)
+		else:
+			HudPalette.symbol(self, "heavy" if final else "hostile", Vector2(left, middle), 4.5 if final else 5.0, FlightHud.RED)
+		var words := PackedStringArray()
+		for kind: String in counts:
+			words.append(kind if counts[kind] == 1 else "%s ×%d" % [kind, counts[kind]])
+		var room := size.x - left - 18
+		var text := ", ".join(words)
+		var line := TextLine.new()
+		line.add_string(text, StationUi.FONT, FlightHud.fit_font(StationUi.FONT, text, pixels, room))
+		line.width = room
+		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		line.draw(get_canvas_item(), Vector2(left + 16, middle - line.get_size().y * 0.5), StationUi.MUTED if done else FlightHud.INK)
 
 
 ## One quiet line of input hints: a key cap and what it does.
@@ -201,13 +242,22 @@ func build_sector(tabs: TabContainer) -> void:
 	navigation.contact_list = VBoxContainer.new()
 	navigation.contact_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	navigation.contact_list.add_theme_constant_override("separation", 14)
-	scroll.add_child(navigation.contact_list)
+	# The figures end at the right edge; keep them off a visible scrollbar.
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(margin)
+	margin.add_child(navigation.contact_list)
+	var bar := scroll.get_v_scroll_bar()
+	bar.visibility_changed.connect(func(): margin.add_theme_constant_override("margin_right", 8 if bar.visible else 0))
 	for group in GROUPS:
 		var block := VBoxContainer.new()
 		block.add_theme_constant_override("separation", 0)
 		navigation.contact_list.add_child(block)
 		group_counts.append(UiKit.section(block, group))
 		group_rows.append(block)
+	arena = VBoxContainer.new()
+	arena.add_theme_constant_override("separation", 14)
+	navigation.contact_list.add_child(arena)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 10)
@@ -269,10 +319,9 @@ func size_contact(button: Button) -> void:
 
 
 ## A short list has room for taller rows.
-func row_height() -> float:
+func row_height(count := navigation.contacts().size(), taken := 40.0 + 40.0 * GROUPS.size()) -> float:
 	var least := 28.0 + navigation.map_type_step * 2
-	var room := rail.size.y - 40.0 - 40.0 * GROUPS.size()
-	return clampf(floorf(room / maxi(navigation.contacts().size(), 1)), least, least * 1.25)
+	return clampf(floorf((rail.size.y - taken) / maxi(count, 1)), least, least * 1.25)
 
 
 ## The parts that depend only on the open tab, the sector and the bindings.
@@ -280,8 +329,9 @@ func refresh_frame() -> void:
 	var tab := navigation.tabs.current_tab
 	var map := navigation.sector.map_id
 	navigation.reset_button.visible = tab == 0
-	StationUi.set_text(title, [SectorMaps.MAPS[map]["name"].get_slice(" / ", 1).to_upper(), "STAR SYSTEM", "RECLAMATION SURVEYS"][tab])
-	StationUi.set_text(kicker, "NAVIGATION  /  " + SectorMaps.code(map) if tab == 0 else "NAVIGATION")
+	# The title repeats its tab; the line above it says where the pilot is.
+	StationUi.set_text(title, TITLES[tab])
+	StationUi.set_text(kicker, "%s  /  %s" % [SectorMaps.code(map), SectorMaps.MAPS[map]["name"].get_slice(" / ", 1).to_upper()])
 	var keys := [GameSettings.binding_text("sector_map"), GameSettings.binding_text("pause_game")]
 	for index in 2:
 		StationUi.set_text(close_keys[index], keys[index].to_upper())
@@ -293,8 +343,7 @@ func refresh_frame() -> void:
 			hints.entries = [["CLICK", "Plot the next gate"], ["ARROWS", "Choose a sector"], ["ENTER", "Plot"]]
 			hints.note = "Fly within %d m of a gate to jump" % SectorMaps.JUMP_RADIUS
 		2:
-			hints.entries = [["cruise", "Cruise"], ["autopilot", "Autopilot"], ["relay_jump", "Local relay"], ["field_journal", "Journal"]].map(
-				func(entry: Array): return [GameSettings.binding_text(entry[0]).to_upper(), entry[1]])
+			hints.entries = [["CLICK", "Open a record"], ["ARROWS", "Choose a record"], ["ENTER", "Open"]]
 			hints.note = "Two records in a sector reveal a search area"
 
 
@@ -350,12 +399,61 @@ func refresh_rows() -> void:
 		row.set_pressed_no_signal(contact["key"] == navigation.waypoint_key)
 
 
+## An arena lists one gate and whatever the wave holds. Its gate's own waves
+## fill the rest of the rail: what comes, how far the run is and who ends it.
+func refresh_arena() -> void:
+	var map := navigation.sector.map_id
+	var gate := GalaxyGates.for_map(map)
+	arena.visible = not gate.is_empty()
+	var run := navigation.sector.session.combat.gate_summary
+	var live: bool = arena.visible and run.get("active", false) and int(run.get("map", -1)) == map
+	var state := [gate, live, run.get("wave", 0) if live else 0, run.get("phase", "") if live else "", run.get("lives", 0) if live else 0, navigation.map_type_step, rail.size.y]
+	if state == arena_state:
+		return
+	arena_state = state
+	for child in arena.get_children():
+		arena.remove_child(child)
+		child.queue_free()
+	if gate.is_empty():
+		return
+	var definition := GalaxyGates.info(gate)
+	var pixels := navigation.map_pixels(16)
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 2)
+	arena.add_child(block)
+	UiKit.section(block, "Gate run")
+	UiKit.stat(block, "Boss", definition["boss"], FlightHud.RED, pixels)
+	UiKit.stat(block, "Lives", str(state[4] if live else definition["lives"]), FlightHud.INK, pixels)
+	UiKit.stat(block, "Reward", UiKit.credits(definition["reward"]["credits"]), FlightHud.AMBER, pixels)
+	block = VBoxContainer.new()
+	block.add_theme_constant_override("separation", 0)
+	arena.add_child(block)
+	var waves: Array = definition["waves"]
+	var reached: int = state[2]
+	var cleared: int = waves.size() if state[3] == "victory" else reached - 1 if state[3] == "fighting" else reached
+	UiKit.section(block, "Waves", "%d / %d" % [reached, waves.size()] if live else str(waves.size()))
+	# Beside the gate, the run's figures and the closing note.
+	var height := row_height(waves.size(), 250.0 + navigation.map_type_step * 10)
+	for index in waves.size():
+		var row := WaveRow.new()
+		row.number = index + 1
+		row.pixels = pixels
+		row.boss = definition["boss"]
+		row.counts = GalaxyGates.wave_counts(gate, index, 1)
+		row.done = index < cleared
+		row.current = live and state[3] == "fighting" and index == reached - 1
+		row.custom_minimum_size.y = height
+		block.add_child(row)
+	StationUi.text(arena, "Counts for one pilot. More pilots draw larger waves.", navigation.map_pixels(14), StationUi.MUTED)
+
+
 func highlight(key: String) -> void:
 	navigation.plot.listed_key = key
 
 
 func refresh_sector() -> void:
 	refresh_rows()
+	refresh_arena()
 	var sector := navigation.sector
 	var room := Sector.flight_radius(sector.map_id) - sector.player.position.distance_to(SectorMaps.origin(sector.map_id))
 	if room > 0.0:
@@ -377,7 +475,7 @@ func describe(contact: Dictionary) -> void:
 	var kind := HudPalette.contact_kind(contact)
 	var offset: Vector3 = contact["position"] - sector.player.position
 	var figures: Array = [["DISTANCE", FlightHud.number(offset.length()) + " m"],
-		["HEIGHT", ("+" if offset.y >= 0.5 else "-" if offset.y <= -0.5 else "") + FlightHud.number(roundf(absf(offset.y))) + " m"]]
+		["HEIGHT", "LEVEL" if absf(offset.y) < 0.5 else ("+" if offset.y > 0.0 else "-") + FlightHud.number(roundf(absf(offset.y))) + " m"]]
 	var name := (contact["name"] as String).trim_prefix("Objective: ")
 	var type := ""
 	var note := ""
@@ -389,7 +487,7 @@ func describe(contact: Dictionary) -> void:
 			var map := int(key.trim_prefix("gate"))
 			type = "GALAXY GATE" if GalaxyGates.is_arena(map) else "ARENA EXIT" if GalaxyGates.is_arena(sector.map_id) else "GATE"
 			name = SectorMaps.MAPS[map]["name"].replace(" / ", "  ")
-			note = "%s. Press %s within %d m to jump." % ["Home station" if map == 0 else Network.enemies(map), GameSettings.binding_text("jump_gate"), SectorMaps.JUMP_RADIUS]
+			note = "%s. %s jumps within %d m." % ["Home station" if map == 0 else Network.enemies(map), GameSettings.binding_text("jump_gate"), SectorMaps.JUMP_RADIUS]
 			if map != 0:
 				figures.append(["THREAT", Network.threat(map), FlightHud.RED])
 		"hostile", "heavy":
