@@ -10,6 +10,8 @@ extends "res://tests/encounter_test.gd"
 ## --ui-vision=1|2      a color-vision palette with symbols on the maps
 
 const OUTPUT := "res://build/validation/interface"
+const ENCOUNTERS := ["arrival-title", "arrival-title-reduced", "arrival-title-home-reduced", "arrival-title-m5",
+		"combat-hud", "combat-hud-stacked", "gate-arena", "gate-arena-sealed", "rescue"]
 
 var tag := "review"
 var pixels := Vector2i(1920, 1080)
@@ -130,7 +132,7 @@ func run() -> void:
 		if not starter:
 			write_pilot()
 		await tour_console()
-	if part in ["", "maps"]:
+	if part in ["", "maps"] or (part == "flight" and any(ENCOUNTERS)):
 		await tour_maps()
 	print("Interface gallery: %d checks, %d failed" % [checks, failures])
 	quit(0 if failures == 0 else 1)
@@ -153,10 +155,16 @@ func tour_console() -> void:
 	await wait(1.0)
 	if part != "flight":
 		await tour_pages(menu)
+		# A filtered tour may visit every station page in one frame. Let
+		# outstanding station requests finish before launch is available.
+		limit = Time.get_ticks_msec() + 15000
+		while sector.session.combat.station_pending and Time.get_ticks_msec() < limit:
+			await process_frame
 	sector.session.launch()
 	limit = Time.get_ticks_msec() + 15000
 	while sector.preflight and Time.get_ticks_msec() < limit:
 		await process_frame
+	check(not sector.preflight, "The review pilot launched before the flight captures")
 	await capture("launch", 0.4)
 	if part != "menus":
 		await tour_flight(menu)
@@ -194,10 +202,50 @@ func tour_pages(menu: MainMenu) -> void:
 	var board := sector.hud.quests
 	board.show_story()
 	await capture("quests-story")
+	if not starter and wanted("quests-last-light"):
+		var inventory := sector.session.combat.inventory
+		var saved: Dictionary = inventory["story"]
+		inventory["story"] = {"step": Story.index("old_orders"), "progress": 0}
+		board.show_story()
+		await capture("quests-last-light")
+		check(board.location_chip.text.begins_with("M5 ") and board.story_portrait.texture == StorySites.portrait("vale"), "Last Light has Ana Vale's portrait and chart code")
+		inventory["story"] = saved
+		board.show_story()
 	board.filter_contracts(false)
 	await capture("quests-contracts")
+	if wanted("quests-contracts"):
+		var preview := board.contract_preview.viewport
+		var stretch := Vector2(pixels) / root.get_visible_rect().size
+		var display_size := board.preview_slot.size * board.preview_slot.get_global_transform_with_canvas().get_scale() * stretch
+		check(Vector2(preview.size).distance_to(display_size) < 2, "Expected hunt target at %s screen pixels, got %s" % [display_size, preview.size])
+		var aa := RenderPipeline.preview_msaa(board.get_viewport())
+		check(preview.msaa_3d == (Viewport.MSAA_DISABLED if aa == Viewport.MSAA_DISABLED else Viewport.MSAA_4X), "The hunt target respects graphics quality")
+		for entry: QuestBoard.Entry in board.contract_choices.values():
+			if not board.story_scroll.get_global_rect().intersects(entry.get_global_rect()):
+				continue
+			check(entry.still != null and entry.still.render_target_update_mode in [SubViewport.UPDATE_ONCE, SubViewport.UPDATE_DISABLED], "Hunt cards reuse a still frame")
+	board.filter_contracts(true)
+	await capture("quests-my-hunts")
+	board.filter_contracts(false)
+	board.select_contract("heavy")
+	await capture("quests-heavy")
+	for offer: String in board.contract_choices:
+		if offer in ["scout", "sentinel", "heavy"] or not wanted("quests-" + offer):
+			continue
+		board.select_contract(offer)
+		var row := board.contract_choices[offer]
+		board.story_scroll.ensure_control_visible(row)
+		await capture("quests-" + offer)
+		check(row.still != null and board.location_chip.text.begins_with(HuntingContracts.sector_code(offer) + " "), "The %s hunt has a thumbnail and sector" % offer)
+	board.select_contract("scout")
 	board.side.open()
+	if wanted("quests-side"):
+		await process_frame
+		await process_frame
 	await capture("quests-side")
+	if wanted("quests-side"):
+		check(board.contract_preview.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "A hidden hunt target stops rendering")
+		check(board.story_scroll.get_v_scroll_bar().max_value <= maxf(board.story_scroll.size.y, board.offers.get_combined_minimum_size().y) + 1, "The side list clears the previous hunt scroll range")
 	board.show_story()
 	menu.select_page("shop")
 	await capture("shop-weapons")
@@ -248,10 +296,15 @@ func tour_pages(menu: MainMenu) -> void:
 	await capture("foundry-forecast")
 	menu.select_page("research")
 	await capture("research")
+	sector.research_menu.selected = "shield_capacitors"
+	await capture("research-capacitors")
+	sector.research_menu.selected = "reinforced_plating"
 	menu.select_page("gates")
 	for gate: String in sector.gate_menu.tabs:
 		sector.gate_menu.select(gate)
 		await capture("gates-" + gate)
+	if any(["gates-open", "gates-running"]):
+		await gate_run_states()
 	menu.select_page("settings")
 	var tabs := sector.settings_menu.tabs
 	for index in tabs.get_tab_count():
@@ -263,6 +316,25 @@ func tour_pages(menu: MainMenu) -> void:
 	menu.select_page("connection")
 	await capture("connection")
 	menu.show_home()
+
+
+## Stage the client summary only. The offline pilot keeps their actual parts and operation.
+func gate_run_states() -> void:
+	var combat := sector.session.combat
+	var saved := combat.gate_summary
+	var gate: String = GalaxyGates.ORDER[0]
+	var definition := GalaxyGates.info(gate)
+	sector.gate_menu.select(gate)
+	combat.gate_summary = {
+		"active": true, "gate": gate, "map": definition.map, "open": true, "phase": "waiting",
+		"wave": 0, "waves": definition.waves.size(), "lives": definition.lives, "entered": false,
+		"builder": "Pilot 01", "pilots": 0, "countdown": GalaxyGates.FIRST_WAVE_DELAY,
+		"paused": true, "received": Time.get_ticks_msec(),
+	}
+	await capture("gates-open")
+	combat.gate_summary.merge({"phase": "fighting", "wave": 3, "pilots": 2, "countdown": -1.0, "paused": false}, true)
+	await capture("gates-running")
+	combat.gate_summary = saved
 
 
 func tour_flight(menu: MainMenu) -> void:
@@ -290,6 +362,7 @@ func tour_flight(menu: MainMenu) -> void:
 	navigation.close_overview()
 	await wait(0.2)
 	sector.hud.layout.set_editing(true)
+	check(sector.hud.layout.editing, "The HUD editor opened in flight")
 	await capture("hud-editor")
 	sector.hud.layout.set_editing(false)
 
@@ -313,8 +386,13 @@ func tour_maps() -> void:
 	options.symbols = options.vision > 0
 	HudPalette.apply(options)
 	for map: int in SectorMaps.MAPS:
+		if part == "flight":
+			break
 		var code := SectorMaps.code(map).to_lower()
-		if not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code, "map-hover-" + code, "map-route-" + code, "map-rift-" + code]):
+		var bright := "flight-hud-" + code
+		var backdrop := map in [0, 1, 3] and wanted(bright)
+		var last_light := map == 3 and wanted("gate-prompt-m4-to-m5")
+		if not last_light and not backdrop and not any(["map-local-" + code, "gate-prompt-" + code, "map-network-" + code, "map-hover-" + code, "map-route-" + code, "map-rift-" + code]):
 			continue
 		sector.set_paused(false)
 		sector.player.map_id = map
@@ -331,8 +409,23 @@ func tour_maps() -> void:
 		navigation.waypoint_key = "gate%d" % destination
 		navigation.manual_waypoint = true
 		sector.toast_time = 0.0
+		await process_frame
+		await process_frame
 		sector.hud.intro_time = FlightHud.INTRO_TIME
-		await capture("gate-prompt-" + code, 1.2)
+		sector.hud.arrival.age = sector.hud.arrival.TITLE_TIME
+		await capture("gate-prompt-" + code, 0.6)
+		if backdrop:
+			sector.player.position = gate + (origin - gate).normalized() * 430.0
+			sector.player.look_at(gate if map != 1 else origin)
+			await capture(bright)
+		if last_light:
+			gate = SectorMaps.gate_position(map, SectorMaps.LAST_LIGHT)
+			sector.player.position = gate + (origin - gate).normalized() * 44.0
+			sector.player.look_at(gate)
+			navigation.waypoint_key = "gate%d" % SectorMaps.LAST_LIGHT
+			await capture("gate-prompt-m4-to-m5")
+			check(sector.hud.arrival.destination == SectorMaps.LAST_LIGHT and sector.hud.arrival.prompt_rect.has_area(), "The M4 gate offers Last Light")
+			navigation.waypoint_key = "gate%d" % destination
 		sector.player.position = origin + Vector3(300, 60, 420)
 		sector.player.look_at(origin)
 		await wait(0.2)
@@ -344,6 +437,8 @@ func tour_maps() -> void:
 		if any(["map-hover-" + code, "map-route-" + code, "map-rift-" + code]):
 			await tour_map_states(navigation, code)
 		navigation.close_overview()
+	if any(ENCOUNTERS):
+		await tour_encounters()
 	sector.queue_free()
 	await process_frame
 
@@ -364,3 +459,94 @@ func tour_map_states(navigation: FlightNavigation, code: String) -> void:
 	navigation.plot.hovered_key = foes[-1]["key"] if not foes.is_empty() else ""
 	await capture("map-hover-" + code)
 	navigation.plot.hovered_key = ""
+
+
+func tour_encounters() -> void:
+	var player := sector.player
+	var hud := sector.hud
+	sector.set_paused(false)
+	player.map_id = 0
+	sector.activate_map(0)
+	player.position = Sector.SPAWN_POSITION
+	await process_frame
+	await process_frame
+	sector.toast_time = 0.0
+	var fov := player.camera.fov
+	for enemy: Alien in sector.world_aliens.values():
+		enemy.set_physics_process(false)
+	if any(["combat-hud", "combat-hud-stacked", "rescue"]):
+		var enemy := sector.aliens[1]
+		player.position = Vector3(500, 350, 600)
+		enemy.position = player.position + Vector3(14, 5, -78)
+		player.look_at(enemy.position + Vector3(-30, -14, 0))
+		enemy.look_at(player.position)
+		sector.select_target(enemy)
+		sector.auto_fire = true
+		player.shield = 0.0
+		player.hull = player.max_hull * 0.24
+		sector.cargo = {"prometium": sector.cargo_capacity}
+		await wait(1.5)
+		enemy.take_damage(player.laser_damage, player)
+		SectorVisuals.laser(sector, player.global_position, enemy.global_position, false)
+		await capture("combat-hud", 0.12)
+		if wanted("combat-hud-stacked"):
+			# Check the two alerts together on a pilot's centered notification stack.
+			var options := AccessibilityOptions.new()
+			options.symbols = true
+			options.vision = HudPalette.RED_GREEN
+			HudPalette.apply(options)
+			hud.layout.entries["context"] = {"position": Vector2(0.5, 0.31), "scale": 0.85}
+			await capture("combat-hud-stacked")
+			hud.layout.entries.erase("context")
+			HudPalette.apply(sector.settings.accessibility)
+		sector.select_target(null)
+		sector.auto_fire = false
+		sector.cargo.clear()
+		player.alive = false
+		sector.player_respawn = Sector.RESPAWN_SECONDS * 0.6
+		await capture("rescue")
+		player.reset_health()
+		sector.objective_stage = 1
+		await process_frame
+		await process_frame
+	for label: String in ["arrival-title", "arrival-title-reduced", "arrival-title-home-reduced", "arrival-title-m5"]:
+		if not wanted(label):
+			continue
+		var source := 3 if label.ends_with("m5") else (1 if label.contains("home") else 0)
+		player.map_id = source
+		sector.activate_map(source)
+		await process_frame
+		await process_frame
+		var reduced := sector.settings.reduce_motion
+		sector.settings.reduce_motion = label.ends_with("reduced")
+		player.map_id = SectorMaps.LAST_LIGHT if source == 3 else 1 - source
+		player.position = SectorMaps.arrival(player.map_id, source)
+		sector.session.finish_local_jump()
+		player.camera.fov = fov
+		await wait(1.4)
+		hud.arrival.age = hud.arrival.TITLE_TIME * 0.5
+		await capture(label, 0.05)
+		check(hud.arrival.title_rect.has_area() and hud.arrival.progress == 0, "Arrival occupies its own moment in " + label)
+		sector.settings.reduce_motion = reduced
+		player.map_id = 0
+		sector.activate_map(0)
+		await process_frame
+		await process_frame
+	if any(["gate-arena", "gate-arena-sealed"]):
+		var gate := GalaxyGates.info("vashar")
+		player.map_id = gate["map"]
+		player.position = SectorMaps.arrival(player.map_id, 0)
+		sector.session.finish_local_jump()
+		player.camera.fov = fov
+		var run := {"active": true, "gate": "vashar", "map": player.map_id, "phase": "interval",
+				"wave": 2, "waves": gate["waves"].size(), "lives": gate["lives"],
+				"countdown": GalaxyGates.WAVE_DELAY, "received": Time.get_ticks_msec()}
+		sector.session.combat.gate_summary = run
+		await capture("gate-arena", 4.5)
+		run["phase"] = "fighting"
+		run["wave"] = 3
+		run["countdown"] = -1.0
+		sector.session.prompt_after = 0
+		hud.arrival.age = hud.arrival.TITLE_TIME
+		await capture("gate-arena-sealed")
+		sector.session.combat.gate_summary = {}

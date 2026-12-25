@@ -479,7 +479,8 @@ func run() -> void:
 	await click_control(pilot, menu.tabs[menu.selected])
 	check(pressed_tabs.call() == [menu.selected], "Clicking the selected gate tab keeps it highlighted")
 	await click_control(pilot, menu.tabs[KORRATH])
-	check(menu.selected == KORRATH and pressed_tabs.call() == [KORRATH] and menu.title.text == "KORRATH GATE", "Clicking another gate tab moves the highlight")
+	check(menu.selected == KORRATH and pressed_tabs.call() == [KORRATH] and menu.title.text == GalaxyGates.info(KORRATH)["name"] and menu.hero.picture == UiKit.sector_art(GalaxyGates.info(KORRATH)["map"]), "Clicking another gate tab moves the highlight")
+	check(menu.hero.get_global_rect().encloses(menu.ring.get_global_rect()), "Parts ring fits inside the arena plate")
 	var korrath_stock := "%d / 24" % saved(server, pilot, KORRATH)["parts"]
 	check(menu.parts_label.text == korrath_stock and menu.run_label.text.contains("VASHAR GATE OPEN") and menu.assemble_button.disabled,
 		"The selected gate shows its own cost while the open run stays visible")

@@ -106,7 +106,7 @@ func run() -> void:
 	check(sector.hud.quests.contract_selected.is_empty() and sector.hud.quests.contract_empty.visible and not sector.hud.quests.contract_accept.visible, "Empty active tab has no actionable selection")
 	sector.hud.quests.contract_tabs[0].pressed.emit()
 	await click_button(sector.hud.quests.contract_choices["heavy"])
-	check(sector.active_contracts.is_empty() and sector.hud.quests.contract_selected == "heavy" and sector.hud.quests.contract_reward.text == "Reward    30,000 CR   +   4 RP", "Selecting a hunt only changes briefing and reward, without accepting")
+	check(sector.active_contracts.is_empty() and sector.hud.quests.contract_selected == "heavy" and sector.hud.quests.contract_reward.text == "30,000 CR     4 RP" and sector.hud.quests.contract_objective.text == "Destroy 1 Heavy", "Selecting a hunt only changes briefing and reward, without accepting")
 	sector.hud.quests.contract_choices["scout"].grab_focus()
 	await press(KEY_ENTER)
 	check(sector.hud.quests.contract_selected == "scout", "Keyboard activation selects a hunt without accepting it")
@@ -137,7 +137,7 @@ func run() -> void:
 	sector.hud.quests.select_contract("heavy")
 	check(not sector.hud.quests.contract_abandon.disabled, "A full board still lets pilots abandon an active hunt")
 	sector.hud.quests.contract_tabs[1].pressed.emit()
-	check(sector.hud.quests.contract_slots.text == "3 / 3 active", "Board reports concurrent hunt capacity")
+	check(sector.hud.quests.contract_slots.text == "3 / 3 active hunts", "Board reports concurrent hunt capacity")
 	# Saved runs can retain different terms from the current offer catalog.
 	var original: Dictionary = sector.active_contracts["heavy"].duplicate()
 	sector.active_contracts["heavy"]["required"] = 4
@@ -145,20 +145,25 @@ func run() -> void:
 	sector.active_contracts["heavy"]["research"] = 7
 	sector.active_contracts["heavy"]["progress"] = 2
 	sector.hud.quests.update_contract_panel()
-	check(sector.hud.quests.contract_progress.value == 2 and sector.hud.quests.contract_progress.max_value == 4 and sector.hud.quests.contract_reward.text == "Reward    321 CR   +   7 RP", "Detail view uses accepted progress, objective and reward terms")
+	check(sector.hud.quests.contract_progress.share == 0.5 and sector.hud.quests.contract_progress.steps == 4 and sector.hud.quests.contract_reward.text == "321 CR     7 RP", "Detail view uses accepted progress, objective and reward terms")
 	sector.active_contracts["heavy"]["progress"] = 4
 	sector.hud.quests.update_contract_panel()
-	check("Reward pending" in sector.hud.quests.contract_choices["heavy"].text and "wallet full" in sector.hud.quests.contract_reward.text, "Completed pending reward remains visible and cannot be reaccepted")
+	check(sector.hud.quests.contract_choices["heavy"].state.text == "REWARD PENDING" and "wallet full" in sector.hud.quests.contract_reward.text, "Completed pending reward remains visible and cannot be reaccepted")
 	sector.active_contracts["heavy"] = original
 	sector.hud.quests.update_contract_panel()
 	var position := sector.player.position
 	sector.player.position = Vector3(1000, 0, 0)
 	sector.hud.quests.update_contract_panel()
-	check(sector.hud.quests.contract_abandon.disabled and sector.hud.quests.contract_status.visible, "Live station restrictions disable the action with an explanation")
+	check(not sector.hud.quests.contract_abandon.disabled and not sector.hud.quests.contract_status.visible, "Active hunts can be abandoned away from the outpost")
+	sector.player.alive = false
+	sector.hud.quests.update_contract_panel()
+	check(sector.hud.quests.contract_abandon.disabled and sector.hud.quests.contract_status.visible
+		and sector.hud.quests.contract_status.text == "Wait for rescue.", "Awaiting rescue disables the action with an explanation")
+	sector.player.alive = true
 	if rendered:
 		await process_frame
 		await process_frame
-		check(sector.hud.quests.get_global_rect().end.y <= 600, "Station restriction explanation fits the minimum window")
+		check(sector.hud.quests.get_global_rect().end.y <= 600, "Hunt controls fit the minimum window away from the outpost")
 	sector.player.position = position
 	sector.hud.quests.update_contract_panel()
 	await snapshot("contracts-02-accepted")

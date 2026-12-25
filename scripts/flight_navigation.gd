@@ -39,6 +39,14 @@ var view_yaw: float = -0.55
 var view_pitch: float = atan2(0.55, 0.7)
 var view_zoom: float = 1.0
 var view_offset := Vector2.ZERO
+## The opening view of the chart, under the pilot's own zoom and pan: the
+## middle of what is listed, relative to the sector, and its enlargement over
+## the full flight limit. Fixed while the map is open, so moving ships do not
+## make it breathe.
+var frame_center := Vector3.ZERO
+var frame_zoom := 1.0
+var frame_points := PackedVector3Array()
+var frame_map := -1
 ## The view angles as a rotation, rebuilt when they change.
 var view_basis := Basis.IDENTITY
 var view_angles := Vector2.INF
@@ -359,6 +367,7 @@ func open_overview(show_journal: bool = false) -> void:
 		tabs.current_tab = 0
 	overview.show()
 	layout_overview()
+	hold_frame()
 	update_contacts()
 	if show_journal:
 		journal.rows[Expedition.HUB].grab_focus()
@@ -952,26 +961,74 @@ func plot_point(location: Vector3) -> Vector2:
 		view_angles = Vector2(view_yaw, view_pitch)
 		view_basis = Basis(Vector3.RIGHT, view_pitch) * Basis(Vector3.UP, view_yaw)
 	var limit := Sector.flight_radius(sector.map_id)
-	var rotated := view_basis * (location - SectorMaps.origin(sector.map_id)) / limit
+	var rotated := view_basis * (location - SectorMaps.origin(sector.map_id) - frame_center) / limit
 	# The near side of the disc opens towards the viewer.
 	var depth := 1.0 / maxf(1.0 - rotated.z / PLOT_LENS, 0.25)
-	return plot.size * 0.5 + view_offset + Vector2(rotated.x, -rotated.y) * (depth * plot_radius() * view_zoom)
+	return plot.size * 0.5 + view_offset + Vector2(rotated.x, -rotated.y) * (depth * plot_radius() * frame_zoom * view_zoom)
 
 
+## Out to the whole flight limit, in to three times the opening view.
 func zoom_plot(point: Vector2, factor: float) -> void:
-	var next_zoom := clampf(view_zoom * factor, 0.6, 3.0)
+	var next_zoom := clampf(view_zoom * factor, 0.6 / frame_zoom, 3.0)
 	# Keep the position under the cursor stable while zooming.
 	view_offset = point - plot.size * 0.5 - (point - plot.size * 0.5 - view_offset) * (next_zoom / view_zoom)
 	view_zoom = next_zoom
 	plot.queue_redraw()
 
 
+## Back to the opening view.
 func reset_view() -> void:
+	if frame_map != sector.map_id:
+		frame_points.clear()
+		frame_center = Vector3.ZERO
+		frame_zoom = 1.0
 	view_yaw = -0.55
 	view_pitch = atan2(0.55, 0.7)
 	view_zoom = 1.0
 	view_offset = Vector2.ZERO
 	plot.queue_redraw()
+
+
+## Open on what the list holds now, and keep that frame until the map closes.
+func hold_frame() -> void:
+	frame_map = sector.map_id
+	frame_points.clear()
+	var origin := SectorMaps.origin(sector.map_id)
+	var spots: Array[Vector3] = [sector.player.position]
+	for contact in contacts():
+		spots.append(contact["position"])
+	for spot in spots:
+		frame_points.append(spot - origin)
+		frame_points.append(Vector3(spot.x - origin.x, 0, spot.z - origin.z))
+	reset_view()
+	fit_frame()
+
+
+## Center and enlarge the held frame until it fills the chart at the default
+## angles, with room for names. Runs again when the chart changes size.
+func fit_frame() -> void:
+	var view := [view_yaw, view_pitch, view_zoom, view_offset]
+	frame_center = Vector3.ZERO
+	frame_zoom = 1.0
+	if frame_points.is_empty() or plot.size.x < 200.0 or plot.size.y < 150.0:
+		return
+	reset_view()
+	var limit := Sector.flight_radius(sector.map_id)
+	var origin := SectorMaps.origin(sector.map_id)
+	var margin := Vector2(plot.size.x * 0.13, 30.0 + map_type_step * 1.5)
+	var room := Rect2(margin.x, plot_header() + margin.y, plot.size.x - margin.x * 2.0, plot.size.y - plot_header() - margin.y * 2.0)
+	# The perspective shifts with the center, so settle in a few steps.
+	for step in 8:
+		var box := Rect2(plot_point(origin + frame_points[0]), Vector2.ZERO)
+		for point in frame_points:
+			box = box.expand(plot_point(origin + point))
+		var miss := box.get_center() - room.get_center()
+		frame_center += view_basis.inverse() * Vector3(miss.x, -miss.y, 0) * (limit / (plot_radius() * frame_zoom))
+		frame_zoom = clampf(frame_zoom * minf(room.size.x / maxf(box.size.x, 1.0), room.size.y / maxf(box.size.y, 1.0)), 1.0, maxf(1.0, limit / FRAME_LEAST))
+	view_yaw = view[0]
+	view_pitch = view[1]
+	view_zoom = view[2]
+	view_offset = view[3]
 
 
 # Reserve the full pick radius even before hover so the highlight never moves a label.
@@ -980,6 +1037,8 @@ const PLOT_PICK_RADIUS := 16.0
 
 ## Viewing distance of the chart, in sector radii.
 const PLOT_LENS := 3.4
+## The opening view never closes in further than this many metres around.
+const FRAME_LEAST := 1000.0
 const PLOT_INSET := 6.0
 
 

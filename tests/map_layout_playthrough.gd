@@ -94,6 +94,26 @@ func check_plot_clearance(navigation: FlightNavigation) -> void:
 			check(navigation.contact_at(point) == ("" if key == "you" else key), "%s picks consistently across its caption" % key)
 
 
+## The map opens on what is listed, and holds that frame while ships move.
+func check_opening_frame(navigation: FlightNavigation) -> void:
+	var chart := Rect2(Vector2(0, navigation.plot_header()), navigation.plot.size - Vector2(0, navigation.plot_header()))
+	var spots: Array = navigation.contacts().map(func(contact: Dictionary): return navigation.plot_point(contact["position"]))
+	spots.append(navigation.plot_point(sector.player.position))
+	check(navigation.view_zoom == 1.0 and navigation.view_offset.is_zero_approx(), "The chart opens at 100%")
+	check(spots.all(func(at: Vector2): return chart.has_point(at)), "Every listed contact opens inside the chart")
+	var closest := maxf(1.0, Sector.flight_radius(sector.map_id) / navigation.FRAME_LEAST)
+	check(navigation.frame_zoom >= 1.0 and navigation.frame_zoom <= closest, "The opening frame stays between its closest view and the flight limit")
+	var station := navigation.plot_point(Sector.STATION_POSITION)
+	var home := sector.aliens[4].position
+	sector.aliens[4].position += Vector3(900, 0, 900)
+	navigation.update_contacts()
+	check(navigation.plot_point(Sector.STATION_POSITION).is_equal_approx(station), "A moving ship does not shift the frame")
+	navigation.reset_view()
+	check(navigation.plot_point(Sector.STATION_POSITION).is_equal_approx(station), "Reset view returns to the opening frame")
+	sector.aliens[4].position = home
+	navigation.update_contacts()
+
+
 func check_crowded_outpost(navigation: FlightNavigation) -> void:
 	var previous := navigation.waypoint_key
 	var first := sector.aliens[0].position
@@ -102,14 +122,14 @@ func check_crowded_outpost(navigation: FlightNavigation) -> void:
 	# Put two markers directly over the original upper-right Outpost caption.
 	navigation.view_yaw = 0
 	navigation.view_pitch = 0
-	var scale := navigation.plot_radius() / Sector.MAP_RADIUS
+	var scale := navigation.plot_radius() * navigation.frame_zoom / Sector.MAP_RADIUS
 	sector.aliens[0].position = Sector.STATION_POSITION + Vector3(22, 9, 0) / scale
 	sector.aliens[2].position = Sector.STATION_POSITION + Vector3(52, 14, 0) / scale
 	check(navigation.plot_labels().has("station"), "Crowded Outpost keeps its caption")
 	check_plot_clearance(navigation)
 	navigation.view_yaw = 0.8
 	navigation.view_pitch = -0.5
-	for zoom: float in [0.6, 3.0]:
+	for zoom: float in [0.6 / navigation.frame_zoom, 3.0]:
 		navigation.view_zoom = zoom
 		for corner: Vector2 in [Vector2(4, 44), navigation.plot.size - Vector2(4, 4)]:
 			navigation.view_offset += corner - navigation.plot_point(Sector.STATION_POSITION)
@@ -168,6 +188,7 @@ func run() -> void:
 		check(navigation.overview.visible and sector.paused and not sector.auto_fire and not sector.player.steering, "M opens overview and releases flight/fire controls")
 		await capture("map-overview-%d" % pixels.x)
 		check_plot_clearance(navigation)
+		check_opening_frame(navigation)
 		var panel := navigation.overview.get_global_rect()
 		check(panel.get_center().distance_to(Vector2(pixels) * 0.5) <= 1, "Map stays centered at %d" % pixels.x)
 		if pixels.x >= 1920:
@@ -203,7 +224,7 @@ func run() -> void:
 		check(navigation.view_zoom == 1 and navigation.view_offset.is_zero_approx(), "Reset view restores zoom and cursor offset")
 		for step in range(12):
 			await scroll_map(navigation.plot.get_global_rect().get_center(), false)
-		check(is_equal_approx(navigation.view_zoom, 0.6), "Zoom stops at full-sector minimum")
+		check(is_equal_approx(navigation.view_zoom * navigation.frame_zoom, 0.6), "Zoom stops at full-sector minimum")
 		navigation.reset_view()
 		var label_rect := navigation.plot_labels()["alien1"]
 		var hover := InputEventMouseMotion.new()
@@ -219,14 +240,14 @@ func run() -> void:
 		# Click the stem beyond the marker's own pick radius. The smallest chart
 		# draws this stem shorter than that, so zoom in there as a player would.
 		if pixels.x == 960:
-			navigation.view_zoom = 2.4
+			navigation.zoom_plot(navigation.plot_point(alien_position), 2.4)
 		var marker := navigation.plot_point(alien_position)
 		var stem := navigation.plot_floor(alien_position) - marker
 		var reach := navigation.PLOT_PICK_RADIUS + navigation.map_type_step + 2
 		check(stem.length() > reach, "The height stem is longer than its marker at %d" % pixels.x)
 		var stem_point := marker + stem.limit_length(reach)
 		await click_at(navigation.plot.global_position + stem_point)
-		check(not navigation.overview.visible and navigation.waypoint_key == "alien1", "Height stem selects its destination directly on the map")
+		check(not navigation.overview.visible and navigation.waypoint_key == "alien1", "Height stem selects its destination directly on the map at %d" % pixels.x)
 		navigation.reset_view()
 		navigation.open_overview()
 		check(not sector.settings_menu.pause_panel.visible, "Overview owns its menu without pause panel overlay")

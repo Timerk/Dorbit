@@ -5,15 +5,18 @@ extends Control
 const PATH := "user://hud-layout.cfg"
 const GRID := 16.0
 const MIN_SCALE := 0.8
+## These instruments share screen space in flight. Preview them one at a
+## time from the sidebar, without writing visibility changes to the layout.
+const CONDITIONAL := ["netcode", "performance", "autopilot", "radiation", "tutorial", "station"]
 const ITEMS := {
-	"objectives": ["Quests", "quests"], "ship": ["Ship status", "hull"],
-	"target": ["Target status", "damage"], "radar": ["Radar", "overview"],
-	"guidance": ["Destination", "gates"], "speed": ["Speed", "speed"],
-	"controls": ["Control hints", "settings"], "context": ["Notifications", "connection"],
-	"station": ["Station actions", "shop"], "radiation": ["Radiation", "shield"],
-	"reticle": ["Reticle", "damage"], "autopilot": ["Autopilot status", "speed"],
-	"performance": ["Performance", "settings"], "ammo": ["Quickslots", "damage"],
-	"tutorial": ["Control tips", "settings"], "netcode": ["Netcode", "connection"]
+	"objectives": "Quests", "ship": "Ship status",
+	"target": "Target status", "radar": "Radar",
+	"guidance": "Destination", "speed": "Speed",
+	"controls": "Control hints", "context": "Notifications",
+	"station": "Station actions", "radiation": "Radiation",
+	"reticle": "Reticle", "autopilot": "Autopilot status",
+	"performance": "Performance", "ammo": "Quickslots",
+	"tutorial": "Control tips", "netcode": "Netcode"
 }
 # Read-only default, so per-frame layout lookups do not allocate a Dictionary.
 const NO_ENTRY := {}
@@ -37,6 +40,8 @@ var hud: FlightHud
 var editing := false
 var entries: Dictionary = {}
 var sidebar: PanelContainer
+var filled := visibility_pip(true)
+var hollow := visibility_pip(false)
 var buttons: Dictionary[String, Button] = {}
 # The panels this build can edit, in drawing order; the sidebar lists the same ones.
 var panels: Array[String] = []
@@ -53,6 +58,23 @@ var rail_toggle: Button
 var draw_origin := Vector2.ZERO
 var draw_factor := 1.0
 
+
+static func visibility_pip(on: bool) -> GradientTexture2D:
+	var pip := GradientTexture2D.new()
+	pip.width = 16
+	pip.height = 16
+	pip.fill = GradientTexture2D.FILL_RADIAL
+	pip.fill_from = Vector2(0.5, 0.5)
+	pip.fill_to = Vector2(1.0, 0.5)
+	var ink := StationUi.AMBER if on else FlightHud.INK
+	var center := Color(ink, float(on))
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.35, 0.48, 0.58, 0.73])
+	ramp.colors = PackedColorArray([center, center, ink, ink, Color(ink, 0.0)])
+	pip.gradient = ramp
+	return pip
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -67,10 +89,11 @@ func _ready() -> void:
 	rail_style.shadow_color = Color(0, 0, 0, 0.45)
 	rail_style.shadow_size = 18
 	sidebar.add_theme_stylebox_override("panel", rail_style)
-	var rows := StationUi.rows(sidebar, 12)
-	StationUi.header(rows, "HUD EDITOR", "CUSTOMIZE", 28)
-	StationUi.text(rows, "Drag panels to move\nResize from the lower-right corner", 14, FlightHud.MUTED)
-	StationUi.heading(rows, "PANELS", 14, FlightHud.MUTED)
+	var rows := StationUi.rows(sidebar, 16)
+	StationUi.header(rows, "HUD EDITOR", CHORD.to_upper(), 28)
+	var help := StationUi.text(rows, "Drag a panel to move it.\nDrag its lower-right corner to resize.", 15, FlightHud.LABEL)
+	help.autowrap_mode = TextServer.AUTOWRAP_OFF
+	UiKit.section(rows, "Panels")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -83,25 +106,28 @@ func _ready() -> void:
 		if id == "netcode" and Sector.browser:
 			continue
 		panels.append(id)
-		var button := StationUi.button(list, ITEMS[id][0], func(): reopen(id))
-		button.icon = load("res://assets/ui/menu/%s.svg" % ITEMS[id][1])
-		button.expand_icon = true
-		button.add_theme_constant_override("icon_max_width", 20)
+		var button := StationUi.button(list, ITEMS[id].to_upper(), func(): reopen(id))
+		button.add_theme_constant_override("h_separation", 10)
 		button.custom_minimum_size.y = 32
-		StationUi.list_entry(button, false, 15)
-		button.tooltip_text = "Show " + ITEMS[id][0]
+		StationUi.list_entry(button, false, 14)
+		button.toggle_mode = true
+		button.add_theme_color_override("font_pressed_color", StationUi.AMBER)
+		StationUi.inspection_cursor(button)
 		buttons[id] = button
 	var snapping := CheckButton.new()
-	snapping.text = "Snap to grid"
+	snapping.text = "SNAP TO GRID"
+	snapping.add_theme_font_override("font", StationUi.tracked(true, 1))
+	snapping.add_theme_font_size_override("font_size", 15)
 	snapping.button_pressed = snap
 	snapping.toggled.connect(func(value: bool): snap = value)
 	rows.add_child(snapping)
 	var tools := HBoxContainer.new()
 	rows.add_child(tools)
-	for entry: Array in [["Reset layout", reset_layout], ["Hide sidebar", func(): sidebar.hide(); rail_toggle.show()]]:
+	for entry: Array in [["RESET LAYOUT", reset_layout], ["HIDE SIDEBAR", func(): sidebar.hide(); rail_toggle.show()]]:
 		var tool := StationUi.button(tools, entry[0], entry[1])
 		tool.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tool.add_theme_font_size_override("font_size", 15)
+		tool.add_theme_font_override("font", StationUi.tracked(true, 1))
+		tool.add_theme_font_size_override("font_size", 14)
 	var done := StationUi.button(rows, "DONE  /  ESC", func(): set_editing(false))
 	StationUi.primary(done)
 	done.custom_minimum_size.y = 42
@@ -113,6 +139,24 @@ func _ready() -> void:
 	rail_toggle.add_theme_font_size_override("font_size", 15)
 	rail_toggle.position = Vector2(8, 8)
 	rail_toggle.hide()
+	sidebar.visibility_changed.connect(fit_preview)
+	resized.connect(fit_preview)
+
+
+## Fit the complete flight canvas beside the sidebar. The editor still works
+## in full HUD units, so opening the sidebar never changes a saved position.
+func fit_preview() -> void:
+	if not is_instance_valid(sidebar) or size.x <= 0.0:
+		return
+	var inset := 0.0
+	if editing and sidebar.visible:
+		sidebar.size = Vector2(256, size.y)
+		inset = sidebar.size.x + 24
+	var factor := maxf(0.5, (size.x - inset) / size.x)
+	hud.scale = Vector2.ONE * factor
+	hud.position = Vector2(inset, size.y * (1.0 - factor) * 0.5)
+	sidebar.scale = Vector2.ONE / factor
+	sidebar.position = -hud.position / factor
 
 
 func default_rect(id: String) -> Rect2:
@@ -182,6 +226,13 @@ func placed(id: String) -> bool:
 
 
 func shown(id: String) -> bool:
+	# With no sidebar or selection, expose all handles for direct placement.
+	if editing and (sidebar.visible or not selected_id.is_empty()) and id in CONDITIONAL and selected_id != id:
+		return false
+	return enabled(id)
+
+
+func enabled(id: String) -> bool:
 	var entry: Dictionary = entries.get(id, NO_ENTRY)
 	if entry.has("visible"):
 		return entry["visible"]
@@ -224,7 +275,7 @@ func store_rect(id: String, rect: Rect2) -> void:
 		return
 	var travel := (size - dimensions).max(Vector2.ZERO)
 	var origin := rect.position.clamp(Vector2.ZERO, travel)
-	entries[id] = {"position": origin / travel.max(Vector2.ONE), "scale": factor, "visible": shown(id)}
+	entries[id] = {"position": origin / travel.max(Vector2.ONE), "scale": factor, "visible": enabled(id)}
 
 
 func header_rect(rect: Rect2) -> Rect2:
@@ -284,6 +335,11 @@ func set_editing(value: bool, resume: bool = true) -> void:
 	sidebar.visible = value
 	rail_toggle.hide()
 	if value:
+		if selected_id.is_empty():
+			for id in ["guidance", "ship", "reticle"]:
+				if shown(id):
+					selected_id = id
+					break
 		hud.sector.set_paused(true)
 	else:
 		save_layout()
@@ -303,15 +359,16 @@ func reopen(id: String) -> void:
 		hud.sector.settings.save()
 	if id == "netcode":
 		hud.sector.show_netcode = true
-	# Hide the rail when it covers the selected panel, so its full saved position
-	# can be edited without relocating it just by opening the editor.
-	if rect_for(id).intersects(sidebar.get_rect()):
+	# Expand the preview for panels in the strip normally occupied by the rail.
+	if rect_for(id).intersects(Rect2(Vector2.ZERO, sidebar.size)):
 		sidebar.hide()
 		rail_toggle.show()
 	queue_redraw()
 
 
 func close_item(id: String) -> void:
+	if selected_id == id:
+		selected_id = ""
 	var entry: Dictionary = entries.get(id, {})
 	entry["visible"] = false
 	entries[id] = entry
@@ -435,28 +492,38 @@ func _notification(what: int) -> void:
 
 
 func over_rail(point: Vector2) -> bool:
-	return sidebar.visible and sidebar.get_rect().has_point(point) or rail_toggle.visible and rail_toggle.get_rect().has_point(point)
+	return sidebar.visible and Rect2(sidebar.position, sidebar.size * sidebar.scale).has_point(point) or rail_toggle.visible and rail_toggle.get_rect().has_point(point)
 
 
 func _process(_delta: float) -> void:
 	if editing and (hud.sector.preflight or not hud.sector.player.alive or (hud.sector.client_only and not hud.sector.session.active)):
 		set_editing(false, false)
 	if editing:
-		sidebar.position = Vector2.ZERO
-		sidebar.size = Vector2(224, size.y)
+		# Wrapped labels can raise the minimum height while the rail first
+		# measures itself. Keep the action row on screen once it settles.
+		if sidebar.visible and not is_equal_approx(sidebar.size.y, size.y):
+			fit_preview()
 		for id: String in buttons:
-			buttons[id].modulate = FlightHud.INK if shown(id) else FlightHud.AMBER
+			var button := buttons[id]
+			button.set_pressed_no_signal(id == selected_id)
+			var on := enabled(id)
+			var pip := filled if on else hollow
+			if button.icon != pip:
+				button.icon = pip
+				button.modulate = Color.WHITE if on else FlightHud.MUTED
+				button.tooltip_text = ("Shown / Select " if on else "Hidden / Show and select ") + ITEMS[id]
 		queue_redraw()
 
 
 func _draw() -> void:
 	if not editing:
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.04, 0.06, 0.2))
-	for x in range(0, int(size.x), int(GRID)):
-		draw_line(Vector2(x, 0), Vector2(x, size.y), Color(FlightHud.CYAN, 0.12))
-	for y in range(0, int(size.y), int(GRID)):
-		draw_line(Vector2(0, y), Vector2(size.x, y), Color(FlightHud.CYAN, 0.12))
+	draw_rect(Rect2(Vector2.ZERO, size), StationUi.LINE, false, 1)
+	if snap:
+		for x in range(0, int(size.x), int(GRID)):
+			draw_line(Vector2(x, 0), Vector2(x, size.y), Color(FlightHud.CYAN, 0.11 if x % 80 == 0 else 0.045))
+		for y in range(0, int(size.y), int(GRID)):
+			draw_line(Vector2(0, y), Vector2(size.x, y), Color(FlightHud.CYAN, 0.11 if y % 80 == 0 else 0.045))
 	var order: Array[String] = panels.duplicate()
 	if not selected_id.is_empty():
 		order.erase(selected_id)
@@ -466,11 +533,22 @@ func _draw() -> void:
 			continue
 		var rect := rect_for(id)
 		var selected := id == selected_id
-		draw_rect(rect, Color(FlightHud.AMBER, 0.08 if selected else 0.03))
-		draw_rect(rect, Color(FlightHud.AMBER, 0.95 if selected else 0.5), false, 2 if selected else 1)
+		var accent := StationUi.AMBER if selected else Color("829bab")
+		if id == drag_id:
+			var edge := rect.end if resizing else rect.position
+			draw_line(Vector2(edge.x, 0), Vector2(edge.x, size.y), Color(FlightHud.CYAN, 0.7))
+			draw_line(Vector2(0, edge.y), Vector2(size.x, edge.y), Color(FlightHud.CYAN, 0.7))
+		draw_rect(rect, Color(accent, 0.08 if selected else 0.025))
+		draw_rect(rect, Color(accent, 1.0 if selected else 0.6), false, 2 if selected else 1)
 		var header := header_rect(rect)
-		draw_rect(header, Color("3a2814") if selected else Color("141d23", 0.96))
-		draw_rect(Rect2(header.position, Vector2(3, header.size.y)), FlightHud.AMBER)
-		draw_string(StationUi.tracked(true, 1), header.position + Vector2(10, 17), ITEMS[id][0].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 34, 13, FlightHud.INK if selected else FlightHud.MUTED)
-		draw_string(StationUi.FONT, header.position + Vector2(header.size.x - 18, 17), "×", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, FlightHud.AMBER)
-		draw_line(rect.end - Vector2(18, 3), rect.end - Vector2(3, 18), FlightHud.AMBER, 3)
+		var ink := StationUi.DEEP if selected else FlightHud.INK
+		draw_rect(header, accent if selected else Color("1b2933"))
+		draw_rect(Rect2(header.position, Vector2(3, header.size.y)), accent)
+		var face := StationUi.tracked(true, 1)
+		var label: String = ITEMS[id].to_upper()
+		if selected and rect.size.x > 216:
+			label += "    %d%%" % roundi(100 * rect.size.x / default_rect(id).size.x)
+		draw_string(face, header.position + Vector2(9, 17), label, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 32, FlightHud.fit_font(face, label, 14, rect.size.x - 32), ink)
+		draw_string(StationUi.BOLD, header.end - Vector2(18, 5), "×", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ink)
+		for span in [10, 17]:
+			draw_line(rect.end - Vector2(span, 3), rect.end - Vector2(3, span), accent, 2, true)

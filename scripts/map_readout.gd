@@ -13,6 +13,8 @@ var names: Array[Label] = []
 var values: Array[Label] = []
 var boxes: Array[Control] = []
 var shown_figures: Array = []
+## Space under the note that puts its last line on the title's baseline.
+var lift := StyleBoxEmpty.new()
 
 
 func build(parent: Node) -> void:
@@ -33,20 +35,28 @@ func build(parent: Node) -> void:
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon.draw.connect(draw_icon)
 	row.add_child(icon)
+	# The note ends on the title's baseline; a second line goes above it.
+	var words := HBoxContainer.new()
+	words.add_theme_constant_override("separation", 16)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(words)
 	var names_column := VBoxContainer.new()
 	names_column.add_theme_constant_override("separation", -3)
-	names_column.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(names_column)
+	names_column.size_flags_vertical = Control.SIZE_SHRINK_END
+	words.add_child(names_column)
 	kicker = StationUi.heading(names_column, "", 14, StationUi.AMBER)
 	title = StationUi.text(names_column, "", 24, Color.WHITE)
 	title.add_theme_font_override("font", StationUi.BOLD)
 	title.autowrap_mode = TextServer.AUTOWRAP_OFF
-	note = StationUi.text(row, "", 16, FlightHud.LABEL)
+	note = StationUi.text(words, "", 16, FlightHud.LABEL)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	note.size_flags_vertical = Control.SIZE_SHRINK_END
 	note.max_lines_visible = 2
 	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	note.add_theme_constant_override("line_spacing", -1)
+	note.add_theme_stylebox_override("normal", lift)
+	lift_note(24, 16)
 	for index in FIGURES:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", -3)
@@ -60,14 +70,20 @@ func build(parent: Node) -> void:
 		boxes.append(box)
 
 
+func lift_note(large: int, small: int) -> void:
+	lift.content_margin_bottom = StationUi.BOLD.get_descent(large) - StationUi.FONT.get_descent(small)
+
+
 ## `figures` holds [name, value] or [name, value, colour] entries, most
 ## important first; those a narrow strip has no room for are left out.
-func present(role: String, color: Color, small: String, large: String, text: String, figures: Array) -> void:
+func present(role: String, color: Color, small: String, large: String, text: String, figures: Array, ink := StationUi.AMBER) -> void:
 	if role != kind or color != tint:
 		kind = role
 		tint = color
 		icon.queue_redraw()
 	StationUi.set_text(kicker, small)
+	if kicker.get_theme_color("font_color") != ink:
+		kicker.add_theme_color_override("font_color", ink)
 	StationUi.set_text(title, large)
 	StationUi.set_text(note, text)
 	note.tooltip_text = text
@@ -84,15 +100,16 @@ func refresh_figures() -> void:
 		var figure: Array = shown_figures[index]
 		StationUi.set_text(names[index], figure[0])
 		StationUi.set_text(values[index], figure[1])
-		var ink: Color = figure[2] if figure.size() > 2 else FlightHud.INK
-		if values[index].get_theme_color("font_color") != ink:
-			values[index].add_theme_color_override("font_color", ink)
+		var tone: Color = figure[2] if figure.size() > 2 else FlightHud.INK
+		if values[index].get_theme_color("font_color") != tone:
+			values[index].add_theme_color_override("font_color", tone)
 
 
 func resize_type(pixels: Callable) -> void:
 	kicker.add_theme_font_size_override("font_size", pixels.call(14))
 	title.add_theme_font_size_override("font_size", pixels.call(24))
 	note.add_theme_font_size_override("font_size", pixels.call(16))
+	lift_note(pixels.call(24), pixels.call(16))
 	for index in FIGURES:
 		names[index].add_theme_font_size_override("font_size", pixels.call(14))
 		values[index].add_theme_font_size_override("font_size", pixels.call(22))

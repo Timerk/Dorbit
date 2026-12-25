@@ -117,10 +117,10 @@ func run() -> void:
 			await layout_frames()
 			fits(quests, quests.contract_reward, "Story reward %d" % step)
 			fits(quests.story_scroll, quests.story_choices[step], "Current mission %d" % step)
-			fits(quests.story_banner, quests.story_banner.headline, "Story title %d" % step)
-			check(quests.story_banner.sector_id == Story.STEPS[step].get("map", 0), "Briefing follows the selected mission")
-			if quests.story_banner.sector_id == SectorMaps.LAST_LIGHT:
-				check(quests.story_banner.category.text.begins_with("M5 "), "Last Light uses its chart code in the briefing")
+			fits(quests.story_banner, quests.story_banner.title, "Story title %d" % step)
+			check(quests.story_banner.picture == UiKit.sector_art(Story.STEPS[step].get("map", 0)), "Briefing follows the selected mission")
+			if Story.STEPS[step].get("map", 0) == SectorMaps.LAST_LIGHT:
+				check(quests.location_chip.text.begins_with("M5 "), "Last Light uses its chart code in the briefing")
 			if step in [10, 22, 39, 45, 56, 63]:
 				await capture("story-%d" % step)
 		client.settings.hud_scale = 1.3
@@ -145,12 +145,14 @@ func run() -> void:
 		await layout_frames()
 		fits(quests.story_scroll, quests.story_choices.back(), "Keyboard returns to the completed finale")
 		check(quests.story_tip.text.contains("roll call"), "Reselecting the finale restores its saved outcome")
+		var selected_hunt := quests.contract_selected
 		quests.filter_contracts(false)
-		check(not quests.story_banner.visible and quests.contract_title.visible, "Hunting tab restores its own title")
+		check(quests.story_banner.visible and quests.contract_title.visible and quests.contract_preview.visible
+			and quests.contract_title.text == selected_hunt.capitalize() + " hunt", "Hunting tab restores the selected hunt's title")
 		await activate(quests.contract_choices["custodian"])
 		await layout_frames()
-		check(quests.contract_title.text == "M5  /  Custodian hunt" and quests.contract_choices["custodian"].text.contains("100,000 CR   +   6 RP"), "Last Light hunt lists sector and rewards")
-		check(quests.contract_reward.text == "Reward    100,000 CR   +   6 RP", "Selected hunt confirms both rewards before acceptance")
+		check(quests.contract_title.text == "Custodian hunt" and quests.location_chip.text.begins_with("M5 ") and quests.contract_choices["custodian"].count.text == "100,000 CR     6 RP", "Last Light hunt lists sector and rewards")
+		check(quests.reward_title.text == "REWARD" and quests.contract_reward.text == "100,000 CR     6 RP", "Selected hunt confirms both rewards before acceptance")
 		fits(quests, quests.contract_reward, "Hunt payout")
 		fits(quests.story_scroll, quests.contract_choices["custodian"], "Final hunt reachable by keyboard")
 		fits(quests.story_scroll, quests.contract_choices["grafter"], "Story scroll range does not hide neighboring hunts")

@@ -59,7 +59,7 @@ static func contact_kind(contact: Dictionary) -> String:
 	if key.begins_with("story_") or key.begins_with("side"):
 		return "goal"
 	if key.begins_with("field"):
-		return "site"
+		return "signal" if contact.get("unsurveyed", false) else "site"
 	if contact.get("bot", false):
 		return "wingman"
 	return "friend" if contact["ship"] != null else "gate"
@@ -89,7 +89,8 @@ static func marker_role(ship: SpaceShip, location: Vector3, color: Color) -> Str
 ## The shared icon set. Shape carries the meaning: a square for the outpost, a
 ## ring for gates, a filled diamond for hostiles with a second outline for heavy
 ## ones, a hollow diamond for objectives, a dot for pilots, a framed dot for the
-## wingman, a hexagon for field sites and corner brackets for the waypoint.
+## wingman, a hexagon for field sites, with a dot until surveyed, and corner
+## brackets for the waypoint.
 static func symbol(canvas: CanvasItem, role: String, at: Vector2, radius: float, color: Color) -> void:
 	var inside := Color(INSIDE, color.a)
 	var edge := minf(2.0, radius * 0.4)
@@ -127,10 +128,12 @@ static func symbol(canvas: CanvasItem, role: String, at: Vector2, radius: float,
 			canvas.draw_rect(frame.grow(edge * 0.75), inside)
 			canvas.draw_rect(frame, color, false, maxf(1.0, radius * 0.24))
 			canvas.draw_circle(at, radius * 0.55, color, true, -1, true)
-		"site":
+		"site", "signal":
 			polygon(canvas, at, radius * 1.1, 6, inside, edge)
 			polygon(canvas, at, radius * 1.1, 6, color)
-			polygon(canvas, at, radius * 0.72, 6, inside)
+			polygon(canvas, at, radius * 0.78, 6, inside)
+			if role == "signal":
+				canvas.draw_circle(at, radius * 0.36, color, true, -1, true)
 		"waypoint":
 			var arm := radius * 0.5
 			var width := maxf(1.0, radius * 0.15)

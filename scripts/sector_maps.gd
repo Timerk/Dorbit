@@ -10,7 +10,7 @@ const JUMP_COOLDOWN := 2.0
 # connected sector order independently of the network identity.
 const LAST_LIGHT := 7
 const MAPS := {
-	0: {"name": "M1 / Outpost 01", "color": Color("76b9ef"), "aliens": ["Sentinel", "Scout", "Scout", "Sentinel", "Heavy"], "description": "Home station / repairs, fitting, trade and hunting contracts"},
+	0: {"name": "M1 / Outpost 01", "color": Color("76b9ef"), "aliens": ["Sentinel", "Scout", "Scout", "Sentinel", "Heavy"], "description": "Home station / repairs, fitting and quest deliveries"},
 	1: {"name": "M2 / Outer Patrol", "color": Color("67dfb5"), "aliens": ["Skirmisher", "Skirmisher", "Skirmisher", "Raider", "Raider"], "description": "Tier 1 / Skirmishers and Raiders / no station"},
 	2: {"name": "M3 / Debris Fields", "color": Color("efb35f"), "aliens": ["Marauder", "Marauder", "Marauder", "Warden", "Warden"], "description": "Tier 2 / Marauders and Wardens / no station"},
 	3: {"name": "M4 / Frontier", "color": Color("d48eef"), "aliens": ["Ravager", "Ravager", "Ravager", "Overlord", "Overlord"], "description": "Tier 3 / Ravagers and Overlords / no station"},

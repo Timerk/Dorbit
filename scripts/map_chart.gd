@@ -4,8 +4,8 @@ extends Control
 
 const RIM := 72
 const CONE := 12
-## Bearing of the range labels, clear of the course from most arrivals.
-const LABEL_BEARING := deg_to_rad(38)
+## Where the range labels may sit, in degrees on screen and in order of choice.
+const LABEL_BEARINGS: Array[float] = [38, 20, 58, 128, 150, -30, -58, -128, -150]
 
 var navigation: FlightNavigation
 var drag_button: int = MOUSE_BUTTON_NONE
@@ -58,6 +58,7 @@ func _ready() -> void:
 		rings.append(points)
 	cone.resize(CONE + 2)
 	cone_colors.resize(CONE + 2)
+	resized.connect(func(): navigation.fit_frame())
 	mouse_exited.connect(func():
 		hovered_key = ""
 		tooltip_text = ""
@@ -76,7 +77,8 @@ func changed() -> bool:
 	for contact in navigation.contacts():
 		weight += 0.37
 		motion += (contact["position"] as Vector3) * weight
-	var view := Vector4(navigation.view_yaw, navigation.view_pitch, navigation.view_zoom, navigation.view_offset.x + navigation.view_offset.y * 1.37)
+	var view := Vector4(navigation.view_yaw, navigation.view_pitch, navigation.view_zoom * navigation.frame_zoom,
+		navigation.view_offset.x + navigation.view_offset.y * 1.37 + navigation.frame_center.dot(Vector3(0.31, 0.57, 0.83)))
 	var state := Vector4i(navigation.sector.map_id, navigation.contact_builds, HudPalette.revision + GameSettings.binding_revision, navigation.map_type_step)
 	if motion == seen_motion and view == seen_view and state == seen_state and seen_keys[0] == navigation.waypoint_key and seen_keys[1] == hovered_key and seen_keys[2] == listed_key:
 		return false
@@ -183,9 +185,9 @@ func update_ground() -> void:
 
 func draw_ground() -> void:
 	var tint: Color = SectorMaps.MAPS[ground_map]["color"]
-	disc_colors[0] = Color(StationUi.DEEP.lerp(tint, 0.2), 0.86)
+	disc_colors[0] = Color(StationUi.DEEP.lerp(tint, 0.055), 0.8)
 	for step in RIM:
-		disc_colors[step + 1] = Color(StationUi.DEEP.lerp(tint, 0.06), 0.8)
+		disc_colors[step + 1] = Color(StationUi.DEEP.lerp(tint, 0.02), 0.84)
 	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), disc_faces, disc, disc_colors)
 	draw_multiline(grid, Color(tint.lerp(FlightHud.MUTED, 0.5), 0.13), 1.0)
 	for ring in rings.size() - 1:
@@ -198,8 +200,12 @@ func draw_ground() -> void:
 func draw_ranges(labels: Dictionary[String, Rect2]) -> void:
 	var map := navigation.sector.map_id
 	var radius := Sector.flight_radius(map)
-	var bearing := Vector3(cos(LABEL_BEARING), 0, sin(LABEL_BEARING)).rotated(Vector3.UP, -navigation.view_yaw)
 	var pixels := navigation.map_pixels(14)
+	var header := navigation.plot_header()
+	var room := Rect2(0, header, size.x, size.y - header).grow(-4)
+	var taken: Array[Rect2] = labels.values()
+	for contact in navigation.contacts():
+		taken.append(Rect2(navigation.plot_point(contact["position"]), Vector2.ZERO).grow(12))
 	for ring in rings.size():
 		var reach := radius * (ring + 1) / rings.size()
 		var limit := ring == rings.size() - 1
@@ -207,13 +213,16 @@ func draw_ranges(labels: Dictionary[String, Rect2]) -> void:
 		if limit:
 			caption = "FLIGHT LIMIT  " + caption
 		var width := StationUi.FONT.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
-		var at := navigation.plot_point(SectorMaps.origin(map) + bearing * reach)
-		var area := Rect2(at + Vector2(12 if limit else -width * 0.5, -pixels * 0.6), Vector2(width, pixels * 1.2))
-		if labels.values().any(func(label: Rect2): return label.intersects(area)) \
-				or navigation.contacts().any(func(contact: Dictionary): return area.grow(12).has_point(navigation.plot_point(contact["position"]))):
-			continue
-		draw_string(StationUi.FONT, at + Vector2(area.position.x - at.x, pixels * 0.34), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels,
-			Color(FlightHud.AMBER, 0.9) if limit else Color(FlightHud.LABEL, 0.75))
+		for degrees in LABEL_BEARINGS:
+			var bearing := Vector3.RIGHT.rotated(Vector3.UP, -deg_to_rad(degrees) - navigation.view_yaw)
+			var at := navigation.plot_point(SectorMaps.origin(map) + bearing * reach)
+			var shift := -width * 0.5 if not limit else 12.0 if absf(degrees) < 90.0 else -width - 12.0
+			var area := Rect2(at + Vector2(shift, -pixels * 0.6), Vector2(width, pixels * 1.2))
+			if not room.encloses(area) or taken.any(func(other: Rect2): return other.intersects(area)):
+				continue
+			draw_string(StationUi.FONT, area.position + Vector2(0, pixels * 0.94), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels,
+				Color(FlightHud.AMBER, 0.9) if limit else Color(FlightHud.LABEL, 0.75))
+			break
 
 
 ## Amber from the ship to the waypoint, with the distance where there is room.
@@ -360,7 +369,8 @@ func draw_header() -> void:
 	var end := size.x - 14 - StationUi.FONT.get_string_size(zoom, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
 	draw_string(StationUi.FONT, Vector2(end, middle + pixels * 0.34), zoom, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, FlightHud.LABEL)
 	var font := StationUi.tracked(false, 1)
-	var x := 14.0
+	var entries: Array[Array] = []
+	var total := 0.0
 	for entry: Array in LEGEND:
 		var kind: String = entry[0]
 		var color := FlightHud.AMBER if kind == "waypoint" else Color.WHITE
@@ -369,17 +379,23 @@ func draw_header() -> void:
 			for contact in navigation.contacts():
 				if HudPalette.contact_kind(contact) == kind:
 					present = true
-					color = FlightHud.RED if kind in ["hostile", "heavy"] else FlightHud.GREEN if kind == "gate" else contact["color"]
+					color = FlightHud.GREEN if kind == "gate" else contact["color"]
 					break
 			if not present:
 				continue
-		var width := font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
-		if x + width + 40 > end:
-			break
-		HudPalette.symbol(self, kind, Vector2(x + 8, middle), 7.0 if kind == "waypoint" else 6.0, color)
+		var width := font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + 23
+		entries.append([kind, entry[1], color, width])
+		total += width
+	# A small chart leaves out the first ones, which are named on the chart.
+	while entries.size() > 1 and total + 12.0 * entries.size() > end - 14.0:
+		total -= entries.pop_front()[3]
+	var gap := minf(20.0, (end - 14.0 - total) / entries.size())
+	var x := 14.0
+	for entry in entries:
+		HudPalette.symbol(self, entry[0], Vector2(x + 8, middle), 7.0 if entry[0] == "waypoint" else 6.0, entry[2])
 		draw_string(font, Vector2(x + 23, middle + pixels * 0.34), entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, FlightHud.LABEL)
-		x += width + 43
+		x += entry[3] + gap
 
 
 const LEGEND := [["you", "YOU"], ["waypoint", "WAYPOINT"], ["base", "OUTPOST"], ["gate", "GATE"], ["goal", "OBJECTIVE"], ["hostile", "HOSTILE"],
-	["heavy", "HEAVY"], ["friend", "PILOT"], ["wingman", "AI WINGMAN"], ["site", "FIELD SITE"]]
+	["heavy", "HEAVY"], ["friend", "PILOT"], ["wingman", "AI WINGMAN"], ["site", "FIELD SITE"], ["signal", "UNSURVEYED"]]

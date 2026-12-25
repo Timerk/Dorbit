@@ -552,6 +552,17 @@ func refresh_tiles() -> void:
 	orientation_button.text = "Horizontal" if config.vertical else "Vertical"
 
 
+## Reserve the active laser's caption when a gate action sits above the bar.
+func laser_leader() -> Rect2:
+	if config.vertical or slot_editing or sector.hud.layout.editing:
+		return Rect2()
+	for tile in tiles:
+		if tile.visible and tile.button_pressed and tile.action_id.begins_with("ammo:") and Ammunition.TYPES.has(tile.action_id.trim_prefix("ammo:")):
+			var width := FlightHud.title_font.get_string_size(tile.title.text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			return get_global_transform() * Rect2(tile.position + Vector2(10, -36), Vector2(width + 28, 36))
+	return Rect2()
+
+
 ## A fine guide under the arc of keys, and the active laser's name on a short
 ## angled leader above its key.
 func _draw() -> void:
@@ -570,7 +581,7 @@ func _draw() -> void:
 		guide.insert(0, guide[0] - Vector2(28, 0) + Vector2(0, -arc * 0.4))
 		guide.append(guide[guide.size() - 1] + Vector2(28, -arc * 0.4))
 		draw_polyline(guide, Color(FlightHud.MUTED, 0.4), 1.0, true)
-	if active == null or slot_editing:
+	if active == null or slot_editing or hud.layout.editing:
 		return
 	var title: String = active.title.text.to_upper()
 	var pixels := 14

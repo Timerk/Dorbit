@@ -6,7 +6,7 @@ const Readout := preload("res://scripts/map_readout.gd")
 const Network := preload("res://scripts/map_network.gd")
 const Q := preload("res://scripts/side_quests.gd")
 const GROUPS: Array[String] = ["PLACES", "OBJECTIVE", "HOSTILES", "PILOTS"]
-const GROUP := {"base": 0, "gate": 0, "site": 0, "goal": 1, "hostile": 2, "heavy": 2, "friend": 3, "wingman": 3}
+const GROUP := {"base": 0, "gate": 0, "site": 0, "signal": 0, "goal": 1, "hostile": 2, "heavy": 2, "friend": 3, "wingman": 3}
 const TITLES: Array[String] = ["LOCAL SECTOR", "CONNECTED MAPS", "DISCOVERY JOURNAL"]
 
 var navigation: FlightNavigation
@@ -14,7 +14,7 @@ var title: Label
 var kicker: Label
 var figure_name: Label
 var figure: Label
-## The column the contact list may fill; its panel ends with its rows.
+## The column the contact list fills, down to the detail strip's edge.
 var rail: Control
 var readout: Readout
 var network_readout: Readout
@@ -29,7 +29,11 @@ var scaled: Array[Array] = []
 ## A contact in the list: its map icon, its name and the distance to it.
 class ContactRow extends Button:
 	static var styles: Dictionary[String, StyleBox] = {}
-	var kind := "gate"
+	var kind := "gate":
+		set(value):
+			if value != kind:
+				kind = value
+				queue_redraw()
 	var tint := Color.WHITE:
 		set(value):
 			if value != tint:
@@ -189,6 +193,7 @@ func build_sector(tabs: TabContainer) -> void:
 	body.add_child(rail)
 	rail.resized.connect(size_rows)
 	navigation.sidebar = StationUi.card(rail)
+	navigation.sidebar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -197,7 +202,6 @@ func build_sector(tabs: TabContainer) -> void:
 	navigation.contact_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	navigation.contact_list.add_theme_constant_override("separation", 14)
 	scroll.add_child(navigation.contact_list)
-	navigation.contact_list.minimum_size_changed.connect(fit_list)
 	for group in GROUPS:
 		var block := VBoxContainer.new()
 		block.add_theme_constant_override("separation", 0)
@@ -257,11 +261,6 @@ func fit() -> void:
 func size_rows() -> void:
 	for button: Button in navigation.contact_buttons.values():
 		size_contact(button)
-	fit_list()
-
-
-func fit_list() -> void:
-	navigation.sidebar.size = Vector2(rail.size.x, minf(navigation.contact_list.get_combined_minimum_size().y + 24.0, rail.size.y))
 
 
 func size_contact(button: Button) -> void:
@@ -326,7 +325,6 @@ func refresh_rows() -> void:
 				buttons[key].move_to_front()
 				continue
 			var row := ContactRow.new()
-			row.kind = kind
 			row.pressed.connect(navigation.choose_contact.bind(key))
 			row.mouse_entered.connect(highlight.bind(key))
 			row.mouse_exited.connect(highlight.bind(""))
@@ -341,6 +339,7 @@ func refresh_rows() -> void:
 	for contact in current:
 		var row := buttons[contact["key"]] as ContactRow
 		var name := (contact["name"] as String).trim_prefix("Objective: ")
+		row.kind = HudPalette.contact_kind(contact)
 		row.tint = contact["color"]
 		row.distance = FlightHud.number(navigation.sector.player.position.distance_to(contact["position"])) + " m"
 		if row.text != name:
@@ -406,8 +405,8 @@ func describe(contact: Dictionary) -> void:
 				var site := sector.story_site()
 				if not site.is_empty():
 					note = "%s. %s" % [str(site["objective"]).get_slice(" / ", 1) if str(site["objective"]).contains(" / ") else site["objective"], Story.hint(site)]
-		"site":
-			type = "FIELD SITE"
+		"site", "signal":
+			type = "FIELD SITE" if kind == "site" else "UNSURVEYED SITE"
 			note = site_note(int(key.trim_prefix("field")))
 		"wingman":
 			type = "AI WINGMAN"
@@ -419,7 +418,8 @@ func describe(contact: Dictionary) -> void:
 			type = "RADIATION"
 			note = "You are outside the flight limit. Return to safety first."
 	var chosen := key == navigation.waypoint_key or kind == "warning"
-	readout.present(kind, contact["color"], ("WAYPOINT  /  " if chosen else "") + type, name, note, figures)
+	readout.present(kind, contact["color"], ("WAYPOINT  /  " if chosen else "") + type, name, note, figures,
+		FlightHud.RED if kind in ["hostile", "heavy", "warning"] and (not chosen or kind == "warning") else StationUi.AMBER if chosen else StationUi.MUTED)
 
 
 func site_note(slot: int) -> String:
@@ -461,4 +461,5 @@ func refresh_network() -> void:
 
 func refresh_journal() -> void:
 	navigation.journal.refresh()
-	show_figure("RECORDS", "%d / %d" % [int(navigation.journal.displayed["intel"]), ExpeditionSites.HUBS.size() * ExpeditionSites.SLOTS], FlightHud.CYAN)
+	show_figure("RECORDS", "%d / %d" % [int(navigation.journal.displayed["intel"]), ExpeditionSites.HUBS.size() * ExpeditionSites.SLOTS],
+		FlightHud.GREEN if int(navigation.journal.displayed["intel"]) >= ExpeditionSites.HUBS.size() * ExpeditionSites.SLOTS else FlightHud.INK)

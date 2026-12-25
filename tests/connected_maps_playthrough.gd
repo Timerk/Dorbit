@@ -84,7 +84,7 @@ func run() -> void:
 		await sync_physics()
 		check(navigation.contacts().filter(func(contact: Dictionary): return contact["key"].begins_with("gate")).size() == SectorMaps.GATES[destination].size(), "Local map lists exactly the current sector's gates")
 		check(navigation.contacts().any(func(contact: Dictionary): return contact["key"] == "station") == (destination == 0), "Station contact appears only at home")
-		check(navigation.plot_point(SectorMaps.origin(destination)).is_equal_approx(navigation.plot.size * 0.5), "Local overview remains centered after map transfer")
+		check(navigation.contacts().all(func(contact: Dictionary): return Rect2(Vector2.ZERO, navigation.plot.size).has_point(navigation.plot_point(contact["position"]))), "Local overview opens on the new sector's contacts")
 		await capture("connected-map-local-m%d" % (destination + 1))
 		await tap_key(KEY_ESCAPE)
 		sector.player.position = SectorMaps.origin(destination) + Vector3(0, 150, 0)
