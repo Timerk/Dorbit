@@ -28,6 +28,7 @@ var story_states: Array[Label] = []
 # One heading per chapter in the Story list, before that chapter's first step.
 var story_headers: Array[Label] = []
 var story_scroll: ScrollContainer
+var offers: VBoxContainer
 var story_selected := 0
 # The step the Story tab last showed as current; progress moves the selection with it.
 var story_seen := -1
@@ -77,7 +78,7 @@ func _ready() -> void:
 	left.add_child(scroll)
 	story_scroll = scroll
 	scroll.follow_focus = true
-	var offers := VBoxContainer.new()
+	offers = VBoxContainer.new()
 	offers.add_theme_constant_override("separation", 12)
 	offers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(offers)
@@ -171,6 +172,7 @@ func filter_contracts(active_only: bool) -> void:
 	story_view = false
 	contract_active_only = active_only
 	update_contract_panel()
+	reveal_selection()
 
 
 func show_story() -> void:
@@ -179,20 +181,28 @@ func show_story() -> void:
 	story_skip_chapter = -1
 	story_selected = mini(int(sector.story_state().get("step", 0)), Story.STEPS.size() - 1)
 	update_contract_panel()
-	reveal_story()
+	reveal_selection()
 
 
-# Scroll the Story list to the selected step's chapter heading and the step itself,
-# once newly shown rows have their layout.
-func reveal_story() -> void:
-	# Both the chapter rows and the scroll range change when a chapter opens.
-	# A newly visible row can still have its initial position on the first frame.
+# Switching tabs replaces the visible rows. Let the row positions settle.
+func reveal_selection() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if not story_view or not visible:
+	if not visible:
 		return
-	story_scroll.scroll_vertical = int(story_headers[Story.chapter(story_selected)].position.y)
-	story_scroll.ensure_control_visible(story_choices[story_selected])
+	# After a HUD scale change the scrollbar can still have the previous
+	# chapter's range. Sync it before Godot clamps the new scroll position.
+	story_scroll.get_v_scroll_bar().max_value = offers.get_combined_minimum_size().y
+	if story_view:
+		# Use one scroll change. Until the next layout, ensure_control_visible
+		# would calculate its correction from the previous chapter's offset.
+		var heading := story_headers[Story.chapter(story_selected)]
+		var mission := story_choices[story_selected]
+		story_scroll.scroll_vertical = ceili(maxf(heading.position.y, mission.get_rect().end.y - story_scroll.size.y))
+	elif contract_choices.has(contract_selected):
+		var focus := get_viewport().gui_get_focus_owner()
+		var row := focus if focus != null and story_scroll.is_ancestor_of(focus) else contract_choices[contract_selected]
+		story_scroll.ensure_control_visible(row)
 
 
 func select_story(index: int) -> void:
@@ -252,6 +262,10 @@ func toggle_contracts() -> void:
 	update_contract_panel()
 
 
+func hunt_reward(terms: Dictionary) -> String:
+	return "%s CR   +   %d RP" % [StationShop.credits_text(terms["reward"]), HuntingContracts.research_reward(terms)]
+
+
 func update_contract_panel() -> void:
 	if not visible:
 		return
@@ -264,7 +278,7 @@ func update_contract_panel() -> void:
 	var blocker := StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.menu_blocker()
 	contract_status.text = blocker
 	contract_status.visible = not blocker.is_empty()
-	contract_slots.text = "%d / %d active" % [sector.active_contracts.size(), HuntingContracts.OFFERS.size()]
+	contract_slots.text = "%d / %d active" % [sector.active_contracts.size(), HuntingContracts.MAX_ACTIVE]
 	story_tab.set_pressed_no_signal(story_view)
 	contract_tabs[0].set_pressed_no_signal(not story_view and not contract_active_only and not side.visible)
 	contract_tabs[1].set_pressed_no_signal(not story_view and contract_active_only)
@@ -296,7 +310,7 @@ func update_contract_panel() -> void:
 		var state := "Available"
 		if not current.is_empty():
 			state = "Reward pending" if HuntingContracts.ready(current) else "Active / %d of %d" % [current["progress"], current["required"]]
-		button.text = "%s hunt\n%d kills   /   %d CR\n%s" % [offer.capitalize(), listed_terms["required"], listed_terms["reward"], state]
+		button.text = "%s  /  %s\n%s\n%s" % [HuntingContracts.sector_code(offer), offer.capitalize(), hunt_reward(listed_terms), state]
 	if not visible_offers.has(contract_selected):
 		contract_selected = visible_offers[0] if not visible_offers.is_empty() else ""
 	for offer: String in contract_choices:
@@ -309,18 +323,24 @@ func update_contract_panel() -> void:
 		contract_abandon.hide()
 		contract_title.text = "No active contracts"
 		contract_objective.text = "No hunt selected."
-		contract_reward.text = "Credits / --"
+		contract_reward.text = "Reward / --"
 		return
 	var current: Dictionary = sector.active_contracts.get(contract_selected, {})
 	var terms: Dictionary = current if not current.is_empty() else HuntingContracts.OFFERS[contract_selected]
 	contract_preview.show_kind(contract_selected.capitalize())
-	contract_title.text = contract_selected.capitalize() + " hunt"
+	contract_title.text = HuntingContracts.sector_code(contract_selected) + "  /  " + contract_selected.capitalize() + " hunt"
 	contract_objective.text = "Destroy %s%s    /    %d / %d" % [contract_selected.capitalize(), "s" if terms["required"] > 1 else "", terms.get("progress", 0), terms["required"]]
 	contract_progress.max_value = terms["required"]
 	contract_progress.value = terms.get("progress", 0)
-	contract_reward.text = "Credits    %d%s" % [terms["reward"], " / reward pending: wallet full" if HuntingContracts.ready(current) else ""]
+	contract_reward.text = "Reward    " + hunt_reward(terms)
+	if HuntingContracts.ready(current):
+		contract_reward.text += "\nReward pending: wallet full"
 	contract_accept.visible = current.is_empty()
 	contract_abandon.visible = not current.is_empty()
+	if current.is_empty() and blocker.is_empty() and sector.active_contracts.size() >= HuntingContracts.MAX_ACTIVE:
+		blocker = "Complete or abandon an active hunt to free a slot."
+		contract_status.text = blocker
+		contract_status.show()
 	contract_accept.disabled = not blocker.is_empty()
 	contract_abandon.disabled = not blocker.is_empty()
 	contract_accept.tooltip_text = contract_status.text
@@ -353,7 +373,7 @@ func update_story_panel(blocker: String) -> void:
 	if reached != story_seen:
 		story_seen = reached
 		story_selected = mini(reached, Story.STEPS.size() - 1)
-		reveal_story()
+		reveal_selection()
 	contract_slots.text = "%s / %d of %d complete" % [Story.CHAPTERS[chapter]["title"], mini(reached, finish) - start, finish - start]
 	for offer: String in contract_choices:
 		contract_choices[offer].hide()
@@ -380,7 +400,7 @@ func update_story_panel(blocker: String) -> void:
 	contract_title.text = step["title"]
 	var section := Story.chapter(story_selected)
 	var location: int = step.get("map", 0)
-	story_banner.show_record(location, "M%d   /   %s   /   %02d" % [location + 1,
+	story_banner.show_record(location, "%s   /   %s   /   %02d" % [SectorMaps.code(location),
 		str(Story.CHAPTERS[section]["label"]).to_upper(), story_selected - Story.chapter_start(section) + 1], step["title"])
 	contract_preview.visible = step["type"] == "kill"
 	if contract_preview.visible:
@@ -400,7 +420,7 @@ func update_story_panel(blocker: String) -> void:
 	story_listen.tooltip_text = "Enable story dialogue in Audio settings" if story_listen.disabled else "Replay this mission's radio messages"
 	story_briefing.text = step["briefing"]
 	story_portrait.texture = StorySites.portrait(step["contact"])
-	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else step["done"]
+	story_tip.text = "TIP: " + Story.hint(step, sector.map_id) if current else Story.debrief(step, story)
 	contract_reward.text = "Reward    " + Story.reward_text(step["credits"], step["research"])
 	if step.has("lab"):
 		contract_reward.text += "\nFoundry    " + CargoResources.describe(step["lab"])

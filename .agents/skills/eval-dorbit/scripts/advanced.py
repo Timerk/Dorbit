@@ -73,7 +73,7 @@ def sources(case):
     if case == "payout":
         source = (SCRIPTS / "hunting_contracts.gd").read_text(encoding="utf-8")
         # Strip unrelated persistence validation and supply the production wallet cap.
-        header, _, tail = source.partition("static func accept(")
+        header, _, tail = source.partition("static func ")
         source = header + "const MAX_CREDITS := 2_000_000_000\n\n\nstatic func settle(" + tail.split("static func settle(")[1]
         source = replace_once(source, "credits <= PilotStore.MAX_CREDITS", "credits < MAX_CREDITS")
         source = replace_once(source, "for kind: String in OFFERS:", "for kind: String in next.keys():")

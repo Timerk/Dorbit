@@ -39,7 +39,8 @@ static func decorate(parent: Node3D, map_id: int, slot: int) -> void:
 	var art := SurveyArt.new()
 	var id := map_id * 4 + slot
 	art.kit.mount.origin = ORIGIN
-	art.kit.worked = map_id == 1
+	art.kit.worked = map_id in [1, 2]
+	art.kit.ashfall = map_id == 2
 	match id:
 		0: art._boats()
 		1: art._tooth()
@@ -53,10 +54,22 @@ static func decorate(parent: Node3D, map_id: int, slot: int) -> void:
 		9: art._crane()
 		10: art._drone()
 		11: art._tug()
-		12: art._spire()
-		13: art._chimes()
+		12:
+			Frontier.spindles(parent, [AABB(ORIGIN - Vector3(15, 71, 15), Vector3(30, 142, 30))])
+			art._spire()
+		13:
+			var chimes: Array[AABB] = []
+			for i in 4:
+				var half := Vector3(7, 32 - i * 3, 7)
+				chimes.append(AABB(ORIGIN + art._chime_pos(i) - half, 2 * half))
+			Frontier.spindles(parent, chimes)
+			art._chimes()
 		14: art._splice()
 		15: art._lens(parent)
+		28: art._sick_bay()
+		29: art._condenser()
+		30: art._mail_boat()
+		31: art._bell()
 	art.kit._finish(parent)
 
 
@@ -152,6 +165,15 @@ func _hull(parent: Node3D, id: int) -> void:
 			_box(body, Vector3.ZERO, Vector3(57, 14, 14))
 		15:
 			_sphere(body, Vector3.ZERO, 23)
+		28:
+			_box(body, Vector3.ZERO, Vector3(90, 29, 34))
+		29:
+			for i in 3:
+				_box(body, X * (i - 1) * 28, Vector3(21, 60 - i * 8, 22))
+		30:
+			_box(body, Vector3.ZERO, Vector3(65, 24, 50))
+		31:
+			_box(body, Y * 6, Vector3(53, 56, 16))
 
 
 func _box(body: StaticBody3D, p: Vector3, size: Vector3) -> void:
@@ -725,26 +747,25 @@ func _tug() -> void:
 
 func _spire() -> void:
 	for s: int in [-1, 1]:
-		_rod(Y*8*s, Y*71*s, 30, INDIGO, TIP)
-		_rod(Y*8*s, Vector3.ZERO, 28, INDIGO, TAPER)
-		_rod(Y*2*s, Vector3.ZERO, 24, VIOLET, TAPER)
+		_rod(Y*8*s, Vector3.ZERO, 28, Frontier.BARK, TAPER)
+		_rod(Y*2*s, Vector3.ZERO, 24, Frontier.SAP, TAPER)
 		for j in 8:
 			var r := Basis(Y, j*TAU/8)
-			_rod(r*Z*14+Y*8*s, r*Z*5+Y*57*s, 6, JADE, TIP)
-			_curve(r*Z*15+Y*6*s, r*(Z*19+X*11)+Y*23*s, r*Z*5+Y*52*s, 3.5, JADE, true)
-			_curve(r*Z*16+Y*5*s, r*(Z*21+X*11)+Y*23*s, r*Z*5+Y*52*s, 1.3, CYAN, true)
-			_rod(r*Z*15, r*Z*15+Y*6*s, 3, JADE, TAPER)
+			_rod(r*Z*14+Y*8*s, r*Z*5+Y*57*s, 6, Frontier.PLATE, TIP)
+			_curve(r*Z*15+Y*6*s, r*(Z*19+X*11)+Y*23*s, r*Z*5+Y*52*s, 3.5, Frontier.PLATE, true)
+			_curve(r*Z*16+Y*5*s, r*(Z*21+X*11)+Y*23*s, r*Z*5+Y*52*s, 1.3, Frontier.NODE, true)
+			_rod(r*Z*15, r*Z*15+Y*6*s, 3, Frontier.PLATE, TAPER)
 		var p: Vector3 = X*21*s
-		_rod(p-Y*8, p+Y*52, 14, JADE, TIP)
-		_rod(p-Y*8, -Y*30, 13, INDIGO, TAPER)
-		_rod(p-Y*8+Z*6, p+Y*46, 3, VIOLET, TIP)
+		_rod(p-Y*8, p+Y*52, 14, Frontier.PLATE, TIP)
+		_rod(p-Y*8, -Y*30, 13, Frontier.BARK, TAPER)
+		_rod(p-Y*8+Z*6, p+Y*46, 3, Frontier.SAP, TIP)
 		for j in 4:
 			var root: Vector3 = p-Y*8+Z*(j*3-5)
 			var bend := root+X*s*(24-j*4)+Y*18
-			_curve(root, bend, p+Y*(49-j*6), 5, INDIGO, true)
-			_curve(root, bend+X*s*3, p+Y*(49-j*6), 1.3, VIOLET, true)
+			_curve(root, bend, p+Y*(49-j*6), 5, Frontier.BARK, true)
+			_curve(root, bend+X*s*3, p+Y*(49-j*6), 1.3, Frontier.SAP, true)
 	for j in 4:
-		_ring(Y*22, 12+j*4, 1, 1, VIOLET if j%2 else STEEL, Basis(X, 0.6+j*0.1))
+		_ring(Y*22, 12+j*4, 1, 1, Frontier.SAP if j%2 else STEEL, Basis(X, 0.6+j*0.1))
 
 
 func _chime_pos(i: int) -> Vector3:
@@ -755,34 +776,33 @@ func _chimes() -> void:
 	for i in 4:
 		var p: Vector3 = _chime_pos(i)
 		var h := 32-i*3
-		_rod(p+Y*h, p-Y*h, 13, INDIGO, TAPER)
 		for j in 6:
 			var dir := Basis(Y, j*TAU/6)*Z
 			var root := p+Y*h+dir*6
 			var tip := p-Y*h+dir*5
 			var bend := p+dir*(14-i*1.3)+dir.cross(Y)*6
-			_curve(root, bend, tip, 3, JADE, true)
-			_curve(root, bend+dir*3, tip, 1.3, VIOLET if j%2 else CYAN, true)
-			_rod(root-Y*5, root+dir*5+Y*(j%3+4), 4, JADE, TIP)
+			_curve(root, bend, tip, 3, Frontier.PLATE, true)
+			_curve(root, bend+dir*3, tip, 1.3, Frontier.SAP if j%2 else Frontier.NODE, true)
+			_rod(root-Y*5, root+dir*5+Y*(j%3+4), 4, Frontier.PLATE, TIP)
 		for j in 3:
-			_part(p+Y*(h-j*4), Vector3(18, 2, 18), JADE if j != 1 else CYAN, TUBE)
+			_part(p+Y*(h-j*4), Vector3(18, 2, 18), Frontier.PLATE if j != 1 else Frontier.NODE, TAPER)
 		for j in i+1:
-			_ring(p-Y*(h-5-j*4), 7+j, 1, 1, VIOLET, Basis(X, PI/2), 16)
-		_rod(p-Y*h, p-Y*(h+9), 8, VIOLET, TIP)
-		_ring(p-Y*(h+6), 10, 0.6, 0.6, CYAN, Basis(X, PI/2))
+			_ring(p-Y*(h-5-j*4), 7+j, 1, 1, Frontier.SAP, Basis(X, PI/2), 16)
+		_rod(p-Y*h, p-Y*(h+9), 8, Frontier.SAP, TIP)
+		_ring(p-Y*(h+6), 10, 0.6, 0.6, Frontier.NODE, Basis(X, PI/2))
 
 
 func _splice() -> void:
 	_fracture(-X*60, Basis(Z, -PI/2))
 	_rod(-X*59, -X*28, 35, DARK)
-	_rod(X*31, X*61, 43, INDIGO, TAPER)
+	_rod(X*31, X*61, 43, Frontier.BARK, TAPER)
 	for j in 4:
 		_rod(-X*(32+j*7), -X*(35+j*7), 37, ORANGE if j%2 else STEEL)
-		_rod(X*(33+j*7), X*(34+j*7), 44-j*3, VIOLET)
+		_rod(X*(33+j*7), X*(34+j*7), 44-j*3, Frontier.SAP)
 	for j in 10:
 		var d := Basis(X, TAU*j/10)*Z
-		_curve(X*48+d*18, X*29+d*33, X*13+d*6, 6, JADE, true)
-		_curve(X*53+d*16, X*29+d*35, X*13+d*6, 1.2, VIOLET, true)
+		_curve(X*48+d*18, X*29+d*33, X*13+d*6, 6, Frontier.PLATE, true)
+		_curve(X*53+d*16, X*29+d*35, X*13+d*6, 1.2, Frontier.SAP, true)
 		var rot := Basis(X, TAU*j/10)
 		_part(-X*43+d*18, Vector3(24, 9, 4), ALLOY if j%3 else RED, Kit.BLOCK, rot)
 		_part(-X*43+d*20, Vector3(18, 6, 2), FRAME, Kit.BLOCK, rot)
@@ -794,12 +814,12 @@ func _splice() -> void:
 			var t := i/18.0
 			var q := X*(59*t-28)+Basis(X, t*5)*d*(12-5*sin(t*PI))+Y*sin(t*TAU)*4
 			var wire: Color = [RED, COPPER, ALLOY, DARK][j%4]
-			var enamel := CYAN if j%3 == 0 else JADE
+			var enamel := Frontier.NODE if j%3 == 0 else Frontier.PLATE
 			_rod(p, q, 3, wire if i < 11+j%4 else enamel)
 			p = q
 	_port(-X*59, -X, 29, DARK)
-	_rod(X*61, X*64, 28, JADE, TAPER)
-	_rod(X*64, X*65, 14, VIOLET)
+	_rod(X*61, X*64, 28, Frontier.PLATE, TAPER)
+	_rod(X*64, X*65, 14, Frontier.SAP)
 
 
 func _lens(parent: Node3D) -> void:
@@ -811,13 +831,13 @@ func _lens(parent: Node3D) -> void:
 	SectorVisuals.mesh(parent, sphere, ORIGIN, material)
 	for i in 3:
 		var plane := Basis(Z, -0.32)*Basis(X, 1.24+i*0.06)
-		_ring(Vector3.ZERO, 33+i*6, 0.55, 0.36, VIOLET if i else CYAN, plane, 64)
+		_ring(Vector3.ZERO, 33+i*6, 0.55, 0.36, Frontier.SAP if i else Frontier.NODE, plane, 64)
 		for j in 23:
 			var r := plane*Basis(Z, j*2.4+i)
 			var p := r*Y*(32+i*6+j%5)
-			_part(p, Vector3(1+j%6, 0.8, 0.7), AMBER if j%3 else CYAN, Kit.BLOCK, r)
+			_part(p, Vector3(1+j%6, 0.8, 0.7), AMBER if j%3 else Frontier.NODE, Kit.BLOCK, r)
 			if j%5 == 0:
-				_rod(p+r*Z*3, p-r*Z*3, 3, JADE, TAPER)
+				_rod(p+r*Z*3, p-r*Z*3, 3, Frontier.PLATE, TAPER)
 	# Opposing arcs frame the dark lens without covering its refracted edge.
 	for s: int in [-1, 1]:
 		var tilt := Basis(Z, -0.5)
@@ -825,5 +845,60 @@ func _lens(parent: Node3D) -> void:
 			var a := tilt*Vector3(26*s, 5*s, j*3-6)
 			var b := tilt*Vector3(5*s, -28*s, j*3-6)
 			var bend := tilt*Vector3((33+j*3)*s, -29*s, j*5-9)
-			_curve(a, bend, b, 4, INDIGO if j%2 else JADE, true, 10)
-			_curve(a, bend+X*s*3, b, 1, CYAN if j == 1 else VIOLET, true, 10)
+			_curve(a, bend, b, 4, Frontier.BARK if j%2 else Frontier.PLATE, true, 10)
+			_curve(a, bend+X*s*3, b, 1, Frontier.NODE if j == 1 else Frontier.SAP, true, 10)
+
+
+func _sick_bay() -> void:
+	_garden()
+	for side: int in [-1, 1]:
+		var sign := X * side * 32 + Y * 6 + Z * 17
+		_part(sign, Vector3(19, 18, 3), WHITE)
+		_part(sign + Z * 2, Vector3(13, 4, 2), RED)
+		_part(sign + Z * 2, Vector3(4, 13, 2), RED)
+		for i in 5:
+			var start := X * side * (i * 6 + 4) + Y * 11
+			_curve(start, start + Y * 16 + Z * 12, start + X * side * 8 + Y * 15, 2.8, JADE, true)
+
+
+func _condenser() -> void:
+	_part(-Z * 10, Vector3(79, 10, 10), DARK)
+	for i in 3:
+		var p := X * (i - 1) * 28
+		var h := 30 - i * 4
+		_rod(p - Y * h, p + Y * h, 17, STEEL)
+		for j in 17:
+			_rod(p + Y * (j - 8) * 2, p + Y * ((j - 8) * 2 + 0.6), 22, COPPER)
+		for side: int in [-1, 1]:
+			var cap := p + side * Y * h
+			_port(cap, side * Y, 17, CYAN)
+			_curve(cap, cap + Z * 18, p + Z * 14, 3, ALLOY)
+		_port(p + Z * 14, Z, 7, AMBER)
+
+
+func _mail_boat() -> void:
+	_part(Vector3.ZERO, Vector3(26, 22, 50), FRAME)
+	_part(Z * 20 + Y * 6, Vector3(22, 10, 16), WHITE)
+	_part(Z * 28 + Y * 6, Vector3(19, 5, 2), INDIGO)
+	for side: int in [-1, 1]:
+		_port(X * side * 6 - Z * 25, -Z, 12, CYAN)
+		for i in 4:
+			var p := X * side * 24 + Z * (i * 11 - 16)
+			_part(p, Vector3(22, 18, 10), WHITE if i % 2 else ORANGE)
+			_part(p + X * side * 11, Vector3(2, 8, 8), DARK)
+			_part(p + X * side * 12, Vector3(1, 2, 5), AMBER)
+		_rod(X * side * 23 - Z * 26, X * side * 23 + Z * 25, 4, STEEL)
+
+
+func _bell() -> void:
+	var a := Y * 24
+	var b := -X * 24 - Y * 18
+	var c := X * 24 - Y * 18
+	_rod(a, b, 5, COPPER)
+	_rod(b, c, 5, COPPER)
+	_rod(c, a.lerp(c, 0.18), 5, COPPER)
+	_rod(a, a + Y * 16, 1.5, AMBER)
+	_part(a + Y * 18, Vector3(36, 7, 12), STEEL)
+	_port(a + Y * 18 + Z * 6, Z, 9, JADE)
+	_rod(-X * 4 + Z * 6, X * 31 + Y * 8 + Z * 7, 3, WHITE)
+	_curve(X * 31 + Y * 8 + Z * 7, X * 44 + Y * 37, a + Y * 18, 1, AMBER)

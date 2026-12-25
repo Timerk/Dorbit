@@ -190,6 +190,55 @@ func sightline(sector: Sector, ground: OuterPatrol) -> void:
 		"Scenery clears the line to the selected target")
 	for finish in ground.passable:
 		check(finish.get_shader_parameter("sightline") == ground.focus, "Every passable surface follows the target")
+	for kind: String in OuterPatrol.ROCKS:
+		var began := Time.get_ticks_usec()
+		var cells := RockSolid.fill(OuterPatrol.body(kind))
+		var filled := cells.count(255) / float(cells.size())
+		print("%s: %.2f solid in %.1f ms" % [kind, filled, (Time.get_ticks_usec() - began) / 1000.0])
+		check(filled > 0.2 and filled < 0.8, "%s is solid inside and open around its edges" % kind)
+		check(OuterPatrol.surface(kind, false).get_shader_parameter("rock_volume") == RockSolid.volume(OuterPatrol.body(kind)),
+			"%s hides its far folds behind its own volume" % kind)
+	var ball := SphereMesh.new()
+	var round_cells := RockSolid.fill(ball)
+	var middle := RockSolid.CELLS / 2
+	check(absf(round_cells.count(255) / float(round_cells.size()) - PI / 6.0) < 0.03
+		and round_cells[(middle * RockSolid.CELLS + middle) * RockSolid.CELLS + middle] == 255 and round_cells[0] == 0,
+		"The volume of a sphere matches the sphere")
+	# A rock the camera went through stays away while the ship flies on ahead.
+	var slab := MeshInstance3D.new()
+	slab.mesh = ball
+	slab.scale = Vector3.ONE * 100.0
+	slab.material_override = ShaderMaterial.new()
+	RockSolid.fit(slab.material_override, ball)
+	root.add_child(slab)
+	var slabs: Array[MeshInstance3D] = [slab]
+	var finishes: Array[ShaderMaterial] = [slab.material_override]
+	var skim := RockSolid.Passage.new()
+	skim.follow(slabs, Transform3D(Basis.IDENTITY, Vector3(0, 0, 60)), 0.1, finishes)
+	check(skim.open.is_empty(), "Skimming past a rock leaves it solid")
+	# Fly 40 m/s out of the middle, to 80 m away, then do something else.
+	for turn: String in ["on", "turn", "stop", "back"]:
+		var passage := RockSolid.Passage.new()
+		var view := Transform3D.IDENTITY
+		for i in 21:
+			view.origin.z = -4.0 * i
+			passage.follow(slabs, view, 0.1, finishes)
+		var passed: PackedVector4Array = slab.material_override.get_shader_parameter("passed")
+		check(passed.size() == 4 and passed[0] == Vector4(0, 0, 0, 1), "A rock stays hidden while the ship flies on from it")
+		if turn == "turn":
+			view.basis = Basis(Vector3.UP, PI * 0.5)
+		for i in 7:
+			view.origin.z += {"on": -4.0, "turn": -4.0, "stop": 0.0, "back": 4.0}[turn]
+			passage.follow(slabs, view, 0.1, finishes)
+		passed = slab.material_override.get_shader_parameter("passed")
+		if turn == "on":
+			check(passed[0].w == 1.0, "The rock is still away a moment later")
+			for i in 10:
+				view.origin.z -= 4.0
+				passage.follow(slabs, view, 0.1, finishes)
+			passed = slab.material_override.get_shader_parameter("passed")
+		check(passage.open.is_empty() and passed[0].w == 0.0, "The rock returns: " + turn)
+	slab.free()
 	# A rock right beside the eye must be able to open; a distant one stays cheap.
 	var eye := ground.rocks[0].global_position
 	sector.target = null

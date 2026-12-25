@@ -189,6 +189,13 @@ func check_reducer() -> void:
 		var half := reducer.customize(sculpted, OuterPatrol.ART + str(relief[0])) as Texture2D
 		check(half != null and half.get_width() == relief[1] and half.get_image().get_format() == sculpted.get_image().get_format()
 			and half.get_image().has_mipmaps(), "%s ships at half size in its own format" % relief[0])
+	for filename: String in ["lancet-relief.webp", "core-wear.webp", "indigo.webp"]:
+		var path := Frontier.ART + filename
+		var texture := load(path) as Texture2D
+		var reduced := reducer.customize(texture, path) as Texture2D
+		check(reduced != null and reduced.get_width() * 2 == texture.get_width()
+			and reduced.get_height() * 2 == texture.get_height() and reduced.get_image().has_mipmaps(),
+			"Frontier ships %s at half size with mipmaps" % filename)
 	check(reducer.customize(albedo) == first, "A shared texture is encoded only once per export")
 	var shrunk_normal := reducer.customize(normal) as PortableCompressedTexture2D
 	check(shrunk_normal != null and shrunk_normal.get_image().get_format() == normal.get_image().get_format(), "Normal maps stay two-channel")

@@ -115,6 +115,7 @@ var fine: Array[MultiMeshInstance3D] = []
 var passable: Array[ShaderMaterial] = []
 var sheets: MultiMeshInstance3D
 var focus := Vector4.ZERO
+var passage := RockSolid.Passage.new()
 var adopted := false
 
 
@@ -134,17 +135,17 @@ static func build(parent: Node3D, sector: Sector, preferences: GameSettings) -> 
 	return ground
 
 
-## Every straight run pilots and the autopilot make between M2 contacts.
-static func routes() -> Array[PackedVector3Array]:
+## Every straight run pilots and the autopilot make between contacts.
+static func routes(map: int = 1) -> Array[PackedVector3Array]:
 	var gates: Array[Vector3] = []
-	for gate: Vector3 in SectorMaps.endpoints(1).values():
+	for gate: Vector3 in SectorMaps.endpoints(map).values():
 		gates.append(gate)
 	var ends := gates.duplicate()
-	ends.append(ExpeditionSites.relay(1) - SectorMaps.origin(1))
-	ends.append(ExpeditionSites.hub(1) - SectorMaps.origin(1))
-	ends.append(ExpeditionSites.memory(1) - SectorMaps.origin(1))
+	ends.append(ExpeditionSites.relay(map) - SectorMaps.origin(map))
+	ends.append(ExpeditionSites.hub(map) - SectorMaps.origin(map))
+	ends.append(ExpeditionSites.memory(map) - SectorMaps.origin(map))
 	for slot in ExpeditionSites.SLOTS:
-		ends.append(ExpeditionSites.point(1, slot) - SectorMaps.origin(1))
+		ends.append(ExpeditionSites.point(map, slot) - SectorMaps.origin(map))
 	var result: Array[PackedVector3Array] = []
 	for end in ends:
 		result.append(PackedVector3Array([Vector3.ZERO, end]))
@@ -162,12 +163,13 @@ static func route_distance(point: Vector3, lines: Array[PackedVector3Array]) -> 
 	return nearest
 
 
-static func body(rock: String) -> Mesh:
-	if not _bodies.has(rock):
-		var source := (load(ART + rock + ".glb") as PackedScene).instantiate()
-		_bodies[rock] = (source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+static func body(rock: String, folder: String = ART) -> Mesh:
+	var path := folder + rock + ".glb"
+	if not _bodies.has(path):
+		var source := (load(path) as PackedScene).instantiate()
+		_bodies[path] = (source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 		source.free()
-	return _bodies[rock]
+	return _bodies[path]
 
 
 static func shared(surface: ShaderMaterial) -> ShaderMaterial:
@@ -186,6 +188,8 @@ static func surface(rock: String, solid: bool) -> ShaderMaterial:
 		finish.shader = preload("res://shaders/sandstone.gdshader") if solid else preload("res://shaders/sandstone_passable.gdshader")
 		finish.set_shader_parameter("relief", load(ART + rock + "-normal.webp"))
 		finish.set_shader_parameter("wear", load(ART + rock + "-mask.webp"))
+		if not solid:
+			RockSolid.fit(finish, body(rock))
 		_surfaces[key] = finish
 	return _surfaces[key]
 
@@ -452,6 +456,7 @@ func open_up(eye: Vector3) -> void:
 		if not near and focus.w > 0.0:
 			var aim := Vector3(focus.x, focus.y, focus.z)
 			near = middle.distance_to(Geometry3D.get_closest_point_to_segment(middle, eye, aim)) < reaches[i] + 20.0
+		near = near or passage.open.has(rock)
 		# Deep in the haze a bank reads by outline and light alone.
 		var finish := rubble(false) if middle.distance_to(eye) - reaches[i] > HAZED else surface(rock.get_meta("rock"), not near)
 		if rock.material_override != finish:
@@ -502,27 +507,32 @@ func chips(loose: Dictionary[String, Array]) -> void:
 
 
 func dust_sheets(rng: RandomNumberGenerator) -> void:
+	sheets = dust_layer(SHEETS, rng, Color("5f3a17"))
+	sheets.name = "QuarryDust"
+	add_child(sheets)
+
+
+static func dust_layer(layout: Array, rng: RandomNumberGenerator, tint: Color) -> MultiMeshInstance3D:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_custom_data = true
 	batch.mesh = QuadMesh.new()
-	batch.instance_count = SHEETS.size()
-	for i in SHEETS.size():
-		var sheet: Array = SHEETS[i]
+	batch.instance_count = layout.size()
+	for i in layout.size():
+		var sheet: Array = layout[i]
 		batch.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sheet[1], sheet[2], 1.0)), sheet[0]))
 		batch.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), sheet[3]))
 	var finish := ShaderMaterial.new()
 	finish.shader = preload("res://shaders/lane_dust.gdshader")
 	finish.set_shader_parameter("vapour", load(HuntingLane.ART + "vapour.webp"))
-	finish.set_shader_parameter("tint", Color("5f3a17"))
-	sheets = MultiMeshInstance3D.new()
-	sheets.name = "QuarryDust"
-	sheets.multimesh = batch
-	sheets.material_override = finish
-	sheets.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	finish.set_shader_parameter("tint", tint)
+	var layer := MultiMeshInstance3D.new()
+	layer.multimesh = batch
+	layer.material_override = finish
+	layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# The shader turns each sheet to the camera; cull by its full reach.
-	sheets.extra_cull_margin = 4000.0
-	add_child(sheets)
+	layer.extra_cull_margin = 4000.0
+	return layer
 
 
 ## Presets scale the fine material. Every rock and wreck stays on Low, so the
@@ -553,6 +563,7 @@ func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		open_up(camera.global_position)
+		passage.follow(rocks, camera.global_transform, delta, passable)
 	if settings and settings.reduce_motion:
 		return
 	if not adopted:

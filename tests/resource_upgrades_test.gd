@@ -234,7 +234,7 @@ func run() -> void:
 	# Input acknowledgements and drive flags travel in fixed binary owner fields; see snapshot_codec_test.
 	for key: String in ["ack", "input_depth", "turn_budget", "inputs", "cruising", "cruise_braking", "attack_locked"]:
 		payload.erase(key)
-	for offer: String in HuntingContracts.OFFERS:
+	for offer: String in ["scout", "sentinel", "heavy"]:
 		payload["contracts"][offer] = HuntingContracts.accept(offer)
 	print("Boosted pilot with three contracts: %d bytes" % var_to_bytes([{id: payload}, {}, 1]).size())
 	check(var_to_bytes([{id: payload}, {}, 1]).size() < 1400 and not payload.has("boosts"), "Three concurrent contracts retain the existing world packet size below ENet's MTU")

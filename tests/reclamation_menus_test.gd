@@ -27,6 +27,16 @@ func layout_frames() -> void:
 		await process_frame
 
 
+func check_glow(button: Button, message: String) -> void:
+	await settle(MenuFx.GLIDE + 0.1)
+	var fx := client.main_menu.fx
+	var row := button.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, button.size)
+	var glow := fx.glow.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, fx.glow.size)
+	# The scroller clips fractional edges when a row ends at the viewport boundary.
+	var outline := glow.grow(-1.0)
+	check(fx.target == button and row.grow(1.0).encloses(outline) and outline.grow(1.0).encloses(row), message)
+
+
 func activate(button: Button) -> void:
 	button.grab_focus()
 	for down in [true, false]:
@@ -101,7 +111,7 @@ func run() -> void:
 		client.main_menu.select_page("quests")
 		var quests := hud.quests
 		quests.show_story()
-		for step in [0, 10, 16, 22, 28, 34, 39, 45]:
+		for step in [0, 10, 16, 22, 28, 34, 39, 46, 51, 56, 63, 45]:
 			inventory["story"] = {"step": step, "progress": 0}
 			quests.update_contract_panel()
 			await layout_frames()
@@ -109,7 +119,9 @@ func run() -> void:
 			fits(quests.story_scroll, quests.story_choices[step], "Current mission %d" % step)
 			fits(quests.story_banner, quests.story_banner.headline, "Story title %d" % step)
 			check(quests.story_banner.sector_id == Story.STEPS[step].get("map", 0), "Briefing follows the selected mission")
-			if step in [10, 22, 39, 45]:
+			if quests.story_banner.sector_id == SectorMaps.LAST_LIGHT:
+				check(quests.story_banner.category.text.begins_with("M5 "), "Last Light uses its chart code in the briefing")
+			if step in [10, 22, 39, 45, 56, 63]:
 				await capture("story-%d" % step)
 		client.settings.hud_scale = 1.3
 		await layout_frames()
@@ -117,8 +129,43 @@ func run() -> void:
 		fits(quests.story_scroll, quests.story_choices[45], "Enlarged HUD preserves mission")
 		await capture("story-large-hud")
 		client.settings.hud_scale = HudScale.AUTO
+		for channel in ["private", "public"]:
+			inventory["story"] = {"step": Story.STEPS.size(), "progress": 0, "channel": channel}
+			quests.update_contract_panel()
+			await layout_frames()
+			check(quests.story_tip.text.contains("laughing" if channel == "private" else "roll call"), "The board shows the saved %s epilogue" % channel)
+			fits(quests, quests.story_tip, "Saved epilogue")
+			fits(quests, quests.contract_reward, "Completed chapter reward")
+			await capture("ending-" + channel)
+			fits(quests.story_scroll, quests.story_choices.back(), "Final mission visible with the %s ending" % channel)
+			check(quests.story_choices.back().button_pressed and quests.story_states.back().text == "COMPLETE", "Saved ending highlights the completed finale")
+		await activate(quests.story_choices[-2])
+		check(quests.story_selected == Story.STEPS.size() - 2, "Previous mission remains available after completion")
+		await activate(quests.story_choices.back())
+		await layout_frames()
+		fits(quests.story_scroll, quests.story_choices.back(), "Keyboard returns to the completed finale")
+		check(quests.story_tip.text.contains("roll call"), "Reselecting the finale restores its saved outcome")
 		quests.filter_contracts(false)
 		check(not quests.story_banner.visible and quests.contract_title.visible, "Hunting tab restores its own title")
+		await activate(quests.contract_choices["custodian"])
+		await layout_frames()
+		check(quests.contract_title.text == "M5  /  Custodian hunt" and quests.contract_choices["custodian"].text.contains("100,000 CR   +   6 RP"), "Last Light hunt lists sector and rewards")
+		check(quests.contract_reward.text == "Reward    100,000 CR   +   6 RP", "Selected hunt confirms both rewards before acceptance")
+		fits(quests, quests.contract_reward, "Hunt payout")
+		fits(quests.story_scroll, quests.contract_choices["custodian"], "Final hunt reachable by keyboard")
+		fits(quests.story_scroll, quests.contract_choices["grafter"], "Story scroll range does not hide neighboring hunts")
+		await check_glow(quests.contract_choices["custodian"], "Glow aligns with the selected hunt")
+		await activate(quests.contract_choices["grafter"])
+		await check_glow(quests.contract_choices["grafter"], "Glow follows keyboard focus up the hunt list")
+		await activate(quests.contract_choices["custodian"])
+		await check_glow(quests.contract_choices["custodian"], "Glow returns to the last hunt")
+		await capture("custodian-hunt")
+		quests.show_story()
+		await layout_frames()
+		fits(quests.story_scroll, quests.story_choices.back(), "Returning from Hunting reveals the completed finale")
+		await activate(quests.contract_tabs[0])
+		await layout_frames()
+		fits(quests.story_scroll, quests.contract_choices["custodian"], "Returning from Story reveals the selected hunt")
 		client.main_menu.hide_pages()
 		client.main_menu.hide()
 		client.set_paused(false)
@@ -131,14 +178,16 @@ func run() -> void:
 		await capture("signal")
 		await settle(0.20)
 		check(is_equal_approx(log.banner.modulate.a, 1.0), "Journal entrance resolves after selecting a signal")
-		chart.merge({"archive": 65535, "signals": 65535, "intel": 16}, true)
-		for map in 4:
-			client.set_construction(PackedByteArray([2, 2, 2, 3]))
+		chart.merge({"archive": 1048575, "signals": 1048575, "intel": 20}, true)
+		for map: int in SectorMaps.network_maps():
+			client.set_construction(PackedByteArray([2, 2, 2, 3, 0, 0, 0, 2]))
 			log.open_sector(map)
 			log.rows[Expedition.HUB].grab_focus()
 			await layout_frames()
 			fits(nav.overview, log.rows.back(), "Memory lead")
 			fits(nav.overview, log.action, "Hub action")
+			if map == SectorMaps.LAST_LIGHT:
+				await check_glow(log.rows[Expedition.HUB], "Glow aligns with the Orchard in the journal")
 			await capture("hub-%d" % map)
 			log.rows[3].grab_focus()
 			log.rows[3].pressed.emit()
