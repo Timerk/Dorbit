@@ -87,7 +87,7 @@ var accessibility: AccessibilitySettings
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	theme = menu_theme()
+	theme = StationUi.page_theme()
 	flight_scrim = ColorRect.new()
 	flight_scrim.color = Color(0.006, 0.012, 0.025, 0.72)
 	flight_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -125,6 +125,7 @@ func _ready() -> void:
 	var rows := StationUi.rows(panel)
 	StationUi.header(rows, "SETTINGS", "SYSTEM")
 	tabs = TabContainer.new()
+	tabs.theme = settings_theme()
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	for state: String in ["selected", "unselected", "hovered", "focus"]:
@@ -176,6 +177,7 @@ func _ready() -> void:
 	back_button = button(footer, "Back  /  Esc", close)
 	back_button.custom_minimum_size.x = 180
 	panel.hide()
+	get_viewport().gui_focus_changed.connect(reveal_setting, CONNECT_DEFERRED)
 	get_viewport().size_changed.connect(func():
 		layout()
 		if panel.visible:
@@ -384,7 +386,7 @@ static func frame_rate_note() -> String:
 	return "0 = unlimited. The browser also limits FPS to the display refresh rate." if Sector.browser else "Use 0 for no limit. VSync can still cap the frame rate."
 
 
-static func menu_theme() -> Theme:
+static func settings_theme() -> Theme:
 	# The group draws the separators. The switches only draw their hover and focus.
 	var theme := StationUi.page_theme().duplicate() as Theme
 	for state: String in ["normal", "pressed", "disabled", "hover", "hover_pressed", "focus"]:
@@ -443,6 +445,22 @@ func update_scroll_fade() -> void:
 	if current != null:
 		var bar := current.get_v_scroll_bar()
 		scroll_fade.visible = bar.value + bar.page < bar.max_value - 1.0
+
+
+## Keep keyboard focus clear of the lower fade after native follow_focus
+## scrolls. Its rounding can clip a pixel on a scaled window.
+func reveal_setting(control: Control) -> void:
+	if not panel.visible or not is_instance_valid(control) or not control.has_focus():
+		return
+	var scroll := tabs.get_current_tab_control() as ScrollContainer
+	if scroll == null or not scroll.is_ancestor_of(control):
+		return
+	var rect := scroll.get_global_transform().affine_inverse() * control.get_global_rect()
+	var bottom := scroll.size.y - scroll_fade.custom_minimum_size.y
+	if rect.end.y > bottom:
+		scroll.scroll_vertical += ceili(rect.end.y - bottom)
+	elif rect.position.y < 4:
+		scroll.scroll_vertical -= ceili(4 - rect.position.y)
 
 
 func page(title: String) -> VBoxContainer:
