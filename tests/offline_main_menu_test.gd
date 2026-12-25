@@ -78,7 +78,8 @@ func run() -> void:
 				client.resource_workshop.select_tab("refining")
 			elif page == "quests":
 				client.hud.quests.select_contract("heavy")
-				check(client.hud.quests.contract_title.text == "M1  /  Heavy hunt" and client.hud.quests.contract_accept.disabled, "Offline quest selection works while acceptance is disabled")
+				check(client.hud.quests.contract_title.text == "Heavy hunt" and client.hud.quests.location_chip.text.begins_with("M1 ")
+					and client.hud.quests.contract_accept.disabled, "Offline quest selection works while acceptance is disabled")
 				client.hud.quests.act_on_contract("accept")
 				client.hud.quests.filter_contracts(true)
 				check(client.hud.quests.contract_empty.visible, "Offline Active quests tab shows the empty state")

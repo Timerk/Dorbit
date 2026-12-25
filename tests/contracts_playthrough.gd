@@ -154,11 +154,16 @@ func run() -> void:
 	var position := sector.player.position
 	sector.player.position = Vector3(1000, 0, 0)
 	sector.hud.quests.update_contract_panel()
-	check(sector.hud.quests.contract_abandon.disabled and sector.hud.quests.contract_status.visible, "Live station restrictions disable the action with an explanation")
+	check(not sector.hud.quests.contract_abandon.disabled and not sector.hud.quests.contract_status.visible, "Active hunts can be abandoned away from the outpost")
+	sector.player.alive = false
+	sector.hud.quests.update_contract_panel()
+	check(sector.hud.quests.contract_abandon.disabled and sector.hud.quests.contract_status.visible
+		and sector.hud.quests.contract_status.text == "Wait for rescue.", "Awaiting rescue disables the action with an explanation")
+	sector.player.alive = true
 	if rendered:
 		await process_frame
 		await process_frame
-		check(sector.hud.quests.get_global_rect().end.y <= 600, "Station restriction explanation fits the minimum window")
+		check(sector.hud.quests.get_global_rect().end.y <= 600, "Hunt controls fit the minimum window away from the outpost")
 	sector.player.position = position
 	sector.hud.quests.update_contract_panel()
 	await snapshot("contracts-02-accepted")
