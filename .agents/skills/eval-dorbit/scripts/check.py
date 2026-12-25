@@ -21,8 +21,14 @@ def request(names):
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if reply.exists():
-            result = json.loads(reply.read_text(encoding="utf-8"))
-            reply.unlink()
+            # A Windows file scanner can briefly lock a newly published reply.
+            # Retry this ticket only. Reposting would duplicate a completed run.
+            try:
+                result = json.loads(reply.read_text(encoding="utf-8"))
+                reply.unlink()
+            except PermissionError:
+                time.sleep(0.05)
+                continue
             if "error" in result:
                 sys.exit(result["error"])
             print(result["output"])

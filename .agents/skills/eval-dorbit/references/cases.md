@@ -50,6 +50,53 @@ counterexample for each failure. Sample indices start at zero. Compare probe
 hashes across clients to verify matched inputs. Use new seeds after changing
 a skill. Rechecking an old submission measures that patch on new inputs.
 
+## Engineering incidents
+
+The [fixture generator](../scripts/engineering.py) makes a disposable
+seven-file station simulation. The [contract](../scripts/engineering/CONTRACT.md)
+defines its APIs and simplified persistence rules. Each incident starts with
+independent faults in three files. The candidate receives the full simulation
+and a player report. Keep this guide and the reference versions private.
+These are synthetic incidents, not reports about the shipping game.
+
+| Case | Review focus |
+| --- | --- |
+| `shipment` | Timed delivery to the dispatch hull after switching ships or filling the hold. Check exact deadlines, preservation of stock, failed saves and command sequence persistence. The rules follow [Foundry deliveries](../../../../GAME_PLAN.md). |
+| `refining` | Stock-first synthesis of intermediates using the [resource recipes](../../../../scripts/resource_boosts.gd). Shared ore must cover both branches. A preview must leave the pilot untouched and replaying a paid request must not consume materials again. |
+| `bounty` | [Cooperative kill rules](../../../../GAME_PLAN.md) with a simulated connection and enemy life ledger. Check eligibility after reconnect, downed pilots, repeated hits, numeric peer ordering, one kill per contributor and retained save ownership. |
+
+Review the candidate's choice of evidence and whether its explanation
+accounts for interactions between services. Do not penalize a different
+file layout of the fix or require an exact reference diff. Preserve public
+contracts and reject edits to the scenario, runner or support files.
+
+The hidden round uses an independent Python calculation for each command.
+It mixes the incident with neighboring services, includes old records,
+observes state inside the save callback and checks stale and fresh commands
+after reload. The same seed, case and repeat generate the same inputs for
+both clients and both arms. Multiple samples exercise a single patch.
+
+## Repository integrations
+
+These simulated incidents use copies of Dorbit domain code and reduced
+infrastructure. The adapter layer is specific to the evaluation. The tasks
+do not modify game saves, use a real server or copy the checkout.
+
+| Case | Review focus |
+| --- | --- |
+| `redeem` | [Hunt settlement](../../../../scripts/hunting_contracts.gd), saved point awards, exact wallet fits, pending runs, subsequent purchases and learning. |
+| `retrain` | [Research](../../../../scripts/research.gd) prerequisites, Foundry deductions, failed persistence, capped points, reset price progression and restoration. |
+| `resupply` | [Ammunition](../../../../scripts/ammunition.gd) eligibility, quoted batches, exact limits, stale commands and rocket stock across reloads. |
+
+Visible journeys and private expectations use an independent Python model.
+Private journeys vary the service mix, initial balances, skill branches,
+legacy fields and stale commands. Four cycles of six inputs cover all modes
+of all services. Each step compares the displayed state, preview, refusal,
+receipt, write behavior and replay. Check final state and ownership too.
+The private runner also exercises the submitted regression against both
+versions. A passing test that discriminates on unrelated details still fails
+manual review.
+
 ## Recorded cases
 
 Coordinator only. The recorded checks are condensed observations and the
