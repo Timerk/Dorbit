@@ -40,6 +40,7 @@ const MUTED := Color("93a5b5")
 const DESIGN := Vector2(1440, 900)
 const BAR_WIDTH := 560.0
 const BOLD := preload("res://assets/ui/fonts/Rajdhani-Bold.ttf")
+const HANGAR_LIGHT := Color(0.92, 0.96, 1.0, 0.78)
 const HANGAR := preload("res://assets/ui/menu/hangar-background.png")
 const GLASS := preload("res://shaders/menu_glass.gdshader")
 ## MenuBoot's start-up begins at INITIALIZING SYSTEMS (0.2); loading and then
@@ -66,7 +67,6 @@ var shown_progress: float = 0.0
 var first_draw_ms := -1
 var screen: Control
 var beam: TextureRect
-var halo: TextureRect
 var brand: Label
 var rule: ColorRect
 var kicker: Label
@@ -170,7 +170,7 @@ func build_screen() -> void:
 	hangar.texture = HANGAR
 	hangar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	hangar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	hangar.modulate = Color(0.5, 0.56, 0.64, 0.13)
+	hangar.modulate = HANGAR_LIGHT
 	hangar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.add_child(hangar)
 	var shine := Gradient.new()
@@ -185,25 +185,25 @@ func build_screen() -> void:
 	beam.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	beam.rotation = 0.32
 	screen.add_child(beam)
-	halo = TextureRect.new()
+	var shade := TextureRect.new()
 	var gradient := Gradient.new()
-	gradient.set_color(0, Color(AMBER, 0.09))
-	gradient.set_color(1, Color(AMBER, 0.0))
-	var radial := GradientTexture2D.new()
-	radial.gradient = gradient
-	radial.fill = GradientTexture2D.FILL_RADIAL
-	radial.fill_from = Vector2(0.5, 0.5)
-	radial.fill_to = Vector2(0.5, 1.0)
-	halo.texture = radial
-	halo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	screen.add_child(halo)
-	brand = text("DORBIT", 120, INK, tracked(12))
+	gradient.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	gradient.colors = PackedColorArray([Color("070b0ef5"), Color("070b0ec0"), Color("070b0e00")])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill_from = Vector2(0, 1)
+	texture.fill_to = Vector2(0.72, 0.18)
+	shade.texture = texture
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	brand = text("DORBIT", 120, Color.WHITE, tracked(12))
 	rule = ColorRect.new()
 	rule.color = AMBER
 	screen.add_child(rule)
-	kicker = text("PILOT CONSOLE", 18, MUTED, tracked(8))
+	kicker = text("TIP", 16, MUTED, tracked(3))
 	track = ColorRect.new()
-	track.color = Color("1c272e")
+	track.color = Color("34434b")
 	screen.add_child(track)
 	fill_glow = ColorRect.new()
 	fill_glow.color = Color(AMBER, 0.25)
@@ -211,11 +211,10 @@ func build_screen() -> void:
 	fill = ColorRect.new()
 	fill.color = AMBER
 	screen.add_child(fill)
-	status = text("LOADING ASSETS", 15, MUTED, tracked(3))
-	percent = text("0%", 15, AMBER, tracked(2))
+	status = text("LOADING ASSETS", 17, INK, tracked(3))
+	percent = text("0%", 17, AMBER, tracked(2))
 	percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	tip = text(TIP, 17, Color("b4c1cc"), BOLD)
-	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip = text(TIP, 19, INK, BOLD)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for control: Control in screen.get_children():
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -229,6 +228,9 @@ func text(content: String, font_size: int, color: Color, font: Font) -> Label:
 	value.add_theme_font_override("font", font)
 	value.add_theme_font_size_override("font_size", font_size)
 	value.add_theme_color_override("font_color", color)
+	value.add_theme_color_override("font_shadow_color", Color("03070bf0"))
+	value.add_theme_constant_override("shadow_outline_size", 6)
+	value.add_theme_constant_override("shadow_offset_y", 2)
 	screen.add_child(value)
 	return value
 
@@ -244,21 +246,14 @@ static func tracked(spacing: int) -> FontVariation:
 func layout() -> void:
 	var size := screen.size
 	var factor := minf(size.x / DESIGN.x, size.y / DESIGN.y)
-	var center := size * 0.5
 	beam.size = Vector2(380 * factor, size.y * 1.6)
 	beam.position = Vector2(fmod(elapsed * 0.14, 1.0) * (size.x + beam.size.x * 2.0) - beam.size.x * 1.5, -size.y * 0.3)
-	halo.size = Vector2(1100, 800) * factor
-	halo.position = center - halo.size * 0.5 - Vector2(0, 60) * factor
+	var bar := Rect2(Vector2(72 * factor, size.y - 180 * factor), Vector2(BAR_WIDTH, 4) * factor)
 	brand.scale = Vector2.ONE * factor
 	brand.size = brand.get_minimum_size()
-	brand.pivot_offset = brand.size * 0.5
-	brand.position = center - brand.size * 0.5 - Vector2(0, 120) * factor
-	rule.size = Vector2(BAR_WIDTH * 0.7, 3) * factor
-	rule.position = Vector2(center.x - rule.size.x * 0.5, center.y - 40 * factor)
-	kicker.scale = Vector2.ONE * factor
-	kicker.size = kicker.get_minimum_size()
-	kicker.position = Vector2(center.x - kicker.size.x * factor * 0.5, center.y - 22 * factor)
-	var bar := Rect2(center.x - BAR_WIDTH * 0.5 * factor, center.y + 120 * factor, BAR_WIDTH * factor, 4 * factor)
+	brand.position = bar.position - Vector2(7, 195) * factor
+	rule.size = Vector2(brand.size.x - 8, 4) * factor
+	rule.position = bar.position - Vector2(0, 64) * factor
 	track.position = bar.position
 	track.size = bar.size
 	fill.position = bar.position
@@ -267,12 +262,15 @@ func layout() -> void:
 	fill_glow.size = Vector2(fill.size.x, bar.size.y + 6 * factor)
 	for value: Label in [status, percent]:
 		value.scale = Vector2.ONE * factor
-		value.size = Vector2(BAR_WIDTH * 0.5, 24)
+		value.size = Vector2(BAR_WIDTH * (0.8 if value == status else 0.5), 24)
 	status.position = bar.position - Vector2(0, 30) * factor
 	percent.position = Vector2(bar.end.x - BAR_WIDTH * 0.5 * factor, bar.position.y - 30 * factor)
+	kicker.scale = Vector2.ONE * factor
+	kicker.size = kicker.get_minimum_size()
+	kicker.position = bar.position + Vector2(0, 33) * factor
 	tip.scale = Vector2.ONE * factor
-	tip.size = Vector2(820, 60)
-	tip.position = Vector2(center.x - 410 * factor, size.y - 120 * factor)
+	tip.size = Vector2(BAR_WIDTH - 52, 100)
+	tip.position = bar.position + Vector2(52, 29) * factor
 
 
 ## Bar position the loads and the sector's setup steps have reached.

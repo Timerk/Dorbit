@@ -37,9 +37,24 @@ func run() -> void:
 	var menu_boot := MenuBoot.new()
 	check(GameBoot.HANDOFF == MenuBoot.HANDOFF and GameBoot.DESIGN == MenuBoot.DESIGN and GameBoot.BAR_WIDTH == MenuBoot.BAR_WIDTH and GameBoot.AMBER == MenuBoot.AMBER, "The boot frame shares MenuBoot's layout and hand-over key")
 	check(menu_boot.tips()[GameBoot.TIP_INDEX] == GameBoot.TIP, "The boot frame shows the tip MenuBoot continues with")
-	menu_boot.free()
 	var styled := GameBoot.new()
 	styled.build_screen()
+	menu_boot._ready()
+	menu_boot.tip.text = GameBoot.TIP
+	menu_boot.status.text = "LOADING ASSETS"
+	for size: Vector2 in [Vector2(1440, 900), Vector2(1920, 1080), Vector2(960, 600)]:
+		styled.screen.size = size
+		menu_boot.size = size
+		styled.layout()
+		menu_boot.layout()
+		var moved: PackedStringArray = []
+		for part: String in ["brand", "rule", "kicker", "track", "fill", "status", "percent", "tip"]:
+			var first: Control = styled.get(part)
+			var second: Control = menu_boot.get(part)
+			if not (first.position.is_equal_approx(second.position) and first.size.is_equal_approx(second.size) and first.scale.is_equal_approx(second.scale)):
+				moved.append(part)
+		check(moved.is_empty(), "Nothing moves when MenuBoot takes over at %s (%s)" % [size, ", ".join(moved)])
+	menu_boot.free()
 	check(styled.brand.text == "DORBIT" and styled.status.text == "LOADING ASSETS" and styled.tip.text == GameBoot.TIP, "The boot frame draws the brand, the load status and a tip")
 	styled.free()
 	var boot: GameBoot = preload("res://scenes/boot.tscn").instantiate()

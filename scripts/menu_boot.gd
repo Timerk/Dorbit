@@ -194,11 +194,6 @@ func start() -> void:
 	# (bar, tip, light sweep) instead of replaying the brand reveal.
 	if Engine.has_meta(HANDOFF):
 		var handoff := take_handoff()
-		# Fade up from the initial loading frame.
-		reveal_tween = MenuMotion.tween(self)
-		if reveal_tween != null:
-			scene.modulate = Color(0.5, 0.56, 0.64, 0.13)
-			reveal_tween.tween_property(scene, "modulate", HANGAR_LIGHT, 0.5)
 		tip_index = int(handoff.get("tip", tip_index)) % tips().size()
 		tip.text = tips()[tip_index]
 		brand.modulate.a = 1.0
