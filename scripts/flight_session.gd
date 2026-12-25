@@ -9,7 +9,7 @@ const LAUNCH_CONFIRMATION := "Launched at Outpost 01."
 const INPUT_TIMEOUT_TICKS: int = InputBuffer.TIMEOUT_TICKS
 const CONNECT_TIMEOUT: float = 10.0
 # Bump when packet contents or shared physics change without an RPC signature change.
-const NETWORK_SCHEMA: int = 30
+const NETWORK_SCHEMA: int = 33
 ## ENet packet throttle for every server/client peer: [interval ms,
 ## acceleration, deceleration]. ENet's default deceleration (2) discards
 ## unreliable packets at the sender whenever one round trip exceeds the
@@ -852,6 +852,8 @@ func ready_for_flight(docked: bool = false) -> void:
 		sector.construction = Expedition.stages(store.pilots)
 		construction_state.rpc_id(id, sector.construction)
 	combat.gate_state.rpc_id(id, combat.gate.state_for(id))
+	if sector.dedicated_server:
+		combat.assault.joined(id)
 	combat.loot_state.rpc_id(id, loot_for_map(0), ships[id].map_visit)
 	status = "Server on UDP %d. Players: %d/%d" % [host_port, ships.size(), MAX_PLAYERS]
 	if sector.dedicated_server and sector.local_peer == null:
@@ -1901,6 +1903,8 @@ func jump(id: int, life: int, destination: int) -> String:
 
 func relay_jump(id: int, ship: Pilot) -> String:
 	var map := ship.map_id
+	if map == 0 and combat.assault.setback > 0.0:
+		return "Relay jammed after the assault. Repair the three wrecked emitters or wait %s." % StationAssault.clock_text(combat.assault.setback)
 	if sector.construction[map] == 3:
 		return "Relay jammed. Hold still within 42 m of the local beacon to recalibrate."
 	if sector.construction[map] != 2:

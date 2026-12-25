@@ -380,7 +380,7 @@ func build_contacts() -> Array[Dictionary]:
 		result.append({"key": "story_" + site["id"], "name": "Objective: " + site["site"], "position": Story.site_position(site), "color": FlightHud.GOLD, "ship": null})
 	for enemy: Alien in sector.aliens.values():
 		if enemy.alive and enemy.visible:
-			result.append({"key": "alien%d" % enemy.alien_id, "name": "%s %d" % [enemy.kind, enemy.alien_id % 100 + 1], "position": enemy.position, "color": HudPalette.tint("hostile", enemy.tuning()["color"]), "ship": enemy})
+			result.append({"key": "alien%d" % enemy.alien_id, "name": StationAssault.contact_name(enemy), "position": enemy.position, "color": HudPalette.tint("hostile", enemy.tuning()["color"]), "ship": enemy})
 	if sector.session.active:
 		for id: int in sector.session.ships:
 			var ship := sector.session.ships[id]
@@ -390,6 +390,7 @@ func build_contacts() -> Array[Dictionary]:
 		result.append({"key": "wingman", "name": OfflineWingman.RADAR_NAME, "position": sector.wingman.ship.position, "color": HudPalette.tint("friend", OfflineWingman.COLOR), "ship": sector.wingman.ship, "bot": true})
 	field_contacts = FieldJournal.append_contacts(sector, result)
 	field_contacts += preload("res://scripts/side_flight.gd").append_contacts(sector, result)
+	field_contacts += AssaultHud.append_contacts(sector, result)
 	return result
 
 
@@ -818,7 +819,7 @@ func draw_instruments() -> void:
 	if layout.begin_draw(self, "radar"):
 		draw_radar()
 		layout.end_draw(self)
-	if not fold_guidance(selected) and layout.begin_draw(self, "guidance"):
+	if (layout.editing or not AssaultHud.showing(sector)) and not fold_guidance(selected) and layout.begin_draw(self, "guidance"):
 		draw_guidance(selected, local_goal)
 		layout.end_draw(self)
 

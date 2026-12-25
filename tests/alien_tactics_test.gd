@@ -44,6 +44,10 @@ func run() -> void:
 		pilot.map_id = info.map
 		arena.map_rosters[pilot.map_id] = {}
 		pattern(info.boss)
+	pilot.map_id = 0
+	arena.map_rosters[0] = {}
+	pattern("Harbinger")
+	shield_drone()
 	arena.free()
 	combat.free()
 	session.free()
@@ -233,6 +237,24 @@ func cover() -> void:
 	guard.fly(1.0, pilot, Vector3.ZERO)
 	check(guard.position == position, "Replicas do not steer")
 	rock.free()
+
+
+# A drone that chased its attacker would drag its barrier link away.
+func shield_drone() -> void:
+	var drone := spawn("Shield Drone", 2)
+	drone.home_position = drone.position + Vector3(0, 0, 30)
+	pilot.position = drone.position + Vector3(0, 0, -170)
+	pilot.reset_health()
+	var home := drone.home_position
+	for tick in 300:
+		drone.tick_combat(DT)
+		drone.fly(DT, pilot, Vector3.ZERO)
+	check(drone.engaged and drone.position.distance_to(home) < 5.0, "A shield drone holds its orbit while engaged")
+	pilot.position = drone.position + Vector3(0, 0, -150)
+	for tick in 180:
+		drone.tick_combat(DT)
+		drone.fly(DT, pilot, Vector3.ZERO)
+	check(pilot.hull < pilot.max_hull, "A shield drone still returns fire")
 
 
 func pattern(kind: String) -> void:

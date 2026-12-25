@@ -24,6 +24,9 @@ var lab_snapshot: Dictionary = {}
 var gate := GateRun.new(self)
 var intercepts := preload("res://scripts/story_intercepts.gd").new()
 var gate_summary: Dictionary = {"active": false}
+# Server-side station assault; clients keep the latest published summary.
+var assault := StationAssault.new(self)
+var assault_summary: Dictionary = {"active": false}
 var part_rng := RandomNumberGenerator.new()
 
 var rocket_request_sequence: int = 0
@@ -180,6 +183,8 @@ func begin() -> void:
 			alien.damaged.connect(record_damage)
 	gate.reset()
 	gate_summary = {"active": false}
+	assault.reset()
+	assault_summary = {"active": false}
 	part_rng.randomize()
 	sector.notify_flight("Alien contacts scattered across the sector. Press %s to choose a destination." % GameSettings.binding_text("sector_map"))
 
@@ -351,6 +356,7 @@ func record_damage(ship: SpaceShip, attacker: SpaceShip) -> void:
 	var alien := ship as Alien
 	if id != null and id not in alien.contributors:
 		alien.contributors.append(id)
+	assault.damaged(alien, id)
 
 
 func tick(delta: float) -> void:
@@ -452,13 +458,15 @@ func tick(delta: float) -> void:
 			continue
 		if alien.alive:
 			alien.fly(delta, choose_target(alien), Sector.STATION_POSITION)
-		elif not GalaxyGates.is_arena(alien.map_id): # The gate run owns arena spawns.
+		elif not GalaxyGates.is_arena(alien.map_id) and not StationAssault.owns(alien): # Gate runs and assaults own their spawns.
 			alien.respawn = maxf(0.0, alien.respawn - delta)
 			if alien.respawn <= 0.0:
 				sector.relocate_alien(alien)
 				alien.returning = false
 				alien.reset_encounter()
 	gate.tick(delta)
+	if sector.dedicated_server and session.store.failed: return
+	assault.tick(delta)
 	if sector.dedicated_server and session.store.failed: return
 	if records.has(1):
 		update_local(records[1])
@@ -487,13 +495,16 @@ func remote_firing(id: int) -> bool:
 
 func choose_target(alien: Alien) -> Pilot:
 	var target: Pilot = null
+	var raider := StationAssault.owns(alien)
+	if raider and not assault.hunts(alien):
+		return null # Siege craft fight back only when hit.
 	var nearest: float = alien.tuning()["detection"]
 	for ship: Pilot in session.ships.values():
 		if ship.map_id != alien.map_id or not ship.alive:
 			continue
 		var distance := ship.position.distance_to(alien.position)
 		# Only a closer candidate needs the dock and gate protection checks.
-		if distance < nearest and not ship.get_meta("docked", false) and not SectorMaps.protected(ship):
+		if distance < nearest and not ship.get_meta("docked", false) and not SectorMaps.protected(ship) and (not raider or assault.defends(ship)):
 			target = ship
 			nearest = distance
 	# Offline only: the in-process server's AI wingman is a target like a pilot.
@@ -847,7 +858,7 @@ func ammo_snapshot(rounds: PackedInt32Array, sequence: int, rocket_data: Diction
 
 func pack_alien(alien: Alien) -> Dictionary:
 	var data := health(alien)
-	data.merge({"map": alien.map_id, "id": alien.alien_id, "kind": alien.kind, "home": alien.home_position, "position": alien.position, "rotation": alien.rotation, "respawn": alien.respawn, "encounter": alien.life, "returning": alien.returning, "engaged": alien.engaged})
+	data.merge({"map": alien.map_id, "id": alien.alien_id, "kind": alien.kind, "home": alien.home_position if not StationAssault.owns(alien) else Vector3.ZERO, "position": alien.position, "rotation": alien.rotation, "respawn": alien.respawn, "encounter": alien.life, "returning": alien.returning, "engaged": alien.engaged})
 	return data
 
 
@@ -926,7 +937,13 @@ func update_local(data: Dictionary, sequence: int = -1) -> void:
 func apply_alien(data: Dictionary, tick: int = 0) -> void:
 	var alien: Alien = session.sector.world_aliens.get(data["id"])
 	if alien == null and data["map"] == session.sector.map_id:
-		alien = intercepts.slot(session.sector, data["map"], data["id"], data["kind"])
+		if StationAssault.slot_kind(data["id"]) == data["kind"]:
+			if not assault_summary.get("active", false):
+				return # A late packet from an assault that already ended.
+			alien = StationAssault.create_slot(session.sector, data["id"])
+			scale_flagship()
+		else:
+			alien = intercepts.slot(session.sector, data["map"], data["id"], data["kind"])
 	if alien == null or alien.kind != data["kind"] or alien.map_id != session.sector.map_id:
 		return
 	var reset: bool = alien.life != data["encounter"] or alien.alive != data["alive"]
@@ -1006,6 +1023,8 @@ func show_explosion(location: Vector3, diameter: float, visit: int = -1) -> void
 
 func finish() -> void:
 	intercepts.finish(session.sector)
+	assault.reset()
+	assault_summary = {"active": false}
 	trading.trades.clear()
 	trade_state = {}
 	trade_candidates = []
@@ -1420,6 +1439,28 @@ func gate_state(data: Dictionary) -> void:
 		session.sector.open_rift = int(data.get("map", -1)) if data.get("open", false) else -1
 	if not session.sector.dedicated_server:
 		session.sector.refresh_rift()
+
+@rpc("authority", "call_remote", "reliable")
+func assault_state(data: Dictionary) -> void:
+	if not session.active or session.sector.dedicated_server:
+		return
+	data["received"] = Time.get_ticks_msec()
+	assault_summary = data
+	if not data["active"]:
+		StationAssault.clear_slots(session.sector)
+	scale_flagship()
+	if is_instance_valid(session.sector.assault_view):
+		session.sector.assault_view.observe(data)
+
+
+## The command ship's health depends on the pilots its wave was sized for.
+func scale_flagship() -> void:
+	var boss: Dictionary = assault_summary.get("boss", {})
+	var alien: Alien = session.sector.world_aliens.get(StationAssault.FIRST_SLOT)
+	if alien != null and not boss.is_empty():
+		alien.max_hull = boss["hull"]
+		alien.max_shield = boss["shield"]
+
 
 @rpc("authority", "call_remote", "reliable")
 func cargo_result(hold: Dictionary, capacity: int = 400) -> void:

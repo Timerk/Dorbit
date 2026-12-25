@@ -1,6 +1,6 @@
 # Dorbit game requirements and development plan
 
-Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 30. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
+Status: Milestones 1 and 2 accepted after user playtesting, including internet combat, rewards, death, repairs, health synchronization and good observed performance with five clients, including a laptop below the original reference hardware. Milestone 3 now includes the dedicated Linux server, persistent pilot progression, ship and equipment purchases, hunting contracts, Foundry industry and research; the first connected-map expansion is also implemented. Current saves use schema 8 with the combat journal, and the network uses schema 33. Repeat-session progression and ten-player performance still need representative playtesting; combat and economy balance remain provisional.
 
 This document records the planning discussion. Proposed values and open questions are marked separately so they can be adjusted through playtesting.
 
@@ -155,6 +155,7 @@ The user selected more intelligent enemies, with difficulty coming from behavior
 | Vashar | Shardlings make diagonal passes while Spireguards climb or dive to cover crossings. |
 | Korrath | Husks drive close before breaking off. Bulwarks steadily advance to hold a shorter firing line. |
 | Sylith | Wisps spiral into their runs while Veilcasters slowly circle the line of approach. |
+| Station assault | Scouts, Sentinels and Heavies fly as in M1, around the emitter they attack. Shield drones hold their orbit around the Harbinger. |
 
 Heavy ships commit to a firing direction near the end of reload. Crossing that line at close range can force them to turn again. Fast attackers can cover nearby guards between runs. Existing gate reinforcements leave opposite hangars with a one-second firing delay, join the formation and use the same limited pool. A blocked exit can prevent a launch.
 
@@ -453,7 +454,7 @@ shield and hull figures to the aim point. See [the Orbital layout](docs/hud-desi
 
 The sector overview supports direct clicks on contact markers, names and height lines, with hover feedback. A left click selects on release; holding left mouse and dragging at least six pixels rotates the view horizontally and vertically without selecting. Right-mouse drag also rotates. Mouse wheel zooms around the pointer from 0.6× to 3× without requiring a modifier key, with clipping inside the map panel. Reset view restores the original angle, zoom and center. These controls affect presentation only.
 
-M opens a larger sector overview with a rotatable height projection and contact list. Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 30).
+M opens a larger sector overview with a rotatable height projection and contact list. Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 33).
 
 ### Death and recovery
 
@@ -546,7 +547,7 @@ unavailable until the ship is alive. Start can then launch the prepared ship aga
 
 The console fits 960 x 600 through 1440 x 900 and larger windows; station panels
 scale inside the content area to leave the top bar and left navigation accessible. Client and
-server builds must match (docked state and launch RPCs were introduced in network schema 7; current is 30).
+server builds must match (docked state and launch RPCs were introduced in network schema 7; current is 33).
 
 ### Menu visual direction
 
@@ -617,7 +618,7 @@ The first Milestone 3 equipment slice added fittings for the Waymark starter. It
 - Current and proposed damage, shield capacity, absorption, cruise and boost speeds remain visible. Unavailable purchases and fitting actions explain why. B, I and C switch station screens; Esc returns to flight. Generated item art and a temporary ship preview do not depend on the final ship models.
 - Fitting changes never repair hull, refill shields or boost energy, or reset weapon cooldowns. Added shield capacity starts empty and recovers through the normal shield regeneration rules. Removing capacity discards excess charge.
 - The server commits a purchase's credit deduction, new item and request sequence together. Successful requests cannot run again, even after restart. A new intentional purchase uses the next sequence. Inventory and fittings survive death, reconnects and server restarts.
-- Equipment purchases have an editable quantity with minus/plus buttons that change it by one, defaulting to one when selecting another model. The shop shows the batch total and remaining balance. Each request buys 1–999 items into storage as one saved transaction; insufficient funds reject the entire batch. Ships remain limited to one owned hull per model. Batch purchases were introduced in network schema 10 (current is 30), requiring matching clients and servers; save schema 5 introduced resource boosts (current is 8).
+- Equipment purchases have an editable quantity with minus/plus buttons that change it by one, defaulting to one when selecting another model. The shop shows the batch total and remaining balance. Each request buys 1–999 items into storage as one saved transaction; insufficient funds reject the entire batch. Ships remain limited to one owned hull per model. Batch purchases were introduced in network schema 10 (current is 33), requiring matching clients and servers; save schema 5 introduced resource boosts (current is 8).
 - Direct player trading is described below. Equipment selling to the station, rarity, equipment leveling, loot acquisition and assembly remain outside this slice. Resource cargo and sales are described below.
 
 ### Direct player trading
@@ -1070,9 +1071,9 @@ or network schema is required. Laser/timed reserve behavior is unchanged.
 
 The user chose a dedicated Linux server at the start of Milestone 3. Everyone connects to the same server; playing alone means being the only connected pilot. The server runs independently of any player's game client and controls movement, alien behavior, damage, rewards and action validation. The normal client has a connection menu and does not fall back to a playable offline world.
 
-Clients predict their own facing and send it with each flight command. The server does not adopt it directly. It turns each remote ship toward the requested angles at no more than 720°/s, plus one 50 ms command interval of allowance for network jitter. Firing arcs, rocket launch points and snapshots use this server-limited facing. That rate lets a 180° mouse flick complete in the 0.2 seconds normal steering already takes, so local steering and prediction are unchanged; a modified client can no longer snap onto a target behind it. The rate remains a playtesting setting, and the limit is required before any PvP work. This facing limit did not change the then-current network schema 15 (current is 30).
+Clients predict their own facing and send it with each flight command. The server does not adopt it directly. It turns each remote ship toward the requested angles at no more than 720°/s, plus one 50 ms command interval of allowance for network jitter. Firing arcs, rocket launch points and snapshots use this server-limited facing. That rate lets a 180° mouse flick complete in the 0.2 seconds normal steering already takes, so local steering and prediction are unchanged; a modified client can no longer snap onto a target behind it. The rate remains a playtesting setting, and the limit is required before any PvP work. This facing limit did not change the then-current network schema 15 (current is 33).
 
-World snapshots (introduced in network schema 18; current is 30) send each viewer one batched, unreliable binary packet per 20 Hz tick, containing every pilot and alien on its map. Each entity is packed once per tick. Owner-only velocity, progress, ammunition, rocket and boost state ride in the owner's own entry. Model, stats, fitting, contracts, alien kind and home position travel reliably only when they change, and are resent when a viewer starts a new map visit. Each entry names the profile revision it was packed with, and clients skip an entity until that revision arrives, so fresh state is never combined with an outdated model or fitting. With ten pilots and five aliens on one map this cut measured traffic from about 6.9 KB and 16 datagrams to 0.9 KB and one datagram per client per tick. Interpolation, reconciliation, per-entity sequence checks and map-visit rejection are unchanged.
+World snapshots (introduced in network schema 18; current is 33) send each viewer one batched, unreliable binary packet per 20 Hz tick, containing every pilot and alien on its map. Each entity is packed once per tick. Owner-only velocity, progress, ammunition, rocket and boost state ride in the owner's own entry. Model, stats, fitting, contracts, alien kind and home position travel reliably only when they change, and are resent when a viewer starts a new map visit. Each entry names the profile revision it was packed with, and clients skip an entity until that revision arrives, so fresh state is never combined with an outdated model or fitting. With ten pilots and five aliens on one map this cut measured traffic from about 6.9 KB and 16 datagrams to 0.9 KB and one datagram per client per tick. Interpolation, reconciliation, per-entity sequence checks and map-visit rejection are unchanged.
 
 Client requests that can save the ledger (station, Foundry, player trade, contract and repair requests) share a per-pilot server budget of 20 requests at once, refilling at 10 per second (`RequestBudget`). Each accepted request can rewrite the whole ledger on the server's main thread (about 2–5 ms p95, see PERFORMANCE.md), so without a limit one modified or faulty client could stall combat for everyone. Normal play never reaches it: the UI keeps one station or trade request in flight and refreshes the Foundry every 15 seconds. Over budget, the server saves nothing and replies "Server busy. Try again." through the normal station, trade or message reply, so the client's waiting state clears; the request consumes no sequence number, the pilot stays connected and the server logs the first rejection of each burst. The budget is forgotten when the pilot disconnects. Flight inputs, rocket, ammunition, docking, launch, jump and wingman requests are not budgeted because they do not save the ledger. Offline mode runs the same server rules, budget included.
 
@@ -1894,7 +1895,7 @@ snapshots, effects, loot collection, targeting and damage are scoped to map
 membership; owner ammunition and inventory remain private. Player snapshots give
 other pilots only public ship state (movement, health, fitting stats, effects and
 repair state); credits, kills, objective stage, rescue countdown and contracts go
-only to their owner (introduced in network schema 16; current is 30). Each transfer
+only to their owner (introduced in network schema 16; current is 33). Each transfer
 increments the flight life and map-visit epoch, so delayed commands, world state
 and effects cannot revive an earlier visit, including returning to the same map.
 Map transfers were introduced in network schema 16; current schema 21 requires matching client/server builds. Save schema 8 is unchanged
@@ -2119,9 +2120,7 @@ proposal, not a finalized wave roster or new enemy catalog.
 Station expansions participate in defense through their completed functions.
 A candidate first boss uses readable phases: shielded combat, destruction of
 supporting shield drones, then an exposed command ship. Boss mechanics should
-fit target selection and automatic weapon tracking. Exact phases, attack patterns,
-station damage/targeting, interaction with existing service/protection rules and
-victory/defeat conditions must be settled before implementation.
+fit target selection and automatic weapon tracking.
 
 Event operating rules agreed as the starting direction:
 
@@ -2134,8 +2133,62 @@ Event operating rules agreed as the starting direction:
   objectives, while preserving completed construction and purchased research.
 - Announce attacks predictably and leave room for ordinary quests. Start attacks
   only with enough pilots online; the station takes no invasion damage while
-  everyone is offline. Timing, minimum participation and behavior if pilots leave
-  during an assault still require explicit rules.
+  everyone is offline.
+
+**First playable version (2026-12-22).** The user asked to start building the
+event. `StationAssault` runs it on the server; the values below settle the open
+questions provisionally and need playtesting and the user's review.
+
+- **Unlock.** Assaults begin once the M1 Aegis hub is commissioned, at the end of
+  Chapter 2. Pilots past Chapter 1 (Operation Groundwork) are defenders. Earlier
+  pilots are recruits: attackers ignore them unless they shoot first, they don't
+  size waves, and they get one reassuring message instead of the event interface.
+  A recruit who joins the fight earns ordinary kill bounties but no event reward,
+  so first-upgrade pacing is unchanged.
+- **Schedule.** The first warning comes after 20 minutes with a defender online,
+  then 60 minutes after each assault. The warning lasts 180 seconds. No assault
+  starts during an open gate run. A server restart resets the schedule.
+- **Minimum pilots.** One defender flying within 1,500 m of Outpost 01 when the
+  countdown ends. Otherwise the fleet waits 60 seconds and moves on, without a
+  setback.
+- **Targets.** Attackers never enter the protected zone, so docking, repair,
+  launch and the prologue are untouched. They bombard three temporary defense
+  emitters, Alpha, Bravo and Charlie, 350 to 380 m from the outpost. Emitters
+  have no collision. Standing emitters recover 25% after each wave.
+- **Waves.** Scout Screen (3 Scouts), Sentinel Push (2 Sentinels, 2 Scouts on two
+  lanes), Heavy Escalation (1 Heavy, 1 Sentinel, 2 Scouts on two lanes), then the
+  Harbinger with 1 Sentinel. Counts grow by 50% and Harbinger durability by 75%
+  of the base per additional nearby defender, capped at five pilots and locked at
+  wave start. Waves are 15 seconds apart. Siege damage rises after a wave has
+  stood for 240 seconds, so an ignored assault ends.
+- **Harbinger.** An Overlord hull in crimson with 70,000 hull and 30,000 shield.
+  Its shield doesn't recharge. It fires the committed volleys and sweeps of a gate
+  boss, with a message for each new pattern, so pilots can dodge them. Breaking the
+  shield raises an impenetrable barrier fed by three shield drones (six at most);
+  destroying them leaves the hull exposed.
+- **Victory and defeat.** Destroying every ship of the last wave wins. Losing all
+  three emitters loses. Defeat jams the Outpost 01 local relay for 10 minutes, or
+  until pilots hold within 70 m of each wreck for 6 seconds. Construction,
+  research and gates are never affected.
+- **Rewards.** A wave credits every pilot who dealt at least 25% of an even share
+  of its health; the waves are worth 15%, 20%, 25% and 40%. A full victory pays
+  60,000 CR, 4 RP and 5,000 Pulse IV per pilot, against 30,000 CR for a Heavy
+  contract and 150,000 CR for the Vashar Gate, which costs 20 parts. Defeat or
+  withdrawal pays 25% of the credited credits and nothing else. Ordinary kill
+  bounties, 10,000 CR for the Harbinger, come on top.
+- **Leaving.** Contribution belongs to the pilot identity, so reconnecting
+  resumes it and an absent contributor is still paid. With no defender online the
+  assault freezes and is called off after 120 seconds without a setback. A server
+  restart drops the assault unpaid; nothing about it is saved.
+- **Offline.** The same rules run for one pilot. The AI wingman fights but neither
+  enlarges waves nor earns contribution, and it leaves the Harbinger for the
+  drones while the barrier stands.
+- **Testing.** Allowlisted preview pilots can start an assault with a 30-second
+  warning from the Galaxy Gates page, whatever their story step.
+
+Network schema 33 adds the assault state. Save schema 8 is unchanged. Not yet
+built: recorded radio lines, alien-intelligence rewards, station expansions that
+help in the defense, and stronger variants for later chapters.
 
 #### Galaxy gates: the Vashar Gate
 
@@ -2403,7 +2456,7 @@ survey circuits. Every second completed circuit at a facility triggers a
 recoverable outage. The server derives construction levels from the furthest
 saved chapter milestone and outages from completed circuits and repairs.
 These fields are optional in schema 8. Older pilots start with factory equipment
-and an empty field log. Use matching schema 30 clients and servers and back up
+and an empty field log. Use matching schema 33 clients and servers and back up
 the complete ledger before upgrading. Restoring an older ledger also restores
 the corresponding shared world state.
 

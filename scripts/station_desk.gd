@@ -33,8 +33,14 @@ func station_request(id: int, sequence: int, action: String, subject: String, sh
 		blocker = "Unknown galaxy gate." if not GalaxyGates.GATES.has(subject) else combat.gate.open_blocker()
 	if blocker.is_empty() and action == "gate_preview" and not session.can_grant_test_credits(id):
 		blocker = "Preview gates are unavailable for this pilot on this server."
+	if blocker.is_empty() and action == "assault_preview":
+		blocker = combat.assault.open_blocker() if session.can_grant_test_credits(id) else "Preview assaults are unavailable for this pilot on this server."
 	if not blocker.is_empty():
 		publish_inventory(id, blocker)
+		return
+	if action == "assault_preview":
+		combat.assault.start(StationAssault.PREVIEW_WARNING, pilot_id)
+		publish_inventory(id, "Preview: an alien fleet reaches Outpost 01 in %d seconds." % int(StationAssault.PREVIEW_WARNING))
 		return
 	# Preview gates open without parts or a saved transaction.
 	if action == "gate_preview":

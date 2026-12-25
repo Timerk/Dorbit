@@ -127,7 +127,7 @@ func run() -> void:
 		var diameter := bounds.size.length()
 		check(not first and diameter > previous_diameter, kind + " is visually larger than every weaker alien")
 		previous_diameter = diameter
-		check(is_equal_approx((alien.get_child(0) as CollisionShape3D).shape.radius, 2.2)
+		check(is_equal_approx((alien.get_child(0) as CollisionShape3D).shape.radius, float(Alien.TYPES[kind].get("radius", 2.2)))
 			and alien.hull == Alien.TYPES[kind]["hull"] and alien.shield == Alien.TYPES[kind]["shield"]
 			and alien.laser_damage == Alien.TYPES[kind]["damage"], kind + " enlargement preserves collider and combat tuning")
 		if kind in ["Marauder", "Warden"]:
@@ -183,8 +183,10 @@ func check_drive(alien: Alien, mesh: ArrayMesh) -> void:
 	check(drive != null, kind + " has working drives")
 	if drive == null:
 		return
-	var ports: Array = AlienDrive.NOZZLES[kind]["ports"]
-	check(drive.multimesh == AlienDrive.layout(kind) and drive.multimesh.instance_count == ports.size(),
+	# Assault ships borrow an authored hull with its engines.
+	var hull := Alien.model_kind(kind)
+	var ports: Array = AlienDrive.NOZZLES[hull]["ports"]
+	check(drive.multimesh == AlienDrive.layout(hull) and drive.multimesh.instance_count == ports.size(),
 		kind + " draws all its nozzles at once from a shared layout")
 	var bounds := mesh.get_aabb()
 	var lights := PackedVector3Array()

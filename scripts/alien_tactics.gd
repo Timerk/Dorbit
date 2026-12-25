@@ -4,7 +4,7 @@ extends RefCounted
 
 const RUNNERS := ["Scout", "Shardling", "Husk", "Wisp"]
 const GUARDS := ["Heavy", "Warden", "Overlord", "Spireguard", "Bulwark", "Veilcaster"]
-const BOSSES := ["Mothership", "Siegebreaker", "Ascendant"]
+const BOSSES := ["Mothership", "Siegebreaker", "Ascendant", "Harbinger"]
 const RUN_PERIOD := 8.0
 const FORMATION_INTERVAL := 0.25
 
@@ -82,6 +82,9 @@ func steer(ship: Alien, pilot: Pilot, delta: float) -> Vector3:
 	can_fire = true
 	if ship.kind in BOSSES:
 		return boss(ship, offset, lead, right, up)
+	if ship.kind == "Shield Drone":
+		# Hold the orbit its home follows at any range. The barrier it feeds stays put.
+		return ship.home_position - ship.position
 	# Out of range, intercept the pilot instead of orbiting an empty position.
 	# Keep the approach narrow against a retreating pilot.
 	var approach := forward * maxf(0.0, distance - reach * 0.72)

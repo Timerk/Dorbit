@@ -61,6 +61,7 @@ var resource_workshop: ResourceWorkshop
 var research_menu: ResearchMenu
 var gate_menu: GateMenu
 var story_sites: StorySites
+var assault_view: AssaultView
 var dedicated_server: bool = false
 var client_only: bool = true
 var offline: bool = false
@@ -369,6 +370,10 @@ func setup_flight() -> bool:
 		story_sites.name = "StorySites"
 		story_sites.sector = self
 		add_child(story_sites)
+		assault_view = AssaultView.new()
+		assault_view.name = "AssaultView"
+		assault_view.sector = self
+		add_child(assault_view)
 	# Offline only: the in-process server flies the AI wingman and the offline
 	# client draws it. Real dedicated servers and online clients have none.
 	if OfflineWingman.allowed(self) or OfflineWingman.wanted(self):
@@ -806,7 +811,7 @@ func alien_home_clear(point: Vector3, enemy: Alien, obstacles: Variant = null) -
 		if point.distance_to(SectorMaps.gate_position(enemy.map_id, destination)) < float(enemy.tuning()["detection"]) + SectorMaps.PROTECTION_RADIUS + 35.0:
 			return false
 	for other: Alien in world_aliens.values():
-		if other != enemy and other.map_id == enemy.map_id and (other.alive or not other.interceptor) and point.distance_to(other.home_position) < 180.0:
+		if other != enemy and other.map_id == enemy.map_id and not StationAssault.owns(other) and (other.alive or not other.interceptor) and point.distance_to(other.home_position) < 180.0:
 			return false
 	for obstacle: Variant in (home_obstacles() if obstacles == null else obstacles):
 		if obstacle is AABB:
