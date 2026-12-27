@@ -64,6 +64,48 @@ func capture(label: String) -> void:
 		root.get_texture().get_image().save_png(directory.path_join(label + ".png"))
 
 
+## With default positions the editor frames the panels where flight draws them,
+## and no frame or title bar covers another panel.
+func check_editor_preview(pixels: Vector2i) -> void:
+	var hud := sector.hud
+	var layout := hud.layout
+	var saved := layout.entries
+	layout.entries = {}
+	layout.selected_id = ""
+	root.size = pixels
+	root.content_scale_size = pixels
+	await process_frame
+	await process_frame
+	# The slots an editor always shows, as a bar with every slot assigned has in flight.
+	var slots := hud.ammo_bar.config.slots.duplicate()
+	for index in slots.size():
+		if hud.ammo_bar.config.slots[index].is_empty():
+			hud.ammo_bar.config.slots[index] = "extra:repair"
+	await process_frame
+	var ids: Array[String] = []
+	var flight := {}
+	for id in layout.panels:
+		if not id in HudLayout.CONDITIONAL and layout.shown(id):
+			ids.append(id)
+			flight[id] = hud.ammo_bar.get_rect() if id == "ammo" else layout.rect_for(id)
+	layout.set_editing(true)
+	await process_frame
+	await process_frame
+	for id in ids:
+		var rect := layout.rect_for(id)
+		check(rect.is_equal_approx(flight[id]), "The editor previews %s where flight draws it at %d: %s %s" % [id, pixels.x, rect, flight[id]])
+		check(Rect2(Vector2.ZERO, layout.size).encloses(rect), "Default %s is on screen at %d" % [id, pixels.x])
+		for other in ids:
+			if other == id or other == "reticle":
+				continue
+			var frame := layout.frame(other)
+			check(not layout.frame(id).grow(-0.5).intersects(frame), "%s and %s have separate frames at %d" % [id, other, pixels.x])
+			check(not layout.header_rect(rect, id).grow(-1).intersects(frame), "The title of %s stays off %s at %d" % [id, other, pixels.x])
+	layout.set_editing(false)
+	hud.ammo_bar.config.slots = slots
+	layout.entries = saved
+
+
 func run() -> void:
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
@@ -110,9 +152,19 @@ func run() -> void:
 	await chord(false, false, true)
 	await capture("hud-editor-1440")
 	check(not sector.settings_menu.pause_panel.visible, "HUD editing never displays the pause menu")
+	check(hud.get_global_rect().position.x >= layout.sidebar.get_global_rect().end.x, "The sidebar leaves every instrument in view")
+	check(is_equal_approx(layout.sidebar.get_global_rect().end.y, hud.size.y), "The editor keeps its action row in view")
+	var course := layout.rect_for("guidance")
+	var handle := layout.header_rect(course).get_center()
+	var offset := Vector2(32, 68)
+	await drag(layout.get_global_transform() * handle, layout.get_global_transform() * (handle + offset))
+	var snapped := (course.position + offset).snapped(Vector2.ONE * HudLayout.GRID)
+	check(layout.rect_for("guidance").position.is_equal_approx(snapped), "A drag in the fitted preview snaps in flight coordinates")
+	layout.entries.erase("guidance")
 	# A sidebar icon selects even a covered panel without altering its saved layout.
 	await click(layout.buttons["ship"].get_global_rect().get_center())
 	check(not layout.sidebar.visible and layout.rail_toggle.visible, "Selecting a covered panel exposes its handles by hiding the sidebar")
+	check(hud.scale == Vector2.ONE and hud.position == Vector2.ZERO, "Hiding the sidebar restores the exact flight canvas")
 	layout.selected_id = "reticle"
 	layout.entries["reticle"] = {"position": Vector2(0.1, 0.9), "scale": 1.2, "visible": true}
 	var reticle := layout.rect_for("reticle")
@@ -153,26 +205,35 @@ func run() -> void:
 	await click(Vector2(ship.end.x - 12, ship.position.y - 12))
 	check(not layout.shown("ship"), "Window close control hides the panel")
 	await click(layout.rail_toggle.get_global_rect().get_center())
+	check(layout.buttons["ship"].icon == layout.hollow and layout.buttons["ship"].tooltip_text.begins_with("Hidden"),
+		"The hollow pip tells the pilot the ship panel can be restored")
 	await click(layout.buttons["ship"].get_global_rect().get_center())
-	check(layout.shown("ship"), "Sidebar icon reopens a closed panel")
+	check(layout.shown("ship") and layout.buttons["ship"].icon == layout.filled and layout.buttons["ship"].tooltip_text.begins_with("Shown"),
+		"The sidebar restores the closed panel and fills its pip")
 	var ammo := hud.ammo_bar
 	layout.selected_id = "ammo"
-	var ammo_original := layout.rect_for("ammo")
+	check(ammo.get_rect().is_equal_approx(layout.rect_for("ammo")), "The editor frames the quickslots where flight docks them")
+	# A placed bar keeps the full-size measure of older saved layouts.
+	var ammo_original := ammo.default_rect()
+	var ammo_docked := layout.rect_for("ammo")
 	var ammo_type := sector.player.ammo_type
 	check(ammo.visible and ammo.buttons["x1"].disabled, "Editor shows the ammo bar without enabling ammo selection")
 	check(ammo.buttons["r-310"].disabled and ammo.single_fire.disabled and ammo.launcher_fire.disabled and ammo.unload_button.disabled, "HUD editing disables rocket selectors and firing controls")
 	await drag(ammo.buttons["x2"].get_global_rect().get_center(), ammo.buttons["x2"].get_global_rect().get_center() + Vector2(0, -300))
 	var ammo_moved := layout.rect_for("ammo")
-	check(ammo_moved.position.y < ammo_original.position.y - 200 and sector.player.ammo_type == ammo_type, "Dragging an ammo tile moves the whole bar without changing ammunition")
-	await drag(ammo_moved.end - Vector2(8, 8), ammo_moved.end - Vector2(2000, 2000))
+	check(ammo_moved.position.y < ammo_docked.position.y - 200 and sector.player.ammo_type == ammo_type, "Dragging an ammo tile moves the whole bar without changing ammunition")
+	# The restored ship is on the right, so the sidebar can stay open.
+	# Its fitted canvas transforms both the resize handles and the tiles.
+	var preview := layout.get_global_transform()
+	await drag(preview * (ammo_moved.end - Vector2(8, 8)), preview * (ammo_moved.end - Vector2(2000, 2000)))
 	check(layout.rect_for("ammo").size.is_equal_approx(ammo_original.size * HudLayout.MIN_SCALE), "The entire ammo bar stops shrinking at the HUD minimum")
 	var ammo_minimum := layout.rect_for("ammo")
-	await drag(ammo_minimum.end - Vector2(8, 8), ammo_minimum.end + ammo_original.size * 0.4)
+	await drag(preview * (ammo_minimum.end - Vector2(8, 8)), preview * (ammo_minimum.end + ammo_original.size * 0.4))
 	var ammo_enlarged := layout.rect_for("ammo")
 	check(ammo_enlarged.size.x > ammo_original.size.x and is_equal_approx(ammo_enlarged.size.x / ammo_enlarged.size.y, ammo_original.size.x / ammo_original.size.y), "Resizing the ammo corner grows the whole horizontal bar proportionally")
 	layout.store_rect("ammo", Rect2(Vector2(560, 510), ammo_original.size * 1.4))
 	await process_frame
-	check(ammo.get_global_rect().is_equal_approx(layout.rect_for("ammo")), "Ammo container follows the customized position and proportional scale")
+	check(ammo.get_global_rect().is_equal_approx(preview * layout.rect_for("ammo")), "Ammo container follows the customized position and proportional scale")
 	var previous_tile := Rect2()
 	for kind: String in Ammunition.TYPES:
 		var tile := ammo.buttons[kind].get_global_rect()
@@ -180,7 +241,7 @@ func run() -> void:
 		check(ammo.get_global_rect().grow(0.01).encloses(tile) and (previous_tile == Rect2() or tile.position.x > previous_tile.position.x and absf(tile.position.y - previous_tile.position.y) <= AmmoBar.ARC_SAG * 1.4 + 0.01), "The %s tile stays in the ordered horizontal bar" % kind)
 		previous_tile = tile
 	var ammo_rect := layout.rect_for("ammo")
-	await click(Vector2(ammo_rect.end.x - 12, ammo_rect.position.y - 12))
+	await click(preview * Vector2(ammo_rect.end.x - 12, ammo_rect.position.y - 12))
 	check(not ammo.visible and not layout.shown("ammo"), "Closing ammunition hides all tiles together")
 	layout.sidebar.show()
 	var ammo_scroll := layout.buttons["ammo"].get_parent().get_parent() as ScrollContainer
@@ -254,7 +315,9 @@ func run() -> void:
 	layout.load_layout()
 	check(layout.entries == saved, "Positions, scales and hidden state survive a fresh configuration load")
 	await process_frame
-	check(ammo.get_global_rect().is_equal_approx(layout.rect_for("ammo")), "Saved ammunition geometry is restored on the whole bar")
+	# In flight the bar closes up around its assigned slots, on the saved centre.
+	check(layout.rect_for("ammo").grow(0.5).encloses(ammo.get_global_rect())
+		and absf(ammo.get_global_rect().get_center().x - layout.rect_for("ammo").get_center().x) < 1.0, "Saved ammunition geometry is restored on the whole bar")
 	check(layout.rect_for("reticle").get_center().is_equal_approx(layout.size * 0.5), "Reloading retains the centered, resized reticle")
 	var fresh := HudLayout.new()
 	fresh.save_path = layout.save_path
@@ -279,6 +342,8 @@ func run() -> void:
 		await chord()
 		await chord(false)
 		check(not layout.editing, "Ctrl+Alt also finishes editing")
+	for pixels in [Vector2i(960, 600), Vector2i(1440, 900), Vector2i(1920, 1080)]:
+		await check_editor_preview(pixels)
 	var invalid := ConfigFile.new()
 	invalid.set_value("ship", "position", Vector2(NAN, INF))
 	invalid.set_value("ship", "scale", "invalid")
@@ -296,8 +361,8 @@ func run() -> void:
 	layout.rail_toggle.hide()
 	for id: String in HudLayout.ITEMS:
 		layout.selected_id = id
-		var rect := layout.rect_for(id)
-		await click(Vector2(rect.end.x - 12, rect.position.y - 12))
+		var header := layout.header_rect(layout.rect_for(id), id)
+		await click(Vector2(header.end.x - 12, header.get_center().y))
 		check(not layout.shown(id), "The %s instrument has a working close control" % id)
 		layout.reopen(id)
 		check(layout.shown(id), "The %s instrument can be restored" % id)

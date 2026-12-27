@@ -136,6 +136,12 @@ func server_round_trip(client: Sector) -> bool:
 
 
 ## Waits for the reply to the client's pending station action.
+## A station request whose reply is slow enough for menus to lock and say so.
+func stall_station(client: Sector) -> void:
+	client.session.combat.station_pending = true
+	client.session.combat.station_sent -= SessionCombat.WAIT_NOTICE
+
+
 func station_settled(client: Sector) -> void:
 	await wait_until(func(): return not client.session.combat.station_pending, 8.0, "the server answers the pending station action")
 

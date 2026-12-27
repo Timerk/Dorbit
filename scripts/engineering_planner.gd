@@ -3,7 +3,6 @@ extends RefCounted
 
 const Plan := preload("res://scripts/engineering_plan.gd")
 const Rules := Equipment.Engineering
-const GAIN := Color("a7e277")
 const SYMBOLS := {
 	"Power": preload("res://assets/ui/menu/damage.svg"),
 	"Hunter": preload("res://assets/ui/menu/hunter.svg"),
@@ -77,7 +76,7 @@ func build(body: Control, select: Callable) -> void:
 	gains.add_theme_constant_override("separation", 12)
 	gains.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	summary.add_child(gains)
-	summary.add_child(HSeparator.new())
+	UiKit.section(summary, "Cumulative cost")
 	totals = grid(summary, 3)
 	totals.add_theme_constant_override("v_separation", 9)
 	totals.draw.connect(draw_rules)
@@ -186,12 +185,18 @@ func display(inventory: Dictionary, id: String, boosts: Dictionary, credits: int
 	totals.queue_redraw()
 
 
+static func number(value: float, precision: int = 2) -> String:
+	var parts := String.num(absf(value), precision).trim_suffix(".0").split(".")
+	var fraction := "." + parts[1] if parts.size() > 1 else ""
+	return ("-" if value < 0 else "") + UiKit.number(parts[0].to_int()) + fraction
+
+
 func show_stats(inventory: Dictionary, item: Dictionary, columns: Dictionary) -> void:
 	comparison.columns = columns.size() + 1
 	cell(comparison, Equipment.MODELS[item["model"]]["name"], StationUi.AMBER, true, true)
 	for key: String in columns:
 		var title := "NOW" if key == "Now" else "%s  +%d" % [key.to_upper(), rank]
-		cell(comparison, title, StationUi.MUTED if key == "Now" else FlightHud.CYAN, false, true)
+		cell(comparison, title, StationUi.MUTED if key == "Now" else FlightHud.INK, false, true)
 		if key != "Now":
 			show_gain(key, columns["Now"], columns[key])
 	for stat: String in columns["Now"]:
@@ -200,12 +205,12 @@ func show_stats(inventory: Dictionary, item: Dictionary, columns: Dictionary) ->
 		for key: String in columns:
 			var value: float = columns[key][stat]
 			var delta: float = value - columns["Now"][stat]
-			var label := String.num(value, 2).trim_suffix(".0") + ("%" if percent else "")
+			var label := number(value) + ("%" if percent else "")
 			var color := StationUi.MUTED
 			if not is_zero_approx(delta):
-				var diff := String.num(delta, 4 if absf(delta) < 0.005 else 2).trim_suffix(".0")
+				var diff := number(delta, 4 if absf(delta) < 0.005 else 2)
 				label += "   (%s%s%s)" % ["+" if delta > 0 else "", diff, " pp" if percent else ""]
-				color = GAIN if delta > 0 else FlightHud.RED
+				color = FlightHud.GREEN if delta > 0 else FlightHud.RED
 			cell(comparison, label, color)
 	var ship: String = item["ship"]
 	if ship.is_empty():
@@ -221,7 +226,7 @@ func show_gain(path: String, current: Dictionary, projected: Dictionary) -> void
 	var benefit: Dictionary = BENEFITS[path]
 	var stat: String = benefit["stat"]
 	var gain: float = projected[stat] - current[stat]
-	var value := "+%s%s" % [String.num(gain, 2).trim_suffix(".0"), benefit.get("unit", "")]
+	var value := "+%s%s" % [number(gain), benefit.get("unit", "")]
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -230,9 +235,9 @@ func show_gain(path: String, current: Dictionary, projected: Dictionary) -> void
 	heading.alignment = BoxContainer.ALIGNMENT_CENTER
 	heading.add_theme_constant_override("separation", 10)
 	column.add_child(heading)
-	heading.add_child(symbol(SYMBOLS[path], 25, FlightHud.CYAN))
-	StationUi.heading(heading, path.to_upper(), 19, FlightHud.CYAN).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var amount := StationUi.text(column, value, 40, GAIN)
+	heading.add_child(symbol(SYMBOLS[path], 25, FlightHud.INK))
+	StationUi.heading(heading, path.to_upper(), 19, FlightHud.INK).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var amount := StationUi.text(column, value, 40, FlightHud.GREEN)
 	amount.add_theme_font_override("font", StationUi.BOLD)
 	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	StationUi.text(column, benefit["label"], 19).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -249,9 +254,9 @@ func show_total(key: String, resource: String, cost: String, shortfall: int, unk
 	if unknown:
 		cell(totals, "Unknown", StationUi.MUTED)
 	elif shortfall > 0:
-		cell(totals, StationShop.credits_text(shortfall), FlightHud.RED)
+		cell(totals, UiKit.number(shortfall), FlightHud.RED)
 	else:
-		cell(totals, "Ready", GAIN)
+		cell(totals, "Ready", FlightHud.GREEN)
 
 
 func show_bill(level: int, bill: Dictionary, credits: int, stock: Dictionary, discount: int) -> void:
@@ -271,12 +276,12 @@ func show_bill(level: int, bill: Dictionary, credits: int, stock: Dictionary, di
 		var have := credits if money else int(stock.get(key, 0))
 		var shortfall := maxi(0, bill[key] - have)
 		var resource := "Credits" if money else str(CargoResources.TYPES[key]["name"])
-		var cost := StationShop.credits_text(bill[key])
+		var cost := UiKit.number(bill[key])
 		show_total(key, resource, cost, shortfall, unknown)
 		cell(costs, "Credits (CR)" if money else resource, FlightHud.INK, true)
-		cell(costs, "—" if unknown else StationShop.credits_text(have), FlightHud.INK)
-		cell(costs, cost, FlightHud.CYAN)
-		cell(costs, "—" if unknown else StationShop.credits_text(shortfall), FlightHud.RED if shortfall else StationUi.MUTED)
+		cell(costs, "—" if unknown else UiKit.number(have), FlightHud.INK)
+		cell(costs, cost, FlightHud.INK)
+		cell(costs, "—" if unknown else UiKit.number(shortfall), FlightHud.RED if shortfall else StationUi.MUTED)
 		var source := ""
 		if money:
 			source = "Earn CR from hunts" if shortfall else ""

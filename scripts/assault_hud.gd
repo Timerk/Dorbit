@@ -125,10 +125,24 @@ static func draw_markers(hud: FlightHud) -> void:
 			hud.marker(spec["position"], "EMITTER " + spec["name"], FlightHud.CYAN, false, null, false)
 
 
+static func emitter_note(sector: Sector) -> String:
+	if recovering(state(sector)):
+		return "Slow down within %d m to repair it and restore the relay." % StationAssault.REPAIR_RADIUS
+	return "Shields Outpost 01. Destroy the aliens attacking it."
+
+
+static func emitter_strength(sector: Sector, key: String) -> String:
+	var data := state(sector)
+	for lane in StationAssault.EMITTERS.size():
+		if key == "emitter" + str(StationAssault.EMITTERS[lane]["name"]):
+			return "%d%%" % ceili(float((data["repaired"] if recovering(data) else data["emitters"])[lane]) * 100.0)
+	return ""
+
+
 static func append_contacts(sector: Sector, contacts: Array[Dictionary]) -> int:
 	var data := state(sector)
 	if sector.map_id != 0 or not (recovering(data) or StationAssault.involved(data)):
 		return 0
 	for spec: Dictionary in StationAssault.EMITTERS:
-		contacts.append({"key": "emitter" + spec["name"], "name": "Emitter " + str(spec["name"]).capitalize(), "position": spec["position"], "color": RED, "ship": null})
+		contacts.append({"key": "emitter" + spec["name"], "name": "Emitter " + str(spec["name"]).capitalize(), "position": spec["position"], "color": FlightHud.GOLD, "ship": null})
 	return StationAssault.EMITTERS.size()

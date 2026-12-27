@@ -62,9 +62,9 @@ func run() -> void:
 		"The condition bar shows the starter's full retained hull")
 	var launcher: Label = hangar.slot_headers["launcher"]
 	var lasers: Label = hangar.slot_headers["laser"]
-	check(launcher.is_visible_in_tree() and launcher.text.split(" ", false) == PackedStringArray(["LAUNCHERS", "0", "/", "1"]),
+	check(launcher.is_visible_in_tree() and launcher.get_parent().get_child(0).text == "LAUNCHER" and launcher.text == "0 / 1",
 		"The starter shows one available launcher slot and none fitted (%s)" % launcher.text)
-	check(lasers.is_visible_in_tree() and lasers.text.split(" ", false) == PackedStringArray(["LASERS", "1", "/", "4"]),
+	check(lasers.is_visible_in_tree() and lasers.get_parent().get_child(0).text == "LASERS" and lasers.text == "1 / 4",
 		"The starter shows its fitted laser against total capacity (%s)" % lasers.text)
 	check(StationUi.count(1, "extra slot") == "1 extra slot" and StationUi.count(2, "extra slot") == "2 extra slots", "Counts pluralise their noun")
 
@@ -80,6 +80,17 @@ func run() -> void:
 	# is dropped there; otherwise it follows the launch notice.
 	var tutorial := client.hud.layout.shown("tutorial")
 	check(client.flight_hint.is_empty() and client.toast.begins_with("Launched at Outpost 01.") and client.toast.contains("choose a destination") != tutorial, "Launch releases the held hint, except under the first-flight tutorial (%s)" % client.toast)
+	menu.select_page("quests")
+	var board := client.hud.quests
+	board.filter_contracts(true)
+	var browse := board.contract_empty.find_children("*", "Button", true, false)[0] as Button
+	check(browse.is_visible_in_tree() and browse.text == "BROWSE HUNTS", "Empty My Hunts offers a route to available hunts")
+	browse.pressed.emit()
+	check(board.contract_tabs[0].button_pressed and board.body.visible, "Browse Hunts opens Hunting")
+	board.show_story()
+	check(board.story_waypoint.is_visible_in_tree(), "In flight the current story site offers a waypoint")
+	board.story_waypoint.pressed.emit()
+	check(not menu.visible and client.hud.navigation.manual_waypoint and client.hud.navigation.waypoint_key == "story_comms_check", "Story action selects the rendezvous through flight navigation")
 	finish()
 
 
@@ -215,20 +226,25 @@ func check_shop(client: Sector) -> void:
 	check(upgrade.get("title", "") == "VS EQUIPPED  /  TERN I" and upgrade["rows"][0] == ["Damage / shot", 65.0, 175.0, ""] and upgrade["rows"][1] == ["Alien damage", 0.0, 15.0, "%"], "A laser compares with the fitted Tern I (%s)" % [upgrade])
 	check(shop.comparison("lf-2")["rows"].size() == 1, "Statistics neither item has are left out")
 	var hull := shop.comparison("phoenix")
-	check(hull.get("title", "").begins_with("VS ACTIVE") and hull["rows"].size() == 6, "A hull compares with the active ship")
+	check(hull.get("title", "").begins_with("BASE HULL VALUES") and hull["rows"].size() == 6, "A hull compares with the active ship")
 	check(shop.comparison("rep-1").is_empty() and shop.comparison("x2").is_empty(), "Extras and ammunition show their description instead")
 	shop.select_model("lf-3")
 	await settle(0.2)
 	var cells: Array[String] = []
 	for cell: Node in shop.compare_grid.get_children():
 		cells.append((cell as Label).text)
-	check(shop.compare_title.visible and cells.has("FITTED") and cells.has("175  +110"), "The pane shows the comparison with its change (%s)" % [cells])
+	check(shop.compare_title.visible and cells.has("FITTED") and cells.has("175") and cells.has("+110"), "The pane shows the comparison with its change (%s)" % [cells])
 	check(shop.summary.visible and shop.summary.text == shop.description and not shop.summary.text.is_empty(), "The pane describes the item")
 	check(shop.compare_grid.get_parent() == shop.product_rows and shop.summary.get_index() < shop.compare_grid.get_index(), "The description precedes a full-width comparison")
 	check(shop.fitting_note.visible and shop.fitting_note.text == shop.slot_hint and shop.fitting_note.text.contains("Laser slot"), "The selected laser shows its fitting guidance without a tooltip")
 	check(shop.fitting_note.position.y >= shop.product_art.get_parent().get_rect().end.y and shop.fitting_note.get_rect().end.y <= shop.compare_title.position.y, "Fitting guidance fills the space between the preview and comparison")
 	var tile := shop.cards["lf-3"].find_children("*", "TextureRect", true, false)[0] as TextureRect
 	check(shop.product_art.texture.get_height() < tile.texture.get_height() and tile.texture.get_size() == StationUi.texture("lf-3").get_size(), "Only the detail preview trims the studio margins")
+	shop.select_model("phoenix")
+	var hull_art := shop.product_art.texture as AtlasTexture
+	check(hull_art != null and hull_art.get_width() < hull_art.atlas.get_width(), "Small hull previews trim their transparent studio padding")
+	var hull_card := shop.cards["phoenix"].find_children("*", "TextureRect", true, false)[0] as TextureRect
+	check(hull_card.texture == hull_art, "Hull cards and detail reuse the cropped render")
 	shop.select_model("x2")
 	await settle(0.2)
 	check(shop.fitting_note.text.contains("ammo bar") and not shop.compare_title.visible, "Ammunition replaces fitting guidance even without a comparison")
@@ -243,10 +259,12 @@ func check_shop(client: Sector) -> void:
 	await set_balance(client, 4000)
 	await settle(0.2)
 	check(shop.availability.visible and shop.availability.text == "Need 6,000 more CR" and not shop.balance.visible, "A shortfall is stated once (%s / %s)" % [shop.availability.text, shop.balance.text])
+	check(shop.offer_prices["laser"].text == "10,000 CR" and shop.offer_prices["laser"].get_theme_color("font_color") == StationUi.MUTED and shop.offer_icons["laser"].modulate == StationUi.MUTED, "Unaffordable offers mute the price and wallet together")
 	var buy := shop.buys["laser"]
 	var fill := (buy.get_theme_stylebox("disabled") as StyleBoxFlat).bg_color
 	check(buy.disabled and contrast(buy.get_theme_color("font_disabled_color"), fill) >= 4.5, "Disabled BUY text keeps at least 4.5:1 contrast (%.1f)" % contrast(buy.get_theme_color("font_disabled_color"), fill))
 	# Affordable: the balance after purchase shows, and nothing is flagged.
 	await set_balance(client, 50000)
 	await settle(0.2)
+	check(shop.offer_prices["laser"].get_theme_color("font_color") == StationUi.AMBER, "Affordable catalog prices turn amber")
 	check(not buy.disabled and shop.balance.visible and shop.balance.text == "After: 40,000 CR" and not shop.availability.visible, "An affordable item shows the balance after purchase (%s)" % shop.balance.text)

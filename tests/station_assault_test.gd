@@ -153,6 +153,11 @@ func recruits_checks(server: Sector, pilot: Sector, recruit: Sector) -> void:
 	check(summary(pilot)["lanes"].size() == 1, "The warning marks the first attack direction")
 	check(pilot.hud.navigation.build_contacts().filter(func(contact: Dictionary) -> bool: return str(contact["key"]).begins_with("emitter")).size() == 3
 		and recruit.hud.navigation.build_contacts().all(func(contact: Dictionary) -> bool: return not str(contact["key"]).begins_with("emitter")), "Only defenders get emitter contacts")
+	var page := pilot.hud.navigation.overview
+	for contact in pilot.hud.navigation.build_contacts():
+		if str(contact["key"]).begins_with("emitter"):
+			page.describe(contact)
+			check(HudPalette.contact_kind(contact) == "goal" and page.readout.kind == "goal" and AssaultHud.emitter_strength(pilot, contact["key"]) == "100%", "The map lists %s as an objective, not a gate" % contact["name"])
 	check(pilot.assault_view.emitters.size() == 3 and server.assault_view == null, "Clients build the emitters; the server builds no visuals")
 	defend(server, pilot)
 	defend(server, recruit)
@@ -222,6 +227,7 @@ func victory_checks(server: Sector, pilot: Sector, partner: Sector, recruit: Sec
 	assault.tick(StationAssault.INTERVAL)
 	var boss := assault.flagship()
 	check(boss != null and boss.max_hull == Alien.TYPES["Harbinger"]["hull"] * 1.75 and assault.boss_stage == 1, "The command ship scales with two pilots")
+	check(HudPalette.contact_kind({"key": "alien", "ship": boss}) == "heavy", "The command ship uses the heavy map icon")
 	await replicate(server)
 	check(await wait_until(func(): return partner.world_aliens.has(StationAssault.FIRST_SLOT) and partner.world_aliens[StationAssault.FIRST_SLOT].max_hull == boss.max_hull), "Clients learn the scaled hull")
 	var hull := boss.hull
