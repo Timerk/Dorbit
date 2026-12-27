@@ -6,6 +6,7 @@
 #include "FlightPilot.generated.h"
 
 class AFlightSector;
+class FFlightLink;
 class UFont;
 class UStaticMeshComponent;
 
@@ -55,6 +56,7 @@ class DORBIT_API AFlightPilot : public APawn
 public:
     AFlightPilot();
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
     virtual FVector GetVelocity() const override { return Drive.Velocity; }
@@ -72,6 +74,7 @@ public:
 
 private:
     friend class AFlightHUD;
+    TSharedPtr<FFlightLink> Link;
 
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> HullMesh;

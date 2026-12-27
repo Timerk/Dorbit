@@ -1,5 +1,7 @@
 #include "FlightPilot.h"
 
+#include "FlightCore.h"
+#include "FlightLink.h"
 #include "FlightSector.h"
 #include "Camera/CameraTypes.h"
 #include "CanvasItem.h"
@@ -38,17 +40,9 @@ const FMapOneWaypoint Waypoints[] = {
 
 void FWaymarkDrive::Step(float Seconds, const FVector& Thrust, bool bShift)
 {
-    const FVector Command = Thrust.GetClampedToMaxSize(1.0);
-    if (Energy >= 15.f) bRecharging = false;
-    bBoost = bShift && Command.SizeSquared() > 0.01 && !bRecharging && Energy > 0.f;
-    Energy = FMath::Clamp(Energy + (bBoost ? -28.f : 18.f) * Seconds, 0.f, 100.f);
-    if (Energy == 0.f) bRecharging = true;
-    const FVector Desired = Command * (bBoost ? 8300.0 : 4100.0);
-    const double Rate = FVector::DotProduct(Velocity, Desired) < 0.0 ? 8000.0 :
-        (Desired.SizeSquared() < Velocity.SizeSquared() ? 6000.0 : 4000.0);
-    // Reversal can shed old momentum faster, but gaining speed always costs thrust.
-    const FVector Next = Velocity + (Desired - Velocity).GetClampedToMaxSize(Rate * Seconds);
-    Velocity = Next.GetClampedToMaxSize(Velocity.Size() + 4000.0 * Seconds);
+    const auto Next = DorbitFlight::step(Seconds, {Velocity.X, Velocity.Y, Velocity.Z},
+        {Thrust.X, Thrust.Y, Thrust.Z}, bShift, Energy, bBoost, bRecharging);
+    Velocity = FVector(Next.x, Next.y, Next.z);
 }
 
 bool FSentinelCombat::Step(float Seconds, const FVector& Offset, const FVector& Forward, bool bClear)
@@ -132,6 +126,15 @@ void AFlightPilot::BeginPlay()
     // The editor import commandlet creates this asset after module startup.
     HullMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Trial/Waymark.Waymark")));
     ResetFlight();
+    FString Server;
+    if (FParse::Value(FCommandLine::Get(), TEXT("FlightServer="), Server))
+        Link = MakeShared<FFlightLink>(Server);
+}
+
+void AFlightPilot::EndPlay(const EEndPlayReason::Type Reason)
+{
+    Link.Reset();
+    Super::EndPlay(Reason);
 }
 
 void AFlightPilot::FindSector()
@@ -269,12 +272,12 @@ void AFlightPilot::PollInput(APlayerController& PC, float Seconds)
     }
     if (bDrag) bInspect = false;
     if (bInspect) OrbitYaw = FMath::Fmod(OrbitYaw + 15.f * Seconds, 360.f);
-    if (PC.WasInputKeyJustPressed(EKeys::R))
+    if (!Link && PC.WasInputKeyJustPressed(EKeys::R))
     {
         ResetFlight();
         return;
     }
-    if (Sector.IsValid())
+    if (!Link && Sector.IsValid())
     {
         static const FKey Stops[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five};
         for (int32 Index = 0; Index < int32(UE_ARRAY_COUNT(Stops)); ++Index)
@@ -294,12 +297,12 @@ void AFlightPilot::PollInput(APlayerController& PC, float Seconds)
     const bool bClick = !bDrag && PC.WasInputKeyJustPressed(EKeys::LeftMouseButton);
     FVector2D Screen, Mouse;
     float Radius;
-    if ((bTab || bClick) && ProjectContact(PC, Screen, Radius) &&
+    if (!Link && (bTab || bClick) && ProjectContact(PC, Screen, Radius) &&
         (bTab || (PC.GetMousePosition(Mouse.X, Mouse.Y) && FVector2D::Distance(Mouse, Screen) <= Radius)))
     {
         SelectTarget();
     }
-    if (PC.WasInputKeyJustPressed(EKeys::SpaceBar)) ToggleFire();
+    if (!Link && PC.WasInputKeyJustPressed(EKeys::SpaceBar)) ToggleFire();
 
     FRotator Facing = GetActorRotation();
     const double Limit = FMath::RadiansToDegrees(1.48);
@@ -311,15 +314,18 @@ void AFlightPilot::PollInput(APlayerController& PC, float Seconds)
     Facing.Roll = 0.0;
     SetActorRotation(Facing);
 
-    const FVector Input = FVector(
+    const FVector Axes(
         PC.IsInputKeyDown(EKeys::W) - PC.IsInputKeyDown(EKeys::S),
         PC.IsInputKeyDown(EKeys::D) - PC.IsInputKeyDown(EKeys::A),
-        PC.IsInputKeyDown(EKeys::E) - PC.IsInputKeyDown(EKeys::Q)).GetClampedToMaxSize(1.0);
-    Drive.Step(Seconds, Facing.RotateVector(Input), PC.IsInputKeyDown(EKeys::LeftShift) || PC.IsInputKeyDown(EKeys::RightShift));
+        PC.IsInputKeyDown(EKeys::E) - PC.IsInputKeyDown(EKeys::Q));
+    const FVector Input = Axes.GetClampedToMaxSize(1.0);
+    const bool bShift = PC.IsInputKeyDown(EKeys::LeftShift) || PC.IsInputKeyDown(EKeys::RightShift);
+    if (Link) Link->Update(*this, *HullMesh, Drive, Axes, Facing, bShift, Seconds);
+    else Drive.Step(Seconds, Facing.RotateVector(Input), bShift);
     const double Bank = FMath::FInterpTo(HullMesh->GetRelativeRotation().Roll, Input.Y * FMath::RadiansToDegrees(0.23), Seconds, 5.0);
     HullMesh->SetRelativeRotation(FRotator(0, 0, Bank));
     VerticalFov = FMath::FInterpTo(VerticalFov, Drive.bBoost ? 73.f : 65.f, Seconds, 3.f);
-    MoveHull(Seconds);
+    if (!Link) MoveHull(Seconds);
     if (Sector.IsValid())
     {
         Sector->SetDrive(HullMesh->GetComponentTransform(), Input.Size(), Drive.bBoost);
@@ -370,7 +376,7 @@ void AFlightPilot::Tick(float DeltaSeconds)
     {
         PollInput(*PC, DeltaSeconds);
     }
-    if (Sector.IsValid())
+    if (!Link && Sector.IsValid())
     {
         UpdateCombat(DeltaSeconds);
     }
@@ -534,9 +540,9 @@ void AFlightHUD::DrawHUD()
         Next -= Label(Key, Next, Footer, White, KeyFont, 1.f) + 26;
     };
     RightHint(TEXT("H"), TEXT("HUD"));
-    RightHint(TEXT("R"), TEXT("Reset"));
+    if (!Pilot->Link) RightHint(TEXT("R"), TEXT("Reset"));
     RightHint(TEXT("C"), TEXT("Orbit"));
-    RightHint(TEXT("1\u20135"), TEXT("Tour"));
+    if (!Pilot->Link) RightHint(TEXT("1\u20135"), TEXT("Tour"));
     RightHint(TEXT("N"), TEXT("Waypoint"));
 
     const FVector Origin = Pilot->GetActorLocation();
@@ -609,6 +615,11 @@ void AFlightHUD::DrawHUD()
         else Bearing(Point, Ice, 0.f);
     }
 
+    if (Pilot->Link)
+    {
+        Label(Pilot->Link->Status(), Right, Base, Ice, KeyFont, 1.f);
+        return;
+    }
     const FSentinelCombat& Combat = Pilot->Combat;
     if (Combat.Respawn > 0.f)
     {

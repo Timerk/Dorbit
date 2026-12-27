@@ -13,7 +13,7 @@ the release we intend to match once the remaining game PRs ship.
 
 | Work in progress | What to bring across after merge |
 | --- | --- |
-| [Menus, HUD and navigation](https://github.com/Timerk/Dorbit/pull/342) | Screen flows, information, saved layouts and navigation behavior |
+| [Menus, HUD and navigation](https://github.com/Timerk/Dorbit/pull/342), merged in `1496c223` | Screen flows, information, saved layouts and navigation behavior |
 | [Gamepad support](https://github.com/Timerk/Dorbit/pull/318) | Bindings, focus, prompts and flight controls |
 | [Station assault](https://github.com/Timerk/Dorbit/pull/325) | Event timing, participation, rewards and persistence |
 
@@ -48,11 +48,20 @@ Split this milestone into small PRs. Each step should leave a runnable build.
    cargo, including a disconnect during a purchase. Repeat the loop offline,
    restart the client and confirm the guest's progress stays independent.
 
-Start by testing a dedicated Unreal server with the packaged client. Confirm
-the Linux build toolchain and deployment requirements before porting the
-whole simulation. Use a separate server with disposable pilots. Keep Godot
-players on the existing service during development. Decide separately whether
-players on different engines ever need to share a session.
+The [first dedicated server](README.md#dedicated-linux-flight-server) uses
+Linux C++ and the Unreal client's shared movement code. We tested the
+packaged Windows game with two pilots on a disposable Debian VM. WSL2
+and Epic's source-built Unreal Server target remain untested. Evaluate
+latency, deployment and hosting cost before committing the full game to a
+networking approach. Keep Godot players on the existing service and decide
+separately whether players on different engines ever need to share a session.
+
+**Step 1 passed locally.** Both clients showed the two Waymarks side by
+side at 1920 × 1080 and observed both ships moving more than 15 metres.
+The server loaded 166 collision shapes. This verifies a local connection
+and basic flight. A clean second Windows PC, internet latency and a
+ten-pilot session still need testing. For step 2, compare the boost case
+below, test delayed inputs and exercise reconnection before adding rewards.
 
 ### First comparison cases
 

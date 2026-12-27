@@ -6,6 +6,6 @@ public class Dorbit : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
-        PrivateDependencyModuleNames.AddRange(new[] { "Niagara", "Json" });
+        PrivateDependencyModuleNames.AddRange(new[] { "Niagara", "Json", "Sockets" });
     }
 }
