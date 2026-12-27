@@ -57,8 +57,23 @@ identities. Stop the server with Ctrl+C.
 
 ### Connect two pilots
 
-Start the server and wait for `DORBIT_SERVER_READY`. Run this command in two
-PowerShell windows, or on two PCs with the appropriate private address.
+Start the server and wait for `DORBIT_SERVER_READY`. For a **single PC** use
+this command from the checkout. It opens one game window and connects a
+second copy of the packaged client as an automatic wingman.
+
+```powershell
+py -3 Unreal/trial.py play-pair --endpoint 127.0.0.1:7777
+```
+
+The wingman uses Unreal's null renderer and skips the sector and mesh
+loads. It follows the pilot through normal flight commands and can get
+separated by obstacles. Close the game to stop both clients. The launcher
+uses 1920 × 1080 output, 70% internal resolution, a 512 MB texture streaming
+pool and reduced shadows, indirect lighting and reflections. These settings
+apply only to the local pair. Solo graphics are unchanged.
+
+For **two people**, run this command on each PC with the server's private
+address. Each PC renders its own view.
 
 ```powershell
 .\build\ue59\standalone\Windows\Dorbit.exe -FlightServer=127.0.0.1:7777 -windowed -ResX=1152 -ResY=648
@@ -72,10 +87,10 @@ to remove its ship. Relaunch to join with a new pilot number.
 For automated checks, start with an empty server. The first command below
 selects the endpoint for the wire tests. They cover fragmented commands,
 invalid input, stopping after input loss and disconnects. The pair test
-runs two packaged clients on private desktops. Both wait on the pad until
-each has captured the other ship in view, then each checks that both ships
-travel at least 15 metres. Its logs and images go under
-`Unreal/Saved/Pair-*`.
+runs the same player and headless wingman on private desktops. It captures
+the formation from the player's camera, checks that both clients observe
+both ships travel at least 15 metres, then samples the player's frame rate
+for ten seconds. Logs and `Formation.png` go under `Unreal/Saved/Pair-*`.
 
 ```powershell
 $env:DORBIT_TEST_ENDPOINT = '127.0.0.1:7777'

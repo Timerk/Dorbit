@@ -14,6 +14,8 @@ class FFlightLink
 {
 public:
     explicit FFlightLink(const FString& Endpoint);
+    static bool IsWingman();
+    static DorbitFlight::Input Follow(const DorbitFlight::Snapshot& State);
     void Update(AFlightPilot& Pilot, UStaticMeshComponent& Hull, FWaymarkDrive& Drive,
         FVector Axes, const FRotator& Facing, bool bShift, float Seconds);
     FString Status() const;
@@ -41,7 +43,8 @@ private:
     double ConnectedAt = 0;
     double NextSend = 0;
     double PairPassed = 0;
-    FString Capture, PartnerCapture;
+    FString Capture;
+    int32 SampleFrames = 0;
     bool bCaptured = false;
     bool bConnected = false;
     bool bPairTest = false;

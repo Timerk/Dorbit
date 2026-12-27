@@ -1,6 +1,5 @@
 """Build, import, test or play the separate Windows flight trial."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -20,6 +19,10 @@ READY = TRIAL / ".ready"
 ARCHIVE = REPO / "build/ue59/standalone"
 WINDOWS = ARCHIVE / "Windows"
 FULL_HD = ("-ResX=1920", "-ResY=1080")
+# Keep this profile local to the multiplayer launcher. The solo build retains its original settings.
+PAIR_GRAPHICS = ("-ForceDPCVars=r.ScreenPercentage=70,r.Streaming.PoolSize=512,"
+                 "sg.ShadowQuality=2,sg.GlobalIlluminationQuality=1,sg.ReflectionQuality=1,"
+                 "r.Shadow.Virtual.MaxPhysicalPages=512,t.MaxFPS=60")
 CAPTURES = ("Approach", "Impact", "ShieldBreak", "HullHit", "Destruction", "Debris", "Boost", "Waymark",
             "Docks", "Channel", "Wreck", "Gate", "Aegis",
             "CloseShield", "CloseBreak", "CloseHull", "CloseBlast", "CloseSmoke")
@@ -137,7 +140,8 @@ def check(engine):
     editor_job(engine, "Tests", "-nullrhi", "-ExecCmds=Automation RunTests Dorbit.; Quit",
                "-TestExit=Automation Test Queue Empty", f"-ReportExportPath={report}")
     results = json.loads((report / "index.json").read_text(encoding="utf-8-sig"))
-    expected = {"Dorbit.Flight.Waymark", "Dorbit.Flight.Sentinel", "Dorbit.Flight.MapOne", "Dorbit.Trial.MeshDecode"}
+    expected = {"Dorbit.Flight.Waymark", "Dorbit.Flight.Sentinel", "Dorbit.Flight.MapOne",
+                "Dorbit.Flight.Wingman", "Dorbit.Trial.MeshDecode"}
     passed = {test["fullTestPath"] for test in results["tests"] if test["state"] == "Success"}
     if results["failed"] or expected - passed:
         sys.exit(f"Missing or failed tests: {expected - passed}. See {report}")
@@ -245,30 +249,62 @@ def check_package():
         check_flight(checked_log(log), root / "Dorbit/Saved", started)
 
 
-def check_pair(endpoint):
+def pair_command(endpoint, session, wingman, testing):
+    name = "Wingman" if wingman else "Player"
+    args = [WINDOWS / "Dorbit/Binaries/Win64/Dorbit.exe", "Dorbit", "-NoSplash", "-Multiprocess",
+            f"-FlightServer={endpoint}", f"-UserDir={session / name}", f"-abslog={session / (name + '.log')}"]
+    if testing or wingman:
+        args = [sys.executable, REPO / "tools/background.py", *args, "-unattended", "-NoSound", "-NoCrashDialog"]
+    if testing:
+        args.append("-DorbitPairTest")
+    if wingman:
+        return [*args, "-DorbitWingman", "-nullrhi", "-ForceDPCVars=t.MaxFPS=30", "-ForceLogFlush"]
+    if testing:
+        args.extend(["-RenderOffscreen", "-windowed", f"-PairCapture={session / 'Formation.png'}"])
+    else:
+        args.append("-fullscreen")
+    return [*args, *FULL_HD, PAIR_GRAPHICS]
+
+
+def fly_pair(endpoint, testing):
     require_package()
     session = SAVED / f"Pair-{time.time_ns()}"
     session.mkdir(parents=True)
-    print("Pair test logs", session, flush=True)
+    print("Starting the headless wingman. Logs in", session, flush=True)
+    started = time.time()
+    # The private desktop wrapper owns the wingman's process tree, even if the player crashes.
+    wingman = subprocess.Popen(pair_command(endpoint, session, True, testing), cwd=WINDOWS, stdout=subprocess.DEVNULL)
+    try:
+        log = session / "Wingman.log"
+        deadline = time.monotonic() + 90
+        while not log.exists() or "Joined as pilot" not in log.read_text(encoding="utf-8-sig", errors="replace"):
+            if wingman.poll() is not None or time.monotonic() >= deadline:
+                sys.exit(f"Wingman could not connect to {endpoint}. See {log}")
+            time.sleep(.25)
+        print("Wingman connected. Starting player.", flush=True)
+        subprocess.run(pair_command(endpoint, session, False, testing), cwd=WINDOWS, check=True,
+                       timeout=480 if testing else None, stdout=subprocess.DEVNULL)
+        if not testing:
+            return
+        if wingman.wait(timeout=60):
+            sys.exit(f"Wingman failed. See {log}")
+    finally:
+        if wingman.poll() is None:
+            wingman.terminate()
+            wingman.wait(timeout=10)
 
-    def fly(index):
-        log = session / f"Pilot-{index}.log"
-        capture = log.with_suffix(".png")
-        started = time.time()
-        subprocess.run([sys.executable, REPO / "tools/background.py", WINDOWS / "Dorbit.exe",
-                        "-unattended", "-NoSound", "-NoSplash", "-NoCrashDialog", "-RenderOffscreen",
-                        "-windowed", *FULL_HD, "-Multiprocess", f"-UserDir={session / str(index)}",
-                        f"-FlightServer={endpoint}", "-DorbitPairTest", f"-PairCapture={capture}",
-                        f"-PartnerImage={session / f'Pilot-{3-index}.png'}", f"-abslog={log}"],
-                       cwd=WINDOWS, check=True, timeout=480, stdout=subprocess.DEVNULL)
-        result = re.search(r"DORBIT_PAIR_OK pilot=(\d+) pilots=2\b", checked_log(log))
+    check_capture(session / "Formation.png", started)
+    pilots = []
+    for role in ("Player", "Wingman"):
+        log = session / f"{role}.log"
+        content = checked_log(log)
+        result = re.search(r"DORBIT_PAIR_OK pilot=(\d+) pilots=2\b", content)
         if not result:
             raise RuntimeError(f"No two-pilot movement confirmation in {log}")
-        check_capture(capture, started)
-        return result[1]
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        pilots = list(pool.map(fly, (1, 2)))
+        pilots.append(result[1])
+        fps = re.search(r"DORBIT_PAIR_FPS ([\d.]+)", content)
+        if fps:
+            print("Player FPS over ten seconds", fps[1])
     if len(set(pilots)) != 2:
         sys.exit("The clients reported the same pilot ID")
     print("Both clients observed both Waymarks moving", *pilots)
@@ -277,9 +313,9 @@ def check_pair(endpoint):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", choices=["export", "build", "sign", "prepare", "check", "play",
-                                          "package", "check-package", "server", "server-map", "check-pair"])
+                                          "package", "check-package", "server", "server-map", "check-pair", "play-pair"])
     parser.add_argument("--zig", help="Path to Zig for a static Linux x86-64 server build")
-    parser.add_argument("--endpoint", default="127.0.0.1:7777", help="IPv4:port for check-pair")
+    parser.add_argument("--endpoint", default="127.0.0.1:7777", help="IPv4:port for play-pair or check-pair")
     parser.add_argument("--certificate", help="Signing certificate thumbprint for the sign task")
     parser.add_argument("--small", action="store_true", help="Play at 1152 x 648")
     args = parser.parse_args()
@@ -287,8 +323,8 @@ def main():
     if task == "server":
         build_server(args.zig)
         return
-    if task == "check-pair":
-        check_pair(args.endpoint)
+    if task in ("check-pair", "play-pair"):
+        fly_pair(args.endpoint, testing=task == "check-pair")
         return
     if task == "server-map":
         server_map()

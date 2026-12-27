@@ -12,6 +12,28 @@ from Unreal import trial
 
 
 class FlightPackageTest(unittest.TestCase):
+    def test_pair_renders_only_the_player(self):
+        for testing in (False, True):
+            with self.subTest(testing=testing):
+                folder = Path("Session")
+                player = trial.pair_command("127.0.0.1:7777", folder, False, testing)
+                wingman = trial.pair_command("127.0.0.1:7777", folder, True, testing)
+                self.assertIn("-DorbitWingman", wingman)
+                self.assertIn("-nullrhi", wingman)
+                self.assertNotIn("-RenderOffscreen", wingman)
+                self.assertNotIn("-nullrhi", player)
+                self.assertIn(trial.PAIR_GRAPHICS, player)
+                self.assertNotIn(trial.PAIR_GRAPHICS, wingman)
+                self.assertIn("-ResX=1920", player)
+                self.assertIn("-ResY=1080", player)
+                self.assertEqual("-RenderOffscreen" in player, testing)
+                self.assertEqual("-fullscreen" in player, not testing)
+                self.assertIn(trial.REPO / "tools/background.py", wingman)
+                for args in (player, wingman):
+                    self.assertIn("-FlightServer=127.0.0.1:7777", args)
+                    self.assertEqual("-DorbitPairTest" in args, testing)
+                self.assertFalse(any(str(arg).startswith("-PairCapture=") for arg in wingman))
+
     def test_map_uses_same_centimetres_and_departure_as_the_client(self):
         station = [{"position": [1, 2, 3], "size": [4, 5, 6]}]
         sector = {"boxes": [{"position": [0, 0, 45], "size": [10, 11, 12]}],

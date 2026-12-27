@@ -56,8 +56,11 @@ latency, deployment and hosting cost before committing the full game to a
 networking approach. Keep Godot players on the existing service and decide
 separately whether players on different engines ever need to share a session.
 
-**Step 1 passed locally.** Both clients showed the two Waymarks side by
-side at 1920 × 1080 and observed both ships moving more than 15 metres.
+**Step 1 passed locally.** The original two-window run showed the two
+Waymarks side by side at 1920 × 1080. Rendering both windows overloaded
+the test laptop's 4 GB GPU. The local test now renders one view with a
+headless wingman and checks that both clients observe both ships moving
+more than 15 metres.
 The server loaded 166 collision shapes. This verifies a local connection
 and basic flight. A clean second Windows PC, internet latency and a
 ten-pilot session still need testing. For step 2, compare the boost case

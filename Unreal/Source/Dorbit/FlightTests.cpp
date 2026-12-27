@@ -2,7 +2,37 @@
 #include "FlightSector.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "FlightLink.h"
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFlightWingmanTest, "Dorbit.Flight.Wingman",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext |
+    EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
+
+bool FFlightWingmanTest::RunTest(const FString& Parameters)
+{
+    DorbitFlight::Snapshot State;
+    State.owner = State.ships[0].id = 1;
+    auto& Leader = State.ships[1];
+    Leader.id = 2;
+    Leader.y = 480;
+    const auto Idle = FFlightLink::Follow(State);
+    TestTrue(TEXT("Waits in formation"), !Idle.forward && !Idle.right && !Idle.up && !Idle.boost);
+    Leader.x = 2000;
+    auto Command = FFlightLink::Follow(State);
+    TestTrue(TEXT("Closes gap through boost"), Command.valid() && Command.forward == 1 && Command.boost);
+    Leader.x = -480;
+    Leader.y = 0;
+    Leader.yaw = 90;
+    Leader.vy = 4100;
+    State.ships[0].vy = 4100;
+    Command = FFlightLink::Follow(State);
+    TestTrue(TEXT("Tracks turned leader"), Command.yaw == 90 && Command.forward == 1 && !Command.right);
+    Leader.id = 0;
+    Command = FFlightLink::Follow(State);
+    TestTrue(TEXT("Stops on disconnect"), !Command.forward && !Command.right && !Command.up && !Command.boost);
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMapOnePlacementTest, "Dorbit.Flight.MapOne",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext |

@@ -3,7 +3,6 @@
 #include "FlightPilot.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "HAL/FileManager.h"
 #include "IPAddress.h"
 #include "Misc/CommandLine.h"
 #include "UnrealClient.h"
@@ -16,8 +15,45 @@ FFlightLink::FFlightLink(const FString& InEndpoint) : Endpoint(InEndpoint)
     if (bPairTest)
     {
         FParse::Value(FCommandLine::Get(), TEXT("PairCapture="), Capture);
-        FParse::Value(FCommandLine::Get(), TEXT("PartnerImage="), PartnerCapture);
     }
+}
+
+bool FFlightLink::IsWingman()
+{
+    static const bool bWingman = FParse::Param(FCommandLine::Get(), TEXT("DorbitWingman")) &&
+        FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
+    return bWingman;
+}
+
+DorbitFlight::Input FFlightLink::Follow(const DorbitFlight::Snapshot& State)
+{
+    // Both pilots fly through the same command protocol. The server owns motion and collisions.
+    const DorbitFlight::Ship* Self = nullptr;
+    const DorbitFlight::Ship* Leader = nullptr;
+    for (const auto& Ship : State.ships)
+    {
+        if (!Ship.id) continue;
+        if (Ship.id == State.owner) Self = &Ship;
+        else if (!Leader) Leader = &Ship;
+    }
+    DorbitFlight::Input Command;
+    if (!Self || !Leader) return Command;
+    Command.pitch = Leader->pitch;
+    Command.yaw = Leader->yaw;
+    const FRotator Facing(Command.pitch, Command.yaw, 0.);
+    const FVector Offset = Facing.RotateVector(FVector(0., Self < Leader ? -480. : 480., 0.));
+    const FVector Error = Offset + FVector(Leader->x - Self->x, Leader->y - Self->y, Leader->z - Self->z);
+    const FVector LeaderSpeed(Leader->vx, Leader->vy, Leader->vz);
+    const FVector Closing = FVector(Self->vx, Self->vy, Self->vz) - LeaderSpeed;
+    const FVector Braking = Closing * (Closing.Size() / 12000.); // v² / (2 * 60 m/s²)
+    const FVector LocalDemand = Facing.UnrotateVector(LeaderSpeed + (Error - Braking) * 1.6);
+    // Coast inside a small dead band to avoid toggling thrust at rest.
+    auto Axis = [](double Demand) -> int8 { return Demand > 100. ? 1 : Demand < -100. ? -1 : 0; };
+    Command.forward = Axis(LocalDemand.X);
+    Command.right = Axis(LocalDemand.Y);
+    Command.up = Axis(LocalDemand.Z);
+    Command.boost = Leader->boost || Error.SizeSquared() > 1500. * 1500.;
+    return Command;
 }
 
 void FFlightLink::Connect()
@@ -49,7 +85,7 @@ void FFlightLink::Disconnect()
     for (auto& View : Views)
         if (View.Mesh.IsValid()) View.Mesh->DestroyComponent();
     Pilots = 0;
-    if (bPairTest) FPlatformMisc::RequestExit(false);
+    if (bPairTest || IsWingman()) FPlatformMisc::RequestExit(false);
 }
 
 FString FFlightLink::Status() const
@@ -136,12 +172,7 @@ void FFlightLink::Update(AFlightPilot& Pilot, UStaticMeshComponent& Hull, FWayma
         Disconnect();
         return;
     }
-    if (bPairTest)
-    {
-        // Hold both ships on the pad until both clients have captured the formation.
-        const bool bReady = bCaptured && IFileManager::Get().FileSize(*PartnerCapture) > 0;
-        Axes = bReady && Pilots == 2 ? FVector::ForwardVector : FVector::ZeroVector;
-    }
+    if (bPairTest) Axes = bCaptured && Pilots == 2 ? FVector::ForwardVector : FVector::ZeroVector;
     DorbitFlight::Input Command;
     Command.forward = int8(Axes.X);
     Command.right = int8(Axes.Y);
@@ -149,6 +180,7 @@ void FFlightLink::Update(AFlightPilot& Pilot, UStaticMeshComponent& Hull, FWayma
     Command.boost = bShift;
     Command.yaw = float(FRotator::NormalizeAxis(Facing.Yaw));
     Command.pitch = float(Facing.Pitch);
+    if (IsWingman()) Command = Follow(World);
     if (!Exchange(Command, Now))
     {
         Disconnect();
@@ -178,6 +210,11 @@ void FFlightLink::Update(AFlightPilot& Pilot, UStaticMeshComponent& Hull, FWayma
             Drive.bRecharging = Ship.recharging != 0;
             Pilot.SetActorLocation(bNew ? Target : FMath::VInterpTo(Pilot.GetActorLocation(), Target, Seconds, 16.f));
             bSelfMoved = Pilot.GetActorLocation().X - View.Start.X > 1500.;
+            continue;
+        }
+        if (IsWingman())
+        {
+            bOtherMoved |= Target.X - View.Start.X > 1500.;
             continue;
         }
         if (bNew)
@@ -218,5 +255,14 @@ void FFlightLink::Update(AFlightPilot& Pilot, UStaticMeshComponent& Hull, FWayma
         UE_LOG(LogFlightLink, Display, TEXT("DORBIT_PAIR_OK pilot=%u pilots=%d"), World.owner, Pilots);
         PairPassed = Now;
     }
-    if (PairPassed && Now - PairPassed > 3.) FPlatformMisc::RequestExit(false);
+    if (PairPassed && IsWingman() && Now - PairPassed >= 15.) FPlatformMisc::RequestExit(false);
+    if (PairPassed && !IsWingman())
+    {
+        ++SampleFrames;
+        if (Now - PairPassed >= 10.)
+        {
+            UE_LOG(LogFlightLink, Display, TEXT("DORBIT_PAIR_FPS %.1f"), (SampleFrames - 1) / (Now - PairPassed));
+            FPlatformMisc::RequestExit(false);
+        }
+    }
 }

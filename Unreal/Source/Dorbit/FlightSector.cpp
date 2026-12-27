@@ -1,6 +1,7 @@
 #include "FlightSector.h"
 
 #include "FlightPilot.h"
+#include "FlightLink.h"
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
 #include "ContentStreaming.h"
@@ -61,6 +62,11 @@ AFlightMode::AFlightMode()
 
 void AFlightMode::StartPlay()
 {
+    if (FFlightLink::IsWingman())
+    {
+        Super::StartPlay();
+        return;
+    }
     AFlightSector* Sector = GetWorld()->SpawnActor<AFlightSector>();
     Super::StartPlay();
 #if WITH_EDITOR

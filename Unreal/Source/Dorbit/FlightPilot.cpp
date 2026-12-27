@@ -123,12 +123,13 @@ AFlightPilot::AFlightPilot()
 void AFlightPilot::BeginPlay()
 {
     Super::BeginPlay();
-    // The editor import commandlet creates this asset after module startup.
-    HullMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Trial/Waymark.Waymark")));
-    ResetFlight();
     FString Server;
     if (FParse::Value(FCommandLine::Get(), TEXT("FlightServer="), Server))
         Link = MakeShared<FFlightLink>(Server);
+    if (FFlightLink::IsWingman()) return;
+    // The editor import commandlet creates this asset after module startup.
+    HullMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Trial/Waymark.Waymark")));
+    ResetFlight();
 }
 
 void AFlightPilot::EndPlay(const EEndPlayReason::Type Reason)
@@ -371,6 +372,11 @@ void AFlightPilot::UpdateCombat(float Seconds)
 void AFlightPilot::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (FFlightLink::IsWingman())
+    {
+        if (Link) Link->Update(*this, *HullMesh, Drive, FVector::ZeroVector, FRotator::ZeroRotator, false, DeltaSeconds);
+        return;
+    }
     FindSector();
     if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->IsLocalController())
     {
