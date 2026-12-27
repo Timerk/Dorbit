@@ -163,7 +163,7 @@ func check_inventory_layout(client: Sector, fitted_lasers: int) -> void:
 	await settle()
 	check(fitting.preview.visible and fitting.preview.text.contains("Incompatible slot") and not fitting.status.visible and not damage.visible, "An invalid target replaces the comparison and prior transaction message")
 	destination.mouse_entered.emit()
-	combat.station_pending = true
+	stall_station(client)
 	await settle()
 	check(not destination.is_target and not damage.visible and fitting.status.text.contains("Waiting"), "Pending station transactions suspend destination markers and proposals")
 	combat.station_pending = false
@@ -192,7 +192,7 @@ func check_inventory_layout(client: Sector, fitted_lasers: int) -> void:
 	check(fitting.can_drop(payload, "") and fitting.comparisons["speed"].text == "41 → 33 m/s", "Dragging to inventory previews the fitted engine's removal")
 	fitting.notification(Node.NOTIFICATION_DRAG_END)
 	check(fitting.preview.text.is_empty() and not fitting.comparisons["speed"].visible, "Cancelling a drag restores cruise speed")
-	combat.station_pending = true
+	stall_station(client)
 	check(not fitting.can_drop(payload, "") and fitting.preview.text.contains("Waiting"), "Pending request blocks further fitting and explains why")
 	combat.station_pending = false
 	check(not fitting.can_drop({"equipment_item": "missing", "screen": fitting}, "") and not fitting.can_drop("foreign drag", ""), "Unknown items and unrelated drags are rejected")
@@ -261,7 +261,7 @@ func check_quick_equip() -> void:
 	await check_inventory_layout(client, 1)
 	await click_item(client, fitting.stored["purchase-1"], false)
 	check(fitting.selected_item == "purchase-1" and combat.inventory["revision"] == 9, "Plain mouse click still selects without equipping")
-	combat.station_pending = true
+	stall_station(client)
 	await click_item(client, fitting.stored["purchase-1"])
 	check(combat.inventory["revision"] == 9, "Shift-click cannot equip while a request is pending")
 	combat.station_pending = false

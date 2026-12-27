@@ -674,7 +674,7 @@ func update_story_panel(blocker: String) -> void:
 	contract_reward.text = payout(step["credits"], step["research"])
 	if step.has("lab"):
 		contract_reward.text += "\nFoundry    " + CargoResources.describe(step["lab"])
-	var pending := sector.session.combat.station_pending
+	var pending := sector.session.combat.station_waiting()
 	story_waypoint.visible = current and not live.is_empty() and not story_contact_key(step).is_empty()
 	story_deliver.visible = current and step["type"] == "deliver" and not story_waypoint.visible
 	var status := blocker

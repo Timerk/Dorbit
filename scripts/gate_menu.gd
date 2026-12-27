@@ -393,5 +393,5 @@ func _process(_delta: float) -> void:
 				accept_button.remove_theme_color_override("font_color" if state == "normal" else "font_" + state + "_color")
 		else:
 			StationUi.primary(accept_button)
-	StationUi.set_text(status, station if not station.is_empty() else sector.session.combat.station_message)
+	StationUi.set_text(status, station if not station.is_empty() else StationUi.message(sector))
 	status.visible = not status.text.is_empty()

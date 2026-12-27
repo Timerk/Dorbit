@@ -15,6 +15,7 @@ const DEEP := Color("070b0e")
 const CARD := Color(0.043, 0.067, 0.082, 0.9)
 const DISABLED_FILL := Color("1a242c")
 const DISABLED_INK := Color("aebccb")
+const WAITING := "Waiting for server..."
 ## Offline station actions run on OfflineAuthority. These explain the preview
 ## left when it cannot store progress.
 const OFFLINE_BLOCKER := "Offline progress is unavailable. Reset progress in Settings, or connect to a server."
@@ -423,6 +424,27 @@ static func header_row(title: Label) -> HBoxContainer:
 	return title.get_parent().get_parent() as HBoxContainer
 
 
+## A right-hand header column for a station reply over the page's summary. The
+## header is taller than both lines, so a reply never moves or rescales the page.
+static func header_notes(title: Label) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_END
+	column.add_theme_constant_override("separation", 0)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.size_flags_stretch_ratio = 3
+	header_row(title).add_child(column)
+	return column
+
+
+static func header_reply(column: VBoxContainer) -> Label:
+	var reply := text(column, "", 16, AMBER)
+	reply.autowrap_mode = TextServer.AUTOWRAP_OFF
+	reply.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	reply.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	return reply
+
+
 static func heading(parent: Node, content: String, font_size: int = 17, color: Color = FlightHud.INK) -> Label:
 	var value := text(parent, content, font_size, color)
 	value.add_theme_font_override("font", tracked(true, 2))
@@ -679,9 +701,15 @@ static func can_open(sector: Sector, fitting: bool = false) -> bool:
 	return true
 
 
+## The latest station reply, or the wait once a request turns out to be slow.
+static func message(sector: Sector) -> String:
+	var combat := sector.session.combat
+	return WAITING if combat.station_waiting() else combat.station_message
+
+
 static func blocker(sector: Sector, fitting: bool = false) -> String:
 	if offline_preview(sector):
 		return offline_blocker()
-	if sector.session.combat.station_pending:
-		return "Waiting for server..."
+	if sector.session.combat.station_waiting():
+		return WAITING
 	return sector.station_blocker("to refit") if fitting else sector.menu_blocker()

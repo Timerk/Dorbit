@@ -100,7 +100,13 @@ func _ready() -> void:
 	var rows := padded_rows(self, 16)
 	rows.add_theme_constant_override("separation", 10)
 	page_title = StationUi.header(rows, "SHOP", "SHIP")
-	catalog_count = StationUi.heading(StationUi.header_row(page_title), "", 17, StationUi.MUTED)
+	var notes := StationUi.header_notes(page_title)
+	status = StationUi.header_reply(notes)
+	catalog_count = StationUi.heading(notes, "", 17, StationUi.MUTED)
+	cargo_summary = StationUi.heading(notes, "", 18, StationUi.MUTED)
+	cargo_summary.hide()
+	for note: Label in [catalog_count, cargo_summary]:
+		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	equipment_page = HBoxContainer.new()
 	equipment_page.add_theme_constant_override("separation", 16)
 	equipment_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -112,8 +118,6 @@ func _ready() -> void:
 	cargo_page.add_theme_constant_override("separation", 14)
 	cargo_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rows.add_child(cargo_page)
-	cargo_summary = StationUi.heading(StationUi.header_row(page_title), "", 18, StationUi.MUTED)
-	cargo_summary.hide()
 	cargo_meter = Control.new()
 	cargo_meter.custom_minimum_size.y = 8
 	cargo_meter.draw.connect(draw_hold)
@@ -132,7 +136,6 @@ func _ready() -> void:
 	StationUi.primary(sell_all)
 	sell_all.custom_minimum_size.x = 384
 	cargo_page.hide()
-	status = text(rows, "", 16, StationUi.AMBER)
 	test_credits_button = button(rows, "Preview: +100,000,000 CR", func(): sector.session.combat.request_station("test_credits", ""))
 	test_credits_button.tooltip_text = "Adds 100,000,000 saved test credits on an authorized preview server."
 	test_credits_button.hide()
@@ -313,6 +316,8 @@ func build_catalog(parent: Node) -> void:
 			art.texture = Stage.hull(model, art.texture)
 		var footer := HBoxContainer.new()
 		footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# An owned hull drops its price but keeps the line, so the art stays put.
+		footer.custom_minimum_size.y = 26
 		content.add_child(footer)
 		var wallet := TextureRect.new()
 		wallet.texture = preload("res://assets/ui/menu/wallet.svg")
@@ -371,7 +376,8 @@ func update_offers(inventory: Dictionary) -> void:
 			count.visible = not ship.is_empty()
 			count.text = "" if ship.is_empty() else ("ACTIVE" if ship == inventory.get("active_ship", "") else "OWNED")
 			count.modulate = FlightHud.GREEN
-			cost.get_parent().visible = ship.is_empty()
+			cost.visible = ship.is_empty()
+			offer_icons[id].visible = ship.is_empty() and int(catalog()[id]["price"]) > 0
 			if not ship.is_empty():
 				owned_hulls += 1
 		elif Equipment.MODELS.has(id):
@@ -448,6 +454,7 @@ func build_order(parent: Node) -> void:
 		stepper.add_theme_color_override("font_color", StationUi.AMBER)
 		stepper.add_theme_color_override("font_disabled_color", StationUi.MUTED)
 	var invoice := HBoxContainer.new()
+	invoice.custom_minimum_size.y = StationUi.BOLD.get_height(28)
 	parent.add_child(invoice)
 	price = text(invoice, "", 28, StationUi.AMBER)
 	price.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -455,7 +462,13 @@ func build_order(parent: Node) -> void:
 	balance = text(invoice, "", 18, StationUi.MUTED)
 	balance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	availability = text(parent, "", 17, StationUi.MUTED)
+	# The balance and a blocker replace each other on the price line, so running
+	# out of credits or claiming a hull keeps the page still.
+	availability = text(invoice, "", 17, StationUi.MUTED)
+	availability.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	availability.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	availability.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	availability.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	open_hangar = StationUi.button(parent, "OPEN IN HANGAR", show_owned_ship)
 	open_hangar.custom_minimum_size.y = 48
 	for model: String in catalog():
@@ -694,9 +707,6 @@ func update_comparison() -> void:
 	if key == compared:
 		return
 	compared = key
-	for child in compare_grid.get_children():
-		compare_grid.remove_child(child)
-		child.queue_free()
 	var result := comparison(selected_model)
 	fitting_note.visible = not slot_hint.is_empty() and (result.is_empty() or not ShipCatalog.MODELS.has(selected_model))
 	bonus.visible = result.is_empty() or role(selected_model) == "launcher"
@@ -705,24 +715,41 @@ func update_comparison() -> void:
 	if result.is_empty():
 		return
 	compare_title.text = result["title"]
-	for caption: String in ["", "FITTED" if not ShipCatalog.MODELS.has(selected_model) else "ACTIVE", "THIS ITEM" if not ShipCatalog.MODELS.has(selected_model) else "THIS HULL", "CHANGE"]:
-		var head := StationUi.heading(compare_grid, caption, 14, StationUi.MUTED)
-		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	for row: Array in result["rows"]:
-		text(compare_grid, row[0], 17, StationUi.MUTED).autowrap_mode = TextServer.AUTOWRAP_OFF
-		var now := text(compare_grid, stat_text(row[1], row[3]) if result["fitted"] else "-", 17, FlightHud.INK)
-		now.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		now.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var hull := ShipCatalog.MODELS.has(selected_model)
+	compare_row(0, ["", "ACTIVE" if hull else "FITTED", "THIS HULL" if hull else "THIS ITEM", "CHANGE"], StationUi.MUTED)
+	var rows: Array = result["rows"]
+	for index in rows.size():
+		var row: Array = rows[index]
 		var delta: float = row[2] - row[1]
-		var value := text(compare_grid, stat_text(row[2], row[3]), 18)
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		value.add_theme_font_override("font", StationUi.BOLD)
-		value.autowrap_mode = TextServer.AUTOWRAP_OFF
 		var change := "-" if is_zero_approx(delta) else ("+" if delta > 0 else "-") + stat_text(absf(delta), row[3])
-		var difference := text(compare_grid, change, 18, FlightHud.GREEN if delta > 0.0 else (FlightHud.RED if delta < 0.0 else StationUi.MUTED))
-		difference.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		difference.autowrap_mode = TextServer.AUTOWRAP_OFF
+		compare_row(index + 1, [row[0], stat_text(row[1], row[3]) if result["fitted"] else "-", stat_text(row[2], row[3]), change],
+			FlightHud.GREEN if delta > 0.0 else (FlightHud.RED if delta < 0.0 else StationUi.MUTED))
+	for index in compare_grid.get_child_count():
+		(compare_grid.get_child(index) as Label).visible = index < (rows.size() + 1) * compare_grid.columns
+
+
+## Fills one line of the comparison. Cells are kept and reused: replacing them
+## after a purchase laid the whole pane out at a wrong height for a frame.
+func compare_row(line: int, texts: Array, change_color: Color) -> void:
+	for column_index in texts.size():
+		var index := line * compare_grid.columns + column_index
+		if index == compare_grid.get_child_count():
+			var cell := Label.new()
+			cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			if line == 0:
+				cell.add_theme_font_override("font", StationUi.tracked(true, 2))
+				cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			elif column_index == 2:
+				cell.add_theme_font_override("font", StationUi.BOLD)
+			cell.add_theme_font_size_override("font_size", 14 if line == 0 else (17 if column_index < 2 else 18))
+			if line == 0 or column_index > 0:
+				cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			cell.add_theme_color_override("font_color", StationUi.MUTED if line == 0 or column_index == 0 else FlightHud.INK)
+			compare_grid.add_child(cell)
+		var label := compare_grid.get_child(index) as Label
+		StationUi.set_text(label, texts[column_index])
+		if column_index == 3 and label.get_theme_color("font_color") != change_color:
+			label.add_theme_color_override("font_color", change_color)
 
 
 func show_owned_ship() -> void:
@@ -790,8 +817,8 @@ func purchase_blocker(model: String) -> String:
 		return supply
 	if not sector.session.active or sector.session.combat.inventory.is_empty():
 		return "Connect to a persistent server."
-	if sector.session.combat.station_pending:
-		return "Waiting for server..."
+	if sector.session.combat.station_waiting():
+		return StationUi.WAITING
 	var reason := sector.menu_blocker()
 	if not reason.is_empty():
 		return reason
@@ -877,7 +904,7 @@ func refresh() -> void:
 	purchase_controls.visible = not reward_only and not extra and (Equipment.MODELS.has(selected_model) or Ammunition.types().has(selected_model))
 	purchase_quantity_label.text = "Batches" if Ammunition.types().has(selected_model) else "Quantity"
 	purchase_input.tooltip_text = "Batches of 100 rounds (1-10,000); up to 1,000,000 rounds per order" if Ammunition.types().has(selected_model) else "Quantity to buy (1-999)"
-	var can_edit := purchase_controls.visible and supply_blocker(selected_model).is_empty() and not combat.station_pending
+	var can_edit := purchase_controls.visible and supply_blocker(selected_model).is_empty() and not combat.station_waiting()
 	purchase_input.editable = can_edit
 	purchase_decrease.disabled = not can_edit or purchase_quantity <= 1
 	purchase_increase.disabled = not can_edit or purchase_quantity >= purchase_quantity_limit(selected_model)
@@ -950,14 +977,19 @@ func refresh() -> void:
 		var reason := purchase_blocker(selected_model)
 		availability.text = reason if not reason.is_empty() else "Ready to purchase"
 		availability.add_theme_color_override("font_color", FlightHud.RED if not reason.is_empty() else FlightHud.GREEN)
-	status.text = blocked if not blocked.is_empty() else combat.station_message
-	status.visible = not status.text.is_empty() and (not StationUi.offline_preview(sector) or cargo_page.visible)
-	availability.visible = not owned_hull and not selected_model.is_empty() and not purchase_blocker(selected_model).is_empty()
+	var reply := blocked if not blocked.is_empty() else StationUi.message(sector)
+	StationUi.set_text(status, reply if not StationUi.offline_preview(sector) or cargo_page.visible else "")
+	availability.visible = not selected_model.is_empty() and not purchase_blocker(selected_model).is_empty()
+	if owned_hull:
+		availability.text = "Your active ship" if active_hull else "Ready in your Hangar"
 	if reward_only:
 		availability.text = supply_blocker(selected_model)
 		availability.add_theme_color_override("font_color", StationUi.MUTED)
+	# A label that wraps is laid out at zero width when it first appears, which
+	# throws the pane out of place for a frame. Only the long blockers need it.
+	availability.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if availability.text.length() > 50 else TextServer.AUTOWRAP_OFF
 	balance.visible = not balance.text.is_empty()
-	price.get_parent().visible = not owned_hull and not reward_only
+	price.visible = not owned_hull and not reward_only
 	if active_hull:
 		stock.text = "ACTIVE SHIP"
 	elif ShipCatalog.MODELS.has(selected_model) and not owned_hull:

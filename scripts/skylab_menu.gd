@@ -691,11 +691,11 @@ func _process(delta: float) -> void:
 	var preview := not StationUi.offline_preview(sector) and sector.session.combat.preview_tools_available
 	preview_max.visible = preview
 	preview_reset.visible = preview
-	preview_max.disabled = sector.session.combat.station_pending
-	preview_reset.disabled = sector.session.combat.station_pending
+	preview_max.disabled = sector.session.combat.station_waiting()
+	preview_reset.disabled = preview_max.disabled
 	power_label.text = "POWER %s / %s" % [UiKit.number(snapshot["power"]["demand"]), UiKit.number(snapshot["power"]["capacity"])]
 	power_label.tooltip_text = "Power is instantaneous capacity. All Foundry purchases use credits."
-	status.text = StationUi.offline_blocker() if StationUi.offline_preview(sector) else sector.session.combat.station_message
+	status.text = StationUi.offline_blocker() if StationUi.offline_preview(sector) else StationUi.message(sector)
 	if status.text.is_empty(): status.text = "Ore settles each minute · Rates show the last completed minute"
 	if detail.visible: update_detail()
 
@@ -703,7 +703,7 @@ func _process(delta: float) -> void:
 func update_detail() -> void:
 	if snapshot.is_empty(): return
 	var module: Dictionary = snapshot["modules"][selected]
-	var blocked := StationUi.offline_preview(sector) or sector.session.combat.station_pending
+	var blocked := StationUi.offline_preview(sector) or sector.session.combat.station_waiting()
 	var at := server_time()
 	var wallet := int(snapshot["credits"])
 	detail_title.text = Skylab.MODULES[selected]

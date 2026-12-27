@@ -1070,7 +1070,7 @@ func _process(_delta: float) -> void:
 	activate_button.text = "ACTIVE" if ship_choice.selected >= 0 and owned_ships[ship_choice.selected] == inventory()["active_ship"] else "ACTIVATE"
 	remove_button.disabled = selected_item.is_empty() or not reason(selected_item, "").is_empty()
 	remove_button.tooltip_text = "Select an installed item to remove it." if selected_item.is_empty() else reason(selected_item, "")
-	StationUi.set_text(status, blocked if not blocked.is_empty() else combat.station_message)
+	StationUi.set_text(status, blocked if not blocked.is_empty() else StationUi.message(sector))
 	preview.visible = not preview.text.is_empty()
 	detail.visible = not preview.visible
 	selection_cue.visible = detail.visible and not selection_cue.text.is_empty()

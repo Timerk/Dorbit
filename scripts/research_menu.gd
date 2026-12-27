@@ -3,6 +3,7 @@ extends PanelContainer
 ## Skill tree page. The server validates points, prerequisites and Skylab stock.
 
 const SIZE := Vector2(1150, 690)
+const ORDER_HEIGHT := 156.0
 var row_titles: Dictionary[String, Label] = {}
 var meters: Dictionary[String, UiKit.Meter] = {}
 var illustrations: Dictionary[String, TextureRect] = {}
@@ -49,9 +50,10 @@ func _ready() -> void:
 	StationUi.frame(self, SIZE)
 	var rows := StationUi.rows(self, 16)
 	rows.add_theme_constant_override("separation", 10)
-	var header := StationUi.header_row(StationUi.header(rows, "RESEARCH", "INDUSTRY"))
-	summary = StationUi.heading(header, "", 17, StationUi.MUTED)
-	summary.size_flags_vertical = Control.SIZE_SHRINK_END
+	var notes := StationUi.header_notes(StationUi.header(rows, "RESEARCH", "INDUSTRY"))
+	status = StationUi.header_reply(notes)
+	summary = StationUi.heading(notes, "", 17, StationUi.MUTED)
+	summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	summary.mouse_filter = Control.MOUSE_FILTER_PASS
 	summary.tooltip_text = "Earn research points from station quests."
 	var body := HBoxContainer.new()
@@ -100,18 +102,24 @@ func _ready() -> void:
 	detail_effect = UiKit.stat(detail_rows, "Current", "")
 	next_effect = UiKit.stat(detail_rows, "Next", "", FlightHud.GREEN)
 	detail_rows.add_child(HSeparator.new())
+	# The next level can need one to three minerals or show a blocker. Reserve the
+	# tallest case so researching never moves the figures or resizes the artwork.
+	var order := VBoxContainer.new()
+	order.add_theme_constant_override("separation", 8)
+	order.custom_minimum_size.y = ORDER_HEIGHT
+	detail_rows.add_child(order)
 	costs = GridContainer.new()
 	costs.columns = 3
 	costs.add_theme_constant_override("h_separation", 20)
 	costs.add_theme_constant_override("v_separation", 0)
-	detail_rows.add_child(costs)
+	order.add_child(costs)
 	detail_cost = StationUi.text(costs, "NEXT LEVEL\nResearch point", 18)
 	detail_cost.autowrap_mode = TextServer.AUTOWRAP_OFF
 	detail_cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	needed = cost_figure("NEED\n1", FlightHud.INK)
 	held_amounts = cost_figure("", StationUi.DISABLED_INK)
-	prerequisite = StationUi.text(detail_rows, "", 17, StationUi.AMBER)
-	blocker = StationUi.text(detail_rows, "", 17, StationUi.AMBER)
+	prerequisite = StationUi.text(order, "", 17, StationUi.AMBER)
+	blocker = StationUi.text(order, "", 17, StationUi.AMBER)
 	learn_button = StationUi.button(detail_rows, "RESEARCH", learn)
 	StationUi.primary(learn_button)
 	reset_button = StationUi.button(detail_rows, "RESET TREE", func(): sector.session.combat.request_station("research_reset", ""))
@@ -137,8 +145,6 @@ func _ready() -> void:
 		var amount := StationUi.heading(stock_row, "", 17)
 		amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		stock_amounts[resource] = amount
-	status = StationUi.text(rows, "", 16, StationUi.AMBER)
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	get_viewport().size_changed.connect(fit_window)
 	fit_window()
 	hide()
@@ -292,11 +298,11 @@ func _process(_delta: float) -> void:
 	if detail_image.texture != artwork[selected]:
 		detail_image.texture = artwork[selected]
 	StationUi.set_text(detail_effect, "No bonus" if current == 0 else skill.text % Research.format_value(selected, skill["values"][current - 1]))
-	next_effect.get_parent().visible = current < Research.MAX_LEVEL
-	if current < Research.MAX_LEVEL:
-		if next_effect.get_theme_color("font_color") != FlightHud.GREEN:
-			next_effect.add_theme_color_override("font_color", FlightHud.GREEN)
-		StationUi.set_text(next_effect, skill.text % Research.format_value(selected, skill["values"][current]))
+	var top := current >= Research.MAX_LEVEL
+	var next_color := StationUi.MUTED if top else FlightHud.GREEN
+	if next_effect.get_theme_color("font_color") != next_color:
+		next_effect.add_theme_color_override("font_color", next_color)
+	StationUi.set_text(next_effect, "Maximum level" if top else skill.text % Research.format_value(selected, skill["values"][current]))
 	var cost := Research.cost(data, selected)
 	var previous := Research.previous_skill(selected)
 	prerequisite.visible = not previous.is_empty() and Research.level(data, previous) < Research.MAX_LEVEL
@@ -340,6 +346,5 @@ func _process(_delta: float) -> void:
 	test_points_button.tooltip_text = points_reason if not points_reason.is_empty() else "Adds saved test research points on an authorized preview server."
 	for resource: String in stock_amounts:
 		StationUi.set_text(stock_amounts[resource], UiKit.number(int(lab.get(resource, 0))))
-	var message := station if not station.is_empty() else sector.session.combat.station_message
-	status.visible = not message.is_empty() and not (blocker.visible and message == reason)
-	StationUi.set_text(status, message)
+	var message := station if not station.is_empty() else StationUi.message(sector)
+	StationUi.set_text(status, "" if blocker.visible and message == reason else message)

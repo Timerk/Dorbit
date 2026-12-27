@@ -245,7 +245,7 @@ func check_resource_shop(server: Sector, client: Sector) -> void:
 	client.get_viewport().push_input(key)
 	await settle()
 	check(shop.totals["seprom"].text == "1,920 CR", "Editable quantity updates the sale total")
-	client.session.combat.station_pending = true
+	stall_station(client)
 	await settle()
 	check(shop.sells["seprom"].disabled and shop.increases["seprom"].disabled and not shop.quantities["seprom"].editable, "Pending server reply blocks quantity changes and further sales")
 	client.session.combat.station_pending = false

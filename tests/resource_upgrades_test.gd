@@ -122,7 +122,7 @@ func run() -> void:
 	await settle()
 	check(not menu.status.text.contains("Outpost") and not menu.upgrade_button.tooltip_text.contains("Outpost"), "Equipment boosts are available in flight too")
 	menu.select_tab("refining")
-	client.session.combat.station_pending = true
+	stall_station(client)
 	await settle()
 	check(menu.refine_button.disabled and menu.status.text == "Waiting for server...", "Pending refining blocks another confirmation")
 	client.session.combat.station_pending = false
@@ -194,7 +194,7 @@ func run() -> void:
 	combat.publish_inventory(id)
 	await settle()
 	var drop := {"boost_resource": "seprom", "workshop": menu}
-	client.session.combat.station_pending = true
+	stall_station(client)
 	check(not menu.can_drop_resource(Vector2.ZERO, drop, "lasers") and menu.resource_drag(Vector2.ZERO, "seprom") == null, "Pending server action blocks new resource drags and drops")
 	client.session.combat.station_pending = false
 	check(not menu.can_drop_resource(Vector2.ZERO, {"equipment_item": "laser"}, "lasers"), "Equipment inventory drags cannot be treated as boost resources")

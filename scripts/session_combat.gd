@@ -4,13 +4,22 @@ extends Node
 
 ## Pilot progress sent only to its owner; other viewers never receive these keys.
 const PRIVATE_FIELDS: Array[String] = ["credits", "kills", "stage", "respawn", "contracts"]
+## Milliseconds a station request may take before menus show the wait. Most
+## replies arrive within a few frames; flashing a lock and a message for them
+## reads as flicker. request_station() refuses a second request regardless.
+const WAIT_NOTICE := 400
 
 var session: FlightSession
 var records: Dictionary[int, Dictionary] = {}
 var solo: Dictionary = {}
 var inventory: Dictionary = {}
 var cargo_holds: Dictionary[int, Dictionary] = {}
-var station_pending: bool = false
+var station_pending: bool = false:
+	set(value):
+		if value and not station_pending:
+			station_sent = Time.get_ticks_msec()
+		station_pending = value
+var station_sent := 0
 var station_action: String = ""
 var station_message: String = ""
 var preview_tools_available: bool = false
@@ -1129,12 +1138,16 @@ func trade_result(state: Dictionary, candidates: Array, result: String) -> void:
 	trade_pending = false
 
 
+## A request slow enough that menus lock their controls and say so.
+func station_waiting() -> bool:
+	return station_pending and Time.get_ticks_msec() - station_sent >= WAIT_NOTICE
+
+
 func request_station(action: String, subject: String, ship: String = "", slot: String = "") -> void:
 	if station_pending or inventory.is_empty() or not session.active:
 		return
 	station_pending = true
 	station_action = action
-	station_message = "Waiting for server..."
 	station_request.rpc_id(1, int(inventory["revision"]) + 1, action, subject, ship, slot, int(session.sector.player.get_meta("life", 0)))
 
 
@@ -1217,7 +1230,6 @@ func request_lab(action: String = "snapshot", payload: Dictionary = {}) -> void:
 		return
 	station_pending = true
 	station_action = ""
-	station_message = "Waiting for server..."
 	skylab_request.rpc_id(1, int(inventory["revision"]) + 1, action, payload)
 
 

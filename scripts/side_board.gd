@@ -150,7 +150,7 @@ func refresh(blocker: String) -> void:
 	board.story_portrait.texture = StorySites.portrait(entry.contact)
 	if ready and blocker.is_empty():
 		blocker = board.sector.station_blocker("to choose an outcome")
-	var blocked := not blocker.is_empty() or combat.station_pending or combat.inventory.is_empty()
+	var blocked := not blocker.is_empty() or combat.station_waiting() or combat.inventory.is_empty()
 	action.visible = ending == 0 and not ready
 	action.disabled = blocked
 	action.text = "PAUSE QUEST" if tracked else ("TRACK QUEST" if data.tracked < 0 else "SWITCH QUEST  /  KEEP PROGRESS")
@@ -179,7 +179,7 @@ func refresh(blocker: String) -> void:
 	board.reward_row.visible = not ready
 	if waiting and int(combat.inventory.get("revision", 0)) > requested_revision:
 		waiting = false
-	board.contract_status.text = blocker if not blocker.is_empty() else (combat.station_message if waiting else "")
+	board.contract_status.text = blocker if not blocker.is_empty() else (combat.station_message if waiting and not combat.station_pending else "")
 	board.contract_status.visible = not board.contract_status.text.is_empty()
 
 

@@ -189,8 +189,9 @@ func equipment_extra_state(family: String) -> Dictionary:
 	var fallback: String = {"repair": "rep-1", "repair-auto": "repair-auto", "ammo": "ammo-cpu", "generators": "generator-cpu"}[family]
 	var model: String = item.get("model", fallback)
 	var active: bool = Extras.enabled(item) if automated else sector.player.robot_repairing
-	var available := not item.is_empty() and not sector.session.combat.station_pending
-	var blocker := "Fit this extra to your active ship in Hangar first." if item.is_empty() else ("Waiting for the server to finish your previous request." if sector.session.combat.station_pending else "")
+	var waiting := sector.session.combat.station_waiting()
+	var available := not item.is_empty() and not waiting
+	var blocker := "Fit this extra to your active ship in Hangar first." if item.is_empty() else ("Waiting for the server to finish your previous request." if waiting else "")
 	var count := ("ON" if active else "OFF") if automated else ("REPAIR" if active else "START")
 	if not available:
 		count = "UNFITTED" if item.is_empty() else "WAIT"
@@ -548,7 +549,7 @@ func refresh_tiles() -> void:
 		return
 	var item := equipment_extra("ammo")
 	extra_ammo_row.visible = tabs.current_tab == 3
-	extra_ammo.disabled = item.is_empty() or sector.session.combat.station_pending
+	extra_ammo.disabled = item.is_empty() or sector.session.combat.station_waiting()
 	extra_ammo.select(["x1", "x2", "x3"].find(item.get("ammo_type", "x1")))
 	for tile: QuickslotTile in picker_tiles:
 		tile.refresh(state_for(tile.action_id), "")

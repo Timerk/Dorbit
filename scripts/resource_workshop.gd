@@ -58,9 +58,10 @@ func _ready() -> void:
 	StationUi.frame(self, SIZE)
 	var rows := StationUi.rows(self, 16)
 	rows.add_theme_constant_override("separation", 10)
-	var header := StationUi.header_row(StationUi.header(rows, "REFINING & UPGRADES", "INDUSTRY"))
-	cargo_summary = StationUi.heading(header, "", 17, StationUi.MUTED)
-	cargo_summary.size_flags_vertical = Control.SIZE_SHRINK_END
+	var notes := StationUi.header_notes(StationUi.header(rows, "REFINING & UPGRADES", "INDUSTRY"))
+	status = StationUi.header_reply(notes)
+	cargo_summary = StationUi.heading(notes, "", 17, StationUi.MUTED)
+	cargo_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var tab_row := HBoxContainer.new()
 	rows.add_child(tab_row)
 	for entry: Array in [["refining", "REFINING"], ["update", "UPDATE"]]:
@@ -71,8 +72,6 @@ func _ready() -> void:
 		StationUi.tab(tabs[key])
 	build_refining(rows)
 	build_update(rows)
-	status = StationUi.text(rows, "", 16, StationUi.AMBER)
-	status.custom_minimum_size.y = 26
 	get_viewport().size_changed.connect(fit_window)
 	select_tab("refining")
 	fit_window()
@@ -511,8 +510,7 @@ func _process(_delta: float) -> void:
 	cargo_summary.text = "CARGO  %s / %s" % [UiKit.number(CargoResources.units(sector.cargo)), UiKit.number(sector.cargo_capacity)]
 	refresh_recipe(blocked)
 	refresh_boosts(blocked)
-	status.text = blocked if not blocked.is_empty() else sector.session.combat.station_message
-	status.visible = not status.text.is_empty()
+	StationUi.set_text(status, blocked if not blocked.is_empty() else StationUi.message(sector))
 
 
 func refresh_recipe(blocked: String) -> void:
