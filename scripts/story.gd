@@ -663,6 +663,7 @@ const CONTROLS := {
 		[["move_up", "move_down"], "Climb / descend"],
 		[[HudLayout.ACTION], "Arrange HUD panels"],
 	],
+	"evade": [[["evade"], "Slide off the line of fire"]],
 	"single_rocket": [[["rocket"], "Fire one rocket"]],
 	"load_rack": [[["launcher"], "Load rack, press again to fire"]],
 	"fire_rack": [[["launcher"], "Fire the loaded rack"]],

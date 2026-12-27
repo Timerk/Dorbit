@@ -1,6 +1,9 @@
 class_name Alien
 extends SpaceShip
 
+## Every stage of a telegraphed attack, for presentation only.
+signal attacked(event: Dictionary, target: Pilot)
+
 const RETURN_TIMEOUT: float = 30.0
 ## A pilot that hits an alien is hunted past its leash, up to this multiple of it.
 const CHASE_LEASH := 2.0
@@ -10,7 +13,10 @@ const CHASE_MEMORY := 5.0
 const PURSUIT_RANGE := 0.9
 const HULL_RESET_DELAY: float = 30.0
 const ACCELERATION := 22.0
+## An alien brakes this much harder while it lines up a telegraphed attack.
+const AIM_BRAKING := 3.0
 const Tactics := preload("res://scripts/alien_tactics.gd")
+const Attacks := preload("res://scripts/alien_attacks.gd")
 const OrchardModel := preload("res://scripts/orchard_model.gd")
 # Baked asset diameters, before presentation scaling; independent of colliders.
 const VISUAL_DIAMETERS := {
@@ -151,6 +157,7 @@ var contributors: Array[int] = []
 # Weapons outrange detection; whoever damaged this life stays a target while eligible.
 var last_attacker: Pilot = null
 var tactics := Tactics.new()
+var attack := new_attack()
 var snapshot_goal: Dictionary = {}
 ## Client: buffered snapshot transforms drawn by SessionCombat.interpolate().
 var snapshot_buffer := SnapshotBuffer.new()
@@ -259,12 +266,20 @@ func available() -> bool:
 	return alive and not returning
 
 
+func new_attack() -> Attacks:
+	var next := Attacks.new()
+	next.reported.connect(attacked.emit)
+	return next
+
+
 func reset_encounter(restore_health: bool = true) -> void:
 	life += 1
 	contributors.clear()
 	engaged = false
 	last_attacker = null
 	tactics = Tactics.new()
+	attack = new_attack()
+	collision_mask = 3
 	blooming = false
 	recovery_time = 0.0
 	if restore_health:
@@ -389,17 +404,24 @@ func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 	if returning or homing:
 		destination = home_position
 	if engaged:
-		destination = position + tactics.steer(self, player, delta)
+		var course := tactics.steer(self, player, delta)
+		attack.tick(self, player, delta)
+		destination = position if attack.aiming() else position + course
 		# Close on a pilot that shoots from out of range, even past the leash.
 		# Otherwise hold there, with room to brake, while the pilot could still
 		# hit or detect us. One that leaves that reach ends the encounter.
-		# A Custodian with its petals open brakes where it stands.
+		# A Custodian with its petals open and an aiming attacker brake where they are.
 		var leash := float(tuning()["leash"])
-		if not blooming and not hunting() and player.position.distance_to(home_position) < leash + maxf(weapon_reach(player), float(tuning()["detection"])):
+		if not blooming and not attack.aiming() and not hunting() and player.position.distance_to(home_position) < leash + maxf(weapon_reach(player), float(tuning()["detection"])):
 			destination = home_position + (destination - home_position).limit_length(leash - leash_margin())
+	else:
+		attack.idle(self, delta)
 	var offset := destination - global_position
-	velocity = velocity.move_toward(offset.limit_length(1.0) * minf(flight_speed(player) * (tactics.pace if engaged else 1.0), offset.length()), delta * ACCELERATION)
-	var direction := tactics.aim if engaged else offset
+	if not attack.charging():
+		# Brake hard to aim, so a pursuer stops near the line it shows.
+		var rate := ACCELERATION * (AIM_BRAKING if engaged and attack.aiming() else 1.0)
+		velocity = velocity.move_toward(offset.limit_length(1.0) * minf(flight_speed(player) * (tactics.pace if engaged else 1.0), offset.length()), delta * rate)
+	var direction := offset if not engaged else attack.aim if attack.aiming() or attack.charging() else tactics.aim
 	if direction.length_squared() > 0.1:
 		var unit := direction.normalized()
 		var look_up := Vector3.UP
@@ -412,9 +434,10 @@ func fly(delta: float, player: Pilot, _station_position: Vector3) -> void:
 		var desired := Basis.looking_at(direction, look_up)
 		global_basis = global_basis.slerp(desired, minf(1.0, delta * 3.0)).orthonormalized()
 	move_and_slide()
+	attack.moved(self)
 	if kind == "Custodian":
 		blooming = engaged and tactics.burst(self, player)
-	elif engaged and tactics.can_fire and shot_cooldown <= 0.0:
+	elif engaged and not attack.busy() and tactics.can_fire and shot_cooldown <= 0.0:
 		if try_fire(player):
 			shot_cooldown /= tactics.pace
 		elif tactics.sidestep <= 0.0 and tactics.phase == 0:
