@@ -14,11 +14,13 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 
 ## Agreed direction
 
-The user approved a separate [Unreal Engine 5.9 flight trial](Unreal/README.md)
-to assess the visual quality of the Outpost 01 approach, Waymark flight and
-Sentinel combat on Windows. The trial uses local simulation and disposable
-imports. Godot remains the game of record for progression, multiplayer,
-offline play and releases. An engine migration is a later decision.
+After playtesting the [Unreal Engine 5.9 flight trial](Unreal/README.md), the
+user chose the complete starting environment of Map One as the next visual
+milestone. Compare the docks, hunting lane, gate, survey sites and Aegis Array
+with the current Windows release at 1920 × 1080. The Unreal trial uses local
+simulation and disposable imports. Godot remains the game of record for
+progression, multiplayer, offline play and releases. An engine migration is
+a later decision.
 
 | Area | Decision |
 | --- | --- |

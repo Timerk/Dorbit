@@ -12,6 +12,7 @@ struct FVertex
     FVector3f Position;
     FVector3f Normal;
     FVector2f UV;
+    FVector2f Light;
     FVector4f Color;
 };
 
@@ -23,14 +24,14 @@ FName SlotName(int32 Section)
 // Read the entire description before touching the destination package.
 FString Decode(const TArray<uint8>& Bytes, int32 MaterialCount, FMeshDescription& Description, bool& bConstantUV)
 {
-    static_assert(PLATFORM_LITTLE_ENDIAN, "DRB1 stores little-endian floats and indices");
+    static_assert(PLATFORM_LITTLE_ENDIAN, "DRB2 stores little-endian floats and indices");
     FMemoryReader Reader(Bytes);
     uint32 Magic = 0, SectionCount = 0;
     Reader << Magic << SectionCount;
-    if (Reader.IsError() || Magic != 0x44524231 || !SectionCount || SectionCount > MAX_uint16 ||
+    if (Reader.IsError() || Magic != 0x44524232 || !SectionCount || SectionCount > MAX_uint16 ||
         SectionCount != uint32(MaterialCount))
     {
-        return TEXT("Expected DRB1 with one material per section");
+        return TEXT("Expected DRB2 with one material per section");
     }
 
     FStaticMeshAttributes Attributes(Description);
@@ -40,7 +41,7 @@ FString Decode(const TArray<uint8>& Bytes, int32 MaterialCount, FMeshDescription
     auto UVs = Attributes.GetVertexInstanceUVs();
     auto Colors = Attributes.GetVertexInstanceColors();
     auto Slots = Attributes.GetPolygonGroupMaterialSlotNames();
-    UVs.SetNumChannels(1);
+    UVs.SetNumChannels(2);
     bConstantUV = true;
     Description.SuspendPolygonGroupIndexing();
 
@@ -48,7 +49,7 @@ FString Decode(const TArray<uint8>& Bytes, int32 MaterialCount, FMeshDescription
     {
         uint32 VertexCount = 0, IndexCount = 0;
         Reader << VertexCount << IndexCount;
-        const int64 PayloadSize = int64(VertexCount) * 12 * sizeof(float) + int64(IndexCount) * sizeof(uint32);
+        const int64 PayloadSize = int64(VertexCount) * 14 * sizeof(float) + int64(IndexCount) * sizeof(uint32);
         if (Reader.IsError() || VertexCount < 3 || !IndexCount || IndexCount % 3 ||
             PayloadSize > Reader.TotalSize() - Reader.Tell())
         {
@@ -65,7 +66,7 @@ FString Decode(const TArray<uint8>& Bytes, int32 MaterialCount, FMeshDescription
         Vertices.SetNum(VertexCount);
         for (FVertex& Vertex : Vertices)
         {
-            float V[12];
+            float V[14];
             Reader.Serialize(V, sizeof(V));
             for (float Component : V)
             {
@@ -81,6 +82,7 @@ FString Decode(const TArray<uint8>& Bytes, int32 MaterialCount, FMeshDescription
                 return FString::Printf(TEXT("Invalid position or normal in section %d"), Section);
             }
             Vertex.UV = FVector2f(V[6], V[7]);
+            Vertex.Light = FVector2f(V[12], V[13]);
             // StaticMeshBuilder packs RGB as sRGB, but the VertexColor shader input
             // reads the bytes directly. Preserve the encoded paint and lamp bytes.
             const FLinearColor Color(V[8], V[9], V[10], V[11]);
@@ -126,6 +128,7 @@ FString Decode(const TArray<uint8>& Bytes, int32 MaterialCount, FMeshDescription
                 Corners[Corner] = Instance;
                 Normals[Instance] = Vertex.Normal;
                 UVs.Set(Instance, 0, Vertex.UV);
+                UVs.Set(Instance, 1, Vertex.Light);
                 Colors[Instance] = Vertex.Color;
             }
             Description.CreateTriangle(Group, Corners);

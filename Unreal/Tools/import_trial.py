@@ -36,13 +36,16 @@ def texture(path):
         raise RuntimeError(f"Expected a single texture from {path}")
     tex = textures[0]
     normal = path.stem.endswith("-normal")
-    packed = path.stem.endswith("-orm")
+    packed = path.stem.endswith(("-orm", "-mask", "-roughness")) or path.stem in {
+        "vapour", "markings", "plates_masks", "plates_normal", "weather"}
     mode = "TC_NORMALMAP" if normal else "TC_MASKS" if packed else "TC_DEFAULT"
     tex.set_editor_property("compression_settings", getattr(ue.TextureCompressionSettings, mode))
     tex.set_editor_property("srgb", not (normal or packed))
     tex.set_editor_property("flip_green_channel", normal)  # glTF uses +Y, UE uses -Y
-    if path.parent == SECTOR:
+    if path.parent == SECTOR or path.stem.startswith("plates_"):
         tex.set_editor_property("power_of_two_mode", ue.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
+    if path.stem.startswith("plates_"):
+        tex.set_editor_property("max_texture_size", 4096)
     TEXTURES[path] = save(tex)
     return tex
 
@@ -128,71 +131,305 @@ def surface(name, data):
     return finish(mat, **channels)
 
 
-def rock(name, data):
-    # The stationary field shares a world-space texture scale. Triplanar
-    # mapping avoids polar seams even on the large, elongated silhouettes.
-    mat = material(name)
-    mat.set_editor_property("tangent_space_normal", False)
-    MAT.set_base_material_usage(mat, ue.MaterialUsage.MATUSAGE_NANITE)
-    MAT.set_base_material_usage(mat, ue.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
-    pos = node(mat, "WorldPosition", -1250, 0)
-    normal = node(mat, "VertexInterpolator", -1200, 320)
-    connect(node(mat, "VertexNormalWS", -1550, 320), normal, "")
-    project = """
-        float3 p = PositionCM * .00185;
-        float3 n = normalize(SmoothN);
-        float3 w = pow(abs(n),4.);
-        w /= dot(w,float3(1.,1.,1.));
-        float3 x = Texture2DSample(Map,MapSampler,p.yz).rgb;
-        float3 y = Texture2DSample(Map,MapSampler,p.xz).rgb;
-        float3 z = Texture2DSample(Map,MapSampler,p.xy).rgb;
-    """
-    def layer(field, sampler, y, code):
-        tex = node(mat, "TextureObject", -1150, y, texture=texture(SCENE / data[field]),
-                   sampler_type=getattr(ue.MaterialSamplerType, "SAMPLERTYPE_" + sampler))
-        return custom(mat, y, project + code, PositionCM=pos, SmoothN=normal, Map=tex)
+def usage(mat):
+    for feature in ("NANITE", "INSTANCED_STATIC_MESHES"):
+        MAT.set_base_material_usage(mat, getattr(ue.MaterialUsage, "MATUSAGE_" + feature))
 
-    r, g, b = data["color"]
-    albedo = layer("albedo", "COLOR", -520,
-                   f"return (w.x*x+w.y*y+w.z*z)*float3({r},{g},{b});")
-    packed = layer("orm", "MASKS", -200,
-                   f"return (w.x*x+w.y*y+w.z*z)*float3(1.,{data['rough']},{data['metal']});")
-    detail = layer("normal", "NORMAL", 570, """
-        float3 bump = w.x * float3(0.,2.*x.xy-1.) +
-                      w.y * float3(2.*y.x-1.,0.,2.*y.y-1.) +
-                      w.z * float3(2.*z.xy-1.,0.);
-        return normalize(n + 1.55 * (bump - n * dot(n,bump)));
-    """)
-    def channel(index):
-        return custom(mat, index*130, f"return Values[{index}];", 1, Values=packed)
-    return finish(mat, BASE_COLOR=albedo, AMBIENT_OCCLUSION=channel(0),
-                  ROUGHNESS=channel(1), METALLIC=channel(2), NORMAL=detail)
+
+def map_texture(mat, file, y, sampler="COLOR", sample=False):
+    return node(mat, "TextureSample" if sample else "TextureObject", -1260, y, texture=texture(file),
+                sampler_type=getattr(ue.MaterialSamplerType, "SAMPLERTYPE_" + sampler))
+
+
+def number(mat, value, y):
+    return node(mat, "Constant", -750, y, r=float(value))
+
+
+def local_position(mat, scaled=True):
+    # LocalPosition is instance relative on UE 5.9, also for instanced meshes.
+    pos = node(mat, "LocalPosition", -1840, -850)
+    if not scaled:
+        return pos
+    metric = custom(mat, -855, """
+        float3x3 basis = DFToFloat3x3(GetInstanceToWorldDF(Parameters));
+        return LocalCM * float3(length(basis[0]),length(basis[1]),length(basis[2]));
+    """, LocalCM=pos)
+    projected = node(mat, "VertexInterpolator", -1330, -855)
+    connect(metric, projected, "")
+    return projected
+
+
+def world_inputs(mat):
+    normal = node(mat, "VertexInterpolator", -1220, -690)
+    connect(node(mat, "VertexNormalWS", -1550, -690), normal, "")
+    return dict(SmoothN=normal, PositionCM=local_position(mat))
+
+
+def dressing(name, data):
+    mat = material(name)
+    usage(mat)
+    style = data["style"]
+    paint = node(mat, "VertexColor", -1210, -435)
+    color = node(mat, "Constant3Vector", -1020, -220, constant=ue.LinearColor(*data["color"], 1))
+    inputs = dict(Paint=paint, Albedo=color)
+    code = "float3 p = Paint.rgb * Albedo.rgb;"
+    if style in ("panel", "wreck"):
+        inputs.update(PositionCM=local_position(mat, scaled=False), Map=map_texture(mat, SCENE / data["albedo"], 0))
+        code += f"float3 pos = PositionCM * {0.01 / data['tile']};" + """
+            float3 w = pow(abs(normalize(cross(ddx(pos),ddy(pos)))), 5.);
+            w /= max(.001, w.x+w.y+w.z);
+            float3 face = Texture2DSample(Map,MapSampler,pos.yz).rgb * w.x
+                        + Texture2DSample(Map,MapSampler,pos.xz).rgb * w.y
+                        + Texture2DSample(Map,MapSampler,pos.xy).rgb * w.z;
+            p *= .13 + face * .94;
+        """
+    elif "albedo" in data and style != "markings":
+        inputs.update(Map=map_texture(mat, SCENE / data["albedo"], 0, sample=True))
+        code += "p *= Map.rgb;"
+    channels = dict(BASE_COLOR=custom(mat, -450, code + "return p;", **inputs),
+                    METALLIC=number(mat, data["metal"], 275), ROUGHNESS=number(mat, data["rough"], 390))
+    if "normal" in data:
+        channels["NORMAL"] = map_texture(mat, SCENE / data["normal"], 580, "NORMAL", True)
+    if style == "panel" and data["albedo"] == "gantry-panel-albedo.png":
+        channels["ROUGHNESS"] = custom(mat, 350, """
+            float3 p = PositionCM*.00014;
+            float3 w = abs(normalize(cross(ddx(p),ddy(p))));
+            w *= w;
+            return dot(w, float3(Texture2DSample(Map,MapSampler,p.yz).r,
+                Texture2DSample(Map,MapSampler,p.xz).r,Texture2DSample(Map,MapSampler,p.xy).r));
+        """, 1, PositionCM=inputs["PositionCM"],
+            Map=map_texture(mat, SECTOR / "gantry-roughness.png", 740, "MASKS"))
+    if style == "kit":
+        # Pick the projection plane in the part's own frame. A world-space
+        # normal would collapse the coordinates on rotated trusses and caps.
+        face = custom(mat, -310, """
+            float3 q = PositionCM*.01;
+            float3 n = abs(cross(ddx(q),ddy(q)));
+            float2 p = n.z>max(n.x,n.y) ? q.xy : (n.y>n.x ? q.xz : q.yz);
+            float2 course = p / float2(12.,8.);
+            course.x += .37*floor(course.y);
+            float2 edge = abs(frac(course)-.5);
+            float joint = max(edge.x,edge.y);
+            float reach = max(length(ddx(p)),length(ddy(p)));
+            float seam = smoothstep(.454,.499,joint) * (1.-smoothstep(.95,3.8,reach));
+            float lip = exp(-abs(joint-.458)*93.) * (1.-smoothstep(.7,1.9,reach));
+            float plate = Texture2DSample(PanelMap,PanelMapSampler,p/35.).r;
+            float wear = Texture2DSample(Grain,GrainSampler,p/65.).g;
+            float variation = frac(52.982*frac(dot(floor(course),float2(.06711,.005837))));
+            float tone = (.45+.8*plate-.23*wear+.17*variation)*(1.-seam*.69)+.15*lip;
+            float rib = 1.-.67*smoothstep(.22,.5,abs(frac(p.x*.38+p.y*.47)-.5))*(1.-smoothstep(.3,1.6,reach));
+            return float3(tone, .64-.26*plate+.26*seam+.1*wear, rib);
+        """, PositionCM=local_position(mat), PanelMap=map_texture(mat, SCENE / "station-panels.png", 210),
+             Grain=map_texture(mat, SECTOR / "surfaces/weather.png", 575, "MASKS"))
+        channels["BASE_COLOR"] = custom(mat, -470, "return Paint.rgb * Detail.x;", Paint=paint, Detail=face)
+        channels["METALLIC"] = number(mat, .48, 710)
+        channels["ROUGHNESS"] = custom(mat, 340, "return Detail.y;", 1, Detail=face)
+        channels["EMISSIVE_COLOR"] = custom(mat, 65,
+            "return Paint.rgb * (1.-smoothstep(.59,.7,Tag)) * 2.8 * Detail.z;", Paint=paint, Tag=(paint,"A"), Detail=face)
+    elif any(data["glow"]):
+        channels["EMISSIVE_COLOR"] = node(mat, "Constant3Vector", -680, 0,
+                                         constant=ue.LinearColor(*(v * 2.4 for v in data["glow"]), 1))
+    if style == "markings":
+        mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_MASKED)
+        channels["OPACITY_MASK"] = (map_texture(mat, SCENE / data["albedo"], 760, "MASKS", True), "R")
+    if style == "wreck":
+        clearance(mat, channels)
+    return finish(mat, **channels)
+
+
+def clearance(mat, channels):
+    # The source lane is fly-through scenery. Let its faces break up near
+    # the camera and around the pilot, leaving the 24 solid rocks untouched.
+    mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_MASKED)
+    code = """
+        float3 v = Pos - Eye;
+        float3 segment = EndPoint.rgb - Hull.rgb;
+        float along = saturate(dot(Pos - Hull.rgb, segment) / max(1.,dot(segment,segment)));
+        float gap = length(Pos - Hull.rgb - along * segment);
+        float grit = frac(52.982 * frac(dot(floor(Pos*.017),float3(.06711,.005837,.08171))));
+        return smoothstep(410., 1480., min(length(v),gap)) - grit + .333;
+    """
+    channels["OPACITY_MASK"] = custom(mat, 810, code, 1, Pos=node(mat, "WorldPosition", -1540, 900),
+        Eye=node(mat, "CameraPositionWS", -1540, 1110),
+        Hull=node(mat, "VectorParameter", -1450, 1350, parameter_name="Hull"),
+        EndPoint=node(mat, "VectorParameter", -1450, 1530, parameter_name="EndPoint"))
+
+
+def basalt(name, data, solid=False):
+    mat = material(name)
+    usage(mat)
+    # Derive the projection weights in the same rotating frame as the grain.
+    inputs = dict(PositionCM=local_position(mat), WorldCM=node(mat,"WorldPosition",-1530,-1190))
+    inputs.update(Stone=map_texture(mat, SCENE / data["albedo"], -410),
+                  Mask=map_texture(mat, SCENE / data["orm"], -95, "MASKS"),
+                  Eye=node(mat, "CameraPositionWS", -1320, -1020))
+    code = """
+        float3 p = PositionCM * .00115;
+        float3 w = pow(abs(normalize(cross(ddx(p),ddy(p)))),4.);
+        w /= max(.001,w.x+w.y+w.z);
+        float3 grain = Texture2DSample(Stone,StoneSampler,p.yz).rgb*w.x
+                     + Texture2DSample(Stone,StoneSampler,p.xz).rgb*w.y
+                     + Texture2DSample(Stone,StoneSampler,p.xy).rgb*w.z;
+        float3 finish = Texture2DSample(Mask,MaskSampler,p.yz).rgb*w.x
+                      + Texture2DSample(Mask,MaskSampler,p.xz).rgb*w.y
+                      + Texture2DSample(Mask,MaskSampler,p.xy).rgb*w.z;
+        // A second, much larger stratum survives when metre-scale noise
+        // reaches its last mip on the far side of the belt.
+        float3 q = p*.078;
+        float strata = Texture2DSample(Stone,StoneSampler,q.yz).r*w.x
+                     + Texture2DSample(Stone,StoneSampler,q.xz).r*w.y
+                     + Texture2DSample(Stone,StoneSampler,q.xy).r*w.z;
+        float3 stone = grain * float3(.34,.35,.40) * (.39+1.85*strata);
+        float reach = length(WorldCM-Eye)*.00001;
+    """
+    channels = {}
+    if "wear" in data:
+        inputs["Wear"] = map_texture(mat, SCENE / data["wear"], 150, "MASKS", True)
+        code += """
+            stone *= (.43+.57*Wear.r) * (1.+Wear.g*1.25);
+            stone = lerp(stone, float3(.068,.063,.071), Wear.b*.34);
+            stone += float3(.085,.062,.047) * finish.b * smoothstep(.44,.62,grain.r + .6*Wear.g);
+        """
+        channels["AMBIENT_OCCLUSION"] = (inputs["Wear"], "R")
+        relief = map_texture(mat, SCENE / data["relief"], 410, "NORMAL", True)
+        uv = node(mat, "TextureCoordinate", -1680, 665, u_tiling=14., v_tiling=14.)
+        detail = map_texture(mat, SCENE / data["normal"], 675, "NORMAL", True)
+        connect(uv, detail, "UVs")
+        channels["NORMAL"] = custom(mat, 475,
+            "return normalize(float3(Base.xy + .39*Fine.xy, max(.2,Base.z)));", Base=relief, Fine=detail)
+    else:
+        shade = node(mat, "PerInstanceCustomData", -1540, 430, const_default_value=1.)
+        inputs["Shade"] = node(mat, "VertexInterpolator", -1210, 430)
+        connect(shade, inputs["Shade"], "")
+        code += "stone *= max(Shade,.18);"
+    channels["BASE_COLOR"] = custom(mat, -520, code + """
+        return stone * (.68 + .32*finish.r) * lerp(1.,.51,smoothstep(.35,2.4,reach));
+    """, **inputs)
+    channels["ROUGHNESS"] = number(mat, .81, 110)
+    channels["EMISSIVE_COLOR"] = custom(mat, -160, """
+        float d = distance(PositionCM,Eye) * .00001;
+        return float3(.002,.006,.017)*smoothstep(.28,2.8,d);
+    """, PositionCM=inputs["WorldCM"], Eye=inputs["Eye"])
+    if not solid:
+        clearance(mat, channels)
+    return finish(mat, **channels)
 
 
 def docks():
     mat = material("M_Docks")
-    MAT.set_base_material_usage(mat, ue.MaterialUsage.MATUSAGE_NANITE)
-    color = node(mat, "VertexColor", -1000, -180)
-    uv = node(mat, "TextureCoordinate", -1000, 130)
-    # The docks pack a material tag above the fractional metallic channel.
-    metal = custom(mat, 0, "return saturate(Panel.x-2.*floor(.5*Panel.x+.01));", 1, Panel=uv)
-    rough = custom(mat, 200, "return clamp(Panel.y,.16,.96);", 1, Panel=uv)
-    paint = custom(mat, -460, "return Paint.rgb * Paint.rgb;", Paint=color)
-    glow = custom(mat, -230, "return Paint.rgb * Lamp * 12.6;", Paint=paint, Lamp=(color, "A"))
-    return finish(mat, BASE_COLOR=paint, METALLIC=metal, ROUGHNESS=rough, EMISSIVE_COLOR=glow)
+    usage(mat)
+    mat.set_editor_property("tangent_space_normal", False)
+    inputs = world_inputs(mat)
+    color = node(mat, "VertexColor", -1300, -430)
+    uv = node(mat, "TextureCoordinate", -1300, -250)
+    plate = custom(mat, -550, Path(__file__).with_name("plate.hlsl").read_text(encoding="utf-8"), 4,
+                   **inputs, Panel=uv, Atlas=map_texture(mat, SECTOR / "surfaces/plates_masks.png", -45, "MASKS"),
+                   Relief=map_texture(mat, SECTOR / "surfaces/plates_normal.png", 270, "MASKS"),
+                   Weather=map_texture(mat, SECTOR / "surfaces/weather.png", 610, "MASKS"))
+    metal = custom(mat, 80, "return saturate(Panel.x-2.*floor(.5*Panel.x+.01)+Detail.w*.4);",
+                   1, Panel=uv, Detail=plate)
+    rough = custom(mat, 215, "return clamp(Panel.y+.13*(1.-Detail.z)-.11*Detail.w,.18,.91);",
+                   1, Panel=uv, Detail=plate)
+    paint = custom(mat, -240, """
+        float3 p = Paint.rgb * Paint.rgb;
+        return lerp(p * Detail.z,float3(.22,.23,.27),Detail.w*.46);
+    """, Paint=color, Detail=plate)
+    glow = custom(mat, -45, """
+        float3 spill = Baked.x * float3(2.6,1.08,.36) + Baked.y * float3(.6,1.1,1.6);
+        return Paint.rgb * (Paint.rgb * Lamp * 12.6 + spill*.82);
+    """, Paint=color, Lamp=(color, "A"), Baked=node(mat, "TextureCoordinate", -1320, 900, coordinate_index=1))
+    normal = custom(mat, 360, """
+        float3 n = normalize(SmoothN);
+        float3 u = abs(n.z)>.92 ? float3(0,1,0) : normalize(cross(float3(0,0,1),n));
+        float3 v = cross(n,u);
+        return normalize(n + u*Detail.x + v*Detail.y);
+    """, Detail=plate, SmoothN=inputs["SmoothN"])
+    return finish(mat, BASE_COLOR=paint, METALLIC=metal, ROUGHNESS=rough, EMISSIVE_COLOR=glow, NORMAL=normal)
 
 
 def skies():
     mat = material("M_Orbit", unlit=True)
     mat.set_editor_property("is_sky", True)
-    def image(file, y):
-        return node(mat, "TextureObject", -930, y, texture=texture(SECTOR / file))
     code = Path(__file__).with_name("sky.hlsl").read_text(encoding="utf-8")
-    sky = custom(mat, 0, code, ViewDir=node(mat, "CameraVectorWS", -930, -390),
-                 PlanetOffset=node(mat, "VectorParameter", -930, -180, parameter_name="PlanetOffset",
+    sky = custom(mat, 0, code, ViewDir=node(mat, "CameraVectorWS", -930, -550),
+                 PlanetOffset=node(mat, "VectorParameter", -930, -350, parameter_name="PlanetOffset",
                                    default_value=ue.LinearColor(3400, -1900, 1050, 0)),
-                 Surface=image("colony-surface-war.png", 65), Nebula=image("nebula-panorama.png", 350))
+                 MoonOffset=node(mat, "VectorParameter", -930, -160, parameter_name="MoonOffset",
+                                 default_value=ue.LinearColor(4600, 855, 1250, 0)),
+                 Surface=map_texture(mat, SECTOR / "colony-surface-war.png", 65),
+                 Nebula=map_texture(mat, SECTOR / "nebula-panorama.png", 350),
+                 Moon=map_texture(mat, SECTOR / "mineral-surface.png", 690),
+                 NoiseMap=map_texture(mat, SCENE / "vapour.png", 990, "MASKS"))
     finish(mat, EMISSIVE_COLOR=sky)
+
+    mat = material("M_Beacon", unlit=True, additive=True)
+    beacon = custom(mat, 0, """
+        float t = saturate(dot(N,Eye));
+        return float3(1.,.049,.008) * (.32*pow(t,6.)+14.*pow(t,95.))*(.91+.09*sin(Clock*3.4));
+    """, N=node(mat, "PixelNormalWS", -1150, -205), Eye=node(mat, "CameraVectorWS", -1150, 50),
+        Clock=node(mat, "Time", -1150, 240))
+    finish(mat, EMISSIVE_COLOR=beacon)
+    mat = material("M_Aperture", unlit=True, additive=True)
+    mat.set_editor_property("two_sided", True)
+    code = """
+        float2 p = UV * 2. - 1.;
+        float r = length(p);
+        float a = atan2(p.y,p.x) * .159155;
+        float2 polar = float2(a*3.-Clock*.063, r*1.61 - Clock*.075);
+        float grain = Texture2DSampleLevel(Vapour,VapourSampler,polar,0.).r;
+        float churn = Texture2DSampleLevel(Vapour,VapourSampler,polar*.66+float2(Clock*.16,0),1.).r;
+        float filament = pow(abs(cos(r*32. - Clock*2.7 + 4.*grain + 2.*churn)),16.);
+        float arc = exp(-65.*abs(r-.913+.035*(grain-.5)));
+        float3 plasma = float3(.014,.59,1.3)*(.12+grain*churn*1.42+filament*.53)*smoothstep(1.,.88,r);
+        return (plasma + float3(.24,2.85,4.4)*arc + float3(1.,3.,3.8)*exp(-r*r*39.)) * saturate(16.*(1.-r));
+    """
+    flash = custom(mat, 0, code, UV=node(mat, "TextureCoordinate", -1130,-300),
+                   Clock=node(mat, "Time", -1130,-100),
+                   Vapour=map_texture(mat, SCENE / "vapour.png", 220, "MASKS"))
+    finish(mat, EMISSIVE_COLOR=flash)
+
+    # A soft ellipsoid per dust bank. Integrate along the ray up to the
+    # nearest opaque fragment, so the dust never shines through the rocks.
+    mat = material("M_Dust", unlit=True, additive=True)
+    code = """
+        float3 o = (Eye-Centre.rgb)/Radii.rgb;
+        float3 v = normalize(Pos-Eye)/Radii.rgb;
+        float t = max(0.,-dot(o,v)/dot(v,v));
+        float3 closest = o + t*v;
+        float depth = saturate(1.-dot(closest,closest));
+        float span = 2.*sqrt(depth/dot(v,v));
+        float path = saturate((Opaque-Depth)/max(1.,span*.78));
+        float3 p = closest * 1.16 + Centre.rgb*.000013;
+        float2 uv = float2(p.x*.62-p.y, p.z-.22*p.x);
+        float n = Texture2DSampleLevel(Vapour,VapourSampler,uv*.55,0.).r;
+        float w = Texture2DSampleLevel(Vapour,VapourSampler,uv*1.52+n*.27,1.).r;
+        float g = Texture2DSampleLevel(Vapour,VapourSampler,uv*4.+.19*w,2.).r;
+        float column = depth*depth * path * smoothstep(1.,1.43,length(o));
+        return Tint.rgb * column * (.16+1.6*n*w+.35*g);
+    """
+    fog = custom(mat, 0, code, Eye=node(mat, "CameraPositionWS", -1100, -680),
+                 Pos=node(mat, "WorldPosition", -1100, -515), Depth=node(mat, "PixelDepth", -1100, -370),
+                 Opaque=node(mat, "SceneDepth", -1100, -165),
+                 Centre=node(mat, "VectorParameter", -1100, 40, parameter_name="Centre"),
+                 Radii=node(mat, "VectorParameter", -1100, 240, parameter_name="Radii",
+                            default_value=ue.LinearColor(1,1,1,1)),
+                 Tint=node(mat, "VectorParameter", -1100, 450, parameter_name="Tint"),
+                 Vapour=map_texture(mat, SCENE / "vapour.png", 680, "MASKS"))
+    finish(mat, EMISSIVE_COLOR=fog)
+
+
+def motes():
+    mat = material("M_Mote", unlit=True, additive=True)
+    mat.set_editor_property("two_sided", True)
+    MAT.set_base_material_usage(mat, ue.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
+    seed = node(mat, "VertexInterpolator", -940, 20)
+    connect(node(mat, "PerInstanceRandom", -1210, 20), seed, "")
+    light = custom(mat, 0, """
+        float2 p = (UV-.5)*2.;
+        float edge = saturate(1.-dot(p,p));
+        return float3(.34,.52,.76)*edge*edge*lerp(.5,1.3,Random);
+    """, UV=node(mat, "TextureCoordinate", -940, -200), Random=seed)
+    finish(mat, EMISSIVE_COLOR=light)
 
 
 def light_material(name, shield=False):
@@ -260,7 +497,8 @@ def exhaust():
         // A persistent glow on the grille anchors long plumes at steep angles.
         float3 nozzle = p - v * dot(v,p);
         float base = exp2(-dot(nozzle,nozzle)/85.);
-        return (light * fade + float3(.72,2.4,5.)*base) * smoothstep(0.,.22,dot(N,v));
+        float power = lerp(.085,1.,smoothstep(46.,230.,Extent));
+        return power * (light * fade + float3(.72,2.4,5.)*base) * smoothstep(0.,.22,dot(N,v));
     """
     glow = custom(mat, 0, code, Pos=node(mat, "WorldPosition", -950, -570),
                   Center=node(mat, "ObjectPositionWS", -950, -360),
@@ -279,24 +517,28 @@ def build():
     # Python commandlets can run before the editor has indexed project assets.
     ue.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([DEST])
     catalog = json.loads((SCENE / "materials.json").read_text(encoding="utf-8"))
+    skies()
+    motes()
     cache = {}
     station = docks()
     for name, sections in catalog.items():
         slots = []
         for i, data in enumerate(sections):
-            if name == "Outpost":
+            style = data.get("style")
+            if name == "Outpost" or style == "station":
                 slots.append(station)
                 continue
             key = json.dumps(data, sort_keys=True)
             if key not in cache:
-                factory = rock if name.startswith("Rock") else surface
+                factory = basalt if style == "basalt" else dressing if style else surface
                 cache[key] = factory(f"M_{name}_{i}", data)
+                if style == "basalt" and "wear" in data and "Fragment" in name:
+                    basalt("M_Solid_" + name, data, solid=True)
             slots.append(cache[key])
         mesh = ue.DorbitMeshLibrary.import_trial_mesh(
-            str(SCENE / f"{name}.mesh"), name, slots, name == "Outpost" or name.startswith("Rock"))
+            str(SCENE / f"{name}.mesh"), name, slots, name == "Outpost" or name.startswith("Basalt") or name in {"Gantry", "Derelict", "Frigate"})
         if not mesh:
             raise RuntimeError(f"Failed to build {name}")
-    skies()
     light_material("M_Pulse")
     light_material("M_Shield", shield=True)
     exhaust()
@@ -315,6 +557,7 @@ def build():
     dest = ROOT / "Unreal/Content/Trial/Data"
     dest.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(SECTOR / "outpost-01-collision.json", dest / "collision.json")
+    shutil.copyfile(SCENE / "map1.json", dest / "map1.json")
     ue.log("DORBIT_TRIAL_IMPORT_OK")
 
 

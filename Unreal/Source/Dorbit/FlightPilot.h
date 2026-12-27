@@ -6,6 +6,7 @@
 #include "FlightPilot.generated.h"
 
 class AFlightSector;
+class UFont;
 class UStaticMeshComponent;
 
 struct FWaymarkDrive
@@ -52,12 +53,15 @@ public:
     virtual FVector GetVelocity() const override { return Drive.Velocity; }
 
     void ResetFlight();
+    void TourPose(const FVector& Location, const FRotator& Facing);
     void SelectTarget();
     void ToggleFire();
     float SpeedMetres() const { return Drive.Velocity.Size() / 100.0; }
     int32 KillCount() const { return Combat.Kills; }
     bool IsInspecting() const { return bInspect; }
     bool IsHUDHidden() const { return bHideHUD; }
+    bool HasTarget() const { return Combat.bSelected && Combat.Respawn == 0.f; }
+    bool HasWaypoint() const { return Waypoint != INDEX_NONE; }
 
 private:
     friend class AFlightHUD;
@@ -71,9 +75,11 @@ private:
     FVector2D PendingLook = FVector2D::ZeroVector;
     FVector2D Cursor = FVector2D::ZeroVector;
     float VerticalFov = 65.f;
+    int32 Waypoint = INDEX_NONE;
     bool bSteering = false;
     bool bHideHUD = false;
     bool bInspect = false;
+    bool bTrackPulse = false;
     float OrbitYaw = 0.f;
 
     float Lens() const { return bInspect ? 37.f : VerticalFov; }
@@ -91,5 +97,14 @@ class DORBIT_API AFlightHUD : public AHUD
     GENERATED_BODY()
 
 public:
+    virtual void BeginPlay() override;
     virtual void DrawHUD() override;
+
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<UFont> LabelFont;
+    UPROPERTY(Transient)
+    TObjectPtr<UFont> KeyFont;
+    UPROPERTY(Transient)
+    TObjectPtr<UFont> SpeedFont;
 };

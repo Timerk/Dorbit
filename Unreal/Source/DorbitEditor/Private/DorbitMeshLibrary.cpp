@@ -7,7 +7,6 @@
 #include "MeshDescription.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
-#include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshCompiler.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -77,8 +76,7 @@ UStaticMesh* UDorbitMeshLibrary::ImportTrialMesh(const FString& FilePath, const 
         Mesh = NewObject<UStaticMesh>(Package, Name, RF_Public | RF_Standalone | RF_Transactional);
     }
     Mesh->SetNumSourceModels(1);
-    // Each stationary rock instance shares the collision triangles of its source mesh.
-    const bool bRock = AssetName.StartsWith(TEXT("Rock"));
+    // Map One supplies authored boxes and spheres separately from visual geometry.
     TArray<FStaticMaterial> Slots;
     Slots.Reserve(Materials.Num());
     Mesh->GetSectionInfoMap().Clear();
@@ -88,17 +86,11 @@ UStaticMesh* UDorbitMeshLibrary::ImportTrialMesh(const FString& FilePath, const 
         const FName Slot = DorbitMesh::SlotName(Section);
         Slots.Emplace(Materials[Section], Slot, Slot);
         FMeshSectionInfo Info(Section);
-        Info.bEnableCollision = bRock;
+        Info.bEnableCollision = false;
         Mesh->GetSectionInfoMap().Set(0, Section, Info);
         Mesh->GetOriginalSectionInfoMap().Set(0, Section, Info);
     }
     Mesh->SetStaticMaterials(Slots);
-    if (bRock)
-    {
-        Mesh->CreateBodySetup();
-        Mesh->GetBodySetup()->CollisionTraceFlag = CTF_UseComplexAsSimple;
-        Mesh->GetBodySetup()->InvalidatePhysicsData();
-    }
 
     FMeshBuildSettings& Settings = Mesh->GetSourceModel(0).BuildSettings;
     Settings.bRecomputeNormals = false;

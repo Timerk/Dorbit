@@ -7,7 +7,8 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
-#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SphereComponent.h"
+#include "Engine/PostProcessVolume.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Dom/JsonObject.h"
@@ -101,7 +102,7 @@ UPointLightComponent* AFlightSector::Lamp(const FVector& Position, const FLinear
 void AFlightSector::BuildStation()
 {
     // Fly alongside the apron. The gap between the towers stays clear of the asteroid belt.
-    const FVector Origin(10500, 25600, -4200);
+    const FVector Origin = MapPoint(FVector(-38, -8, 0));
     Model(TEXT("Outpost"), Origin, 1.0);
     FString Json;
     TArray<TSharedPtr<FJsonValue>> Boxes;
@@ -130,56 +131,73 @@ void AFlightSector::BuildStation()
         const FLinearColor Color = I % 2 ? FLinearColor(1.f,.39f,.11f) : FLinearColor(.32f,.74f,1.f);
         Lamp(Origin + FVector(650 + I * 4650, -1450, -130), Color, 2400.f, 9500.f);
     }
-}
-
-void AFlightSector::BuildField()
-{
-    FRandomStream Random(7301);
-    for (int32 Variant = 0; Variant < 3; ++Variant)
+    for (int32 Side : {-1, 1})
     {
-        UStaticMesh* Rock = TrialAsset<UStaticMesh>(*FString::Printf(TEXT("Rock%d"), Variant));
-        if (!Rock)
-        {
-            bAssetsReady = false;
-            continue;
-        }
-        auto* Belt = NewObject<UInstancedStaticMeshComponent>(this);
-        Belt->SetStaticMesh(Rock);
-        Belt->SetCollisionProfileName(TEXT("BlockAll"));
-        Belt->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-        Belt->SetGenerateOverlapEvents(false);
-        const double Radius = FMath::Max(1., Rock->GetBounds().SphereRadius);
-        for (int32 I = 0; I < 144; ++I)
-        {
-            // Keep the 60 m launch corridor clear and place distant fragments along an inclined plane.
-            const float X = Random.FRandRange(68, 1180);
-            const float Y = Random.FRandRange(-640, -55) - .13f * X;
-            const float Z = .28f * Y + Random.FRandRange(-60, 94);
-            const FVector Position = FVector(X, Y, Z) * 100.;
-            const float Size = I % 7 ? Random.FRandRange(105, 520) : Random.FRandRange(820, 2450);
-            const FRotator Rotation(Random.FRandRange(-90, 90), Random.FRandRange(0, 360), Random.FRandRange(0, 360));
-            Belt->AddInstance(FTransform(Rotation, Position, FVector(Size / Radius)));
-        }
-        Belt->RegisterComponent();
+        const FLinearColor Gold(1.f,.33f,.075f);
+        Lamp(Origin + FVector(25800, Side * 1440, 420), Gold, 3340.f, 65000.f);
+        Lamp(Origin + FVector(26100, Side * 1440, 1540), Gold, 2720.f, 40000.f);
     }
+    // Work bays along the launch pad, in the authored station coordinates.
+    auto Pad = [this, Origin](FVector At, FLinearColor Hue, float Watts, float Range)
+    {
+        const FVector P = Origin + FVector(28200.,0.,-600.) + FVector(-At.Z,At.X,At.Y) * 40.;
+        Lamp(P, Hue, Range * 100.f, Watts * 3100.f);
+    };
+    Pad({-28,9,701}, {.40f,.74f,1.f}, 2.8f, 11);
+    Pad({-41,6,685}, {1.f,.41f,.12f}, 4.f, 14);
+    Pad({-39,6,715}, {1.f,.34f,.06f}, 2.3f, 10);
+    Pad({-8,10,641}, {1.f,.62f,.27f}, 8.f, 22);
+    Pad({25,16,660}, {.39f,.66f,1.f}, 7.f, 20);
 }
 
 void AFlightSector::BuildSky()
 {
-    Sky = Model(TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector::ZeroVector, 24000.);
+    Sky = Model(TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector::ZeroVector, 60000.);
     Sky->SetCastShadow(false);
     SkySurface = Sky->CreateDynamicMaterialInstance(0, TrialAsset<UMaterialInterface>(TEXT("M_Orbit")));
+    // The same analytic shading on an opaque surface at the actual radius
+    // occludes the far side of the orbital wreckage. The sky supplies the limb.
+    constexpr double BackdropScale = 4000. / 1200.;
+    Colony = Model(TEXT("/Engine/BasicShapes/Sphere.Sphere"),
+        MapPoint(FVector(-1900,1050,-3400) * BackdropScale), 2. * 1300. * BackdropScale);
+    Colony->SetCastShadow(false);
+    Colony->SetMaterial(0, SkySurface);
     auto* Sun = NewObject<UDirectionalLightComponent>(this);
-    Sun->SetWorldRotation(FVector(.52,.72,-.46).Rotation());
+    Sun->SetWorldRotation(FVector(.612372,.612372,-.5).Rotation());
     Sun->SetLightColor(FLinearColor(1.f,.88f,.72f));
     Sun->SetIntensity(5.2f);
+    Sun->SetLightSourceAngle(1.05f);
     Sun->RegisterComponent();
 
     auto* Fill = NewObject<USkyLightComponent>(this);
-    Fill->SetIntensity(2.7f);
+    Fill->SetIntensity(1.5f);
     Fill->SetLowerHemisphereColor(FLinearColor(.026f,.043f,.074f));
     Fill->RegisterComponent();
     Fill->RecaptureSky();
+
+    // A soft blue rim separates the unlit faces from space. Keep the primary
+    // shadow direction fixed to the solar disc in M_Orbit.
+    auto* Bounce = NewObject<UDirectionalLightComponent>(this);
+    Bounce->SetWorldRotation(FVector(-.59, -.8, .14).Rotation());
+    Bounce->SetLightColor(FLinearColor(.26f,.53f,1.f));
+    Bounce->SetIntensity(.94f);
+    Bounce->SetCastShadows(false);
+    Bounce->RegisterComponent();
+    auto* Grade = GetWorld()->SpawnActor<APostProcessVolume>();
+    Grade->bUnbound = true;
+    auto& Look = Grade->Settings;
+    Look.bOverride_BloomIntensity = true;
+    Look.BloomIntensity = .44f;
+    Look.bOverride_BloomThreshold = true;
+    Look.BloomThreshold = .85f;
+    Look.bOverride_VignetteIntensity = true;
+    Look.VignetteIntensity = .32f;
+    Look.bOverride_LensFlareIntensity = true;
+    Look.LensFlareIntensity = 0.f;
+    Look.bOverride_ColorGainShadows = true;
+    Look.ColorGainShadows = FVector4(.88f,.99f,1.08f,1.f);
+    Look.bOverride_ColorSaturation = true;
+    Look.ColorSaturation = FVector4(1.f,.99f,.94f,.94f);
 }
 
 UStaticMeshComponent* AFlightSector::Glow(const TCHAR* Shape, const FLinearColor& Color, const TCHAR* MaterialName)
@@ -203,6 +221,7 @@ void AFlightSector::BeginPlay()
     bTest = FParse::Param(FCommandLine::Get(), TEXT("DorbitSmoke"));
     BuildStation();
     BuildField();
+    BuildDust();
     BuildSky();
     Enemy = Model(TEXT("Sentinel"), FVector(7150, -1150, 300), 1.15);
     Enemy->SetWorldRotation(FRotator(0, 180, 0));
@@ -311,6 +330,12 @@ void AFlightSector::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     TimeInFlight += DeltaSeconds;
+    UpdateField();
+    for (int32 I = 0; I < Spinning.Num(); ++I)
+    {
+        const double Rate = (I % 2 ? .77 : -.56) * DeltaSeconds;
+        Spinning[I]->AddLocalRotation(FRotator(Rate * .56, Rate, Rate * .3));
+    }
     const double Phase = TimeInFlight * .37;
     const FVector Location(7150 + 850 * FMath::Sin(Phase), -1150 + 1300 * FMath::Sin(Phase * .72),
                            300 + 580 * FMath::Sin(Phase * 1.67));
@@ -338,9 +363,11 @@ void AFlightSector::Tick(float DeltaSeconds)
     if (SkySurface && PC && PC->PlayerCameraManager)
     {
         const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
+        Drift(Camera, PC->PlayerCameraManager->GetCameraRotation(), DeltaSeconds);
         Sky->SetWorldLocation(Camera);
-        SkySurface->SetVectorParameterValue(TEXT("PlanetOffset"),
-            DirectionColor(FVector(3400, -1900, 1050) - (Camera * .01).GetClampedToMaxSize(1600.)));
+        const FVector Offset = (MapPoint(FVector::ZeroVector) - Camera) * .003;
+        SkySurface->SetVectorParameterValue(TEXT("PlanetOffset"), DirectionColor(FVector(3400,-1900,1050) + Offset));
+        SkySurface->SetVectorParameterValue(TEXT("MoonOffset"), DirectionColor(FVector(4600,855,1250) + Offset));
     }
     if (bTest) RunSmokeTest();
 }
@@ -356,33 +383,19 @@ void AFlightSector::RunSmokeTest()
     };
     if (Pilot && SmokeStep == 0 && TimeInFlight > 2.f)
     {
-        // Check the live physics scene after registration and the first physics ticks.
-        TInlineComponentArray<UInstancedStaticMeshComponent*> Belts(this);
-        if (Belts.Num() != 3)
-        {
-            UE_LOG(LogFlightTrial, Error, TEXT("Expected three rock variants, got %d"), Belts.Num());
-            bAssetsReady = false;
-        }
-        for (UInstancedStaticMeshComponent* Belt : Belts)
-        {
-            FTransform FirstRock;
-            const FVector Ray(3200., 0., 0.);
-            FHitResult Hit;
-            if (!Belt->GetInstanceTransform(0, FirstRock, true) ||
-                !GetWorld()->LineTraceSingleByChannel(Hit, FirstRock.GetLocation() + Ray,
-                    FirstRock.GetLocation() - Ray, ECC_Visibility) || Hit.GetComponent() != Belt || Hit.Item != 0)
-            {
-                UE_LOG(LogFlightTrial, Error, TEXT("Missing collision for %s, hit %s instance %d (physics=%d)"),
-                    *GetNameSafe(Belt->GetStaticMesh()), *GetNameSafe(Hit.GetComponent()), Hit.Item,
-                    int32(Belt->IsPhysicsStateCreated()));
-                bAssetsReady = false;
-            }
-        }
+        CheckField();
         Capture(TEXT("Approach.png"));
+        PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::N, IE_Pressed, 1.f));
         SmokeStep = 1;
     }
     else if (Pilot && SmokeStep == 1 && TimeInFlight > 3.f)
     {
+        PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::N, IE_Released, 0.f));
+        if (!Pilot->HasWaypoint())
+        {
+            UE_LOG(LogFlightTrial, Error, TEXT("Navigation did not select Outpost 01"));
+            bAssetsReady = false;
+        }
         PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Tab, IE_Pressed, 1.f));
         PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Pressed, 1.f));
         SmokeStep = 2;
@@ -439,11 +452,47 @@ void AFlightSector::RunSmokeTest()
         PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::R, IE_Pressed, 1.f));
         SmokeStep = 10;
     }
-    if (TimeInFlight > 22.f)
+    else if (SmokeStep == 10 && Pilot && TimeInFlight > 22.f)
+    {
+        PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::R, IE_Released, 0.f));
+        if (Pilot->KillCount() != 0 || Pilot->IsInspecting() || Pilot->IsHUDHidden() || Pilot->HasWaypoint() ||
+            !Pilot->GetActorLocation().IsNearlyZero() || !Enemy->IsVisible())
+            SmokeStep = -1;
+        else
+        {
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::H, IE_Pressed, 1.f));
+            SmokeStep = 11;
+        }
+    }
+    else if (Pilot && SmokeStep >= 11 && SmokeStep < 21)
+    {
+        static const FKey Stops[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five};
+        static const TCHAR* Photos[] = {TEXT("Docks.png"), TEXT("Channel.png"), TEXT("Wreck.png"),
+            TEXT("Gate.png"), TEXT("Aegis.png")};
+        const int32 Index = (SmokeStep - 11) / 2;
+        const float Start = 22.25f + 2.5f * Index;
+        if (SmokeStep % 2 == 1 && TimeInFlight > Start)
+        {
+            if (Index == 0) PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::H, IE_Released, 0.f));
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(Stops[Index], IE_Pressed, 1.f));
+            ++SmokeStep;
+        }
+        else if (SmokeStep % 2 == 0 && TimeInFlight > Start + 2.f)
+        {
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(Stops[Index], IE_Released, 0.f));
+            if (TourStop != Index + 1 || !Pilot->IsHUDHidden() || !Pilot->GetActorLocation().Equals(LastStop, 1.))
+                SmokeStep = -1;
+            else
+            {
+                Capture(Photos[Index]);
+                ++SmokeStep;
+            }
+        }
+    }
+    if (TimeInFlight > 35.f)
     {
         bTest = false;
-        if (bAssetsReady && SmokeStep == 10 && Pilot && Pilot->KillCount() == 0 && !Pilot->IsInspecting() &&
-            !Pilot->IsHUDHidden() && Pilot->GetActorLocation().IsNearlyZero() && Enemy->IsVisible())
+        if (bAssetsReady && SmokeStep == 21)
         {
             UE_LOG(LogFlightTrial, Display, TEXT("DORBIT_TRIAL_SMOKE_OK"));
         }

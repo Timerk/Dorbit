@@ -1,6 +1,6 @@
-# Dorbit · Outpost 01 flight trial
+# Dorbit · Map One flight trial
 
-Fly the Waymark past the Twin Tidal Docks, track a Sentinel and fire a laser volley. This Windows trial runs locally in Unreal Engine 5.9. It has no login, saves, networking, rewards, audio or campaign. The Godot project ignores this directory.
+Fly the Waymark through M1 / Outpost 01 in Unreal Engine 5.9. This local Windows prototype uses the starting state of the sector. The launch pad, Twin Tidal Docks, hunting lane, Outer Patrol gate, survey sites and Aegis Array share the Godot map's coordinates. The Godot project ignores this directory.
 
 ## Play
 
@@ -10,7 +10,7 @@ After the first setup, run this from the checkout root in PowerShell.
 py -3 Unreal/trial.py play
 ```
 
-The game opens in a 1440 × 810 window. For a smaller 1152 × 648 window on slower GPUs, use `py -3 Unreal/trial.py play --small`. The Unreal Editor's **Play** button also starts the trial. The scene is built at play time, so the editor opens on an empty map.
+The game starts at 1920 × 1080 in fullscreen. Use `py -3 Unreal/trial.py play --small` for a 1152 × 648 window. The Unreal Editor's **Play** button also starts the trial. The scene is built at play time, so the editor opens on an empty map.
 
 | Action | Control |
 | --- | --- |
@@ -22,10 +22,22 @@ The game opens in a 1440 × 810 window. For a smaller 1152 × 648 window on slow
 | Toggle tracking lasers | Space |
 | Hide or restore the HUD | H |
 | Orbit the Waymark for a closer look | C, then C or right mouse to return |
-| Return to the approach and reset combat | R |
+| Cycle a navigation marker through nine destinations, then clear it | N |
+| Jump to the docks, hunting lane, frigate wreck, M2 gate or Aegis Array | 1, 2, 3, 4, 5 |
+| Return to the launch pad and reset combat and navigation | R |
 | Close the standalone window | Alt+F4 |
 
-Try the opening view with the HUD hidden. Turn right to inspect the towers and metal reflections, or left to pass through the inclined belt. Press R to return, then Tab and Space to watch shield strikes, hull hits and destruction. The Sentinel returns after 12 seconds. It moves along a fixed patrol and does not shoot back. This test uses shield-first damage, unlimited ammunition and reduced scenery. The planet is distant scenery and the freight sleds stay parked.
+## Tour
+
+Press **H** for an unobstructed view. Each number places the ship at a new viewpoint with the drive stopped. You can fly away from any stop, orbit the ship with **C**, or follow a waypoint with the HUD on.
+
+1. Look along the apron between the towers. Ten sleds work the loading bays and twelve remain parked.
+2. Follow the clear corridor between the basalt cliff and the wreck. The 24 physical asteroids use the original collision spheres. Decorative banks and chips dissolve close to the camera and around the pilot's line of fire.
+3. Approach the broken frigate and look for the surviving deck lamps.
+4. Fly through the animated gate aperture. The M2 destination is scenery in this trial.
+5. Inspect the Aegis Array before reconstruction. Use **N** to find the four survey records or the approach relay.
+
+Press **R**, then **Tab** and **Space** to test shield hits, destruction and respawn. The opening Sentinel is the only combat target. The remaining two Scouts, one Heavy and second Sentinel fly decorative patrols. The trial uses unlimited ammunition and no return fire. A warning marks the 4 km radiation boundary. There is no radiation damage, docking, travel to other maps, mission state, audio, account, saving or networking.
 
 ## First setup
 
@@ -36,9 +48,9 @@ py -3 Unreal/trial.py prepare
 py -3 Unreal/trial.py check
 ```
 
-Preparation runs the existing Godot setup and import, extracts the six meshes and their textures, tests the exported data, builds the C++ editor target and runs the Unreal Python importer. Allow time for the first shader compilation. The importer overwrites its generated assets in `Content/Trial`. Keep manual work elsewhere. The ignored `build/ue59/scene` directory holds intermediate files. Run `export` separately to check the transfer without Unreal, or `build` after C++ changes.
+Preparation runs the existing Godot setup and import, exports the sector and flight meshes, material data, transforms and collision shapes, tests the exported data, builds the C++ editor target and runs the Unreal Python importer. Allow time for the first shader compilation. The importer overwrites its generated assets in `Content/Trial`. Keep manual work elsewhere. The ignored `build/ue59/scene` directory holds intermediate files. Run `export` separately to check the transfer without Unreal, or `build` after C++ changes.
 
-The check command runs Unreal automation tests and a bounded game on a private Windows desktop. It checks rock collision, one kill, boost, braking, camera and HUD controls, a respawn and reset. It saves six captures plus logs under `Unreal/Saved`. The flight test simulates the keyboard controls. Mouse handling and frame pacing need a hands-on playtest.
+The check command runs Unreal automation tests and a bounded game on a private Windows desktop. It checks 24 rock collisions, one kill, boost, braking, camera and HUD controls, a respawn, reset and five tour arrivals. It checks the dimensions and freshness of eleven 1920 × 1080 captures under `Unreal/Saved`. The flight test simulates the keyboard controls. Mouse handling and frame pacing need a hands-on playtest.
 
 ## Windows code signing
 
@@ -55,9 +67,9 @@ Replace `<thumbprint>` with the certificate's 40 hexadecimal digits. The sign co
 
 ## Asset transfer
 
-- `Tools/export_scene.gd` reads the existing GLBs and packed station. It keeps Godot coordinates in metres and the station's encoded UV and lamp data.
-- `DorbitEditor` converts to centimetres with forward along +X, imports split normals and material slots, and builds Nanite data for the docks and rock meshes. Rock instances share their source mesh's fallback triangles for collision.
-- `Tools/import_trial.py` creates the materials, copies the collision manifest and duplicates two Niagara templates from the installed engine. The sky material shades the existing war-damaged colony texture and panorama with a moving viewpoint.
-- `FlightSector` constructs the scene, collision, lighting, drive plumes and hit effects. `FlightPilot` handles local flight, targeting, combat, camera and HUD.
+- `Tools/export_scene.gd` reads the existing GLBs and packed docks and runs the map generators in headless Godot. DRB2 keeps positions in metres, split normals, material coordinates, vertex paint, lamp power and both workshop spill channels. The JSON layout groups repeated parts and records collision volumes, dust banks, orbital rates and sled routes.
+- `DorbitEditor` converts each mesh into Unreal centimetres, with forward along +X. The docks, basalt and large wrecks use Nanite. Collision comes from the same shapes used in Godot.
+- `Tools/import_trial.py` builds materials and textures and duplicates two Niagara templates from the installed engine. Its shaders use the source colony, mineral moon, basalt relief, panel atlases and painted nebula. Lighting, atmosphere, moving dust and surface shading are Unreal interpretations of that art.
+- `MapOne.cpp` places the scene relative to Godot's departure point at (0, 0, 45). `FlightSector` controls lighting and combat effects. `FlightDust` adds camera-relative grit and streaks. `FlightPilot` handles local flight, targeting, navigation and HUD.
 
-The comparison uses a different approach angle, rock distribution and station surface treatment from Godot. Revisit those choices before attributing differences in the scene to the renderer.
+Run `prepare` again after changes to the exporter, mesh decoder or materials. Earlier six-mesh trial imports have no Map One data.

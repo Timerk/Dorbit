@@ -14,6 +14,9 @@ GAME = PROJECT / "Dorbit.uproject"
 SAVED = PROJECT / "Saved"
 TRIAL = PROJECT / "Content/Trial"
 READY = TRIAL / ".ready"
+FULL_HD = ("-ResX=1920", "-ResY=1080")
+CAPTURES = ("Approach", "Impact", "Destruction", "Debris", "Boost", "Waymark",
+            "Docks", "Channel", "Wreck", "Gate", "Aegis")
 
 
 def run(*args, timeout=1800):
@@ -91,6 +94,10 @@ def sign_modules(thumbprint):
 def prepare(engine):
     export()
     build(engine)
+    import_assets(engine)
+
+
+def import_assets(engine):
     # MaterialEditingLibrary.recompile_material in 5.9 requires a real RHI.
     READY.unlink(missing_ok=True)
     script = PROJECT / "Tools/import_trial.py"
@@ -103,7 +110,7 @@ def prepare(engine):
 
 def require_assets():
     files = json.loads(READY.read_text(encoding="utf-8")) if READY.exists() else []
-    if not files or not all((TRIAL / name).is_file() for name in [*files, "Data/collision.json"]):
+    if not files or not all((TRIAL / name).is_file() for name in [*files, "Data/collision.json", "Data/map1.json"]):
         sys.exit("Run the prepare task first. The trial asset import is incomplete.")
 
 
@@ -114,19 +121,23 @@ def check(engine):
     editor_job(engine, "Tests", "-nullrhi", "-ExecCmds=Automation RunTests Dorbit.; Quit",
                "-TestExit=Automation Test Queue Empty", f"-ReportExportPath={report}")
     results = json.loads((report / "index.json").read_text(encoding="utf-8-sig"))
-    expected = {"Dorbit.Flight.Waymark", "Dorbit.Flight.Sentinel", "Dorbit.Trial.MeshDecode"}
+    expected = {"Dorbit.Flight.Waymark", "Dorbit.Flight.Sentinel", "Dorbit.Flight.MapOne", "Dorbit.Trial.MeshDecode"}
     passed = {test["fullTestPath"] for test in results["tests"] if test["state"] == "Success"}
     if results["failed"] or expected - passed:
         sys.exit(f"Missing or failed tests: {expected - passed}. See {report}")
     started = time.time()
-    log = editor_job(engine, "Flight", "-game", "-DorbitSmoke", "-windowed", "-ResX=1440", "-ResY=810",
+    log = editor_job(engine, "Flight", "-game", "-DorbitSmoke", "-windowed", *FULL_HD,
                      "-UseFixedTimeStep", "-FPS=60")
     if "DORBIT_TRIAL_SMOKE_OK" not in log:
         sys.exit("Flight did not complete")
-    for shot in ["Approach", "Impact", "Destruction", "Debris", "Boost", "Waymark"]:
+    for shot in CAPTURES:
         path = SAVED / f"{shot}.png"
         if not path.exists() or path.stat().st_mtime < started or path.stat().st_size < 4096:
             sys.exit(f"Missing or stale image: {path}")
+        with path.open("rb") as stream:
+            header = stream.read(24)
+        if header[16:24] != (1920).to_bytes(4, "big") + (1080).to_bytes(4, "big"):
+            sys.exit(f"Expected a 1920 x 1080 capture: {path}")
         print(path)
 
 
@@ -146,9 +157,8 @@ def main():
     engine = engine_dir()
     if task == "play":
         require_assets()
-        width, height = (1152, 648) if args.small else (1440, 810)
-        run(engine / "Binaries/Win64/UnrealEditor.exe", GAME, "-game", "-windowed",
-            f"-ResX={width}", f"-ResY={height}", "-NoSplash", timeout=None)
+        display = ("-windowed", "-ResX=1152", "-ResY=648") if args.small else ("-fullscreen", *FULL_HD)
+        run(engine / "Binaries/Win64/UnrealEditor.exe", GAME, "-game", *display, "-NoSplash", timeout=None)
     else:
         {"build": build, "prepare": prepare, "check": check}[task](engine)
 

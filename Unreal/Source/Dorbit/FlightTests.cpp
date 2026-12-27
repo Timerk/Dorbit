@@ -1,7 +1,22 @@
 #include "FlightPilot.h"
+#include "FlightSector.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMapOnePlacementTest, "Dorbit.Flight.MapOne",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext |
+    EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
+
+bool FMapOnePlacementTest::RunTest(const FString& Parameters)
+{
+    TestTrue(TEXT("Godot launch pose is the Unreal origin"), AFlightSector::MapPoint({0,0,45}).IsZero());
+    TestTrue(TEXT("Approach to station"), AFlightSector::MapPoint({-38,-8,0}).Equals({4500,-3800,-800}));
+    TestTrue(TEXT("M2 gate sits 945 m ahead and 120 m up"), AFlightSector::MapPoint({0,120,-900}).Equals({94500,0,12000}));
+    TestTrue(TEXT("Aegis Array sits right of the hunting lane"),
+        AFlightSector::MapPoint({1800,350,-1850}).Equals({189500,180000,35000}));
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaymarkDriveTest, "Dorbit.Flight.Waymark",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext |

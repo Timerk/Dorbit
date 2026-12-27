@@ -6,10 +6,20 @@ float2 dx = ddx(pano), dy = ddy(pano);
 dx.x -= round(dx.x);
 dy.x -= round(dy.x);
 float3 gas = Texture2DSampleGrad(Nebula, NebulaSampler, pano, dx, dy).rgb;
-// Keep dark space around the playable corridor and concentrate the gas at the edges.
-float haze = .055 + .23 * smoothstep(.16, .95, length(ray.yz));
-float3 tint = lerp(float3(.55, .91, 1.), float3(1., .48, .96), smoothstep(-.4,.75,ray.z));
-float3 sky = float3(.0015, .003, .008) + haze * (gas * tint + gas.bgr * float3(.12,.03,.02));
+// Warp the painted panorama with a second layer of filament noise. Keep a
+// deep black window on the approach and compress the brightest clouds.
+float2 wisps = float2(ray.y - ray.z*.72,ray.z+.36*ray.x);
+float swirl = Texture2DSample(NoiseMap,NoiseMapSampler,wisps*.63).r;
+float dust = Texture2DSample(NoiseMap,NoiseMapSampler,wisps*1.7+swirl*.16).r;
+float stria = Texture2DSample(NoiseMap,NoiseMapSampler,wisps*float2(2.6,6.)+dust*.17).r;
+float haze = .11 + .28 * smoothstep(.18,.88,length(ray.yz));
+float3 tint = lerp(float3(.40,.73,1.03),float3(.83,.46,.74), smoothstep(.22,.96,ray.z));
+float grit = Texture2DSample(NoiseMap,NoiseMapSampler,wisps*7.9+stria*.17).r;
+float filaments = smoothstep(.2,.8,.58*stria+.32*dust+.1*grit);
+float3 sky = float3(.001,.002,.006) + haze * gas * tint * (.16+1.3*filaments);
+float band = exp(-8.*abs(ray.z - .54*ray.y + (swirl-.5)*.49 + .11));
+sky += float3(.005,.029,.061)*band*pow(saturate(stria*1.37),2.3)*(.26+swirl);
+sky *= .42+.68*smoothstep(.15,.65,stria+gas.g);
 
 // Subpixel stars fade with the pixel footprint. Vary luminosity and temperature independently.
 float footprint = max(length(ddx(ray)), length(ddy(ray)));
@@ -26,35 +36,71 @@ float footprint = max(length(ddx(ray)), length(ddy(ray)));
     sky += glint * lerp(float3(.45,.72,1.),float3(1.,.77,.5),h.y) * (.047+3.1*pow(h.x,15));
 }
 
-float3 sun = normalize(float3(-.52,-.72,.46));
+float3 sun = normalize(float3(-.612372,-.612372,.5));
 float mu = saturate(dot(sun,ray));
-sky += float3(1.,.83,.62) * (.06*pow(mu,14.) + .42*pow(mu,1200.) + 26.*smoothstep(.99989,.99993,mu));
+float2 star = float2(dot(ray,normalize(float3(1,-1,0))), dot(ray,normalize(float3(.5,.5,1.224744))));
+float spoke = atan2(star.y,star.x);
+float corona = .84 + .07*cos(17.*spoke) + .09*cos(43.*spoke+sin(23.*spoke));
+sky += float3(1.,.79,.56) * (.135*pow(mu,14.) + corona*2.7*pow(mu,420.) +
+        32.*smoothstep(.99989,.99993,mu) + .6*exp(-abs(star.y)*170.)*pow(mu,53.));
 
-// Analytic planet, solved in metres relative to the camera. The air limb
-// extends beyond the terrain disc and shares the station's light direction.
+// Dusty lunar rock, with relief inferred from the mineral map.
+float3 m = MoonOffset.rgb;
+float mt = dot(m,ray);
+float3 off = mt*ray-m;
+if (mt>0. && dot(off,off)<78400.)
+{
+    float3 n = normalize(off - ray*sqrt(max(0.,78400.-dot(off,off))));
+    float2 uv = float2(atan2(n.y,n.x)*.15915494,acos(clamp(n.z,-1,1))*.31830989);
+    float3 ore = Texture2DSampleLevel(Moon,MoonSampler,uv,2.).rgb;
+    float slope = dot(ore,float3(.3,.57,.13));
+    float light = saturate(dot(n,sun)+.35*(slope-.16));
+    sky = (.011+slope*.46)*(.036+light)*float3(.83,.88,1.) + float3(.003,.007,.018);
+}
+
+// Solve the ocean world's limb in the unscaled backdrop coordinate system.
 float3 center = PlanetOffset.rgb;
 float radius = 1300.;
 float along = dot(center,ray);
 float3 radial = along*ray - center;
 float altitude = length(radial) - radius;
-float dusk = saturate(dot(radial/radius,sun) + .36);
-float3 air = float3(.09,.43,.98) * dusk;
-if (along>0 && altitude<180.)
+float dusk = smoothstep(-.21,.48,dot(radial/radius,sun));
+float3 air = float3(.061,.34,.86) * (.08+dusk);
+if (along>0 && altitude<240.)
 {
     if (altitude<0.)
     {
         float3 n = normalize(radial - ray*sqrt(max(0.,radius*radius-dot(radial,radial))));
         float2 uv = float2(.66 + atan2(n.y,n.x)*.15915494, acos(clamp(n.z,-1,1))*.31830989);
         float grazing = saturate(dot(n,-ray));
-        float mip = max(0.,log2(max(.001,footprint * along * .16/max(.04,grazing))));
+        float mip = max(0.,log2(max(.001,footprint * along * .18/max(.04,grazing))));
         float3 paint = Texture2DSampleLevel(Surface,SurfaceSampler,uv,mip).rgb;
         float diffuse = dot(n,sun);
         float ocean = smoothstep(.01,.12,paint.b-paint.r);
-        float spec = ocean * pow(saturate(dot(reflect(ray,n),sun)),90.);
-        float3 day = paint * (1.65*saturate(diffuse)+.018) + spec*float3(.75,.85,1.);
-        float3 scatter = air * pow(1.-grazing,3.);
-        sky = day + scatter + float3(.022,.08,.19)*saturate(diffuse+.1);
+        float spec = ocean * pow(saturate(dot(reflect(ray,n),sun)),95.);
+        // A broad weather front with finer broken clouds. Shift the shadow
+        // toward the sun so the clouds sit above the coastline.
+        float2 uvCloud = uv*float2(9.,6.);
+        float warp = Texture2DSampleLevel(NoiseMap,NoiseMapSampler,uvCloud*float2(.66667,.5),mip).r;
+        float bend = Texture2DSampleLevel(NoiseMap,NoiseMapSampler,uvCloud.yx+.38,mip).r;
+        uvCloud += .18 * float2(warp-.5,bend-.5) + float2(.06*sin(uv.y*53.),0.);
+        float cl = Texture2DSampleLevel(NoiseMap,NoiseMapSampler,uvCloud,mip).r;
+        float shadow = Texture2DSampleLevel(NoiseMap,NoiseMapSampler,uvCloud+float2(-.008,.014),mip).r;
+        float fine = Texture2DSampleLevel(NoiseMap,NoiseMapSampler,uvCloud*4.,mip+.6).r;
+        float veil = Texture2DSampleLevel(NoiseMap,NoiseMapSampler,uvCloud*11.,mip+1.6).r;
+        float cloud = smoothstep(.35,.68,.54*cl+.16*warp+.21*fine+.09*veil);
+        float3 cloudLight = float3(.67,.75,.86)*(.65+.45*fine) +
+                            float3(1.,.73,.54)*saturate(cl-shadow)*.9;
+        float3 base = lerp(paint * (.84-.55*smoothstep(.37,.75,shadow)),cloudLight,cloud);
+        float3 day = base * (1.29*saturate(diffuse)+.009) + spec*float3(.78,.89,1.)*(1.-cloud);
+        float night = smoothstep(.04,.18,paint.r) * (1.-ocean) * (1.-cloud) * (1.-smoothstep(-.22,.05,diffuse));
+        float2 block = floor(uv*float2(4200,2100));
+        float city = frac(52.982*frac(dot(block,float2(.06711,.005837))));
+        float power = night * smoothstep(.57,.74,warp) * pow(city,14.) * saturate(1.-mip*.47);
+        float3 dawn = float3(.29,.067,.015)*exp(-17.*abs(diffuse))*pow(1.-grazing,2.);
+        sky = day + power*float3(.97,.51,.17) + dawn + air*pow(1.-grazing,3.8) +
+              float3(.016,.052,.13)*saturate(diffuse+.1);
     }
-    sky += air * exp(-abs(altitude)/14.) * .84;
+    sky += air * (.81*exp(-abs(altitude)/10.) + .13*exp(-abs(altitude)/36.));
 }
 return sky;

@@ -14,6 +14,17 @@ SPEC.loader.exec_module(trial)
 
 
 class TrialLauncherTest(unittest.TestCase):
+    def test_map_play_defaults_to_full_hd_with_optional_small_window(self):
+        with patch.object(trial, "engine_dir", return_value=Path("Engine")), \
+                patch.object(trial, "require_assets"), patch.object(trial, "run") as run:
+            for args, display in [
+                ([], ("-fullscreen", "-ResX=1920", "-ResY=1080")),
+                (["--small"], ("-windowed", "-ResX=1152", "-ResY=648")),
+            ]:
+                with patch.object(trial.sys, "argv", ["trial.py", "play", *args]):
+                    trial.main()
+                self.assertEqual(run.call_args.args[3:6], display)
+
     def test_incomplete_assets(self):
         with tempfile.TemporaryDirectory() as folder:
             assets = Path(folder)
@@ -28,6 +39,9 @@ class TrialLauncherTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     trial.require_assets()
                 (assets / "Waymark.uasset").touch()
+                with self.assertRaises(SystemExit):
+                    trial.require_assets()
+                (assets / "Data/map1.json").touch()
                 trial.require_assets()
 
     def test_signing_requires_explicit_certificate(self):

@@ -14,11 +14,11 @@ bool FDorbitMeshDecodeTest::RunTest(const FString& Parameters)
 {
     TArray<uint8> Bytes;
     FMemoryWriter Writer(Bytes);
-    uint32 Header[] = {0x44524231, 1, 3, 3};
-    float Vertices[][12] = {
-        {0, 0, -1, 0, 0, 1, 8.25f, 0.3f, 0.25f, 0.5f, 1, 0.75f},
-        {0, 1, -1, 0, 0, 1, 8.25f, 0.3f, 0.25f, 0.5f, 1, 0.75f},
-        {1, 0, -1, 0, 0, 1, 8.25f, 0.3f, 0.25f, 0.5f, 1, 0.75f}
+    uint32 Header[] = {0x44524232, 1, 3, 3};
+    float Vertices[][14] = {
+        {0, 0, -1, 0, 0, 1, 8.25f, 0.3f, 0.25f, 0.5f, 1, 0.75f, 0.03f, 0.09f},
+        {0, 1, -1, 0, 0, 1, 8.25f, 0.3f, 0.25f, 0.5f, 1, 0.75f, 0.03f, 0.09f},
+        {1, 0, -1, 0, 0, 1, 8.25f, 0.3f, 0.25f, 0.5f, 1, 0.75f, 0.03f, 0.09f}
     };
     uint32 Indices[] = {0, 1, 2};
     Writer.Serialize(Header, sizeof(Header));
@@ -47,6 +47,8 @@ bool FDorbitMeshDecodeTest::RunTest(const FString& Parameters)
         Normal.Equals(FVector3f(-1, 0, 0)) && FVector3f::CrossProduct(C - A, B - A).GetSafeNormal().Equals(Normal));
     TestTrue(TEXT("Material tag survives"), bConstantUV &&
         Attributes.GetVertexInstanceUVs().Get(Corners[0], 0) == FVector2f(8.25f, 0.3f));
+    TestTrue(TEXT("Warm and cool spill survive in UV1"),
+        Attributes.GetVertexInstanceUVs().Get(Corners[0], 1) == FVector2f(0.03f, 0.09f));
     const FVector3f Tangent = Attributes.GetVertexInstanceTangents()[Corners[0]];
     TestEqual(TEXT("Unit tangent"), Tangent.SizeSquared(), 1.0f);
     TestEqual(TEXT("Orthogonal tangent"), FVector3f::DotProduct(Normal, Tangent), 0.0f);
