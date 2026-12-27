@@ -9,6 +9,7 @@ const PROTECTION_RADIUS: float = REPAIR_RADIUS
 const RESPAWN_FEE: int = 10
 ## Seconds from destruction to rescue at the outpost.
 const RESPAWN_SECONDS: float = 3.0
+const EVADE_BUFFER: int = 8 # Physics ticks an evasive press stays in the input stream.
 const MAP_RADIUS: float = 4000.0
 const CORE_RADIUS: float = 1200.0
 const BOUNDARY_WARNING_DISTANCE: float = 120.0
@@ -44,6 +45,9 @@ var cargo: Dictionary = {}
 var cargo_capacity: int = CargoResources.capacity(Equipment.starter())
 var loot: ResourceLoot
 var auto_fire: bool = false
+var evade_request := 0
+## Client: telegraphed attacks now drawn in this sector; see AttackWarning.
+var attack_warnings: Dictionary[String, AttackWarning] = {}
 var paused: bool = false
 var player_respawn: float = 0.0
 var toast: String = "Welcome to Outpost 01. Hold right mouse to steer."
@@ -342,6 +346,7 @@ func create_alien(map: int, id: int, kind: String) -> Alien:
 	add_child(enemy)
 	enemy.destroyed.connect(on_destroyed)
 	enemy.fired.connect(on_laser.bind(enemy))
+	enemy.attacked.connect(on_attack.bind(enemy))
 	return enemy
 
 
@@ -732,7 +737,7 @@ func _physics_process(delta: float) -> void:
 	if player.alive:
 		player.time_since_attack += delta
 		var movement := read_flight_movement(delta)
-		player.fly_command(delta, movement, Input.is_action_pressed("boost") and not autopilot.enabled, read_cruise())
+		player.fly_command(delta, movement, Input.is_action_pressed("boost") and not autopilot.enabled, read_cruise(), read_evade())
 		tick_radiation(player, delta)
 		if objective_stage == 0 and player.position.distance_to(STATION_POSITION) > PROTECTION_RADIUS:
 			objective_stage = 1
@@ -969,6 +974,18 @@ func on_laser(start: Vector3, finish: Vector3, hostile: bool, shooter: SpaceShip
 	SectorVisuals.laser(self, start, finish, hostile, ammo_type, shooter != null and shooter == player)
 
 
+## Presentation of a telegraphed attack. The authority already owns its outcome.
+func on_attack(event: Dictionary, marked: Pilot, shooter: Alien) -> void:
+	if not session.active:
+		event["target"] = 1 if marked == player else 0
+		AttackWarning.present(self, event)
+	elif multiplayer.is_server():
+		var id: Variant = session.ships.find_key(marked)
+		event["target"] = 0 if id == null else id
+		event["tick"] = session.server_tick
+		session.map_event("show_attack", [event], shooter.map_id)
+
+
 func on_destroyed(ship: SpaceShip, attacker: SpaceShip) -> void:
 	if session.active:
 		session.combat.destroyed(ship, attacker)
@@ -1021,6 +1038,19 @@ func read_cruise() -> bool:
 	if paused or auto_fire:
 		return false
 	return autopilot.cruise if autopilot.enabled else Input.is_action_pressed("cruise")
+
+
+## A press stays in the input stream for a few ticks: a lost or skipped input
+## cannot swallow it, and pressing just before the burst is ready still counts.
+func read_evade() -> bool:
+	if paused:
+		evade_request = 0
+		return false
+	if Input.is_action_just_pressed("evade"):
+		evade_request = EVADE_BUFFER
+		autopilot.cancel()
+	evade_request = maxi(0, evade_request - 1)
+	return evade_request > 0
 
 
 ## Menus and their transactions work anywhere while the ship is alive.
