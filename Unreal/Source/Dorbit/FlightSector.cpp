@@ -161,20 +161,6 @@ void AFlightSector::BuildField()
             Belt->AddInstance(FTransform(Rotation, Position, FVector(Size / Radius)));
         }
         Belt->RegisterComponent();
-        if (bTest)
-        {
-            FTransform FirstRock;
-            Belt->GetInstanceTransform(0, FirstRock, true);
-            const FVector Center = FirstRock.GetLocation();
-            const FVector Ray(3200., 0., 0.);
-            FHitResult Hit;
-            if (!GetWorld()->LineTraceSingleByChannel(Hit, Center + Ray, Center - Ray, ECC_Visibility) ||
-                !Cast<UInstancedStaticMeshComponent>(Hit.GetComponent()))
-            {
-                UE_LOG(LogFlightTrial, Error, TEXT("Missing collision for rock %d"), Variant);
-                bAssetsReady = false;
-            }
-        }
     }
 }
 
@@ -370,6 +356,28 @@ void AFlightSector::RunSmokeTest()
     };
     if (Pilot && SmokeStep == 0 && TimeInFlight > 2.f)
     {
+        // Check the live physics scene after registration and the first physics ticks.
+        TInlineComponentArray<UInstancedStaticMeshComponent*> Belts(this);
+        if (Belts.Num() != 3)
+        {
+            UE_LOG(LogFlightTrial, Error, TEXT("Expected three rock variants, got %d"), Belts.Num());
+            bAssetsReady = false;
+        }
+        for (UInstancedStaticMeshComponent* Belt : Belts)
+        {
+            FTransform FirstRock;
+            const FVector Ray(3200., 0., 0.);
+            FHitResult Hit;
+            if (!Belt->GetInstanceTransform(0, FirstRock, true) ||
+                !GetWorld()->LineTraceSingleByChannel(Hit, FirstRock.GetLocation() + Ray,
+                    FirstRock.GetLocation() - Ray, ECC_Visibility) || Hit.GetComponent() != Belt || Hit.Item != 0)
+            {
+                UE_LOG(LogFlightTrial, Error, TEXT("Missing collision for %s, hit %s instance %d (physics=%d)"),
+                    *GetNameSafe(Belt->GetStaticMesh()), *GetNameSafe(Hit.GetComponent()), Hit.Item,
+                    int32(Belt->IsPhysicsStateCreated()));
+                bAssetsReady = false;
+            }
+        }
         Capture(TEXT("Approach.png"));
         SmokeStep = 1;
     }
