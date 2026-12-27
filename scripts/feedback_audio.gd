@@ -309,6 +309,11 @@ func _update_score(delta: float, pilot: Pilot, flying: bool, docked: bool, disco
 	var inside: bool = flying and run.get("active", false) and run.get("map", -1) == sector.map_id
 	var victory: bool = inside and run.get("phase") == "victory"
 	var fighting: bool = inside and run.get("phase") == "fighting"
+	var assault := sector.session.combat.assault_summary
+	if flying and sector.map_id == 0 and StationAssault.involved(assault):
+		victory = assault["phase"] == "victory"
+		fighting = assault["phase"] == "fighting"
+		inside = fighting or victory
 	var intensity := 1.0 if fighting else smoothstep(0.0, 2.5, engagement)
 	var integrity := pilot.hull / maxf(1.0, pilot.max_hull)
 	danger = (1.0 - smoothstep(0.12, 0.43, integrity)) * intensity if flying else 0.0

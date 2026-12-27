@@ -45,6 +45,7 @@ const KINDS := {
 	"Ravager": {"attack": CHARGE, "damage": 6.0, "wind_up": 0.9, "speed": 225.0, "reach": 320.0, "radius": 14.0, "cooldown": 6.0},
 	"Overlord": {"attack": FAN, "damage": 4.5, "wind_up": 1.1, "speed": 280.0, "reach": 350.0, "radius": 8.0, "cooldown": 5.5, "bolts": 5},
 	"Mothership": {"attack": LANCE, "damage": 4.0, "wind_up": 1.1, "speed": 340.0, "reach": 360.0, "radius": 9.0, "cooldown": 6.0, "shots": 2, "long_only": true},
+	"Harbinger": {"attack": LANCE, "damage": 4.0, "wind_up": 1.1, "speed": 340.0, "reach": 360.0, "radius": 9.0, "cooldown": 6.0, "shots": 2, "long_only": true},
 	"Spireguard": {"attack": LANCE, "damage": 5.0, "wind_up": 1.0, "speed": 340.0, "reach": 345.0, "radius": 7.0, "cooldown": 6.0},
 	"Husk": {"attack": CHARGE, "damage": 6.0, "wind_up": 0.8, "speed": 200.0, "reach": 320.0, "radius": 8.0, "cooldown": 6.0},
 	"Bulwark": {"attack": FAN, "damage": 5.0, "wind_up": 1.2, "speed": 250.0, "reach": 345.0, "radius": 8.0, "cooldown": 6.0, "bolts": 3},
@@ -333,7 +334,8 @@ static func passes(from: Vector3, to: Vector3, point: Vector3, radius: float) ->
 	return Geometry3D.get_closest_point_to_segment(point, from, to).distance_squared_to(point) <= radius * radius
 
 
-## Anyone in the way can be hit, except docked pilots and those under protection.
+## Anyone in the way can be hit, except docked pilots, those under protection and
+## recruits a station assault leaves alone.
 func pilots(ship: Alien) -> Array[Pilot]:
 	var result: Array[Pilot] = []
 	var sector := ship.get_parent() as Sector
@@ -345,9 +347,17 @@ func pilots(ship: Alien) -> Array[Pilot]:
 	elif target != null:
 		candidates = [target.get_ref()]
 	for pilot: Pilot in candidates:
-		if is_instance_valid(pilot) and pilot.alive and pilot.map_id == ship.map_id and not pilot.get_meta("docked", false) and not SectorMaps.protected(pilot):
+		if is_instance_valid(pilot) and pilot.alive and pilot.map_id == ship.map_id and not pilot.get_meta("docked", false) and not SectorMaps.protected(pilot) and not bystander(ship, pilot):
 			result.append(pilot)
 	return result
+
+
+## Station attackers spare recruits, unless this one shot first.
+func bystander(ship: Alien, pilot: Pilot) -> bool:
+	if not StationAssault.owns(ship) or pilot == ship.last_attacker or pilot.has_meta("bot"):
+		return false
+	var sector := ship.get_parent() as Sector
+	return sector != null and is_instance_valid(sector.session) and not sector.session.combat.assault.defends(pilot)
 
 
 static func obstruction(ship: Alien, from: Vector3, to: Vector3) -> Dictionary:

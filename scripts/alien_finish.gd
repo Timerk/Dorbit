@@ -28,6 +28,8 @@ const PAINT := {
 	"Heavy": {"gain": 2.2},
 	"Warden": {"gain": 1.0},
 	"Overlord": {"gain": 1.05, "tint": Color("ffb4e4")},
+	"Harbinger": {"gain": 1.5, "tint": Color("ff2a34")},
+	"Shield Drone": {"gain": 1.5, "tint": Color("ff8a94")},
 }
 
 ## Directional fill and rim at close range and at fighting range; see the shader.
@@ -65,7 +67,7 @@ static func surface(source: BaseMaterial3D, kind: String, compatibility: bool) -
 	hull.resource_name = source.resource_name
 	hull.shader = SHADER
 	hull.set_shader_parameter("albedo_map", source.albedo_texture)
-	hull.set_shader_parameter("surface_map", load("res://assets/aliens/%s-surface.png" % kind.to_lower()))
+	hull.set_shader_parameter("surface_map", load("res://assets/aliens/%s-surface.png" % Alien.model_kind(kind).to_lower()))
 	settings.merge(LIGHT_COMPATIBILITY if compatibility else LIGHT)
 	# A small fighter covers a few pixels at range, so it gets a stronger light there.
 	var size := float(Alien.VISUAL_DIAMETERS[kind]) * float(Alien.VISUAL_SCALE[kind])
@@ -76,7 +78,7 @@ static func surface(source: BaseMaterial3D, kind: String, compatibility: bool) -
 	for setting: String in settings:
 		hull.set_shader_parameter(setting, settings[setting])
 	hull.set_shader_parameter("type_color", type_color(kind))
-	AlienDrive.light_hull(hull, kind)
+	AlienDrive.light_hull(hull, Alien.model_kind(kind))
 	_surfaces[key] = hull
 	return hull
 

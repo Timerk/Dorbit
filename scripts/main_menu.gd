@@ -791,8 +791,9 @@ func _process(delta: float) -> void:
 		navigation.research.tooltip_text = StationUi.count(points, "unspent research point") if points > 0 else ""
 	StationUi.set_text(ship_status, ("OFFLINE PREVIEW" if offline else "ACTIVE SHIP") if ready and sector.player.alive else ("RESCUE IN %d s" % ceili(sector.player_respawn) if ready else ("LOADING PILOT" if sector.session.local else "WAITING FOR SERVER")))
 	ship_ready.visible = ready and sector.player.alive
+	var alarm := StationAssault.notice(sector.session.combat.assault_summary)
 	StationUi.set_text(ship_ready, "READY IN HANGAR" if sector.preflight else str(SectorMaps.MAPS[sector.map_id].name).to_upper())
-	StationUi.set_text(notice, sector.toast if sector.toast_time > 0 else StationUi.message(sector))
+	StationUi.set_text(notice, alarm if not alarm.is_empty() else (sector.toast if sector.toast_time > 0 else StationUi.message(sector)))
 	notice.visible = not notice.text.is_empty()
 	ship_art.visible = ready
 	ship_shadow.visible = ready

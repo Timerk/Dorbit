@@ -51,7 +51,7 @@ icon set, drawn by one function. Shape carries the meaning; colour supports it.
 | Outpost | Square |
 | Gate | Ring in the destination's colour, labelled with its code |
 | Alien | Filled diamond; larger with a second outline for heavy classes |
-| Objective | Gold hollow diamond |
+| Objective, defense emitter | Gold hollow diamond |
 | Pilot, wingman | Cyan dot; the wingman dot sits in a square frame |
 | Field site | Hexagon outline |
 | Unsurveyed site, search area | Hexagon outline around a dot |

@@ -501,6 +501,10 @@ func describe(contact: Dictionary) -> void:
 			type = "OBJECTIVE"
 			if key.begins_with("side"):
 				note = Q.JOBS[sector.map_id]["task"]
+			elif key.begins_with("emitter"):
+				type = "DEFENSE EMITTER"
+				note = AssaultHud.emitter_note(sector)
+				figures.append(["STRENGTH", AssaultHud.emitter_strength(sector, key)])
 			else:
 				var site := sector.story_site()
 				if not site.is_empty():

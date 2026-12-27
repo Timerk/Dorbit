@@ -95,7 +95,7 @@ func roster() -> void:
 	for kind: String in Alien.TYPES:
 		var info := Attacks.info(kind)
 		if info.is_empty():
-			check(kind == "Shardling" or kind in Alien.Tactics.ORCHARD, "%s has a telegraphed attack" % kind)
+			check(kind in ["Shardling", "Shield Drone"] or kind in Alien.Tactics.ORCHARD, "%s has a telegraphed attack" % kind)
 			continue
 		check(info["wind_up"] + Attacks.LOCK >= 1.2, "%s warns for at least 1.2 seconds" % kind)
 		check(info["reach"] > 285.0, "%s threatens a pilot kiting beyond its lasers" % kind)

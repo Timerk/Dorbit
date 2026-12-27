@@ -51,12 +51,13 @@ static var outlines: Dictionary[int, PackedVector2Array] = {}
 static func contact_kind(contact: Dictionary) -> String:
 	var key: String = contact["key"]
 	if contact["ship"] is Alien:
-		return "heavy" if heavy((contact["ship"] as Alien).kind) else "hostile"
+		var alien: String = (contact["ship"] as Alien).kind
+		return "heavy" if alien == StationAssault.BOSS or heavy(alien) else "hostile"
 	if key == "station":
 		return "base"
 	if key == "safe":
 		return "warning"
-	if key.begins_with("story_") or key.begins_with("side"):
+	if key.begins_with("story_") or key.begins_with("side") or key.begins_with("emitter"):
 		return "goal"
 	if key.begins_with("field"):
 		return "signal" if contact.get("unsurveyed", false) else "site"
