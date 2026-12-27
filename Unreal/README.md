@@ -31,9 +31,9 @@ The game starts at 1920 × 1080 in fullscreen. Use `py -3 Unreal/trial.py play -
 
 Press **H** for an unobstructed view. Each number places the ship at a new viewpoint with the drive stopped. You can fly away from any stop, orbit the ship with **C**, or follow a waypoint with the HUD on.
 
-1. Look along the apron between the towers. Ten sleds work the loading bays and twelve remain parked.
+1. Follow the cyan runway lights toward the two towers. Ten sleds work the loading bays and twelve remain parked.
 2. Follow the clear corridor between the basalt cliff and the wreck. The 24 physical asteroids use the original collision spheres. Decorative banks and chips dissolve close to the camera and around the pilot's line of fire.
-3. Approach the broken frigate and look for the surviving deck lamps.
+3. Approach the broken frigate and look for the surviving deck lamps and coolant escaping through the hull.
 4. Fly through the animated gate aperture. The M2 destination is scenery in this trial.
 5. Inspect the Aegis Array before reconstruction. Use **N** to find the four survey records or the approach relay.
 
@@ -68,8 +68,8 @@ Replace `<thumbprint>` with the certificate's 40 hexadecimal digits. The sign co
 ## Asset transfer
 
 - `Tools/export_scene.gd` reads the existing GLBs and packed docks and runs the map generators in headless Godot. DRB2 keeps positions in metres, split normals, material coordinates, vertex paint, lamp power and both workshop spill channels. The JSON layout groups repeated parts and records collision volumes, dust banks, orbital rates and sled routes.
-- `DorbitEditor` converts each mesh into Unreal centimetres, with forward along +X. The docks, basalt and large wrecks use Nanite. Collision comes from the same shapes used in Godot.
+- `DorbitEditor` converts each mesh into Unreal centimetres, with forward along +X. The docks, basalt and large wrecks use Nanite. The debris banks and orbital belt use the detailed rocks at the original proxy transforms. The orbiting rocks have opaque materials and keep their individual brightness. Collision comes from the same shapes used in Godot.
 - `Tools/import_trial.py` builds materials and textures and duplicates two Niagara templates from the installed engine. Its shaders use the source colony, mineral moon, basalt relief, panel atlases and painted nebula. Lighting, atmosphere, moving dust and surface shading are Unreal interpretations of that art.
 - `MapOne.cpp` places the scene relative to Godot's departure point at (0, 0, 45). `FlightSector` controls lighting and combat effects. `FlightDust` adds camera-relative grit and streaks. `FlightPilot` handles local flight, targeting, navigation and HUD.
 
-Run `prepare` again after changes to the exporter, mesh decoder or materials. Earlier six-mesh trial imports have no Map One data.
+Run `prepare` again after changes to the exporter, mesh decoder or materials, including `Tools/sky.hlsl`, `Tools/waymark.hlsl` and `Tools/plate.hlsl`. Older Map One imports lack the vent and belt materials. The first launch after an import can take longer while Unreal compiles the shaders for the ship and sector before showing the launch pad.

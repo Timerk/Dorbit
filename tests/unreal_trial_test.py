@@ -33,7 +33,10 @@ class TrialLauncherTest(unittest.TestCase):
                 (assets / "Outpost.uasset").touch()
                 with self.assertRaises(SystemExit):
                     trial.require_assets()
-                marker.write_text(json.dumps(["Outpost.uasset", "Waymark.uasset"]))
+                files = ["Outpost.uasset", "Waymark.uasset", "M_Vent.uasset", "M_Solid_BasaltWedge.uasset"]
+                marker.write_text(json.dumps(files))
+                for name in files[2:]:
+                    (assets / name).touch()
                 (assets / "Data").mkdir()
                 (assets / "Data/collision.json").touch()
                 with self.assertRaises(SystemExit):
@@ -43,6 +46,10 @@ class TrialLauncherTest(unittest.TestCase):
                     trial.require_assets()
                 (assets / "Data/map1.json").touch()
                 trial.require_assets()
+                # Reject a complete manifest produced before the new effects.
+                marker.write_text(json.dumps(files[:2]))
+                with self.assertRaisesRegex(SystemExit, "prepare"):
+                    trial.require_assets()
 
     def test_signing_requires_explicit_certificate(self):
         with patch.object(trial, "run") as run:

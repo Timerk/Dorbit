@@ -152,6 +152,26 @@ class UnrealExportTest(unittest.TestCase):
         last = self.groups["belt"][-1]["instances"][-1]
         self.assertEqual([round(x, 1) for x in last[:3]], [8342.9, -1685.7, 1008.7])
 
+    def test_nanite_replacements_fit_the_exported_rock_placements(self):
+        def bounds(stem):
+            with (SCENE / f"{stem}.mesh").open("rb") as stream:
+                magic, sections, count, _ = struct.unpack("<4I", stream.read(16))
+                self.assertEqual((magic, sections), (0x44524232, 1))
+                vertices = read_array(stream, "f", 14 * count)
+            return [(min(vertices[i::14]), max(vertices[i::14])) for i in range(3)]
+
+        # UE reuses the transforms and per-instance shades from the proxy
+        # groups. A shifted pivot or a mesh in different units breaks the belt.
+        proxies = {g["mesh"] for g in self.groups["belt"] + self.groups["rubble"]}
+        self.assertTrue(proxies)
+        for proxy in proxies:
+            with self.subTest(mesh=proxy):
+                detail = proxy.removesuffix("Far")
+                self.assertIn("relief", self.manifest[detail][0])
+                for coarse, fine in zip(bounds(proxy), bounds(detail)):
+                    for a, b in zip(coarse, fine):
+                        self.assertAlmostEqual(a, b, delta=.06)
+
     def test_site_collision(self):
         self.assertEqual(len(self.world["boxes"]), 54)
         self.assertIn({"position": [1800, 628, -1850], "size": [56, 70, 80]}, self.world["boxes"])

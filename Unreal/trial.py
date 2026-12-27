@@ -110,8 +110,12 @@ def import_assets(engine):
 
 def require_assets():
     files = json.loads(READY.read_text(encoding="utf-8")) if READY.exists() else []
-    if not files or not all((TRIAL / name).is_file() for name in [*files, "Data/collision.json", "Data/map1.json"]):
-        sys.exit("Run the prepare task first. The trial asset import is incomplete.")
+    # Earlier Map One imports have a valid file list but lack the effects
+    # and opaque belt material referenced by the flight scene.
+    required = {"M_Vent.uasset", "M_Solid_BasaltWedge.uasset"}
+    if not required.issubset(files) or not all(
+            (TRIAL / name).is_file() for name in [*files, "Data/collision.json", "Data/map1.json"]):
+        sys.exit("Run the prepare task first. The trial asset import is incomplete or out of date.")
 
 
 def check(engine):

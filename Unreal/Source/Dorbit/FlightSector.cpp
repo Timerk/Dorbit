@@ -4,11 +4,13 @@
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
 #include "ContentStreaming.h"
+#include "Materials/Material.h"
 #endif
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -60,18 +62,31 @@ AFlightMode::AFlightMode()
 
 void AFlightMode::StartPlay()
 {
-    GetWorld()->SpawnActor<AFlightSector>();
+    AFlightSector* Sector = GetWorld()->SpawnActor<AFlightSector>();
     Super::StartPlay();
 #if WITH_EDITOR
+    // On a fresh import the editor can defer shaders until first use. A
+    // material can still be deferred after FinishAllCompilation. Include
+    // the pilot and collect the parent of each dynamic material just once.
+    TSet<UMaterial*> Surfaces;
+    auto Collect = [&Surfaces](AActor* Actor)
+    {
+        if (!Actor) return;
+        TInlineComponentArray<UStaticMeshComponent*> Meshes(Actor);
+        for (auto* Mesh : Meshes)
+            for (auto* Material : Mesh->GetMaterials())
+                if (Material) Surfaces.Add(Material->GetBaseMaterial());
+    };
+    Collect(Sector);
+    if (auto* PC = GetWorld()->GetFirstPlayerController()) Collect(PC->GetPawn());
     FAssetCompilingManager::Get().FinishAllCompilation();
-    // On a fresh import the editor can defer shaders until first use. Start
-    // with the launch pad ready, including textures sampled through custom
-    // sky coordinates whose mip requirements are invisible to the streamer.
+    for (auto* Material : Surfaces)
+        if (Material) Material->EnsureIsComplete();
+    // These graphs use custom coordinates invisible to the texture streamer.
     for (const TCHAR* Name : {TEXT("M_Docks"), TEXT("M_DockMarkings_0"), TEXT("M_Orbit")})
     {
         if (auto* Surface = TrialAsset<UMaterialInterface>(Name))
         {
-            Surface->EnsureIsComplete();
             Surface->SetForceMipLevelsToBeResident(false, false, 10.f);
         }
     }
@@ -111,11 +126,26 @@ UPointLightComponent* AFlightSector::Lamp(const FVector& Position, const FLinear
     return Light;
 }
 
+void AFlightSector::Beacon(const FVector& Position, const FLinearColor& Color, float Diameter)
+{
+    auto* Lens = Glow(TEXT("/Engine/BasicShapes/Sphere.Sphere"), Color, TEXT("M_Beacon"));
+    Lens->SetWorldLocation(Position);
+    Lens->SetWorldScale3D(FVector(Diameter));
+}
+
 void AFlightSector::BuildStation()
 {
     // Fly alongside the apron. The gap between the towers stays clear of the asteroid belt.
     const FVector Origin = MapPoint(FVector(-38, -8, 0));
     Model(TEXT("Outpost"), Origin, 1.0);
+    const FLinearColor Warning(1.f,.04f,.008f);
+    Beacon(Origin + FVector(28864,-3496,8960), Warning, 14.f);
+    Beacon(Origin + FVector(28864,4864,15360), Warning, 16.f);
+    // Recessed guidance lights down the inside edge of the runway.
+    for (int32 I = 0; I < 10; ++I)
+    {
+        Beacon(Origin + FVector(2360 + I * 2420,-525,-550), FLinearColor(.11f,.68f,1.f), 1.45f);
+    }
     FString Json;
     TArray<TSharedPtr<FJsonValue>> Boxes;
     const FString Path = FPaths::ProjectContentDir() / TEXT("Trial/Data/collision.json");
@@ -146,6 +176,7 @@ void AFlightSector::BuildStation()
     for (int32 Side : {-1, 1})
     {
         const FLinearColor Gold(1.f,.33f,.075f);
+        Beacon(Origin + FVector(26305, Side * 1440, 2660), Gold, 17.f);
         Lamp(Origin + FVector(25800, Side * 1440, 420), Gold, 3340.f, 65000.f);
         Lamp(Origin + FVector(26100, Side * 1440, 1540), Gold, 2720.f, 40000.f);
     }
@@ -174,43 +205,46 @@ void AFlightSector::BuildSky()
         MapPoint(FVector(-1900,1050,-3400) * BackdropScale), 2. * 1300. * BackdropScale);
     Colony->SetCastShadow(false);
     Colony->SetMaterial(0, SkySurface);
+    const FVector SunDirection = FVector(-.414,-.792,.45).GetSafeNormal();
+    SkySurface->SetVectorParameterValue(TEXT("SunDirection"), DirectionColor(SunDirection));
     auto* Sun = NewObject<UDirectionalLightComponent>(this);
-    Sun->SetWorldRotation(FVector(.612372,.612372,-.5).Rotation());
-    Sun->SetLightColor(FLinearColor(1.f,.88f,.72f));
-    Sun->SetIntensity(5.2f);
+    Sun->SetWorldRotation((-SunDirection).Rotation());
+    Sun->SetLightColor(FLinearColor(1.f,.828f,.658f));
+    Sun->SetIntensity(6.6f);
     Sun->SetForwardShadingPriority(1);
-    Sun->SetLightSourceAngle(1.05f);
+    Sun->SetLightSourceAngle(1.65f);
     Sun->RegisterComponent();
 
     auto* Fill = NewObject<USkyLightComponent>(this);
-    Fill->SetIntensity(1.5f);
-    Fill->SetLowerHemisphereColor(FLinearColor(.026f,.043f,.074f));
+    Fill->SetIntensity(1.72f);
+    Fill->SetLowerHemisphereColor(FLinearColor(.035f,.055f,.092f));
     Fill->RegisterComponent();
     Fill->RecaptureSky();
 
-    // A soft blue rim separates the unlit faces from space. Keep the primary
-    // shadow direction fixed to the solar disc in M_Orbit.
+    // Broad cool bounce picks out the fractured faces on the shadow side of
+    // the basalt. Keep the primary shadow direction fixed to the solar disc.
     auto* Bounce = NewObject<UDirectionalLightComponent>(this);
-    Bounce->SetWorldRotation(FVector(-.59, -.8, .14).Rotation());
-    Bounce->SetLightColor(FLinearColor(.26f,.53f,1.f));
-    Bounce->SetIntensity(.94f);
+    Bounce->SetWorldRotation(FVector(.71, -.67, -.24).Rotation());
+    Bounce->SetLightColor(FLinearColor(.37f,.64f,1.f));
+    Bounce->SetIntensity(1.74f);
+    Bounce->SetLightSourceAngle(14.f);
     Bounce->SetCastShadows(false);
     Bounce->RegisterComponent();
     auto* Grade = GetWorld()->SpawnActor<APostProcessVolume>();
     Grade->bUnbound = true;
     auto& Look = Grade->Settings;
     Look.bOverride_BloomIntensity = true;
-    Look.BloomIntensity = .44f;
+    Look.BloomIntensity = .54f;
     Look.bOverride_BloomThreshold = true;
-    Look.BloomThreshold = .85f;
+    Look.BloomThreshold = .8f;
     Look.bOverride_VignetteIntensity = true;
-    Look.VignetteIntensity = .32f;
+    Look.VignetteIntensity = .41f;
     Look.bOverride_LensFlareIntensity = true;
     Look.LensFlareIntensity = 0.f;
     Look.bOverride_ColorGainShadows = true;
-    Look.ColorGainShadows = FVector4(.88f,.99f,1.08f,1.f);
+    Look.ColorGainShadows = FVector4(.96f,1.04f,1.12f,1.05f);
     Look.bOverride_ColorSaturation = true;
-    Look.ColorSaturation = FVector4(1.f,.99f,.94f,.94f);
+    Look.ColorSaturation = FVector4(1.f,.99f,.96f,.89f);
 }
 
 UStaticMeshComponent* AFlightSector::Glow(const TCHAR* Shape, const FLinearColor& Color, const TCHAR* MaterialName)

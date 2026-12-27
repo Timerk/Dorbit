@@ -99,7 +99,11 @@ void AFlightSector::BuildField()
             bAssetsReady = false;
             return;
         }
-        const FString Asset = FString::Printf(TEXT("/Game/Trial/%s.%s"), *Name, *Name);
+        // Nanite selects the visible detail, even for the orbiting belt. The
+        // coarse source proxies share the bounds and pose of their near meshes.
+        FString Geometry = Name;
+        if (bBelt || Kind == TEXT("rubble")) Geometry.RemoveFromEnd(TEXT("Far"));
+        const FString Asset = FString::Printf(TEXT("/Game/Trial/%s.%s"), *Geometry, *Geometry);
         UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Asset);
         if (!Mesh || Items.IsEmpty())
         {
@@ -109,6 +113,13 @@ void AFlightSector::BuildField()
         }
         TArray<FTransform> Instances;
         Instances.Reserve(Items.Num());
+        UMaterialInterface* OpaqueRock = nullptr;
+        if (bPhysical || bBelt)
+        {
+            const FString Solid = FString::Printf(TEXT("/Game/Trial/M_Solid_%s.M_Solid_%s"), *Geometry, *Geometry);
+            OpaqueRock = LoadObject<UMaterialInterface>(nullptr, *Solid);
+            bAssetsReady &= OpaqueRock != nullptr;
+        }
         for (int32 I = 0; I < Items.Num(); ++I)
         {
             const FValues& Values = Items[I]->AsArray();
@@ -131,10 +142,7 @@ void AFlightSector::BuildField()
                 }
                 else if (bPhysical)
                 {
-                    const FString Solid = FString::Printf(TEXT("/Game/Trial/M_Solid_%s.M_Solid_%s"), *Name, *Name);
-                    auto* Surface = LoadObject<UMaterialInterface>(nullptr, *Solid);
-                    bAssetsReady &= Surface != nullptr;
-                    Part->SetMaterial(0, Surface);
+                    Part->SetMaterial(0, OpaqueRock);
                     auto* Sphere = NewObject<USphereComponent>(this);
                     Sphere->InitSphereRadius((*Extra)[I]->AsNumber() * StageScale);
                     Obstacle(Sphere, T.GetLocation());
@@ -170,8 +178,31 @@ void AFlightSector::BuildField()
             }
             if (Kind == TEXT("wreck"))
             {
-                for (FVector Light : {FVector(2,3,6), FVector(-38,-14,10), FVector(82,2,34)})
-                    Lamp(T.TransformPosition(Axes(Light) * StageScale), FLinearColor(1.f,.31f,.08f), 5800, 95000);
+                for (FVector Light : {FVector(2.23,5.25,15.41), FVector(-38.4,-6.93,10.82), FVector(82,-6,20.73)})
+                {
+                    const FVector Breach = T.TransformPosition(Axes(Light) * StageScale);
+                    Lamp(Breach, FLinearColor(1.f,.31f,.08f), 5800, 185000);
+                    Beacon(Breach, FLinearColor(1.f,.26f,.046f), 9.f);
+                }
+                // Coolant escapes from two breaks in the outer plating. The
+                // volume follows the wreck frame, including its roll and scale.
+                auto Vent = [this, &T](FVector Port, FVector Outflow, FLinearColor Hue)
+                {
+                    const FVector P = T.TransformPosition(Axes(Port) * StageScale);
+                    const FVector Flow = T.TransformVector(Axes(Outflow) * StageScale);
+                    const FVector Axis = Flow.GetSafeNormal();
+                    const double Length = Flow.Size();
+                    auto* Jet = Glow(TEXT("/Engine/BasicShapes/Sphere.Sphere"), Hue, TEXT("M_Vent"));
+                    Jet->SetWorldTransform(FTransform(Axis.Rotation(), P + Flow * .5,
+                        FVector(1.,.4,.4) * (Length / StageScale)));
+                    if (auto* Steam = Cast<UMaterialInstanceDynamic>(Jet->GetMaterial(0)))
+                    {
+                        Steam->SetScalarParameterValue(TEXT("Extent"), Length);
+                        Steam->SetVectorParameterValue(TEXT("Axis"), FLinearColor(Axis.X, Axis.Y, Axis.Z));
+                    }
+                };
+                Vent(FVector(-55.9,-10.9,14.2), FVector(-52,-24,31), FLinearColor(.45f,.85f,1.35f));
+                Vent(FVector(-39.9,9.4,15.7), FVector(-33,4,43), FLinearColor(1.f,.44f,.14f));
             }
             Instances.Add(T);
         }
@@ -193,6 +224,7 @@ void AFlightSector::BuildField()
         Batch->SetCastShadow(!bBelt && Kind != TEXT("debris") && Kind != TEXT("markings") && Kind != TEXT("rubble"));
         if (bBelt)
         {
+            Batch->SetMaterial(0, OpaqueRock);
             Batch->SetWorldLocation(Origin);
             Batch->SetNumCustomDataFloats(1);
             Rings.Emplace(Batch, Group->GetNumberField(TEXT("speed")));
@@ -222,11 +254,7 @@ void AFlightSector::BuildField()
         {
             const FVector Feed = MapPoint(FVector(1800,350,-1718) + Side * Arm);
             Lamp(Feed, FLinearColor(1.f,.095f,.013f), 10800, 380000);
-            auto* Halo = Model(TEXT("/Engine/BasicShapes/Sphere.Sphere"), Feed, 76.);
-            Halo->SetCastShadow(false);
-            auto* Lens = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Trial/M_Beacon.M_Beacon"));
-            bAssetsReady &= Lens != nullptr;
-            Halo->SetMaterial(0, Lens);
+            Beacon(Feed, FLinearColor(1.f,.049f,.008f), 100.f);
         }
     }
 

@@ -44,6 +44,7 @@ private:
     UStaticMeshComponent* Model(const TCHAR* Name, const FVector& Position, double Scale);
     UStaticMeshComponent* Glow(const TCHAR* Shape, const FLinearColor& Color, const TCHAR* MaterialName = TEXT("M_Pulse"));
     UPointLightComponent* Lamp(const FVector& Position, const FLinearColor& Color, float Radius, float Power);
+    void Beacon(const FVector& Position, const FLinearColor& Color, float Diameter);
     void BuildStation();
     void BuildField();
     void UpdateField();

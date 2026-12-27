@@ -22,6 +22,11 @@ simulation and disposable imports. Godot remains the game of record for
 progression, multiplayer, offline play and releases. An engine migration is
 a later decision.
 
+The next visual pass targets AAA quality in flight at 1920 × 1080. Judge the
+ship, surface detail, lighting, depth and effects from the pilot's usual camera
+and in motion through Map One. HUD and menu design continues in Godot and
+stays outside this Unreal evaluation.
+
 | Area | Decision |
 | --- | --- |
 | Engine | Godot |
