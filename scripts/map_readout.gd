@@ -3,6 +3,8 @@ extends PanelContainer
 ## holds and the figures that decide whether to go there.
 
 const FIGURES := 5
+## Below this width there is room for two figures and a two-line note.
+const WIDE := 900.0
 var icon: Control
 var kind := "gate"
 var tint := Color.WHITE
@@ -95,7 +97,7 @@ func present(role: String, color: Color, small: String, large: String, text: Str
 
 
 func refresh_figures() -> void:
-	var shown := mini(shown_figures.size(), FIGURES if size.x >= 900.0 else 2)
+	var shown := mini(shown_figures.size(), FIGURES if size.x >= WIDE else 2)
 	for index in FIGURES:
 		boxes[index].visible = index < shown
 		if index >= shown:

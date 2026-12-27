@@ -504,7 +504,11 @@ func describe(contact: Dictionary) -> void:
 			else:
 				var site := sector.story_site()
 				if not site.is_empty():
-					note = "%s. %s" % [str(site["objective"]).get_slice(" / ", 1) if str(site["objective"]).contains(" / ") else site["objective"], Story.hint(site)]
+					note = str(site["objective"]).get_slice(" / ", 1) if str(site["objective"]).contains(" / ") else str(site["objective"])
+					note += "."
+					# The flight HUD carries the hint; a narrow strip would cut it off.
+					if readout.size.x >= Readout.WIDE:
+						note += " " + Story.hint(site)
 		"site", "signal":
 			type = "FIELD SITE" if kind == "site" else "UNSURVEYED SITE"
 			note = site_note(int(key.trim_prefix("field")))

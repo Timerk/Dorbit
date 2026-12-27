@@ -105,6 +105,11 @@ func _ready() -> void:
 			bar.activate(action_id))
 
 
+func title_fits(text: String) -> bool:
+	var width := title.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x
+	return title.size.x <= 0.0 or width <= title.size.x
+
+
 func refresh(state: Dictionary, shortcut: String) -> void:
 	var narrow := slot >= 0 and size.x < 60
 	var compact := slot >= 0 and (size.y < 80 or narrow)
@@ -122,8 +127,9 @@ func refresh(state: Dictionary, shortcut: String) -> void:
 	if depleted:
 		next[5] = SPENT
 	if narrow:
-		next[1] = state.get("short_name", next[1])
 		next[3] = state.get("short_count", count)
+	if state.has("short_name") and (narrow or slot >= 0 and not title_fits(next[1])):
+		next[1] = state["short_name"]
 	if slot >= 0 and not bar.slot_editing:
 		if action_id.is_empty():
 			next[1] = "—"
