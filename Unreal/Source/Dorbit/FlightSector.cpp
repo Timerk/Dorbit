@@ -3,6 +3,7 @@
 #include "FlightPilot.h"
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
+#include "ContentStreaming.h"
 #endif
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
@@ -18,6 +19,7 @@
 #include "InputKeyEventArgs.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -61,9 +63,19 @@ void AFlightMode::StartPlay()
     GetWorld()->SpawnActor<AFlightSector>();
     Super::StartPlay();
 #if WITH_EDITOR
-    // The editor's -game mode may still be compiling the just-loaded materials.
-    // Wait before the first frame so ships never start in the default gray material.
     FAssetCompilingManager::Get().FinishAllCompilation();
+    // On a fresh import the editor can defer shaders until first use. Start
+    // with the launch pad ready, including textures sampled through custom
+    // sky coordinates whose mip requirements are invisible to the streamer.
+    for (const TCHAR* Name : {TEXT("M_Docks"), TEXT("M_DockMarkings_0"), TEXT("M_Orbit")})
+    {
+        if (auto* Surface = TrialAsset<UMaterialInterface>(Name))
+        {
+            Surface->EnsureIsComplete();
+            Surface->SetForceMipLevelsToBeResident(false, false, 10.f);
+        }
+    }
+    IStreamingManager::Get().StreamAllResources(10.f);
 #endif
 }
 
@@ -166,6 +178,7 @@ void AFlightSector::BuildSky()
     Sun->SetWorldRotation(FVector(.612372,.612372,-.5).Rotation());
     Sun->SetLightColor(FLinearColor(1.f,.88f,.72f));
     Sun->SetIntensity(5.2f);
+    Sun->SetForwardShadingPriority(1);
     Sun->SetLightSourceAngle(1.05f);
     Sun->RegisterComponent();
 

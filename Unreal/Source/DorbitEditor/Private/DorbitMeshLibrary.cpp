@@ -104,6 +104,10 @@ UStaticMesh* UDorbitMeshLibrary::ImportTrialMesh(const FString& FilePath, const 
     Nanite.bEnabled = bNanite;
     Nanite.bExplicitTangents = bNanite;
     Nanite.bLerpUVs = !bConstantUV;
+    // The thin girders of the wreck can disappear in a single Nanite root
+    // page. Keep their silhouette intact while the launch view streams in.
+    if (bNanite)
+        Nanite.TargetMinimumResidencyInKB = AssetName == TEXT("Outpost") ? 4096 : 1024;
     Mesh->SetNaniteSettings(Nanite);
 
     Mesh->CreateMeshDescription(0, MoveTemp(Description));

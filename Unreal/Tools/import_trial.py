@@ -214,14 +214,21 @@ def dressing(name, data):
             float seam = smoothstep(.454,.499,joint) * (1.-smoothstep(.95,3.8,reach));
             float lip = exp(-abs(joint-.458)*93.) * (1.-smoothstep(.7,1.9,reach));
             float plate = Texture2DSample(PanelMap,PanelMapSampler,p/35.).r;
-            float wear = Texture2DSample(Grain,GrainSampler,p/65.).g;
+            float4 broad = Texture2DSample(Grain,GrainSampler,p/109.+.23);
+            float4 grain = Texture2DSample(Grain,GrainSampler,p/float2(21.,43.));
+            float run = smoothstep(.29,.72,grain.g*.58+broad.g*.42);
+            float chips = grain.a * (1.-smoothstep(.42,1.3,reach));
+            float wear = saturate(.58*run + .42*smoothstep(.35,.8,broad.r) +
+                                  .25*grain.g + .32*chips + .28*seam);
             float variation = frac(52.982*frac(dot(floor(course),float2(.06711,.005837))));
-            float tone = (.45+.8*plate-.23*wear+.17*variation)*(1.-seam*.69)+.15*lip;
+            float tone = (.37+.8*plate+.26*variation+.15*grain.r)*(1.-seam*.58)+.17*lip;
             float rib = 1.-.67*smoothstep(.22,.5,abs(frac(p.x*.38+p.y*.47)-.5))*(1.-smoothstep(.3,1.6,reach));
-            return float3(tone, .64-.26*plate+.26*seam+.1*wear, rib);
-        """, PositionCM=local_position(mat), PanelMap=map_texture(mat, SCENE / "station-panels.png", 210),
+            return float4(tone, saturate(.51-.25*plate+.21*seam+.32*wear+.12*grain.b), rib, wear);
+        """, 4, PositionCM=local_position(mat), PanelMap=map_texture(mat, SCENE / "station-panels.png", 210),
              Grain=map_texture(mat, SECTOR / "surfaces/weather.png", 575, "MASKS"))
-        channels["BASE_COLOR"] = custom(mat, -470, "return Paint.rgb * Detail.x;", Paint=paint, Detail=face)
+        channels["BASE_COLOR"] = custom(mat, -470, """
+            return Paint.rgb * Detail.x * (1.-float3(.56,.64,.72)*Detail.w);
+        """, Paint=paint, Detail=face)
         channels["METALLIC"] = number(mat, .48, 710)
         channels["ROUGHNESS"] = custom(mat, 340, "return Detail.y;", 1, Detail=face)
         channels["EMISSIVE_COLOR"] = custom(mat, 65,
@@ -231,7 +238,24 @@ def dressing(name, data):
                                          constant=ue.LinearColor(*(v * 2.4 for v in data["glow"]), 1))
     if style == "markings":
         mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_MASKED)
-        channels["OPACITY_MASK"] = (map_texture(mat, SCENE / data["albedo"], 760, "MASKS", True), "R")
+        # Fade the stencils at two scales using the original station paint mask.
+        stencil = custom(mat, 50, """
+            float3 q = PositionCM*.01;
+            float3 n = abs(cross(ddx(q),ddy(q)));
+            float2 p = n.z>max(n.x,n.y) ? q.xy : (n.y>n.x ? q.xz : q.yz);
+            float4 patina = Texture2DSample(Weather,WeatherSampler,p/float2(5.3,7.1));
+            float4 grit = Texture2DSample(Weather,WeatherSampler,p/float2(1.7,2.3));
+            float worn = .55*patina.a + .45*smoothstep(.60,.80,.5*(grit.r+patina.g)) + .25*grit.a;
+            return float3(saturate(.90-worn),.82+.36*patina.r,.46+.25*patina.r);
+        """, PositionCM=local_position(mat),
+             Weather=map_texture(mat, SECTOR / "surfaces/weather.png", 500, "MASKS"))
+        channels["BASE_COLOR"] = custom(mat, -390, "return Paint.rgb * Detail.x * Detail.y;",
+                                        Paint=paint, Detail=stencil)
+        channels["EMISSIVE_COLOR"] = custom(mat, -160, "return PaintColor * .12;",
+                                            PaintColor=channels["BASE_COLOR"])
+        channels["ROUGHNESS"] = custom(mat, 380, "return Detail.z;", 1, Detail=stencil)
+        channels["OPACITY_MASK"] = custom(mat, 665, "return Sheet * Detail.x;", 1, Detail=stencil,
+            Sheet=(map_texture(mat, SCENE / data["albedo"], 760, "MASKS", True), "R"))
     if style == "wreck":
         clearance(mat, channels)
     return finish(mat, **channels)
@@ -338,12 +362,14 @@ def docks():
         float3 spill = Baked.x * float3(2.6,1.08,.36) + Baked.y * float3(.6,1.1,1.6);
         return Paint.rgb * (Paint.rgb * Lamp * 12.6 + spill*.82);
     """, Paint=color, Lamp=(color, "A"), Baked=node(mat, "TextureCoordinate", -1320, 900, coordinate_index=1))
+    # Unreal only flips tangent-space normals automatically. The mirrored
+    # chevrons on the apron need the same correction in world space.
     normal = custom(mat, 360, """
         float3 n = normalize(SmoothN);
         float3 u = abs(n.z)>.92 ? float3(0,1,0) : normalize(cross(float3(0,0,1),n));
         float3 v = cross(n,u);
-        return normalize(n + u*Detail.x + v*Detail.y);
-    """, Detail=plate, SmoothN=inputs["SmoothN"])
+        return Side * normalize(n + u*Detail.x + v*Detail.y);
+    """, Detail=plate, SmoothN=inputs["SmoothN"], Side=node(mat, "TwoSidedSign", -970, 1140))
     return finish(mat, BASE_COLOR=paint, METALLIC=metal, ROUGHNESS=rough, EMISSIVE_COLOR=glow, NORMAL=normal)
 
 
