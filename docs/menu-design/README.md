@@ -107,10 +107,10 @@ layouts, actions or input. They follow these rules:
 | Front end | Capture |
 | --- | --- |
 | Boot screen | [front-end-boot.webp](front-end-boot.webp) |
-| Overview: the lit, grounded hero hull | [front-end-overview.webp](front-end-overview.webp) |
-| Hangar: the live hull in its light pool | [front-end-hangar.webp](front-end-hangar.webp) |
-| Shop: tier glows and badges, two tab rows, Tern III against the fitted Tern I | [front-end-shop.webp](front-end-shop.webp) |
-| Reduce motion, hover glow and tooltip | [front-end-settings-interface.webp](front-end-settings-interface.webp) |
+| Overview | [front-end-overview.webp](front-end-overview.webp) |
+| Hangar | [front-end-hangar.webp](front-end-hangar.webp) |
+| Shop: tier badges and Tern IV against the fitted Tern I | [front-end-shop.webp](front-end-shop.webp) |
+| Settings: graphics and Reduce motion | [front-end-settings-interface.webp](front-end-settings-interface.webp) |
 
 The original menu images retain an illustrative outpost header. The written
 header and launch rules above take precedence over older images and prompts.
