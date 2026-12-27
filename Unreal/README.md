@@ -2,6 +2,8 @@
 
 Fly the Waymark through M1 / Outpost 01 in Unreal Engine 5.9. This local Windows prototype uses the starting state of the sector. The launch pad, Twin Tidal Docks, hunting lane, Outer Patrol gate, survey sites and Aegis Array share the Godot map's coordinates. The Godot project ignores this directory.
 
+The full port is planned. See the [migration plan](MIGRATION.md) for the first playable milestone and how to compare it with Godot. The instructions below run the flight trial.
+
 ## Play
 
 After the first setup, run this from the checkout root in PowerShell.
