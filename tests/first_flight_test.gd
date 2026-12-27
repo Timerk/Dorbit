@@ -632,6 +632,9 @@ func run() -> void:
 		var docked_readout := await panel_drawn(client, "target")
 		check(not layout.shown("target") and not docked_readout and hud.lock_symbol.has_area() and hud.leader_choice.x >= 0,
 			"An early on-screen lock draws the readout beside the target")
+		hud.leader_docked = FlightHud.LEADER_DOCK_TIME
+		check(await panel_drawn(client, "target") and not hud.lock_at_edge, "A lock without room beside it docks the readout")
+		hud.leader_docked = 0.0
 		camera.rotate_object_local(Vector3.UP, PI)
 		check(await panel_drawn(client, "target") and hud.lock_at_edge and not layout.shown("target"),
 			"Turning away from the early lock docks the target readout")

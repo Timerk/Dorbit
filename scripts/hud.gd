@@ -65,6 +65,7 @@ const READOUT_COMPACT := Vector2(272, 96)
 const LEADER_READOUT := Vector2(196, 84)
 const LEADER_GAPS: Array[float] = [22.0, 34.0, 50.0, 70.0, 96.0, 128.0]
 const LEADER_ROWS: Array[float] = [-0.62, -0.15, -1.1, 0.35]
+const LEADER_DOCK_TIME := 0.8
 ## Shield, hull and boost glyphs shared by the dial, the core arcs and the readouts.
 const SHIELD_GLYPH := [Vector2(-0.78, -0.72), Vector2(0, -1.0), Vector2(0.78, -0.72), Vector2(0.72, 0.18), Vector2(0, 1.0), Vector2(-0.72, 0.18), Vector2(-0.78, -0.72)]
 ## Flight core arcs around the aim point, in HUD units.
@@ -181,6 +182,8 @@ var target_shield := HudMeter.new()
 var target_hull := HudMeter.new()
 var metered_target: SpaceShip
 var lock_at_edge := false
+## Seconds the locked ship's readout stays docked after its leader found no room.
+var leader_docked := 0.0
 ## Seconds since the current target was locked, for the bracket animation.
 var lock_time := LOCK_TIME
 ## Seconds since the flight instruments last started their entrance.
@@ -366,6 +369,7 @@ func _process(delta: float) -> void:
 		objective_age = 0.0
 	objective_age = minf(1.0, objective_age + delta)
 	lock_time = minf(lock_time + delta, LOCK_TIME)
+	leader_docked = maxf(0.0, leader_docked - delta)
 	hit_flash = maxf(0.0, hit_flash - delta)
 	var shield_lost := update_ship_shield(player.shield, player.max_shield, delta, flying)
 	var hull_lost := ship_hull.update(player.hull, player.max_hull, delta)
@@ -396,6 +400,7 @@ func _process(delta: float) -> void:
 		metered_target = sector.target
 		feedback.hit_time = 0.0
 		lock_at_edge = false
+		leader_docked = 0.0
 		lock_caption_side = 0
 		lock_time = 0.0
 		target_shield.primed = false
@@ -1437,7 +1442,7 @@ func draw_flight() -> void:
 	for id: String in CARDS:
 		if id == "guidance" and navigation.fold_guidance(combat_waypoint):
 			continue
-		if id == "target" and attached:
+		if id == "target" and attached and leader_docked <= 0.0:
 			continue
 		if layout.shown(id):
 			marker_labels.append(layout.rect_for(id))
@@ -1464,7 +1469,7 @@ func draw_flight() -> void:
 		marker_labels.append(layout.rect_for("speed"))
 	# A target locked before First Contact shows its card as feedback for that lock.
 	var locked := is_instance_valid(sector.target) and not layout.editing
-	if not attached and layout.begin_draw(self, "target", locked):
+	if (not attached or leader_docked > 0.0) and layout.begin_draw(self, "target", locked):
 		draw_target_panel()
 		layout.end_draw(self)
 		if not layout.shown("target"):
@@ -2449,7 +2454,10 @@ func draw_leader_readout(symbol: Rect2, anchor: Vector2, caption: String, color:
 	dimensions.y += maxf(0.0, readout_status_height(dimensions.x - 36 * unit, unit) - font.get_height(roundi(13 * unit)))
 	var rect := leader_rect(symbol, dimensions)
 	if not rect.has_area():
-		# Crowded: fall back to the short lock caption and its two bars.
+		leader_docked = LEADER_DOCK_TIME
+	if leader_docked > 0.0:
+		# Crowded: the short caption stays with the lock and the readout docks in
+		# its corner. It stays there briefly, so it can't hop between the two.
 		lock_caption_side = 0
 		draw_marker_caption(anchor, caption, color, true, symbol.size.y, contact_id, Rect2())
 		draw_lock_bars(bars, marker_symbols.find(symbol))

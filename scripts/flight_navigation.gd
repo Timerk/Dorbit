@@ -1174,6 +1174,9 @@ func marker_point(key: String) -> Vector2:
 ## Caption rows around a marker, nearest first, each with three columns: centred,
 ## right and left. Row 0 is beside the marker, so it has no centred column.
 const LABEL_LANES: Array[int] = [0, -1, 1, -2, 2, -3, 3]
+## Below this chart width a name stays in the three nearest rows or is left out:
+## leaders would cross in the crowd around the ship, and the list has every name.
+const SMALL_CHART := 700.0
 
 
 func label_area() -> Rect2:
@@ -1212,14 +1215,17 @@ func place_label(item: Markers.Marker, caption: String, held: bool) -> bool:
 	var width := ceilf(font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, plot_pixels()).x) + PLOT_INSET * 2
 	if width > bounds.size.x:
 		return false
-	if item.slot >= 0:
+	var lanes := LABEL_LANES.size()
+	if plot.size.x < SMALL_CHART and item.rank > Markers.WAYPOINT:
+		lanes = 3
+	if item.slot >= 0 and item.slot < lanes * 3:
 		var kept := label_spot(item.point, width, item.slot, bounds)
 		if claim(kept, bounds):
 			chart_labels[item.key] = kept
 			return true
 	if held:
 		return false
-	for slot in LABEL_LANES.size() * 3:
+	for slot in lanes * 3:
 		var rect := label_spot(item.point, width, slot, bounds)
 		if claim(rect, bounds):
 			item.slot = slot
