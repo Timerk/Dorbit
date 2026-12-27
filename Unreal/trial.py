@@ -15,8 +15,9 @@ SAVED = PROJECT / "Saved"
 TRIAL = PROJECT / "Content/Trial"
 READY = TRIAL / ".ready"
 FULL_HD = ("-ResX=1920", "-ResY=1080")
-CAPTURES = ("Approach", "Impact", "Destruction", "Debris", "Boost", "Waymark",
-            "Docks", "Channel", "Wreck", "Gate", "Aegis")
+CAPTURES = ("Approach", "Impact", "ShieldBreak", "HullHit", "Destruction", "Debris", "Boost", "Waymark",
+            "Docks", "Channel", "Wreck", "Gate", "Aegis",
+            "CloseShield", "CloseBreak", "CloseHull", "CloseBlast", "CloseSmoke")
 
 
 def run(*args, timeout=1800):
@@ -63,7 +64,7 @@ def editor_job(engine, name, *args):
     content = log.read_text(encoding="utf-8-sig", errors="replace")
     if any(item in content for item in ("Fatal error:", "LogPython: Error:", "LogFlightTrial: Error:",
                                         "LogShaderCompilers: Error:", "LogMaterial: Error:", "Failed to compile Material",
-                                        "Default Material will be used", "Missing bUsedWith")):
+                                        "Default Material will be used", "Missing bUsedWith", "missing usage flag")):
         sys.exit(f"Errors in {log}")
     return content
 
@@ -112,7 +113,9 @@ def require_assets():
     files = json.loads(READY.read_text(encoding="utf-8")) if READY.exists() else []
     # Earlier Map One imports have a valid file list but lack the effects
     # and opaque belt material referenced by the flight scene.
-    required = {"M_Vent.uasset", "M_Solid_BasaltWedge.uasset"}
+    required = {"M_Vent.uasset", "M_Solid_BasaltWedge.uasset", "M_ShieldCell.uasset",
+                "M_Strike.uasset", "M_Tracer.uasset", "M_Spall.uasset",
+                "HullFin.uasset", "HullWedge.uasset", "HullKeel.uasset"}
     if not required.issubset(files) or not all(
             (TRIAL / name).is_file() for name in [*files, "Data/collision.json", "Data/map1.json"]):
         sys.exit("Run the prepare task first. The trial asset import is incomplete or out of date.")

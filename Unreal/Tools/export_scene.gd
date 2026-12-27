@@ -89,6 +89,10 @@ func _initialize() -> void:
 		var surfaces := hull_materials(stem, HULLS[stem])
 		if surfaces.is_empty() or not export_model(stem, HULLS[stem], surfaces):
 			return
+	for shape: String in DestructionVfx.CHIP_SHAPES:
+		var shard := DestructionVfx.hull_fragment(shape)
+		if not mesh_once("Hull" + shape.capitalize(), shard, finish("spall")):
+			return
 	if not export_textures() or not export_docks() or not export_lane():
 		return
 	if not export_backdrop() or not export_sites():

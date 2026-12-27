@@ -148,7 +148,7 @@ def surface(name, data):
                 return lerp(Coat * Detail.x, float3(.43,.48,.54), Detail.y);
             """, Coat=scale(paint, data["color"], -660), Detail=detail)
             metal = custom(mat, -240, """
-                return lerp(Packed.b * (1.-.24*Armor), .91, Detail.y);
+                return lerp(Packed.b * (1.-.11*Armor), .94, Detail.y);
             """, 1, Packed=orm, Detail=detail, Armor=armor)
             rough = custom(mat, -70, "return Detail.z;", 1, Detail=detail)
             relief = custom(mat, 325, """
@@ -163,7 +163,8 @@ def surface(name, data):
                 return normalize(float3(Base.xy - clamp(bump,-.3,.3), max(Base.z,.2)));
             """, Base=normal, Detail=detail, PositionCM=position)
             return finish(mat, BASE_COLOR=color, AMBIENT_OCCLUSION=(orm, "R"),
-                          METALLIC=metal, ROUGHNESS=rough, NORMAL=relief)
+                          METALLIC=metal, ROUGHNESS=rough, NORMAL=relief,
+                          EMISSIVE_COLOR=sky_reflection(mat, rough, metal, color, (orm, "R")))
 
     channels = dict(BASE_COLOR=scale(paint, data["color"], -520),
                     AMBIENT_OCCLUSION=(orm, "R"), METALLIC=scale(orm, data["metal"], -210, "B"),
@@ -212,6 +213,43 @@ def world_inputs(mat):
     return dict(SmoothN=normal, PositionCM=local_position(mat))
 
 
+def surface_relief(mat, detail):
+    # Differentiate plate depth on the rendered triangle. The frigate has no usable UVs.
+    return custom(mat, 475, """
+        float3 p = Pos-Eye;
+        float3 dx = ddx(p), dy = ddy(p);
+        float3 n = cross(dx,dy);
+        float3 slope = (cross(dy,n)*ddx(Detail.w) + cross(n,dx)*ddy(Detail.w)) / max(dot(n,n),1e-6);
+        float2 bump = TransformWorldVectorToTangent(Parameters.TangentToWorld, slope).xy;
+        return normalize(float3(-clamp(bump,-.48,.48),1.));
+    """, Detail=detail, Pos=node(mat, "WorldPosition", -1670, 960),
+        Eye=node(mat, "CameraPositionWS", -1670, 1130))
+
+
+def sky_reflection(mat, rough, metal, color, occlusion):
+    # The sky is an unlit camera-relative mesh. Sample the same panorama
+    # along the reflected ray, letting UE handle direct lights and shadows.
+    return custom(mat, 805, """
+        float3 r = reflect(-Eye,N);
+        float2 uv = float2(atan2(r.y,r.x)*.15915494+.5,acos(clamp(r.z,-1.,1.))*.31830989);
+        float3 cloud = Texture2DSampleLevel(Sky,SkySampler,uv,2.+Rough*6.).rgb;
+        float spread = .034 + Rough*Rough*.64;
+        float band = abs(dot(r,normalize(float3(.12,-.56,1.))));
+        float dust = exp2(-band/(.085+spread));
+        float3 radiance = (.022 + .36*cloud) * float3(.56,.76,1.) +
+                          dust*float3(.084,.25,.46) * (.58 + cloud);
+        // Restrict the bright edge of the dust lane to clear, polished facets.
+        float streak = exp2(-abs(band-.115)/(.011+.22*Rough*Rough));
+        radiance += float3(.25,.39,.55)*streak*saturate(1.5-2.6*Rough);
+        float grazing = .46*pow(1.-saturate(dot(N,Eye)),5.);
+        float3 f0 = lerp(float3(.04,.04,.04),Coat,Metal);
+        float3 fresnel = lerp(f0,max(f0,1.-Rough),grazing);
+        return radiance * fresnel * (1.-.85*Rough) * Occlusion*Occlusion;
+    """, Rough=rough, Metal=metal, Coat=color, Occlusion=occlusion, Eye=node(mat, "CameraVectorWS", -1450, 1280),
+        N=node(mat, "PixelNormalWS", -1440, 1440),
+        Sky=map_texture(mat, SECTOR / "nebula-panorama.png", 1670))
+
+
 def dressing(name, data):
     mat = material(name)
     usage(mat)
@@ -237,6 +275,25 @@ def dressing(name, data):
                     METALLIC=number(mat, data["metal"], 275), ROUGHNESS=number(mat, data["rough"], 390))
     if "normal" in data:
         channels["NORMAL"] = map_texture(mat, SCENE / data["normal"], 580, "NORMAL", True)
+    if data.get("albedo") == "freighter-panel-albedo.png" and not any(data["glow"]):
+        detail = custom(mat, -860, Path(__file__).with_name("salvage.hlsl").read_text(encoding="utf-8"), 4,
+                        PositionCM=inputs["PositionCM"], TileCM=number(mat, 100*data["tile"], -1100),
+                        Weather=map_texture(mat, SECTOR / "surfaces/weather.png", 585, "MASKS"))
+        color = custom(mat, -295, """
+            return lerp(Plate*Detail.x, float3(.46,.51,.56), Detail.y);
+        """, Plate=channels["BASE_COLOR"], Detail=detail)
+        metal = custom(mat, 185, """
+            float alloy = .25 + .94*Base - .55*(Detail.z-.35);
+            return lerp(saturate(alloy),.94,Detail.y);
+        """, 1, Base=channels["METALLIC"], Detail=detail)
+        rough = custom(mat, 315, "return Detail.z;", 1, Detail=detail)
+        channels.update(BASE_COLOR=color, METALLIC=metal, ROUGHNESS=rough)
+        # Only the pale external cladding sees the full sky. The exposed
+        # inner ribs and burnt frame are lit by the surviving deck lamps.
+        if max(data["color"]) > .3:
+            channels["NORMAL"] = surface_relief(mat, detail)
+            occlusion = custom(mat, 640, "return saturate(Detail.x);", 1, Detail=detail)
+            channels["EMISSIVE_COLOR"] = sky_reflection(mat, rough, metal, color, occlusion)
     if style == "panel" and data["albedo"] == "gantry-panel-albedo.png":
         channels["ROUGHNESS"] = custom(mat, 350, """
             float3 p = PositionCM*.00014;
@@ -368,30 +425,14 @@ def clearance(mat, channels):
 def basalt(name, data, solid=False):
     mat = material(name)
     usage(mat)
-    # Derive the projection weights in the same rotating frame as the grain.
-    inputs = dict(PositionCM=local_position(mat), WorldCM=node(mat,"WorldPosition",-1530,-1190))
-    inputs.update(Stone=map_texture(mat, SCENE / data["albedo"], -410),
-                  Mask=map_texture(mat, SCENE / data["orm"], -95, "MASKS"),
+    position = local_position(mat)
+    detail = custom(mat, -800, Path(__file__).with_name("basalt.hlsl").read_text(encoding="utf-8"),
+                    PositionCM=position, Stone=map_texture(mat, SCENE / data["albedo"], -410),
+                    Mask=map_texture(mat, SCENE / data["orm"], -95, "MASKS"))
+    inputs = dict(Detail=detail, WorldCM=node(mat, "WorldPosition", -1530, -1190),
                   Eye=node(mat, "CameraPositionWS", -1320, -1020))
     code = """
-        float3 p = PositionCM * .00115;
-        float3 w = pow(abs(normalize(cross(ddx(p),ddy(p)))),4.);
-        w /= max(.001,w.x+w.y+w.z);
-        float3 grain = Texture2DSample(Stone,StoneSampler,p.yz).rgb*w.x
-                     + Texture2DSample(Stone,StoneSampler,p.xz).rgb*w.y
-                     + Texture2DSample(Stone,StoneSampler,p.xy).rgb*w.z;
-        float3 finish = Texture2DSample(Mask,MaskSampler,p.yz).rgb*w.x
-                      + Texture2DSample(Mask,MaskSampler,p.xz).rgb*w.y
-                      + Texture2DSample(Mask,MaskSampler,p.xy).rgb*w.z;
-        // A second, much larger stratum survives when metre-scale noise
-        // reaches its last mip on the far side of the belt.
-        float3 q = p*.078;
-        float strata = Texture2DSample(Stone,StoneSampler,q.yz).r*w.x
-                     + Texture2DSample(Stone,StoneSampler,q.xz).r*w.y
-                     + Texture2DSample(Stone,StoneSampler,q.xy).r*w.z;
-        float deposit = smoothstep(.13,.41,strata);
-        float3 mineral = lerp(float3(.21,.26,.34),float3(.58,.50,.43),deposit);
-        float3 stone = grain * mineral * (.32+2.35*strata);
+        float3 stone = Detail.x * lerp(float3(.142,.153,.17),float3(.245,.199,.151),Detail.y);
         float reach = length(WorldCM-Eye)*.00001;
     """
     channels = {}
@@ -400,15 +441,30 @@ def basalt(name, data, solid=False):
         code += """
             stone *= (.23+.77*Wear.r) * (1.+Wear.g*1.6);
             stone = lerp(stone, float3(.068,.063,.071), Wear.b*.34);
-            stone += float3(.085,.062,.047) * finish.b * smoothstep(.44,.62,grain.r + .6*Wear.g);
         """
         channels["AMBIENT_OCCLUSION"] = (inputs["Wear"], "R")
         relief = map_texture(mat, SCENE / data["relief"], 410, "NORMAL", True)
         uv = node(mat, "TextureCoordinate", -1680, 665, u_tiling=14., v_tiling=14.)
-        detail = map_texture(mat, SCENE / data["normal"], 675, "NORMAL", True)
-        connect(uv, detail, "UVs")
-        channels["NORMAL"] = custom(mat, 475,
-            "return normalize(float3(Base.xy*1.28 + .58*Fine.xy, max(.2,Base.z)));", Base=relief, Fine=detail)
+        fine = map_texture(mat, SCENE / data["normal"], 675, "NORMAL", True)
+        connect(uv, fine, "UVs")
+        # A third, coarser normal layer keeps the rock jagged in the chase
+        # camera. Triplanar slopes avoid UV seams and screen-space 2x2 blocks.
+        channels["NORMAL"] = custom(mat, 475, """
+            float3 p = PositionCM / 5800.;
+            float3 dx = ddx(p), dy = ddy(p);
+            float3 w = normalize(cross(dx,dy));
+            w *= w;
+            float2 a = Texture2DSample(Rock,RockSampler,p.yz).rg*2.-1.;
+            float2 b = Texture2DSample(Rock,RockSampler,p.xz).rg*2.-1.;
+            float2 c = Texture2DSample(Rock,RockSampler,p.xy).rg*2.-1.;
+            float3 s = float3(0.,a)*w.x + float3(b.x,0.,b.y)*w.y + float3(c,0.)*w.z;
+            float3 u = ddx(Pos-Eye)/5800., v = ddy(Pos-Eye)/5800.;
+            float3 n = cross(u,v);
+            float3 world = (cross(v,n)*dot(s,dx)+cross(n,u)*dot(s,dy)) / max(1e-20,dot(n,n));
+            float2 slope = TransformWorldVectorToTangent(Parameters.TangentToWorld,world).xy;
+            return normalize(float3(Base.xy*1.48 + .63*Fine.xy + .98*slope, max(.26,Base.z)));
+        """, Base=relief, Fine=fine, PositionCM=position, Pos=inputs["WorldCM"], Eye=inputs["Eye"],
+             Rock=map_texture(mat, SCENE / data["normal"], 985, "NORMAL"))
     if solid:
         # The distant belt and collision bodies both use opaque basalt.
         # Only the orbital batches supply a custom brightness per rock.
@@ -417,9 +473,9 @@ def basalt(name, data, solid=False):
         connect(shade, inputs["Shade"], "")
         code += "stone *= max(Shade,.18);"
     channels["BASE_COLOR"] = custom(mat, -520, code + """
-        return stone * (.49 + .51*finish.r) * lerp(1.,.31,smoothstep(.22,2.9,reach));
+        return stone * lerp(1.,.31,smoothstep(.22,2.9,reach));
     """, **inputs)
-    channels["ROUGHNESS"] = number(mat, .81, 110)
+    channels["ROUGHNESS"] = custom(mat, 110, "return Detail.z;", 1, Detail=detail)
     channels["EMISSIVE_COLOR"] = custom(mat, -160, """
         float d = distance(PositionCM,Eye) * .00001;
         return float3(.007,.021,.039)*(1.-exp2(-max(d-.11,0.)*1.17));
@@ -623,54 +679,165 @@ def light_material(name, shield=False):
                 default_value=ue.LinearColor(.1, .6, 1, 1))
     age = node(mat, "ScalarParameter", -950, 0, parameter_name="Age")
     if shield:
-        # A travelling ring starts at the strike, followed by a grazing-angle flare.
+        # Measure the wave on the actual curved surface. Small conductive
+        # cells light up briefly as it passes and leave the hull visible.
         code = """
         float3 n = normalize(N);
-        float3 v = normalize(Eye);
-        float rim = pow(1.-saturate(dot(n,v)),3.);
-        float d = length(n-normalize(Hit.rgb));
-        float wave = exp(-38.*abs(d-Age*1.9));
-        float wake = exp(-14.*abs(d-Age*1.55));
-        float3 phase = n*34.+Age*5.;
-        float ripples = .5+.5*sin(phase.x+sin(phase.z))*cos(phase.y+sin(phase.x));
-        float charge = rim*.27 + wave*.83 + wake*ripples + exp(-6.*d);
-        return (Tint.rgb*charge + float3(3.,3.,1.)*pow(wave,4.))*(1.-Age);
+        float3 h = normalize(Hit.rgb);
+        float3 u = normalize(cross(h,abs(h.z)<.94 ? float3(0,0,1) : float3(0,1,0)));
+        float2 p = float2(dot(n,u),dot(n,cross(h,u)));
+        float d = length(n-h);
+        // Same pitch as the pieces released by ScatterShield.
+        float2 q = p*4.15;
+        float2 stepXY = float2(1.,1.73205);
+        float2 a = q-stepXY*round(q/stepXY);
+        float2 b = q-stepXY*(floor(q/stepXY)+.5);
+        float2 cell = dot(a,a)<dot(b,b) ? a : b;
+        float seed = frac(sin(dot(q-cell,float2(34.56,13.74)))*236.42);
+        cell = abs(cell);
+        float seam = smoothstep(.448,.497,max(cell.x,dot(cell,float2(.5,.866025))));
+        float pulse = d-1.6*Age-.021*sin(p.x*19.+sin(p.y*36.));
+        float wave = exp2(-54.*abs(pulse));
+        float wake = exp2(-9.*abs(pulse+.09));
+        float rim = pow(1.-saturate(dot(n,normalize(Eye))),4.);
+        float arc = .5+.5*sin(p.x*9.+p.y*6.+sin(15.*p.y)-Age*7.);
+        float contactGlow = exp2(-14.*d*d) * (1.-smoothstep(.16,.68,Age));
+        float charge = .067*rim*(.63+arc) + wave*(.055+.065*arc) + wake*.054*seed;
+        float3 light = Tint.rgb*charge + float3(.35,.76,1.)*wave*wave*.56;
+        light += float3(.38,1.,1.62)*contactGlow*(.045+seam*(.78+seed));
+        return light * (1.-smoothstep(.23,1.,Age));
         """
         glow = custom(mat, 0, code, Tint=tint, Age=age, N=node(mat, "PixelNormalWS", -950, 180),
                       Eye=node(mat, "CameraVectorWS", -950, 335),
                       Hit=node(mat, "VectorParameter", -950, 490, parameter_name="Hit",
                                default_value=ue.LinearColor(-1, 0, 0, 0)))
     else:
+        mat.set_editor_property("two_sided", True)
         glow = custom(mat, 0, """
-            float facing = saturate(dot(N,Eye));
-            float core = pow(facing,14.);
-            return (Tint.rgb*(.18*facing+core)+float3(4.,2.,1.)*core)*(1.-Age);
-        """, Tint=tint, Age=age, N=node(mat, "PixelNormalWS", -950, 180),
-             Eye=node(mat, "CameraVectorWS", -950, 335))
+            float2 p = LocalCM.xy*.01;
+            float x = p.x+.5;
+            float travel = x - Age*1.65;
+            float surge = exp2(-82.*travel*travel);
+            float w = p.y/(.78+.38*surge+.24*(1.-Age));
+            // Integrate the bright line over the pixel footprint at long range.
+            float footprint = min(.4, fwidth(w));
+            float width = sqrt(.0018+.14*footprint*footprint);
+            float core = exp2(-w*w/(width*width))*.042/width;
+            float sheath = exp2(-94.*w*w)+.14*exp2(-26.*w*w);
+            float3 light = Tint.rgb*sheath + float3(7.,9.,10.)*core;
+            return light*(.86+.84*surge)*(1.-smoothstep(.16,1.,Age))*saturate(30.*(1.-x));
+        """, Tint=tint, Age=age, LocalCM=local_position(mat, False))
     finish(mat, EMISSIVE_COLOR=glow)
+
+
+def ejecta_materials():
+    mat = material("M_ShieldCell", unlit=True, additive=True)
+    mat.set_editor_property("two_sided", True)
+    MAT.set_base_material_usage(mat, ue.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
+    charge = node(mat, "VertexInterpolator", -1060, 100)
+    connect(node(mat, "PerInstanceCustomData", -1400, 100, const_default_value=0.), charge, "")
+    glow = custom(mat, 0, """
+        float2 p = abs(LocalCM.xy)*.02;
+        float d = max(p.x,dot(p,float2(.5,.866025)));
+        float edge = max(.035,fwidth(d));
+        float mask = saturate(.5+(.839-d)/edge);
+        float border = saturate(.5+(d-.736)/edge);
+        return mask*Charge*(float3(.012,.068,.14)+border*float3(.38,.95,1.36));
+    """, Charge=charge, LocalCM=local_position(mat, False))
+    finish(mat, EMISSIVE_COLOR=glow)
+
+    mat = material("M_Tracer", unlit=True, additive=True)
+    MAT.set_base_material_usage(mat, ue.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
+    heat = particle_heat(mat)
+    mat.set_editor_property("two_sided", True)
+    glow = custom(mat, 0, """
+        float2 p = LocalCM.xy*.02;
+        float t = saturate(.5+.5*p.x);
+        float y = p.y/(.58+.42*t);
+        float trail = t*t*saturate((1.-t)*17.);
+        float head = exp2(-215.*(t-.88)*(t-.88));
+        float core = exp2(-25.*y*y);
+        float heat = abs(Heat);
+        float3 body = Heat<0. ? float3(.08,1.95,5.9) : float3(5.2,.18+1.67*heat*heat,.038);
+        float3 tip = Heat<0. ? float3(1.,2.,3.) : float3(4.,2.,.45);
+        return heat*(body*(trail*2.+head)*(.31*exp2(-6.*y*y)+core) + tip*core*head*heat);
+    """, Heat=heat, LocalCM=local_position(mat, False))
+    finish(mat, EMISSIVE_COLOR=glow)
+
+
+def particle_heat(mat):
+    value = node(mat, "PerInstanceCustomData", -1400, 100, const_default_value=0.)
+    heat = node(mat, "VertexInterpolator", -1060, 100)
+    connect(value, heat, "")
+    return heat
+
+
+def fragment_material():
+    mat = material("M_Spall")
+    heat = particle_heat(mat)
+    # DestructionVfx.hull_fragment marks torn faces, painted plate
+    # and exposed bevels with separate vertex colour channels.
+    usage(mat)
+    mask = node(mat, "VertexColor", -930, -210)
+    glow = custom(mat, 0, """
+        return float3(4.5,.15+.87*Heat*Heat,.018)*Mask.r*Heat*Heat;
+    """, Heat=heat, Mask=mask)
+    paint = custom(mat, -320, """
+        return float3(.025,.027,.03) + Mask.g*float3(.32,.048,.03) + Mask.b*.3;
+    """, Mask=mask)
+    return finish(mat, BASE_COLOR=paint, ROUGHNESS=number(mat, .39, 320),
+                  METALLIC=number(mat, .71, 490), EMISSIVE_COLOR=glow)
 
 
 def detonation():
-    mat = material("M_Detonation", unlit=True, additive=True)
-    # A hot expanding shell behind the Niagara debris, with an irregular cooling rim.
-    code = """
-        float3 n = normalize(N);
-        float facing = saturate(dot(n,normalize(Eye)));
-        float radius = sqrt(saturate(1.-facing*facing));
-        float3 p = n*12. - Age*4.;
-        float turbulence = sin(p.x+sin(2.6*p.z))*sin(p.y+sin(2.3*p.x))*cos(p.z+sin(3.1*p.y));
-        float r = radius + .28*turbulence + .05*sin(3.*p.y+sin(p.x));
-        float core = exp2(-12.*r*r);
-        float fire = exp2(-36.*(r-.37)*(r-.37)) * (.64+.6*turbulence);
-        float front = exp2(-84.*abs(radius-.84-.045*turbulence));
-        float3 color = float3(11.,5.,1.4)*core + float3(5.,.66,.035)*fire;
-        color += float3(2.6,.68,.18)*front*(.5+.45*turbulence);
-        return color * saturate(4.*facing) * pow(1.-Age,2.);
-    """
-    glow = custom(mat, 0, code, N=node(mat, "PixelNormalWS", -950, -240),
-                  Eye=node(mat, "CameraVectorWS", -950, 0),
-                  Age=node(mat, "ScalarParameter", -950, 230, parameter_name="Age", default_value=1.))
+    mat = material("M_Strike", unlit=True, additive=True)
+    mat.set_editor_property("two_sided", True)
+    glow = custom(mat, 0, """
+        float2 p = LocalCM.xy*.02;
+        float r = length(p);
+        float a = atan2(p.y,p.x);
+        float ribs = .5+.5*sin(9.*a+sin(7.*a+Age*4.));
+        float front = exp2(-94.*abs(r-.84-.009*ribs));
+        float glare = exp2(-112.*r*r);
+        float streak = exp2(-77.*abs(p.y)-6.*p.x*p.x);
+        float flash = (glare+streak)*exp2(-Age*(3.7+Kill*8.));
+        float3 light = flash*(Tint.rgb*5.+float3(1.7,1.5,1.3));
+        light += Kill*front*(.012+.073*ribs)*float3(1.9,.61,.16);
+        return light*(1.-Age)*saturate((1.-r)*11.);
+    """, LocalCM=local_position(mat, False),
+        Age=node(mat, "ScalarParameter", -900, -400, parameter_name="Age"),
+        Tint=node(mat, "VectorParameter", -900, -190, parameter_name="Tint"),
+        Kill=node(mat, "ScalarParameter", -900, 20, parameter_name="Kill"))
     finish(mat, EMISSIVE_COLOR=glow)
+
+    # Offset, expanding plumes have an opaque soot component, so bright
+    # scenery behind a destroyed ship does not wash out the cooling phase.
+    mat = material("M_Detonation", unlit=True, additive=True)
+    mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("two_sided", True)
+    cloud = custom(mat, 0, """
+        float2 p = LocalCM.xy*.02;
+        float2 uv = p*.32 + Seed.xy;
+        float n = Texture2DSample(Vapour,VapourSampler,uv-Age*.12).r;
+        float w = Texture2DSample(Vapour,VapourSampler,uv*2.7+.19*n+Age*.1).r;
+        float fine = Texture2DSample(Vapour,VapourSampler,uv*5.8+w*.14).r;
+        float curl = Texture2DSample(Vapour,VapourSampler,uv*14.1+fine*.15-Age*.2).r;
+        float turbulence = .48*n+.29*w+.15*fine+.08*curl;
+        float radius = length(p);
+        float density = .67-radius + (turbulence-.5)*1.43;
+        float heat = saturate(.74+.61*density+(w-.5)*1.34+.42*(fine-.5)-Age*1.94);
+        float3 soot = float3(.032,.036,.047)*(.16+1.6*turbulence);
+        float3 flame = float3(3.9,.94,.035)*pow(heat,3.) + float3(3.3,2.5,.56)*pow(heat,8.);
+        float alpha = smoothstep(-.19,.25,density)*saturate((1.-radius)*6.);
+        alpha *= (1.-smoothstep(.26,1.,Age))*smoothstep(0.,.045,Age);
+        alpha *= saturate((Opaque-Depth)*.009)*smoothstep(100.,520.,Depth);
+        return float4(soot+flame,alpha*.79);
+    """, 4, LocalCM=local_position(mat, False), Seed=node(mat, "VectorParameter", -980, -640, parameter_name="Tint"),
+        Age=node(mat, "ScalarParameter", -980, -430, parameter_name="Age"),
+        Vapour=map_texture(mat, SCENE / "vapour.png", -220, "MASKS"),
+        Opaque=node(mat, "SceneDepth", -980, 80), Depth=node(mat, "PixelDepth", -980, 310))
+    finish(mat, EMISSIVE_COLOR=custom(mat, 280, "return Plume.rgb;", Plume=cloud),
+           OPACITY=custom(mat, 510, "return Plume.a;", 1, Plume=cloud))
 
 
 def exhaust():
@@ -722,10 +889,15 @@ def build():
     motes()
     cache = {}
     station = docks()
+    ejecta_materials()
+    spall = fragment_material()
     for name, sections in catalog.items():
         slots = []
         for i, data in enumerate(sections):
             style = data.get("style")
+            if style == "spall":
+                slots.append(spall)
+                continue
             if name == "Outpost" or style == "station":
                 slots.append(station)
                 continue

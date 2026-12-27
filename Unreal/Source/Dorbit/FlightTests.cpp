@@ -74,11 +74,18 @@ bool FSentinelCombatTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Exactly 310 metres is in range"), Combat.Step(0.f, Edge, Ahead, true));
     TestFalse(TEXT("Wait for reload"), Combat.Step(0.40f, Edge, Ahead, true));
     TestEqual(TEXT("Shield takes first hit"), Combat.Shield, 1480.f);
+    TestTrue(TEXT("Normal shield contact"), Combat.Impact() == EFlightImpact::Shield);
     TestEqual(TEXT("Shield protects hull"), Combat.Hull, Combat.MaxHull);
     for (int32 Frame = 0; Frame < 100; ++Frame) Combat.Step(0.01f, Edge, Ahead, true);
     TestEqual(TEXT("Fourth shot depletes shield"), Combat.Shield, 0.f);
+    TestTrue(TEXT("One shield break"), Combat.Impact() == EFlightImpact::ShieldBreak);
     TestEqual(TEXT("Excess damage reaches hull"), Combat.Hull, 3920.f);
-    for (int32 Frame = 0; Frame < 350; ++Frame) Combat.Step(0.01f, Edge, Ahead, true);
+    for (int32 Frame = 0; Frame < 350; ++Frame)
+    {
+        if (Combat.Step(0.01f, Edge, Ahead, true))
+            TestTrue(TEXT("Hull hits until the killing volley"),
+                Combat.Impact() == (Combat.Kills ? EFlightImpact::Destruction : EFlightImpact::Hull));
+    }
     TestEqual(TEXT("One kill after twelve volleys"), Combat.Kills, 1);
     TestFalse(TEXT("Death clears lock and fire"), Combat.bAuto || Combat.bSelected);
     TestTrue(TEXT("Target remains hidden before respawn"), Combat.Respawn > 11.f);

@@ -6,10 +6,10 @@
 #include "FlightSector.generated.h"
 
 class UMaterialInstanceDynamic;
-class UNiagaraSystem;
 class UPointLightComponent;
 class UStaticMeshComponent;
 class AFlightPilot;
+enum class EFlightImpact;
 class USphereComponent;
 class UInstancedStaticMeshComponent;
 
@@ -34,8 +34,8 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     FVector TargetPosition() const;
     void SetTargetVisible(bool bVisible);
-    void FireLaser(const FVector& Start, const FVector& End, bool bShield, bool bKilled);
-    void TrackLaser(const FVector& Start);
+    void FireLaser(const FVector& Start, const FVector& End, EFlightImpact Impact);
+    void TrackLaser(const FVector& Start, const FVector& HullRight);
     void SetDrive(const FTransform& HullTransform, float Power, bool bBoost);
     static FVector MapPoint(const FVector& GodotMetres);
     void Visit(AFlightPilot* Pilot, int32 Stop);
@@ -52,6 +52,10 @@ private:
     void BuildDust();
     void Drift(const FVector& Eye, const FRotator& View, float Seconds);
     void BuildSky();
+    void BuildCombatFX();
+    void UpdateCombatFX(float Age);
+    void ScatterShield(float Age);
+    void ClearCombatFX();
     void RunSmokeTest();
 
     // Components are owned by this actor for the life of the map.
@@ -95,23 +99,45 @@ private:
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Shield;
     UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> Beam;
+    TArray<TObjectPtr<UStaticMeshComponent>> Beams;
     UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> Detonation;
+    TObjectPtr<UInstancedStaticMeshComponent> ShieldCells;
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> Strike;
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMeshComponent>> Plumes;
     UPROPERTY()
     TObjectPtr<UPointLightComponent> Flash;
+    UPROPERTY()
+    TObjectPtr<UPointLightComponent> MuzzleLight;
     UPROPERTY()
     TObjectPtr<UPointLightComponent> ExhaustLight;
     UPROPERTY()
     TArray<TObjectPtr<UStaticMeshComponent>> Jets;
     UPROPERTY()
-    TObjectPtr<UNiagaraSystem> Blast;
+    TObjectPtr<UInstancedStaticMeshComponent> Tracers;
     UPROPERTY()
-    TObjectPtr<UNiagaraSystem> Sparks;
+    TArray<TObjectPtr<UInstancedStaticMeshComponent>> Shrapnel;
+
+    struct FEjecta
+    {
+        FVector Origin;
+        FVector Velocity;
+        float Delay;
+        float Lifetime;
+        float Size;
+        float TrailSeconds;
+    };
+    TArray<FEjecta> Fragments;
+    TArray<FTransform> ParticleTransforms;
+    FVector BurstCenter = FVector::ZeroVector;
+    FVector ImpactNormal = FVector::ForwardVector;
+    int32 ShotIndex = 0;
 
     float TimeInFlight = 0.f;
-    float PulseAge = 1.f;
+    float PulseAge = 3.f;
     bool bShieldStrike = false;
+    bool bShieldBreak = false;
     bool bDetonating = false;
     float FlashPower = 0.f;
     float Throttle = 0.f;

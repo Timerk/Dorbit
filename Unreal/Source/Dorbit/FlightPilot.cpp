@@ -349,17 +349,17 @@ void AFlightPilot::UpdateCombat(float Seconds)
     const bool bClear = Combat.bAuto && ClearSight(Start, End) && ClearSight(Muzzle, End);
     if (Combat.Step(Seconds, End - Start, GetActorForwardVector(), bClear))
     {
-        const bool bKilled = Combat.Hull == 0.f;
-        Sector->FireLaser(Muzzle, End, Combat.bShieldHit, bKilled);
+        const EFlightImpact Impact = Combat.Impact();
+        Sector->FireLaser(Muzzle, End, Impact);
         bTrackPulse = true;
-        if (bKilled) Sector->SetTargetVisible(false);
+        if (Impact == EFlightImpact::Destruction) Sector->SetTargetVisible(false);
     }
     else if (bWasDead && Combat.Respawn == 0.f)
     {
         Sector->SetTargetVisible(true);
     }
     // Let a pulse already in flight fade at its old position after a tour jump.
-    if (bTrackPulse) Sector->TrackLaser(Muzzle);
+    if (bTrackPulse) Sector->TrackLaser(Muzzle, HullMesh->GetRightVector());
 }
 
 void AFlightPilot::Tick(float DeltaSeconds)

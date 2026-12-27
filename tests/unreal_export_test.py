@@ -112,7 +112,8 @@ class UnrealExportTest(unittest.TestCase):
                                   "hub": 2377, "terrain": 522, "survey": 1105, "relay": 630,
                                   "parked": 12, "freight": 10, "markings": 1})
         placed = {g["mesh"] for g in self.world["groups"]}
-        self.assertEqual(set(self.manifest), placed | {"Waymark", "Scout", "Sentinel", "Heavy", "Outpost"})
+        self.assertEqual(set(self.manifest), placed | {"Waymark", "Scout", "Sentinel", "Heavy", "Outpost",
+                                                       "HullFin", "HullWedge", "HullKeel"})
         for group in self.world["groups"]:
             self.assertTrue(group["instances"])
             for pose in group["instances"]:
@@ -130,6 +131,16 @@ class UnrealExportTest(unittest.TestCase):
         self.assertEqual([round(x, 1) for x in poses["Reflector"][:3]], [-220, 18.2, 440])
         self.assertEqual([round(x, 3) for x in poses["BasaltCliff"]],
                          [-79.4, 5.6, -492.3, 58.556, -9.895, -8.558, 13.359, 83.767, -5.448, 8.162, 2.167, 53.336])
+
+    def test_fragment_material_masks(self):
+        for name in ("HullFin", "HullWedge", "HullKeel"):
+            self.assertEqual(self.manifest[name][0]["style"], "spall")
+            with self.subTest(mesh=name), (SCENE / f"{name}.mesh").open("rb") as stream:
+                _, sections, count, _ = struct.unpack("<4I", stream.read(16))
+                self.assertEqual(sections, 1)
+                vertices = read_array(stream, "f", 14 * count)
+                masks = set(zip(vertices[8::14], vertices[9::14], vertices[10::14]))
+                self.assertEqual(masks, {(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0)})
 
     def test_rock_placements(self):
         lane = {g["mesh"] for g in self.groups["lane"]}

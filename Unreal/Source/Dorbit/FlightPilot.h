@@ -20,6 +20,7 @@ struct FWaymarkDrive
 };
 
 enum class EFlightLaser { Idle, Ready, Firing, Range, Arc, Blocked, TooClose };
+enum class EFlightImpact { Shield, ShieldBreak, Hull, Destruction };
 
 struct FSentinelCombat
 {
@@ -38,6 +39,12 @@ struct FSentinelCombat
 
     // Returns true only on the frame a volley hits.
     bool Step(float Seconds, const FVector& Offset, const FVector& Forward, bool bClear);
+    EFlightImpact Impact() const
+    {
+        if (Hull <= 0.f) return EFlightImpact::Destruction;
+        if (!bShieldHit) return EFlightImpact::Hull;
+        return Shield > 0.f ? EFlightImpact::Shield : EFlightImpact::ShieldBreak;
+    }
 };
 
 UCLASS()

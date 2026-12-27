@@ -4,7 +4,7 @@ float aft = -PositionCM.x;
 float span = abs(PositionCM.y);
 float up = PositionCM.z;
 float seam = 1000., bolt = 1000., tone = 1.;
-float rough = Packed.g;
+float rough = lerp(Packed.g,.105+.46*Packed.g,smoothstep(.35,.8,Packed.b));
 float yellow = smoothstep(.045,.19,Paint.r-Paint.b);
 float cavity = 1.-Packed.r;
 
@@ -12,7 +12,7 @@ if (Armor > .5)
 {
     // Isolate the baked yellow stripes from the blue enamel. Keep the
     // chevrons clear inside a clipped-corner avionics cover on the spine.
-    rough = lerp(.29 + .43*Packed.g, .36 + .16*Packed.g, yellow);
+    rough = lerp(.12 + .38*Packed.g, .24 + .22*Packed.g, yellow);
     if (span < 41.)
     {
         if (aft > 111.)
@@ -88,7 +88,7 @@ else if (aft > 208. && span > 60. && span < 143. && up > -21.)
         bolt = length(float2(aft-219.,along));
         tone = aft < 226. ? .77 : (aft < 251. ? .53 : 1.06);
     }
-    rough = .11 + .66*Packed.g;
+    rough = .09 + .45*Packed.g;
 }
 
 // Filter in the direction across the cut so a grazing view of a long joint
@@ -119,8 +119,8 @@ float abrasion = smoothstep(.49,.81,grit.r*.46+dirt.g*.37+grit.a*.25);
 float weather = smoothstep(.27,.76,.53*dirt.g+.47*dirt.r);
 float wear = saturate((edge*metal + abrasion*(.17+.59*lip+.32*polished))*(1.-recess));
 tone *= (.93+.16*grit.r-.25*weather) * lerp(1.,.71,Armor*(1.-yellow));
-rough += .13*weather+.07*(grit.g-.5);
+rough += .10*weather+.09*(grit.g-.5) - .08*polished;
 tone *= (1.-.53*cavity) * (1.-.56*recess);
-rough = lerp(rough + .22*recess, .23, wear);
+rough = lerp(rough + .22*recess, .18, wear);
 float height = .055*lip - .18*cut - .12*seat + .06*fastener - .08*socket;
 return float4(tone, wear, clamp(rough,.18,.84), height);

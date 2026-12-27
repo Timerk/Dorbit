@@ -33,7 +33,9 @@ class TrialLauncherTest(unittest.TestCase):
                 (assets / "Outpost.uasset").touch()
                 with self.assertRaises(SystemExit):
                     trial.require_assets()
-                files = ["Outpost.uasset", "Waymark.uasset", "M_Vent.uasset", "M_Solid_BasaltWedge.uasset"]
+                files = ["Outpost.uasset", "Waymark.uasset", "M_Vent.uasset", "M_Solid_BasaltWedge.uasset",
+                         "M_ShieldCell.uasset", "M_Strike.uasset", "M_Tracer.uasset", "M_Spall.uasset",
+                         "HullFin.uasset", "HullWedge.uasset", "HullKeel.uasset"]
                 marker.write_text(json.dumps(files))
                 for name in files[2:]:
                     (assets / name).touch()
@@ -47,9 +49,21 @@ class TrialLauncherTest(unittest.TestCase):
                 (assets / "Data/map1.json").touch()
                 trial.require_assets()
                 # Reject a complete manifest produced before the new effects.
-                marker.write_text(json.dumps(files[:2]))
-                with self.assertRaisesRegex(SystemExit, "prepare"):
-                    trial.require_assets()
+                for missing in files[2:]:
+                    with self.subTest(missing=missing):
+                        marker.write_text(json.dumps([name for name in files if name != missing]))
+                        with self.assertRaisesRegex(SystemExit, "prepare"):
+                            trial.require_assets()
+
+    def test_successful_flight_still_rejects_material_fallback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            saved = Path(folder)
+            (saved / "Flight-123.log").write_text(
+                "LogMaterial: Warning: M_Spall missing usage flag Nanite!\n"
+                "LogFlightTrial: Display: DORBIT_TRIAL_SMOKE_OK\n", encoding="utf-8")
+            with patch.object(trial, "SAVED", saved), patch.object(trial.time, "time_ns", return_value=123), \
+                    patch.object(trial, "run"), self.assertRaisesRegex(SystemExit, "Errors in"):
+                trial.editor_job(Path("Engine"), "Flight", "-game")
 
     def test_signing_requires_explicit_certificate(self):
         with patch.object(trial, "run") as run:
