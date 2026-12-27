@@ -2,10 +2,11 @@ extends RefCounted
 ## Two reinforcement slots per connected sector. They join the normal world
 ## snapshots on first use and keep their identities until the session ends.
 
-const KINDS := [
-	["Scout", "Sentinel"], ["Skirmisher", "Raider"],
-	["Raider", "Skirmisher"], ["Raider", "Raider"],
-]
+const KINDS := {
+	0: ["Scout", "Sentinel"], 1: ["Skirmisher", "Raider"],
+	2: ["Raider", "Skirmisher"], 3: ["Raider", "Raider"],
+	SectorMaps.LAST_LIGHT: ["Needle", "Grafter"],
+}
 const FIRST_SLOT := 5
 const APPROACH := 150.0
 const OFFSETS := [
@@ -25,7 +26,7 @@ var retry_after: Dictionary[String, int] = {}
 
 func slot(sector: Sector, map: int, id: int, kind: String) -> Alien:
 	var index := id - map * 100 - FIRST_SLOT
-	if map < 0 or map >= KINDS.size() or index < 0 or index >= KINDS[map].size() or kind != KINDS[map][index]:
+	if not KINDS.has(map) or index < 0 or index >= KINDS[map].size() or kind != KINDS[map][index]:
 		return null
 	var enemy := sector.create_alien(map, id, kind)
 	enemy.interceptor = true

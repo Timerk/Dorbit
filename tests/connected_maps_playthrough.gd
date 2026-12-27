@@ -34,6 +34,7 @@ func run() -> void:
 			for other: int in SectorMaps.network_maps():
 				if map < other:
 					check(not chart.map_rect(map).intersects(chart.map_rect(other)), "Sector images do not overlap")
+		check(chart.route_edges(SectorMaps.LAST_LIGHT) == [Vector2i(0, 1), Vector2i(1, 3), Vector2i(3, 7)], "Last Light links through the Frontier")
 		var route := chart.route_edges(3)
 		check(route == [Vector2i(0,1),Vector2i(1,3)], "Route preview to M4 follows real M1-M2-M4 gates")
 		var hover := InputEventMouseMotion.new()
@@ -59,7 +60,7 @@ func run() -> void:
 	await tap_key(KEY_J)
 	check(sector.map_id == 0 and sector.map_scenery.keys() == [0], "Rejected first jump does not build an unvisited map")
 	check(not sector.session.jump_pending and not is_instance_valid(sector.session.jump_cover), "Rejected first jump clears its transit cover")
-	for destination in [1, 2, 3, 2, 1, 3, 1, 0]:
+	for destination in [1, 2, 3, SectorMaps.LAST_LIGHT, 3, 2, 1, 3, 1, 0]:
 		var source := sector.map_id
 		sector.player.position = SectorMaps.gate_position(source, destination) + Vector3(0, 0, 42)
 		sector.player.look_at(SectorMaps.gate_position(source, destination), Vector3.UP)

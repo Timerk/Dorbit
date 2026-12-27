@@ -80,7 +80,7 @@ func run() -> void:
 	for enemy: Alien in sector.aliens.values():
 		enemy.set_physics_process(false)
 	sector.session.active = true
-	for kind: String in HuntingContracts.OFFERS:
+	for kind: String in ["scout", "sentinel", "heavy"]:
 		sector.active_contracts[kind] = HuntingContracts.accept(kind)
 	sector.active_contracts["scout"]["progress"] = 2
 	# Combat: a locked alien ahead, taking automatic fire.

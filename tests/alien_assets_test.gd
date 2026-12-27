@@ -47,6 +47,10 @@ func run() -> void:
 		alien.kind = kind
 		alien.home_position = Vector3.ZERO
 		root.add_child(alien)
+		if Alien.OrchardModel.PETALS.has(kind):
+			sizes.append(check_orchard(alien, preview))
+			alien.free()
+			continue
 		var meshes := alien.model.find_children("*", "MeshInstance3D", true, false)
 		check(meshes.size() == 1, kind + " uses one imported textured mesh")
 		check(alien.model.find_children("*", "Camera3D", true, false).is_empty()
@@ -101,7 +105,7 @@ func run() -> void:
 	check(sizes.size() == Alien.TYPES.size() - placeholders.size() and sizes[0] < sizes[1] and sizes[1] < sizes[2],
 		"Scout, Sentinel and Heavy retain increasing visual size")
 	check(Alien.VISUAL_DIAMETERS.size() == Alien.TYPES.size() - placeholders.size(),
-		"Every authored encounter type has an imported model and a mesh-free server diameter")
+		"Every authored encounter type has a client model and a mesh-free server diameter")
 	# Gates with authored art get full model checks; the rest use placeholders.
 	for gate_id: String in GalaxyGates.ORDER:
 		var faction: Array = GalaxyGates.info(gate_id)["pool"].keys()
@@ -139,6 +143,81 @@ func run() -> void:
 	preview.free()
 	print("Alien asset checks: %d passed, %d failed" % [checks - failures, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_orchard(alien: Alien, preview: ContractPreview) -> float:
+	var kind := alien.kind
+	var model := alien.model
+	var parts := model.find_children("*", "MeshInstance3D", true, false)
+	var bounds := SectorVisuals.hull_bounds(model)
+	var diameter := bounds.size.length()
+	check(is_equal_approx(diameter, Alien.VISUAL_DIAMETERS[kind]) and bounds.get_center().length() < 0.001,
+		kind + " rests centred in the advertised envelope")
+	check(parts.size() == 1 + Alien.OrchardModel.PETALS[kind] and alien.is_processing(),
+		kind + " animates its own set of hinged cutters")
+	preview.show_kind(kind)
+	var display := preview.model.find_children("*", "MeshInstance3D", true, false)
+	for i in parts.size():
+		var part := parts[i] as MeshInstance3D
+		check(part.mesh == display[i].mesh and part.mesh.get_surface_count() == 1,
+			kind + " reuses the same single-pass geometry in flight and preview")
+	var body := alien.transform
+	var before: Transform3D = parts[1].transform
+	model.animate(1.0, true, true, true, true)
+	check(parts[1].transform != before and alien.transform == body and display[1].transform == before,
+		kind + " communicates its combat pose independently of idle spin, aim and preview")
+	if kind == "Custodian":
+		check(parts[1].get_instance_shader_parameter("armed") == 1.0 and not display[1].get_instance_shader_parameter("armed"),
+			"Custodian warning affects only the firing machine")
+	model.animate(1.0, false, false, false, true)
+	check(parts[1].transform.is_equal_approx(before), kind + " restores its quiet pose")
+	# The plume sits over the chamber's lit stern lens, which never turns with the arms.
+	var drive := model.get_node_or_null("Drive") as AlienDrive
+	check(drive != null and drive.multimesh == AlienDrive.layout(kind), kind + " has working drives")
+	var core := parts[0] as MeshInstance3D
+	var arrays := core.mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var tints: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	for port: Array in AlienDrive.NOZZLES[kind]["ports"]:
+		var place := Vector3(port[0], port[1], port[2])
+		var rim := 0.0
+		for i in points.size():
+			var point := core.transform * points[i]
+			if tints[i].a > 0.25 and tints[i].r > tints[i].g and absf(point.z - place.z) < 0.15:
+				rim = maxf(rim, Vector2(point.x - place.x, point.y - place.y).length())
+		check(absf(rim - float(port[3])) < 0.05, kind + " plume leaves its stern lens")
+	# The generic attitude leans the artwork while the cutters keep their own pose.
+	alien._motion.bank = 0.4
+	alien._process(0.0)
+	check(alien.transform == body and not model.basis.is_equal_approx(alien._rest) and parts[1].transform.is_equal_approx(before),
+		kind + " banks without moving its body or cutters")
+	alien._motion.bank = 0.0
+	alien._process(0.0)
+	var hull := HullFracture.of(alien)
+	check(hull.parts.size() == parts.size(), kind + " breaks into its own core and cutters")
+	for worn: ShaderMaterial in hull.dress(PackedVector3Array([Vector3.ZERO]), 1.0).values():
+		check(worn.get_shader_parameter("vertex_paint") == true, kind + " wreckage keeps the machine's pigment")
+	check_orchard_shield(alien, parts)
+	return diameter
+
+
+func check_orchard_shield(alien: Alien, parts: Array) -> void:
+	if not Alien.SHIELD_RADII.has(alien.kind):
+		check(false, alien.kind + " needs a shield for beam contacts and impacts")
+		return
+	var shell := Transform3D(SectorVisuals.shield_basis(alien), alien.global_position).affine_inverse()
+	var direction := Vector3(1, 2, -3).normalized()
+	var contact := alien.global_position + direction * SectorVisuals.shield_reach(alien, direction)
+	check(is_equal_approx((shell * contact).length(), 1.0), alien.kind + " beam ends on the drawn shield")
+	# Check the chamber and every hinged cutter at rest, mid-swing and fully deployed.
+	var outermost := 0.0
+	for delta in [0.0, 0.3, 0.4]:
+		alien.model.animate(delta, true, true, true, false)
+		for part: MeshInstance3D in parts:
+			var to_shell := shell * part.global_transform
+			for vertex: Vector3 in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				outermost = maxf(outermost, (to_shell * vertex).length_squared())
+	check(outermost < 0.97 and outermost > 0.8, "%s shield fits its moving cutters (%.2f)" % [alien.kind, sqrt(outermost)])
 
 
 ## Flight and preview hulls draw the same shared surfaces over the untouched import.

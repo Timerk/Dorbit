@@ -56,7 +56,10 @@ func at_step(client: Sector, step: int, observe: bool = true) -> void:
 	var server := client.session.local_authority.server
 	var id: int = server.session.ships.keys()[0]
 	var combat := server.session.combat
-	check(server.session.save_balances({id: int(combat.records[id]["credits"])}, {}, {}, {id: {"step": step, "progress": 0}}), "The offline server saves story step %d" % step)
+	var state := {"step": step, "progress": 0}
+	if Story.complete(state):
+		state["channel"] = "public"
+	check(server.session.save_balances({id: int(combat.records[id]["credits"])}, {}, {}, {id: state}), "The offline server saves story step %d" % step)
 	combat.announce_story(id)
 	check(await wait_until(func(): return int(client.story_state().get("step", -1)) == step), "The client receives story step %d" % step)
 	if observe:

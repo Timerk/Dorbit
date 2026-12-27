@@ -147,6 +147,7 @@ func begin() -> void:
 	var sector := session.sector
 	if not sector.dedicated_server:
 		CombatVfx.reset(sector) # A new session world starts without leftover presentation.
+		AttackWarning.reset(sector)
 	sector.active_contracts = {}
 	solo = {"credits": sector.credits, "kills": sector.kills, "stage": sector.objective_stage, "cargo": sector.cargo.duplicate(true)}
 	if not sector.dedicated_server:
@@ -643,6 +644,11 @@ func tick_story(id: int, delta: float) -> bool:
 	var site := Story.site(story, ship.map_id, session.server_tick)
 	if site.has("intercept"):
 		intercepts.approach(session, id, site)
+	if site.has("choice"):
+		var channel := Story.channel(ship)
+		if records[id].get("channel") != channel:
+			records[id]["channel"] = channel
+			records[id]["scan"] = 0.0
 	if site.is_empty() or not Story.on_site(site, ship):
 		records[id]["scan"] = 0.0
 		return true
@@ -654,7 +660,7 @@ func tick_story(id: int, delta: float) -> bool:
 
 # Save one pilot's story event and reward before announcing either.
 func advance_story(id: int, type: String, amount: int = 1) -> bool:
-	var result := Story.advance(Story.state(session.store.pilots[session.pilot_ids[id]]["equipment"]), type, amount)
+	var result := Story.advance(Story.state(session.store.pilots[session.pilot_ids[id]]["equipment"]), type, amount, "", records[id].get("channel", ""))
 	if result.is_empty():
 		return true
 	var balance := mini(PilotStore.MAX_CREDITS, records[id]["credits"] + result["credits"])
@@ -722,7 +728,7 @@ func contract_request(life: int, action: String, offer: String, run: String) -> 
 func contract_action(id: int, life: int, action: String, offer: String, run: String) -> bool:
 	if not multiplayer.is_server() or not records.has(id) or records[id]["life"] != life:
 		return false
-	var blocker := session.sector.repair_blocker(session.ships[id])
+	var blocker := session.sector.menu_blocker(session.ships[id])
 	if not blocker.is_empty():
 		message(id, blocker)
 		return false
@@ -733,6 +739,9 @@ func contract_action(id: int, life: int, action: String, offer: String, run: Str
 	match action:
 		"accept":
 			if current.has(offer) or not run.is_empty() or not HuntingContracts.OFFERS.has(offer):
+				return false
+			if current.size() >= HuntingContracts.MAX_ACTIVE:
+				message(id, "All three hunt slots are occupied. Complete or abandon a hunt first.")
 				return false
 			next[offer] = HuntingContracts.accept(offer)
 			notice = "Contract accepted. " + HuntingContracts.objective(next[offer])
@@ -858,6 +867,7 @@ func ammo_snapshot(rounds: PackedInt32Array, sequence: int, rocket_data: Diction
 
 func pack_alien(alien: Alien) -> Dictionary:
 	var data := health(alien)
+	data["blooming"] = alien.blooming
 	data.merge({"map": alien.map_id, "id": alien.alien_id, "kind": alien.kind, "home": alien.home_position if not StationAssault.owns(alien) else Vector3.ZERO, "position": alien.position, "rotation": alien.rotation, "respawn": alien.respawn, "encounter": alien.life, "returning": alien.returning, "engaged": alien.engaged})
 	return data
 
@@ -964,6 +974,7 @@ func apply_alien(data: Dictionary, tick: int = 0) -> void:
 	alien.home_position = data["home"]
 	alien.returning = data["returning"]
 	alien.engaged = data["engaged"]
+	alien.blooming = data.get("blooming", false)
 	alien.respawn = data["respawn"]
 	apply_health(alien, data)
 	alien.snapshot_goal = data
@@ -1014,6 +1025,14 @@ func show_laser(start: Vector3, finish: Vector3, hostile: bool, ammo_type: Strin
 		SectorVisuals.laser(session.sector, session.drawn_point(start), session.drawn_point(finish), hostile, ammo_type, local_shot)
 
 
+## A stage of an alien's telegraphed attack. It is drawn on the local pilot's own
+## timeline, so a bolt reaches the ship when the server judges it.
+@rpc("authority", "call_local", "reliable")
+func show_attack(event: Dictionary, visit: int = -1) -> void:
+	if session.active and not session.sector.dedicated_server and session.receives_map(visit):
+		AttackWarning.present(session.sector, event, (session.predicted_tick() - float(event["tick"])) / ServerClock.TICK_RATE)
+
+
 @rpc("authority", "call_local", "reliable")
 func show_explosion(location: Vector3, diameter: float, visit: int = -1) -> void:
 	if session.active and not session.sector.dedicated_server and session.receives_map(visit):
@@ -1047,7 +1066,7 @@ func finish() -> void:
 	inventory.clear()
 	if is_instance_valid(session.sector.hud):
 		session.sector.hud.navigation.contact_cache_map = -1
-	session.sector.set_construction(PackedByteArray([0, 0, 0, 0]))
+	session.sector.set_construction(Expedition.empty_stages())
 	lab_snapshot.clear()
 	preview_tools_available = false
 	station_pending = false

@@ -57,7 +57,7 @@ func run() -> void:
 	sector.aliens[1].position = Vector3(600, 440, 320)
 	sector.select_target(sector.aliens[1])
 	sector.session.active = true
-	for kind: String in HuntingContracts.OFFERS:
+	for kind: String in ["scout", "sentinel", "heavy"]:
 		sector.active_contracts[kind] = HuntingContracts.accept(kind)
 	var navigation := sector.hud.navigation
 	time_calls("quickslot layout", sector.hud.ammo_bar.update_geometry)

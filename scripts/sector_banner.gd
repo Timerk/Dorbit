@@ -4,7 +4,8 @@ extends Control
 
 const UI := preload("res://scripts/station_ui.gd")
 const ATLAS := preload("res://assets/ui/maps/reclamation.png")
-const TINT := [Color("81deff"), Color("ffd481"), Color("ffac8c"), Color("dcafff")]
+const LAST_LIGHT := preload("res://assets/ui/maps/m5.png")
+const TINT := [Color("81deff"), Color("ffd481"), Color("ffac8c"), Color("dcafff"), Color("bcf584")]
 var sector_id := -1
 var category: Label
 var headline: Label
@@ -42,7 +43,7 @@ func show_record(map: int, kicker: String, title: String) -> void:
 	sector_id = map
 	headline.text = title
 	category.text = kicker
-	category.add_theme_color_override("font_color", TINT[map])
+	category.add_theme_color_override("font_color", TINT[ExpeditionSites.ledger_slot(map)])
 	MenuMotion.fade_in(self, MenuMotion.PAGE_FADE, 0.0, MenuMotion.CARD_ALPHA)
 	queue_redraw()
 
@@ -50,16 +51,18 @@ func show_record(map: int, kicker: String, title: String) -> void:
 func _draw() -> void:
 	if sector_id < 0 or size.y <= 0.0:
 		return
-	var band := ATLAS.get_size() / Vector2(1, 4)
-	var source := Rect2(Vector2(0, band.y * sector_id), band).grow(-5)
+	var ark := sector_id == SectorMaps.LAST_LIGHT
+	var texture := LAST_LIGHT if ark else ATLAS
+	var band := texture.get_size() / Vector2(1, 1 if ark else 4)
+	var source := Rect2(Vector2(0, 0 if ark else band.y * sector_id), band).grow(-5)
 	var scale_to_fit := maxf(size.x / source.size.x, size.y / source.size.y)
 	var crop := source.size - size / scale_to_fit
 	source.position += crop * Vector2(0.65, 0.5)
 	source.size -= crop
 	var rect := Rect2(Vector2.ZERO, size)
-	draw_texture_rect_region(ATLAS, rect, source)
+	draw_texture_rect_region(texture, rect, source)
 	draw_texture_rect(shade, rect, false)
-	var tint: Color = TINT[sector_id]
+	var tint: Color = TINT[ExpeditionSites.ledger_slot(sector_id)]
 	draw_rect(rect, Color(tint, 0.28), false, 2)
 	draw_rect(Rect2(0, size.y - 3, 64, 3), tint)
 	for i in 4:

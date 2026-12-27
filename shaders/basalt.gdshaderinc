@@ -14,20 +14,22 @@ uniform vec3 haze_color : source_color = vec3(0.10, 0.25, 0.42);
 uniform vec2 haze_range = vec2(190.0, 1150.0);
 uniform float grain_size = 31.0;
 uniform bool close_grain = true;
-// Point under fire. Scenery between it and the camera clears, because none of
-// this rock can stop a shot.
-uniform vec4 sightline = vec4(0.0);
+#include "res://shaders/clearance.gdshaderinc"
 
 varying vec3 grain_point;
 varying vec3 grain_facing;
 varying vec3 world_point;
+varying vec3 rock_point;
+varying flat vec4 rock_view;
 
 // Varyings can only be written from vertex() itself.
 #define PLACE \
 	vec3 place_size = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz)); \
 	grain_point = VERTEX * place_size + MODEL_MATRIX[3].xyz * 0.013; \
 	grain_facing = normalize(NORMAL / place_size); \
-	world_point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; \
+	rock_point = VERTEX; \
+	rock_view = rock_eye(MODEL_MATRIX, CAMERA_POSITION_WORLD);
 
 vec3 projection(vec3 facing) {
 	vec3 w = abs(normalize(facing));
@@ -66,23 +68,3 @@ vec3 bounce(vec3 n, vec3 view, float open) {
 const mat2 TURN_X = mat2(vec2(0.875, 0.485), vec2(-0.485, 0.875));
 const mat2 TURN_Y = mat2(vec2(0.267, 0.964), vec2(-0.964, 0.267));
 const mat2 TURN_Z = mat2(vec2(0.766, -0.643), vec2(0.643, 0.766));
-
-float screen_grain(vec2 pixel) {
-	return fract(52.982919 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
-}
-
-// Rock the server knows nothing about must never look like an obstacle at the
-// moment a ship reaches it. It crumbles ahead of the hull and along the line
-// of fire, breaking up by lumps of stone instead of fading evenly.
-bool crumbled(vec3 delta, vec3 eye, float lump, vec2 pixel) {
-	float room = length(delta);
-	float cover = smoothstep(26.0, 46.0, room);
-	if (sightline.w > 0.0) {
-		vec3 ray = sightline.xyz - eye;
-		float t = clamp(dot(delta, ray) / max(dot(ray, ray), 0.01), 0.0, 1.0);
-		if (t > 0.0 && t < 1.0) {
-			cover = min(cover, smoothstep(7.0, 15.0, length(delta - ray * t)));
-		}
-	}
-	return cover < 1.0 && cover <= clamp(mix(screen_grain(pixel), lump, 0.72), 0.01, 0.99);
-}

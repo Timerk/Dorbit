@@ -116,7 +116,7 @@ func update(delta: float, combat: float, danger: float, victory: bool, map_id: i
 	# The gate countdown hints at the pulse before contact. Hold the score
 	# under the victory cadence, then let it return through the ringing tail.
 	var quiet := docked or map_id < 0
-	var energy := 0.0 if quiet else maxf(combat, 0.19 if map_id >= 4 else 0.0)
+	var energy := 0.0 if quiet else maxf(combat, 0.19 if GalaxyGates.is_arena(map_id) else 0.0)
 	var threat := 0.0 if quiet else danger
 	var level := 0.75 if quiet else 1.0
 	if not quiet:

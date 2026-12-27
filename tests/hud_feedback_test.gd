@@ -712,6 +712,11 @@ func check_contact_opacity(hud: FlightHud) -> void:
 
 
 func check_contact_captions(hud: FlightHud) -> void:
+	# Both off-screen channel markers need the entire padded caption to fit.
+	var bounds := hud.caption_bounds()
+	for x in [0.0, hud.size.x - 116.0]:
+		var edge := hud.caption_rect(Rect2(x, 328, 128, 26), true)
+		check(edge.has_area() and bounds.encloses(edge), "An edge arrow keeps its caption within the horizontal margins")
 	# The Scout 3 caption normally falls across the gate bracket at 1440p.
 	var scout := Rect2(600, 300, 24, 24)
 	var gate := Rect2(594, 341, 24, 24)

@@ -412,7 +412,12 @@ func run() -> void:
 	server.session.ships[bid].position += Vector3(1000, 0, 0)
 	server.session.combat.trading.tick()
 	await wait_until(trades_synced.bind(server))
-	check(a.trade_state.is_empty() and b.trade_state.is_empty(), "Leaving station range cancels the trade for both pilots")
+	check(not a.trade_state.is_empty() and not b.trade_state.is_empty(), "A trade continues when a pilot leaves the station")
+	server.session.ships[bid].alive = false
+	server.session.combat.trading.tick()
+	await wait_until(trades_synced.bind(server))
+	check(a.trade_state.is_empty() and b.trade_state.is_empty(), "Losing a ship cancels the trade for both pilots")
+	server.session.ships[bid].alive = true
 	server.session.ships[bid].position = Sector.SPAWN_POSITION
 	await begin_trade(left, right)
 	server.session.combat.records[bid]["life"] += 1

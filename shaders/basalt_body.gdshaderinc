@@ -34,7 +34,8 @@ void fragment() {
 		grain += textureGrad(stone, uz, dz.xy, dz.zw).rgb * w.z;
 	}
 #ifdef PASSABLE
-	if (crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, mask.r * 0.55 + grain.r * 1.3, FRAGCOORD.xy)) {
+	if (crumbled(world_point - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD, mask.r * 0.55 + grain.r * 1.3, FRAGCOORD.xy)
+			|| buried(rock_view, rock_point, distance(world_point, CAMERA_POSITION_WORLD), FRAGCOORD.xy)) {
 		discard;
 	}
 #endif

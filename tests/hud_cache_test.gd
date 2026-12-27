@@ -64,6 +64,7 @@ func run() -> void:
 	sector.settings.reset_controls()
 	check(GameSettings.binding_text("fire") == original and GameSettings.binding_text("forward") == "W", "Restoring defaults refreshes cached labels")
 	check_return_gate(navigation)
+	check_final_call(navigation)
 	sector.queue_free()
 	await process_frame
 	quit(0 if failures == 0 else 1)
@@ -125,3 +126,36 @@ func check_return_gate(navigation: FlightNavigation) -> void:
 	check(navigation.fold_guidance(navigation.destination()), "Losing a target restores the automatic gate")
 	sector.player.position += Vector3.UP * (Sector.MAP_RADIUS + 20)
 	check(not navigation.fold_guidance(navigation.destination()), "Radiation guidance overrides a hunt")
+
+
+func check_final_call(navigation: FlightNavigation) -> void:
+	var inventory := sector.session.combat.inventory
+	inventory.story = {"step": Story.index("open_channel"), "progress": 0}
+	inventory.side_quests = SideQuests.EMPTY.duplicate(true)
+	inventory.side_quests.tracked = SideQuests.RESCUE
+	sector.session.active = true
+	sector.player.map_id = SectorMaps.LAST_LIGHT
+	sector.activate_map(sector.player.map_id)
+	var site := sector.story_site()
+	var center := Story.site_position(site)
+	sector.player.position = center
+	navigation.sync_waypoint()
+	var gate := navigation.destination()
+	check(gate.key == "gate3" and navigation.guiding_call(gate), "The side route stays on the radar while choosing a channel")
+	navigation.manual_waypoint = true
+	check(not navigation.guiding_call(gate), "An explicit gate selection keeps its own compass")
+	navigation.manual_waypoint = false
+	sector.story_sites.scan_seconds = 2.0
+	check(navigation.fold_guidance(gate), "Automatic gate guidance does not interrupt the final call")
+	inventory.side_quests.tracked = -1
+	navigation.sync_waypoint()
+	var call := navigation.destination()
+	check(call.key == "story_open_channel" and navigation.fold_guidance(call), "The call also silences its own approach instructions")
+	sector.story_sites.scan_seconds = 0.0
+	for route: Dictionary in [gate, call]:
+		for distance in [0.0, site.radius]:
+			sector.player.position = center + Vector3.RIGHT * distance
+			check(not navigation.fold_guidance(route) and navigation.guiding_call(route), "An interrupted call prompts for a facing, not thrust")
+		sector.player.position += Vector3.RIGHT
+		check(not navigation.fold_guidance(route) and not navigation.guiding_call(route), "Leaving the field restores the approach compass")
+	sector.session.active = false

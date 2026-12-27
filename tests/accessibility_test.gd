@@ -175,10 +175,7 @@ func check_flight() -> void:
 	var flying := await wait_for(func() -> bool: return not sector.preflight and not sector.main_menu.visible and not sector.paused, 40.0)
 	check(flying, "The pilot launches")
 	var hud := sector.hud
-	var kinds := {}
-	for color: Color in contact_colors("alien"):
-		kinds[color] = true
-	check(kinds.size() > 1, "Aliens keep their own colours by default")
+	check(not contact_colors("alien").is_empty() and contact_colors("alien").all(func(color: Color): return color == FlightHud.RED), "Hostiles match the red legend by default")
 	set_options(1, true)
 	check(contact_colors("alien").all(func(color: Color): return color == FlightHud.RED), "A palette gives hostiles one colour on the radar and map")
 	check(contact_colors("gate").all(func(color: Color): return color == FlightHud.GREEN), "and gates another")

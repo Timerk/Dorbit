@@ -537,7 +537,7 @@ func select_page(page: String, focus_rail: bool = true) -> void:
 	if not offline and page in ["shop", "hangar", "cargo", "quests", "refining", "research"] and (not sector.session.received_snapshot or sector.session.combat.inventory.is_empty()):
 		return
 	if not offline and page in ["shop", "hangar", "cargo", "quests"]:
-		var blocker := sector.repair_blocker()
+		var blocker := sector.menu_blocker()
 		if not blocker.is_empty():
 			sector.notify(blocker)
 			fx.audio_cue("ui_error")

@@ -133,8 +133,10 @@ def reusable_preview(sha):
             if artifacts["total_count"] > 100:
                 continue  # Bounded lookup; never select from an incomplete listing.
             candidates = {}
-            for platform, job_name in (("Linux", "linux" if prefix == "Preview" else "linux-server"),
-                                       ("Windows", "windows")):
+            # Validation's package jobs upload before its suites finish. The run's success above
+            # covers its gates. Runs from before that split uploaded from the gate jobs.
+            for platform, job_names in (("Linux", ("linux",) if prefix == "Preview" else ("linux-package", "linux-server")),
+                                        ("Windows", ("windows",) if prefix == "Preview" else ("windows-package", "windows"))):
                 matches = []
                 for artifact in artifacts["artifacts"]:
                     match = re.fullmatch(rf"{prefix}-{platform}-{sha}-([1-9][0-9]*)", artifact["name"])
@@ -144,8 +146,9 @@ def reusable_preview(sha):
                     if matches.count(attempt) != 1:
                         continue
                     jobs = api(f"repos/{repo}/actions/runs/{build['id']}/attempts/{attempt}/jobs?per_page=100")
-                    checked = [job for job in jobs["jobs"] if job["name"] == job_name]
-                    if jobs["total_count"] <= 100 and len(checked) == 1 and checked[0]["conclusion"] == "success":
+                    named = [[job for job in jobs["jobs"] if job["name"] == name] for name in job_names]
+                    uploader = next(filter(None, named), [])
+                    if jobs["total_count"] <= 100 and len(uploader) == 1 and uploader[0]["conclusion"] == "success":
                         candidates[platform.lower()] = str(attempt)
                         break
             if len(candidates) == 2:

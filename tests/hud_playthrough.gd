@@ -22,7 +22,7 @@ func run() -> void:
 	# Presentation fixture only: networking/payouts are covered by the existing
 	# dedicated-server and hunting-contract suites. Freeze simulation throughout.
 	sector.session.active = true
-	for kind: String in HuntingContracts.OFFERS:
+	for kind: String in ["scout", "sentinel", "heavy"]:
 		sector.active_contracts[kind] = HuntingContracts.accept(kind)
 	sector.active_contracts["scout"]["progress"] = 1
 	# 1600 x 900 and 1986 x 900 are the stretched HUDs of a 16:9 screen and a

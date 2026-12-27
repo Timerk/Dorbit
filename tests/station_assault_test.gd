@@ -167,6 +167,10 @@ func recruits_checks(server: Sector, pilot: Sector, recruit: Sector) -> void:
 	ship_of(server, pilot).position = hunter.position + Vector3(0, 0, 120)
 	check(server.session.combat.choose_target(hunter) == ship_of(server, pilot), "Attackers engage a defender farther away")
 	check(server.session.combat.choose_target(units(assault, "siege")[0]) == null, "Siege craft leave pilots alone until hit")
+	check(hunter.attack.pilots(hunter) == [ship_of(server, pilot)], "A telegraphed attack aimed at a defender passes a recruit in its way")
+	hunter.last_attacker = novice
+	check(novice in hunter.attack.pilots(hunter), "A recruit who shoots first can be hit back")
+	hunter.last_attacker = null
 	ship_of(server, pilot).position = Sector.SPAWN_POSITION
 	check(SectorMaps.protected(ship_of(server, pilot)) and server.session.combat.choose_target(hunter) == null, "Protected pilots stay safe")
 	assault.finish_event("withdrawn")

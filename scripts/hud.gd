@@ -24,7 +24,7 @@ const CARDS := ["objectives", "radar", "ship", "target", "guidance"]
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 const DIAMOND_TIPS := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 const CROSS := [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
-const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["cruise", "Cruise"], ["sector_map", "Map"], ["pause_game", "Menu"]]
+const CONTROL_HINTS := [["steer", "Steer"], ["cycle_target", "Target"], ["fire", "Fire"], ["boost", "Boost"], ["evade", "Evade"], ["cruise", "Cruise"], ["sector_map", "Map"], ["pause_game", "Menu"]]
 const NO_FIT := []
 ## Seconds of the lock-on bracket animation and of the whole instrument entrance.
 const LOCK_TIME := 0.4
@@ -701,11 +701,19 @@ func update_story_card(story: Dictionary, map: int) -> void:
 func story_card_objective(story: Dictionary, map: int, scan_seconds: float) -> String:
 	# Compact transmissions can draw without measuring the full card first.
 	update_story_card(story, map)
+	if story_route.is_empty() and is_instance_valid(sector) and Story.current(story).has("choice"):
+		var channel := sector.story_sites.channel
+		if not channel.is_empty():
+			return "%s CALL  /  %d of 6 s" % [channel.to_upper(), mini(6, floori(scan_seconds))]
 	return Story.objective(story, scan_seconds) if story_route.is_empty() else story_route
 
 
 func tracking_side() -> bool:
 	return is_instance_valid(sector.story_sites) and sector.story_sites.side.job >= 0
+
+
+func inside_call_field(site: Dictionary) -> bool:
+	return site.has("choice") and sector.player.position.distance_to(Story.site_position(site)) <= site["radius"]
 
 
 func draw_story(rect: Rect2) -> void:
@@ -844,13 +852,13 @@ func draw_objectives() -> void:
 			else:
 				value_at(Vector2(rect.end.x - 18, row.y), progress, pixels, INK)
 				var share := HudMeter.fraction(contract["progress"], contract["required"])
-				draw_rect(Rect2(row + Vector2(84, -5), Vector2(rect.size.x - 200, 3)), tone(Color(LINE, 0.8)))
-				draw_rect(Rect2(row + Vector2(84, -5), Vector2((rect.size.x - 200) * share, 3)), tone(AMBER))
+				draw_rect(Rect2(row + Vector2(108, -5), Vector2(rect.size.x - 224, 3)), tone(Color(LINE, 0.8)))
+				draw_rect(Rect2(row + Vector2(108, -5), Vector2((rect.size.x - 224) * share, 3)), tone(AMBER))
 			row.y += 34
 			if row.y < rect.end.y:
 				draw_line(Vector2(rect.position.x + 18, row.y - 23), Vector2(rect.end.x - 18, row.y - 23), tone(LINE))
 	else:
-		var objective := "No active hunts. Choose contracts at Outpost 01 [C]."
+		var objective := "No active hunts. Choose contracts [C]."
 		if not sector.session.active:
 			match sector.objective_stage:
 				0: objective = bound("Leave the outpost. %s to fly forward.", "forward")
@@ -870,7 +878,7 @@ func refresh_control_hints(pixels: int) -> void:
 	control_hints_state = state
 	control_hints.clear()
 	for entry: Array in CONTROL_HINTS:
-		if entry[0] in ["cycle_target", "fire"] and step < Story.index("first_contact"):
+		if entry[0] in ["cycle_target", "fire", "evade"] and step < Story.index("first_contact"):
 			continue
 		if entry[0] == "cruise" and step < Story.chapter_start(2):
 			continue
@@ -1091,7 +1099,7 @@ func draw_context() -> void:
 		messages.append(assault)
 		ids.append("assault")
 	if CargoResources.units(sector.cargo) >= sector.cargo_capacity:
-		messages.append("CARGO FULL / SELL AT OUTPOST 01 [B]")
+		messages.append("CARGO FULL / SELL IN SHOP [B]")
 		ids.append("cargo_full")
 	if show_toast():
 		messages.append(sector.toast)
@@ -1371,6 +1379,7 @@ func draw_flight() -> void:
 		if not idle_dot and core_alpha > 0.05:
 			for arc: Rect2 in core_bounds(center):
 				marker_symbols.append(arc)
+	AttackHud.reserve(self)
 	# The warning paints last, but contacts need its bounds before they draw.
 	var remaining := boundary_remaining()
 	if remaining != INF and layout.shown("radiation"):
@@ -1388,7 +1397,17 @@ func draw_flight() -> void:
 	AssaultHud.draw_markers(self)
 	var story := sector.story_state()
 	var site := sector.story_site()
-	if tracking_side():
+	# Tracking a side quest changes guidance, but the final call still commits
+	# after six seconds. Keep both choices visible inside the transmitter.
+	if inside_call_field(site):
+		var channel := sector.story_sites.channel
+		var progress := ""
+		if tracking_side() and sector.story_sites.scan_seconds > 0.0:
+			var seconds := mini(floori(sector.story_sites.scan_seconds), int(site["required"]))
+			progress = "  %d/%d s" % [seconds, site["required"]]
+		draw_objective_marker(ExpeditionSites.hub(sector.map_id), "PRIVATE" + (progress if channel == "private" else ""))
+		draw_objective_marker(SectorMaps.gate_position(sector.map_id, 3), "PUBLIC" + (progress if channel == "public" else ""))
+	elif tracking_side():
 		sector.story_sites.side.markers(self)
 	elif not site.is_empty():
 		if site.get("align", false) and player.position.distance_to(Story.site_position(site)) <= site["radius"]:
@@ -1448,6 +1467,7 @@ func draw_flight() -> void:
 	if layout.begin_draw(self, "reticle"):
 		draw_reticle(center, idle_dot)
 		layout.end_draw(self)
+	AttackHud.draw(self)
 	# Reserve the lock and navigation first. Routine captions can take the
 	# other side of a ship instead of pushing a confirmed hit out of view.
 	draw_pending_captions(true)
@@ -1990,7 +2010,7 @@ func readout_status_height(width: float, unit: float) -> float:
 
 
 func alien_marker(enemy: Alien) -> void:
-	marker(enemy.global_position, "HOSTILE %s%s" % [StationAssault.contact_name(enemy).to_upper(), " / RETURNING" if enemy.returning else ""], AMBER if sector.target == enemy else HudPalette.tint("hostile", enemy.tuning()["color"]), sector.target == enemy, enemy, sector.target == enemy)
+	marker(enemy.global_position, "HOSTILE %s%s" % [StationAssault.contact_name(enemy).to_upper(), " / RETURNING" if enemy.returning else ""], AMBER if sector.target == enemy else RED, sector.target == enemy, enemy, sector.target == enemy)
 
 
 func boundary_remaining() -> float:
@@ -2652,7 +2672,7 @@ func draw_marker_caption(point: Vector2, caption: String, color: Color, priority
 	var secondary := not priority and is_instance_valid(sector.target)
 	var pixels := roundi(14 * contact_scale) if secondary else caption_pixels
 	var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
-	var origin := Vector2(clampf(point.x - text_size.x * 0.5 - 5, 12, size.x - text_size.x - 22), point.y - 16)
+	var origin := Vector2(point.x - text_size.x * 0.5 - 5, point.y - 16)
 	var rect := caption_rect(Rect2(origin, text_size + Vector2(12, 6)), priority, height, contact_id, side_symbol)
 	if not rect.has_area() and not priority and side_symbol.has_area():
 		caption = caption.trim_prefix("HOSTILE ")
@@ -2682,6 +2702,8 @@ func caption_bounds() -> Rect2:
 
 func caption_rect(preferred: Rect2, priority: bool, height := 0.0, contact_id := 0, side_symbol := Rect2()) -> Rect2:
 	var bounds := caption_bounds()
+	# Clamp the whole plate, including its padding, before testing rows.
+	preferred.position.x = clampf(preferred.position.x, bounds.position.x, bounds.end.x - preferred.size.x)
 	var try_sides := priority and side_symbol.has_area()
 	# Don't bounce back to a newly opened row while the same side stays clear.
 	if try_sides and lock_caption_side != 0:

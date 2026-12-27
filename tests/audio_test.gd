@@ -347,7 +347,7 @@ func check_contacts(audio: FeedbackAudio) -> void:
 	check(not space.contact.playing, "A removed contact no longer discloses its position")
 	source.show()
 	var layers := {}
-	for map in 7:
+	for map: int in SectorMaps.MAPS:
 		space._change_map(map)
 		space.station_level = 0.0
 		space._region(1.0, 0.0)
@@ -355,5 +355,5 @@ func check_contacts(audio: FeedbackAudio) -> void:
 		space._region(1.0, 80.0)
 		layers[space.layer.stream.resource_path] = true
 		check(space.layer.playing and space.layer.stream.loop and space.layer.stream.get_length() > 35.0 and space.layer.pitch_scale > pitch, "Independent regional motion survives between calls")
-	check(layers.size() == 7, "Each sector has a different second layer")
+	check(layers.size() == SectorMaps.MAPS.size(), "Each sector has a different second layer")
 	space._change_map(sector.map_id)

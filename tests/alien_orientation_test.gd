@@ -1,5 +1,6 @@
 extends "res://tests/encounter_test.gd"
 ## Exercise actual alien steering at the vertical look-at singularity.
+## Homes sit beyond the leash, so each case steers through a real return.
 
 
 func run() -> void:
@@ -10,7 +11,7 @@ func run() -> void:
 		for direction: Vector3 in [Vector3.UP,Vector3.DOWN,Vector3(0.01,1,0.01).normalized(),Vector3(-0.01,-1,0.01).normalized(),Vector3.FORWARD,Vector3.RIGHT]:
 			enemy.position = Vector3(0,500,0)
 			enemy.global_basis = initial
-			enemy.home_position = enemy.position+direction*100.0
+			enemy.home_position = enemy.position+direction*(float(enemy.tuning()["leash"])+100.0)
 			enemy.returning = true
 			enemy.return_time = 0.0
 			var stable := true
@@ -28,7 +29,7 @@ func run() -> void:
 	# Sweep through the pole rather than choosing a new roll on every frame.
 	for direction: Vector3 in [Vector3(0.03,1,0).normalized(),Vector3.UP,Vector3(-0.03,1,0).normalized()]:
 		enemy.position = Vector3(0,500,0)
-		enemy.home_position = enemy.position+direction*100.0
+		enemy.home_position = enemy.position+direction*(float(enemy.tuning()["leash"])+100.0)
 		enemy.returning = true
 		enemy.return_time = 0.0
 		var previous_up := enemy.global_basis.y

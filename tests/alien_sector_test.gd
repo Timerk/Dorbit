@@ -104,8 +104,8 @@ func run() -> void:
 	var timer := scout.respawn
 	var damaged_hull := heavy.hull
 	var damaged_shield := heavy.shield
-	# Crossing the leash invalidates the life before any queued lethal shot can land.
-	heavy.position = heavy.home_position + Vector3(float(heavy.tuning()["leash"]) + 1, 0, 0)
+	# Crossing the limit of a hunt invalidates the life before any queued lethal shot can land.
+	heavy.position = heavy.home_position + Vector3(float(heavy.tuning()["leash"]) * Alien.CHASE_LEASH + 1, 0, 0)
 	heavy.take_damage(heavy.max_hull + heavy.max_shield + 1.0, q)
 	check(heavy.alive, "Lethal damage outside the leash cannot grant a kill")
 	combat.tick(0.01)
@@ -145,8 +145,8 @@ func run() -> void:
 			break
 		await physics_frame
 		combat.tick(1.0 / 60.0)
-	check(heavy.position.distance_to(heavy.home_position) <= 3.0, "Returning alien actually flies back to its territory")
-	check(not heavy.returning and heavy.available(), "Alien becomes huntable again only at home")
+	check(heavy.position.distance_to(heavy.home_position) <= float(heavy.tuning()["leash"]) - heavy.leash_margin(), "Returning alien actually flies back inside its leash")
+	check(not heavy.returning and heavy.available(), "Alien becomes huntable again once back inside its leash")
 	check(heavy.hull == damaged_hull, "Returning home before the recovery delay preserves hull damage")
 	await fire_at(server, [second], [heavy], heavy_life, "stale encounter after retreat")
 	check(not combat.remote_firing(second_id), "Old fire intent cannot cross a retreat reset")

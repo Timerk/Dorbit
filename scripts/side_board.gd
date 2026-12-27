@@ -156,6 +156,8 @@ func refresh(blocker: String) -> void:
 	board.contract_progress.value = data.steps[selected]
 	board.story_contact.text = Story.CONTACTS[entry.contact].name.to_upper()
 	board.story_portrait.texture = StorySites.portrait(entry.contact)
+	if ready and blocker.is_empty():
+		blocker = board.sector.station_blocker("to choose an outcome")
 	var blocked := not blocker.is_empty() or combat.station_pending or combat.inventory.is_empty()
 	action.visible = ending == 0 and not ready
 	action.disabled = blocked

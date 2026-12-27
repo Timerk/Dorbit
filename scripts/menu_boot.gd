@@ -161,7 +161,7 @@ func tips() -> PackedStringArray:
 	return PackedStringArray([
 		"Hold %s to steer; %s toggles automatic fire." % [GameSettings.binding_text("steer"), GameSettings.binding_text("fire")],
 		"Repair with %s near the station, at most 8 m/s and five seconds after damage." % GameSettings.binding_text("repair"),
-		"%s opens the Shop and %s the Hangar from anywhere near Outpost 01." % [GameSettings.binding_text("station_shop"), GameSettings.binding_text("ship_equipment")],
+		"%s opens the Shop and %s the Hangar anywhere. Change equipment at Outpost 01." % [GameSettings.binding_text("station_shop"), GameSettings.binding_text("ship_equipment")],
 		"Sell mined cargo in Cargo Trade; refined boosts strengthen shields, engines and lasers.",
 		"Gold diamonds mark your current objective. Open the sector map with %s." % GameSettings.binding_text("sector_map"),
 		"Settings > Graphics > Interface has Reduce motion for calmer menus.",

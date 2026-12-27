@@ -48,7 +48,8 @@ class SparseCheckoutTest(unittest.TestCase):
             git('init', '-q')
             git('add', '.')
             git('-c', 'user.name=CI', '-c', 'user.email=ci@example.test', 'commit', '-qm', 'fixture')
-            for job in ('changes', 'linux-server', 'windows-tests', 'windows', 'release'):
+            for job in ('changes', 'hygiene', 'imports', 'linux-tests', 'linux-package',
+                        'windows-tests', 'windows-package', 'release'):
                 with self.subTest(job=job):
                     patterns = checkout_patterns(job)
                     if patterns is None:
@@ -73,33 +74,51 @@ class SparseCheckoutTest(unittest.TestCase):
                     self.assertIn(b'assets/runtime.svg', git('archive', '--format=tar', 'HEAD'))
 
 
-@unittest.skipUnless(BASH, "Bash is required to exercise the Windows gate")
-class WindowsGateTest(unittest.TestCase):
-    def test_only_complete_plans_can_reach_packaging(self):
-        windows = workflow_job('windows')
-        self.assertIn('needs: [changes, windows-tests]', windows)
-        self.assertIn('if: always() && !cancelled()', windows)
-        gate = windows.split('Verify Windows test dependencies', 1)[1].split('run: |\n', 1)[1].split('\n      - ', 1)[0]
-        for state, expected in [
-                ('success/false/docs/skipped', True), ('success/true/single/skipped', True),
-                ('success/true/sharded/success', True), ('success/true/sharded/skipped', False),
-                ('success/true/sharded/failure', False), ('success/true/sharded/cancelled', False),
-                ('success/true/sharded/', False), ('failure/false/docs/skipped', False),
-                ('success/true/docs/skipped', False), ('success/true//skipped', False)]:
-            with self.subTest(state=state):
-                env = dict(zip(('CHANGES', 'BUILD', 'PLAN', 'TESTS'), state.split('/')))
-                result = subprocess.run([BASH, '-c', gate], env={**os.environ, **env}, capture_output=True)
-                self.assertEqual(result.returncode == 0, expected, result.stderr)
+@unittest.skipUnless(BASH, "Bash is required to exercise the validation gates")
+class ValidationGateTest(unittest.TestCase):
+    def test_only_complete_plans_pass_the_required_checks(self):
+        gate = workflow_job('linux-server').split('run: &gate |\n', 1)[1]
+        self.assertIn('run: *gate', workflow_job('windows'))
+        for platform, job in (('linux', 'linux-server'), ('windows', 'windows')):
+            block = workflow_job(job)
+            self.assertIn(f'needs: [changes, hygiene, imports, {platform}-tests, {platform}-package]', block)
+            self.assertIn('if: always() && !cancelled()', block)
+            # The case patterns below depend on this order.
+            self.assertEqual(re.findall(r'needs\.([\w.-]+)', block), [
+                'changes.result', 'hygiene.result', 'changes.outputs.plan', 'imports.result',
+                f'{platform}-tests.result', f'{platform}-package.result'])
+        accepted = ['success/success/docs/skipped/skipped/skipped',
+                    'success/success/warm/skipped/success/success',
+                    'success/success/import/success/success/success']
+        rejected = ['success/success//skipped/skipped/skipped', 'failure/success//skipped/skipped/skipped',
+                    'success/success/warm/skipped/skipped/skipped', 'success/success/import/failure/skipped/skipped',
+                    'success/success/import/skipped/success/success', 'success/success/docs/skipped/success/success']
+        for state in accepted:
+            parts = state.split('/')
+            for index in (0, 1, 3, 4, 5):
+                for result in ('failure', 'cancelled', ''):
+                    rejected.append('/'.join(parts[:index] + [result] + parts[index + 1:]))
+        for state in accepted + rejected:
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
+                env = {**os.environ, 'STATE': state, 'GITHUB_STEP_SUMMARY': (Path(directory) / 'summary').as_posix()}
+                result = subprocess.run([BASH, '-c', gate], env=env, capture_output=True)
+                self.assertEqual(result.returncode == 0, state in accepted, result.stderr)
 
     def test_shards_have_distinct_indices_and_cannot_publish(self):
-        tests = workflow_job('windows-tests')
-        indices = json.loads(re.search(r'^        shard: (.+)$', tests, re.M)[1])
-        self.assertEqual(sorted(indices), list(range(1, len(indices) + 1)))
-        self.assertIn('check --shard ${{ matrix.shard }}/${{ strategy.job-total }}', tests)
-        self.assertIn('fail-fast: false', tests)
-        self.assertNotIn('actions/cache@', tests)
-        self.assertNotIn('actions/cache/save@', tests)
-        self.assertNotIn('actions/upload-artifact@', tests)
+        for job, shard in (('linux-tests', 'DORBIT_RELEASE_CHECK: '), ('windows-tests', 'check --shard ')):
+            tests = workflow_job(job)
+            indices = json.loads(re.search(r'^        shard: (.+)$', tests, re.M)[1])
+            self.assertEqual(sorted(indices), list(range(1, len(indices) + 1)))
+            self.assertIn(shard + '${{ matrix.shard }}/${{ strategy.job-total }}', tests)
+            self.assertIn('fail-fast: false', tests)
+            self.assertNotIn('actions/cache@', tests)
+            self.assertNotIn('actions/cache/save@', tests)
+            self.assertNotIn('actions/upload-artifact@', tests)
+
+    def test_import_stage_never_saves_tools_without_export_templates(self):
+        imports = workflow_job('imports')
+        saved = re.findall(r'uses: actions/cache@.+\n(?:        if: .+\n)?        with: &(\S+)', imports)
+        self.assertEqual(saved, ['imports', 'alien-imports'])
 
 
 @unittest.skipUnless(BASH, "Bash is required to exercise Linux packaging")
@@ -128,7 +147,7 @@ elif [[ "$1" == build ]]; then
   echo template > .tools/godot-linux/linux_release.x86_64
 else
   test "$(cat source.txt)" = committed
-  echo checked >> "$CHECK_CALLS"
+  echo "$*" >> "$CHECK_CALLS"
   [[ "${FAIL_CHECK:-0}" == 0 ]] || exit 9
   mkdir -p .godot/imported
   if [[ "${EXPECT_CACHE:-0}" == 1 ]]; then test -f .godot/imported/seed; fi
@@ -174,9 +193,27 @@ fi
         self.assertTrue((release / "deploy/dorbit.service").is_file())
         self.assertTrue((release / "assets/skylab/balance-v1.json").is_file())
         self.assertEqual((release / "REVISION").read_text().strip(), self.sha)
-        self.assertEqual(self.calls.read_text().splitlines(), ["checked", "built"])
+        self.assertEqual(self.calls.read_text().splitlines(), ["check", "built"])
         self.assertEqual((self.cache / "result").read_text().strip(), "imported")
         self.assertNotEqual(self.package().returncode, 0, "Existing releases must not be overwritten")
+
+    def test_shard_tests_the_staged_copy_and_publishes_nothing(self):
+        self.env["DORBIT_RELEASE_CHECK"] = "2/3"
+        result = self.package()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.calls.read_text().splitlines(), ["check --shard 2/3"])
+        self.assertEqual(list((self.root / "build/server-releases").iterdir()), [])
+        self.assertFalse(self.cache.exists())
+        self.env["FAIL_CHECK"] = "1"
+        self.assertNotEqual(self.package().returncode, 0)
+
+    def test_split_packaging_imports_without_repeating_the_suite(self):
+        self.env["DORBIT_RELEASE_CHECK"] = "import"
+        result = self.package()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.calls.read_text().splitlines(), ["import", "built"])
+        self.assertIn("shards must pass separately", result.stdout)
+        self.assertTrue((self.root / "build/server-releases" / self.sha / "REVISION").is_file())
 
     def test_seeds_imports_and_refreshes_cache_after_success(self):
         self.cache.mkdir()
@@ -241,6 +278,25 @@ class TimingTest(unittest.TestCase):
             self.assertIn("(exit 1)", result.stdout)
             self.assertIn("--editor --import", summary.read_text())
             self.assertIn("| 1 |", summary.read_text())
+
+
+    def test_only_check_runs_the_suite_and_forwards_its_shard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tools").mkdir()
+            shutil.copyfile(ROOT / "tools/server.sh", root / "tools/server.sh")
+            (root / "tools/check-game.py").write_text("import sys; print('SUITE', *sys.argv[2:])")
+            engine = root / ".tools/godot-linux/Godot_v4.7.2-stable_linux.x86_64"
+            engine.parent.mkdir(parents=True)
+            engine.write_text('#!/usr/bin/env bash\necho "ENGINE $*"\n', newline="\n")
+            engine.chmod(0o755)
+            for arguments, expected in ((["check", "--shard", "1/2"], "SUITE --suite linux --shard 1/2"),
+                                        (["check"], "SUITE --suite linux"), (["import"], None)):
+                output = subprocess.check_output([BASH, "tools/server.sh", *arguments], cwd=root, text=True,
+                                                 env=dict(os.environ, GITHUB_STEP_SUMMARY=""))
+                self.assertIn("ENGINE --headless --path . --editor --import", output)
+                suites = [line for line in output.splitlines() if line.startswith("SUITE")]
+                self.assertEqual(suites, [expected] if expected else [])
 
 
 @unittest.skipUnless(BASH, "Bash is required to exercise the packaged service entry point")

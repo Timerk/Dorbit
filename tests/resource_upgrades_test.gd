@@ -99,12 +99,10 @@ func run() -> void:
 	for args: Array in [["refine", "prometid:0", ""], ["refine", "prometid:-1", ""], ["refine", "prometid:1.5", ""], ["refine", "prometid:999999", ""], ["refine", "seprom:1", ""], ["refine", "promerium:3", ""], ["boost", "seprom:1", "engines"], ["boost", "prometid:1", "shields"], ["boost", "duranium:1", "rockets"], ["boost", "seprom:11", "lasers"]]:
 		await request(client, 1, args[0], args[1], args[2])
 		check(conserved_ledger(JSON.stringify({"pilots": store.pilots})) == conserved_ledger(JSON.stringify({"pilots": before})), "Invalid recipe, quantity or boost cannot consume cargo: %s" % str(args))
-	for reason: String in ["distance", "speed", "damage"]:
-		ship.position = Vector3(0, 200, 0) if reason == "distance" else combat.records[id]["spawn"]
-		ship.velocity = Vector3(9, 0, 0) if reason == "speed" else Vector3.ZERO
-		ship.time_since_hit = 0 if reason == "damage" else 6
-		await request(client, 1, "boost", "seprom:1", "lasers")
-		check(conserved_ledger(JSON.stringify({"pilots": store.pilots})) == conserved_ledger(JSON.stringify({"pilots": before})), "Equipment boosts retain authoritative " + reason + " restrictions")
+	for reason: String in ["dead", "life"]:
+		ship.alive = reason != "dead"
+		await request(client, 1, "boost", "seprom:1", "lasers", "", 99 if reason == "life" else 0)
+		check(conserved_ledger(JSON.stringify({"pilots": store.pilots})) == conserved_ledger(JSON.stringify({"pilots": before})), "The server rejects equipment boosts for " + reason)
 	await request(client, 1, "refine", "prometid:1", "", "", 99)
 	check(conserved_ledger(JSON.stringify({"pilots": store.pilots})) == conserved_ledger(JSON.stringify({"pilots": before})), "Refining rejects a stale ship life")
 	ship.alive = false
@@ -122,7 +120,7 @@ func run() -> void:
 	check(menu.visible and not menu.refine_button.disabled and not menu.status.text.contains("repair"), "Refining opens and enables confirmation away from the outpost while moving and recently hit")
 	menu.select_tab("update")
 	await settle()
-	check(menu.upgrade_button.disabled, "Update retains station restrictions while Refining is available in flight")
+	check(not menu.status.text.contains("Outpost") and not menu.upgrade_button.tooltip_text.contains("Outpost"), "Equipment boosts are available in flight too")
 	menu.select_tab("refining")
 	client.session.combat.station_pending = true
 	await settle()
@@ -143,7 +141,7 @@ func run() -> void:
 	check(client.cargo["duranium"] == 22 and not client.cargo.has("endurium") and not client.cargo.has("terbium"), "Duranium consumes exactly 10 Endurium + 20 Terbium")
 	await request(client, 3, "refine", "promerium:2")
 	check(client.cargo["promerium"] == 12 and client.cargo["prometid"] == 2 and client.cargo["duranium"] == 2, "Promerium consumes 10 of each intermediate without Xenomit")
-	ship.position = combat.records[id]["spawn"]
+	# Boosts apply from here on without returning to the station.
 	ship.velocity = Vector3.ZERO
 	ship.time_since_hit = 6
 	await replicate(server)
@@ -236,7 +234,7 @@ func run() -> void:
 	# Input acknowledgements and drive flags travel in fixed binary owner fields; see snapshot_codec_test.
 	for key: String in ["ack", "input_depth", "turn_budget", "inputs", "cruising", "cruise_braking", "attack_locked"]:
 		payload.erase(key)
-	for offer: String in HuntingContracts.OFFERS:
+	for offer: String in ["scout", "sentinel", "heavy"]:
 		payload["contracts"][offer] = HuntingContracts.accept(offer)
 	print("Boosted pilot with three contracts: %d bytes" % var_to_bytes([{id: payload}, {}, 1]).size())
 	check(var_to_bytes([{id: payload}, {}, 1]).size() < 1400 and not payload.has("boosts"), "Three concurrent contracts retain the existing world packet size below ENet's MTU")

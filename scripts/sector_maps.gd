@@ -6,11 +6,15 @@ extends RefCounted
 const JUMP_RADIUS := 50.0
 const PROTECTION_RADIUS := 75.0
 const JUMP_COOLDOWN := 2.0
+# IDs 4-6 belong to the three arenas. The chart and save slots use the
+# connected sector order independently of the network identity.
+const LAST_LIGHT := 7
 const MAPS := {
 	0: {"name": "M1 / Outpost 01", "color": Color("76b9ef"), "aliens": ["Sentinel", "Scout", "Scout", "Sentinel", "Heavy"], "description": "Home station / repairs, fitting, trade and hunting contracts"},
 	1: {"name": "M2 / Outer Patrol", "color": Color("67dfb5"), "aliens": ["Skirmisher", "Skirmisher", "Skirmisher", "Raider", "Raider"], "description": "Tier 1 / Skirmishers and Raiders / no station"},
 	2: {"name": "M3 / Debris Fields", "color": Color("efb35f"), "aliens": ["Marauder", "Marauder", "Marauder", "Warden", "Warden"], "description": "Tier 2 / Marauders and Wardens / no station"},
 	3: {"name": "M4 / Frontier", "color": Color("d48eef"), "aliens": ["Ravager", "Ravager", "Ravager", "Overlord", "Overlord"], "description": "Tier 3 / Ravagers and Overlords / no station"},
+	LAST_LIGHT: {"name": "M5 / Last Light", "color": Color("bcf584"), "aliens": ["Needle", "Needle", "Grafter", "Grafter", "Custodian"], "description": "Tier 4 / Needles, Grafters and the Custodian / no station"},
 	# Galaxy gate arenas: outside the connected network, entered only through an
 	# open gate. Each pool matches its GalaxyGates definition; waves activate it.
 	4: {"name": "VG / Vashar Rift", "color": Color("c86bff"), "instance": true,
@@ -27,7 +31,8 @@ const GATES := {
 	0: {1: Vector3(0, 120, -900)},
 	1: {0: Vector3(0, -80, 900), 2: Vector3(-780, 180, -350), 3: Vector3(780, -180, -350)},
 	2: {1: Vector3(750, -120, 300), 3: Vector3(-720, 220, -400)},
-	3: {1: Vector3(-760, 80, 300), 2: Vector3(730, -160, -400)},
+	3: {1: Vector3(-760, 80, 300), 2: Vector3(730, -160, -400), LAST_LIGHT: Vector3(0, 0, 950)},
+	LAST_LIGHT: {3: Vector3(0, 0, 950)},
 }
 # Galaxy gate endpoints: each gate's portal near Outpost 01 (see GalaxyGates
 # "portal") and every arena's return gate.
