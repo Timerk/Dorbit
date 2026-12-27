@@ -29,6 +29,7 @@ func run() -> void:
 	await physics_frame
 	roster()
 	timing()
+	steady_courses()
 	dodging()
 	charge()
 	pursuit()
@@ -129,6 +130,38 @@ func timing() -> void:
 	check(stages().count("hit") == 1, "A fan hits each pilot once at most")
 	check(shots[0] == 0 or not heavy.attack.busy(), "Lasers pause during the attack")
 	retire(heavy)
+
+
+## Aim has to be good enough that only a change of course avoids an attack.
+func steady_courses() -> void:
+	var cruise := pilot.cruise_speed
+	for entry: Array in [["Scout", 41.0], ["Sentinel", 41.0], ["Heavy", 41.0], ["Marauder", 90.0], ["Warden", 90.0], ["Ravager", 90.0], ["Overlord", 90.0]]:
+		for course: String in ["straight", "circle"]:
+			for distance: float in [110.0, 190.0]:
+				var enemy := spawn(entry[0], distance)
+				pilot.cruise_speed = entry[1]
+				var facing := Basis.looking_at(enemy.position - pilot.position).get_euler()
+				for tick in 600:
+					if stages().has("hit") or stages().count("wind") > 1:
+						break
+					if course == "circle":
+						facing = Basis.looking_at(enemy.position - pilot.position).get_euler()
+					pilot.simulate_input(DT, Vector3.RIGHT, false, facing)
+					step(enemy)
+				check(stages().has("hit"), "The %s hits a pilot flying a steady %s from %.0f m at %.0f m/s" % [entry[0], course, distance, entry[1]])
+				retire(enemy)
+	# A Scout also catches a starter ship that backs away while shooting.
+	var scout := spawn("Scout", 150.0)
+	pilot.cruise_speed = 41.0
+	for tick in 600:
+		if stages().has("hit") or stages().count("wind") > 1:
+			break
+		scout.time_since_hit = 0.0
+		pilot.simulate_input(DT, Vector3.BACK, false, Basis.looking_at(scout.position - pilot.position).get_euler())
+		step(scout)
+	check(stages().has("hit"), "A charge reaches a pilot who only backs away")
+	retire(scout)
+	pilot.cruise_speed = cruise
 
 
 func dodging() -> void:

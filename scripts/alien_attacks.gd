@@ -17,6 +17,12 @@ const CHARGE := "charge"
 ## Seconds between the committed aim and the launch.
 const LOCK := 0.4
 const RECOVERY := 0.6
+## Metres an attack flies on past the point where it expects to meet the pilot.
+const OVERRUN := 70.0
+## An attack begun within reach follows a pilot backing away this much farther.
+const FOLLOW := 120.0
+## Seconds a pilot's present change of speed is expected to continue.
+const SURGE := 0.5
 ## Seconds a charge that struck solid cover leaves its ship stunned.
 const STUN := 2.5
 const FIRST_DELAY := 1.5
@@ -29,23 +35,23 @@ const UNPROVOKED := 0.25
 const FAN_SPREAD := 0.12
 ## Bosses use their long guns only against pilots outside the reach of their phases.
 const KINDS := {
-	"Scout": {"attack": CHARGE, "damage": 10.0, "wind_up": 0.9, "speed": 115.0, "reach": 300.0, "radius": 7.0, "cooldown": 6.0},
-	"Sentinel": {"attack": LANCE, "damage": 5.0, "wind_up": 1.0, "speed": 260.0, "reach": 345.0, "radius": 7.0, "cooldown": 5.5},
-	"Heavy": {"attack": FAN, "damage": 5.0, "wind_up": 1.2, "speed": 190.0, "reach": 345.0, "radius": 8.0, "cooldown": 6.0, "bolts": 3},
-	"Skirmisher": {"attack": CHARGE, "damage": 8.0, "wind_up": 0.8, "speed": 120.0, "reach": 300.0, "radius": 7.0, "cooldown": 6.0},
-	"Raider": {"attack": LANCE, "damage": 3.5, "wind_up": 0.9, "speed": 260.0, "reach": 345.0, "radius": 7.0, "cooldown": 6.0, "shots": 2},
-	"Marauder": {"attack": CHARGE, "damage": 6.0, "wind_up": 1.0, "speed": 115.0, "reach": 320.0, "radius": 9.0, "cooldown": 6.5},
-	"Warden": {"attack": FAN, "damage": 5.0, "wind_up": 1.1, "speed": 200.0, "reach": 345.0, "radius": 8.0, "cooldown": 6.0, "bolts": 3},
-	"Ravager": {"attack": CHARGE, "damage": 6.0, "wind_up": 0.9, "speed": 125.0, "reach": 320.0, "radius": 10.0, "cooldown": 6.0},
-	"Overlord": {"attack": FAN, "damage": 4.5, "wind_up": 1.1, "speed": 210.0, "reach": 350.0, "radius": 8.0, "cooldown": 5.5, "bolts": 5},
-	"Mothership": {"attack": LANCE, "damage": 4.0, "wind_up": 1.1, "speed": 260.0, "reach": 360.0, "radius": 9.0, "cooldown": 6.0, "shots": 2, "long_only": true},
-	"Spireguard": {"attack": LANCE, "damage": 5.0, "wind_up": 1.0, "speed": 260.0, "reach": 345.0, "radius": 7.0, "cooldown": 6.0},
-	"Husk": {"attack": CHARGE, "damage": 6.0, "wind_up": 0.8, "speed": 120.0, "reach": 320.0, "radius": 7.0, "cooldown": 6.0},
-	"Bulwark": {"attack": FAN, "damage": 5.0, "wind_up": 1.2, "speed": 190.0, "reach": 345.0, "radius": 8.0, "cooldown": 6.0, "bolts": 3},
-	"Siegebreaker": {"attack": FAN, "damage": 4.5, "wind_up": 1.4, "speed": 200.0, "reach": 370.0, "radius": 10.0, "cooldown": 6.0, "bolts": 5, "long_only": true},
-	"Wisp": {"attack": CHARGE, "damage": 6.0, "wind_up": 0.8, "speed": 130.0, "reach": 320.0, "radius": 7.0, "cooldown": 6.0},
-	"Veilcaster": {"attack": LANCE, "damage": 3.0, "wind_up": 1.0, "speed": 260.0, "reach": 350.0, "radius": 8.0, "cooldown": 6.0, "shots": 2},
-	"Ascendant": {"attack": LANCE, "damage": 4.0, "wind_up": 1.1, "speed": 270.0, "reach": 370.0, "radius": 9.0, "cooldown": 6.0, "shots": 3, "long_only": true},
+	"Scout": {"attack": CHARGE, "damage": 10.0, "wind_up": 0.9, "speed": 195.0, "reach": 300.0, "radius": 7.0, "cooldown": 6.0},
+	"Sentinel": {"attack": LANCE, "damage": 5.0, "wind_up": 1.0, "speed": 340.0, "reach": 345.0, "radius": 7.0, "cooldown": 5.5},
+	"Heavy": {"attack": FAN, "damage": 5.0, "wind_up": 1.2, "speed": 250.0, "reach": 345.0, "radius": 8.0, "cooldown": 6.0, "bolts": 3},
+	"Skirmisher": {"attack": CHARGE, "damage": 8.0, "wind_up": 0.8, "speed": 200.0, "reach": 300.0, "radius": 8.0, "cooldown": 6.0},
+	"Raider": {"attack": LANCE, "damage": 3.5, "wind_up": 0.9, "speed": 340.0, "reach": 345.0, "radius": 7.0, "cooldown": 6.0, "shots": 2},
+	"Marauder": {"attack": CHARGE, "damage": 6.0, "wind_up": 1.0, "speed": 215.0, "reach": 320.0, "radius": 11.0, "cooldown": 6.5},
+	"Warden": {"attack": FAN, "damage": 5.0, "wind_up": 1.1, "speed": 270.0, "reach": 345.0, "radius": 8.0, "cooldown": 6.0, "bolts": 3},
+	"Ravager": {"attack": CHARGE, "damage": 6.0, "wind_up": 0.9, "speed": 225.0, "reach": 320.0, "radius": 14.0, "cooldown": 6.0},
+	"Overlord": {"attack": FAN, "damage": 4.5, "wind_up": 1.1, "speed": 280.0, "reach": 350.0, "radius": 8.0, "cooldown": 5.5, "bolts": 5},
+	"Mothership": {"attack": LANCE, "damage": 4.0, "wind_up": 1.1, "speed": 340.0, "reach": 360.0, "radius": 9.0, "cooldown": 6.0, "shots": 2, "long_only": true},
+	"Spireguard": {"attack": LANCE, "damage": 5.0, "wind_up": 1.0, "speed": 340.0, "reach": 345.0, "radius": 7.0, "cooldown": 6.0},
+	"Husk": {"attack": CHARGE, "damage": 6.0, "wind_up": 0.8, "speed": 200.0, "reach": 320.0, "radius": 8.0, "cooldown": 6.0},
+	"Bulwark": {"attack": FAN, "damage": 5.0, "wind_up": 1.2, "speed": 250.0, "reach": 345.0, "radius": 8.0, "cooldown": 6.0, "bolts": 3},
+	"Siegebreaker": {"attack": FAN, "damage": 4.5, "wind_up": 1.4, "speed": 260.0, "reach": 370.0, "radius": 10.0, "cooldown": 6.0, "bolts": 5, "long_only": true},
+	"Wisp": {"attack": CHARGE, "damage": 6.0, "wind_up": 0.8, "speed": 210.0, "reach": 320.0, "radius": 8.0, "cooldown": 6.0},
+	"Veilcaster": {"attack": LANCE, "damage": 3.0, "wind_up": 1.0, "speed": 340.0, "reach": 350.0, "radius": 8.0, "cooldown": 6.0, "shots": 2},
+	"Ascendant": {"attack": LANCE, "damage": 4.0, "wind_up": 1.1, "speed": 350.0, "reach": 370.0, "radius": 9.0, "cooldown": 6.0, "shots": 3, "long_only": true},
 }
 
 var state := IDLE
@@ -178,12 +184,37 @@ func wind(ship: Alien, data: Dictionary) -> void:
 	report(ship, {"stage": "wind", "time": wind_up(data)})
 
 
-## Aim at where the pilot will be if it holds this course, including a steady
-## circle. Any change after the lock spoils the prediction.
+## Aim where the attack and the pilot meet if the pilot holds this course,
+## including a steady circle. Any change after the lock spoils the prediction.
 func lead(ship: Alien, pilot: Pilot, data: Dictionary) -> Vector3:
-	var offset := pilot.position - ship.position
-	var time := LOCK + offset.length() / float(data["speed"])
-	return (offset + pilot.velocity.limit_length(90.0) * time + bend * time * time * 0.5).normalized()
+	return (meeting(ship, pilot, data) - ship.position).normalized()
+
+
+func meeting(ship: Alien, pilot: Pilot, data: Dictionary) -> Vector3:
+	var point := pilot.position
+	# The flight time depends on the meeting point; a few rounds settle both.
+	for step in 6:
+		point = pilot.position + drift(pilot, LOCK + minf(ship.position.distance_to(point), float(data["reach"]) + FOLLOW) / float(data["speed"]))
+	return point
+
+
+## How far the pilot travels in `time` on its present course: a turn continues
+## as an arc, and a change of speed carries on briefly within the ship's limits.
+func drift(pilot: Pilot, time: float) -> Vector3:
+	var top := pilot.boost_speed if pilot.boosting else pilot.cruise_speed
+	var heading := pilot.velocity.limit_length(top)
+	var speed := heading.length()
+	if speed < 12.0:
+		return (heading + bend * SURGE).limit_length(top) * time
+	var along := heading / speed
+	var turn := bend.slide(along)
+	var pace := clampf(speed + bend.dot(along) * SURGE, -top, top)
+	var rate := turn.length() / speed
+	var angle := rate * time
+	if angle < 0.05:
+		return along * pace * time
+	angle = minf(angle, PI * 0.5)
+	return (along * sin(angle) + turn.normalized() * (1.0 - cos(angle))) * pace * time / angle
 
 
 func commit(ship: Alien, pilot: Pilot, data: Dictionary) -> void:
@@ -192,11 +223,12 @@ func commit(ship: Alien, pilot: Pilot, data: Dictionary) -> void:
 	struck = false
 	aim = lead(ship, pilot, data)
 	origin = ship.position
-	travel = data["reach"]
+	var span := minf(ship.position.distance_to(meeting(ship, pilot, data)) + OVERRUN, float(data["reach"]) + FOLLOW)
+	travel = maxf(span, float(data["reach"]))
 	directions = [aim]
 	match data["attack"]:
 		CHARGE:
-			travel = minf(room(ship, aim), ship.position.distance_to(pilot.position) + 70.0)
+			travel = minf(room(ship, aim), span)
 		FAN:
 			# Spread along the horizon, so climbing or diving clears every bolt.
 			var across := aim.cross(Vector3.UP if absf(aim.y) < 0.97 else Vector3.RIGHT).normalized()
@@ -227,9 +259,9 @@ func launch(ship: Alien, data: Dictionary) -> void:
 
 
 ## Distance a charge can cover along `direction` before the alien must turn home.
-## That limit is farther out while it hunts a pilot.
+## That limit is farther out while it hunts a pilot. Coasting to a stop counts.
 func room(ship: Alien, direction: Vector3) -> float:
-	var reach := ship.tether() - 25.0
+	var reach := ship.tether() - 25.0 - ship.leash_margin()
 	var offset := ship.position - ship.home_position
 	var along := offset.dot(direction)
 	return maxf(0.0, -along + sqrt(maxf(0.0, along * along + reach * reach - offset.length_squared())))
