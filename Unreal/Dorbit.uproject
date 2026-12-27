@@ -1,0 +1,18 @@
+{
+    "FileVersion": 3,
+    "EngineAssociation": "5.9",
+    "Category": "Games",
+    "Description": "Dorbit | Outpost 01 flight trial",
+    "Modules": [
+        { "Name": "Dorbit", "Type": "Runtime", "LoadingPhase": "Default" },
+        { "Name": "DorbitEditor", "Type": "Editor", "LoadingPhase": "Default" }
+    ],
+    "Plugins": [
+        { "Name": "AndroidFileServer", "Enabled": false },
+        { "Name": "AIAssistant", "Enabled": false },
+        { "Name": "ModelContextProtocol", "Enabled": false },
+        { "Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": ["Editor"] },
+        { "Name": "EditorScriptingUtilities", "Enabled": true, "TargetAllowList": ["Editor"] },
+        { "Name": "Niagara", "Enabled": true }
+    ]
+}
