@@ -7,6 +7,12 @@ const MIN_INERTIA_RATIO: float = 0.3
 const DRIVE_ACCELERATION := 115.0
 const DRIVE_BRAKING := 300.0
 const DRIVE_LOCKOUT := 5.0
+## Evasive burst: a short sideways slide on its own cooldown, paid from boost
+## energy. Counted in flight inputs, so prediction replays it exactly.
+const EVADE_GAIN := 55.0 # m/s above fitted cruise speed.
+const EVADE_TICKS := 18
+const EVADE_COOLDOWN := 150 # From the start of the burst, 2.5 s.
+const EVADE_ENERGY := 25.0
 # Servers turn remote ships toward commanded angles no faster than this. Mouse
 # easing completes ~95% of a turn in 0.2 s; 720°/s plus the allowance covers a
 # 180° flick in that time, so honest steering is not visibly delayed.
@@ -32,6 +38,9 @@ var energy: float = 100.0
 var boosting: bool = false
 var cruising := false
 var cruise_braking := false
+var evade_ticks := 0
+var evade_cooldown := 0
+var evade_shown := 0 # Cooldown last presented; a jump up means a new burst.
 var attack_locked := false # Owner snapshot of the server's outbound combat timer.
 var steering: bool = false
 var camera: Camera3D
@@ -281,6 +290,8 @@ func reset_health() -> void:
 	super.reset_health()
 	cruising = false
 	cruise_braking = false
+	evade_ticks = 0
+	evade_cooldown = 0
 	attack_locked = false
 	repair_requested = false
 	robot_repairing = false
@@ -353,9 +364,26 @@ func drive_available() -> bool:
 	return alive and not GalaxyGates.is_arena(map_id) and not attack_locked and time_since_hit >= DRIVE_LOCKOUT and time_since_attack >= DRIVE_LOCKOUT
 
 
-func fly_command(delta: float, movement: Vector3, boost: bool, cruise: bool = false) -> void:
+func evade_available() -> bool:
+	return alive and evade_cooldown == 0 and energy >= EVADE_ENERGY and not cruising and not cruise_braking
+
+
+## Slides along the held strafe direction, or to starboard without one. Forward
+## thrust never picks the direction: it leaves the ship on the line of fire.
+func start_evade(movement: Vector3, facing: Basis) -> void:
+	var side := Vector3(movement.x, movement.y, 0.0)
+	if side.length() < 0.1:
+		side = Vector3.RIGHT
+	var direction := facing * side.normalized()
+	velocity = velocity.slide(direction) + direction * (cruise_speed + EVADE_GAIN)
+	energy -= EVADE_ENERGY
+	evade_ticks = EVADE_TICKS
+	evade_cooldown = EVADE_COOLDOWN
+
+
+func fly_command(delta: float, movement: Vector3, boost: bool, cruise: bool = false, evade: bool = false) -> void:
 	apply_look(delta)
-	thrust(delta, movement, boost, global_basis, cruise)
+	thrust(delta, movement, boost, global_basis, cruise, evade)
 	present_motion(delta, movement)
 
 
@@ -373,16 +401,19 @@ func apply_look(delta: float) -> void:
 ## moves with the simulation facing, so collision contacts match on both
 ## sides; the node's previous `rotation` is restored afterwards, so the
 ## owner's view can lead the turn-limited simulation facing during flicks.
-func simulate_input(delta: float, movement: Vector3, boost: bool, facing: Vector3, cruise: bool = false) -> void:
+func simulate_input(delta: float, movement: Vector3, boost: bool, facing: Vector3, cruise: bool = false, evade: bool = false) -> void:
 	sim_rotation = bounded_turn(sim_rotation, facing, delta)
 	var view := rotation
 	rotation = sim_rotation
-	thrust(delta, movement, boost, Basis.from_euler(sim_rotation), cruise)
+	thrust(delta, movement, boost, Basis.from_euler(sim_rotation), cruise, evade)
 	rotation = view
 
 
-func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis, cruise: bool = false) -> void:
+func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis, cruise: bool = false, evade: bool = false) -> void:
 	movement = movement.limit_length()
+	evade_cooldown = maxi(0, evade_cooldown - 1)
+	if evade and evade_available():
+		start_evade(movement, facing)
 	var was_driving := cruising or cruise_braking
 	cruising = cruise and not boost and movement.length() > 0.1 and drive_available()
 	cruise_braking = was_driving and not cruising and velocity.length() > cruise_speed + 0.01
@@ -391,6 +422,11 @@ func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis, cruise:
 		energy = maxf(0.0, energy - 28.0 * delta)
 	else:
 		energy = minf(100.0, energy + 18.0 * delta)
+	if evade_ticks > 0:
+		# The burst keeps its velocity; ordinary braking recovers from it.
+		evade_ticks -= 1
+		move_and_slide()
+		return
 	var speed := boost_speed if boosting else cruise_speed
 	if cruising or cruise_braking:
 		# Shed excess drive speed before handing control back to normal flight.
@@ -416,6 +452,9 @@ func thrust(delta: float, movement: Vector3, boost: bool, facing: Basis, cruise:
 ## Cosmetic banking and boost field of view; never part of the simulation.
 func present_motion(delta: float, movement: Vector3) -> void:
 	if render_enabled:
+		if evade_cooldown > evade_shown + 30: # Reconciling moves it by a few ticks only.
+			CombatVfx.evade(self)
+		evade_shown = evade_cooldown
 		model.rotation.z = lerp_angle(model.rotation.z, -movement.limit_length().x * 0.23, delta * 5.0)
 		camera.fov = lerpf(camera.fov, BOOST_FOV if boosting or cruising else CHASE_FOV, delta * 3.0)
 

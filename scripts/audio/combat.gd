@@ -15,7 +15,10 @@ const VARIANTS := {
 	"skiff": 3, "break": 3, "keel": 3, "capital": 3,
 	"prism": 2, "forge": 2, "choir": 2, "canopy": 1,
 	"prism_core": 3, "forge_core": 3, "choir_core": 3,
+	"windup": 1, "lockon": 1, "lance": 2, "evade": 2,
 }
+## Telegraphed attacks. The warnings outrank ordinary incoming fire.
+const ATTACKS := {"attack_wind": "windup", "attack_lock": "lockon", "attack_launch": "lance"}
 
 var voices: Array[AudioStreamPlayer3D] = []
 var clips: Dictionary[String, AudioStream] = {}
@@ -122,6 +125,11 @@ func play(cue: String, location: Vector3, context: Dictionary = {}) -> void:
 			priority = 6.0 if close_blast else 4.0
 		"rocket_miss":
 			family = "miss"
+		"attack_wind", "attack_lock", "attack_launch":
+			family = ATTACKS[cue]
+			priority = 6.5 if threat else 1.5
+		"evade":
+			priority = 3.0
 		"destruction":
 			var diameter := maxf(context.get("diameter", 10.0), 1.0)
 			family = wreck_body(diameter)

@@ -105,6 +105,7 @@ func interceptor() -> void:
 
 func perimeter() -> void:
 	var heavy := spawn("Heavy", 4)
+	heavy.attack.cooldown = INF # Movement only; a wind-up would hold it still.
 	pilot.position = heavy.position + Vector3.FORWARD * 210
 	for tick in 600:
 		heavy.fly(DT, pilot, Vector3.ZERO)
@@ -189,6 +190,7 @@ func pursuit() -> void:
 		arena.map_rosters[pilot.map_id].clear()
 		var enemy := spawn(kind, 8)
 		var stats := enemy.tuning()
+		enemy.attack.cooldown = INF # Aiming stops the ship; alien_attacks_test covers that.
 		enemy.max_hull = 1000000.0
 		enemy.hull = enemy.max_hull
 		pilot.position = enemy.position + Vector3.FORWARD * (float(stats["detection"]) - 5.0)
