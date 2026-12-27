@@ -121,7 +121,7 @@ static func apply(world: WorldEnvironment, sun: DirectionalLight3D, preferences:
 	environment.ssil_enabled = full and preferences.ssil
 	environment.ssr_enabled = full and preferences.ssr
 	environment.volumetric_fog_enabled = full and preferences.volumetric_fog
-	environment.adjustment_color_correction = grade_lut(full, preferences.color_grade)
+	apply_grade(world, preferences)
 	if full:
 		# Half-size medium-quality passes at every level. Full-size high quality
 		# made Ultra much slower with no difference visible in the gallery.
@@ -222,13 +222,19 @@ static func preview_msaa(viewport: Viewport) -> Viewport.MSAA:
 	return viewport.msaa_3d
 
 
+static func apply_grade(world: WorldEnvironment, preferences: GameSettings) -> void:
+	var sector := world.get_parent() as Sector
+	var ash := not cinematic() and sector != null and sector.map_id == 3
+	world.environment.adjustment_color_correction = grade_lut(cinematic(), preferences.color_grade, ash)
+
+
 ## The colour-correction LUT for a renderer, or null when it would be identity.
 ## Cinematic applies only the optional split-tone grade; Compatibility always
 ## applies its parity curves after it. Built once in code; no LUT file ships.
-static func grade_lut(full: bool, split_tone: bool) -> ImageTexture3D:
+static func grade_lut(full: bool, split_tone: bool, ash := false) -> ImageTexture3D:
 	if full and not split_tone:
 		return null
-	var key := "%s-%s" % [full, split_tone]
+	var key := "%s-%s-%s" % [full, split_tone, ash]
 	if _luts.has(key):
 		return _luts[key]
 	var layers: Array[Image] = []
@@ -241,7 +247,7 @@ static func grade_lut(full: bool, split_tone: bool) -> ImageTexture3D:
 				if split_tone:
 					color = grade(color)
 				if not full:
-					color = compatibility_parity(color)
+					color = compatibility_parity(color, ash)
 				image.set_pixel(r, g, color)
 		layers.append(image)
 	var lut := ImageTexture3D.new()
@@ -254,7 +260,7 @@ static func grade_lut(full: bool, split_tone: bool) -> ImageTexture3D:
 ## view. Applied alone they also lifted blue into every dark warm pixel, so
 ## brown asteroids read grey and the red alien hull salmon. Preserve the hue
 ## of warm colours and neutral paint while retaining the lift in deep space.
-static func compatibility_parity(color: Color) -> Color:
+static func compatibility_parity(color: Color, ash := false) -> Color:
 	var curved := Color()
 	for channel in 3:
 		curved[channel] = parity_curve(channel, color[channel])
@@ -266,6 +272,9 @@ static func compatibility_parity(color: Color) -> Color:
 		lifted += parity_curve(channel, luma) * [0.2126, 0.7152, 0.0722][channel]
 	var held := Color(color.r, color.g, color.b) * (lifted / luma)
 	held = Color(clampf(held.r, 0.0, 1.0), clampf(held.g, 0.0, 1.0), clampf(held.b, 0.0, 1.0))
+	# Frontier needs the same luminance lift without the blue nebula's navy shadows.
+	if ash:
+		return held
 	var peak := maxf(color.r, maxf(color.g, color.b))
 	# Blend across cool hues. A narrow ramp through grey turns subtle changes
 	# in the deck texture into blue bands as the bay lighting falls off.

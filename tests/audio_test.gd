@@ -214,7 +214,7 @@ func check_audio_keyboard() -> void:
 	# The saved profile started muted. Leave it unmuted just for the preview.
 	await tap_key(KEY_TAB)
 	var preview := root.gui_get_focus_owner()
-	check(preview is Button and preview.text == "Test sound" and page.get_global_rect().encloses(preview.get_global_rect()), "Test sound is visible and keyboard accessible")
+	check(preview is Button and preview.text == "TEST SOUND" and page.get_global_rect().encloses(preview.get_global_rect()), "TEST SOUND is visible and keyboard accessible")
 	await tap_key(KEY_ENTER)
 	check(sector.audio.last_played.has("ui_confirm"), "Enter plays the preview")
 	menu.mute.button_pressed = true
@@ -347,7 +347,7 @@ func check_contacts(audio: FeedbackAudio) -> void:
 	check(not space.contact.playing, "A removed contact no longer discloses its position")
 	source.show()
 	var layers := {}
-	for map in 7:
+	for map: int in SectorMaps.MAPS:
 		space._change_map(map)
 		space.station_level = 0.0
 		space._region(1.0, 0.0)
@@ -355,5 +355,5 @@ func check_contacts(audio: FeedbackAudio) -> void:
 		space._region(1.0, 80.0)
 		layers[space.layer.stream.resource_path] = true
 		check(space.layer.playing and space.layer.stream.loop and space.layer.stream.get_length() > 35.0 and space.layer.pitch_scale > pitch, "Independent regional motion survives between calls")
-	check(layers.size() == 7, "Each sector has a different second layer")
+	check(layers.size() == SectorMaps.MAPS.size(), "Each sector has a different second layer")
 	space._change_map(sector.map_id)

@@ -108,6 +108,8 @@ func run() -> void:
 			check(view.encloses(module), "%s is fully visible at %s" % [id, shape])
 			check(module.has_point(end), "%s leader ends on its module at %s" % [id, shape])
 			check(view.grow(-2).encloses(label), "%s label stays inside the page at %s" % [id, shape])
+			for line: Label in button.find_children("*", "Label", true, false):
+				check(button.get_global_rect().grow(1).encloses(line.get_global_rect()), "%s text fits its plate at %s" % [id, shape])
 			var start: Vector2 = menu.art.connectors.get(id, Vector2.INF)
 			check(label.grow(1).has_point(start), "%s leader starts at its label at %s" % [id, shape])
 			check(start.distance_to(end) < 0.3 * art.size.x, "%s label sits beside its module at %s" % [id, shape])

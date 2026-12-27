@@ -86,14 +86,14 @@ func check_bindings() -> void:
 		check(G.valid(action, G.DEFAULTS[action]) and not used.has(G.DEFAULTS[action]), "%s has its own default button" % action)
 		used[G.DEFAULTS[action]] = true
 		check(action in G.actions(), "%s is offered in Settings" % action)
-	check(not used.has(JOY_BUTTON_RIGHT_STICK), "R3 stays free for an evasive move")
+	check(pads.code_for("evade") == JOY_BUTTON_RIGHT_STICK and pads.label("evade") == "R3", "R3 fires the evasive burst")
 	check(pads.label("repair") == "LB+X" and pads.label("forward") == "LS ↑" and pads.label("pause_game") == "Start", "Labels name chords, sticks and the menu button")
 	check(pads.action_for(JOY_BUTTON_X, false) == "rocket" and pads.action_for(JOY_BUTTON_X, true) == "repair", "The second-function button selects the chord")
 	check(pads.action_for(JOY_BUTTON_LEFT_STICK, true) == "cruise", "A button without a chord keeps its function")
 	check(pads.rebind("rocket", JOY_BUTTON_Y) and pads.code_for("launcher") == JOY_BUTTON_X, "An occupied button swaps")
 	check(not pads.rebind("rocket", JOY_BUTTON_START) and not pads.rebind("rocket", JOY_BUTTON_LEFT_SHOULDER), "Start and the second-function button are reserved")
 	check(pads.rebind(G.SHIFT, JOY_BUTTON_RIGHT_SHOULDER) and pads.code_for("cycle_target") == JOY_BUTTON_LEFT_SHOULDER and pads.code_for("select_target") == G.CHORD + JOY_BUTTON_LEFT_SHOULDER, "Moving the second-function button keeps every chord reachable")
-	check(pads.rebind("repair", JOY_BUTTON_RIGHT_STICK), "A free button takes an action")
+	check(pads.rebind("repair", JOY_BUTTON_MISC1), "A free button takes an action")
 	pads.sensitivity = 1.65
 	pads.dead_zone = 0.22
 	pads.invert_y = true
@@ -135,7 +135,7 @@ func check_console() -> void:
 	await check_equipment()
 	await tap(JOY_BUTTON_B)
 	check(menu.home.visible, "B returns to Overview")
-	for page: String in ["hangar", "quests", "shop", "cargo", "refining", "skylab", "research", "gates", "settings"]:
+	for page: String in ["hangar", "shop", "cargo", "refining", "skylab", "research", "quests", "gates", "settings"]:
 		await tap(JOY_BUTTON_RIGHT_SHOULDER)
 		check(menu.selected_page == page and menu.page_node(page).is_visible_in_tree(), "RB opens %s" % page)
 		await tap(JOY_BUTTON_DPAD_RIGHT)
@@ -231,7 +231,7 @@ func check_rebinding() -> void:
 	await tap(JOY_BUTTON_A)
 	await tap(JOY_BUTTON_START)
 	check(card.pending.is_empty() and sector.settings.gamepad.code_for("repair") == G.DEFAULTS["repair"], "Start cancels a rebind")
-	check(menu.binding_buttons["fire"].text == "Space", "The keyboard list keeps showing keys")
+	check(menu.binding_buttons["fire"].text == "SPACE", "The keyboard list keeps showing keys")
 	navigation.focus(menu.binding_buttons["fire"])
 	await tap(JOY_BUTTON_A)
 	check(menu.pending_action == "fire", "A can start a keyboard rebind")
@@ -324,6 +324,7 @@ func check_flight() -> void:
 	await tap(JOY_BUTTON_LEFT_STICK)
 	await axis(JOY_AXIS_LEFT_Y, 0.0)
 	check(await wait_for(func() -> bool: return not sector.read_cruise(), 3.0), "Letting go of the stick ends cruise")
+	await check_evade()
 	await check_combat()
 	# Prompts follow the device used last.
 	check(GameSettings.binding_text("fire") == "RT" and sector.hud.navigation.map_button.text == "Map", "Prompts show controller buttons")
@@ -332,6 +333,18 @@ func check_flight() -> void:
 	check(not GamepadInput.active and GameSettings.binding_text("fire") == "Space" and cursor(Input.MOUSE_MODE_VISIBLE), "A key switches prompts back and shows the cursor")
 	check(sector.hud.navigation.map_button.text == "Map [M]", "Fixed captions switch back too")
 	check(ship.read_movement() == Vector3.ZERO, "An idle controller adds no thrust")
+
+
+func check_evade() -> void:
+	var ship := sector.player
+	check(await wait_for(ship.evade_available, 6.0), "The burst is ready")
+	await axis(JOY_AXIS_LEFT_X, -0.7)
+	await create_timer(0.2).timeout
+	var side := ship.global_basis.x
+	await tap(JOY_BUTTON_RIGHT_STICK)
+	check(await wait_for(func() -> bool: return ship.evade_cooldown > 0, 2.0), "R3 fires the evasive burst")
+	check(ship.velocity.dot(side) < -20.0, "The burst follows the left stick: %.0f m/s" % ship.velocity.dot(side))
+	await axis(JOY_AXIS_LEFT_X, 0.0)
 
 
 func check_combat() -> void:

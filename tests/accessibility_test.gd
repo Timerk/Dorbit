@@ -175,10 +175,7 @@ func check_flight() -> void:
 	var flying := await wait_for(func() -> bool: return not sector.preflight and not sector.main_menu.visible and not sector.paused, 40.0)
 	check(flying, "The pilot launches")
 	var hud := sector.hud
-	var kinds := {}
-	for color: Color in contact_colors("alien"):
-		kinds[color] = true
-	check(kinds.size() > 1, "Aliens keep their own colours by default")
+	check(not contact_colors("alien").is_empty() and contact_colors("alien").all(func(color: Color): return color == FlightHud.RED), "Hostiles match the red legend by default")
 	set_options(1, true)
 	check(contact_colors("alien").all(func(color: Color): return color == FlightHud.RED), "A palette gives hostiles one colour on the radar and map")
 	check(contact_colors("gate").all(func(color: Color): return color == FlightHud.GREEN), "and gates another")
@@ -187,6 +184,7 @@ func check_flight() -> void:
 	check(HudPalette.marker_role(enemy, enemy.position, FlightHud.RED) == "hostile" and HudPalette.marker_role(sector.player, Vector3.ZERO, FlightHud.CYAN) == "friend"
 		and HudPalette.marker_role(null, Sector.STATION_POSITION, FlightHud.GREEN) == "base" and HudPalette.marker_role(null, Vector3.ONE, FlightHud.GOLD) == "goal"
 		and HudPalette.marker_role(null, Vector3.ONE, FlightHud.RED) == "warning" and HudPalette.marker_role(null, Vector3.ONE, FlightHud.GREEN) == "gate", "Each marker has its role's shape")
+	check(HudPalette.contact_kind({"key": "alien1", "ship": enemy}) == ("heavy" if HudPalette.heavy(enemy.kind) else "hostile") and HudPalette.heavy("Heavy") and HudPalette.heavy("Mothership") and not HudPalette.heavy("Scout"), "The toughest class of each sector takes the heavy shape")
 	set_options(0, false)
 	var width := hud.context_width()
 	var warning := hud.boundary_rect(100.0)

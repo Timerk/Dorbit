@@ -111,6 +111,7 @@ var passable: Array[ShaderMaterial] = []
 var lamps: Array[OmniLight3D] = []
 var sheets: MultiMeshInstance3D
 var focus := Vector4.ZERO
+var passage := RockSolid.Passage.new()
 var adopted := false
 
 
@@ -182,6 +183,8 @@ static func surface(rock: String, solid: bool) -> ShaderMaterial:
 		finish.shader = preload("res://shaders/basalt.gdshader") if solid else preload("res://shaders/basalt_passable.gdshader")
 		finish.set_shader_parameter("relief", load(ART + rock + "-normal.webp"))
 		finish.set_shader_parameter("wear", load(ART + rock + "-mask.webp"))
+		if not solid:
+			RockSolid.fit(finish, body(rock))
 		_surfaces[key] = finish
 	return _surfaces[key]
 
@@ -308,6 +311,7 @@ func open_up(eye: Vector3) -> void:
 		if not near and focus.w > 0.0:
 			var aim := Vector3(focus.x, focus.y, focus.z)
 			near = middle.distance_to(Geometry3D.get_closest_point_to_segment(middle, eye, aim)) < reaches[i] + 20.0
+		near = near or passage.open.has(rock)
 		# Deep in the haze a bank reads by outline and light alone.
 		var finish := rubble(false) if middle.distance_to(eye) - reaches[i] > HAZED else surface(rock.get_meta("rock"), not near)
 		if rock.material_override != finish:
@@ -465,6 +469,7 @@ func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		open_up(camera.global_position)
+		passage.follow(rocks, camera.global_transform, delta, passable)
 	if settings and settings.reduce_motion:
 		return
 	if not adopted:

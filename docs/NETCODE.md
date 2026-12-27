@@ -80,8 +80,8 @@ sequenceDiagram
 ### Inputs: client to server
 
 [`FlightInput`](../scripts/flight_input.gd) packs one input per 60 Hz client
-tick: a sequence number, the client tick, movement on three axes, boost, and
-the requested yaw and pitch. Movement and facing are quantized before the
+tick: a sequence number, the client tick, movement on three axes, flags for
+boost, cruise and the evasive burst, and the requested yaw and pitch. Movement and facing are quantized before the
 client predicts with them, so client and server simulate the same numbers.
 
 The client sends a packet every second tick (30 per second). Each packet
@@ -109,6 +109,11 @@ The server never accepts a position or velocity from a client. Facing changes
 are limited to 720° per second, and every input packet names the ship's
 life, so an input from before a respawn cannot steer the new ship.
 
+A press of the evade key stays set for seven inputs. A dropped or skipped input
+therefore cannot swallow it, and a press just before the burst is ready still
+counts. The server starts at most one burst, because the first one begins the
+cooldown.
+
 ### Prediction and reconciliation: the local ship
 
 [`FlightPrediction`](../scripts/flight_prediction.gd) simulates each input
@@ -119,8 +124,8 @@ Each snapshot tells its owner which input sequence the server applied last.
 When one arrives, the client:
 
 1. drops every input up to that sequence;
-2. resets the ship's position, velocity, energy, facing and turn budget to the
-   server's values;
+2. resets the ship's position, velocity, energy, facing, turn budget and
+   evasive-burst counters to the server's values;
 3. replays the remaining inputs in the same physics tick.
 
 If client and server simulated the same inputs, the replay lands exactly where
@@ -131,10 +136,32 @@ constant, hiding 95% of a correction in about 0.36 s. Corrections over 10 m
 snap instead. The camera's view direction is never replayed, so mouse
 steering stays immediate.
 
+The evasive burst runs inside the same step. Its duration and cooldown count
+inputs instead of seconds, and the owner's snapshot entry carries both as one
+byte each, so a replay restarts or continues a burst exactly.
+
 In practice the replay matches the server to within float rounding. The
 corrections that remain come from the input buffer policy: a starved tick or
 a catch-up drop shifts the server by one tick of motion, 0.5–1.4 m at cruise
 speed.
+
+### Telegraphed attacks: a shared timeline
+
+An alien's wind-up, lock, launch and hits run only on the server. It announces
+the wind-up, the lock (origin, committed directions and range), a cancellation,
+and each bolt that hits or is blocked, in reliable `show_attack` messages that
+carry the server tick. [`AttackWarning`](../scripts/attack_warning.gd) draws the
+rest from those numbers. Nothing on a client tests for a hit.
+
+The local ship is drawn ahead of the server by its unacknowledged inputs, so a
+bolt drawn at its last known server position would seem to pass before it hits.
+Warnings instead run on the local ship's timeline: each stage starts at an age
+of `predicted_tick() - tick`. A bolt then reaches the ship as drawn when the
+server compares that same input with that same bolt. The cost is warning time.
+A pilot loses about one round trip plus the input buffer from the 0.4 s lock,
+then still has the bolt's flight. At 150 ms and 180 m that leaves a lance about
+0.9 s from the first sight of the line. A charging alien is drawn 100 ms in the past like any
+other, so the glow marking its front runs ahead of its model.
 
 ### Interpolation: everyone else
 

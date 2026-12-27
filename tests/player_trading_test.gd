@@ -335,7 +335,7 @@ func run() -> void:
 	var menu := left.equipment_menu.trade_menu
 	await settle(.1)
 	check(menu.visible and menu.shade.visible, "Hangar opens a modal trade window through real mouse input")
-	check((menu.own_items.get_child(0) as CheckButton).text == "Quartermaster Ammo Controller / Auto off / Pulse III", "Trade displays the item and configured ammo names for saved model and ammo keys")
+	check((menu.own_items.get_child(0) as CheckButton).accessibility_name == "Quartermaster Ammo Controller / Auto off / Pulse III", "Trade displays the item and configured ammo names for saved model and ammo keys")
 	for index in range(12):
 		var tab := InputEventKey.new()
 		tab.keycode = KEY_TAB
@@ -352,6 +352,7 @@ func run() -> void:
 		await capture(left, "player-trade-%d" % dimensions.x)
 	var toggle := menu.own_items.get_child(1) as CheckButton
 	await click(left, toggle)
+	check(menu.own_status.text == "UNSENT" and menu.own_total.text == menu.offer_total(menu.selected.size(), int(menu.credits.value)), "Trade totals track unsent local selections")
 	check(menu.dirty and menu.confirm_button.disabled, "Unsent item edits block confirmation")
 	await click(left, toggle)
 	await click(left, menu.update_button)
@@ -412,7 +413,12 @@ func run() -> void:
 	server.session.ships[bid].position += Vector3(1000, 0, 0)
 	server.session.combat.trading.tick()
 	await wait_until(trades_synced.bind(server))
-	check(a.trade_state.is_empty() and b.trade_state.is_empty(), "Leaving station range cancels the trade for both pilots")
+	check(not a.trade_state.is_empty() and not b.trade_state.is_empty(), "A trade continues when a pilot leaves the station")
+	server.session.ships[bid].alive = false
+	server.session.combat.trading.tick()
+	await wait_until(trades_synced.bind(server))
+	check(a.trade_state.is_empty() and b.trade_state.is_empty(), "Losing a ship cancels the trade for both pilots")
+	server.session.ships[bid].alive = true
 	server.session.ships[bid].position = Sector.SPAWN_POSITION
 	await begin_trade(left, right)
 	server.session.combat.records[bid]["life"] += 1

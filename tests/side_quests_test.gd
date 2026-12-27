@@ -195,7 +195,7 @@ func alongside(server: Sector, pilot: Sector) -> void:
 	check(board.side.visible and board.side.action.is_visible_in_tree() and not board.story_view, "The board opens on the tracked side quest")
 	board.show_story()
 	check(not board.side.visible and not board.side.action.visible and board.story_choices[3].visible
-		and board.contract_objective.text == Story.objective(pilot.story_state(), 0.0), "The Story tab still shows the current mission")
+		and board.contract_objective.text == Story.current(pilot.story_state()).objective and board.objective_state.text == "1 / %d" % Story.current(pilot.story_state()).required, "The Story tab still shows the current mission")
 	board.filter_contracts(true)
 	check(not board.story_view and board.contract_choices.scout.visible and board.contract_abandon.visible
 		and not board.contract_empty.visible and not board.side.rows[0].visible, "My hunts lists only the accepted hunt")

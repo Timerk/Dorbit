@@ -22,13 +22,11 @@ const DEFAULT_DEAD_ZONE := 0.15
 const STICKS := {
 	"forward": "LS ↑", "backward": "LS ↓", "strafe_left": "LS ←", "strafe_right": "LS →", "steer": "RS",
 }
-## The right stick click (R3) is left free on purpose for an evasive move:
-## add its action here with JOY_BUTTON_RIGHT_STICK once GameSettings has one.
 const DEFAULTS := {
 	SHIFT: JOY_BUTTON_LEFT_SHOULDER,
 	"fire": RIGHT_TRIGGER, "boost": LEFT_TRIGGER, "cycle_target": JOY_BUTTON_RIGHT_SHOULDER,
 	"move_up": JOY_BUTTON_A, "move_down": JOY_BUTTON_B, "rocket": JOY_BUTTON_X, "launcher": JOY_BUTTON_Y,
-	"cruise": JOY_BUTTON_LEFT_STICK, "sector_map": JOY_BUTTON_BACK,
+	"cruise": JOY_BUTTON_LEFT_STICK, "evade": JOY_BUTTON_RIGHT_STICK, "sector_map": JOY_BUTTON_BACK,
 	"quickslot_1": JOY_BUTTON_DPAD_UP, "quickslot_2": JOY_BUTTON_DPAD_RIGHT,
 	"quickslot_3": JOY_BUTTON_DPAD_DOWN, "quickslot_4": JOY_BUTTON_DPAD_LEFT,
 	"jump_gate": CHORD + JOY_BUTTON_A, "relay_jump": CHORD + JOY_BUTTON_B,

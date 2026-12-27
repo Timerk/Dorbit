@@ -185,7 +185,7 @@ func run() -> void:
 	root.size = Vector2i(960, 600)
 	await process_frame
 	await process_frame
-	check(hud.size.is_equal_approx(Vector2(1440, 900)) and hud.navigation.plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.navigation.guidance_rect())), "Stretched to 960 x 600, plates keep the cards' UI rects")
+	check(hud.size.is_equal_approx(Vector2(960, 600)) and hud.navigation.plates.drawn().any(func(rect: Rect2): return rect.is_equal_approx(hud.navigation.guidance_rect())), "Stretched to 960 x 600, plates keep the cards' UI rects")
 	check(HudPlates.material.shader.code.contains("MODEL_MATRIX"), "The plate shader measures its rect in UI units")
 	# Check the default desktop canvas as well as native capture canvases.
 	# The intermediate 115% step used to put the slots over the chase hull.
@@ -240,7 +240,7 @@ func run() -> void:
 				check(hull.has_area() and not hud.ammo_bar.get_rect().intersects(hull.grow(6)), "Quickslots clear the player hull at %s" % label)
 				if hud.size.y < 740 and hud.ammo_bar.size.y > 100:
 					check(hud.ammo_bar.get_rect().end.y >= hud.size.y - 20, "Wrapped slots use the bottom gap at %s" % label)
-				var keys := hud.ammo_bar.tiles.all(func(tile: QuickslotTile): return tile.key_label.size.x > 0.0 and tile.get_global_rect().grow(0.01).encloses(tile.key_label.get_global_rect()))
+				var keys := hud.ammo_bar.tiles.all(func(tile: QuickslotTile): return not tile.visible or tile.key_label.size.x > 0.0 and tile.get_global_rect().grow(0.01).encloses(tile.key_label.get_global_rect()))
 				check(keys, "Quickslot keys stay visible inside their tiles at %s" % label)
 	sector.settings.hud_scale = HudScale.AUTO
 	root.size = native
@@ -392,6 +392,7 @@ func check_scale() -> void:
 	# Harnesses that make the UI base the window size keep 1:1 units at Auto.
 	check(is_equal_approx(HudScale.layer_scale(Vector2(2560, 1440), 1.0, HudScale.AUTO, 1440), 1.0), "A 1:1 UI base keeps Auto at 1.0")
 	check(is_equal_approx(HudScale.layer_scale(Vector2(960, 600), 1.0), 1.0), "Auto never shrinks a small window's HUD below its stretch")
+	check(is_equal_approx(HudScale.layer_scale(Vector2(960, 600), 960.0 / 1440.0), 1.5), "A small stretched window keeps one screen pixel per HUD unit")
 	# Growth stops where the HUD would get less than 960 x 600 units of room.
 	check(is_equal_approx(HudScale.layer_scale(Vector2(1280, 720), 1.0, 1.3, 720), 1.2), "Large steps stop at the minimum HUD area")
 	check(is_equal_approx(HudScale.layer_scale(Vector2(1920, 1080), 1.2, 0.8), 0.8), "Small steps shrink the HUD")
@@ -712,6 +713,11 @@ func check_contact_opacity(hud: FlightHud) -> void:
 
 
 func check_contact_captions(hud: FlightHud) -> void:
+	# Both off-screen channel markers need the entire padded caption to fit.
+	var bounds := hud.caption_bounds()
+	for x in [0.0, hud.size.x - 116.0]:
+		var edge := hud.caption_rect(Rect2(x, 328, 128, 26), true)
+		check(edge.has_area() and bounds.encloses(edge), "An edge arrow keeps its caption within the horizontal margins")
 	# The Scout 3 caption normally falls across the gate bracket at 1440p.
 	var scout := Rect2(600, 300, 24, 24)
 	var gate := Rect2(594, 341, 24, 24)

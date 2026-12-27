@@ -58,6 +58,12 @@ func run() -> void:
 	await process_frame
 	check(nav.overview.visible and nav.tabs.current_tab == 2, "Journal opens from flight")
 	var journal := nav.journal
+	# The keys the page names: arrows walk the records and Enter opens one.
+	for row in Expedition.HUB:
+		await press("ui_up")
+	await press("ui_accept")
+	check(journal.rows[0].has_focus() and journal.current == 0, "Arrows and Enter open a journal record")
+	await press("ui_down")
 	journal.rows[0].pressed.emit()
 	await process_frame
 	check(not journal.rows[0].disabled and journal.rows[1].disabled, "One lead available at launch")
@@ -127,7 +133,7 @@ func run() -> void:
 			if map == 2:
 				focus.y -= 181
 			var approach: Vector3 = [Vector3(190, 185, 825), Vector3(280, 214, 660),
-				Vector3(-399, 209, 548), Vector3(220, 124, 690)][map]
+				Vector3(-399, 209, 548), Vector3(220, 124, 690), Vector3(380, 200, 1550)][ExpeditionSites.ledger_slot(map)]
 			client.player.position = focus + approach
 			client.player.look_at(focus)
 			client.player.sim_rotation = client.player.rotation

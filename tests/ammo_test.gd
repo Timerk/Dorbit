@@ -41,7 +41,7 @@ func run() -> void:
 		await station_reply(client, sequence, "buy_ammo", kind + ":2")
 		check(remote.ammo[kind] == before + 200 and client.credits == credits - int(Ammunition.TYPES[kind]["price"]) * 2, "Duplicate ammo purchase cannot charge or grant again")
 	shop.select_model("x4")
-	check(shop.buys["x4"].disabled and shop.price.text == "Not for sale", "x4 remains a special reward, unavailable in the shop")
+	check(shop.buys["x4"].disabled and not shop.purchase_controls.visible and shop.availability.text.contains("Galaxy Gate"), "x4 remains a special reward, unavailable in the shop")
 	var before := store.pilots.duplicate(true)
 	for subject: String in ["x4:1", "x0:1", "x1:0", "x1:-1", "x1:10001", "x1:100000", "x1:1.5", "x1:", "x1:1:2", "x2:999"]:
 		await station_reply(client, int(combat.inventory["revision"]) + 1, "buy_ammo", subject)
@@ -131,10 +131,11 @@ func run() -> void:
 	enemy.position = remote.position + Vector3(0, 0, -50)
 	await physics_frame
 	check(not remote.try_fire(enemy) and remote.ammo == ammo_before, "Station protection spends no ammo")
-	# Purchases still require station range even when the shop can be opened in flight.
+	# The shop sells anywhere in flight.
 	remote.position = Vector3(0, 200, 0)
 	await station_reply(client, int(combat.inventory["revision"]) + 1, "buy_ammo", "x1:1", "", "", int(remote.get_meta("life", 0)))
-	check(remote.ammo == ammo_before, "Out-of-station purchase is rejected")
+	ammo_before["x1"] += Ammunition.BATCH_SIZE
+	check(remote.ammo == ammo_before, "Ammunition can be bought away from the station")
 	await replicate(server)
 	for kind: String in Ammunition.TYPES:
 		await click(client, client.hud.ammo_bar.buttons[kind])
@@ -157,7 +158,7 @@ func run() -> void:
 		client.get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		await settle()
 		var bar := client.hud.ammo_bar.get_rect()
-		check(client.hud.ammo_bar.counts["x4"].get_theme_color("font_color") == FlightHud.RED and client.hud.ammo_bar.buttons["x4"].get_tooltip(Vector2.ZERO).contains("4 rounds per volley"), "HUD marks an incomplete volley and explains the fitted round cost")
+		check(client.hud.ammo_bar.counts["x4"].get_theme_color("font_color") == QuickslotTile.SPENT and client.hud.ammo_bar.buttons["x4"].get_tooltip(Vector2.ZERO).contains("4 rounds per volley"), "HUD marks an incomplete volley and explains the fitted round cost")
 		check(not bar.intersects(client.hud.navigation.guidance_rect()) and not bar.intersects(client.hud.ship_rect()) and not bar.intersects(client.hud.target_rect()), "Ammo bar clears other HUD panels at %s" % dimensions)
 		var hud := client.hud
 		check(absf(bar.get_center().x - hud.size.x * 0.5) < 1 and bar.end.y <= hud.size.y - 16

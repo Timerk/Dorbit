@@ -23,30 +23,27 @@ func _init(owner_menu: SettingsMenu, rows: VBoxContainer) -> void:
 	menu = owner_menu
 	var section := menu.section(rows, "CONTROLLER")
 	card = section.get_parent().get_parent()
-	sensitivity_label = slider_row(section, GamepadBindings.SENSITIVITY_RANGE, 0.05)
-	sensitivity = sensitivity_label.get_parent().get_child(1)
-	sensitivity.accessibility_name = "Steering sensitivity"
+	sensitivity = slider(section, "Steering sensitivity", "Adjust how fast the ship turns at full stick.", GamepadBindings.SENSITIVITY_RANGE, 0.05)
+	sensitivity_label = menu.slider_values[sensitivity]
 	sensitivity.value_changed.connect(func(value: float):
 		bindings().sensitivity = value
 		save())
-	dead_zone_label = slider_row(section, GamepadBindings.DEAD_ZONE_RANGE, 0.01)
-	dead_zone = dead_zone_label.get_parent().get_child(1)
-	dead_zone.accessibility_name = "Stick dead zone"
-	dead_zone.tooltip_text = "Raise this if the ship turns or drifts while you are not touching the sticks."
+	dead_zone = slider(section, "Stick dead zone", "Raise this if the ship drifts while you are not touching the sticks.", GamepadBindings.DEAD_ZONE_RANGE, 0.01)
+	dead_zone_label = menu.slider_values[dead_zone]
 	dead_zone.value_changed.connect(func(value: float):
 		bindings().dead_zone = value
 		save())
 	invert_y = menu.checkbox(section, "Invert vertical steering", func(value: bool):
 		bindings().invert_y = value
 		save())
-	help = menu.label(section, "", 14)
+	help = StationUi.text(section, "", 17, StationUi.MUTED)
 	var columns := menu.binding_grid(section)
 	var flight := column(columns)
 	var systems := column(columns)
 	var slots := menu.binding_grid(section)
 	for action: String in GamepadBindings.actions():
 		add_binding(slots if action.begins_with("quickslot_") else (flight if action in FLIGHT else systems), action)
-	status = menu.label(section, "", 14)
+	status = StationUi.text(section, "", 17, StationUi.AMBER)
 	status.hide()
 	menu.panel.visibility_changed.connect(cancel)
 	menu.tabs.tab_changed.connect(func(_tab: int): cancel())
@@ -59,36 +56,30 @@ func bindings() -> GamepadBindings:
 func column(parent: Container) -> VBoxContainer:
 	var result := VBoxContainer.new()
 	result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	result.add_theme_constant_override("separation", 8)
+	result.add_theme_constant_override("separation", 3)
 	parent.add_child(result)
 	return result
 
 
-func slider_row(parent: VBoxContainer, limits: Vector2, step: float) -> Label:
-	var row := HBoxContainer.new()
-	parent.add_child(row)
-	var caption := menu.label(row, "")
-	caption.custom_minimum_size.x = 300
-	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var slider := HSlider.new()
-	slider.min_value = limits.x
-	slider.max_value = limits.y
-	slider.step = step
-	slider.custom_minimum_size.y = 36
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(slider)
-	return caption
+func slider(parent: VBoxContainer, title: String, note: String, limits: Vector2, step: float) -> HSlider:
+	var result := menu.slider_row(parent, title, note)
+	result.min_value = limits.x
+	result.max_value = limits.y
+	result.step = step
+	return result
 
 
 func add_binding(group: Container, action: String) -> void:
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	group.add_child(row)
-	var caption := menu.label(row, GamepadBindings.caption(action))
+	var caption := StationUi.text(row, GamepadBindings.caption(action), 18)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var binding := menu.button(row, "", func(): begin(action))
+	binding.accessibility_name = GamepadBindings.caption(action)
 	binding.custom_minimum_size.x = 150
+	StationUi.inspection_cursor(binding)
 	binding.add_theme_font_override("font", StationUi.BOLD)
 	buttons[action] = binding
 
@@ -101,9 +92,9 @@ func save() -> void:
 func sync() -> void:
 	var current := bindings()
 	sensitivity.set_value_no_signal(current.sensitivity)
-	sensitivity_label.text = "Steering sensitivity  /  %.2fx" % current.sensitivity
+	sensitivity_label.text = "%.2fx" % current.sensitivity
 	dead_zone.set_value_no_signal(current.dead_zone)
-	dead_zone_label.text = "Stick dead zone  /  %d%%" % roundi(current.dead_zone * 100)
+	dead_zone_label.text = "%d%%" % roundi(current.dead_zone * 100)
 	invert_y.set_pressed_no_signal(current.invert_y)
 	help.text = HELP % current.label(GamepadBindings.SHIFT)
 	for action: String in buttons:

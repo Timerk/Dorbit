@@ -70,7 +70,7 @@ Downloading an artifact from the validation workflow does not deploy its server.
 
 1. Hold right mouse and move the mouse to steer. Use W/S for forward/backward movement, A/D to strafe, and Q/E to descend/rise.
 2. Start with an amber Scout near the station approach. Tab selects the on-screen alien closest to the mouse cursor, or screen center while steering; left click selects the ship under the pointer. The lock persists beyond weapon range and when you turn away or the alien returns home. Space toggles automatic lasers. Enemy encounter resets stop automatic fire while retaining the lock; death clears it.
-3. Keep the alien ahead, within 310 m, and clear of obstacles. Shift boosts while energy is available. Releasing movement brakes the ship.
+3. Keep the alien ahead, within 310 m, and clear of obstacles. Shift boosts while energy is available. Releasing movement brakes the ship. X fires an evasive burst; see [dodging attacks](#dodging-attacks).
 4. Scout, Sentinel and Heavy kills grant pools of **300, 1,500 and 10,000 credits** respectively, split equally among eligible contributors. Return within 120 m of the green outpost marker, slow below 8 m/s, and press R to repair. Repairs require five seconds without taking damage.
 
 Shields split each hit between shield and hull: starter generators absorb 40%, aliens absorb 80%, and depleted shield damage spills into hull. After six seconds without damage, shields recover at one twelfth of capacity per second. Destruction returns the ship to the station after three seconds and costs up to 10 credits. Hull repairs cost up to 15 credits according to the missing hull percentage, capped at the available balance so a player with no credits can recover. Scouts respawn after 10 seconds, Sentinels after 12, and the Heavy after 18. Each encounter respawns independently.
@@ -100,6 +100,7 @@ Off/2x/4x/8x MSAA. Settings save on this device. Reduced render scale keeps the
 HUD and menus sharp. HUD scale (Auto, 80%, 90%, 115%, 130%) sizes the flight HUD:
 Auto keeps it the same share of the screen at any resolution, and the steps make
 it smaller or larger.
+Warnings of an alien's telegraphed attack stay visible at every setting.
 Combat effects Off removes existing and future laser/impact/explosion meshes;
 audio and gameplay continue. Low simplifies effects and caps them at 32 effect
 roots with fewer child meshes.
@@ -142,6 +143,7 @@ the mouse; either device works at any time. Steering needs no held button.
 | RB | Lock the contact nearest the nose; press again for the next one | Select at the reticle |
 | D-pad up, right, down, left | Quickslots 1 to 4 | Quickslots 5 to 8 |
 | Left stick click (L3) | Cruise until you stop thrusting, fire or click again | |
+| Right stick click (R3) | Evasive burst along the left stick's strafe | |
 | Select / View | Sector map | Discovery journal |
 | Start / Menu | Flight menu | |
 
@@ -179,9 +181,9 @@ The client remembers the last successfully connected address and UDP port on thi
 
 Other living pilots have cyan markers with shield and hull bars and current/maximum values. Hull turns red at 30% or below. Their health reflects server state, including repairs. Markers disappear on destruction and return on respawn.
 
-Each alien kill splits its credit pool among connected pilots who damaged that alien in its current life; integer shares differ by at most one credit. Dead contributors remain eligible while connected. Spectators receive no reward. Each contributor receives one kill. Leash returns reset contribution eligibility while preserving hull damage and shield charge; returning aliens cannot be damaged. Hull resets after 30 continuous seconds without engagement, a provisional playtesting delay. Shields follow the pilot regeneration rules: six seconds without a hit, then one twelfth of maximum capacity per second. Returning home does not refill either pool. Station protection blocks combat in both directions. Repairs and the up-to-10-credit rescue fee are charged to the requesting pilot's saved server balance. Credits are capped at 2 billion.
+Each alien kill splits its credit pool among connected pilots who damaged that alien in its current life; integer shares differ by at most one credit. Dead contributors remain eligible while connected. Spectators receive no reward. Each contributor receives one kill. An alien you hit from out of its range sprints after you past its leash, up to twice that distance from home. Boost to open the gap again. Leash returns reset contribution eligibility while preserving hull damage and shield charge. Returning aliens cannot be damaged until they are back inside their leash; from there they fly home as an ordinary patrol, and you can resume the fight. An alien you out-range holds at its leash rather than following you out. Hull resets after 30 continuous seconds without engagement, a provisional playtesting delay. Shields follow the pilot regeneration rules: six seconds without a hit, then one twelfth of maximum capacity per second. Returning home does not refill either pool. Station protection blocks combat in both directions. Repairs and the up-to-10-credit rescue fee are charged to the requesting pilot's saved server balance. Credits are capped at 2 billion.
 
-Credits survive disconnects and server restarts. Ship position, health, kills and encounter objectives reset on a new connection. Offline mode, started with `--offline` after Godot's `--` separator or `Dorbit.exe -- --offline`, and the browser build play single-player with saved progress; see [offline mode](#offline-mode). It opens the main menu docked at Outpost 01: START launches, and the Esc menu's Quit to main menu docks again. During flight, use **Esc > Ship menus**, or **B** (Shop), **I** (Hangar), **C** (Quests) and **F7** (Connection). These open the same header and sidebar without docking. **Resume flight** or **Esc** closes the menus; START is shown only on the preflight Overview. The offline pilot is separate from every dedicated server's wallets and credentials. The listen-host mode remains a development fixture with temporary wallets.
+Credits survive disconnects and server restarts. Ship position, health, kills and encounter objectives reset on a new connection. Offline mode, started with `--offline` after Godot's `--` separator or `Dorbit.exe -- --offline`, and the browser build play single-player with saved progress; see [offline mode](#offline-mode). It opens the main menu docked at Outpost 01: START launches, and the Esc menu's Quit to main menu docks again. During flight, use **Esc > All menus**, or **B** (Shop), **I** (Hangar), **C** (Quests) and **F7** (Connection). These open the same header and sidebar without docking. **Resume flight** or **Esc** closes the menus; START is shown only on the preflight Overview. The offline pilot is separate from every dedicated server's wallets and credentials. The listen-host mode remains a development fixture with temporary wallets.
 
 ## Offline mode
 
@@ -317,8 +319,8 @@ this device and work in the browser too. The defaults change nothing.
 
 | Option | What it does |
 | --- | --- |
-| Color vision | **Red-green friendly** and **Blue-yellow friendly** recolor hostile, friendly, station and objective markers, the radar and the shield and hull bars. Every alien then has the hostile color instead of its type's own; captions still name the type. Station pages follow at the next start. |
-| Symbols beside colors | Adds a diamond to hostiles, a dot to pilots, a square to the station, a ring to gates and sites, and a hollow diamond to objectives, on markers, edge arrows and the sector map. Shield and hull gain symbols and percentages beside the reticle, a critical hull shows a warning triangle, and urgent notices start with "!". Choosing a color option turns this on; you can turn it off again. |
+| Color vision | **Red-green friendly** and **Blue-yellow friendly** recolor hostile, friendly, station and objective markers, the radar and the shield and hull bars. Every alien has the one hostile color; captions name the type. Station pages follow at the next start. |
+| Symbols beside colors | Adds a diamond to hostiles, a dot to pilots, a square to the station, a ring to gates and sites, and a hollow diamond to objectives, on markers and edge arrows. The radar and maps always use shapes. Shield and hull gain symbols and percentages beside the reticle, a critical hull shows a warning triangle, and urgent notices start with "!". Choosing a color option turns this on; you can turn it off again. |
 | Text size | 100% to 160% for story radio subtitles, notifications and the sector edge warning, on top of the HUD scale. |
 | Solid background | Puts an opaque panel behind those messages. |
 | Camera shake | 0% to 100%. Combat effects Low still halves the shake and Off removes it. |
@@ -465,14 +467,22 @@ Blender is only required to regenerate assets, not to run, build or deploy the g
 
 ## Navigation and radiation
 
-The shared universe now has four maps: **M1 / Outpost 01** (the existing station),
-**M2 / Outer Patrol**, **M3 / Debris Fields** and **M4 / Frontier**. Gates connect
-M1–M2, M2–M3, M2–M4 and M3–M4 in both directions. All maps are open from the start.
-M2 has Skirmishers and Raiders, M3 Marauders and Wardens, and M4 Ravagers and
-Overlords, with increasingly strong encounters and rewards. New aliens use simple
-colored models while combat and loot balance are tested.
+Five sectors are open from the start. Fly from **M1 / Outpost 01** to
+**M2 / Outer Patrol**. From there you can reach both **M3 / Debris Fields**
+and **M4 / Frontier**, which also connect to each other. The Frontier has the
+only gate to **M5 / Last Light**. Every route works in both directions.
+M2 has Skirmishers and Raiders, M3 Marauders and Wardens, and M4 Ravagers
+and Overlords. Last Light is the hardest connected sector.
 
-Press **M**, then **Connected maps**, to see the network and your current map.
+On arrival in Last Light, the Orchard lies straight ahead. The central lane
+is clear for cruise. Two Needles sweep past your flanks on either side of
+the approach. Grafters guard the lifeboat racks. Keep hitting a Grafter once
+its shield breaks to slow its attacks. Below the keel, the Custodian opens
+its blades and turns amber two seconds before a three-shot burst. Boost
+beyond 270 m or get behind cover to interrupt it.
+
+Press **M**, then **Connected maps**, to see the network, your current map, your
+objective and the threat in each sector. An open galaxy gate appears below M1.
 Click another map to select the next gate on its route. Fly within **50 m** of
 the labeled ring and press **J** to jump (rebindable in Settings). Gates have a
 75 m protected zone and a two-second jump cooldown. Travel keeps ship health,
@@ -491,8 +501,10 @@ The upper-right radar follows your ship: forward is up, left/right match your
 steering, and small arrows show contacts above or below. Green marks Outpost 01,
 cyan marks other pilots, and aliens use their type colors. An amber ring identifies
 your destination on the local radar. Use **− / +** to change range from 250 m to 8 km.
-Press **M** or click Map for a larger sector overview. Click a contact or its row
-to select a destination. Markers, names and height lines are clickable directly
+Press **M** or click Map for the navigation page. Rings around your ship mark
+distances from you, the amber ring is the sector's flight limit, and a line leads
+from your ship to the waypoint. Contacts that would cover each other are drawn
+apart, with a short line to a dot at their true position. Click a contact or its row to select a destination. Markers, names and height lines are clickable directly
 on the map and highlight under the pointer. Hold left mouse and drag to rotate
 horizontally or vertically; a short click selects instead of rotating. Right-mouse
 drag also rotates. **Mouse wheel** zooms around the cursor, from 0.6× to
@@ -500,6 +512,25 @@ drag also rotates. **Mouse wheel** zooms around the cursor, from 0.6× to
 Choosing an alien also selects it for combat. Choosing the outpost or another
 pilot clears the combat target. M or Esc returns to flight. Multiplayer keeps
 running while the overview is open.
+
+### Dodging attacks
+
+An amber glow and a rising tone mean an alien is winding up. When it turns red
+and pings twice, the shot's direction is fixed and drawn as a line. Leave that
+line before the shot arrives:
+
+- **Charge** (Scouts and other fast ships): break sideways.
+- **Lance** (Sentinels and other gunships): change course. Reversing your strafe works well.
+- **Fan** (Heavies and other large ships): climb or dive with Q/E. The bolts spread sideways.
+
+Press **X** (R3 on a controller) for an evasive burst along the direction you are strafing or climbing,
+or to starboard if you aren't. It costs 25 boost energy and is ready again after
+2.5 seconds. The small arc under the aim point shows when. You can rebind it in
+Settings. Rocks and structures stop these attacks, and a ship that charges into
+one is stunned. Holding still, flying straight or circling steadily gets you hit,
+and distance alone no longer keeps you safe.
+
+### Cruise and autopilot
 
 Hold **V** with thrust to engage the cruise drive. Release it to brake.
 Cruise is unavailable in gate arenas, during automatic fire and for five seconds
@@ -593,7 +624,7 @@ Regular patrol kills count too.
 | Light the Beacon | Hold near the relay dish for 6 s until its lights turn green | 2,000 CR |
 | Standing Orders | Hold any hunting contract | 5,000 CR + 3 RP |
 
-Press **C** and choose **Story** to read briefings, review completed steps, deliver cargo or skip either introductory chapter. Skipping asks for a second press and pays that chapter's remaining step rewards. Kills count with the hunting-contract contribution rules; scans restart when you leave the field; the recorder and the lit beacon are personal. Delivery and skipping use station service rules. The server saves each step and its reward together in the equipment record, using save schema 8. Use matching client and server builds. Run `res://tests/story_test.gd` for the full authenticated playthrough, and run it with a renderer to capture `build/validation/story-*.png`. Review the [flight card and transmission](feedback/story-flight.png), the [waypoint gate](feedback/story-objective-gate.png), the [scan field](feedback/story-objective-field.png), the [controls pop-up](feedback/story-controls.png) and the [Story tab](feedback/story-board.png). Run `res://tests/objective_art_preview.gd` with a renderer to capture every objective visual under `build/validation/objective-review`. Sites, quantities and rewards need playtesting.
+Press **C** and choose **Story** to read briefings, review completed steps, deliver cargo or skip either introductory chapter. Skipping asks for a second press and pays that chapter's remaining step rewards. Kills count with the hunting-contract contribution rules; scans restart when you leave the field; the recorder and the lit beacon are personal. Skipping works anywhere; deliveries are handed in at Outpost 01. The server saves each step and its reward together in the equipment record, using save schema 8. Use matching client and server builds. Run `res://tests/story_test.gd` for the full authenticated playthrough, and run it with a renderer to capture `build/validation/story-*.png`. Review the [flight card and transmission](feedback/story-flight.png), the [waypoint gate](feedback/story-objective-gate.png), the [scan field](feedback/story-objective-field.png), the [controls pop-up](feedback/story-controls.png) and the [Story tab](feedback/story-board.png). Run `res://tests/objective_art_preview.gd` with a renderer to capture every objective visual under `build/validation/objective-review`. Sites, quantities and rewards need playtesting.
 
 ## Story chapter 1: Operation Groundwork
 
@@ -602,7 +633,7 @@ The prologue hands over to a six-step chapter that explains Foundry and research
 | Step | Objective | Reward |
 | --- | --- | --- |
 | Industry Online | Start a Basic module upgrade in Foundry (**Esc > Foundry**) | 1,000 CR + Emberglass x50, Jadesteel x50 in Foundry |
-| Countermeasures | Learn any research level at Outpost 01 (**Esc > Research**) | 2,000 CR + 1 RP |
+| Countermeasures | Learn any research level (**Esc > Research**) | 2,000 CR + 1 RP |
 | Field Test | Destroy 3 Scouts outside station protection in M1 | 2,500 CR |
 | Raw Supply | Start an ore collector upgrade once Basic allows it | 1,500 CR |
 | Supply Line | Send a Foundry shipment to your ship from Transport | 1,500 CR |
@@ -612,14 +643,14 @@ The granted stock covers a first research level, which also costs one of the pro
 
 ## Reclamation and surveys
 
-**C > Story** continues from Groundwork with 30 missions across five chapters.
+**C > Story** continues from Groundwork with 48 missions across eight chapters.
 The [briefing board](sector-art/mission-briefing.jpg) opens at your current
 mission. Select a completed row to reread the transmission and its closing line.
 Existing pilots resume at their saved step. The new chapters require playing each
-mission. All four sectors are open from the start, including for pilots just
+mission. All five sectors are open from the start, including for pilots just
 joining an advanced server.
 
-Vance, Brell and Sato speak over the radio while you fly. Open a menu to
+Vance, Brell, Sato and Vale speak over the radio while you fly. Open a menu to
 pause a briefing, then return to flight to hear the rest. An interceptor
 warning can interrupt the speaker. Your controls and mission timers keep
 working during dialogue. Read the transmission for rewards and key bindings.
@@ -646,12 +677,30 @@ lose contact. Silent listening missions don't call in reinforcements.
 | 4 · Ghost Fleet | M3 · Ashfall Shipyards | An empty berth and a disputed launch record |
 | 5 · The Choir | M4 · Meridian Relay | A human signal inside an alien transmission |
 | 6 · The Counterattack | Across the network | The cost of answering the signal |
+| 7 · Passenger Twenty | M1 to M5 | A missing name on the evacuation manifest |
+| 8 · The Orchard | M5 · Last Light | An ark that locked its own hatches |
+| 9 · First Rain | M4 and M5 | A tug full of comet ice and one call home |
+
+Pilots who finished **Clear to Depart** resume with **Night Shift**. On a
+speed run, hold forward thrust through the gold rings. Boost or engage
+cruise if your ship falls short of the speed on the mission card. You keep
+every successful crossing.
+
+Before you leave the Outpost in a larger ship, check your hull. Changing
+ships keeps your current hit points. Repair near the station to fill the
+extra capacity. In **Yellow Flag**, release cruise after the fifth collar
+and turn toward the quarantine float. Match its sideways motion and stay
+within 45 m for seven seconds. Watch for a Needle on the approach.
+
+For the last call, stop in the field and hold
+your nose on **Private** or **Public** for six seconds without firing.
+Turning away resets the timer. Your choice stays in the completed mission.
 
 On approach, look for the open ring of [Aegis Array](sector-art/aegis-array.webp),
 the twin rock clamps of [Kepler Excavation](sector-art/kepler-excavation.webp),
 the cranes below the flight path at [Ashfall Shipyards](sector-art/ashfall-shipyards.webp)
 and the paired violet cores of [Meridian Relay](sector-art/meridian-relay.webp).
-These flight views show all four facilities after restoration.
+These flight views show the four original facilities after restoration.
 
 Fly through route markers in order. When a rescue pod drifts, match its movement
 to stay in the scan field. For alignment, turn the nose toward **AIM**. For silent
@@ -661,7 +710,7 @@ alignment interrupts a scan.
 **N** opens the [discovery journal](sector-art/discovery-journal.webp) in flight. Choose the first unidentified signal,
 set a waypoint and press **P**. Hold inside the violet field for three seconds
 within 42 m. The journal and flight prompt tell you whether to brake to 15 m/s,
-aim at the source or drift quietly. Each of the 16 personal records pays credits
+aim at the source or drift quietly. Each of the 20 personal records pays credits
 and 1 RP, with a second RP for the last record in each sector. One record can
 point to the next. You can also find signals out of order by passing within
 680 m, or 1,050 m when Aegis is operational.
@@ -670,23 +719,50 @@ point to the next. You can also find signals out of order by passing within
 sector, choose **Trace a lost memory**. Autopilot takes you to the search
 area. Check the clue, watch the distance readout and fly through the spinning
 gold fragments within 20 m. You can also stumble on them before you have
-a clue. Each of the four memories grants credits, 2 RP and a permanent
-5% reduction in Engineering credit fees, up to 20%. The discount belongs to
+a clue. Each of the five memories grants credits, 2 RP and a permanent
+5% reduction in Engineering credit fees, up to 25%. The discount belongs to
 the pilot and leaves material costs unchanged.
 
-**Rebuilding is shared.** Chapters 2 through 5 each start construction and then restore
-a facility. Watch its machinery and the matching hardware on Outpost 01 change.
+**Rebuilding is shared.** Chapters 2 through 5 each restore a facility.
+Watch its machinery and the matching hardware on Outpost 01 change.
+Chapters 8 and 9 restore the Orchard's local relay.
 When online, press **L** within 65 m of the facility or local beacon to jump
 between them out of combat. Use **J** for the separate gates between sectors.
 Each pilot keeps their own story, discoveries and rewards.
 
 After all four local discoveries and commissioning, select the facility in the
 journal to plot a repeatable assignment. Sample two sites and return to the hub.
-A full circuit pays 1 RP and 12,000 to 48,000 CR. Kepler, Ashfall and Meridian also
+A full circuit pays 1 RP and 12,000 to 60,000 CR. Kepler, Ashfall, Meridian and the Orchard also
 send refined stock to the Foundry up to available capacity. Every second circuit
 completed across the server jams that facility. Any pilot can restore service
 and earn a reward by holding within 42 m of its local beacon at 15 m/s or less
 for three seconds. Construction and personal progress survive interruptions.
+
+## Station assaults
+
+Once a server's Aegis hub is running, an alien fleet attacks Outpost 01 about once
+an hour. Pilots who finished Chapter 1 are called to defend it; newer pilots can
+carry on, because attackers leave them alone unless they shoot first.
+
+1. **Warning.** A three-minute countdown appears in flight, on the station console
+   and on other maps. Resupply, then launch. Red chevrons mark the first approach.
+2. **Waves.** Aliens go for three defense emitters outside the outpost, named
+   Alpha, Bravo and Charlie. Emitters under attack are red on the status plate.
+   Scouts hunt pilots while Sentinels and Heavies fire at the emitters. Shooting
+   an attacker draws its fire away from the emitter.
+3. **Harbinger.** Bring down the crimson command ship's shield, destroy the drones
+   that feed its barrier, then attack its exposed hull.
+4. **Aftermath.** Winning pays up to 60,000 CR, 4 RP and 5,000 Pulse IV, depending
+   on the waves you helped to clear. The last hit doesn't matter.
+
+If all three emitters fall, the outpost's local relay is jammed for ten minutes.
+Hold within 70 m of each wreck for six seconds to repair it sooner. The station,
+its services and your progress are never damaged. More nearby pilots bring
+bigger waves, up to five. Reconnecting keeps your contribution.
+
+On preview servers, allowed pilots can choose **Preview: start a station assault**
+on the Galaxy Gates page. `tests/station_assault_test.gd` covers the rules, and
+`tests/assault_playthrough.gd` flies a whole assault for screenshots.
 
 ## Roll Call side quests
 
@@ -694,7 +770,7 @@ At Outpost 01, open **Quests → Side quests** and track any of the three cases.
 Each tells part of the story of a missing night shift. You can play them in
 any order, even during the prologue. The tracked case takes the Operations
 card and adds turquoise markers to your flight display. The campaign and
-your hunts keep progressing. Pause or switch cases at the station.
+your hunts keep progressing. Pause or switch cases anywhere; choose outcomes at Outpost 01.
 
 The briefing plays when you return to flight. On the **Side quests** tab,
 choose **Listen** to hear the message on screen or **Flight log** to replay
@@ -721,23 +797,26 @@ see what became of the bells. Resolve all three to unlock the final entry.
 
 ## Hunting contracts
 
-Press C at Outpost 01 to accept repeatable hunts: 3 Scouts for 900 credits, 2 Sentinels for 4,500, and 1 Heavy for 30,000. They also award 1, 2 and 4 research points. All three can run together, with one active run of each offer. The final qualifying kill automatically pays its reward in flight and clears that hunt. The board and flight HUD track all active hunts. C or Esc returns to flight.
+Press **C** at Outpost 01 to choose from twelve repeatable hunts. You can
+carry three different hunts at once. The board shows the sector, target,
+credit reward and research points for each. The final qualifying kill pays
+the reward in flight and frees the slot. C or Esc returns to flight.
 
-Accepting or abandoning a hunt requires the same position, speed and damage cooldown as repairs. Each eligible contributor earns a full kill of matching progress after acceptance, separately from split kill credits. Death preserves progress. Abandonment costs nothing and removes only the selected hunt. Completed or abandoned offers can be accepted again at the station. Counts and rewards need playtesting.
+Accept or abandon hunts anywhere while your ship is alive. Each eligible contributor earns a full kill of matching progress after acceptance, separately from split kill credits. Death preserves progress. Abandonment costs nothing and removes only the selected hunt. Completed or abandoned offers can be accepted again. Counts and rewards need playtesting.
 
 Contracts and their accepted terms are saved with the pilot. Kill progress, credit shares, automatic rewards and cleared runs commit together. Completed runs cannot pay twice. A wallet too close to the credit cap keeps the whole reward pending and pays automatically after credits are spent. Existing version-1 ledgers without contracts load with no active hunts; legacy single-contract saves retain their run and progress, and completed legacy hunts pay automatically on connection. Malformed contract data stops startup for recovery. Updated saves use the `contracts` collection; use matching client and server builds and back up saves before upgrading. Older single-contract builds cannot read the new progression correctly.
 
 ## Station equipment
 
-Press **B** within 120 m of Outpost 01 while moving at most 8 m/s and five seconds clear of damage to open the station shop. Purchases go into inventory. Press **I** for ship equipment, with the active hull's model preview and owned-ship selector on the left, its laser, shared generator and reserved extra slots in the middle, and scrollable inventory on the right. Drag an item into a compatible empty slot to equip it, or from a slot back into inventory to remove it for free. Shields and engines share generator slots. Remove an installed item before replacing it. You can also select an item and click an empty slot, or use Tab and Enter with the slot and removal controls. The screen previews resulting stats and explains blocked actions. The server keeps running while it is open.
+Press **B** anywhere to open the shop. Purchases go into inventory. Every menu works in flight; only fitting or removing equipment and switching ships need Outpost 01: within 120 m, moving at most 8 m/s and five seconds clear of damage. Your ship stays vulnerable while you browse. Press **I** for ship equipment, with the active hull's model preview and owned-ship selector on the left, its laser, shared generator and reserved extra slots in the middle, and scrollable inventory on the right. Drag an item into a compatible empty slot to equip it, or from a slot back into inventory to remove it for free. Shields and engines share generator slots. Remove an installed item before replacing it. You can also select an item and click an empty slot, or use Tab and Enter with the slot and removal controls. The screen previews resulting stats and explains blocked actions. The server keeps running while it is open.
 
 B, I and C switch between Shop, Hangar and Quests in the shared sidebar. Only one page is visible at a time; Esc resumes flight and F7 opens Connection. The flight pause popup stays hidden while browsing menus.
 
-The shop has category tabs, a scrollable item grid, a large item preview and a purchase summary. Browse Weapons, Generators, Shields or Engines, select a card, then type a quantity or use **+ / −** to change it by one. Use BUY to purchase the selected 1–999 copies into storage. The summary shows the total cost and remaining balance; insufficient funds reject the entire batch. Selecting another item resets the quantity to one. The core catalog shows five lasers, seven shields and six engines. Tern V and Ward IV show their stats and are awarded through gate victories. Ships lists all twelve modeled hulls with their stats, credit prices and ownership. Buy ship delivers an empty hull to the hangar. Choose it in Ship equipment and press ACTIVATE at the station; fittings and cargo stay with their hulls, and switching does not repair or refill them. Each model can be owned once, including the free Pinhole; the starter Waymark counts as already owned. See [playable ships](ships.md) for the roster and prices. The summary shows owned copies, the price, the remaining balance and any purchase blocker. Purchases do not equip items or change ship stats.
+The shop has category tabs, a scrollable item grid, a large item preview and a purchase summary. Browse Weapons, Generators, Shields or Engines, select a card, then type a quantity or use **+ / −** to change it by one. Use BUY to purchase the selected 1–999 copies into storage. The summary shows the total cost and remaining balance; insufficient funds reject the entire batch. Selecting another item resets the quantity to one. The core catalog shows five lasers, seven shields and six engines. Tern V and Ward IV show their stats and are awarded through gate victories. Ships lists all twelve modeled hulls with their stats, credit prices and ownership. Buy ship delivers an empty hull to the hangar. Choose it in the Hangar and press ACTIVATE at the station; fittings and cargo stay with their hulls, and switching does not repair or refill them. Each model can be owned once, including the free Pinhole; the starter Waymark counts as already owned. See [playable ships](ships.md) for the roster and prices. The summary shows owned copies, the price, the remaining balance and any purchase blocker. Purchases do not equip items or change ship stats.
 
 See the [original catalog review captures](implementation-history.md#catalog-review-captures) at 960 x 600. The shop test covers category filters, catalog scrolling, real mouse card selection, B/I/C navigation, authenticated purchases, double-click blocking, ownership updates, insufficient funds, station restrictions and layout with preview tools at 960 x 600 and 1440 x 900. It runs in both standard check commands. To capture fresh shop screenshots, run Godot with `--path . --script res://tests/shop_test.gd` in a rendered window.
 
-[Review the equipment screen at 960 x 600](feedback/rebalance-equipment.png) and [the lower generator and extra slots](feedback/rebalance-extra-slots.png). Open Hangar in the docked main menu to prepare equipment before Start, or press I near the station during flight. Inventory groups weapons, shield generators, speed generators and extras in that order. Choose All equipment or a category in the inventory filter. Shift + left click equips a stored item into the first compatible empty slot on the active ship; full slots leave the item in inventory with an explanation. Shields and speed generators share the generator slots. [Extras](#extras) go in the dedicated extra slots. Back and Esc return to the docked overview without launching; Start keeps the prepared fitting.
+[Review the equipment screen at 960 x 600](feedback/rebalance-equipment.png) and [the lower generator and extra slots](feedback/rebalance-extra-slots.png). Open Hangar in the docked main menu to prepare equipment before Start, or press I during flight. Change equipment near the station. Inventory groups weapons, shield generators, speed generators and extras in that order. Choose All equipment or a category in the inventory filter. Shift + left click equips a stored item into the first compatible empty slot on the active ship; full slots leave the item in inventory with an explanation. Shields and speed generators share the generator slots. [Extras](#extras) go in the dedicated extra slots. Back and Esc return to the docked overview without launching; Start keeps the prepared fitting.
 
 The equipment test drives Godot's mouse drag routing through authenticated RPCs for install and removal, rejects incompatible and occupied slots, and checks ordinary clicks, docked Shift-click fitting, rapid-click and pending-request blocking, station restrictions and persistence. It also checks Hangar navigation, Back/Esc, filter retention and launch with the prepared fitting. Presentation fixtures check grouping across the expanded equipment catalog, every category filter, selection clearing, scrolling with 31 and 39 stored items, and flight/docked layouts at 960 x 600 and 1440 x 900 with Start accessible. Review the [docked grouped inventory](feedback/inventory-category-groups.png) and [shield filter](feedback/inventory-category-filter.png). Run `res://tests/equipment_test.gd` with a renderer to capture fresh views under `build/validation`.
 
@@ -879,14 +958,14 @@ reservations, independent weapons, deterministic hits/misses and replay protecti
 
 ## Player trading
 
-At Outpost 01, open **Hangar > Player trade**, choose an available pilot and send
+From anywhere, open **Hangar > Player trade**, choose an available pilot and send
 an invitation. The other pilot opens the same window and accepts. Select stored
 equipment and a credit amount, then press **Update offer**. Both pilots must
 confirm the displayed offers to finish. An offer can contain up to twelve items;
 one-sided gifts are allowed. Remove fitted equipment before trading it.
 
 Updating an offer clears both confirmations. Closing the window, disconnecting,
-leaving station service range or changing an inventory cancels the trade. Idle
+losing a ship or changing an inventory cancels the trade. Idle
 trades expire after two minutes. The server saves both sides together, including
 item settings; completed trades survive restart. Cargo, ammunition and ships
 cannot be included. Use matching client and server builds.
@@ -897,7 +976,7 @@ cannot be included. Use matching client and server builds.
 
 Destroyed Scouts, Sentinels and Heavies leave glowing resource boxes. Fly within 12 m to collect them automatically. The Waymark holds 400 units, with one unit per resource; other hulls use their catalog capacities in the [ship catalog](ships.md). A full hold leaves loot in space; partial pickups take valuable resources first. Boxes are shared, with the nearest living ship collecting first, and expire after three minutes. The server keeps at most 64 boxes.
 
-Press B at Outpost 01 and select **Trade raw materials**. Eight ore cards show the resource images, unit prices, held quantities and sale totals. Use minus/plus or type a quantity, then choose **SELL** to sell that amount; **Sell all cargo** sells the entire hold. Sales require the usual station conditions: alive, within 120 m, no faster than 8 m/s and five seconds since the last hit. Resource value increases in this order: Cinderite, Frostspar, Limespar, Emberglass, Jadesteel, Chalksalt, Sunsteel, Violetite. Provisional prices are 10, 20, 40, 80, 160, 200, 320 and 640 CR per unit. Stronger aliens drop larger quantities and higher resource tiers. Full drop tables are in [GAME_PLAN.md](../GAME_PLAN.md#enemy-resources-cargo-and-station-sales).
+Press B and select **Trade raw materials**. Eight ore cards show the resource images, unit prices, held quantities and sale totals. Use minus/plus or type a quantity, then choose **SELL** to sell that amount; **Sell all cargo** sells the entire hold. Sales work anywhere while your ship is alive. Resource value increases in this order: Cinderite, Frostspar, Limespar, Emberglass, Jadesteel, Chalksalt, Sunsteel, Violetite. Provisional prices are 10, 20, 40, 80, 160, 200, 320 and 640 CR per unit. Stronger aliens drop larger quantities and higher resource tiers. Full drop tables are in [GAME_PLAN.md](../GAME_PLAN.md#enemy-resources-cargo-and-station-sales).
 
 Cargo belongs to each owned ship and survives death, reconnects and restarts. Collected cargo and sale credits are server-owned saves. Uncollected boxes remain session state. Foundry shipments can overfill their dispatch ship if cargo fills during transit; collection then waits for free space. Real Chalksalt is an eighth collectible and saleable mineral, with a custom development price of 200 CR and Heavy drops of 1–3 units. Save versions 1–7 migrate to schema 8; preserve a pre-migration backup when deploying. Credential rotation with `tools/pilots.py` retains cargo and industry.
 
@@ -971,8 +1050,8 @@ applying a shield boost does not refill charge or alter absorption.
 Durations checkpoint every five seconds and flush on disconnect/shutdown and
 successful station changes; an abrupt crash can restore up to five seconds.
 Weapon rounds commit before damage. Server writes validate ingredients,
-compatibility, quantities and duplicate protection. Refining requires a living
-ship and the current ship life; equipment boosts also require station restrictions.
+compatibility, quantities and duplicate protection. Refining and equipment boosts
+work anywhere and require a living ship and the current ship life.
 
 Use matching client and server builds. Ledger schemas 1–7 migrate to
 schema 8, preserving progression and adding any missing reserves and rocket ammo; keep a backup for
@@ -994,13 +1073,13 @@ Human economy and balance playtesting remains necessary.
 
 ## Research skill tree
 
-Open **Research** in the station console to spend research points from hunting
+Open **Research** in the ship menus to spend research points from hunting
 contracts on eleven skills in Defense, Economy and Offense rows.
 Each of the five levels per skill costs one point plus refined Foundry stock
 (Emberglass, Jadesteel, Sunsteel and Violetite); a skill unlocks when the previous one in
 its row is complete. Pilots can hold 30 levels at once. Reset refunds points, not
 materials, for 100,000 credits, doubling each time up to the 2,000,000,000-credit
-wallet cap. Learning and resetting follow station service rules and apply to the
+wallet cap. Learning and resetting work anywhere and apply to the
 flying ship immediately. See [the agreed values](../GAME_PLAN.md#research-skill-tree).
 `res://tests/research_test.gd` covers the rules, contract rewards, authenticated
 learn/reset transactions and ledgers reopening after capped resets; the offline
@@ -1026,7 +1105,7 @@ playtesting; the test exercises transactions rather than travel time.
 
 ## Preview test credits
 
-On a preview server with test tools enabled, press **B** at Outpost 01 and choose
+On a preview server with test tools enabled, press **B** and choose
 **Preview: +100,000,000 CR**. You can repeat this when you need another
 shopping budget, without disconnecting or restarting the server. Credits save
 immediately, can buy normal equipment, and survive reconnects and restarts.
@@ -1038,7 +1117,7 @@ at its final level with full storage. The Foundry footer has **Preview: Max
 Foundry** and **Preview: Reset Foundry**; reset returns modules, stock and robots to
 the starting values so you can test progression until your next login. In
 Research, **Preview: +30 research points** grants saved points under the same
-station-service rules as test credits.
+rules as test credits.
 
 The operator enables this once in the preview service environment, for example
 `/etc/dorbit-preview/server.env`, then deploys or restarts preview:
@@ -1052,7 +1131,7 @@ DORBIT_PREVIEW_PILOTS=preview
 settings are required. Keep them out of the production service environment.
 Clients cannot enable tools through their own environment or select a different
 wallet. The button is hidden for other pilots and on servers without this opt-in.
-Grants obey station-service rules and the credit cap. Duplicate requests cannot
+Grants require a living ship and obey the credit cap. Duplicate requests cannot
 grant twice, including after a reconnect or restart. Use matching client/server
 builds; the original PR #15 client does not have this button.
 

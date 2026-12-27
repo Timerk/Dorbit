@@ -201,13 +201,15 @@ func _process(_delta: float) -> void:
 
 
 func target_rect() -> Rect2:
-	var value := target.get_global_rect()
+	# The quest board and journal share the scaled flight HUD. Draw the glow
+	# on its own unscaled layer using viewport coordinates for both rectangles.
+	var local := Rect2(Vector2.ZERO, target.size)
 	if target_tab >= 0 and target is TabBar:
-		var tab := (target as TabBar).get_tab_rect(target_tab)
-		var transform := target.get_global_transform()
-		value = Rect2(transform * tab.position, tab.size * transform.get_scale())
+		local = (target as TabBar).get_tab_rect(target_tab)
+	var value := target.get_global_transform_with_canvas() * local
 	if is_instance_valid(target_clip):
-		value = value.intersection(target_clip.get_global_rect())
+		var clip := target_clip.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, target_clip.size)
+		value = value.intersection(clip)
 	return value.grow(1.0)
 
 

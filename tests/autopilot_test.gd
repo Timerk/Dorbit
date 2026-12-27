@@ -169,7 +169,7 @@ func fly_expeditions(sector: Sector) -> void:
 	session.active = true
 	session.combat.inventory = Equipment.starter()
 	var chart := Expedition.BLANK.duplicate(true)
-	chart.merge({"archive": 65535, "signals": 65535, "intel": 16}, true)
+	chart.merge({"archive": 1048575, "signals": 1048575, "intel": 20}, true)
 	session.combat.inventory["expedition"] = chart
 	var nav := sector.hud.navigation
 	var ship := sector.player

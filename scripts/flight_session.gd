@@ -9,7 +9,7 @@ const LAUNCH_CONFIRMATION := "Launched at Outpost 01."
 const INPUT_TIMEOUT_TICKS: int = InputBuffer.TIMEOUT_TICKS
 const CONNECT_TIMEOUT: float = 10.0
 # Bump when packet contents or shared physics change without an RPC signature change.
-const NETWORK_SCHEMA: int = 30
+const NETWORK_SCHEMA: int = 33
 ## ENet packet throttle for every server/client peer: [interval ms,
 ## acceleration, deceleration]. ENet's default deceleration (2) discards
 ## unreliable packets at the sender whenever one round trip exceeds the
@@ -64,12 +64,15 @@ var profile_revisions: Dictionary[Vector2i, Array] = {}
 var host_port: int = PORT
 var menu: PanelContainer
 var signal_panel: Control
+var connection_footer: HBoxContainer
+var connected_chip := false
 var session_heading: Label
 var online_options: Button
 var server_fields: VBoxContainer
 var online_notice := ""
 var address: LineEdit
 var status_label: Label
+var advanced_button: Button
 var host_button: Button
 var join_button: Button
 var leave_button: Button
@@ -166,35 +169,42 @@ func build_menu() -> void:
 	var page := StationUi.rows(menu, 16)
 	page.add_theme_constant_override("separation", 10)
 	StationUi.header(page, "CONNECTION", "SYSTEM")
-	var body := CenterContainer.new()
+	var body := VBoxContainer.new()
+	body.alignment = BoxContainer.ALIGNMENT_CENTER
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(body)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 0)
-	StationUi.card(body).add_child(columns)
-	signal_panel = Control.new()
-	signal_panel.custom_minimum_size = Vector2(360, 380)
-	signal_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	signal_panel.draw.connect(draw_signal_panel)
-	columns.add_child(signal_panel)
-	var rows := StationUi.rows(columns, 30)
-	rows.custom_minimum_size.x = 540
+	var card := StationUi.card(body)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	card.add_child(columns)
+	var plate := UiKit.plate(columns, 392)
+	plate.custom_minimum_size.x = 480
+	plate.focus.x = 0.73
+	plate.show_art(UiKit.sector_art(0), "HOME SECTOR  /  M1", str(SectorMaps.MAPS[0].name).get_slice(" / ", 1), SectorMaps.MAPS[0].color)
+	signal_panel = plate
+	var rows := StationUi.rows(columns, 24)
+	rows.custom_minimum_size.x = 520
 	rows.alignment = BoxContainer.ALIGNMENT_CENTER
 	rows.add_theme_constant_override("separation", 16)
-	StationUi.heading(rows, "SESSION STATUS", 16, StationUi.MUTED)
-	session_heading = StationUi.heading(rows, "", 32, StationUi.AMBER)
-	status_label = StationUi.text(rows, "", 21)
-	var rule := ColorRect.new()
-	rule.color = StationUi.LINE
-	rule.custom_minimum_size.y = 1
-	rows.add_child(rule)
+	var status_row := HBoxContainer.new()
+	rows.add_child(status_row)
+	var heading := StationUi.heading(status_row, "SESSION", 24)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	session_heading = UiKit.chip(status_row, "")
+	status_label = StationUi.text(rows, "", 19)
+	rows.add_child(HSeparator.new())
 	online_options = add_button(rows, "Online options", show_online_options)
 	StationUi.primary(online_options)
 	online_options.custom_minimum_size.y = 56
 	server_fields = VBoxContainer.new()
 	server_fields.add_theme_constant_override("separation", 12)
 	rows.add_child(server_fields)
-	StationUi.heading(server_fields, "SERVER ADDRESS", 16, StationUi.MUTED)
+	var captions := HBoxContainer.new()
+	captions.add_theme_constant_override("separation", 12)
+	server_fields.add_child(captions)
+	StationUi.heading(captions, "SERVER ADDRESS", 15, StationUi.MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	StationUi.heading(captions, "PORT", 15, StationUi.MUTED).custom_minimum_size.x = 144
 	var endpoint := HBoxContainer.new()
 	endpoint.add_theme_constant_override("separation", 12)
 	server_fields.add_child(endpoint)
@@ -206,53 +216,38 @@ func build_menu() -> void:
 	address.text = preferences.address
 	endpoint.add_child(address)
 	port_field = SpinBox.new()
-	port_field.custom_minimum_size.x = 190
-	port_field.get_line_edit().accessibility_name = "UDP port"
+	port_field.custom_minimum_size.x = 144
+	port_field.get_line_edit().accessibility_name = "Port"
 	port_field.min_value = 1
 	port_field.max_value = 65535
 	port_field.value = preferences.port
-	port_field.prefix = "UDP port: "
 	endpoint.add_child(port_field)
-	host_button = add_button(server_fields, "Host encounter (development)", host_from_menu)
-	host_button.visible = not sector.client_only
 	join_button = add_button(server_fields, "Connect", connect_from_menu)
 	StationUi.primary(join_button)
+	advanced_button = add_button(server_fields, "+  Advanced", toggle_advanced)
+	advanced_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	advanced_button.custom_minimum_size.y = 30
+	advanced_button.add_theme_color_override("font_color", StationUi.MUTED)
+	advanced_button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	host_button = add_button(server_fields, "Host on this computer", host_from_menu)
+	host_button.hide()
 	leave_button = add_button(rows, "Disconnect", func(): disconnect_session("Connection cancelled." if connecting else "Disconnected. You can connect again when ready."))
 	leave_button.custom_minimum_size.y = 48
 	address.text_submitted.connect(func(_text: String): connect_from_menu())
 	port_field.get_line_edit().text_submitted.connect(func(_text: String): connect_from_menu.call_deferred())
 	preference_label = StationUi.text(rows, "Could not save this connection for the next launch.", 16, FlightHud.RED)
-	var footer := HBoxContainer.new()
-	footer.add_theme_constant_override("separation", 8)
-	rows.add_child(footer)
-	back_button = add_button(footer, "Back", func(): menu.hide(); sector.set_paused(false))
-	add_button(footer, "Settings", func(): sector.settings_menu.open(true))
-	add_button(footer, "Quit to desktop", func(): get_tree().quit()).visible = not Sector.browser
+	connection_footer = HBoxContainer.new()
+	connection_footer.add_theme_constant_override("separation", 8)
+	rows.add_child(connection_footer)
+	back_button = add_button(connection_footer, "Back", func(): menu.hide(); sector.set_paused(false))
+	add_button(connection_footer, "Settings", func(): sector.settings_menu.open(true))
+	add_button(connection_footer, "Quit to desktop", func(): get_tree().quit()).visible = not Sector.browser
 	menu.hide()
-
-
-## Echo the rail's radio glyph on a graduated dial. Decorative only, not a ping meter.
-func draw_signal_panel() -> void:
-	var center := signal_panel.size * 0.5
-	var amber := StationUi.AMBER
-	var line := StationUi.LINE
-	signal_panel.draw_rect(Rect2(Vector2.ONE, signal_panel.size - Vector2.ONE * 2), Color(StationUi.DEEP, 0.72))
-	signal_panel.draw_line(Vector2(signal_panel.size.x, 0), signal_panel.size, line)
-	for radius: float in [72.0, 108.0, 144.0]:
-		signal_panel.draw_circle(center, radius, line, false, 1.0, true)
-	for tick in 72:
-		var direction := Vector2.from_angle(TAU * tick / 72.0)
-		var major := tick % 6 == 0
-		signal_panel.draw_line(center + direction * 144, center + direction * (132 if major else 139), StationUi.MUTED if major else line, 2.0, true)
-	for angle: float in [0.0, PI]:
-		for radius: float in [36.0, 72.0, 108.0]:
-			signal_panel.draw_arc(center, radius, angle - 0.8, angle + 0.8, 48, amber, 5.0, true)
-	signal_panel.draw_circle(center, 23, Color(amber, 0.13))
-	signal_panel.draw_circle(center, 11, amber, true, -1.0, true)
 
 
 func layout_menu() -> void:
 	signal_panel.visible = is_instance_valid(sector.main_menu) and sector.main_menu.visible
+	connection_footer.visible = not signal_panel.visible
 	if signal_panel.visible:
 		sector.main_menu.fit_panel(menu, Vector2(500, 430))
 		return
@@ -268,7 +263,10 @@ func layout_menu() -> void:
 
 
 func add_button(parent: Node, title: String, action: Callable) -> Button:
-	var button := StationUi.button(parent, title, action)
+	var button := StationUi.button(parent, title.to_upper(), action)
+	button.add_theme_font_override("font", StationUi.tracked(true, 1))
+	button.add_theme_font_size_override("font_size", 16)
+	button.custom_minimum_size.y = 40
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return button
 
@@ -281,6 +279,7 @@ func open_menu() -> void:
 	sector.set_paused(true)
 	if is_instance_valid(sector.settings_menu):
 		sector.settings_menu.dismiss()
+	set_advanced(false)
 	online_options.visible = local
 	refresh_connection_menu()
 	menu.show()
@@ -288,7 +287,10 @@ func open_menu() -> void:
 	if local:
 		online_options.grab_focus()
 	elif active:
-		back_button.grab_focus()
+		if connection_footer.visible:
+			back_button.grab_focus()
+		else:
+			sector.main_menu.navigation.connection.grab_focus()
 	elif connecting:
 		leave_button.grab_focus()
 	else:
@@ -312,6 +314,16 @@ func _process(_delta: float) -> void:
 		layout_menu()
 
 
+func toggle_advanced() -> void:
+	set_advanced(not host_button.visible)
+
+
+func set_advanced(expanded: bool) -> void:
+	host_button.visible = expanded and not sector.client_only
+	advanced_button.text = "−  ADVANCED" if host_button.visible else "+  ADVANCED"
+	advanced_button.accessibility_description = "Expanded" if host_button.visible else "Collapsed"
+
+
 func show_online_options() -> void:
 	online_options.hide()
 	refresh_connection_menu()
@@ -326,6 +338,14 @@ func refresh_connection_menu() -> void:
 	leave_button.visible = busy
 	leave_button.disabled = not busy
 	var description := status
+	var connected := active and not local and not connecting
+	if connected_chip != connected:
+		connected_chip = connected
+		var tint := FlightHud.GREEN if connected else StationUi.MUTED
+		session_heading.add_theme_color_override("font_color", tint)
+		var style := session_heading.get_theme_stylebox("normal") as StyleBoxFlat
+		style.bg_color = Color(tint, 0.1)
+		style.border_color = Color(tint, 0.55)
 	if local:
 		session_heading.text = "SOLO  /  OFFLINE"
 		description = "Loading your offline pilot..."
@@ -337,7 +357,9 @@ func refresh_connection_menu() -> void:
 		if not online_notice.is_empty():
 			description += "\n" + online_notice
 	else:
-		session_heading.text = "OFFLINE PREVIEW" if offline_main_menu() else "ONLINE PLAY"
+		session_heading.text = "OFFLINE PREVIEW" if offline_main_menu() else "DISCONNECTED"
+		if active or connecting:
+			session_heading.text = "CONNECTING" if connecting else "CONNECTED"
 		if active and multiplayer.is_server():
 			session_heading.text = "HOSTING"
 		elif not attempted_address.is_empty():
@@ -348,14 +370,17 @@ func refresh_connection_menu() -> void:
 			description += "\nWaiting for the server, up to %d seconds." % int(CONNECT_TIMEOUT)
 	StationUi.set_text(status_label, description)
 	preference_label.visible = preferences.save_failed and not local
-	host_button.visible = not sector.client_only
-	join_button.text = "Connect again" if not local and not attempted_address.is_empty() else "Connect"
-	leave_button.text = "Cancel connection" if connecting else "Disconnect"
+	advanced_button.visible = not sector.client_only
+	if host_button.visible and (sector.client_only or busy):
+		set_advanced(false)
+	join_button.text = "CONNECT AGAIN" if not local and not attempted_address.is_empty() else "CONNECT"
+	leave_button.text = "CANCEL CONNECTION" if connecting else "DISCONNECT"
 	host_button.disabled = busy
 	join_button.disabled = busy
 	address.editable = not busy
 	port_field.editable = not busy
 	back_button.disabled = sector.client_only and not active
+	back_button.tooltip_text = "Connect to a server to continue." if back_button.disabled else ""
 
 
 func connect_from_menu() -> void:
@@ -852,6 +877,8 @@ func ready_for_flight(docked: bool = false) -> void:
 		sector.construction = Expedition.stages(store.pilots)
 		construction_state.rpc_id(id, sector.construction)
 	combat.gate_state.rpc_id(id, combat.gate.state_for(id))
+	if sector.dedicated_server:
+		combat.assault.joined(id)
 	combat.loot_state.rpc_id(id, loot_for_map(0), ships[id].map_visit)
 	status = "Server on UDP %d. Players: %d/%d" % [host_port, ships.size(), MAX_PLAYERS]
 	if sector.dedicated_server and sector.local_peer == null:
@@ -1141,7 +1168,7 @@ func tick(delta: float) -> void:
 			benchmark_phases["industry_us"] = Time.get_ticks_usec() - phase_started
 			phase_started = Time.get_ticks_usec()
 		if not sector.dedicated_server and sector.player.alive:
-			sector.player.fly_command(delta, movement, boost, sector.read_cruise())
+			sector.player.fly_command(delta, movement, boost, sector.read_cruise(), sector.read_evade())
 		for id: int in ships:
 			var ship := ships[id]
 			if ship.get_meta("docked", false):
@@ -1217,6 +1244,17 @@ static func draw_sample(node: Node3D, buffer: SnapshotBuffer, render_tick: float
 	counts[3] += buffer.underruns - underruns
 
 
+## Client: the server tick that will apply the input being predicted now. The
+## local ship is drawn on this timeline, so attacks drawn on it reach the ship
+## when the server judges them.
+func predicted_tick() -> float:
+	if multiplayer.is_server():
+		return server_tick
+	# A snapshot waiting for reconciliation already names its own input.
+	var ack: int = prediction.authoritative.get("ack", prediction.last_ack)
+	return net_stats.server_tick + maxi(0, prediction.next_seq - 1 - ack)
+
+
 ## Client: moves a world-space effect point the server placed at an entity's
 ## position onto where that entity is drawn. Remote entities are drawn about
 ## ServerClock.INTERPOLATION_DELAY in the past and the local ship ahead of the
@@ -1270,7 +1308,7 @@ func simulate_pilot(id: int, delta: float) -> void:
 		ship.sim_rotation = ship.rotation
 	# Idle pilots hold their facing and brake.
 	var cruise: bool = input.get("cruise", false) and not combat.remote_firing(id)
-	ship.simulate_input(delta, movement, input.get("boost", false), input.get("facing", ship.rotation), cruise)
+	ship.simulate_input(delta, movement, input.get("boost", false), input.get("facing", ship.rotation), cruise, input.get("evade", false))
 	ship.rotation = ship.sim_rotation
 	ship.present_motion(delta, movement)
 
@@ -1286,7 +1324,7 @@ func predict_local(delta: float, movement: Vector3, boost: bool) -> void:
 			send_snapshot_ack()
 		return
 	prediction.reconcile(ship, delta, net_stats)
-	prediction.predict(ship, delta, movement, boost, sector.read_cruise())
+	prediction.predict(ship, delta, movement, boost, sector.read_cruise(), sector.read_evade())
 	net_stats.inputs_sent += 1
 	if prediction.client_tick % FlightPrediction.SEND_INTERVAL_TICKS == 0:
 		var enemy := sector.target as Alien
@@ -1325,6 +1363,8 @@ func clear_commands(id: int) -> void:
 	if ships.has(id):
 		ships[id].cruising = false
 		ships[id].cruise_braking = false
+		ships[id].evade_ticks = 0
+		ships[id].evade_cooldown = 0
 	if input_buffers.has(id):
 		input_buffers[id].reset()
 
@@ -1416,6 +1456,8 @@ func owner_extras(id: int) -> Dictionary:
 	var extras := {"rounds": combat.ammo_rounds(id), "rockets": ship.rockets.state(), "turn_budget": ship.turn_budget}
 	extras["cruising"] = ship.cruising
 	extras["cruise_braking"] = ship.cruise_braking
+	extras["evade_ticks"] = ship.evade_ticks
+	extras["evade_cooldown"] = ship.evade_cooldown
 	extras["attack_locked"] = ship.time_since_attack < Pilot.DRIVE_LOCKOUT
 	if input_buffers.has(id):
 		var buffer := input_buffers[id]
@@ -1479,7 +1521,7 @@ func flight_inputs(packet: PackedByteArray) -> void:
 		return
 	var buffer: InputBuffer = input_buffers.get_or_add(id, InputBuffer.new())
 	for input: Dictionary in decoded["inputs"]:
-		buffer.receive(input["seq"], {"movement": input["movement"].limit_length(), "boost": input["boost"], "cruise": input["cruise"], "facing": input["facing"]})
+		buffer.receive(input["seq"], {"movement": input["movement"].limit_length(), "boost": input["boost"], "cruise": input["cruise"], "evade": input["evade"], "facing": input["facing"]})
 	var newest: Dictionary = decoded["inputs"][-1]
 	if newest["seq"] >= int(commands.get(id, {}).get("seq", -1)):
 		commands[id] = {
@@ -1590,7 +1632,7 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 		else:
 			var authoritative := {"position": data["position"], "rotation": data["rotation"], "energy": data["energy"],
 				"velocity": data["velocity"] if ship.alive else Vector3.ZERO}
-			for key: String in ["ack", "input_depth", "turn_budget", "cruising", "cruise_braking", "attack_locked"]:
+			for key: String in ["ack", "input_depth", "turn_budget", "cruising", "cruise_braking", "evade_ticks", "evade_cooldown", "attack_locked"]:
 				if data.has(key):
 					authoritative[key] = data[key]
 			if reset or not received_snapshot:
@@ -1603,6 +1645,8 @@ func snapshot(state: Dictionary, alien_state: Dictionary, sequence: int, visit: 
 				ship.turn_budget = authoritative.get("turn_budget", ship.turn_budget)
 				ship.cruising = authoritative.get("cruising", false)
 				ship.cruise_braking = authoritative.get("cruise_braking", false)
+				ship.evade_ticks = authoritative.get("evade_ticks", 0)
+				ship.evade_cooldown = authoritative.get("evade_cooldown", 0)
 				ship.attack_locked = authoritative.get("attack_locked", false)
 				prediction.last_ack = maxi(prediction.last_ack, int(authoritative.get("ack", 0)))
 			else:
@@ -1631,6 +1675,7 @@ func disconnect_session(message: String, reconnect_local: bool = true) -> void:
 	clear_jump_cover()
 	if not sector.dedicated_server:
 		CombatVfx.reset(sector)
+		AttackWarning.reset(sector)
 	if local and is_instance_valid(local_authority) and not local_authority.failure().is_empty():
 		message = local_authority.failure()
 	if active and sector.dedicated_server and not combat.flush_boosts():
@@ -1901,6 +1946,8 @@ func jump(id: int, life: int, destination: int) -> String:
 
 func relay_jump(id: int, ship: Pilot) -> String:
 	var map := ship.map_id
+	if map == 0 and combat.assault.setback > 0.0:
+		return "Relay jammed after the assault. Repair the three wrecked emitters or wait %s." % StationAssault.clock_text(combat.assault.setback)
 	if sector.construction[map] == 3:
 		return "Relay jammed. Hold still within 42 m of the local beacon to recalibrate."
 	if sector.construction[map] != 2:
@@ -1997,6 +2044,7 @@ func finish_local_jump(local_relay: bool = false) -> void:
 	sector.activate_map(sector.player.map_id)
 	sector.set_paused(false)
 	CombatVfx.reset(sector)
+	AttackWarning.reset(sector)
 	var arena := GalaxyGates.for_map(sector.map_id)
 	if local_relay:
 		sector.notify("Local transit complete  /  %s" % ExpeditionSites.NAMES[sector.map_id])

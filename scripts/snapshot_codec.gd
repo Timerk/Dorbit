@@ -17,6 +17,7 @@ const CRUISE_BRAKING := 64
 const ATTACK_LOCKED := 128
 const RETURNING := 4
 const ENGAGED := 8
+const BLOOMING := 16
 const MAX_PACKET_BYTES := 1200
 const HEADER_BYTES := 20
 const PUBLIC_PLAYER := 0
@@ -35,7 +36,7 @@ const HIT_TIME_LIMIT := 6.0
 # variable fields with a leading u8 length (position escape and private extras).
 const FIELDS := [
 	[12, 0, 6, 3, 3, 2, 2, 4],                  # public pilot
-	[12, 12, 12, 8, 8, 4, 4, 4, 12, 9, 24, 13, 12, 0], # owner
+	[12, 12, 12, 8, 8, 4, 4, 4, 12, 11, 24, 13, 12, 0], # owner
 	[8, 0, 6, 3, 3, 2, 4],                       # alien
 ]
 ## Server input counters carried in the owner entry; see InputBuffer.
@@ -44,7 +45,7 @@ const INPUT_COUNTERS := ["applied", "duplicates", "late", "lost", "dropped", "st
 
 ## Public movement and health for one pilot. `extras` (owner entries only) adds
 ## velocity, the input acknowledgement (last processed input `ack`, buffered
-## `depth`, `turn_budget` and the server's `inputs` counters), private
+## `depth`, `turn_budget`, evasive burst ticks and the server's `inputs` counters), private
 ## progress, ammunition, rocket and boost state.
 static func player_entry(id: int, data: Dictionary, revision: int, extras: Dictionary = {}) -> PackedByteArray:
 	var owner := data.has("credits")
@@ -80,6 +81,8 @@ static func player_entry(id: int, data: Dictionary, revision: int, extras: Dicti
 	buffer.put_u32(extras.get("ack", 0))
 	buffer.put_u8(clampi(extras.get("depth", 0), 0, 255))
 	buffer.put_float(extras.get("turn_budget", 0.0))
+	buffer.put_u8(clampi(extras.get("evade_ticks", 0), 0, 255))
+	buffer.put_u8(clampi(extras.get("evade_cooldown", 0), 0, 255))
 	var inputs: Dictionary = extras.get("inputs", {})
 	for key: String in INPUT_COUNTERS:
 		buffer.put_u32(inputs.get(key, 0))
@@ -133,7 +136,8 @@ static func player_profile(data: Dictionary) -> Array:
 static func alien_entry(data: Dictionary, revision: int) -> PackedByteArray:
 	var buffer := StreamPeerBuffer.new()
 	buffer.put_u16(data["id"])
-	buffer.put_u8((ALIVE if data["alive"] else 0) | (RETURNING if data["returning"] else 0) | (ENGAGED if data["engaged"] else 0))
+	var flags := (ALIVE if data["alive"] else 0) | (RETURNING if data["returning"] else 0) | (ENGAGED if data["engaged"] else 0)
+	buffer.put_u8(flags | (BLOOMING if data.get("blooming", false) else 0))
 	buffer.put_u16(revision)
 	buffer.put_u8(data["map"])
 	buffer.put_u32(data["encounter"])
@@ -375,7 +379,8 @@ static func decode_entry(key: Vector2i, entry: PackedByteArray, result: Dictiona
 		buffer.seek(2)
 		var flags := buffer.get_u8()
 		var data := {"id": key.y, "profile": buffer.get_u16(), "alive": flags & ALIVE != 0, "returning": flags & RETURNING != 0,
-			"engaged": flags & ENGAGED != 0, "map": buffer.get_u8(), "encounter": buffer.get_u32()}
+			"engaged": flags & ENGAGED != 0, "blooming": flags & BLOOMING != 0,
+			"map": buffer.get_u8(), "encounter": buffer.get_u32()}
 		get_public_pose(buffer, data)
 		data["since_hit"] = buffer.get_u16() / HIT_TIME_SCALE
 		data["respawn"] = buffer.get_float()
@@ -406,6 +411,8 @@ static func decode_entry(key: Vector2i, entry: PackedByteArray, result: Dictiona
 			data["ack"] = buffer.get_u32()
 			data["input_depth"] = buffer.get_u8()
 			data["turn_budget"] = buffer.get_float()
+			data["evade_ticks"] = buffer.get_u8()
+			data["evade_cooldown"] = buffer.get_u8()
 			data["cruising"] = flags & CRUISING != 0
 			data["cruise_braking"] = flags & CRUISE_BRAKING != 0
 			data["attack_locked"] = flags & ATTACK_LOCKED != 0

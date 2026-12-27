@@ -54,6 +54,7 @@ const ACTIONS := {
 	"cycle_target": "Cycle target", "fire": "Toggle automatic fire", "repair": "Repair",
 	"autopilot": "Toggle autopilot",
 	"cruise": "Hold with thrust to cruise",
+	"evade": "Evasive burst",
 	"jump_gate": "Jump through nearby gate",
 	"relay_jump": "Use local relay",
 	"field_journal": "Discovery journal",
@@ -72,6 +73,7 @@ const DEFAULT_BINDINGS := {
 	"cycle_target": KEY_TAB, "fire": KEY_SPACE, "repair": KEY_R,
 	"autopilot": KEY_P,
 	"cruise": KEY_V,
+	"evade": KEY_X,
 	"jump_gate": KEY_J,
 	"relay_jump": KEY_L, "field_journal": KEY_N,
 	"rocket": KEY_F, "launcher": KEY_G,
@@ -458,4 +460,8 @@ static func key_label(action: String) -> String:
 			MOUSE_BUTTON_MIDDLE: return "MMB"
 			MOUSE_BUTTON_XBUTTON1: return "Mouse 4"
 			MOUSE_BUTTON_XBUTTON2: return "Mouse 5"
-	return event.as_text_physical_keycode() if event is InputEventKey else event.as_text()
+	if event is InputEventKey:
+		var key: String = event.as_text_physical_keycode()
+		# The keyboard's own name for it, as every menu shows it.
+		return "Esc" if key == "Escape" else key
+	return event.as_text()

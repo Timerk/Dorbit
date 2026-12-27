@@ -14,8 +14,6 @@ const PHRASES := {
 	"Load rack, press again to fire": "Load, press again to fire",
 	"Hold with thrust for cruise": "Press, then thrust to cruise",
 }
-const MAP_LEGEND := "RS: rotate map / LT, RT: zoom / LB, RB: change view / R3: reset view"
-const NETWORK_LEGEND := "LS or D-pad: choose a sector / A: navigate / LB, RB: change view"
 
 
 static func pick(keyboard: String, gamepad: String) -> String:
@@ -48,7 +46,7 @@ static func refresh(tree: SceneTree) -> void:
 ## Buttons for the station console's hint bar.
 static func console_hints(page: String) -> String:
 	var text := "A  SELECT      LB / RB  PAGE"
-	if page in ["shop", "cargo", "settings", "skylab", "research", "refining"]:
+	if page in ["settings", "skylab"]:
 		text += "      LT / RT  TAB"
 	if page == "hangar":
 		text += "      X  EQUIP / REMOVE"

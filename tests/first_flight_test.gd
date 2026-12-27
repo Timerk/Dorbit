@@ -56,7 +56,10 @@ func at_step(client: Sector, step: int, observe: bool = true) -> void:
 	var server := client.session.local_authority.server
 	var id: int = server.session.ships.keys()[0]
 	var combat := server.session.combat
-	check(server.session.save_balances({id: int(combat.records[id]["credits"])}, {}, {}, {id: {"step": step, "progress": 0}}), "The offline server saves story step %d" % step)
+	var state := {"step": step, "progress": 0}
+	if Story.complete(state):
+		state["channel"] = "public"
+	check(server.session.save_balances({id: int(combat.records[id]["credits"])}, {}, {}, {id: state}), "The offline server saves story step %d" % step)
 	combat.announce_story(id)
 	check(await wait_until(func(): return int(client.story_state().get("step", -1)) == step), "The client receives story step %d" % step)
 	if observe:
@@ -550,6 +553,8 @@ func run() -> void:
 	# The quickslot bar keeps only what the first steps use, packed and centred.
 	var bar := hud.ammo_bar
 	var starter_bar: Array[String] = ["ammo:x1", "ammo:r-310", "rocket:single"]
+	# Flight leaves out slots without an action; editing shows them all.
+	var assigned: Array[String] = Quickslots.DEFAULT_SLOTS.filter(func(action: String): return not action.is_empty())
 	check(await bar_slots(client) == starter_bar, "The first flight's quickslot bar shows only Pulse I, Kite I and rocket fire")
 	check(bar_packed(client), "The shorter quickslot bar stays centred without gaps")
 	check(bar.config.slots == Quickslots.DEFAULT_SLOTS and layout.entries.is_empty(), "The shorter bar changes no quickslot assignment or layout entry")
@@ -591,9 +596,9 @@ func run() -> void:
 	bar.config.assign(9, "ammo:x3")
 	check(await bar_slots(client) == bar.config.slots and bar.config.slots[9] == "ammo:x3", "A changed assignment shows every slot")
 	bar.config.assign(9, "")
-	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "Clearing a changed slot back to the defaults keeps every slot")
+	check(await bar_slots(client) == assigned, "Clearing a changed slot back to the defaults keeps every assigned slot")
 	bar.config.load_from()
-	check(bar.config.customized and await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "The customization survives a reload")
+	check(bar.config.customized and await bar_slots(client) == assigned, "The customization survives a reload")
 	bar.config.reset_slots()
 	check(await bar_slots(client) == starter_bar, "Reset slots returns to the first-flight bar")
 	bar.begin_editing()
@@ -601,7 +606,7 @@ func run() -> void:
 	check((await bar_slots(client)).size() == Quickslots.DEFAULT_SLOTS.size(), "A vertical bar shows every slot")
 	bar.toggle_orientation()
 	bar.close_picker()
-	check(layout.entries.has("ammo") and await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "Turning the bar back horizontal keeps every slot")
+	check(layout.entries.has("ammo") and await bar_slots(client) == assigned, "Turning the bar back horizontal keeps every assigned slot")
 	bar.config.reset_slots()
 	check(await bar_slots(client) == starter_bar and bar_packed(client), "Reset slots after an orientation change returns to the first-flight bar")
 	layout.entries.clear()
@@ -627,6 +632,9 @@ func run() -> void:
 		var docked_readout := await panel_drawn(client, "target")
 		check(not layout.shown("target") and not docked_readout and hud.lock_symbol.has_area() and hud.leader_choice.x >= 0,
 			"An early on-screen lock draws the readout beside the target")
+		hud.leader_docked = FlightHud.LEADER_DOCK_TIME
+		check(await panel_drawn(client, "target") and not hud.lock_at_edge, "A lock without room beside it docks the readout")
+		hud.leader_docked = 0.0
 		camera.rotate_object_local(Vector3.UP, PI)
 		check(await panel_drawn(client, "target") and hud.lock_at_edge and not layout.shown("target"),
 			"Turning away from the early lock docks the target readout")
@@ -644,7 +652,8 @@ func run() -> void:
 		var font := rendezvous.get_theme_font("font")
 		var width := font.get_string_size(rendezvous.text, HORIZONTAL_ALIGNMENT_LEFT, -1, rendezvous.get_theme_font_size("font_size")).x
 		var padding := rendezvous.get_theme_stylebox("normal").get_minimum_size().x
-		check(rendezvous.text.contains("Rendezvous") and rendezvous.text.ends_with(" m") and width + padding <= rendezvous.size.x, "The rendezvous name and distance fit inside the map contact button")
+		var distance: String = rendezvous.get("distance")
+		check(rendezvous.text.contains("Rendezvous") and distance.ends_with(" m") and width + padding <= rendezvous.size.x, "The rendezvous name and distance fit inside the map contact button")
 	navigation.close_overview()
 	# Complete the first step for real: the server sees the ship at the rendezvous.
 	ship.position = Story.site_position(Story.STEPS[0])
@@ -729,7 +738,7 @@ func run() -> void:
 	await at_step(client, Story.STEPS.size())
 	for id: String in ["radar", "guidance", "station", "target", "controls"]:
 		check(layout.shown(id), "A finished story shows the %s panel" % id)
-	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "A finished story shows every quickslot")
+	check(await bar_slots(client) == assigned, "A finished story shows every assigned quickslot")
 	# Explicit editor choices outrank the tutorial in both directions.
 	await at_step(client, 0)
 	layout.set_editing(true)
@@ -739,7 +748,7 @@ func run() -> void:
 	layout.store_rect("ammo", layout.rect_for("ammo"))
 	layout.set_editing(false)
 	check(layout.shown("radar") and layout.shown("target") and not layout.shown("guidance") and not layout.shown("ship"), "Panels shown or hidden in the editor keep that choice on the first step")
-	check(await bar_slots(client) == Quickslots.DEFAULT_SLOTS, "A quickslot bar placed in the editor shows every slot")
+	check(await bar_slots(client) == assigned, "A quickslot bar placed in the editor shows every assigned slot")
 	layout.close_item("target")
 	if alien != null and is_instance_valid(alien):
 		client.select_target(alien)

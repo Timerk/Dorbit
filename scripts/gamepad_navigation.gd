@@ -306,7 +306,7 @@ func adjust(control: Control, step: int) -> bool:
 		return true
 	if control is TabBar:
 		return select_tab(control as TabBar, step)
-	if control is FlightNavigation.NetworkPlot:
+	if control is FlightNavigation.MapNetwork:
 		input.tap(KEY_RIGHT if step > 0 else KEY_LEFT)
 		return true
 	if control is LineEdit:

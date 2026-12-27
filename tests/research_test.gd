@@ -118,19 +118,21 @@ func run() -> void:
 	pilot.session.combat.request_station("research", "shield_capacitors")
 	await station_settled(pilot)
 	check(pilot.session.combat.station_message == "Complete Reinforced Plating first." and Research.spent(Research.state(store.pilots[pilot_id]["equipment"])) == 0, "The server enforces row prerequisites")
+	remote.position = Vector3(0, 0, 400)
 	pilot.session.combat.request_station("research", "reinforced_plating")
 	await station_settled(pilot)
 	await replicate(server)
 	var saved: Dictionary = store.pilots[pilot_id]
-	check(Research.level(Research.state(saved["equipment"]), "reinforced_plating") == 1 and Research.state(saved["equipment"])["points"] == 3, "Research spends one point")
+	check(Research.level(Research.state(saved["equipment"]), "reinforced_plating") == 1 and Research.state(saved["equipment"])["points"] == 3, "Research in flight spends one point")
 	check(saved["skylab"]["inventory"]["prometid"] == 50 and saved["skylab"]["inventory"]["duranium"] == 50, "Research consumes Skylab stock")
 	check(remote.max_hull == base_hull + 5000.0, "Researched hull applies to the flying ship")
 	var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(store.path))
 	check(file["pilots"][pilot_id]["equipment"]["research"]["skills"] == {"reinforced_plating": 1.0}, "Research is written to the pilot ledger")
-	remote.position = Vector3(0, 0, 400)
+	remote.alive = false
 	pilot.session.combat.request_station("research", "reinforced_plating")
 	await station_settled(pilot)
-	check(Research.level(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating") == 1, "Research follows station service rules")
+	check(Research.level(Research.state(store.pilots[pilot_id]["equipment"]), "reinforced_plating") == 1, "Research waits for rescue")
+	remote.alive = true
 	station(server, pilot)
 	pilot.session.combat.request_station("research_reset", "")
 	await station_settled(pilot)
@@ -151,14 +153,17 @@ func run() -> void:
 		var tile := menu.nodes[skill]
 		var title := menu.titles[skill]
 		var locked := not Research.previous_skill(skill).is_empty()
-		check(tile.modulate.a == 1.0 and title.text == Research.SKILLS[skill]["name"].to_upper(), "%s keeps its full title at full opacity" % skill)
+		check(tile.modulate.a == 1.0 and title.text == Research.SKILLS[skill]["name"], "%s keeps its full title at full opacity" % skill)
 		check(title.get_line_count() <= 2 and tile.get_global_rect().encloses(menu.levels[skill].get_global_rect()), "%s fits its title and progression inside the tile" % skill)
-		check(menu.levels[skill].text == ("LOCKED" if locked else "0 / 5"), "%s distinguishes prerequisites from unspent levels" % skill)
+		check(menu.levels[skill].text == ("LOCKED" if locked else "AVAILABLE"), "%s distinguishes prerequisites from unspent levels" % skill)
+	check(menu.row_titles["defense"].get_theme_color("font_color") == FlightHud.CYAN and menu.levels["reinforced_plating"].modulate == FlightHud.CYAN and FlightHud.CYAN != Color.BLACK, "Defense follows the initialized HUD palette")
+	check(menu.meters["reinforced_plating"].steps == Research.MAX_LEVEL and menu.next_effect.text == "+5,000 max hull", "Unspent skill shows its levels and first bonus")
 	menu.nodes["shield_capacitors"].pressed.emit()
 	await process_frame
 	await process_frame
 	check(menu.nodes["shield_capacitors"].button_pressed and not menu.nodes["reinforced_plating"].button_pressed, "Selecting a locked skill moves the highlight")
 	check(menu.learn_button.disabled and menu.prerequisite.visible and menu.prerequisite.text.contains("Reinforced Plating"), "The locked detail names the required skill")
+	check(menu.material_rows["prometid"].is_visible_in_tree() and menu.material_need["prometid"].text == "50" and not menu.material_rows["seprom"].visible, "Inspector lists only minerals used at the next level")
 	check(menu.held_amounts.text.get_slice("\n", 1) == "4", "The detail shows the synchronized point balance")
 	menu.nodes["reinforced_plating"].pressed.emit()
 	await process_frame

@@ -114,7 +114,7 @@ func run() -> void:
 		pilot.session.combat.request_station("story_skip", str(chapter))
 		await station_settled(pilot)
 		await replicate(server)
-	var stages := PackedByteArray([0, 0, 0, 0])
+	var stages := Expedition.empty_stages()
 	for index in range(Story.chapter_start(2), Story.STEPS.size()):
 		var step := Story.STEPS[index]
 		var title: String = step["title"]
@@ -166,8 +166,16 @@ func run() -> void:
 					check(combat.records[id]["credits"] == credits, title + " pays only on the last hoop")
 				ship.position = point
 				ship.velocity = Vector3.ZERO
+				if step.has("speed"):
+					combat.tick_story(id, 0.1)
+					check(saved(server, pilot) == story, title + " rejects a stationary pass")
+					ship.velocity = Vector3.FORWARD * float(step["speed"])
+				if step.has("choice"):
+					ship.look_at(SectorMaps.gate_position(map, 3))
+					combat.tick_story(id, 5.0)
+					ship.look_at(ExpeditionSites.hub(map))
 				if step.get("align", false):
-					ship.look_at(point + Vector3.RIGHT)
+					ship.look_at(point + Vector3.RIGHT * 100.0)
 					combat.tick_story(id, 1.0)
 					check(combat.records[id]["scan"] == 0.0, title + " rejects an off-axis nose")
 					ship.look_at(ExpeditionSites.hub(map))
@@ -194,7 +202,10 @@ func run() -> void:
 		# The inherited snapshot helper expects the M1 roster. Inventory is
 		# reliable across visits, so wait directly for the published step.
 		await wait_until(func(): return pilot.story_state().get("step") == index + 1, 8.0, title + " replication")
-		check(saved(server, pilot) == {"step": index + 1, "progress": 0}, title + " saves exactly one step")
+		var expected := {"step": index + 1, "progress": 0}
+		if step.has("choice"):
+			expected["channel"] = "private"
+		check(saved(server, pilot) == expected, title + " saves exactly one step")
 		if step.has("build"):
 			stages[map] += 1
 			check(step["build"] == stages[map], title + " builds in order")
@@ -207,8 +218,8 @@ func run() -> void:
 			check(responders(server, map).is_empty(), title + " releases the patrol slots when pilots leave")
 		elif step.get("quiet", false):
 			check(responders(server, map).is_empty(), title + " keeps silent reconnaissance clear of ambushes")
-	check(stages == PackedByteArray([2, 2, 2, 2]), "The network is commissioned in all four sectors")
+	check(stages == PackedByteArray([2, 2, 2, 2, 0, 0, 0, 2]), "The network is commissioned in all five sectors")
 	await process_frame
 	check(Story.complete(pilot.story_state()) and not pilot.story_sites.site.visible and pilot.hud.story_height() == 0.0, "Victory clears the objective and site")
-	check(pilot.story_sites.comm.contains("The Counterattack complete."), "Victory reaches the pilot")
+	check(pilot.story_sites.comm.contains("First Rain complete."), "Victory reaches the pilot")
 	finish()

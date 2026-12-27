@@ -291,7 +291,9 @@ func run() -> void:
 	await station_settled(client)
 	await settle()
 	var panel := menu.engineering
+	check(not menu.detail.text.contains("rotate") and not panel.warning.visible, "Empty engineering hides ship controls and the choice warning")
 	await exercise_planner(client)
+	check(panel.warning.is_visible_in_tree() and panel.warning.get_index() + 1 == panel.buy.get_index(), "Permanent choice warning sits directly above the first upgrade")
 	check(panel.preview.text.contains("65.39") and not panel.buy.disabled, "Selected Hunter preview and cost allow a purchase")
 	await screenshot(client, "engineering-preview")
 	await click(panel.buy)
@@ -300,7 +302,7 @@ func run() -> void:
 	var ship := server.session.ships[client.multiplayer.get_unique_id()]
 	check(is_equal_approx(ship.npc_laser_damage, 0.39) and is_equal_approx(ship.laser_loadout[0]["npc_damage"], 0.39), "Hunter reaches authoritative per-round and summary damage")
 	check(client.credits == 9750 and client.session.combat.lab_snapshot["inventory"]["prometid"] == 0, "Credits and materials charged together")
-	check(menu.slots["laser1"].rank_badge.text == "+1" and panel.buy.disabled, "Rank updates and depleted materials block next upgrade")
+	check(menu.slots["laser1"].rank_badge.text == "+1" and panel.buy.disabled and not panel.warning.visible, "Rank updates and depleted materials block next upgrade")
 	check(panel.planner.panel.visible and panel.planner.rank == 10 and panel.planner.comparison.columns == 3 and panel.target == "2", "Only Hunter remains after buying one level from the +10 preview")
 	await request(client, 1, "engineer", "starter-laser", "Hunter", "1")
 	await request(client, 2, "engineer", "starter-laser", "Power", "2")
