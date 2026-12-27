@@ -490,7 +490,7 @@ shield and hull figures to the aim point. See [the Orbital layout](docs/hud-desi
 
 The sector overview supports direct clicks on contact markers, names and height lines, with hover feedback. A left click selects on release; holding left mouse and dragging at least six pixels rotates the view horizontally and vertically without selecting. Right-mouse drag also rotates. Mouse wheel zooms around the pointer from 0.6× to 3× without requiring a modifier key, with clipping inside the map panel. Reset view restores the original angle, zoom and center. These controls affect presentation only.
 
-M opens a larger sector overview with a rotatable height projection and contact list. Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 32).
+M opens a full-screen navigation page with a rotatable sector chart and a contact list grouped into places, objective, hostiles and pilots. The chart shows the ground plane with distance rings and the flight limit, height stems, the ship's heading and view cone, and a line to the waypoint; the strip below describes the waypoint or the hovered contact. The chart, list, legend and radar share one icon set (see [Map language](docs/menu-design/composition.md#map-language)). Clicking a contact or its row sets the destination and returns to flight; alien destinations also use normal combat selection, while outpost/friendly destinations clear the combat target. M or Esc closes it. Opening releases steering and disables automatic fire. Solo simulation pauses; multiplayer and radiation continue on the server. Rescue and disconnect close the overview, and missing contacts fall back to the outpost. This adds navigation controls within the current sector, with no fog of war or arbitrary-coordinate waypoints. Network schema 6 introduced exposure and random home state and deliberately rejected older builds, including PR 34's schema 4 (current is 32).
 
 ### Death and recovery
 
@@ -558,7 +558,7 @@ server. Fitting and launch preserve current health, charge and cooldowns. Esc an
 screen Back actions return to the console without launching. Start closes station
 pages and launches the selected hull at the existing station spawn. Reconnection
 requires a fresh explicit launch; saved progression is retained. Menus opened
-after launch use the same header, sidebar, artwork and page layouts. Esc > Ship
+after launch use the same header, sidebar, artwork and page layouts. Esc > All
 menus opens the console without docking; B, I, C and F7 open Shop, Hangar, Quests
 and Connection in that shared layout. Resume flight or Esc closes the console.
 Start appears only on the preflight Overview. Flight Overview retains its ship
@@ -609,8 +609,8 @@ pause menu uses the same header with a left-aligned list of entries. The
 Ctrl + Alt HUD editor sidebar and the quickslot item picker share this finish;
 quickslot tiles on the flight bar keep the HUD style.
 On 2026-10-15 the user extended the finish to Overview, the header and the
-navigation rail. The header shows the open page beside the brand. The rail
-uses tracked labels and marks the open page with an amber edge glow. Overview
+navigation rail. The header shows Preflight or In flight beside the brand.
+The rail groups pages by purpose and marks the open page with an amber edge glow. Overview
 shades the hangar art behind its text and uses a chamfered specifications card
 and Start button.
 On 2026-12-10 the user requested an AAA front-end finish for the docked console,
@@ -637,6 +637,12 @@ tier glow and rank badge, and the product pane compares the item with what is
 fitted. The docked console holds flight-key hints until launch.
 Equipment tiers now share a consistent colour across the lights, paint
 stripes and rank badge. Stripe and pip counts show rank without relying on hue.
+On 2026-12-25 the user requested a polish pass over every menu, the flight
+interface and the maps, keeping the game's identity. All pages now follow one
+[composition guide](docs/menu-design/composition.md): a clear lead element per
+page, one meaning per colour, artwork staged on shared surfaces, and layouts
+that hold from 960 x 600 upward. The change is presentation only; prices,
+rules and progression stay as they were.
 
 The [approved flight HUD](docs/hud-design/README.md) omits the full-width header,
 uses a shared small top margin for contracts/radar, and aligns ship, destination
@@ -1933,7 +1939,11 @@ Arrival stops movement, faces inward and clears targeting, automatic fire,
 autopilot, steering and loaded launcher rounds. Spent rockets from the previous
 flight cannot hit after transfer. Leaving a map removes its damage contributions.
 
-M opens Local sector and Connected maps tabs. The connections view highlights
+M opens Local sector and Connected maps tabs. The first is headed by the sector's name. The local
+chart's range rings measure from the pilot's ship and stop at the flight limit,
+which stays centred on the sector. Contacts that would cover each other are drawn
+apart with a leader to their true position. Inside a gate arena the contact list
+is followed by that gate's boss, lives, reward and waves. The connections view highlights
 the current map and shows all four bidirectional links and encounter tiers.
 Clicking a different map selects its next gate by the shortest route; it sets a
 waypoint without jumping. Local radar, markers, contacts, radiation and autopilot
@@ -1944,9 +1954,10 @@ The user approved an industrial transit gate with segmented titanium and cobalt
 armor, graphite service recesses, wrapped outer conduits, three illuminated power
 modules and an animated cyan vortex. All eight gates use the same client-only
 model with readable front and rear approaches. Their travel and protection rules
-remain the rules above. The Connected maps tab uses pictures captured from each
-actual campaign background, thin routed bidirectional links, a current-sector
-marker and hover route previews. Mouse selection and arrow keys with Enter set
+remain the rules above. The Connected maps tab shows each sector's captured plate
+with its code, tier and alien types, routed bidirectional links, and markers for
+the current sector, the objective and the next gate. Hover or keyboard focus
+previews a route. An open galaxy gate or the current arena hangs off M1. Mouse selection and arrow keys with Enter set
 the same next-gate waypoint. The four-map topology and unrestricted access remain
 unchanged. Authoring files and visual review are in
 `art/gate-review/README.md` in the art archive.

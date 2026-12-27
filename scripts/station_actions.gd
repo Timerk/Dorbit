@@ -72,7 +72,7 @@ static func result(pilot: Dictionary, action: String, subject: String, previous_
 	if action == "sell":
 		return "Resources sold. +%d credits." % (pilot["credits"] - previous_credits)
 	if action == "buy_ship":
-		return "Ship purchased with an empty fitting. Activate it in Ship equipment."
+		return "Ship purchased with an empty fitting. Activate it in the Hangar."
 	if action == "switch_ship":
 		return "%s active" % ShipCatalog.info(equipment["ships"][equipment["active_ship"]])["name"]
 	if action == "refine":

@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c115hxn6n6ss3"
-path="res://.godot/imported/m1.png-09c4828589c355e760332f6132870112.ctex"
+uid="uid://41x71u81ct3o"
+path="res://.godot/imported/m2.webp-2189adf24323ec5a4760c04fa8b3fe2d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/maps/m1.png"
-dest_files=["res://.godot/imported/m1.png-09c4828589c355e760332f6132870112.ctex"]
+source_file="res://assets/ui/maps/plates/m2.webp"
+dest_files=["res://.godot/imported/m2.webp-2189adf24323ec5a4760c04fa8b3fe2d.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
