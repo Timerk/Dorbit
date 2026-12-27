@@ -122,14 +122,14 @@ func run() -> void:
 	await settle()
 	check(not menu.status.text.contains("Outpost") and not menu.upgrade_button.tooltip_text.contains("Outpost"), "Equipment boosts are available in flight too")
 	menu.select_tab("refining")
-	client.session.combat.station_pending = true
+	stall_station(client)
 	await settle()
 	check(menu.refine_button.disabled and menu.status.text == "Waiting for server...", "Pending refining blocks another confirmation")
 	client.session.combat.station_pending = false
 	await settle()
 	await click(client, menu.resource_cards["prometid"])
 	await click(client, menu.refine_amount.get_parent().get_child(1))
-	check(menu.refine_amount.value == 2 and menu.recipe.text.contains("40 Cinderite"), "Max quantity previews the exact batch ingredients before confirmation")
+	check(menu.refine_amount.value == 2 and menu.ingredient_counts["prometium"].text == "40 / 40", "Max quantity previews the exact batch ingredients before confirmation")
 	client.session.combat.station_message = "" # Capture the current recipe without earlier rejection feedback.
 	await screenshot(client, "refining-ready")
 	await screenshot(client, "refining-in-flight")
@@ -152,10 +152,11 @@ func run() -> void:
 		check(menu.visible and client.main_menu.content_rect().encloses(menu.get_global_rect()), "Refining fits the shared menu at %s" % dimensions)
 		await click(client, menu.tabs["refining"])
 		await click(client, menu.resource_cards["promerium"])
-		check(menu.output == "promerium" and menu.refine_button.disabled, "Real recipe selection previews unavailable ingredients without consuming cargo")
+		check(menu.output == "promerium" and menu.refine_button.text == "REFINE 1 UNIT" and menu.refine_button.disabled, "Real recipe selection previews unavailable ingredients without consuming cargo")
 		await screenshot(client, "refining-%d" % dimensions.x)
 		await click(client, menu.tabs["update"])
 		await click(client, menu.groups["rockets"])
+		check(menu.boost_art.texture == menu.systems["rockets"].texture and menu.boost_resource.texture.resource_path.ends_with(menu.resource + ".png"), "Boost preview pairs the selected system with its resource")
 		check(not menu.upgrade_button.disabled and menu.upgrade_description.text.contains("boosted rockets"), "Rocket preview enables compatible resources")
 		var held := client.cargo.duplicate(true)
 		await drag_resource(client, "promerium", "rockets")
@@ -193,7 +194,7 @@ func run() -> void:
 	combat.publish_inventory(id)
 	await settle()
 	var drop := {"boost_resource": "seprom", "workshop": menu}
-	client.session.combat.station_pending = true
+	stall_station(client)
 	check(not menu.can_drop_resource(Vector2.ZERO, drop, "lasers") and menu.resource_drag(Vector2.ZERO, "seprom") == null, "Pending server action blocks new resource drags and drops")
 	client.session.combat.station_pending = false
 	check(not menu.can_drop_resource(Vector2.ZERO, {"equipment_item": "laser"}, "lasers"), "Equipment inventory drags cannot be treated as boost resources")
@@ -375,7 +376,7 @@ func run() -> void:
 	menu.select_tab("refining")
 	menu.select_output("promerium")
 	await settle()
-	check(not menu.refine_button.disabled and menu.recipe.text.contains("200 Frostspar") and menu.recipe.text.contains("AUTO-REFINES") and menu.recipe.text.contains("10 Emberglass + 10 Jadesteel"), "Raw-only cargo enables Promerium and previews both intermediate steps")
+	check(not menu.refine_button.disabled and menu.ingredient_counts["endurium"].text == "200 / 200" and menu.recipe.text.contains("AUTO-REFINES") and menu.recipe.text.contains("10 Emberglass + 10 Jadesteel"), "Raw-only cargo enables Promerium and previews both intermediate steps")
 	await click(client, menu.refine_amount.get_parent().get_child(1))
 	check(menu.refine_amount.value == 1, "Refining Max includes automatically produced intermediates")
 	for dimensions: Vector2i in [Vector2i(960, 600), Vector2i(1440, 900)]:

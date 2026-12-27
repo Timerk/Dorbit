@@ -67,6 +67,56 @@ func gui_drag(start: Vector2, finish: Vector2, source: QuickslotTile = null, scr
 	await process_frame
 
 
+## In flight an unassigned slot disappears, a slot without ammunition is dim
+## and unlit, and actions without artwork draw a line icon.
+func check_flight_slots(bar: AmmoBar) -> void:
+	var slots := bar.config.slots.duplicate()
+	var ship := sector.player
+	var ammo := ship.ammo.duplicate()
+	var selected := ship.ammo_type
+	bar.config.slots.assign(["ammo:x1", "ammo:x2", "", "ammo:r-310", "", "rocket:single", "rocket:launcher", "rocket:unload", "", ""])
+	ship.ammo["x1"] = 0
+	ship.ammo["x2"] = 500
+	ship.ammo_type = "x1"
+	await process_frame
+	await process_frame
+	check(bar.tiles.map(func(tile: QuickslotTile) -> bool: return tile.visible) == bar.config.slots.map(func(action: String) -> bool: return not action.is_empty()), "Flight shows only the assigned slots")
+	var centre := bar.get_rect().get_center().x
+	check(absf(centre - sector.hud.size.x * 0.5) < 1.0, "The remaining slots stay centred")
+	var spent := bar.tiles[0]
+	var stocked := bar.tiles[1]
+	check(spent.button_pressed and not spent.glowing() and spent.get_theme_stylebox("normal") != spent.selected_style, "A selected type without ammunition does not glow")
+	check(spent.amount.text == "0" and spent.amount.get_theme_color("font_color") == QuickslotTile.SPENT and spent.art.self_modulate.a < 0.5, "Its picture is dim and its zero a muted red")
+	check(stocked.art.self_modulate.a == 1.0 and stocked.amount.get_theme_color("font_color") == FlightHud.INK, "A stocked slot keeps its full strength")
+	check(bar.laser_leader() == Rect2(), "No leader names ammunition that has run out")
+	ship.ammo["x1"] = 500
+	await process_frame
+	await process_frame
+	check(spent.glowing() and spent.get_theme_stylebox("normal") == spent.selected_style, "Restocked ammunition glows again")
+	for index in [6, 7]:
+		check(bar.tiles[index].art.texture == null and not bar.tiles[index].glyph.is_empty(), "%s draws a line icon" % bar.config.slots[index])
+	var size := root.size
+	for pixels in [Vector2i(960, 600), size]:
+		root.size = pixels
+		root.content_scale_size = pixels
+		await process_frame
+		await process_frame
+		check(bar.tiles[0].title.visible == (pixels.x > 960) and bar.tiles[0].key_label.is_visible_in_tree() and bar.tiles[0].amount.is_visible_in_tree(), "Small tiles keep the key, the picture and the count at %d" % pixels.x)
+	sector.hud.layout.set_editing(true)
+	await process_frame
+	await process_frame
+	check(bar.tiles.all(func(tile: QuickslotTile) -> bool: return tile.visible), "The HUD editor shows every slot")
+	sector.hud.layout.set_editing(false)
+	bar.begin_editing()
+	await process_frame
+	check(bar.tiles.all(func(tile: QuickslotTile) -> bool: return tile.visible), "Assigning shows every slot")
+	bar.close_picker()
+	bar.config.slots = slots
+	ship.ammo = ammo
+	ship.ammo_type = selected
+	await process_frame
+
+
 func run() -> void:
 	sector = preload("res://scenes/sector.tscn").instantiate()
 	sector.client_only = false
@@ -217,7 +267,7 @@ func run() -> void:
 			check(tile.get_global_rect().encloses((tile.get_child(0) as Control).get_global_rect()), "Horizontal contents fit their tile at %s" % pixels)
 			var key := tile.key_label
 			var key_width := key.get_theme_font("font").get_string_size(key.text, HORIZONTAL_ALIGNMENT_LEFT, -1, key.get_theme_font_size("font_size")).x
-			check(key.is_visible_in_tree() and key.text != "" and key.size.x > 0.0 and key.size.x + 0.5 >= key_width and not key.get_global_rect().intersects(tile.title.get_global_rect()), "Key %s shows in full beside its title at %s: %.1f / %.1f" % [key.text, pixels, key.size.x, key_width])
+			check(key.is_visible_in_tree() and key.text != "" and key.size.x > 0.0 and key.size.x + 0.5 >= key_width and (not tile.title.visible or not key.get_global_rect().intersects(tile.title.get_global_rect())), "Key %s shows in full beside its title at %s: %.1f / %.1f" % [key.text, pixels, key.size.x, key_width])
 		for tile: QuickslotTile in bar.picker_tiles:
 			if tile.action_id in ["ammo:x1", "ammo:x2", "ammo:x3", "ammo:x4"]:
 				var clip := (bar.tabs.get_current_tab_control() as Control).get_global_rect()
@@ -234,6 +284,7 @@ func run() -> void:
 	await process_frame
 	check(not bar.picker.visible and not bar.slot_editing and not sector.paused, "Closing the picker finishes customization without pausing")
 	await capture("quickslots-flight-1920")
+	await check_flight_slots(bar)
 	bar.begin_editing()
 	layout.set_editing(true)
 	await process_frame

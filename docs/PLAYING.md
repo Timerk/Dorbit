@@ -135,7 +135,7 @@ Other living pilots have cyan markers with shield and hull bars and current/maxi
 
 Each alien kill splits its credit pool among connected pilots who damaged that alien in its current life; integer shares differ by at most one credit. Dead contributors remain eligible while connected. Spectators receive no reward. Each contributor receives one kill. An alien you hit from out of its range sprints after you past its leash, up to twice that distance from home. Boost to open the gap again. Leash returns reset contribution eligibility while preserving hull damage and shield charge. Returning aliens cannot be damaged until they are back inside their leash; from there they fly home as an ordinary patrol, and you can resume the fight. An alien you out-range holds at its leash rather than following you out. Hull resets after 30 continuous seconds without engagement, a provisional playtesting delay. Shields follow the pilot regeneration rules: six seconds without a hit, then one twelfth of maximum capacity per second. Returning home does not refill either pool. Station protection blocks combat in both directions. Repairs and the up-to-10-credit rescue fee are charged to the requesting pilot's saved server balance. Credits are capped at 2 billion.
 
-Credits survive disconnects and server restarts. Ship position, health, kills and encounter objectives reset on a new connection. Offline mode, started with `--offline` after Godot's `--` separator or `Dorbit.exe -- --offline`, and the browser build play single-player with saved progress; see [offline mode](#offline-mode). It opens the main menu docked at Outpost 01: START launches, and the Esc menu's Quit to main menu docks again. During flight, use **Esc > Ship menus**, or **B** (Shop), **I** (Hangar), **C** (Quests) and **F7** (Connection). These open the same header and sidebar without docking. **Resume flight** or **Esc** closes the menus; START is shown only on the preflight Overview. The offline pilot is separate from every dedicated server's wallets and credentials. The listen-host mode remains a development fixture with temporary wallets.
+Credits survive disconnects and server restarts. Ship position, health, kills and encounter objectives reset on a new connection. Offline mode, started with `--offline` after Godot's `--` separator or `Dorbit.exe -- --offline`, and the browser build play single-player with saved progress; see [offline mode](#offline-mode). It opens the main menu docked at Outpost 01: START launches, and the Esc menu's Quit to main menu docks again. During flight, use **Esc > All menus**, or **B** (Shop), **I** (Hangar), **C** (Quests) and **F7** (Connection). These open the same header and sidebar without docking. **Resume flight** or **Esc** closes the menus; START is shown only on the preflight Overview. The offline pilot is separate from every dedicated server's wallets and credentials. The listen-host mode remains a development fixture with temporary wallets.
 
 ## Offline mode
 
@@ -271,8 +271,8 @@ this device and work in the browser too. The defaults change nothing.
 
 | Option | What it does |
 | --- | --- |
-| Color vision | **Red-green friendly** and **Blue-yellow friendly** recolor hostile, friendly, station and objective markers, the radar and the shield and hull bars. Every alien then has the hostile color instead of its type's own; captions still name the type. Station pages follow at the next start. |
-| Symbols beside colors | Adds a diamond to hostiles, a dot to pilots, a square to the station, a ring to gates and sites, and a hollow diamond to objectives, on markers, edge arrows and the sector map. Shield and hull gain symbols and percentages beside the reticle, a critical hull shows a warning triangle, and urgent notices start with "!". Choosing a color option turns this on; you can turn it off again. |
+| Color vision | **Red-green friendly** and **Blue-yellow friendly** recolor hostile, friendly, station and objective markers, the radar and the shield and hull bars. Every alien has the one hostile color; captions name the type. Station pages follow at the next start. |
+| Symbols beside colors | Adds a diamond to hostiles, a dot to pilots, a square to the station, a ring to gates and sites, and a hollow diamond to objectives, on markers and edge arrows. The radar and maps always use shapes. Shield and hull gain symbols and percentages beside the reticle, a critical hull shows a warning triangle, and urgent notices start with "!". Choosing a color option turns this on; you can turn it off again. |
 | Text size | 100% to 160% for story radio subtitles, notifications and the sector edge warning, on top of the HUD scale. |
 | Solid background | Puts an opaque panel behind those messages. |
 | Camera shake | 0% to 100%. Combat effects Low still halves the shake and Off removes it. |
@@ -433,7 +433,8 @@ its shield breaks to slow its attacks. Below the keel, the Custodian opens
 its blades and turns amber two seconds before a three-shot burst. Boost
 beyond 270 m or get behind cover to interrupt it.
 
-Press **M**, then **Connected maps**, to see the network and your current map.
+Press **M**, then **Connected maps**, to see the network, your current map, your
+objective and the threat in each sector. An open galaxy gate appears below M1.
 Click another map to select the next gate on its route. Fly within **50 m** of
 the labeled ring and press **J** to jump (rebindable in Settings). Gates have a
 75 m protected zone and a two-second jump cooldown. Travel keeps ship health,
@@ -452,8 +453,10 @@ The upper-right radar follows your ship: forward is up, left/right match your
 steering, and small arrows show contacts above or below. Green marks Outpost 01,
 cyan marks other pilots, and aliens use their type colors. An amber ring identifies
 your destination on the local radar. Use **− / +** to change range from 250 m to 8 km.
-Press **M** or click Map for a larger sector overview. Click a contact or its row
-to select a destination. Markers, names and height lines are clickable directly
+Press **M** or click Map for the navigation page. Rings around your ship mark
+distances from you, the amber ring is the sector's flight limit, and a line leads
+from your ship to the waypoint. Contacts that would cover each other are drawn
+apart, with a short line to a dot at their true position. Click a contact or its row to select a destination. Markers, names and height lines are clickable directly
 on the map and highlight under the pointer. Hold left mouse and drag to rotate
 horizontally or vertically; a short click selects instead of rotating. Right-mouse
 drag also rotates. **Mouse wheel** zooms around the cursor, from 0.6× to
@@ -735,7 +738,7 @@ Press **B** anywhere to open the shop. Purchases go into inventory. Every menu w
 
 B, I and C switch between Shop, Hangar and Quests in the shared sidebar. Only one page is visible at a time; Esc resumes flight and F7 opens Connection. The flight pause popup stays hidden while browsing menus.
 
-The shop has category tabs, a scrollable item grid, a large item preview and a purchase summary. Browse Weapons, Generators, Shields or Engines, select a card, then type a quantity or use **+ / −** to change it by one. Use BUY to purchase the selected 1–999 copies into storage. The summary shows the total cost and remaining balance; insufficient funds reject the entire batch. Selecting another item resets the quantity to one. The core catalog shows five lasers, seven shields and six engines. Tern V and Ward IV show their stats and are awarded through gate victories. Ships lists all twelve modeled hulls with their stats, credit prices and ownership. Buy ship delivers an empty hull to the hangar. Choose it in Ship equipment and press ACTIVATE at the station; fittings and cargo stay with their hulls, and switching does not repair or refill them. Each model can be owned once, including the free Pinhole; the starter Waymark counts as already owned. See [playable ships](ships.md) for the roster and prices. The summary shows owned copies, the price, the remaining balance and any purchase blocker. Purchases do not equip items or change ship stats.
+The shop has category tabs, a scrollable item grid, a large item preview and a purchase summary. Browse Weapons, Generators, Shields or Engines, select a card, then type a quantity or use **+ / −** to change it by one. Use BUY to purchase the selected 1–999 copies into storage. The summary shows the total cost and remaining balance; insufficient funds reject the entire batch. Selecting another item resets the quantity to one. The core catalog shows five lasers, seven shields and six engines. Tern V and Ward IV show their stats and are awarded through gate victories. Ships lists all twelve modeled hulls with their stats, credit prices and ownership. Buy ship delivers an empty hull to the hangar. Choose it in the Hangar and press ACTIVATE at the station; fittings and cargo stay with their hulls, and switching does not repair or refill them. Each model can be owned once, including the free Pinhole; the starter Waymark counts as already owned. See [playable ships](ships.md) for the roster and prices. The summary shows owned copies, the price, the remaining balance and any purchase blocker. Purchases do not equip items or change ship stats.
 
 See the [original catalog review captures](implementation-history.md#catalog-review-captures) at 960 x 600. The shop test covers category filters, catalog scrolling, real mouse card selection, B/I/C navigation, authenticated purchases, double-click blocking, ownership updates, insufficient funds, station restrictions and layout with preview tools at 960 x 600 and 1440 x 900. It runs in both standard check commands. To capture fresh shop screenshots, run Godot with `--path . --script res://tests/shop_test.gd` in a rendered window.
 

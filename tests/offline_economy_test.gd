@@ -222,7 +222,7 @@ func run() -> void:
 	var reset := client.settings_menu.reset_progress_button
 	check(reset.visible, "Settings offers Reset progress offline")
 	reset.pressed.emit()
-	check(client.credits == credits and reset.text.contains("Confirm"), "The first press only asks for confirmation")
+	check(client.credits == credits and reset.text == SettingsMenu.RESET_CONFIRM, "The first press only asks for confirmation")
 	var replaced := client.session.local_authority.store
 	reset.pressed.emit()
 	check(await wait_until(func(): return docked(client) and client.credits == 0), "Confirming resets to a new docked pilot")
