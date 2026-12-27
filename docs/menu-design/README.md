@@ -46,6 +46,11 @@ layouts, actions or input. They follow these rules:
   A station reply that changes saved state chimes. Replies carry no success
   flag, so the console never guesses a refusal from one; the low buzz marks
   refusals the client knows, such as a page blocked by station checks.
+- Buying, selling, refining and researching keep the page still. The reply
+  sits in the header above the page summary, where it cannot push content, and
+  controls lock with "Waiting for server..." only when a reply takes longer
+  than 0.4 seconds. Changing blocks reserve their tallest state.
+  `tests/station_steady_test.gd` watches every control for each frame.
 - Cards use a shared glass material (`shaders/menu_glass.gdshader`): drifting
   scanlines, faint grain and an occasional sheen, matching the flight HUD's
   glass plates. The hangar backdrop drifts slowly with a slight pointer
