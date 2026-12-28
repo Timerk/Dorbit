@@ -114,7 +114,8 @@ func _ready() -> void:
 	sweep_colors.resize(14)
 	range_less = StationUi.button(self, "-", func(): change_range(-1))
 	range_more = StationUi.button(self, "+", func(): change_range(1))
-	map_button = StationUi.button(self, "Map [M]", open_overview)
+	map_button = StationUi.button(self, "", open_overview)
+	GamepadPrompts.track(map_button, "Map [M]", "Map")
 	autopilot_status = Label.new()
 	autopilot_status.text = "Autopilot enabled"
 	autopilot_status.add_theme_font_size_override("font_size", 16)

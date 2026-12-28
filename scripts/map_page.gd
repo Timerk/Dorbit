@@ -334,18 +334,21 @@ func refresh_frame() -> void:
 	var place: String = SectorMaps.MAPS[map]["name"].get_slice(" / ", 1).to_upper()
 	StationUi.set_text(title, place if tab == 0 else TITLES[tab])
 	StationUi.set_text(kicker, "%s  /  %s" % ([TITLES[tab], SectorMaps.code(map)] if tab == 0 else [SectorMaps.code(map), place]))
-	var keys := [GameSettings.binding_text("sector_map"), GameSettings.binding_text("pause_game")]
+	var keys := [GameSettings.binding_text("sector_map"), GamepadPrompts.pick(GameSettings.binding_text("pause_game"), "B")]
 	for index in 2:
 		StationUi.set_text(close_keys[index], keys[index].to_upper())
 	match tab:
 		0:
-			hints.entries = [["CLICK", "Set waypoint"], ["DRAG", "Rotate"], ["WHEEL", "Zoom"]]
+			hints.entries = [["A", "Set waypoint"], ["RS", "Rotate"], ["LT / RT", "Zoom"], ["R3", "Reset view"], ["LB / RB", "Page"]] if GamepadInput.active \
+				else [["CLICK", "Set waypoint"], ["DRAG", "Rotate"], ["WHEEL", "Zoom"]]
 			hints.note = ""
 		1:
-			hints.entries = [["CLICK", "Plot the next gate"], ["ARROWS", "Choose a sector"], ["ENTER", "Plot"]]
+			hints.entries = [["D-PAD", "Choose a sector"], ["A", "Plot the next gate"], ["LB / RB", "Page"]] if GamepadInput.active \
+				else [["CLICK", "Plot the next gate"], ["ARROWS", "Choose a sector"], ["ENTER", "Plot"]]
 			hints.note = "Fly within %d m of a gate to jump" % SectorMaps.JUMP_RADIUS
 		2:
-			hints.entries = [["CLICK", "Open a record"], ["ARROWS", "Choose a record"], ["ENTER", "Open"]]
+			hints.entries = [["D-PAD", "Choose a record"], ["A", "Open"], ["LB / RB", "Page"]] if GamepadInput.active \
+				else [["CLICK", "Open a record"], ["ARROWS", "Choose a record"], ["ENTER", "Open"]]
 			hints.note = "Two records in a sector reveal a search area"
 
 

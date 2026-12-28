@@ -194,7 +194,8 @@ func _ready() -> void:
 	contract_slots.size_flags_vertical = Control.SIZE_SHRINK_END
 	contract_slots.uppercase = true
 	# Development listen-host fixtures can open contracts without a persistent inventory.
-	contract_back = StationUi.button(rows, "Back [C / Esc]", toggle_contracts)
+	contract_back = StationUi.button(rows, "", toggle_contracts)
+	GamepadPrompts.track(contract_back, "Back [C / Esc]", "Back [B]")
 	var tabs := HBoxContainer.new()
 	rows.add_child(tabs)
 	story_tab = StationUi.button(tabs, "Story", show_story)
