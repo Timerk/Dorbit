@@ -14,9 +14,19 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 
 ## Agreed direction
 
+After playtesting [Map One in Unreal Engine 5.9](Unreal/README.md) at
+1920 × 1080, the user chose to port the full game to Unreal. Godot remains
+the playable reference and release version during migration. The existing
+gameplay, progression, offline play and multiplayer requirements still apply.
+
+The [migration plan](Unreal/MIGRATION.md) proposes restoring complete
+gameplay loops first, then bringing the whole game up to the target visual
+quality. Keep the trial's in-flight look as the starting point. Use Full HD
+for Unreal playtests and measure performance throughout the port.
+
 | Area | Decision |
 | --- | --- |
-| Engine | Godot |
+| Engine | Unreal Engine 5.9 for the full port, Godot 4.7.2 for current releases |
 | Initial platform | Native Windows application |
 | Movement | Full 3D flight from the beginning |
 | Camera | Third-person camera behind the ship, 65° vertical field of view, widening to 73° on boost and cruise |
@@ -29,7 +39,7 @@ The core loop is to explore sectors, fight aliens, collect rewards, return to a 
 | Progression | Frequent small upgrades and larger goals requiring several sessions |
 | PvP | Planned after cooperative gameplay works |
 | Monetization | No paid gameplay advantages; no monetization needed for the private version |
-| Renderer | Desktop defaults to the Cinematic Forward+ path (Vulkan/Direct3D 12) with Compatibility selectable and as automatic fallback; the browser and dedicated server keep Compatibility/headless |
+| Current Godot renderer | Desktop defaults to the Cinematic Forward+ path (Vulkan/Direct3D 12) with Compatibility selectable and as automatic fallback; the browser and dedicated server keep Compatibility/headless |
 
 Browser support is limited to a showcase build of offline mode for desktop browsers, published on GitHub Pages. It always starts offline; online play stays on the desktop client, and browser compatibility beyond that build is not a commitment. The user decided against a public online server for the browser. Instead, offline mode offers the full single-player economy by running the dedicated server's rules in-process (see [offline mode](#offline-mode)), and the browser keeps that progress between visits. The game will use full 3D movement from the first prototype.
 
