@@ -23,7 +23,7 @@ This is a Windows checkout; use PowerShell. Linux-only commands, such as the ser
 
 ## Art sources
 
-- Authoring art lives in the local archive `C:\Users\timbe\Desktop\Dorbit art`, not in Git: Blender sources, art-only GLB exports, concept and review images, and art generator scripts and prompts. Never commit an `art/` directory, `.blend` files, or `.blend1` backups.
+- Authoring art lives in a local archive, normally the `Dorbit art` folder on the current user's desktop, not in Git: Blender sources, art-only GLB exports, concept and review images, and art generator scripts and prompts. Never commit an `art/` directory, `.blend` files, or `.blend1` backups.
 - Art tools in `tools/` (such as `build_station.py`, `export_ships.py` and `render_ship_preview.gd`) read and write `art/`. To run them, copy the archive into the checkout's ignored `art/` directory, and copy updated sources back afterwards.
 - Only runtime files the game loads belong in the repository, under `assets/`. Keep documentation screenshots under `docs/`, few and compressed. Refer to archive files by plain-text path, such as `art/ship-review/README.md` in the art archive.
 - Keep new images under `docs/` at or below 1.5 MB and each tracked file at or below 50 MB.
