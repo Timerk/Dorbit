@@ -9,7 +9,7 @@ When delegation is authorized, default to **high** reasoning for the coordinator
 - Give each builder one hull, its preview and separate source files. Run independent hulls in parallel where capacity allows. The coordinator owns shared files, integration, performance checks and one PR for the batch. Each builder hands back the exact revision and evidence for the coordinator to monitor.
 - Keep routine corrections with the builder. If a substantial problem persists after a targeted correction, escalate just that hull to high reasoning where permitted. Pass along the failing view, reference and constraints. Record the escalation separately.
 - For each hull, have a fresh high-reasoning reviewer inspect the integrated build blind. Preserve their findings before showing the reference or original. Recheck affected hulls after fixes on the exact build to be delivered. Report sampled approval and continuous playback separately.
-- When comparing runs, separate builder handoff, integration, review and correction time. Include hull count, import reuse, render queue delays and reasoning tokens when exposed. The two-hull trial passed sampled review with no further edits, but its smaller batch and warm cache limit conclusions about speed or cost.
+- When comparing runs, separate builder handoff, integration, review and correction time. Include hull count, import reuse, render queue delays and reasoning tokens when exposed.
 
 ## Windows worktree imports
 
@@ -38,7 +38,7 @@ These archives are optional for a new gameplay inspection. With only a checkout,
 
 Use the [shared lighting check](inspection.md#shared-lighting) for new lit scenery. In Godot, inspect the material actually applied by the runtime, including overrides on MeshInstance3D and MultiMeshInstance3D. A custom shader can follow sun direction while ignoring energy, color, sky and reflections. Prefer spatial material outputs for opaque surfaces. Check both Forward+ and Compatibility for color conversion, nonuniformly scaled normals, depth during fades and lamp visibility.
 
-The M2 quarry exposed this failure when the pilot ship changed under a lighting revision while the wheel stayed identical. The rendered `tests/sector_visuals_test.gd` isolates the wheel and cutter finishes under a switched light. Headless checks skip pixel assertions. Use the same idea for other assets with their own representative surfaces. Keep comparisons and local replay tools with your evidence outside Git.
+The rendered `tests/sector_visuals_test.gd` isolates the wheel and cutter finishes under a switched light. Headless checks skip pixel assertions. Use the same idea for other assets with their own representative surfaces. Keep comparisons and local replay tools with your evidence outside Git.
 
 ## Station-only procedure
 
