@@ -12,11 +12,14 @@ import tempfile
 import time
 
 import advanced
+import engineering
 
 HERE = Path(__file__).resolve().parent
 CAP = 2_000_000_000
 OFFERS = {"scout": 1, "sentinel": 2, "heavy": 4}
 ENGINE = "4.7.2.stable.official.ed1daf0bf"
+CASES = advanced.ADVANCED | engineering.CASES
+MIN_ENGINEERING_SAMPLES = 24  # Four cycles cover all modes of both neighboring services.
 
 
 def sync(rng, index):
@@ -113,12 +116,25 @@ def volley(rng, index):
 
 
 def project(case, sources, seed, repeat, samples):
-    if case not in advanced.ADVANCED or set(sources) != set(advanced.ADVANCED[case]["sources"]):
+    if case not in CASES or set(sources) != set(CASES[case]["sources"]):
         raise ValueError("Unexpected holdout sources")
     rng = random.Random(f"{seed}/{case}/{repeat}")
-    generate = {"sync": sync, "payout": payout, "volley": volley}[case]
-    inputs, expected = zip(*(generate(rng, i) for i in range(samples)))
-    probe = (HERE / "holdout" / (case + ".gd")).read_text(encoding="utf-8")
+    if case in engineering.CASES:
+        # Exercise the reported incident and adjacent services with fresh requests.
+        others = [name for name in engineering.CASES if name != case]
+        cycle = [case] * 4 + others
+
+        def incident(index):
+            block, position = divmod(index, len(cycle))
+            return engineering.scenario(cycle[position], rng, (position + block) % 4, hidden=True)
+
+        inputs, expected = zip(*(incident(i) for i in range(samples)))
+        probe = (engineering.FIXTURE / "scenario.gd").read_text(encoding="utf-8")
+        probe += "\n\n" + (HERE / "holdout" / "engineering.gd").read_text(encoding="utf-8")
+    else:
+        generate = {"sync": sync, "payout": payout, "volley": volley}[case]
+        inputs, expected = zip(*(generate(rng, i) for i in range(samples)))
+        probe = (HERE / "holdout" / (case + ".gd")).read_text(encoding="utf-8")
     # Use GDScript literals to preserve integer types and insertion order.
     probe += """
 
@@ -170,17 +186,22 @@ def submission(batch, label, trial):
     if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
         raise ValueError("Linked trial directory")
     sources = {}
-    for name in advanced.ADVANCED[trial["case"]]["sources"]:
+    for name in CASES[trial["case"]]["sources"]:
         path = folder / name
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 64000:
             raise ValueError("Invalid source file")
         sources[name] = path.read_bytes()
     hashes = {name: hashlib.sha256(data).hexdigest() for name, data in sources.items()}
-    if any(digest == trial["files"][name] for name, digest in hashes.items()):
+    incident = trial["case"] in engineering.CASES
+    unchanged = [digest == trial["files"][name] for name, digest in hashes.items()]
+    if all(unchanged) or (not incident and any(unchanged)):
         raise ValueError("Incomplete submission")
     log = (batch / (label + ".jsonl")).read_text(encoding="utf-8").splitlines()
     verified = {r["check"] for r in map(json.loads, log) if r.get("hashes") == hashes}
-    if not set(trial["catalog"]) <= verified:
+    if incident:
+        if not verified.intersection(engineering.SCENARIOS[trial["case"]]):
+            raise ValueError("No matching final incident check")
+    elif not set(trial["catalog"]) <= verified:
         raise ValueError("Final source hashes do not match all visible checks")
     return sources, hashes
 
@@ -189,6 +210,36 @@ def checkpoint(out, report):
     pending = out.with_suffix(".tmp")
     pending.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     pending.replace(out)
+
+
+def acceptance_rows(plan, report):
+    """Only accept a complete, matched private engineering round for grading."""
+    trials = plan["trials"]
+    samples = report.get("samples")
+    if (not all(t["case"] in engineering.CASES for t in trials.values())
+            or report.get("engine") != ENGINE or type(report.get("seed")) is not int
+            or type(samples) is not int or not MIN_ENGINEERING_SAMPLES <= samples <= 256
+            or any(report.get(k) != plan[k] for k in ("revision", "client", "model", "effort", "verify_revision"))):
+        raise ValueError("Provide a matching engineering round with 24 to 256 samples")
+    rows = {r["id"]: r for r in report["results"]}
+    if rows.keys() != trials.keys() or len(rows) != len(report["results"]):
+        raise ValueError("Holdout assignments do not match this batch")
+    return rows
+
+
+def acceptance(trial, hashes, row, report):
+    if (not row or row.get("hashes") != hashes or type(row.get("passed")) is not bool
+            or any(row.get(k) != trial[k] for k in ("case", "repeat", "arm"))):
+        return None
+    files, expected = project(trial["case"], dict.fromkeys(hashes, b""), report["seed"],
+                              trial["repeat"], report["samples"])
+    if row.get("probe_sha256") != hashlib.sha256(files["probe.gd"]).hexdigest():
+        return None
+    if not row["passed"]:
+        return False
+    if row.get("failures") != {} or row.get("counts") != dict.fromkeys(expected[0], report["samples"]):
+        return None
+    return True
 
 
 def run_batch(args, batch, plan, seed, out):
@@ -225,8 +276,8 @@ def run(args):
     for batch in batches:
         plan = json.loads((batch / "plan.json").read_text(encoding="utf-8"))
         trials = plan["trials"]
-        if not trials or any(t["case"] not in advanced.ADVANCED for t in trials.values()):
-            raise ValueError("Holdouts require an advanced batch")
+        if not trials or any(t["case"] not in CASES for t in trials.values()):
+            raise ValueError("Holdouts require an advanced or engineering batch")
         current = plan["revision"], Counter((t["case"], t["repeat"], t["arm"]) for t in trials.values())
         if layout is not None and current != layout:
             raise ValueError("Batches must share the same source revision, cases, repeats and arms")

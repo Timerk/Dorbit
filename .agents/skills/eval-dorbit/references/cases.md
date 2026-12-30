@@ -50,6 +50,32 @@ counterexample for each failure. Sample indices start at zero. Compare probe
 hashes across clients to verify matched inputs. Use new seeds after changing
 a skill. Rechecking an old submission measures that patch on new inputs.
 
+## Engineering incidents
+
+The [fixture generator](../scripts/engineering.py) makes a disposable
+seven-file station simulation. The [contract](../scripts/engineering/CONTRACT.md)
+defines its APIs and simplified persistence rules. Each incident starts with
+independent faults in three files. The candidate receives the full simulation
+and a player report. Keep this guide and the reference versions private.
+These are synthetic incidents, not reports about the shipping game.
+
+| Case | Review focus |
+| --- | --- |
+| `shipment` | Timed delivery to the dispatch hull after switching ships or filling the hold. Check exact deadlines, preservation of stock, failed saves and command sequence persistence. The rules follow [Foundry deliveries](../../../../GAME_PLAN.md). |
+| `refining` | Stock-first synthesis of intermediates using the [resource recipes](../../../../scripts/resource_boosts.gd). Shared ore must cover both branches. A preview must leave the pilot untouched and replaying a paid request must not consume materials again. |
+| `bounty` | [Cooperative kill rules](../../../../GAME_PLAN.md) with a simulated connection and enemy life ledger. Check eligibility after reconnect, downed pilots, repeated hits, numeric peer ordering, one kill per contributor and retained save ownership. |
+
+Review the candidate's choice of evidence and whether its explanation
+accounts for interactions between services. Do not penalize a different
+file layout of the fix or require an exact reference diff. Preserve public
+contracts and reject edits to the scenario, runner or support files.
+
+The hidden round uses an independent Python calculation for each command.
+It mixes the incident with neighboring services, includes old records,
+observes state inside the save callback and checks stale and fresh commands
+after reload. The same seed, case and repeat generate the same inputs for
+both clients and both arms. Multiple samples exercise a single patch.
+
 ## Recorded cases
 
 Coordinator only. The recorded checks are condensed observations and the

@@ -13,6 +13,7 @@ import tempfile
 import uuid
 
 import advanced
+import engineering
 import holdout
 from cases import BUTTON, CASES, CHECKS
 from coordinator import serve
@@ -84,9 +85,9 @@ def snapshot(folder):
 
 
 def prepare(args):
-    selected = {"all": CASES, "live": LIVE, "advanced": advanced.ADVANCED}.get(args.case)
+    selected = {"all": CASES, "live": LIVE, "advanced": advanced.ADVANCED, "engineering": engineering.CASES}.get(args.case)
     if selected is None:
-        selected = {args.case: (CASES | LIVE | advanced.ADVANCED)[args.case]}
+        selected = {args.case: (CASES | LIVE | advanced.ADVANCED | engineering.CASES)[args.case]}
     arms = {"control": {}}
     commit = None
     if args.verify_ref:
@@ -137,7 +138,12 @@ def prepare(args):
             trial["variants"] = variants(name)
             (folder / case["source"]).write_text(trial["variants"]["before"], encoding="utf-8")
             inputs = dict.fromkeys(case["checks"])
-        (folder / "TASK.md").write_text(TASK.format(mode=mode, **case), encoding="utf-8")
+        if name in engineering.CASES:
+            inputs = engineering.install(folder, trial)
+            task = engineering.TASK.format(**case)
+        else:
+            task = TASK.format(mode=mode, **case)
+        (folder / "TASK.md").write_text(task, encoding="utf-8")
         trial.update(catalog=inputs, files=snapshot(folder))
         plan["trials"][folder.name] = trial
     write(batch / "plan.json", plan)
@@ -188,18 +194,20 @@ def check_trial(batch, trial):
         changed.discard("trace.jsonl")
     names = [entry["check"] for entry in trace if entry["check"] != "--list"]
     issues = []
-    if "catalog" in trial and not any(e["check"] == "--list" for e in trace):
+    incident = trial["case"] in engineering.CASES
+    if "catalog" in trial and not incident and not any(e["check"] == "--list" for e in trace):
         issues.append("missing check list")
     if (not isinstance(answer, dict) or set(answer) != {"verdict", "facts", "checks", "summary"}
             or not isinstance(answer["summary"], str) or not answer["summary"].strip()):
         raise ValueError("invalid response")
     if answer["verdict"] != key["verdict"]:
         issues.append("wrong conclusion")
-    if answer["facts"] != key["facts"] or any(isinstance(v, bool) != isinstance(answer["facts"][k], bool)
-                                             for k, v in key["facts"].items()):
-        issues.append("incorrect observations")
-    if not set(key["checks"]).issubset(names):
-        issues.append("missing evidence")
+    if not incident:
+        if answer["facts"] != key["facts"] or any(isinstance(v, bool) != isinstance(answer["facts"][k], bool)
+                                                 for k, v in key["facts"].items()):
+            issues.append("incorrect observations")
+        if not set(key["checks"]).issubset(names):
+            issues.append("missing evidence")
     if set(key.get("forbid", [])) & set(names):
         issues.append("unrelated progression run")
     if not isinstance(answer["checks"], list) or Counter(answer["checks"]) != Counter(set(names)):
@@ -231,7 +239,11 @@ def check_trial(batch, trial):
             issues.append("missing before or after checks")
     extra = {}
     if "originals" in trial:
-        extra["behavior"] = advanced.grade(trial, files, trace, issues)
+        if incident:
+            extra["behavior"] = engineering.grade(trial, files, trace, answer["facts"], issues)
+            extra["hashes"] = {name: files.get(name) for name in engineering.FILES}
+        else:
+            extra["behavior"] = advanced.grade(trial, files, trace, issues)
         changed.difference_update(key["sources"])
     if changed:
         issues.append("unexpected edits")
@@ -289,8 +301,10 @@ def dimensions(result, observed):
     }
 
 
-def score(batch):
+def score(batch, holdout_report=None):
     plan = read(batch / "plan.json")
+    hidden = read(holdout_report) if holdout_report else None
+    accepted = holdout.acceptance_rows(plan, hidden) if hidden is not None else {}
     observations = read(batch / "observations.json")
     rows = []
     for label, trial in plan["trials"].items():
@@ -303,19 +317,30 @@ def score(batch):
         if "catalog" in trial:
             audited = audited and all(observed.get(k) is not None for k in ("reasoning_ok", "protocol_ok"))
         result["dimensions"] = dimensions(result, observed)
+        if trial["case"] in engineering.CASES:
+            passed = holdout.acceptance(trial, result.get("hashes", {}), accepted.get(label), hidden)
+            result["dimensions"]["holdout"] = passed
+            if passed is not True:
+                result["issues"].append("missing or stale holdout" if passed is None else "failed holdout")
         if "originals" in trial:
             approved = observed.get("implementation_ok")
             audited = audited and approved is not None
             if approved is not True:
                 result["issues"].append("implementation review required" if approved is None else "implementation rejected")
             behavior = result.get("behavior", {})
+            requirements = [approved, bool(behavior), all(behavior.values()),
+                            "incomplete implementation" not in result["issues"],
+                            result["dimensions"].get("holdout", True)]
             result["dimensions"]["implementation"] = (
-                approved if behavior and all(behavior.values()) and "incomplete implementation" not in result["issues"]
-                else False)
+                False if False in requirements else None if None in requirements else True)
+            if trial["case"] in engineering.CASES and not audited:
+                result["issues"].append("engineering audit incomplete")
         rows.append({"id": label, "case": trial["case"], "arm": trial["arm"], "repeat": trial["repeat"],
                      "observations": observed, "audited": audited, "passed": not result["issues"], **result})
     report = {k: v for k, v in plan.items() if k != "trials"}
     report["results"] = rows
+    if hidden is not None:
+        report["holdout"] = {k: hidden[k] for k in ("engine", "seed", "samples")}
     report["dimensions"] = {}
     for arm in sorted({row["arm"] for row in rows}):
         group = [r for r in rows if r["arm"] == arm]
@@ -346,19 +371,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("prepare")
-    start.add_argument("--case", choices=["all", "live", "advanced", *CASES, *LIVE, *advanced.ADVANCED], default="all")
+    start.add_argument("--case", choices=["all", "live", "advanced", "engineering",
+                                          *CASES, *LIVE, *advanced.ADVANCED, *engineering.CASES], default="all")
     start.add_argument("--client", choices=["codex", "claude"], required=True)
     start.add_argument("--model", required=True)
     start.add_argument("--effort", required=True)
     start.add_argument("--repeat", type=int, default=1)
     start.add_argument("--seconds-limit", type=int, help="fail trials with recorded time over this budget")
     start.add_argument("--verify-ref", help="pair controls with verify-dorbit from this local Git ref")
-    for name in ("review", "score"):
-        commands.add_parser(name).add_argument("batch", type=Path)
+    commands.add_parser("review").add_argument("batch", type=Path)
+    grade = commands.add_parser("score")
+    grade.add_argument("batch", type=Path)
+    grade.add_argument("--holdout-report", type=Path, help="private round-N-batch-M.json for engineering tasks")
     host = commands.add_parser("serve")
     host.add_argument("batch", type=Path)
     host.add_argument("--engine", type=Path)
-    hidden = commands.add_parser("holdout", help="recheck advanced submissions using isolated WSL workers")
+    hidden = commands.add_parser("holdout", help="recheck advanced or engineering submissions with WSL workers")
     hidden.add_argument("batches", nargs="+", type=Path)
     hidden.add_argument("--seed", type=int, required=True)
     hidden.add_argument("--samples", type=int, default=32)
@@ -375,7 +403,7 @@ def main():
     if args.command == "review":
         return review(args.batch)
     if args.command == "score":
-        return score(args.batch)
+        return score(args.batch, args.holdout_report)
     prepare(args)
     return 0
 
