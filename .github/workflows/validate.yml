@@ -34,6 +34,10 @@ jobs:
             /scripts/ammunition.gd
             /scripts/input_buffer.gd
             /scripts/hunting_contracts.gd
+            /scripts/research.gd
+            /scripts/cargo_resources.gd
+            /scripts/pilot_store.gd
+            /scripts/skylab.gd
             /scripts/quickslots.gd
             /scripts/hud_scale.gd
             /docs/feedback/eval-dorbit/
