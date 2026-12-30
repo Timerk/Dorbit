@@ -10,6 +10,11 @@ out of the candidate pool. For game regressions use the normal verification work
 
 ## Prepare
 
+For Claude Code, use `--model claude-opus-5-6` for both preparation and
+the isolated client launch. Candidate folders lack project settings.
+Check the model reported by the client against the batch before counting
+a trial. Keep mismatched attempts separate and preserve past model labels.
+
 Use the requested client, exact model and reasoning setting. Choose a time
 limit and repeat count before running candidates. Keep these, image access,
 permissions and tool availability fixed across a comparison. Start with one

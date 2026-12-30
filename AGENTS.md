@@ -4,6 +4,12 @@ Dorbit is a Godot 4.7.2 space game with a Windows client and a dedicated Linux s
 
 This is a Windows checkout; use PowerShell. Linux-only commands, such as the server checks, run in WSL (see "Start a server in Ubuntu / WSL2" in the README).
 
+Use Claude Opus 5.6 (`claude-opus-5-6`) for all Claude work on Dorbit,
+including reviews, delegated tasks and evaluations. Select the full model ID
+when launching sessions outside this checkout. If unavailable, report it
+before switching models. The project's Claude Code settings also direct
+the Opus, Sonnet and Haiku aliases, background work and subagents to Opus 5.6.
+
 ## Checks
 
 - Keep Windows agent tests off the user's desktop. Use `--headless` whenever possible. For rendered tests and screenshots use `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1 background --script res://tests/flight_playthrough.gd` with the appropriate script. For exported games use `python tools/background.py build/windows/Dorbit.exe --audio-driver Dummy` with a bounded test. Never fall back to a visible launch unless the user asks for one.
